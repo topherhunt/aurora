@@ -1,5 +1,5 @@
 import http from 'node:http'
-import { appendFileSync, existsSync, mkdirSync, statSync, writeFileSync, readFileSync, readdirSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, statSync, writeFileSync, readFileSync, readdirSync, unlinkSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { WebSocketServer, WebSocket } from 'ws'
@@ -17,9 +17,10 @@ const DIAG_MAX = 500
 const rooms = new Map()
 let serverTick = 0
 
-// Perf traces POSTed by the headset (src/v2/perf-trace.js), one JSON file each;
-// read them back with `node scripts/fetch-traces.mjs`. Public endpoint, so the
-// body and the directory are both capped.
+// Perf traces POSTed by the headset (src/v2/perf-trace.js), one JSON file each,
+// named by ISO time; read them back with `bash devops/fetch-traces.sh`. Public
+// endpoint, so the body and the directory are both capped, and the directory
+// loses its oldest traces at the cap: the newest is the one being looked for.
 const TRACE_DIR = resolve(process.env.TRACE_DIR || join(import.meta.dirname, '../traces'))
 const TRACE_MAX_BYTES = 1 << 20
 const TRACE_MAX_FILES = 500
@@ -55,11 +56,12 @@ function saveTrace(req, res) {
       const trace = JSON.parse(Buffer.concat(chunks).toString('utf8'))
       if (!Array.isArray(trace.samples)) return reply(400, { error: 'a trace has a samples array' })
       mkdirSync(TRACE_DIR, { recursive: true })
-      if (readdirSync(TRACE_DIR).length >= TRACE_MAX_FILES) return reply(507, { error: 'trace store full' })
       trace.git = buildInfo()
       trace.peer = req.headers['x-forwarded-for'] || req.socket.remoteAddress
       const id = new Date().toISOString().replace(/[:.]/g, '-')
       writeFileSync(join(TRACE_DIR, `${id}.json`), JSON.stringify(trace, null, 1), { flag: 'wx' })
+      const held = readdirSync(TRACE_DIR).filter((f) => f.endsWith('.json')).sort()
+      for (const old of held.slice(0, Math.max(0, held.length - TRACE_MAX_FILES))) unlinkSync(join(TRACE_DIR, old))
       console.log(`[trace] saved ${id} from ${trace.peer}`)
       reply(200, { ok: true, id })
     } catch (err) {
@@ -69,10 +71,17 @@ function saveTrace(req, res) {
   })
 }
 
-// Client warnings (src/v2/log-ship.js reportWarning) are appended, one line each, to client-log.txt beside the traces, so `devops/fetch-traces.sh` brings them home too. Public endpoint: the body is capped, and past LOG_MAX_BYTES the file stops growing.
+// Client warnings (src/v2/log-ship.js reportWarning) are appended, one line each, to client-log.txt beside the traces, so `devops/fetch-traces.sh` brings them home too. Public endpoint: the body is capped, and at LOG_MAX_BYTES the file drops its oldest lines down to LOG_KEEP_BYTES.
 const LOG_FILE = join(TRACE_DIR, 'client-log.txt')
 const LOG_BODY_MAX = 16 << 10
 const LOG_MAX_BYTES = 1 << 20
+const LOG_KEEP_BYTES = LOG_MAX_BYTES * 0.75
+
+function trimLog() {
+  if (!existsSync(LOG_FILE) || statSync(LOG_FILE).size < LOG_MAX_BYTES) return
+  const text = readFileSync(LOG_FILE, 'utf8')
+  writeFileSync(LOG_FILE, text.slice(text.indexOf('\n', text.length - LOG_KEEP_BYTES) + 1))
+}
 
 function saveLog(req, res) {
   const reply = (status, body) => {
@@ -96,7 +105,7 @@ function saveLog(req, res) {
       if (typeof message !== 'string') return reply(400, { error: 'a log entry has a message string' })
       if (level !== 'warn' && level !== 'log') return reply(400, { error: `a log entry's level is warn or log, not ${level}` })
       mkdirSync(TRACE_DIR, { recursive: true })
-      if (existsSync(LOG_FILE) && statSync(LOG_FILE).size >= LOG_MAX_BYTES) return reply(507, { error: 'log store full' })
+      trimLog()
       const peer = req.headers['x-forwarded-for'] || req.socket.remoteAddress
       const commit = buildInfo().commit
       appendFileSync(LOG_FILE, `${new Date().toISOString()}  ${peer}  ${commit}  ${level.padEnd(4)}  ${message.replace(/\n/g, ' ')}\n`)

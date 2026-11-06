@@ -1444,6 +1444,7 @@ export class Crabs {
    */
   update(hx, hy, hz, now, under = true, lures = [], peers = []) {
     if (!Number.isFinite(now)) throw new Error(`Crabs.update: bad world time ${now}`)
+    if (!this.loaded) return
     const dt = Math.min(0.1, Math.max(0, now - this.now))
     this.now = now
     this.head.x = hx

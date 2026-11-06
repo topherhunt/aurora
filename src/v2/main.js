@@ -4072,7 +4072,8 @@ let panel = null
 // the frame loop runs silent rather than half-voiced. See bootWorld.
 let sound = null
 let ambience = null
-// The score (audio/music.js): made once with the engine and kept across rooms, so its silences run on through a room swap.
+// The score (audio/music.js): made once with the engine and kept across rooms, so its silences run on through a room swap. `?nosongs` stands her in no pool, so no song element is ever made.
+const NO_SONGS = new URLSearchParams(location.search).has('nosongs')
 let music = null
 // The Music row's index into MUSIC_VOLUMES; it outlives `music`, which is made only once the sound loads.
 let musicVolume = 0
@@ -4434,7 +4435,7 @@ async function bootWorld() {
       sound.buffers.set('zoomBack', reversedBuffer(sound.ctx, sound.buffers.get('zoom')))
       sound.buffers.set('flaregunBack', reversedBuffer(sound.ctx, sound.buffers.get('flaregun')))
       buzz = startBuzz(sound)
-      music = new Music({ engine: sound, volume: MUSIC_VOLUMES[musicVolume].gain })
+      music = new Music({ engine: sound, volume: MUSIC_VOLUMES[musicVolume].gain, report: reportWarning })
       window.v2music = music
       console.log(`[v2] sound: ${Object.keys(SOUNDS).length} clips loaded`); return true },
     (err) => { console.error('[v2] sound disabled:', err); return false },
@@ -7524,7 +7525,7 @@ function updateAmbience(dt, state) {
   // The room owner's music, which hers follows in its pool; none when she is the owner or it has not been seen.
   const owner = netplay.owner !== null && netplay.owner !== netplay.id ? netplay.peers.get(netplay.owner) : undefined
   music.update(dt, {
-    pool: poolFor({
+    pool: NO_SONGS ? null : poolFor({
       underwater: submerged,
       cave: cave !== null,
       // A castle's interior stands CASTLE_RISE over the ground: she is on its floor, not aloft.

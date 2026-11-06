@@ -792,5 +792,20 @@ check(alive().length === snapA.length, 'a tile whose rocks landed after the scan
   a.dispose(); b.dispose()
 }
 
+// A room's first frame can come before its fetch lands.
+{
+  class Waiting extends Crabs { load() { return new Promise(() => {}) } }
+  const k = new Waiting(scene, height, water, { seed: 11, rocks, cards: new LitterCards(4096) })
+  k.place(0, 0, 0)
+  const near = alive(k)[0]
+  let threw = null
+  try { for (let i = 0; i < 40; i++) k.update(near.x, 0, near.z, i * 0.1) } catch (err) { threw = err.message }
+  check(near !== undefined && threw === null, 'a crab near her before the animation lands draws nothing and throws nothing', threw)
+  k.setAsset(asset, anim)
+  k.update(near.x, 0, near.z, 5)
+  check(k.mesh.count > 0, 'it draws from there once the animation lands', k.mesh.count)
+  k.dispose()
+}
+
 console.log(failures ? `\n${failures} CHECK(S) FAILED` : '\nALL CHECKS PASSED')
 if (failures) process.exit(1)

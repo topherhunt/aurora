@@ -12,6 +12,7 @@
 // rounds' disagreement is reported as the measurement's own error bar.
 
 import * as THREE from 'three'
+import { reportWarning } from './log-ship.js'
 import { SPIKES } from './spikes.js'
 import { SETTLE_MS, MEASURE_MS, BASELINE_EVERY, DRILL_MIN_MS, MAX_DRILL, GROUPS } from './perf-suite.js'
 
@@ -29,11 +30,16 @@ const _quat = new THREE.Quaternion()
 export const quantile = (sorted, q) => sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))]
 export const r2 = (v) => Math.round(v * 100) / 100
 
-/** POSTs a finished trace; resolves to the id the server filed it under. */
+/** POSTs a finished trace; resolves to the id the server filed it under. A failure rejects and also goes to the relay's client log, the one place a lost trace can be seen from afterwards. */
 export async function postTrace(trace) {
-  const res = await fetch(ENDPOINT, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(trace) })
-  if (!res.ok) throw new Error(`${ENDPOINT} answered ${res.status}: ${(await res.text()).slice(0, 120)}`)
-  return (await res.json()).id
+  try {
+    const res = await fetch(ENDPOINT, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(trace) })
+    if (!res.ok) throw new Error(`${ENDPOINT} answered ${res.status}: ${(await res.text()).slice(0, 120)}`)
+    return (await res.json()).id
+  } catch (err) {
+    reportWarning(`[trace] upload failed: ${err.message}`)
+    throw err
+  }
 }
 
 /** A text strip floating below the gaze, shared by the traces; redrawn only when the text changes so it stays one draw call. */

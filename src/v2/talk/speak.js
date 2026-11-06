@@ -1242,7 +1242,7 @@ export class Conversation {
   /** The line for `claim` of `fact`: toned, with the deer's `{town}` and `{owner}` filled in and the way to the town pointed out. */
   _loreLine(claim, topic, fact) {
     const { world } = this.ctx
-    const named = claim.replace(/\{owner\}/g, world.person(world.deer.owner).name).replace(/\{town\}/g, world.towns[world.deer.town].name)
+    const named = claim.replace(/\{owner\}/g, () => world.person(world.deer.owner).name).replace(/\{town\}/g, () => world.towns[world.deer.town].name)
     const text = this.tone === 'curt' ? named.replace(/^([^.!?]*[.!?]).*$/, '$1') : named
     const about = [{ kind: 'lore', topic }, ...this._named(fact.unlocks)]
     if (!claim.includes('{town}')) return { text, gesture: 'talk-gesture', about }

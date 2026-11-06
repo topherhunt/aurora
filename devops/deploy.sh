@@ -17,10 +17,14 @@ report_times() {
   echo "==> Deploy total: $(mmss ${SECONDS})"
 }
 trap report_times EXIT
+( cd "${REPO_ROOT}" && node scripts/check-relay-store.mjs >/dev/null && node scripts/check-talk.mjs >/dev/null && node scripts/check-music.mjs >/dev/null && node scripts/check-crabs.mjs >/dev/null ) || { echo >&2 "ERROR: a gate failed; not deploying"; exit 1; }
+step_done "gates"
 ( cd "${REPO_ROOT}" && npm run build )
 step_done "build"
 ( cd "${REPO_ROOT}" && node scripts/bake-cards.mjs ) || { echo >&2 "ERROR: card bake failed; not deploying"; exit 1; }
 step_done "card bake"
+( cd "${REPO_ROOT}" && node scripts/check-room-boot.mjs ) || { echo >&2 "ERROR: the build does not get through a room swap; not deploying"; exit 1; }
+step_done "room boot"
 ( cd "${REPO_ROOT}" && printf '{"commit":"%s","dirtyFiles":%s}\n' "$(git rev-parse --short HEAD)" "$(git status --porcelain | wc -l | tr -d ' ')" > dist/build.json )
 if [ "${DEPLOY_USER}" = root ]; then RSYNC_PATH=rsync; else RSYNC_PATH="sudo rsync"; fi
 # Compared by content and without -t: every build restamps every file, and Caddy's ETag is mtime + size, so carrying the build's times over would make the whole site look changed to every browser after every deploy.

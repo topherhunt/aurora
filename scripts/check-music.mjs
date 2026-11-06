@@ -17,7 +17,7 @@
 // under the ambience. That needs ears.
 
 import fs from 'node:fs'
-import { Music, POOLS, ALOFT_M, PAUSE_S, LEVEL, MUSIC_VOLUMES, FADE_OUT_S, FADE_IN_S, LATE_S, INDOOR_GAIN, poolFor, musicFromWire } from '../src/v2/audio/music.js'
+import { Music, EVENTS_MAX, POOLS, ALOFT_M, PAUSE_S, LEVEL, MUSIC_VOLUMES, FADE_OUT_S, FADE_IN_S, LATE_S, INDOOR_GAIN, poolFor, musicFromWire } from '../src/v2/audio/music.js'
 
 let failures = 0
 const check = (ok, label, detail = '') => {
@@ -70,9 +70,15 @@ function fakeElements() {
   const els = []
   const createElement = (url) => {
     const el = {
-      src: url, preload: '', currentTime: 0, volume: 1, paused: true, ended: false, error: null, plays: 0,
-      play() { this.paused = false; this.ended = false; this.plays++; return Promise.resolve() },
-      pause() { this.paused = true },
+      src: url, preload: '', currentTime: 0, volume: 1, paused: true, ended: false, error: null, plays: 0, readyState: 4, networkState: 1, listeners: new Map(), refuse: null,
+      play() {
+        if (this.refuse !== null) return Promise.reject(this.refuse)
+        this.paused = false; this.ended = false; this.plays++
+        return Promise.resolve()
+      },
+      pause() { if (this.paused) return; this.paused = true; this.fire('pause') },
+      addEventListener(type, fn) { this.listeners.set(type, fn) },
+      fire(type) { this.listeners.get(type)() },
     }
     els.push(el)
     return el
@@ -84,9 +90,10 @@ const mulberry = (a) => () => { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Math.i
 const STEP = 0.1
 const make = (seed = 1) => {
   const engine = fakeEngine(), f = fakeElements()
-  const music = new Music({ engine, createElement: f.createElement, random: mulberry(seed) })
+  const reported = []
+  const music = new Music({ engine, createElement: f.createElement, random: mulberry(seed), report: (m) => reported.push(m) })
   // `world` stands in for clock.seconds, a room's hour from long before she came.
-  const m = { engine, music, ...f, world: 5000 }
+  const m = { engine, music, reported, ...f, world: 5000 }
   m.step = (pool, indoors = false, lead = null) => { m.world += STEP; music.update(STEP, { pool, indoors, seconds: m.world, lead }) }
   /** Steps in `pool` until a song plays or `limit` seconds pass: the seconds it took, or null. */
   m.until = (pool, limit, indoors = false, lead = null) => {
@@ -177,13 +184,48 @@ console.log('player')
   // A failed load is said, and the player goes on to the next silence.
   const e = make(5)
   e.until('caverns', PAUSE_S[1] + 1)
-  const err = console.error
-  let said = 0
-  console.error = () => { said++ }
-  e.music.playing.track.el.error = { code: 4 }
+  e.music.playing.track.el.error = { code: 4, message: 'no decoder' }
   e.step('caverns')
-  console.error = err
-  check(said === 1 && e.music.playing === null, 'a song that fails to load is reported and skipped')
+  check(e.reported.length === 1 && e.reported[0].includes('no decoder') && e.music.playing === null, 'a song that fails to load is reported and skipped', e.reported.join(' | '))
+
+  {
+  // What the browser does to an element on its own is heard.
+  const w = make(6)
+  w.until('caverns', PAUSE_S[1] + 1)
+  const { el } = w.music.playing.track
+  el.currentTime = 12.34
+  el.fire('playing')
+  el.fire('stalled')
+  const said = w.music.snapshot().events
+  check(said.map((x) => x.type).join() === 'playing,stalled' && said[1].at === 12.3 && said[1].ready === 4 && said[1].net === 1 && said[1].song === el.src.slice(el.src.lastIndexOf('/') + 1), 'an element event is logged with the song, where it stood and its load states', JSON.stringify(said))
+  check(w.music.snapshot().events.length === 0, 'each event reaches one snapshot only')
+  for (let i = 0; i < EVENTS_MAX + 5; i++) el.fire('waiting')
+  check(w.music.snapshot().events.length === EVENTS_MAX, `the events wait for a snapshot capped at ${EVENTS_MAX}`)
+  check(w.reported.length === 0, 'a song merely buffering is no warning', w.reported.join(' | '))
+  el.pause()
+  check(w.reported.length === 1 && w.reported[0].includes('the browser paused') && w.music.snapshot().events.at(-1).type === 'pause', 'a pause the music did not ask for is reported', w.reported.join(' | '))
+  el.paused = false
+  el.ended = true
+  el.fire('pause')
+  check(w.reported.length === 1, 'the pause a song ends on is no warning', w.reported.join(' | '))
+
+  const q = make(7)
+  q.until('forest-day', PAUSE_S[1] + 1)
+  for (let i = 0; i < (FADE_OUT_S + 1) / STEP; i++) q.step('caverns')
+  check(q.els.some((x) => x.paused) && q.reported.length === 0, 'the pause that ends a fade-out is no warning', q.reported.join(' | '))
+
+  const r = make(8)
+  const made = r.music.createElement
+  r.music.createElement = (url) => Object.assign(made(url), { refuse: new DOMException('play() can only be initiated by a user gesture', 'NotAllowedError') })
+  r.until('caverns', PAUSE_S[1] + 1)
+  await Promise.resolve(); await Promise.resolve()
+  check(r.reported.length === 1 && r.reported[0].includes('NotAllowedError') && r.reported[0].includes('user gesture'), 'a refused play() is reported with the reason it gave', r.reported.join(' | '))
+  check(r.music.snapshot().events.some((x) => x.type === 'refused' && x.why.startsWith('NotAllowedError')), 'and the refusal reaches the trace')
+
+  const n = make(9)
+  for (let i = 0; i < (PAUSE_S[1] + 5) / STEP; i++) n.music.update(STEP, { pool: null, indoors: false, seconds: i * STEP, lead: { pool: 'caverns', song: 1, startS: 0 } })
+  check(n.els.length === 0, 'standing in no pool, as ?nosongs does, makes no element at all, even with an owner playing')
+  }
 
   let threw = false
   try { e.music.update(STEP, { pool: 'swamp', indoors: false, seconds: 0, lead: null }) } catch { threw = true }

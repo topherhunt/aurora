@@ -850,6 +850,21 @@ const cavesAll = world.towns.flatMap((t) => t.minds).filter((m) => m.cls !== 'ch
 check(cavesAll.some((t) => /rabbit/i.test(t) && /(lost|child)/i.test(t)), 'someone tells of getting lost in a cave as a child and being led out by a pet rabbit', cavesAll.find((t) => /rabbit/i.test(t)))
 check(cavesAll.some((t) => /fox/i.test(t) && /smell gems/i.test(t)), 'someone tells of a fox that could smell gems in the caves', cavesAll.find((t) => /fox/i.test(t)))
 
+// A glade's talk: main.js builds its TalkWorld with no towns at all.
+const glade = new TalkWorld(SEED, [])
+check(glade.deer === null && glade.roosts.length === 0, 'a world with no towns has no deer town and no roosts')
+check(glade.seatDeer([]) === null, 'seating the deer among no towns seats nothing, as a glade with roosts does')
+const gladeCtx = { ...ctxAt({ x: 0, z: 0 }), world: glade }
+for (const m of leaf) {
+  const conv = new Conversation(m, gladeCtx)
+  conv.opener()
+  conv.say('talk:self')
+}
+const unspeakable = Object.keys(LORE).filter((topic) => {
+  try { for (const m of leaf.slice(0, 4)) { const conv = new Conversation(m, gladeCtx); for (let i = 0; i < 8; i++) conv.say(`lore:${topic}`) } return false } catch (err) { console.error(`lore:${topic}: ${err.message}`); return true }
+})
+check(unspeakable.length === 0, 'a leafkin in a glade answers every topic of lore, there being no deer town to name', unspeakable.join(', '))
+
 // Furious leafkin of a glade she wronged.
 const fl = leaf[0]
 const furyCtx = (witness) => ctxAt({ x: 0, z: 0 }, { wronged: true, witness })

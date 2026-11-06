@@ -50,11 +50,13 @@ export class TalkWorld {
   }
 
   /**
-   * Seats the roosts near the towns, `sites`, and the town whose man took credit for a dragon his pet deer fought off: the one nearest any of `sites` (roosts, `{ x, z }`), else a seeded pick. Sets and returns `deer`, `{ town, owner }`, `owner` that town's grown-up of greatest boast.
+   * Seats the roosts near the towns, `sites`, and the town whose man took credit for a dragon his pet deer fought off: the one nearest any of `sites` (roosts, `{ x, z }`), else a seeded pick. Sets and returns `deer`, `{ town, owner }`, `owner` that town's grown-up of greatest boast, or null in a world with no towns (a glade).
    */
   seatDeer(sites) {
     this.roosts = sites ?? []
     this._news.clear()
+    this.deer = null
+    if (this.towns.length === 0) return null
     let town
     if (sites === null || sites.length === 0) town = Math.min(this.towns.length - 1, (mulberry32(hash32(this.seed, 0xdee7))() * this.towns.length) | 0)
     else {

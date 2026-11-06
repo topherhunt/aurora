@@ -22,8 +22,13 @@
 // speed (_notes/perf-ledger.md, The malaise). So a song's level is its
 // el.volume, set each frame: its fade times the room, the Music row
 // (MUSIC_VOLUMES) and the Sound row (engine.muted). No three, no DOM beyond
-// the elements: the gate hands in a fake engine, a fake element factory and a
-// seeded random.
+// the elements: the gate hands in a fake engine, a fake element factory, a
+// seeded random and its own `report`.
+//
+// THE ELEMENTS ARE WATCHED. The browser can pause or refuse a song on its own,
+// and the page sees that only here: each element's EL_EVENTS go into `events`,
+// which the ambient traces drain (snapshot), and a refused play() or a pause
+// nobody asked for also goes to `report`.
 // ---------------------------------------------------------------------------
 
 /** Each pool's songs, public/-relative under music/<pool>/. check-music.mjs pins these to the folders on disk; the wire carries a song as its index here. poolFor() never names `climbing` yet. */
@@ -55,6 +60,10 @@ export const INDOOR_GAIN = 0.7
 export const INDOOR_TAU = 0.3
 /** The settings panel's Music row, in the order a press steps through: a multiplier on LEVEL. */
 export const MUSIC_VOLUMES = [{ name: 'On', gain: 1 }, { name: '50%', gain: 0.5 }, { name: 'Off', gain: 0 }]
+/** What an element is heard saying, and how many of those wait for the next snapshot. */
+const EL_EVENTS = ['play', 'playing', 'pause', 'waiting', 'stalled', 'suspend', 'seeking', 'seeked', 'error', 'ended']
+export const EVENTS_MAX = 32
+const r1 = (v) => (Number.isFinite(v) ? Math.round(v * 10) / 10 : null)
 
 /** Metres above the ground or water past which no song plays. */
 export const ALOFT_M = 40
@@ -83,16 +92,19 @@ export class Music {
    * @param createElement  url -> an HTMLMediaElement (or the gate's fake); `new Audio(url)`.
    * @param random         () -> [0, 1); Math.random.
    * @param volume         the Music row's multiplier, one of MUSIC_VOLUMES.
+   * @param report         message -> void: where a misbehaving element is told of (log-ship.js reportWarning).
    */
-  constructor({ engine, createElement = (url) => new Audio(encodeURI(url)), random = Math.random, volume = 1 }) {
+  constructor({ engine, createElement = (url) => new Audio(encodeURI(url)), random = Math.random, volume = 1, report }) {
     if (!engine) throw new Error('Music: missing engine')
+    if (!report) throw new Error('Music: missing report')
+    this.report = report
     this.engine = engine
     this.createElement = createElement
     this.random = random
     this.fader = volume
     // The indoor multiplier, easing to INDOOR_GAIN or 1.
     this.room = 1
-    // url -> { el, url, level, slope }: `level` is its fade, moving `slope` a second.
+    // url -> { el, url, level, slope, pausing }: `level` is its fade, moving `slope` a second; `pausing` that the next pause is ours.
     this.tracks = new Map()
     this.silence = this._rollPause()
     // { track, pool, song, startS } while a song plays; the fading tracks with the seconds each has left.
@@ -104,6 +116,7 @@ export class Music {
     this.heard = null
     // performance.now() when the last song ended or began its fade, for the traces (snapshot).
     this.stoppedAt = null
+    this.events = []
   }
 
   setVolume(gain) {
@@ -119,10 +132,21 @@ export class Music {
     if (t === undefined) {
       const el = this.createElement(url)
       el.preload = 'auto'
-      t = { el, url, level: 0, slope: 0 }
+      t = { el, url, level: 0, slope: 0, pausing: false }
       this.tracks.set(url, t)
+      for (const type of EL_EVENTS) el.addEventListener(type, () => this._heard(t, type))
     }
     return t
+  }
+
+  /** Element event `type` on `track`; `why` what a refused play() said. */
+  _heard(track, type, why = null) {
+    const { el, url } = track
+    this.events.push({ t: r1(performance.now() / 1000), song: url.slice(url.lastIndexOf('/') + 1), type, at: r1(el.currentTime), ready: el.readyState, net: el.networkState, why })
+    if (this.events.length > EVENTS_MAX) this.events.shift()
+    if (type !== 'pause') return
+    if (!track.pausing && !el.ended) this.report(`[music] the browser paused ${url}`)
+    track.pausing = false
   }
 
   _sound(track) {
@@ -140,7 +164,10 @@ export class Music {
     track.el.currentTime = offset
     this.playing = { track, pool, song, startS }
     const p = track.el.play()
-    if (p && typeof p.catch === 'function') p.catch((err) => console.error(`[music] ${track.url} would not play:`, err))
+    if (p && typeof p.catch === 'function') p.catch((err) => {
+      this._heard(track, 'refused', `${err.name}: ${err.message}`)
+      this.report(`[music] ${track.url} would not play: ${err.name}: ${err.message}`)
+    })
   }
 
   _fade() {
@@ -151,10 +178,9 @@ export class Music {
     this.stoppedAt = performance.now()
   }
 
-  /** For the ambient traces: the song and where it is, the silence left, seconds since the last song stopped, and how many of the made elements are sounding. */
+  /** For the ambient traces: the song and where it is, the silence left, seconds since the last song stopped, how many of the made elements are sounding, and the element events since the last snapshot, which leave `events` here. */
   snapshot() {
     const p = this.playing
-    const r1 = (v) => (Number.isFinite(v) ? Math.round(v * 10) / 10 : null)
     let live = 0
     for (const t of this.tracks.values()) if (!t.el.paused) live++
     return {
@@ -169,6 +195,7 @@ export class Music {
       elements: this.tracks.size,
       live,
       fading: this.fading.length,
+      events: this.events.splice(0),
     }
   }
 
@@ -193,6 +220,7 @@ export class Music {
       if (f.left > 0) return true
       f.track.level = 0
       f.track.slope = 0
+      f.track.pausing = !f.track.el.paused
       f.track.el.pause()
       return false
     })
@@ -202,7 +230,7 @@ export class Music {
     }
     if (this.playing !== null) {
       const { el, url } = this.playing.track
-      if (el.error) console.error(`[music] ${url} failed to load:`, el.error)
+      if (el.error) this.report(`[music] ${url} failed to load: ${el.error.code} ${el.error.message}`)
       if (el.error || el.ended) {
         this.playing = null
         this.stoppedAt = performance.now()
