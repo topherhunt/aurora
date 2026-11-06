@@ -395,7 +395,7 @@ export class Castles {
         for (const job of this._held) this.worker.postMessage(job)
         this._held = null
       }
-      this.worker.onerror = (e) => { throw new Error(`Castles: the worker failed: ${e.message}`) }
+      this.worker.onerror = (e) => { throw new Error(`Castles: the worker failed at ${e.filename}:${e.lineno}: ${e.message}`) }
     }
     const id = ++this._job
     this.live.set(s.id, { site: s, state: 'building', job: id, shown: false })

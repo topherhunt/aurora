@@ -9,8 +9,7 @@ import { CASTLE, LADDER } from './layout.js'
 import { courtProps, roofProps, roomProps, roomPlan, PARTITION } from './furnish.js'
 import { SEG, SHAFT, shaftsOf, SPIRAL } from './spiral.js'
 import { castleWindows, faceShade, interiorLight, PANE } from './light.js'
-import { Mesher as HouseMesher, frame, kit } from '../render/interior.js'
-import { bedMesh } from '../render/town-interior.js'
+import { Mesher as HouseMesher, bedMesh, frame, kit } from '../render/house-mesher.js'
 
 const C = CASTLE.cell, H = CASTLE.storey, S = CASTLE.scale, V = CASTLE.tall
 // Metres of mesh per stone tile (public/buildings/castle_stone.webp, about 30 cm courses).
@@ -573,7 +572,7 @@ const HIGH = new Set(['chandelier', 'banner', 'tapestry', 'herbs', 'sconce', 'sh
 /** A furnish.js prop record drawn from primitives in its own frame: u along its width, v along its depth (its back at -d/2),
  * y up from its floor. Everything is planks but the well's stone. */
 export const BED_TOP = 0.55
-/** The house bed (render/town-interior.js bedMesh) in prop o's place, its headboard at -v, drawn flat into m's slots and light. */
+/** The house bed (render/house-mesher.js bedMesh) in prop o's place, its headboard at -v, drawn flat into m's slots and light. */
 function houseBed(m, o, posts) {
   const M = { grain: new HouseMesher(), linen: new HouseMesher() }, rng = mulberry32(Math.abs(Math.floor(o.x * 61.3 + o.z * 89.9)) + 1)
   const col = { wood: m.tint(DARKWOOD), mattress: m.tint(CLOTH.map((v) => v * 0.8), 0.05), blanket: m.tint(dye(o), 0.08), linen: m.tint(CLOTH, 0.05) }

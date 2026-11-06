@@ -119,6 +119,11 @@ export function reportLog(message) {
   else postLog(message, 'log')
 }
 
+/** The error that just ended the session. A headset crash leaves nothing else behind, so a deployed build posts its stack to the relay's /log, as level 'warn' prefixed FATAL; dev already ships it through console.error. Call it once per crash. */
+export function reportFatal(err) {
+  if (!import.meta.env.DEV) postLog(`FATAL ${String(err?.stack ?? err).slice(0, MESSAGE_CAP)}`, 'warn')
+}
+
 function postLog(message, level) {
   fetch('/log', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ message, level }), keepalive: true }).catch(() => {})
 }

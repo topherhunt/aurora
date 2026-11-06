@@ -31,7 +31,7 @@ import { Editor, TOOL_KEYS, TOOLS } from './edit/editor.js'
 import { raymarchGround, screenRay, pointerNdc, pickProp } from './edit/pick.js'
 import { Panel } from './ui/panel.js'
 import * as persist from './edit/persist.js'
-import { installLogShip, reportLog, reportWarning } from './log-ship.js'
+import { installLogShip, reportFatal, reportLog, reportWarning } from './log-ship.js'
 import { cardStats, loadBakedCards, packCards, recordCards } from '../props/card-cache.js'
 import { lazyLoad, openLoads } from './lazy-load.js'
 import { PerfTrace, postTrace, r2 } from './perf-trace.js'
@@ -460,6 +460,7 @@ function reportRuntimeError(err) {
     return
   }
   fatalError = err
+  reportFatal(err)
   bootFail(err)
   exitVR()
   // Belt and braces, and the order matters: if the session refuses to end, the
