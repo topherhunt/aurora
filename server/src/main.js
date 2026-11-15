@@ -25,12 +25,18 @@ const TRACE_DIR = resolve(process.env.TRACE_DIR || join(import.meta.dirname, '..
 const TRACE_MAX_BYTES = 1 << 20
 const TRACE_MAX_FILES = 500
 const BUILD_FILE = resolve(import.meta.dirname, '../../dist/build.json')
+let toldNoBuildFile = false
 
+// deploy.sh writes BUILD_FILE after its gates and build, so a local or gate-run server has none.
 function buildInfo() {
   try {
     return JSON.parse(readFileSync(BUILD_FILE, 'utf8'))
   } catch (err) {
-    console.error(`[trace] no build info at ${BUILD_FILE}: ${err.message}`)
+    if (err.code !== 'ENOENT') console.error(`[trace] unreadable build info at ${BUILD_FILE}: ${err.message}`)
+    else if (!toldNoBuildFile) {
+      toldNoBuildFile = true
+      console.log(`[trace] No build info at ${BUILD_FILE} (deploy.sh writes it after the build). Tagging traces as commit "unknown".`)
+    }
     return { commit: 'unknown', dirtyFiles: 0 }
   }
 }
