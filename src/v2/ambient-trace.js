@@ -5,6 +5,7 @@
 //               random wait; each environment at most twice a session, PLACE_REPEAT_MS apart.
 //   'flight' -- flying faster than FAST_MPS for the whole capture, at most once per FLIGHT_EVERY_MS.
 //   'slow'   -- SLOW.run windows in a row over SLOW.factor x the session's median, with the lead-up kept.
+//   'crash'  -- the error that ended the session (main.js reportRuntimeError), with whatever the ring holds.
 // Anything that would skew the windows -- out of XR, the panel open, the battery or the manual recorder
 // running, a pause past a second -- empties the ring. Read with `node scripts/trace-report.mjs --ambient`.
 
@@ -44,6 +45,12 @@ class DeviceProbe {
           .observe('cpu', { sampleInterval: 1000 }).catch((err) => { this.pressure = `refused: ${err.message}` })
       } catch (err) { this.pressure = `refused: ${err.message}` }
     }
+    // The OS build and model, to tell two headsets of one kind apart.
+    this.platform = 'unsupported'
+    if (navigator.userAgentData && navigator.userAgentData.getHighEntropyValues) {
+      this.platform = 'pending'
+      navigator.userAgentData.getHighEntropyValues(['platformVersion', 'model']).then(({ platform, platformVersion, model }) => { this.platform = { platform, platformVersion, model } }, (err) => { this.platform = `refused: ${err.message}` })
+    }
   }
 
   // Chrome buckets performance.memory and refreshes it rarely, so the heap is a magnitude, not a trend.
@@ -53,6 +60,7 @@ class DeviceProbe {
       heapMb: m === undefined ? 'unsupported' : Math.round(m.usedJSHeapSize / 1048576),
       heapLimitMb: m === undefined ? 'unsupported' : Math.round(m.jsHeapSizeLimit / 1048576),
       battery: typeof b === 'string' ? b : { level: r2(b.level), charging: b.charging },
+      platform: this.platform,
     }
   }
 }
@@ -239,6 +247,27 @@ export class AmbientTrace {
     const send = () => this.upload(trace)
     if (window.requestIdleCallback) requestIdleCallback(send, { timeout: 5000 })
     else setTimeout(send, 0)
+  }
+
+  /** The session has just died of `err`: the ring's tail, the error, and the sound and memory as they stand, uploaded at once. There may be no windows (a crash before play, or with the menu open). */
+  crash(err) {
+    const now = performance.now()
+    const samples = this.ring.slice(-SLOW.windows)
+    const t0 = samples.length > 0 ? samples[0].at - WINDOW_MS : now
+    return this.upload({
+      mode: 'ambient',
+      trigger: 'crash',
+      env: this.env.key,
+      session: this.session,
+      error: String(err && err.stack || err).slice(0, 4000),
+      startedAt: new Date(Date.now() - (now - t0)).toISOString(),
+      seconds: r2((now - t0) / 1000),
+      context: this.host.context(),
+      device: this.probe.snapshot(),
+      sound: this.host.sound(),
+      mem: this.host.mem(),
+      samples: samples.map(({ at, ...s }) => ({ ...s, t: r2((at - t0) / 1000) })),
+    })
   }
 
   async upload(trace) {

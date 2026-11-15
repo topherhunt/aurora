@@ -14,33 +14,30 @@
 // FADE_IN_S when joined late, and no song of its own while the owner is
 // silent. Out of the owner's pool it runs its own, from a fresh silence.
 //
-// THE SONGS ARE STREAMED, NOT DECODED: a decoded three-minute song is 60 MB of
-// PCM. Each is an HTMLMediaElement made the first time it is drawn.
+// A SONG IS A BufferSong (buffer-song.js), NOT AN <audio> ELEMENT: a playing
+// media element held one Quest 2's whole process at a third of its speed
+// (_notes/perf-ledger.md, The malaise). Music uses only the HTMLMediaElement
+// members a BufferSong also has, so `?songs=element` (main.js) can hand it
+// real elements for an A/B on that headset. A song's level is its `volume`,
+// set each frame: its fade times the room, the Music row (MUSIC_VOLUMES) and
+// the Sound row (engine.muted). No three, no DOM: the gate hands in a fake
+// engine, a fake element factory, a seeded random and its own `report`.
 //
-// THEY STAY OUT OF THE AUDIOCONTEXT. Fed through createMediaElementSource, a
-// playing song held one Quest 2's audio clock and whole process at about half
-// speed (_notes/perf-ledger.md, The malaise). So a song's level is its
-// el.volume, set each frame: its fade times the room, the Music row
-// (MUSIC_VOLUMES) and the Sound row (engine.muted). No three, no DOM beyond
-// the elements: the gate hands in a fake engine, a fake element factory, a
-// seeded random and its own `report`.
-//
-// THE ELEMENTS ARE WATCHED. The browser can pause or refuse a song on its own,
-// and the page sees that only here: each element's EL_EVENTS go into `events`,
-// which the ambient traces drain (snapshot), and a refused play() or a pause
-// nobody asked for also goes to `report`.
+// THE SONGS ARE WATCHED. Each one's EL_EVENTS go into `events`, which the
+// ambient traces drain (snapshot); a refused play() or a pause nobody asked
+// for also goes to `report`.
 // ---------------------------------------------------------------------------
 
-/** Each pool's songs, public/-relative under music/<pool>/. check-music.mjs pins these to the folders on disk; the wire carries a song as its index here. poolFor() never names `climbing` yet. */
+/** Each pool's songs, public/-relative under music/<pool>/, every one an mp3 (buffer-song.js cuts mp3 frames). check-music.mjs pins these to the folders on disk; the wire carries a song as its index here. poolFor() never names `climbing` yet. */
 export const POOLS = {
-  'castle-day': ['Stone Reverberating 1.m4a', 'Stone Reverberating 2.m4a', 'Stone Reverberating 3.m4a'],
-  'castle-night': ['Pas de Pierre 1-.m4a', 'Pas de Pierre 2+.m4a'],
+  'castle-day': ['Stone Reverberating 1.mp3', 'Stone Reverberating 2.mp3', 'Stone Reverberating 3.mp3'],
+  'castle-night': ['Pas de Pierre 1-.mp3', 'Pas de Pierre 2+.mp3'],
   caverns: ['Abyss 1.mp3', 'Abyss 2.mp3', 'Abyss 3.mp3', 'Abyss 4.mp3', 'Caverns 5.mp3', 'Caverns 6.mp3'],
   'forest-day': ['Home Beyond the Vale - 1.mp3', 'Home Beyond the Vale - 2.mp3', 'Home Beyond the Vale - 4 - compass.mp3', 'Home Beyond the Vale - 5.mp3', 'Home Beyond the Vale - 6 - every day.mp3', 'Home Beyond the Vale - 8 - only stories.mp3'],
   'forest-night': ['mirror moors 1.mp3', 'mirror moors 2.mp3', 'mirror moors 3.mp3', 'mirror moors 4.mp3', 'mirror moors 5.mp3'],
   'human-town-day': ['02 Clockwork Continent.mp3', 'Salt and Copper - Meridians.mp3', 'The Ship Awaits - 4 - seaspray, victory.mp3'],
   'human-town-night': ['05 Day after Day.mp3', 'The Ship Awaits - 2 - dogs and children, peace.mp3'],
-  climbing: ['Windstrong 1-.m4a', 'Windstrong 2+.m4a', 'Windstrong 3+.m4a'],
+  climbing: ['Windstrong 1-.mp3', 'Windstrong 2+.mp3', 'Windstrong 3+.mp3'],
   'leafkin-glade': ['Caverns 1.mp3', 'Caverns 2.mp3', 'Caverns 3.mp3', 'Caverns 4.mp3', 'OH - Swamp - Soft raindrops.mp3'],
   'snow-day': ['OH - Snow - White Silence 1.mp3', 'OH - Snow - White Silence 2.mp3', 'The Ship Awaits - bonechill, snow and swamp.mp3'],
   'snow-night': ['Nighttime snowstorm ambience (loop).mp3'],
@@ -89,13 +86,14 @@ export function musicFromWire(w) {
 export class Music {
   /**
    * @param engine         a SoundEngine (or the gate's fake), read for `muted`.
-   * @param createElement  url -> an HTMLMediaElement (or the gate's fake); `new Audio(url)`.
+   * @param createElement  url -> a BufferSong, an HTMLMediaElement or the gate's fake.
    * @param random         () -> [0, 1); Math.random.
    * @param volume         the Music row's multiplier, one of MUSIC_VOLUMES.
    * @param report         message -> void: where a misbehaving element is told of (log-ship.js reportWarning).
    */
-  constructor({ engine, createElement = (url) => new Audio(encodeURI(url)), random = Math.random, volume = 1, report }) {
+  constructor({ engine, createElement, random = Math.random, volume = 1, report }) {
     if (!engine) throw new Error('Music: missing engine')
+    if (!createElement) throw new Error('Music: missing createElement')
     if (!report) throw new Error('Music: missing report')
     this.report = report
     this.engine = engine

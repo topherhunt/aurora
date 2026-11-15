@@ -326,6 +326,13 @@ check(pitched > 1000 && arched / pitched > 0.9, 'a pitched fish arcs into its cl
   fish.follow(0, LEVEL + 1.6, 0)
   check(fish.startled([]).length === 0, 'the beds only following her list nobody')
   for (let i = 0; i < 500 && !fish.startles.length; i++) step(0, LEVEL + 1.6, 0)
+  // A fish whose place is not a number is kept from the ear, which throws on one, and reported with its state.
+  const lost = fish.pos(fish.startles[0]), wasX = lost.x, reports = []
+  fish.report = (m) => reports.push(m)
+  lost.x = NaN
+  check(!fish.startled([]).includes(lost) && reports.length === 1 && reports[0].includes('x=NaN') && reports[0].includes('k=['), 'a startled fish with no finite place is not listed, and is reported with its leg', reports.join(' | ').slice(0, 160))
+  lost.x = wasX
+  check(fish.startled([]).includes(lost) && reports.length === 1, 'and one with a place is listed without a report')
   fish.batch.visible = false
   check(fish.startles.length > 0 && fish.startled([]).length === 0, 'a hidden layer lists nobody')
   fish.batch.visible = true

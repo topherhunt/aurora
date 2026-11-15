@@ -165,7 +165,7 @@ export class SoundEngine {
     this.ctx = ctx
     this.master = ctx.createGain()
     this.master.connect(ctx.destination)
-    // The songs play outside this graph (music.js) and read this for the Sound row.
+    // The songs feed `master` (buffer-song.js); music.js also reads this for the Sound row.
     this.muted = false
     this.air = ctx.createGain()
     this.walls = ctx.createBiquadFilter()

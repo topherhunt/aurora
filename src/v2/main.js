@@ -170,6 +170,7 @@ import { SoundEngine } from './audio/sound-engine.js'
 import { WorldSense } from './audio/sense.js'
 import { Ambience, RATE, RULES as SOUND_RULES, SOUNDS } from './audio/ambience.js'
 import { Music, MUSIC_VOLUMES, musicFromWire, poolFor } from './audio/music.js'
+import { BufferSong, decoded } from './audio/buffer-song.js'
 import { BED_REACH_M, Health, MAX_HP, SLEEP, Sleep, besideBed, fallDamage, feetOnBed, hoursToBoundary, inBed, leadsSleep, liesOn, rayHitsBed } from './vitals.js'
 import { VitalsHud, heartbeatBuffer } from './render/vitals-hud.js'
 import { WarnMark } from './render/warn-mark.js'
@@ -417,6 +418,8 @@ const bootFail = (err) => {
 // below); reportRuntimeError still runs bootFail unconditionally, since it
 // also covers the flatscreen case.
 let showQuestRuntimeError = null
+// Set once the ambient trace exists: uploads its last windows with the error (AmbientTrace.crash).
+let uploadCrashTrace = null
 
 // The first error to arrive, held forever. Two things read it: tick(), which
 // stops dead (a throw inside A-Frame's tick fires window.onerror EVERY frame
@@ -461,6 +464,12 @@ function reportRuntimeError(err) {
   }
   fatalError = err
   reportFatal(err)
+  // In a try: the world the trace describes is the one that just broke, and the overlay below must still come up.
+  try {
+    if (uploadCrashTrace) uploadCrashTrace(err)
+  } catch (traceErr) {
+    console.error('[v2] could not cut a crash trace', traceErr)
+  }
   bootFail(err)
   exitVR()
   // Belt and braces, and the order matters: if the session refuses to end, the
@@ -4072,8 +4081,9 @@ let panel = null
 // the frame loop runs silent rather than half-voiced. See bootWorld.
 let sound = null
 let ambience = null
-// The score (audio/music.js): made once with the engine and kept across rooms, so its silences run on through a room swap. `?nosongs` stands her in no pool, so no song element is ever made.
+// The score (audio/music.js): made once with the engine and kept across rooms, so its silences run on through a room swap. `?nosongs` stands her in no pool, so no song is ever made; `?songs=element` plays them through <audio> elements, the malaise A/B (_notes/perf-ledger.md).
 const NO_SONGS = new URLSearchParams(location.search).has('nosongs')
+const SONG_ELEMENTS = new URLSearchParams(location.search).get('songs') === 'element'
 let music = null
 // The Music row's index into MUSIC_VOLUMES; it outlives `music`, which is made only once the sound loads.
 let musicVolume = 0
@@ -4127,7 +4137,7 @@ const perfTrace = new PerfTrace({
     return {
       at: { x: Math.round(player.rig.position.x), y: Math.round(player.rig.position.y), z: Math.round(player.rig.position.z) },
       clock: clock.clockText, weather: weatherLabel(), puppets: puppetMode(), flying: player.flying,
-      xr: renderer.xr.isPresenting, refreshHz: session ? session.frameRate ?? null : null, foveation: renderer.xr.getFoveation(),
+      xr: renderer.xr.isPresenting, refreshHz: session ? session.frameRate ?? null : null, offeredHz: session ? [...(session.supportedFrameRates ?? [])] : null, foveation: renderer.xr.getFoveation(),
       fbScale: FB_SCALE, multiDraw: hasMultiDraw(), failedPrograms: MULTIVIEW ? failedPrograms(renderer) : undefined, search: location.search, userAgent: navigator.userAgent,
       toggles: { ...questToggles },
     }
@@ -4435,7 +4445,7 @@ async function bootWorld() {
       sound.buffers.set('zoomBack', reversedBuffer(sound.ctx, sound.buffers.get('zoom')))
       sound.buffers.set('flaregunBack', reversedBuffer(sound.ctx, sound.buffers.get('flaregun')))
       buzz = startBuzz(sound)
-      music = new Music({ engine: sound, volume: MUSIC_VOLUMES[musicVolume].gain, report: reportWarning })
+      music = new Music({ engine: sound, createElement: SONG_ELEMENTS ? (url) => new Audio(encodeURI(url)) : (url) => new BufferSong({ engine: sound, url: encodeURI(url), report: reportWarning }), volume: MUSIC_VOLUMES[musicVolume].gain, report: reportWarning })
       window.v2music = music
       console.log(`[v2] sound: ${Object.keys(SOUNDS).length} clips loaded`); return true },
     (err) => { console.error('[v2] sound disabled:', err); return false },
@@ -6045,7 +6055,7 @@ async function buildRoom(room, at) {
   // before the mesh and cutouts arrive -- the pool stays empty until they do.
   // A village seeds them on the seed its build found a school for in its lake.
   await bootStep('fish')
-  fish = new Fish(scene, height, waterSurfaces, { seed: room.village ? roomSpec.fishSeed : seed, harm, swallow: swallowed })
+  fish = new Fish(scene, height, waterSurfaces, { seed: room.village ? roomSpec.fishSeed : seed, harm, swallow: swallowed, report: reportWarning })
   water.uniforms.uClarity.value.set(WATER.clarity, Math.sin((WATER.clarityAngle * Math.PI) / 180))
   for (const sp of fish.species) lighting.patch(sp.material, { mode: 'vertex', cacheKey: `v2-fish-${sp.id}` })
   fish.place(spawn.x, spawn.z)
@@ -7724,6 +7734,7 @@ const ambientTrace = new AmbientTrace({
   audio: () => sound === null ? null : sound.ctx,
   sound: () => sound === null ? null : {
     music: music === null ? null : music.snapshot(),
+    decoded: { slices: decoded.slices, ms: Math.round(decoded.ms) },
     oneShots: sound.oneShots,
     loops: sound.loops.size,
     sampleRate: sound.ctx.sampleRate,
@@ -7751,6 +7762,7 @@ const ambientTrace = new AmbientTrace({
   },
 })
 window.v2ambient = ambientTrace // console: `v2ambient.status()`
+uploadCrashTrace = (err) => ambientTrace.crash(err)
 let frames = 0
 let acc = 0
 let avgMs = 0

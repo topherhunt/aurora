@@ -2,8 +2,11 @@
 //
 //   node scripts/check-music.mjs
 //
-// POOLS is checked against the folders under public/music/, and poolFor
-// against every place and hour. The PLAYER runs against a fake engine and
+// POOLS is checked against the folders under public/music/ (every song an
+// mp3 that indexes whole), and poolFor against every place and hour. A
+// BufferSong (buffer-song.js) plays a built mp3 through a fake AudioContext:
+// its slices meet on the clock, two at most are held, and it seeks, pauses,
+// ends, fails and runs late as an element would. The PLAYER runs against a fake engine and
 // fake elements that record play/pause and their volume, driven
 // frame by frame: nothing before the first silence ends, a song from the pool
 // standing when it does, a silence in PAUSE_S after a song ends, a pool change
@@ -13,17 +16,22 @@
 // from the owner's world second, fading it in when late, starts none of its
 // own while the owner is silent, and runs its own silences outside it.
 //
-// What this can NOT check: that a browser streams the mp3s, or how they sit
-// under the ambience. That needs ears.
+// What this can NOT check: that a browser decodes a cut run of frames in step
+// with its neighbours (tmp/slice-probe.mjs asks a real Chrome), or how the
+// songs sit under the ambience. That needs ears.
 
 import fs from 'node:fs'
 import { Music, EVENTS_MAX, POOLS, ALOFT_M, PAUSE_S, LEVEL, MUSIC_VOLUMES, FADE_OUT_S, FADE_IN_S, LATE_S, INDOOR_GAIN, poolFor, musicFromWire } from '../src/v2/audio/music.js'
+import { BufferSong, indexMp3, FRAME, SLICE_S, LEAD, TAIL, XFADE_S, START_S } from '../src/v2/audio/buffer-song.js'
 
 let failures = 0
 const check = (ok, label, detail = '') => {
   if (!ok) failures++
   console.log(`${ok ? '  ok  ' : ' FAIL '} ${label}${detail ? `   ${detail}` : ''}`)
 }
+const near = (a, b) => Math.abs(a - b) < 1e-3
+// A seeded random, so the rolls repeat run to run.
+const mulberry = (a) => () => { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 2 ** 32 }
 
 // --- the pools -------------------------------------------------------------------
 console.log('pools')
@@ -32,8 +40,15 @@ console.log('pools')
   const dirs = fs.readdirSync(root, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name).sort()
   check(dirs.join() === Object.keys(POOLS).sort().join(), 'POOLS names every folder under public/music/ and no other', dirs.join(' '))
   for (const pool of dirs) {
-    const onDisk = fs.readdirSync(new URL(`${pool}/`, root)).filter((f) => /\.(mp3|m4a)$/.test(f)).sort()
-    check((POOLS[pool] ?? []).slice().sort().join('|') === onDisk.join('|'), `${pool}: POOLS lists exactly its ${onDisk.length} songs`)
+    const onDisk = fs.readdirSync(new URL(`${pool}/`, root)).filter((f) => /\.mp3$/.test(f)).sort()
+    check((POOLS[pool] ?? []).slice().sort().join('|') === onDisk.join('|'), `${pool}: POOLS lists exactly its ${onDisk.length} mp3s`)
+    // Every byte of each is a frame BufferSong can cut, bar a tag at either end.
+    for (const song of onDisk) {
+      const bytes = fs.readFileSync(new URL(`${pool}/${song}`, root))
+      const { sampleRate, offsets } = indexMp3(bytes)
+      const seconds = (offsets.length - 1) * FRAME / sampleRate
+      if (offsets[0] > 65536 || bytes.length - offsets.at(-1) > 128 || seconds < 60) check(false, `${pool}/${song} indexes whole`, `first frame at ${offsets[0]}, ${bytes.length - offsets.at(-1)} bytes unread, ${seconds.toFixed(0)} s`)
+    }
   }
 }
 
@@ -61,8 +76,172 @@ console.log('wire')
   check([undefined, null, ['swamp', 0, 0], ['snow-night', 1, 0], ['caverns', 0.5, 0], ['caverns', -2, 0], ['caverns', 0, NaN], ['caverns', 0]].every((w) => musicFromWire(w) === null), 'an unknown pool, a song out of range or a bad start reads as no lead')
 }
 
+// --- a buffer song ----------------------------------------------------------------
+// A built mp3: `frames` 384-byte frames (128 kbps, 48 kHz), behind an ID3v2 tag and an Info frame, before an ID3v1 tag.
+const FRAME_BYTES = 384
+function fakeMp3(frames) {
+  const id3 = 10 + 300, bytes = new Uint8Array(id3 + (frames + 1) * FRAME_BYTES + 128)
+  bytes.set([0x49, 0x44, 0x33, 4, 0, 0, 0, 0, 300 >> 7, 300 & 0x7f])
+  for (let i = 0; i <= frames; i++) bytes.set([0xff, 0xfb, 0x94, 0x00], id3 + i * FRAME_BYTES)
+  bytes.set([0x49, 0x6e, 0x66, 0x6f], id3 + 4 + 32)
+  bytes.set([0x54, 0x41, 0x47], id3 + (frames + 1) * FRAME_BYTES)
+  return bytes
+}
+// A context whose clock the gate turns: decodes resolve when `settle` is called (at once unless `hold`), sources end when the clock passes them.
+function fakeCtx() {
+  const param = () => ({ value: 1, ramps: [], setValueAtTime(v, t) { this.ramps.push(['set', v, t]) }, linearRampToValueAtTime(v, t) { this.ramps.push(['ramp', v, t]) } })
+  const node = () => ({ gain: param(), to: null, connect(n) { this.to = n }, disconnect() { this.to = null } })
+  const ctx = {
+    currentTime: 0, sampleRate: 48000, sources: [], decodes: [], waiting: [], hold: false, bad: false, short: 0, peak: 0,
+    createGain: node,
+    createBufferSource() {
+      const src = { ...node(), buffer: null, onended: null, when: null, offset: null, stopAt: Infinity, done: false,
+        start(when, offset) { this.when = when; this.offset = offset; ctx.sources.push(this) },
+        stop(when = ctx.currentTime) { this.stopAt = Math.min(this.stopAt, when) },
+        get endsAt() { return Math.min(this.stopAt, this.when + this.buffer.duration - this.offset) } }
+      return src
+    },
+    decodeAudioData(bytes) {
+      ctx.decodes.push(bytes.byteLength)
+      const length = bytes.byteLength / FRAME_BYTES * FRAME - ctx.short
+      return new Promise((res, rej) => { ctx.waiting.push(() => ctx.bad ? rej(new Error('no decoder')) : res({ length, duration: length / 48000 })) })
+    },
+  }
+  return ctx
+}
+const tick = async () => { for (let i = 0; i < 12; i++) await null }
+async function settle(ctx) {
+  await tick()
+  while (!ctx.hold && ctx.waiting.length > 0) { ctx.waiting.shift()(); await tick() }
+}
+/** Turns the clock `seconds` on in 50 ms steps, ending the sources it passes. */
+async function turn(ctx, seconds) {
+  for (const end = ctx.currentTime + seconds; ctx.currentTime < end - 1e-9;) {
+    ctx.currentTime += 0.05
+    for (const src of ctx.sources) if (!src.done && src.endsAt <= ctx.currentTime) { src.done = true; if (src.onended) src.onended() }
+    await settle(ctx)
+    ctx.peak = Math.max(ctx.peak, ctx.sources.filter((s) => !s.done).length + ctx.waiting.length)
+  }
+}
+function makeSong(frames, { fail = false } = {}) {
+  const ctx = fakeCtx(), master = {}, said = [], reported = [], fetched = []
+  const mp3 = fakeMp3(frames)
+  const fetch = async (url) => { fetched.push(url); if (fail) throw new Error('answered 404'); return mp3.buffer.slice(0) }
+  const song = new BufferSong({ engine: { ctx, master }, url: 'music/x/y.mp3', report: (m) => reported.push(m), fetch })
+  for (const type of ['play', 'playing', 'waiting', 'pause', 'ended', 'error']) song.addEventListener(type, () => said.push(type))
+  return { ctx, master, song, said, reported, fetched, mp3 }
+}
+
+console.log('buffer song')
+{
+  const N = Math.round(SLICE_S * 48000 / FRAME), SEC = FRAME / 48000
+  const index = indexMp3(fakeMp3(1234))
+  check(index.sampleRate === 48000 && index.offsets.length === 1235 && index.offsets[0] === 310 + FRAME_BYTES && index.offsets.at(-1) === 310 + 1235 * FRAME_BYTES, 'the index holds every frame between the ID3v2 tag with its Info frame and the ID3v1 tag')
+  let threw = false
+  try { indexMp3(new Uint8Array(4000)) } catch { threw = true }
+  check(threw, 'bytes with no mp3 frame throw')
+
+  // 3.2 slices of song.
+  const FRAMES = Math.round(3.2 * N), LENGTH = FRAMES * SEC
+  const a = makeSong(FRAMES)
+  check(a.song.paused && a.song.out.to === a.master && Number.isNaN(a.song.duration), 'a made song is paused, wired to the master, and has fetched nothing')
+  a.song.volume = 0.125
+  check(a.song.out.gain.value === 0.125 && a.song.volume === 0.125, 'its volume is its gain into the master')
+  a.song.play()
+  await settle(a.ctx)
+  check(a.fetched.length === 1 && near(a.song.duration, LENGTH) && !a.song.paused, 'play fetches the file once and knows its length', `${a.song.duration.toFixed(2)} s`)
+  check(a.ctx.decodes.join() === [(N + TAIL) * FRAME_BYTES, (N + LEAD + TAIL) * FRAME_BYTES].join(), 'it decodes its first two slices, the second with LEAD frames before it, each with TAIL after')
+  const [s0, s1] = a.ctx.sources
+  check(a.ctx.sources.length === 2 && near(s0.when, START_S) && s0.offset === 0 && near(s1.when, START_S + SLICE_S) && near(s1.offset, LEAD * SEC), 'the second slice starts where the first one\'s frames end, LEAD frames into its buffer')
+  check(near(s0.stopAt, s1.when + XFADE_S) && s0.to.gain.ramps.at(-1).join() === ['ramp', 0, s0.stopAt].join() && s1.to.gain.ramps.slice(0, 2).join() === ['set', 0, s1.when, 'ramp', 1, s1.when + XFADE_S].join(), 'and they cross over XFADE_S: one ramps out as the other ramps in')
+  check(a.said.join() === 'play,playing', 'it says play, then playing when its first slice is on the clock', a.said.join())
+  await turn(a.ctx, 5)
+  check(near(a.song.currentTime, 5 - START_S), 'its currentTime follows the context clock', a.song.currentTime.toFixed(3))
+  await turn(a.ctx, LENGTH - 5.5)
+  check(a.ctx.sources.length === 4 && a.ctx.sources.every((s, k) => near(s.when, START_S + k * SLICE_S)) && a.ctx.sources[3].stopAt === Infinity, 'every later slice lands on the same clock, and the last plays out its buffer')
+  check(a.ctx.peak === 2, 'never more than two slices are decoded or sounding at once', `${a.ctx.peak}`)
+  check(!a.song.ended && !a.song.paused, 'it has not ended half a second from its end')
+  await turn(a.ctx, 1)
+  check(a.song.ended && a.song.paused && a.said.slice(-2).join() === 'pause,ended' && a.song.bytes === null && near(a.song.currentTime, LENGTH), 'at its end it is ended and paused, says so, and lets its bytes go')
+
+  // A seek, then a pause.
+  const b = makeSong(FRAMES)
+  b.song.currentTime = SLICE_S + 3
+  b.song.play()
+  await settle(b.ctx)
+  check(b.ctx.sources.length === 2 && near(b.ctx.sources[0].when, START_S) && near(b.ctx.sources[0].offset, 3 + LEAD * SEC) && near(b.ctx.sources[1].when, START_S + SLICE_S - 3) && near(b.song.currentTime, SLICE_S + 3), 'started from a seek, it plays from that second of the slice holding it')
+  await turn(b.ctx, 2)
+  b.ctx.hold = true
+  await turn(b.ctx, SLICE_S - 4.5)
+  b.song.pause()
+  check(b.song.paused && near(b.song.currentTime, SLICE_S + 3 + SLICE_S - 2.5 - START_S) && b.ctx.sources.every((s) => s.stopAt <= b.ctx.currentTime) && b.song.bytes === null && b.said.at(-1) === 'pause', 'a pause stops every source where the song stood and lets its bytes go')
+  b.ctx.hold = false
+  const before = b.ctx.sources.length
+  await turn(b.ctx, 1)
+  check(b.ctx.sources.length === before, 'a slice whose decode lands after the pause is not played')
+  b.song.currentTime = 1
+  b.song.play()
+  await settle(b.ctx)
+  check(b.fetched.length === 2 && b.ctx.sources.length === before + 2 && near(b.ctx.sources[before].offset, 1), 'played again, it fetches again and starts from the new seek')
+  b.song.currentTime = SLICE_S * 2 + 1
+  await settle(b.ctx)
+  check(!b.song.paused && b.fetched.length === 2 && near(b.ctx.sources.at(-2).offset, 1 + LEAD * SEC) && b.ctx.sources.slice(before, before + 2).every((s) => s.stopAt <= b.ctx.currentTime), 'a seek while it plays restarts it there without a fetch')
+
+  const c = makeSong(FRAMES)
+  c.song.currentTime = LENGTH + 5
+  c.song.play()
+  await settle(c.ctx)
+  check(c.song.ended && c.ctx.sources.length === 0, 'a seek past its end ends it at once')
+
+  // What goes wrong.
+  const d = makeSong(FRAMES, { fail: true })
+  d.song.play()
+  await settle(d.ctx)
+  check(d.song.error !== null && d.song.error.message.includes('404') && d.said.at(-1) === 'error' && d.song.paused, 'a fetch that fails leaves it paused with an error', JSON.stringify(d.song.error))
+  d.song.play()
+  check(d.song.error === null && !d.song.paused, 'and playing it again tries afresh')
+  await settle(d.ctx)
+  const e = makeSong(FRAMES)
+  e.ctx.bad = true
+  e.song.play()
+  await settle(e.ctx)
+  check(e.song.error !== null && e.song.error.message === 'no decoder' && e.ctx.sources.length === 0, 'a decode that fails leaves an error')
+  const f = makeSong(FRAMES)
+  f.ctx.short = FRAME
+  f.song.play()
+  await settle(f.ctx)
+  check(f.reported.length === 1 && f.reported[0].includes('slice 0') && f.ctx.sources.length === 2, 'a slice a frame short of its length is reported once and still played', f.reported.join(' | '))
+  const g = makeSong(FRAMES)
+  g.song.play()
+  await settle(g.ctx)
+  g.ctx.hold = true
+  await turn(g.ctx, SLICE_S * 2 + 4)
+  g.ctx.hold = false
+  await settle(g.ctx)
+  const lateSrc = g.ctx.sources[2]
+  check(g.said.includes('waiting') && near(lateSrc.when, g.ctx.currentTime) && near(lateSrc.offset - LEAD * SEC, g.ctx.currentTime - START_S - 2 * SLICE_S), 'a slice decoded late starts part-way in, where the clock has got to, and says waiting', `${lateSrc.offset.toFixed(2)} s in`)
+
+  // The player with buffer songs for elements, through one whole song.
+  const ctx = fakeCtx(), engine = { muted: false, ctx, master: {} }
+  const songs = []
+  const music = new Music({ engine, random: mulberry(4), report: (m) => check(false, `no report: ${m}`), createElement: (url) => {
+    const song = new BufferSong({ engine, url, report: () => {}, fetch: async () => fakeMp3(FRAMES).buffer })
+    songs.push(song)
+    return song
+  } })
+  let world = 100, heard = false, silentAfter = false
+  for (let s = 0; s < PAUSE_S[1] + LENGTH + 5; s += 0.05) {
+    world += 0.05
+    music.update(0.05, { pool: 'caverns', indoors: false, seconds: world, lead: null })
+    await turn(ctx, 0.05)
+    if (music.playing !== null) heard = true
+    else if (heard) { silentAfter = true; break }
+  }
+  check(heard && silentAfter && songs.length === 1 && songs[0].ended && ctx.sources.length === 4 && songs[0].volume === LEVEL, 'the player starts a buffer song after its silence and hears it end')
+}
+
 // --- a fake engine and fake elements ----------------------------------------------
-// Songs stay out of the AudioContext (music.js): any touch of this one throws, and with it the whole gate.
+// Music itself leaves the AudioContext to its songs: any touch of this one throws, and with it the whole gate.
 function fakeEngine() {
   return { muted: false, ctx: new Proxy({}, { get(_, k) { throw new Error(`a song touched the AudioContext: ${String(k)}`) } }), master: new Proxy({}, { get(_, k) { throw new Error(`a song touched the master bus: ${String(k)}`) } }) }
 }
@@ -85,8 +264,6 @@ function fakeElements() {
   }
   return { els, createElement }
 }
-// A seeded random, so the rolls repeat run to run.
-const mulberry = (a) => () => { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 2 ** 32 }
 const STEP = 0.1
 const make = (seed = 1) => {
   const engine = fakeEngine(), f = fakeElements()
@@ -102,7 +279,6 @@ const make = (seed = 1) => {
   }
   return m
 }
-const near = (a, b) => Math.abs(a - b) < 1e-3
 
 console.log('player')
 {

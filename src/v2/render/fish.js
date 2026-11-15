@@ -373,14 +373,16 @@ export class Fish {
    * @param opts.assets  parsed fish.json for a gate; the world fetches it
    * @param opts.harm    (n, why) => her bitten by a fish (PREY)
    * @param opts.swallow (why) => her swallowed whole by one (PREY)
+   * @param opts.report  (message) => a fish found with no finite place (log-ship.js reportWarning)
    */
-  constructor(scene, height, water, { seed = 1, assets = null, harm = null, swallow = null } = {}) {
+  constructor(scene, height, water, { seed = 1, assets = null, harm = null, swallow = null, report = console.warn } = {}) {
     if (!height || typeof height.heightAt !== 'function') throw new Error('Fish needs a height field with heightAt')
     if (!water || typeof water.levelAt !== 'function' || typeof water.flowAt !== 'function') throw new Error('Fish needs WaterSurfaces, for levelAt and flowAt')
     if (harm !== null && typeof harm !== 'function') throw new Error('Fish: harm must be a function of (n, why)')
     if (swallow !== null && typeof swallow !== 'function') throw new Error('Fish: swallow must be a function of (why)')
     this.harm = harm
     this.swallow = swallow
+    this.report = report
     // Her size, a multiple of her full height (sized), and her head as the lure a fish hunting her swims at.
     this.size = 1
     this.her = { kind: 'her', x: 0, y: 0, z: 0, by: null }
@@ -1861,7 +1863,12 @@ ${FISH_GLSL}
   /** The fish that set off at DART_SPEED or more this frame, for the ear (audio/ambience.js): the slots themselves, with x, y, z and `size` (its length in metres) on them, each once. A hidden layer lists nobody. */
   startled(into) {
     if (!this.batch.visible) return into
-    for (const f of this.startles) into.push(this.pos(f))
+    for (const s of this.startles) {
+      const f = this.pos(s)
+      if (Number.isFinite(f.x + f.y + f.z)) into.push(f)
+      // The ear throws on a place that is no number. What made one is not known: the fish's whole state goes to the log.
+      else this.report(`[fish] a startled ${f.sp.id} has no finite place, kept from the ear: ${Object.entries(f).filter(([, v]) => typeof v !== 'object').map(([k, v]) => `${k}=${v}`).join(' ')} now=${this.now} L=${Object.entries(f.L).map(([k, v]) => `${k}=${k === 'k' ? `[${Array.from(v).join(',')}]` : v}`).join(' ')}`)
+    }
     return into
   }
 
