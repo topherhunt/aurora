@@ -36,6 +36,7 @@ import { cardStats, loadBakedCards, packCards, recordCards } from '../props/card
 import { lazyLoad, openLoads } from './lazy-load.js'
 import { PerfTrace, postTrace, r2 } from './perf-trace.js'
 import { Census } from './perf-census.js'
+import { DrawAudit } from './perf-audit.js'
 import { halveDraw, dropDiscard } from './render/ab-switch.js'
 import { UploadCounter } from './gl-uploads.js'
 import { UniformLatch } from '../uniform-latch.js'
@@ -697,6 +698,7 @@ rigEl = sceneEl.querySelector('#rig')
 leftHandEl = sceneEl.querySelector('#left-hand')
 rightHandEl = sceneEl.querySelector('#right-hand')
 rig = rigEl.object3D
+rig.name = 'rig'
 leftGrip = leftHandEl.object3D
 rightGrip = rightHandEl.object3D
 // A-Frame's tracked-controls poses the grips against a reference space of its own, re-requested on every input-source change, so an offset set on renderer.xr (Player.liftXR, recenterXR) would move her head and leave her hands where they were. It reads the renderer's instead.
@@ -1700,8 +1702,8 @@ const QUEST_TOGGLE_ROWS = [
   { key: 'fly', text: 'fly', action: () => setFlying(!player.flying), value: () => (player.flying ? 'on' : 'off') },
 ]
 
-// Toggles the perf-trace battery drives (perf-suite.js) that have no cell on the panel: one per animal species under the `animals` row, and the parts of `townsfolk`.
-const TRACE_ONLY_ROWS = ['fish', 'frogs', 'crabs', 'butterflies', 'grasshoppers', 'fireflies', 'spiders', 'wildlife', 'snowmen', 'leafkin', 'dragons', 'townsPeople', 'townsStriders', 'townsFires', 'cardsHalf', 'litterHalf', 'litterDiscard', 'grassHalf', 'grassDiscard', 'litterPebbles', 'litterSticks', 'litterMushrooms', 'litterDeadwood', 'litterBones'].map((key) => ({ key, text: key }))
+// Toggles the perf-trace battery drives (perf-suite.js) that have no cell on the panel: one per animal species under the `animals` row, the parts of `townsfolk` and `litter`, and `world` (the scene's render hooks beside `questToggles`).
+const TRACE_ONLY_ROWS = ['world', 'fish', 'frogs', 'crabs', 'butterflies', 'grasshoppers', 'fireflies', 'spiders', 'wildlife', 'snowmen', 'leafkin', 'dragons', 'townsPeople', 'townsStriders', 'townsFires', 'cardsHalf', 'litterHalf', 'litterDiscard', 'grassHalf', 'grassDiscard', 'litterPebbles', 'litterSticks', 'litterMushrooms', 'litterDeadwood', 'litterBones'].map((key) => ({ key, text: key }))
 
 function questRowByKey(key) {
   const row = QUEST_SETTING_ROWS.find((r) => r.key === key) ?? QUEST_TOGGLE_ROWS.find((r) => r.key === key) ?? TRACE_ONLY_ROWS.find((r) => r.key === key)
@@ -1730,7 +1732,7 @@ function applyQuestToggle(key) {
     case 'terrainWire': terrainWire.visible = enabled; break
     case 'roadLines': if (roadLines) roadLines.visible = enabled; break
     case 'obstacleWire': (obstacleWire ??= new ObstacleWire(scene)).visible = enabled; break
-    case 'trees': trees.batch.visible = enabled; break
+    case 'trees': applyTreeVisibility(); break
     // Both rows read "the world as it ships" as ON, so the toggle is what gets
     // REMOVED -- the same polarity as `wind`.
     case 'boulders': applyRockVisibility(); break
@@ -1804,7 +1806,12 @@ function applyQuestToggle(key) {
   }
 }
 
-// The far cards of ferns, litter, rowboats and entrances are instances of the one shared card mesh, so a row hides its own instances (PropArena.setShown) and never the shared group.
+// The far cards of trees, ferns, litter, rowboats, striders and entrances are instances of the one shared card mesh, so a row hides its own instances (PropArena.setShown) and never the shared group.
+function applyTreeVisibility() {
+  trees.batch.visible = questToggles.trees
+  trees.batch.setShown(questToggles.trees)
+}
+
 function applyFernVisibility() {
   ferns.setShown(questToggles.ferns)
   carrots.setShown(questToggles.ferns)
@@ -1835,7 +1842,8 @@ function applyVillageVisibility() {
     townsfolk.parts.striders = on && questToggles.townsStriders
     townsfolk.parts.fires = on && questToggles.townsFires
     townsfolk.batch.visible = townsfolk.parts.people
-    if (townsfolk.striders) townsfolk.striders.batch.visible = townsfolk.parts.striders
+    if (townsfolk.striders) townsfolk.striders.setShown(townsfolk.parts.striders)
+    if (!townsfolk.parts.fires) townsfolk.hideFires()
   }
 }
 
@@ -4108,6 +4116,24 @@ const questToggles = {
   townsPeople: true, townsStriders: true, townsFires: true, cardsHalf: true, litterHalf: true, litterDiscard: true, grassHalf: true, grassDiscard: true, litterPebbles: true, litterSticks: true, litterMushrooms: true, litterDeadwood: true, litterBones: true,
   // See QUEST_SETTING_ROWS.
   teleport: true, standHeight: true,
+  world: true,
+}
+// `world` off draws the dome and what rides on her rig and nothing else, whichever layer added it and whatever its update
+// sets: every other top-level object is hidden for the length of each render of the scene. A row's own switch can miss
+// part of its layer, and many layers have no row; this cannot, so it is the battery's floor (perf-suite.js `everything`).
+const worldHidden = []
+scene.onBeforeRender = () => {
+  if (questToggles.world) return
+  if (rig.parent !== scene) throw new Error('the rig is not a top-level object, so `world` off would hide her')
+  for (const o of scene.children) {
+    if (!o.visible || o === sky.mesh || o === rig || o.isLight) continue
+    o.visible = false
+    worldHidden.push(o)
+  }
+}
+scene.onAfterRender = () => {
+  for (const o of worldHidden) o.visible = true
+  worldHidden.length = 0
 }
 const eyeLevel = new EyeLevel()
 const _eyeDir = new THREE.Vector3()
@@ -4121,9 +4147,11 @@ const censusLayers = () => [
   ['townsfolk', townsfolk], ['town', towns], ['roosts', roosts], ['wildfire', wildfire], ['boats', boats], ['rowboats', rowboats], ['creatureNet', creatureNet], ['ambience', ambience], ['precip', precip],
 ]
 let censusInstance = null
+let auditInstance = null
 const perfTrace = new PerfTrace({
   camera,
   get census() { return censusInstance ??= new Census(scene, renderer, censusLayers) },
+  get audit() { return auditInstance ??= new DrawAudit(scene, renderer, (r, cam) => this.census.mainPass(r, cam), (obj) => (litterCards && obj.parent === litterCards.group ? litterCards.drawnByOwner() : null)) },
   spikes: () => spikes,
   gpuTake: () => gpuTimer.take(),
   toggles: questToggles,
@@ -4234,6 +4262,7 @@ function applyAnimalVisibility() {
   fireflies.batch.visible = animalOn('fireflies')
   spiders.setShown(animalOn('spiders'))
   wildlife.setShown(animalOn('wildlife'))
+  if (wildStriders) wildStriders.inner.setShown(animalOn('wildlife'))
   snowmen.batch.visible = animalOn('snowmen')
   if (giants) giants.batch.visible = animalOn('snowmen')
   if (leafkin) leafkin.batch.visible = animalOn('leafkin')
@@ -6424,7 +6453,7 @@ async function buildRoom(room, at) {
   // can never be shown, the parent flag still false underneath.
   terrain.batch.visible = questToggles.terrain
   terrainWire.visible = questToggles.terrainWire
-  trees.batch.visible = questToggles.trees
+  applyTreeVisibility()
   setTierTint(questToggles.critterTint)
   rocks.setHollowTint(questToggles.critterTint)
   applyRockVisibility()
@@ -9480,15 +9509,16 @@ renderer.xr.addEventListener('sessionstart', () => {
   camera.position.y = 0
   camera.rotation.set(0, 0, 0)
 })
-// The headset defaults to 90 Hz (11.1 ms); the perf target is 80 Hz (12.5 ms). `?hz=` overrides it for A/B.
+// The perf target is 80 Hz (12.5 ms); `?hz=` overrides it for A/B. A-Frame asks for 90 itself through this method once the
+// session is set, which is after `sessionstart`, so a request made there is overruled: this replaces A-Frame's instead.
 const TARGET_HZ = Number(new URLSearchParams(location.search).get('hz')) || 80
-renderer.xr.addEventListener('sessionstart', async () => {
-  const session = renderer.xr.getSession()
+if (typeof sceneEl.systems.renderer.setWebXRFrameRate !== 'function') throw new Error('A-Frame no longer sets the refresh rate through systems.renderer.setWebXRFrameRate')
+sceneEl.systems.renderer.setWebXRFrameRate = async (session) => {
   const rates = [...(session.supportedFrameRates ?? [])]
-  if (!rates.includes(TARGET_HZ)) { console.warn(`headset refresh rates ${rates.join('/') || 'unreported'} lack ${TARGET_HZ} Hz; staying at ${session.frameRate ?? 'default'}`); return }
+  if (!rates.includes(TARGET_HZ)) { reportWarning(`headset refresh rates ${rates.join('/') || 'unreported'} lack ${TARGET_HZ} Hz; staying at ${session.frameRate ?? 'default'}`); return }
   await session.updateTargetFrameRate(TARGET_HZ)
-  console.log(`[v2] headset refresh rate asked ${TARGET_HZ} Hz, now ${session.frameRate} Hz (offered ${rates.join('/')})`)
-})
+  reportLog(`[v2] headset refresh rate asked ${TARGET_HZ} Hz, now ${session.frameRate} Hz (offered ${rates.join('/')})`)
+}
 renderer.xr.addEventListener('sessionend', () => {
   eyeLevel.reset()
   camera.position.y = LOCOMOTION.eyeHeight

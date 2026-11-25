@@ -16,12 +16,12 @@
 // Every context method that is not a getter; uniform1f ... uniformMatrix4fv count as one kind.
 const glKind = (name) => (name.startsWith('uniform') ? 'uniform*' : name)
 
-const isDepth = (m) => m.isMeshDepthMaterial || m.isMeshDistanceMaterial
+export const isDepth = (m) => m.isMeshDepthMaterial || m.isMeshDistanceMaterial
 
 /** The family an object's name belongs to: its first dash-separated word ('trees-t2-v0' and 'trees-t1-v0' are `trees`). */
 const family = (name) => name.replace(/^v2-/, '').split('-')[0]
 
-function layerOf(obj) {
+export function layerOf(obj) {
   let top = obj
   for (let o = obj; o; o = o.parent) {
     if (o.name && o.name.startsWith('v2-')) return family(o.name)
@@ -128,9 +128,11 @@ export class Census {
     })
   }
 
-  /** In a headset the main pass is drawn per eye camera into the XR framebuffer, which is itself a render target; on the desktop it is the null target. */
+  /** In a headset the main pass is drawn into the XR framebuffer, which is itself a render target, per eye camera or (multiview) once with the array camera; on the desktop it is the null target. */
   mainPass(renderer, camera) {
-    return renderer.xr.isPresenting ? renderer.xr.getCamera().cameras.includes(camera) : renderer.getRenderTarget() === null
+    if (!renderer.xr.isPresenting) return renderer.getRenderTarget() === null
+    const xr = renderer.xr.getCamera()
+    return camera === xr || xr.cameras.includes(camera)
   }
 
   draw(st, obj, geometry, material, renderer, camera) {

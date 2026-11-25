@@ -265,6 +265,7 @@ export class Palisades {
     const uv = plane.getAttribute('uv')
     for (let i = 0; i < uv.count; i++) uv.setY(i, 1 - uv.getY(i))
     this.far = new THREE.InstancedMesh(plane, this.farMaterial, FAR_CARD.count)
+    this.far.name = 'palisade-far'
     this.far.count = 0
     this.far.visible = false
     this.far.frustumCulled = false

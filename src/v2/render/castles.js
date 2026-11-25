@@ -225,6 +225,7 @@ export class Castles {
     const uv = plane.getAttribute('uv'), nrm = plane.getAttribute('normal')
     for (let i = 0; i < uv.count; i++) { uv.setY(i, 1 - uv.getY(i)); nrm.setXYZ(i, 0, 0.6, 0.8) }
     this.cards = new THREE.InstancedMesh(plane, this.cardMaterial, Math.max(1, sites.length * 2))
+    this.cards.name = 'castle-cards'
     this.cards.frustumCulled = false
     this.cards.visible = false
     scene.add(this.cards)

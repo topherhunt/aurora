@@ -105,6 +105,7 @@ export class Sky {
     // stay outside everything the world draws, and holding that clearance is
     // worth 60 triangles.
     this.mesh = new THREE.Mesh(new THREE.IcosahedronGeometry(RADIUS, 1), this.material)
+    this.mesh.name = 'sky'
     // Drawn LAST among the opaques, depth-tested against everything they wrote,
     // so early-Z rejects every dome fragment behind a ridge and the sky is
     // shaded only where sky shows -- a fifth to a half of an eye rather than

@@ -109,6 +109,7 @@ export class LitterCards {
     this.capacity = capacity
     this.claimed = 0
     this.owners = []
+    this.budgets = []
     this.pictures = 0
     this.box = Array.from({ length: MAX_PICTURES }, () => new THREE.Vector4())
     this.mode = Array.from({ length: MAX_PICTURES }, () => new THREE.Vector4())
@@ -152,7 +153,14 @@ export class LitterCards {
     if (!(Number.isInteger(n) && n > 0)) throw new Error(`LitterCards: ${owner} claims ${n} cards, not a positive integer`)
     this.claimed += n
     this.owners.push(`${owner}:${n}`)
-    return { owner, n, drawn: 0, refused: 0 }
+    const budget = { owner, n, drawn: 0, refused: 0 }
+    this.budgets.push(budget)
+    return budget
+  }
+
+  /** Cards on screen now by owner, [[owner, n]], for the draw audit (perf-audit.js) to split the one mesh's row. */
+  drawnByOwner() {
+    return this.budgets.filter((b) => b.drawn > 0).map((b) => [b.owner, b.drawn])
   }
 
   /** A new picture slot from `cardPicture`'s answer; returns its index, the value a layer writes with `setLayerShiftAt`. `tilt` pitches a spun card toward an eye above it by that fraction of her elevation (critters.js billboardVertex); `roll` and `turn` are the shares of the roll about its length and the turn about Y toward her an axial card takes (header). `canopy` lights a spun card as a tree card (header). */

@@ -275,7 +275,7 @@ for (let seed = 1; seed <= SEEDS; seed++) {
         volume += pos[o] * cx + pos[o + 1] * cy + pos[o + 2] * cz
       }
       if (!(volume > 0)) bad.inward++
-      if (sit > 0 && !far && floorFaces > 0) bad.floored++
+      if (sit > 0 && floorFaces > 0) bad.floored++
       const degenFrac = degen / faces
       if (degenFrac > 0.2) bad.degenerate++
       worst.degenFrac = Math.max(worst.degenFrac, degenFrac)
@@ -1714,7 +1714,7 @@ console.log('\nscatter')
   // the flat worlds below sit low on the ramp and the peak world sits at the top
   // of it, which is what makes the tints they produce comparable to the real ones.
   // The lakes and roads the labyrinth siting reads off the field (layers/labyrinths.js _fits): none, and the water at `level`.
-  const dryLayers = (level) => ({ lakes: { levelAt: () => level }, paths: { riverLevelAt: () => null, nearest: () => null }, labyrinthSites: null })
+  const dryLayers = (level) => ({ lakes: { levelAt: () => level }, paths: { riverLevelAt: () => null, nearest: () => null }, labyrinthSites: null, castles: { occupiesAt: () => false } })
   const world = (h, tan, snowLine, level) => ({
     field: {
       layers: dryLayers(level),
@@ -3527,6 +3527,48 @@ console.log('\nscatter')
       console.log(`       ${name}: ${s.placed} rocks, ${s.tris} tris drawn, bank ${s.bankTris} tris / ${s.bankKB} KB, build ${s.buildMs.toFixed(0)} ms`)
     }
     for (const r of Object.values(worlds)) r.dispose()
+  }
+
+  // --- the near scan's skip ------------------------------------------------
+  //
+  // Standing with head jitter, a walk, a stop, a fast run back: the same path with each bed's near scan free to skip
+  // and with its slack zeroed every frame, which is a scan every frame. No walk budget and no build budget, so buckets
+  // keep to their turns, the scan is what catches the tiles between, and the two runs do not differ by the clock.
+  {
+    const run = (everyFrame) => {
+      setPropClock(0)
+      const r = build(forest)
+      r.buildBudgetMs = Infinity
+      r.walkBudgetMs = 0
+      const walked = []
+      let scanning = false, scanWalks = 0
+      r.beds.forEach((bed, b) => {
+        const walk = bed._walkTile.bind(bed)
+        const scan = bed._walkNear.bind(bed)
+        bed._walkTile = (t, ...a) => (walked.push(`${b}:${t.tx},${t.tz}`), (scanWalks += scanning), walk(t, ...a))
+        bed._walkNear = (...a) => { scanning = true; scan(...a); scanning = false }
+      })
+      let seed = 1
+      const mm = () => ((seed = (seed * 16807) % 2147483647) / 2147483647 - 0.5) * 0.002
+      const frames = []
+      let x = 0, skipped = 0, still = 0
+      for (let f = 0; f < 600; f++) {
+        if (everyFrame) for (const bed of r.beds) bed.scanSlack = 0
+        walked.length = 0
+        x += (f < 120 ? 0 : f < 320 ? 0.04 : f < 380 ? 0 : f < 530 ? -0.6 : 0) + mm()
+        r.update(x, 61.6, 0)
+        frames.push(walked.join(' '))
+        if (f >= 20 && f < 120) for (const bed of r.beds) { still++; if (bed.scanX !== x) skipped++ }
+      }
+      r.dispose()
+      return { frames, skipped, still, scanWalks }
+    }
+    const lazy = run(false), eager = run(true)
+    const differs = lazy.frames.findIndex((w, f) => w !== eager.frames[f])
+    check(differs === -1 && lazy.scanWalks > 0, 'skipping the near scan walks the same tiles on the same frames as scanning every frame',
+      differs === -1 ? `${lazy.frames.length} frames, ${lazy.scanWalks} walks off the scan` : `first differs at frame ${differs}`)
+    check(lazy.skipped >= 0.9 * lazy.still && eager.skipped === 0, 'and standing with millimetre jitter it skips nearly every scan',
+      `${lazy.skipped} of ${lazy.still} standing bed-frames skipped`)
   }
 
   // --- the LOD cross-dissolve ----------------------------------------------

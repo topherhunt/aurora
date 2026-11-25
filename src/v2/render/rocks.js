@@ -2033,6 +2033,9 @@ class RockBed {
     // This frame's eyeLift squared and its share past STONE_PAD; see LIFT_REACH.
     this.lift2 = 0
     this.liftNear2 = 0
+    this.scanX = this.scanY = this.scanZ = 0
+    this.scanR2 = -1
+    this.scanSlack = 0
     this.liftNearSq = Math.max(0, LIFT_REACH - tile * 2) ** 2
 
     this._m = new THREE.Matrix4()
@@ -3032,32 +3035,45 @@ class RockBed {
     }
   }
 
-  /** Trees' `_walkNear`, on this bed's tile and `nearMargin`. */
+  /** Trees' `_walkNear`, `scanSlack` and all, on this bed's tile and `nearMargin`. */
   _walkNear(camX, camY, camZ, gver, now) {
     const r2 = this.nearSq - this.liftNear2
     if (r2 <= 0) return
+    const ox = camX - this.scanX, oy = camY - this.scanY, oz = camZ - this.scanZ
+    if (r2 === this.scanR2 && ox * ox + oy * oy + oz * oz < this.scanSlack * this.scanSlack) return
     const tile = this.tile
     const margin = this.nearMargin
-    const reach = Math.sqrt(r2) + margin
-    const x1 = Math.floor((camX + reach) / tile)
-    const z0 = Math.floor((camZ - reach) / tile)
-    const z1 = Math.floor((camZ + reach) / tile)
-    for (let tx = Math.floor((camX - reach) / tile); tx <= x1; tx++) {
+    const rNear = Math.sqrt(r2)
+    const reach = rNear + margin
+    let slack = 0.5 * margin
+    const span = reach + slack
+    const x1 = Math.floor((camX + span) / tile)
+    const z0 = Math.floor((camZ - span) / tile)
+    const z1 = Math.floor((camZ + span) / tile)
+    for (let tx = Math.floor((camX - span) / tile); tx <= x1; tx++) {
       for (let tz = z0; tz <= z1; tz++) {
         const t = this.tiles.get(tx * 0x10000 + tz)
         if (!t) continue
         const dx = (tx + 0.5) * tile - camX
         const dz = (tz + 0.5) * tile - camZ
         const c2 = dx * dx + dz * dz
-        if (c2 >= reach * reach) continue
         const mx = camX - t.wx
         const my = camY - t.wy
         const mz = camZ - t.wz
-        if ((!t.near && c2 < r2) || mx * mx + my * my + mz * mz >= margin * margin) {
+        let moved2 = mx * mx + my * my + mz * mz
+        if (c2 < reach * reach && ((!t.near && c2 < r2) || moved2 >= margin * margin)) {
           this._walkTile(t, camX, camY, camZ, gver, now)
+          moved2 = 0
         }
+        const c = Math.sqrt(c2)
+        slack = Math.min(slack, Math.abs(c - rNear), Math.max(margin - Math.sqrt(moved2), c - reach))
       }
     }
+    this.scanX = camX
+    this.scanY = camY
+    this.scanZ = camZ
+    this.scanR2 = r2
+    this.scanSlack = slack
   }
 
   /** Walk the tile on the next update whatever its bucket says. */
@@ -3878,6 +3894,7 @@ class RockBed {
         gver: this.ground ? this.ground.groundVersion : 0,
       }
       this.tiles.set(key, fresh)
+      this.scanSlack = 0
       bucket.push(fresh)
       this._markDue(fresh)
     }

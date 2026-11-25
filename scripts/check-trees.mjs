@@ -2511,6 +2511,41 @@ console.log('\n-- the walk in flight --')
   })
   check(seen > 0 && late === 0, 'at speed, every tile inside the near reach is in the near set that frame',
     `${late} of ${seen} late`)
+
+  // Standing with head jitter, a walk, a stop, a fast run back: the same path with the near scan free to skip and with
+  // its slack zeroed every frame, which is a scan every frame. No walk budget, so buckets keep to their turns and the
+  // scan is what catches the tiles between, and the two runs do not differ by the clock.
+  const path = (f) => (f < 120 ? 0 : f < 320 ? 0.04 : f < 380 ? 0 : f < 530 ? -0.6 : 0) + mm()
+  const run = (everyFrame) => {
+    const t = new Trees(new THREE.Scene(), flat, dry, texArray, { cards: new LitterCards(12288), seed: 7, radius: 800 })
+    t.buildBudgetMs = Infinity
+    t.walkBudgetMs = 0
+    const walked = []
+    const walk = t._walkTile.bind(t)
+    const scan = t._walkNear.bind(t)
+    let scanning = false, scanWalks = 0
+    t._walkTile = (tile, ...a) => (walked.push(tile.tx * 0x10000 + tile.tz), (scanWalks += scanning), walk(tile, ...a))
+    t._walkNear = (...a) => { scanning = true; scan(...a); scanning = false }
+    t.place(0, 0)
+    r = 1
+    const frames = []
+    let x = 0, skipped = 0, still = 0
+    for (let f = 0; f < 600; f++) {
+      if (everyFrame) t.scanSlack = 0
+      walked.length = 0
+      t.update((x += path(f)), EYE, 0)
+      frames.push(walked.join(','))
+      if (f >= 20 && f < 120) { still++; if (t.scanX !== x) skipped++ }
+    }
+    t.dispose()
+    return { frames, skipped, still, scanWalks }
+  }
+  const lazy = run(false), eager = run(true)
+  const differs = lazy.frames.findIndex((w, f) => w !== eager.frames[f])
+  check(differs === -1 && lazy.scanWalks > 0, 'skipping the near scan walks the same tiles on the same frames as scanning every frame',
+    differs === -1 ? `${lazy.frames.length} frames, ${lazy.scanWalks} walks off the scan` : `first differs at frame ${differs}`)
+  check(lazy.skipped >= 0.9 * lazy.still && eager.skipped === 0, 'and standing with millimetre jitter it skips nearly every scan',
+    `${lazy.skipped} of ${lazy.still} standing frames skipped`)
 }
 
 // ---------------------------------------------------------------------------

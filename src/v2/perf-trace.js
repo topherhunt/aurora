@@ -14,7 +14,7 @@
 import * as THREE from 'three'
 import { reportWarning } from './log-ship.js'
 import { SPIKES } from './spikes.js'
-import { SETTLE_MS, MEASURE_MS, BASELINE_EVERY, DRILL_MIN_MS, MAX_DRILL, GROUPS } from './perf-suite.js'
+import { SETTLE_MS, MEASURE_MS, BASELINE_EVERY, DRILL_MIN_MS, MAX_DRILL, ALWAYS_DRAWN, GROUPS } from './perf-suite.js'
 
 const ENDPOINT = import.meta.env.DEV ? '/__trace' : '/trace'
 // Presses this soon after the start are the press that started it (the trigger is still down).
@@ -104,6 +104,7 @@ export class PerfTrace {
    *   gpuTake(),                      mean GPU ms per frame since the last call, or null (gpu-timer.js)
    *   spikes(),                       the Spikes instance, whose laps for the current frame are summed per stage
    *   census,                         a Census (perf-census.js), run once with every layer on for the per-layer table
+   *   audit,                          a DrawAudit (perf-audit.js), taken on one unmeasured frame at the end of every step
    *   toggles,                        main.js questToggles, read only
    *   setToggle(key, on),             flip a row to `on` the way its button would
    *   present(key),                   whether the row's layer exists in this room; drills on absent layers are skipped
@@ -146,7 +147,7 @@ export class PerfTrace {
     this.startedAt = now
     this.trace = {
       startedAt: new Date().toISOString(),
-      suite: { SETTLE_MS, MEASURE_MS, BASELINE_EVERY, DRILL_MIN_MS, MAX_DRILL },
+      suite: { SETTLE_MS, MEASURE_MS, BASELINE_EVERY, DRILL_MIN_MS, MAX_DRILL, ALWAYS_DRAWN },
       context: this.host.context(),
       samples: [],
     }
@@ -199,7 +200,7 @@ export class PerfTrace {
       this.advance(f)
     } catch (err) {
       // Once, not every frame: the run is over and the world is put back.
-      if (this.host.census.active) this.host.census.end()
+      this.unhook()
       if (this.state === 'running') this.applyState([])
       this.end('failed', 'FAILED', `TRACE FAILED: ${err.message}`.slice(0, 44), '#ff6b6b')
       throw err
@@ -224,6 +225,13 @@ export class PerfTrace {
     const what = this.step.kind === 'base' ? 'baseline' : this.step.kind === 'census' ? 'census' : `${this.step.name} off`
     this.hud.show(`TRACE ${this.trace.samples.length + 1}  ${what}  ~${left}s${this.drilled ? '' : '+'}  hold still`, '#ffd27a')
     if (into < SETTLE_MS) return
+    if (this.host.audit.armed) {
+      this.bank(now, this.host.audit.take(f))
+      if (!this.queue.length && !this.drilled) this.queueDrill()
+      if (this.queue.length) this.begin(now)
+      else this.finish(now, false)
+      return
+    }
 
     const cam = this.host.camera
     cam.getWorldPosition(_pos)
@@ -254,21 +262,27 @@ export class PerfTrace {
       this.n++
     }
     if (into < SETTLE_MS + MEASURE_MS || this.n < MIN_FRAMES) return
-    this.bank(now)
-    if (!this.queue.length && !this.drilled) this.queueDrill()
-    if (this.queue.length) this.begin(now)
-    else this.finish(now, false)
+    // The sample is measured; the next frame is drawn under the audit's hooks and banks the step.
+    this.censusOut = this.step.kind === 'census' ? this.host.census.end() : null
+    this.host.audit.arm()
   }
 
-  bank(now) {
+  /** Takes the census and audit hooks off, whichever are on. */
+  unhook() {
+    if (this.host.census.active) this.host.census.end()
+    if (this.host.audit.armed) this.host.audit.disarm()
+  }
+
+  bank(now, drawn) {
     const { n } = this
     const sorted = Array.from(this.frameMs.subarray(0, n)).sort((a, b) => a - b)
     const mean = sorted.reduce((s, v) => s + v, 0) / n
     const stages = {}
     for (const [k, v] of Object.entries(this.stages)) if (v / n >= SPIKES.floor) stages[k] = r2(v / n)
-    const census = this.step.kind === 'census' ? this.host.census.end() : null
     this.trace.samples.push({
-      census,
+      census: this.censusOut,
+      // One frame's draws by layer and name, taken after the measured frames (perf-audit.js).
+      drawn,
       kind: this.step.kind, name: this.step.name, round: this.step.round ?? null,
       off: this.step.off.filter((k) => this.baseline[k]),
       alreadyOff: this.step.off.filter((k) => !this.baseline[k]),
@@ -333,7 +347,7 @@ export class PerfTrace {
   }
 
   finish(now, aborted) {
-    if (this.host.census.active) this.host.census.end()
+    this.unhook()
     this.applyState([])
     this.trace.aborted = aborted
     this.trace.seconds = r2((now - this.startedAt) / 1000)

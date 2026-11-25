@@ -1486,6 +1486,14 @@ export class Townsfolk {
     c.coasting = c.gliding = false
   }
 
+  /** Hides the woken towns' hearths and forges now. `update` does it each frame, but not while the layer is switched off and unstepped. */
+  hideFires() {
+    for (const { hearth, forge } of this.alive.values()) {
+      hearth.group.visible = hearth.flames.group.visible = false
+      if (forge) forge.group.visible = false
+    }
+  }
+
   /** Once a frame: towns woken and let go by her distance, each alive one stepped to the clock (those catching up sharing the replay budget), the travellers near her on the roads, and all of it drawn nearest first, the striders before their riders; `torches` her lit torch tips, which singe the tied striders (SINGE). */
   update(feet, head, seconds, dt, t, lures = [], dread = [], torches = []) {
     if (!this.loaded) {

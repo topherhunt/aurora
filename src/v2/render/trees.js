@@ -948,6 +948,10 @@ export class Trees {
     // This frame's eyeLift squared, and Y_SQUASH's share of it less STONE_PAD; see LIFT_REACH.
     this.lift2 = 0
     this.liftNear2 = 0
+    // Where and at what near radius `_walkNear` last scanned, and how far the camera may move before it must again.
+    this.scanX = this.scanY = this.scanZ = 0
+    this.scanR2 = -1
+    this.scanSlack = 0
 
     // The same tiles again, as dense arrays the walk can run without the Map:
     // one bucket per rim phase, the near set, and what must be walked next
@@ -1625,30 +1629,49 @@ export class Trees {
    * The tiles around the camera, looked up by coordinate: one whose centre has come inside the near set joins it now,
    * and one within NEAR_MARGIN of it is walked again once the camera has covered NEAR_MARGIN since its last walk. That
    * is the guarantee NEAR_MARGIN is sized for, kept here so the far buckets need not be walked off their turn for it.
+   *
+   * A scan also works out how far the camera must move before any tile's answer can change (`scanSlack`), and the scans
+   * until then are skipped. No tile can come due sooner: one joins the near set only by its centre crossing the near
+   * radius, and is walked again only NEAR_MARGIN from its last walk and inside the reach, and each of those distances
+   * changes by at most what the camera moves. The slack is held to half NEAR_MARGIN and the scan padded by as much, so
+   * a tile walked off its bucket or lying past the grid cannot come due inside it either; a new tile voids it.
    */
   _walkNear(camX, camY, camZ, gver) {
     const r2 = this.nearSq - this.liftNear2
     if (r2 <= 0) return
-    const reach = Math.sqrt(r2) + NEAR_MARGIN
-    const x1 = Math.floor((camX + reach) / TILE)
-    const z0 = Math.floor((camZ - reach) / TILE)
-    const z1 = Math.floor((camZ + reach) / TILE)
-    for (let tx = Math.floor((camX - reach) / TILE); tx <= x1; tx++) {
+    const ox = camX - this.scanX, oy = camY - this.scanY, oz = camZ - this.scanZ
+    if (r2 === this.scanR2 && ox * ox + oy * oy + oz * oz < this.scanSlack * this.scanSlack) return
+    const rNear = Math.sqrt(r2)
+    const reach = rNear + NEAR_MARGIN
+    let slack = 0.5 * NEAR_MARGIN
+    const span = reach + slack
+    const x1 = Math.floor((camX + span) / TILE)
+    const z0 = Math.floor((camZ - span) / TILE)
+    const z1 = Math.floor((camZ + span) / TILE)
+    for (let tx = Math.floor((camX - span) / TILE); tx <= x1; tx++) {
       for (let tz = z0; tz <= z1; tz++) {
         const tile = this.tiles.get(tx * 0x10000 + tz)
         if (!tile) continue
         const dx = (tx + 0.5) * TILE - camX
         const dz = (tz + 0.5) * TILE - camZ
         const c2 = dx * dx + dz * dz
-        if (c2 >= reach * reach) continue
         const mx = camX - tile.wx
         const my = camY - tile.wy
         const mz = camZ - tile.wz
-        if ((!tile.near && c2 < r2) || mx * mx + my * my + mz * mz >= NEAR_MARGIN * NEAR_MARGIN) {
+        let moved2 = mx * mx + my * my + mz * mz
+        if (c2 < reach * reach && ((!tile.near && c2 < r2) || moved2 >= NEAR_MARGIN * NEAR_MARGIN)) {
           this._walkTile(tile, camX, camY, camZ, gver)
+          moved2 = 0
         }
+        const c = Math.sqrt(c2)
+        slack = Math.min(slack, Math.abs(c - rNear), Math.max(NEAR_MARGIN - Math.sqrt(moved2), c - reach))
       }
     }
+    this.scanX = camX
+    this.scanY = camY
+    this.scanZ = camZ
+    this.scanR2 = r2
+    this.scanSlack = slack
   }
 
   /** A horizontal tile distance squared with the eye's lift added where LIFT_NEAR vouches for it. */
@@ -2295,6 +2318,7 @@ export class Trees {
         gver: this.ground ? this.ground.groundVersion : 0,
       }
       this.tiles.set(key, fresh)
+      this.scanSlack = 0
       bucket.push(fresh)
       this._markDue(fresh)
     }

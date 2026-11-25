@@ -493,6 +493,12 @@ export class Striders {
     }
   }
 
+  /** Draw the whole layer or none of it; the cards are shared instances, so the batch's `visible` alone would leave them. */
+  setShown(shown) {
+    this.batch.visible = shown
+    this.cardView.setShown(shown)
+  }
+
   dispose() {
     for (let i = 0; i < CARD_IDS; i++) this.cardView.setVisibleAt(i, false)
     for (const p of this.puppets) this.batch.remove(p.group)

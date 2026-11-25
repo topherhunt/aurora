@@ -170,6 +170,7 @@ export class TriFlames {
     this.capacity = capacity
     this.count = 0
     this.group = new THREE.Group()
+    this.group.name = 'flames'
     this.shared = { uTime: { value: 0 }, uGlow: { value: new THREE.Vector3(1, 1, 1) } }
     for (const u of Object.values(COLORS)) this.shared[u] = { value: new THREE.Color() }
     for (const u of Object.values(KNOBS)) this.shared[u] = { value: 1 }

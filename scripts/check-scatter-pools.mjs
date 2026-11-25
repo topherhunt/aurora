@@ -49,6 +49,7 @@ import { Litter } from '../src/v2/render/litter.js'
 import { Deadwood, deadwoodBankFrom } from '../src/v2/render/deadwood.js'
 import { LitterCards } from '../src/v2/render/litter-cards.js'
 import { Mushrooms } from '../src/v2/render/mushrooms.js'
+import { eyeLift } from '../src/v2/render/tile-pool.js'
 import { buildTextureArray, LAYER_COUNT } from '../src/textures.js'
 import { setPropClock } from '../src/material.js'
 import { readShippedLadder } from './lib/gen-prop-node.mjs'
@@ -67,7 +68,7 @@ const field = {
   heightAt: () => GROUND,
   snowLineAt: () => 9999,
   bands: { altLo: 0, altSpan: 900 },
-  layers: { labyrinthSites: [] },
+  layers: { labyrinthSites: [], castles: { occupiesAt: () => false } },
 }
 const water = { isSubmerged: () => false, levelAt: () => null, shoreDistAt: (x, z, reach) => reach }
 const layers = { flattenAt: () => 0, dirtAt: () => 0, shoreAt: () => 0, snow: { base: 780, band: 90 }, paths: { nearest: () => null, overlaps: () => false, nearBox: () => false }, fields: { occupiesAt: () => false } }
@@ -336,6 +337,33 @@ for (const name of ['trees', 'rocks']) {
     `widest ${off.widest}, stalest ${off.stalest} frames`)
   const on = accelerate(name, Infinity)
   check(on.widest === 8, `${name}: with an open budget, a speed-up frame still walks every bucket`, `widest ${on.widest}`)
+}
+
+// ---------------------------------------------------------------------------
+console.log('\n5. eyeLift answers from its memo what it answers from scratch\n')
+
+{
+  // A field object the cache has never seen is an answer from scratch.
+  const heightAt = (x, z) => 60 + 40 * Math.sin(x / 90) * Math.cos(z / 130)
+  const field = { heightAt }
+  let off = 0
+  let asked = 0
+  for (let i = 0; i < 150; i++) {
+    const x = i * 3.7
+    const z = i * -1.3
+    const y = 60 + (i % 50) * 3
+    for (const reach of [140, 600, 140]) {
+      asked++
+      if (eyeLift(field, x, y, z, reach) !== eyeLift({ heightAt }, x, y, z, reach)) off++
+    }
+  }
+  check(off === 0, 'two reaches asked in turn along a path over relief, every answer the same', `${off} of ${asked} off`)
+
+  const sculpted = { ground: 'a', heightAt: () => (sculpted.ground === 'a' ? 60 : 200) }
+  const before = eyeLift(sculpted, 0, 150, 0, 100)
+  sculpted.ground = 'b'
+  const after = eyeLift(sculpted, 0, 150, 0, 100)
+  check(before === 86 && after === 0, 'and a new ground under the same eye is asked again', `${before} m, then ${after} m`)
 }
 
 // ---------------------------------------------------------------------------

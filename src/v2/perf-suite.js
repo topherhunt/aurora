@@ -17,7 +17,10 @@ export const DRILL_MIN_MS = 0.7
 export const MAX_DRILL = 10
 
 const VILLAGE = ['huts', 'towns', 'townsfolk']
-const EVERYTHING = ['terrain', 'trees', 'boulders', 'grass', 'ferns', 'litter', 'animals', 'aurora', 'clouds', 'precip', 'water', 'reflections', 'fire', ...VILLAGE]
+const ROWS = ['terrain', 'trees', 'boulders', 'grass', 'ferns', 'litter', 'animals', 'aurora', 'clouds', 'precip', 'water', 'reflections', 'fire', ...VILLAGE]
+
+/** The layers (perf-census.js layerOf) `everything` may still draw; trace-report flags any other in that step's audit. */
+export const ALWAYS_DRAWN = ['sky', 'rig']
 
 /**
  * Cumulative-removal drill: rung k turns off the first k+1 `parts`, so each rung's saving minus the one before is
@@ -57,12 +60,14 @@ const FULL_GROUPS = [
   { name: 'village', off: VILLAGE, drill: [...['towns', 'townsfolk', 'huts'].map((k) => ({ name: k, off: [k] })), { name: 'people', off: ['townsPeople'] }, { name: 'striders', off: ['townsStriders'] }, { name: 'hearth+forge', off: ['townsFires'] }] },
   // Litter's five batches one at a time. The wind, halve and no-discard A/Bs are settled (_notes/perf-ledger.md); their rows stay in main.js.
   { name: 'litter parts', off: ['litter'], drill: ['Pebbles', 'Sticks', 'Mushrooms', 'Deadwood', 'Bones'].map((k) => ({ name: k.toLowerCase(), off: [`litter${k}`] })) },
-  // The ground alone, everything else on: its own saving, where `floor+terrain` only brackets it from the empty world.
+  // The ground alone, everything else on: its own saving, where `rows but terrain` only brackets it from the empty world.
   { name: 'terrain', off: ['terrain'], drill: [] },
-  // The floor: what a frame costs with the world taken away. Its per-stage laps (samples[].stages) and
-  // waitMs say where that cost is when no layer is drawing; `floor+terrain` puts only the ground back.
-  { name: 'everything', off: EVERYTHING, drill: [], once: true },
-  { name: 'floor+terrain', off: EVERYTHING.filter((k) => k !== 'terrain'), drill: [], once: true },
+  // Every row off: its audit is what no row covers, and `rows but terrain` puts only the ground back.
+  { name: 'rows', off: ROWS, drill: [], once: true },
+  { name: 'rows but terrain', off: ROWS.filter((k) => k !== 'terrain'), drill: [], once: true },
+  // The floor: every row off and `world` hiding whatever is left, so only ALWAYS_DRAWN draws. Its per-stage laps
+  // (samples[].stages) and waitMs say where a frame's cost is when no layer is drawing.
+  { name: 'everything', off: [...ROWS, 'world'], drill: [], once: true },
 ]
 
 // `?suite=scatter`: each scatter layer taken away alone (about a minute), for its own frame-ms and triangle saving; run it at `?fbscale=1` and `?fbscale=0.7` to split each saving into fill and the rest.
