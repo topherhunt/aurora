@@ -18,7 +18,7 @@
 // that keeps growing; a bed that regrows what she took.
 
 import * as THREE from 'three'
-import { Hands, REACH_M, GRAB_MAX_M, STOW_MAX_M, LOOSE_MAX, ROLL_S, ROLL_MAX_S, ROLL_KICK, RAY_STEP, FLAP_S, FLAP_FADE_S, ZONE, ZONE_PULSE, EASE_S, POOL_CAP, OVER_CAP, CARRY_MAX, CARRIERS, UNPLACED_Y, KICK_S, KICK_BACK, KICK_FLIP, KICK_GROW, THROW_MIN_MPS, THROW_GAIN, THROW_MAX_MPS, CURRENT_MPS } from '../src/v2/hands.js'
+import { Hands, REACH_M, GRAB_MAX_M, STOW_MAX_M, LOOSE_MAX, ROLL_S, ROLL_MAX_S, ROLL_KICK, RAY_STEP, FLAP_S, FLAP_FADE_S, ZONE, ZONE_PULSE, EASE_S, POOL_CAP, OVER_CAP, CARRY_MAX, CARRIERS, UNPLACED_Y, KICK_S, KICK_BACK, KICK_FLIP, KICK_GROW, HOLD_OFFSET, THROW_MIN_MPS, THROW_GAIN, THROW_MAX_MPS, CURRENT_MPS } from '../src/v2/hands.js'
 import { Taken } from '../src/v2/taken.js'
 
 let failures = 0
@@ -1047,6 +1047,39 @@ const build = (wet = water) => {
   scene.add(node)
   at(9, 0.3, 0)
   check(hands.press('right', head) === null && deaf.taken.length === 0, 'a source that offers a thing past her lift cap is refused by the hands themselves')
+}
+
+// --- a tool's hold: a controller's grip seats its `at` in the fist, turned by its `q`; any other hand holds it at HOLD_OFFSET ---
+{
+  const scene = new THREE.Scene()
+  const hands = new Hands(scene, { walk, water, haptic() {}, stow: () => true, thud() {}, splash() {}, douse() {}, eaten() {}, rand: mulberry32(3) })
+  const hold = { at: new THREE.Vector3(0.3, 0.2, -0.4), q: new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.4, 0.9, 0.2)) }
+  let bad = false
+  try { hands.addSource({ ...new Source([]), dress: Source.prototype.dress, pickAt() {}, take() {}, holds: { fish: hold } }, 'mushroom') } catch { bad = true }
+  check(bad, 'a hold for a kind its source does not hand out throws')
+  const src = Object.assign(new Source([thing('mushroom', 0, 0, 0, 0.2), thing('mushroom', 5, 0, 0, 0.2)]), { holds: { mushroom: hold } })
+  hands.addSource(src, 'mushroom')
+  const grip = new THREE.Group(), plain = new THREE.Group()
+  scene.add(grip, plain)
+  hands.addHand('right', grip, { grip: true })
+  hands.addHand('left', plain)
+  const head = { x: 0, y: 1.6, z: 0, yaw: 0 }
+  grip.position.set(0, 0.3, 0); plain.position.set(5, 0.3, 0)
+  scene.updateMatrixWorld(true)
+  hands.press('right', head); hands.press('left', head)
+  const turn = new THREE.Quaternion().setFromEuler(new THREE.Euler(0.7, -1.1, 0.4))
+  grip.position.set(1, 1.4, 0.2); grip.quaternion.copy(turn)
+  plain.position.set(3, 1.4, 0.2); plain.quaternion.copy(turn)
+  scene.updateMatrixWorld(true)
+  hands.update(1 / 60, head)
+  const m = hands.heldFrame('right', new THREE.Matrix4())
+  const seat = hold.at.clone().applyMatrix4(m)
+  const q = new THREE.Quaternion(); m.decompose(new THREE.Vector3(), q, new THREE.Vector3())
+  check(seat.distanceTo(grip.position) < 1e-6, 'a grip hand seats the held thing\'s hold point at the grip', `off by ${seat.distanceTo(grip.position).toExponential(2)} m`)
+  check(q.angleTo(turn.clone().multiply(hold.q)) < 1e-6, 'and turns it by the grip, then the hold')
+  const left = hands.hands.get('left').held
+  const want = HOLD_OFFSET.clone().applyQuaternion(turn).add(plain.position)
+  check(Math.hypot(left.x - want.x, left.y - want.y, left.z - want.z) < 1e-6 && left.q.angleTo(turn) < 1e-6, 'a hand that is not a grip holds the same kind at HOLD_OFFSET, turned as the hand is')
 }
 
 console.log(failures === 0 ? 'check-hands: all passed' : `check-hands: ${failures} FAILED`)

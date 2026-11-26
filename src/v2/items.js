@@ -1,4 +1,5 @@
 import THREE from '../three-instance.js'
+import { GRIP as KNIFE_GRIP } from './knife.js'
 
 // The valuables and the smith's tools (design/42-valuables.md): one Hands source for every kind in ITEMS, each
 // wearing its shipped mesh (public/gen-props/items/<kind>.glb, the 500-triangle tier), or a `built` one's mesh made in code. Small kinds stack: a record
@@ -25,6 +26,21 @@ export const ITEMS = {
   key: { name: 'iron key', small: false, size: 0.14, built: true },
 }
 export const SMALL = Object.keys(ITEMS).filter((k) => ITEMS[k].small)
+
+// How a tool sits in a controller's grip (hands.js addSource `holds`): `at` the point of it, in its own frame, in the fist, and
+// `q` its turn in the grip frame. The grip's -Z runs up the controller's handle, about 40 deg above where a Touch controller
+// points (A-Frame's ray, (0, -0.85, -1) in the grip), so a tool along it stands up out of the fist; TOOL_PITCH_DEG lays it
+// down toward the pointing line, its working end leading a little above where the hand points.
+export const TOOL_PITCH_DEG = 25
+const toolPitch = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), THREE.MathUtils.degToRad(-TOOL_PITCH_DEG))
+// The shipped pickaxe lies with its haft along +X to the head and its points along Z: the haft up the grip's -Z, the points fore and aft.
+const pickFrame = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3(0, 0, -1), new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, -1, 0)))
+export const HOLDS = {
+  // A hand's width up from the butt of the 0.6 m haft.
+  pickaxe: { at: new THREE.Vector3(-0.2, 0, 0), q: toolPitch.clone().multiply(pickFrame) },
+  // Built blade along -Z with the edge down, as the grip wants it.
+  knife: { at: KNIFE_GRIP, q: toolPitch.clone() },
+}
 export const itemUrl = (kind) => `gen-props/items/${kind}.glb`
 
 const PILE_MAX = 6
@@ -41,6 +57,7 @@ export class Items {
     this.group = new THREE.Group()
     this.group.name = 'v2-items'
     this.worn = new Map()
+    this.holds = HOLDS
     // { place, bit, kind, count, x, y, z, yaw, mesh }
     this.spots = []
   }

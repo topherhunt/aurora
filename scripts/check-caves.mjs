@@ -286,6 +286,50 @@ for (const sys of SYSTEMS) {
   if (o !== undefined) deep.hintY = o.y0 + OY
   check(shifted && (o === undefined || deep.obstacleAt(o.x, o.z, {}) !== null),`${tag}: a cave sunk by oy answers floor, fit, water and obstacles shifted by oy`)
 
+  // Ten seconds of swimming and diving from a point of every pool and sump over 2.5 m deep, heading and pitch rerolled each second, wading out where she reaches a bank. Any heightAt WALL taken as ground (Player._floorAt) throws her into the rock round the cave, a kilometre a frame upward.
+  {
+    const thrown = [], trapped = []
+    for (const [bi, b] of deep.waters.entries()) {
+      if (b.kind === 'river') continue
+      // Started where the surface is open to the air: a sump's surface under its roof is reached only by diving in.
+      const sh = b.shore, level = b.level + OY, wet = []
+      for (let c = 0; c < sh.s.length; c++) {
+        const x = sh.x0 + (c % sh.nx) * sh.cell, z = sh.z0 + Math.floor(c / sh.nx) * sh.cell
+        if (sh.s[c] < 0 && b.level - sh.floor[c] > 2.5 && deep.heightAt(x, z, level) <= level + deep.reach) wet.push([x, z])
+      }
+      if (wet.length === 0) continue
+      const rnd = mulberry32(sys.seed * 1000 + bi * 31)
+      const [x, z] = wet[Math.floor(rnd() * wet.length)]
+      const rig = new THREE.Group(), camera = new THREE.PerspectiveCamera()
+      camera.position.y = 1.6
+      rig.add(camera)
+      rig.updateMatrixWorld(true)
+      deep.hintY = level
+      const player = new Player(rig, camera, deep)
+      player.teleportTo(x, z, level)
+      rig.updateMatrixWorld(true)
+      const dir = new THREE.Vector3()
+      let yaw = rnd() * Math.PI * 2, pitch = 0, still = 0, gone = false
+      for (let f = 0; f < 720; f++) {
+        if (f % 72 === 0) { yaw += (rnd() - 0.5) * 2; pitch = -1.4 + rnd() * 1.8 }
+        dir.set(Math.cos(pitch) * Math.sin(yaw), Math.sin(pitch), Math.cos(pitch) * Math.cos(yaw))
+        deep.hintY = player.originPosition().y
+        const px = rig.position.x, pz = rig.position.z
+        player.update(1 / 72, { move: 1, strafe: 0, lift: 0, turn: 0, unstick: false, instant: false, flyDirection: dir })
+        rig.updateMatrixWorld(true)
+        if (Math.abs(rig.position.y - level) > 25) { thrown.push(`${b.kind} ${b.node ?? b.edge} to ${rig.position.y.toFixed(0)} at frame ${f}`); gone = true; break }
+        still = !player.swimming && Math.hypot(rig.position.x - px, rig.position.z - pz) < 1e-4 ? still + 1 : 0
+      }
+      // Pressed against a bank (her camera never turns on land) is fine; no walkable step in any direction is a trap.
+      if (still > 0 && !gone) {
+        const q = player.originPosition()
+        const open = Array.from({ length: 16 }, (_, a) => player._walkable(q.x, q.z, player.standY, Math.cos(a * Math.PI / 8) * 0.02, Math.sin(a * Math.PI / 8) * 0.02, 0.02)).some((h) => !Number.isNaN(h))
+        if (!open) trapped.push(`${b.kind} ${b.node ?? b.edge}`)
+      }
+    }
+    check(thrown.length === 0 && trapped.length === 0, `${tag}: swimming and diving in its pools and sumps never throws her off or traps her in the rock`, thrown.concat(trapped.map((t) => `${t} trapped`)).join('; '))
+  }
+
   // The fish as main.js aims them: placed from the door's height, yet each pool a fish fits in (some site clear of its shore) is stocked.
   const pools = deep.fishWorld()
   const fish = new Fish(new THREE.Scene(), pools.bed, pools.water, { seed: sys.seed, assets: FISH_ASSETS })

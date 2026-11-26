@@ -592,7 +592,7 @@ export class Player {
     this.originPosition(origin)
     const ground = this.standY === null
       ? this.th.heightAt(origin.x, origin.z)
-      : this.th.heightAt(origin.x, origin.z, this.standY)
+      : this._floorAt(origin.x, origin.z, this.standY) ?? this.standY
     this.standY = ground
     const run = Math.hypot(origin.x - fromX, origin.z - fromZ)
     const level = this._waterAt(origin.x, origin.z)
@@ -630,6 +630,7 @@ export class Player {
     const k = this.scale
     const p = this.rig.position
     this._swimT += dt
+    const x0 = p.x, z0 = p.z, y0 = this.swimY
     let level = this._waterAt(p.x, p.z)
     let moved = false
     let onTop = false
@@ -665,13 +666,20 @@ export class Player {
     const pull = level === null || this.current === null ? 0 : this.current.flowAt(p.x, p.z, this._flow) * L.swimCurrent * dt
     if (pull > 0) this._swimStep(this._flow.x * pull, this._flow.z * pull, level)
 
+    // Null where her feet are in rock that heightAt cannot climb out of (a sump pinched to its bed): no bed to rise to there, so the frame's stroke is undone, else a dive sinks her into the rock. Still null, she began the frame in it.
+    let floor = this._floorAt(p.x, p.z, this.swimY)
+    if (floor === null) {
+      p.x = x0
+      p.z = z0
+      this.swimY = y0
+      floor = this._floorAt(p.x, p.z, this.swimY)
+    }
     level = this._waterAt(p.x, p.z)
-    const floor = this.th.heightAt(p.x, p.z, this.swimY)
-    if (this.swimY < floor) this.swimY = floor
-    if (level === null || floor >= this._floatY(level)) {
+    if (floor !== null && this.swimY < floor) this.swimY = floor
+    if (level === null || (floor !== null && floor >= this._floatY(level))) {
       this.swimming = false
       this.smoothY = p.y = this.swimY
-      this.standY = floor
+      this.standY = floor ?? this.swimY
       return
     }
     const float = this._floatY(level)
@@ -682,7 +690,7 @@ export class Player {
     this._bobGain += ((moved ? 0 : 1) - this._bobGain) * (1 - Math.exp(-dt / L.swimBobTau))
     const bob = L.swimBob * k * this._bobGain * Math.sin((2 * Math.PI * this._swimT) / L.swimBobPeriod)
     this.smoothY = p.y = this.swimY + bob
-    this.standY = floor
+    this.standY = floor ?? this.swimY
   }
 
   /** Moves the swimming rig by (dx, dz) unless that meets a bank she could not mantle onto (within her reach of her feet, or of the surface by half that) or walks into a trunk; returns whether it moved. */
@@ -1104,7 +1112,8 @@ export class Player {
 
   /**
    * The ground at the far end of a step from (x, z), feet at `y`, along (dx,
-   * dz) of length `dist` -- or NaN when the slope rule refuses the step.
+   * dz) of length `dist` -- or NaN when the slope rule refuses the step or it
+   * meets a wall (_floorAt), which no stride beyond it excuses.
    *
    * ONLY CLIMBING IS REFUSED. Down is always allowed, off a ledge or a cliff
    * alike, and the damped follower in update() is the fall -- so a pit she
@@ -1120,13 +1129,22 @@ export class Player {
    * asked from her feet, so a stone over her head is not ground at either end.
    */
   _walkable(x, z, y, dx, dz, dist) {
-    const h0 = this.th.heightAt(x, z, y)
-    const h1 = this.th.heightAt(x + dx, z + dz, h0)
+    const h0 = this._floorAt(x, z, y) ?? y
+    const h1 = this._floorAt(x + dx, z + dz, h0)
+    if (h1 === null) return NaN
     if ((h1 - h0) / dist <= this._maxTan) return h1
     const stride = LOCOMOTION.stride * this.scale
     const k = stride / dist
     const h2 = this.th.heightAt(x + dx * k, z + dz * k, h0)
     return (h2 - h0) / stride <= this._maxTan ? h1 : NaN
+  }
+
+  /**
+   * heightAt from feet at `y`, or null where it answers a wall. Where floors stack (solidAt, the caves) no floor stands more than her reach over her feet, so a higher answer is rock from over her head down past them (CaveWalk's WALL, a kilometre up): taken as ground it throws her into the rock round the cave, where every answer is another kilometre up. Elsewhere the field is ground at any height, a lake's bank over a swimmer's feet included.
+   */
+  _floorAt(x, z, y) {
+    const h = this.th.heightAt(x, z, y)
+    return typeof this.th.solidAt === 'function' && h > y + this.th.reach ? null : h
   }
 
   _unstick(origin) {

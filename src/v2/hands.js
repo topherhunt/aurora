@@ -123,7 +123,7 @@ const ROLL_CARRY = 0.25
 const TRAIL_N = 8
 // Two spots on one lake read the same level to this, in metres; a river's runs down its course.
 const LEVEL_EPS = 0.05
-// Where a held thing's centre sits in the hand's frame: a little under and ahead of the grip.
+// Where a held thing's centre sits in the hand's frame, a little under and ahead of the grip, unless a controller grips a kind with a hold (gripHold).
 export const HOLD_OFFSET = new THREE.Vector3(0, -0.03, -0.06)
 // A kick (kick()): the seconds it lasts, easing back as the square of the time left; at its peak the held thing is KICK_BACK of its size back along its own +Z, its -Z end flipped up KICK_FLIP radians, and KICK_GROW larger.
 export const KICK_S = 0.25
@@ -218,6 +218,8 @@ export class Hands {
     this.sitting = new Set()
     // kind -> how many of it lie loose before the oldest is forgotten, for a kind its source keeps apart from LOOSE_MAX.
     this.keeps = new Map()
+    // kind -> its seat in a controller's grip (addSource `holds`).
+    this.holds = new Map()
     this.hands = new Map()
     // The things let go of and not taken back, oldest first.
     this.loose = []
@@ -273,12 +275,14 @@ export class Hands {
    * far) draws loose things of its kinds that are far from her head its own way each frame, adding them to the Set `far`,
    * which is then left out of the pools. `keep`, { kind: n }, holds
    * up to n of that kind loose apart from LOOSE_MAX (the relay keeps the same split, server/src/main.js ROOM_KEEPS).
+   * `holds`, { kind: { at, q } }, seats a tool in a controller's grip (gripHold) instead of at HOLD_OFFSET.
    */
   addSource(src, kinds) {
     if (typeof src.pickAt !== 'function' || typeof src.take !== 'function' || typeof src.dress !== 'function') throw new Error('Hands.addSource: a source has pickAt(x, y, z, reach, maxSize), take(hit, stowMax) and dress(slot)')
     const list = typeof kinds === 'string' ? [kinds] : kinds
     if (!Array.isArray(list) || list.length === 0 || list.some((k) => typeof k !== 'string' || k === '')) throw new Error('Hands.addSource: a source names the kind or kinds it hands out')
     for (const kind of list) if (this.byKind.has(kind)) throw new Error(`Hands.addSource: two sources hand out a ${kind}`)
+    for (const [kind, hold] of Object.entries(src.holds ?? {})) if (!list.includes(kind) || !hold.at?.isVector3 || !hold.q?.isQuaternion) throw new Error(`Hands.addSource: the hold of ${kind}`)
     for (const kind of list) {
       this.byKind.set(kind, src)
       if (src.lies === true) this.lying.add(kind)
@@ -290,16 +294,30 @@ export class Hands {
       if (!list.includes(kind) || !Number.isInteger(n) || n < 1 || n > LOOSE_MAX) throw new Error(`Hands.addSource: keep ${n} of ${kind}`)
       this.keeps.set(kind, n)
     }
+    for (const [kind, hold] of Object.entries(src.holds ?? {})) this.holds.set(kind, hold)
     this.sources.push(src)
   }
 
-  /** A hand: the node whose world position is its point, and how far from that point it grabs, at her full size. */
-  addHand(key, node, { reach = REACH_M } = {}) {
+  /**
+   * A thing held in a controller's grip at (p, q), the grip's world position and rotation, drawn at `k`: p and q moved
+   * to where the thing's centre sits and how it is turned, by its kind's hold. False, and nothing moved, for a kind with no hold.
+   */
+  gripHold(item, p, q, k) {
+    const hold = this.holds.get(item.rec.kind)
+    if (!hold) return false
+    q.multiply(hold.q)
+    const s = item.rec.scale
+    p.add(_tv.set(item.off.x - hold.at.x * s[0], item.off.y - hold.at.y * s[1], item.off.z - hold.at.z * s[2]).multiplyScalar(k).applyQuaternion(q))
+    return true
+  }
+
+  /** A hand: the node whose world position is its point, how far from that point it grabs, at her full size, and whether it is a controller's grip (a kind's hold applies). */
+  addHand(key, node, { reach = REACH_M, grip = false } = {}) {
     if (this.hands.has(key)) throw new Error(`Hands.addHand: ${key} twice`)
     if (!node || !node.isObject3D) throw new Error(`Hands.addHand: ${key} needs an Object3D`)
     // `trail`: a ring of the hand's last positions in its parent's frame, newest at `trailAt`, `trailN` of them since it last took something, timed by `clock`.
     const trail = Array.from({ length: TRAIL_N }, () => ({ x: 0, y: 0, z: 0, t: 0 }))
-    this.hands.set(key, { key, node, reach, held: null, inZone: false, draw: 1, kick: Infinity, lure: { kind: null, x: 0, y: 0, z: 0, by: null }, trail, trailAt: 0, trailN: 0, clock: 0 })
+    this.hands.set(key, { key, node, reach, grip, held: null, inZone: false, draw: 1, kick: Infinity, lure: { kind: null, x: 0, y: 0, z: 0, by: null }, trail, trailAt: 0, trailN: 0, clock: 0 })
   }
 
   /** The record the hand holds, or null. */
@@ -1007,7 +1025,7 @@ export class Hands {
       // Decomposed, not setFromRotationMatrix: the hand hangs under her rig, scaled to her size, and a scaled matrix read as a
       // rotation is a quaternion off unit length, which draws the thing stretched differently at every angle of the hand.
       _m.decompose(_v, _q, _s)
-      _p.copy(HOLD_OFFSET).applyMatrix4(_m)
+      if (!(hand.grip && this.gripHold(item, _p.copy(_v), _q, this._drawn(hand)))) _p.copy(HOLD_OFFSET).applyMatrix4(_m)
       hand.kick += dt
       const e = this._kicked(hand)
       if (e > 0) {

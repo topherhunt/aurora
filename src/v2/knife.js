@@ -7,6 +7,8 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 const LONG = 0.26
 export const TIP = new THREE.Vector3(0, 0.004, -LONG / 2)
 export const HEEL = new THREE.Vector3(0, 0.004, 0.006)
+// The point of the handle that sits in the fist: half a fist behind the guard.
+export const GRIP = new THREE.Vector3(0, 0, 0.06)
 
 /** The knife's geometry, vertex-coloured, and its material. */
 export function buildKnife() {

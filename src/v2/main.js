@@ -6307,8 +6307,8 @@ async function buildRoom(room, at) {
   for (const m of treats.materials) lighting.patch(m, { mode: 'vertex', cacheKey: 'v2-treats' })
   hands.addSource(treats, 'candy')
   knocking = null
-  hands.addHand('left', leftGrip)
-  hands.addHand('right', rightGrip)
+  hands.addHand('left', leftGrip, { grip: true })
+  hands.addHand('right', rightGrip, { grip: true })
   deskHand = new THREE.Group()
   deskHand.position.set(DESK_HAND_REST.x, DESK_HAND_REST.y, DESK_HAND_REST.z)
   camera.add(deskHand)

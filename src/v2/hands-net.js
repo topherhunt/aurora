@@ -166,7 +166,8 @@ export class HandsNet {
    * with the rig -- it is the rig's own weight -- and the ease back onto the
    * controller is the same fifth of a second the arm takes.
    *
-   * Both ends carry HOLD_OFFSET so the thing sits in the hand and not at the
+   * Both ends carry HOLD_OFFSET (the grip end a tool's hold instead, Hands.gripHold)
+   * so the thing sits in the hand and not at the
    * wrist bone's origin, which also makes the blend a move of centimetres: the
    * solve puts the wrist AT the grip, so at weight 1 the two agree on where
    * the thing is and differ only in how it is turned (the wrist keeps the
@@ -184,8 +185,8 @@ export class HandsNet {
         if (h < 2 && peer.hands[h]) {
           const at = GRIP_AT[h]
           _q.set(peer.pose[at + 3], peer.pose[at + 4], peer.pose[at + 5], peer.pose[at + 6])
-          _o.copy(HOLD_OFFSET).applyQuaternion(_q)
-          _p.set(peer.pose[at] + _o.x, peer.pose[at + 1] + _o.y, peer.pose[at + 2] + _o.z)
+          _p.set(peer.pose[at], peer.pose[at + 1], peer.pose[at + 2])
+          if (!this.hands.gripHold(held[h].item, _p, _q, 1)) _p.add(_o.copy(HOLD_OFFSET).applyQuaternion(_q))
           const w = fist ? this.avatars.armWeight(id, side) : 1
           if (w < 1) { _p.lerp(_fp, 1 - w); _q.slerp(_fq, 1 - w) }
           this.hands.placePeer(id, h, _p.x, _p.y, _p.z, _q)

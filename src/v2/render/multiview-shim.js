@@ -60,6 +60,30 @@ export function installMultiviewShim() {
     get() { return this._mvWrapped ?? plain },
     set(fn) { this._mvWrapped = wrap(fn) },
   })
+  installBatchCullFix()
+}
+
+// BatchedMesh's per-object cull tests each instance's sphere in the mesh's local space; with an ArrayCamera it builds the eyes' frustums from the camera alone, dropping the mesh's matrixWorld, so a batch placed anywhere but the origin (the cave rock, CAVE_OY down) culls against where it would stand at the origin. It is handed an ArrayCamera stand-in whose eyes carry the mesh's matrix, as the mono path folds it in.
+function installBatchCullFix() {
+  const proto = THREE.BatchedMesh.prototype
+  const onBeforeRender = proto.onBeforeRender
+  const eyes = [0, 1].map(() => ({ projectionMatrix: null, matrixWorldInverse: new THREE.Matrix4(), coordinateSystem: 0, reversedDepth: false }))
+  const stand = { isArrayCamera: true, cameras: [], matrixWorld: null }
+  proto.onBeforeRender = function (renderer, scene, camera, geometry, material, group) {
+    if (!camera.isArrayCamera || !this.perObjectFrustumCulled) return onBeforeRender.call(this, renderer, scene, camera, geometry, material, group)
+    if (camera.cameras.length > eyes.length) throw new Error(`multiview-shim: ${camera.cameras.length} views, the batch cull fix holds ${eyes.length}`)
+    stand.cameras.length = 0
+    camera.cameras.forEach((cam, i) => {
+      const eye = eyes[i]
+      eye.projectionMatrix = cam.projectionMatrix
+      eye.matrixWorldInverse.multiplyMatrices(cam.matrixWorldInverse, this.matrixWorld)
+      eye.coordinateSystem = cam.coordinateSystem
+      eye.reversedDepth = cam.reversedDepth
+      stand.cameras.push(eye)
+    })
+    stand.matrixWorld = camera.matrixWorld
+    return onBeforeRender.call(this, renderer, scene, stand, geometry, material, group)
+  }
 }
 
 /** Programs that failed to link or compile, as `{ name, log }`; the headset has no console to read. */
