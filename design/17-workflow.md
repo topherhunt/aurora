@@ -60,3 +60,4 @@ A bench exists when the thing it judges cannot be judged inside the world. For p
 | `/test-aurora` | The aurora shader lab (§13). The only page whose whole content is one quad, which is what makes it honest about the shader's cost -- see the header of `src/aurora-lab/glsl/frame.js` |
 | `/poly-trace`, `/tileable`, `/chroma-key` | Image utilities, not generators: trace a polygon, make a texture wrap, key a colour out. No three.js and no dev-server endpoint, so unlike the benches above these work identically from a build |
 | `/questv2` | A minimum-complexity bare-three WebXR control -- no texture array, no baking, no image loads -- from when the Quest 2 boot hang was being isolated |
+| `/renderer-bench` | Headset only. Whether three's node Renderer, its WebGL2 multiview, or WebGPU draws the game's draw census cheaper than `WebGLRenderer` (§47, §1). One XR session per mode, each uploads a trace; read with `node scripts/renderer-bench-report.mjs` |

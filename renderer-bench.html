@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Aurora -- renderer bench</title>
+    <style>
+      html, body { margin: 0; height: 100%; overflow: hidden; background: #0a0e16; }
+      body { font: 15px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; color: #e9f2ff; }
+      canvas { display: block; position: fixed; inset: 0; }
+      #panel { position: fixed; inset: 0; z-index: 5; display: grid; place-items: center; padding: 24px; box-sizing: border-box; overflow: auto; background: #0a0e16; white-space: pre-wrap; cursor: pointer; }
+      #panel[hidden] { display: none; }
+      #panel table { border-collapse: collapse; font-size: 13px; }
+      #panel td, #panel th { padding: 2px 10px; text-align: right; border-bottom: 1px solid #22303f; }
+      #panel th:first-child, #panel td:first-child { text-align: left; }
+      .err { color: #ffad91; }
+    </style>
+  </head>
+  <body>
+    <div id="panel" class="qa-bench-panel">loading renderer bench ...</div>
+    <script>
+      // A throw while the module loads is otherwise only in the console, which the headset never shows.
+      addEventListener('error', (e) => { const p = document.getElementById('panel'); p.hidden = false; p.className = 'qa-bench-panel err'; p.textContent = String(e.error ?? e.message) })
+    </script>
+    <script type="module" src="/src/renderer-bench.js"></script>
+  </body>
+</html>
