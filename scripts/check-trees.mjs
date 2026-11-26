@@ -1228,6 +1228,24 @@ trees.place(0, 0)
     }
     check(lush, `the trees pictured are 0.85-1.0 of full density out to ${CLUMP_FULL_TO} m and thin beyond it`,
       rows.join('  '))
+
+    // The battery's `treeClumps` row (setClumps): off swaps every clump for its single card on the same instances, and on restores each tile's cut.
+    // Less the cross-fade ghosts, which hold a pool slot each while a swap dissolves.
+    const drawn = () => trees.stats.used - trees.stats.fading
+    const used = drawn()
+    const wearing = () => {
+      let n = 0
+      for (const tile of trees.tiles.values()) for (let k = 0; k < tile.n; k++) if (trees.farTierAt[tile.ids[k]] === trees.clumpTier || trees.tierAt[tile.ids[k]] === trees.clumpTier) n++
+      return n
+    }
+    trees.setClumps(false)
+    trees.update(0, EYE, 0)
+    check(wearing() === 0 && trees.farClumps === 0 && drawn() === used, 'with the clumps switched off no tree wears the clump card, and the instances are the same',
+      `${wearing()} still wear it, far-clump total ${trees.farClumps}, ${drawn()} instances against ${used}`)
+    trees.setClumps(true)
+    trees.update(0, EYE, 0)
+    check(wearing() === clumps && trees.farClumps === farClumps, 'and switched back on, every tile has the clumps it was cut with',
+      `${wearing()} wear it against ${clumps}, far-clump total ${trees.farClumps} against ${farClumps}`)
   }
   // WHAT THE RIM ACTUALLY DRAWS, which is the number the player sees and is a
   // constant RIM_AT under the law measured above -- the rim takes a tree at the

@@ -2,6 +2,7 @@
 // path in its own XR session and page load. `/renderer-bench` runs every mode in turn, `?only=<mode>` one, `?rounds=2` every mode forward then back,
 // `?desktop` in the window without XR. Each mode POSTs a trace; `node scripts/renderer-bench-report.mjs` reads them.
 import * as THREE from 'three'
+import { reportLog } from './v2/log-ship.js'
 
 const MODES = {
   gl: { label: 'WebGLRenderer (the game today)' },
@@ -183,7 +184,7 @@ function measure(renderer, scene, camera, setDraws, drawCalls, abort, inXR) {
       // replace XRManager's pose update). Until the session starts this is the page's rAF, with no XRFrame.
       if (inXR && !frame) return
       const now = performance.now()
-      if (start === null) { start = now; abort.firstFrame() }
+      if (start === null) { start = now; abort.stage('first render') }
       const dt = lastT === null ? null : t - lastT
       const elapsed = phasesStart === null ? -1 : now - phasesStart
       const k = elapsed < 0 ? -1 : Math.floor(elapsed / (SETTLE_MS + MEASURE_MS))
@@ -202,6 +203,7 @@ function measure(renderer, scene, camera, setDraws, drawCalls, abort, inXR) {
       renderer.render(scene, camera)
       const r1 = performance.now()
       const calls = drawCalls()
+      if (warm.firstFramesMs.length === 0) abort.stage('measuring')
       if (warm.firstFramesMs.length < 5) warm.firstFramesMs.push(r2(r1 - r0))
       if (phasesStart === null) {
         // Calm: the same draw count as last frame (programs compiling in parallel are skipped until linked), and neither the render nor the
@@ -266,12 +268,17 @@ async function runMode(mode) {
     } catch (err) {
       trace.uploadError = String(err.message ?? err)
     }
+    stage(trace.error ? `failed: ${trace.error}` : `done, trace ${trace.uploaded ?? `not uploaded: ${trace.uploadError}`}`)
     store({ bench: mode, error: trace.error, uploaded: trace.uploaded, uploadError: trace.uploadError, context: trace.context, samples: trace.samples })
   }
-  // Each await between page load and the first session frame is a stage. One that never settles (WebGPU in XR is experimental on Quest)
-  // would otherwise leave a frozen headset and no trace, so the watchdog fails the mode with the stage it was stuck in.
+  // Each await between page load and the first measured frame is a stage. One that never settles (WebGPU in XR is experimental on Quest)
+  // would otherwise leave a frozen headset and no trace, so the watchdog fails the mode with the stage it was stuck in. Each stage also
+  // goes to the client log as it starts, since a hang that blocks the page or the browser stops the watchdog but not a request already made.
   trace.context.stages = []
-  const stage = (name) => trace.context.stages.push([name, Math.round(performance.now())])
+  const stage = (name) => {
+    trace.context.stages.push([name, Math.round(performance.now())])
+    reportLog(`[renderer-bench] ${runId} ${mode}: ${name} at ${(performance.now() / 1000).toFixed(1)} s`)
+  }
   const watchdog = setInterval(() => {
     const [name, at] = trace.context.stages.at(-1)
     if (name !== 'waiting for tap' && name !== 'measuring' && performance.now() - at > STUCK_MS) fail(new Error(`stuck for ${STUCK_MS / 1000} s at "${name}"`))
@@ -297,6 +304,7 @@ async function runMode(mode) {
     return fail(err)
   }
   const { renderer, backend, makeMaterial, drawCalls, linearOutput } = built
+  stage('scene build')
   trace.context.backend = backend
   renderer.setPixelRatio(window.devicePixelRatio)
   renderer.setSize(window.innerWidth, window.innerHeight)
@@ -308,8 +316,8 @@ async function runMode(mode) {
 
   const abort = {}
   const go = async (session) => {
-    abort.firstFrame = () => stage('measuring')
-    if (!session) stage('first frame')
+    abort.stage = stage
+    if (!session) stage('waiting for first frame')
     const measuring = measure(renderer, scene, camera, setDraws, drawCalls, abort, !!session)
     if (session) {
       stage('setSession')
@@ -317,7 +325,7 @@ async function runMode(mode) {
       if (!renderer.xr.isPresenting) throw new Error('setSession returned but the renderer is not presenting')
       // XRManager applies foveation before it creates the projection layer, so the layer keeps the browser's 0 until it is set again.
       renderer.xr.setFoveation(FOVEATION)
-      stage('first frame')
+      stage('waiting for first frame')
       const rates = [...(session.supportedFrameRates ?? [])]
       if (rates.includes(TARGET_HZ)) await session.updateTargetFrameRate(TARGET_HZ)
       Object.assign(trace.context, {

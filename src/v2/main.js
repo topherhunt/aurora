@@ -601,8 +601,10 @@ camera.position.y = LOCOMOTION.eyeHeight
 const xrMsaa = { ask: null, read: null }
 // Drawn from the first frame, so the boot's steps show; the world's tick joins once it exists (frameBody).
 renderer.setAnimationLoop((t, frame) => {
-  if (xrMsaa.ask !== null) {
-    xrMsaa.read = setXrSamples(renderer, xrMsaa.ask)
+  // Asked again on the next frame when this one has no pose, since three leaves the XR target unbound then.
+  const read = xrMsaa.ask === null ? null : setXrSamples(renderer, xrMsaa.ask)
+  if (read) {
+    xrMsaa.read = read
     xrMsaa.ask = null
   }
   updateXrHands(xrHands, renderer, frame)
@@ -1631,11 +1633,12 @@ function applyQuestToggle(key) {
     case 'terrain': terrain.batch.visible = enabled; break
     case 'terrainStipple': case 'terrainFlat': applyTerrainShader(); break
     // Off, three sorts the chunks near to far each eye, so far ground fails depth behind near ground; it pays the CPU sweep the NO-SORT note prices.
-    case 'terrainSort': terrain.batch.sortObjects = !enabled; break
+    // three keeps its last draw list until a chunk's visibility changes, so without the flag the next baseline would still draw sorted.
+    case 'terrainSort': terrain.batch.sortObjects = !enabled; terrain.batch._visibilityChanged = true; break
     // Off, the ground draws after every other opaque layer and before the sky (950), so what they cover is never shaded.
     case 'terrainLast': terrain.batch.renderOrder = enabled ? 0 : 940; break
     case 'treeClumps': trees.setClumps(enabled); break
-    case 'msaa2': xrMsaa.ask = enabled ? 4 : 2; break
+    case 'msaa2': xrMsaa.ask = renderer.xr.isPresenting ? (enabled ? 4 : 2) : null; break
     case 'terrainWire': terrainWire.visible = enabled; break
     case 'roadLines': if (roadLines) roadLines.visible = enabled; break
     case 'obstacleWire': (obstacleWire ??= new ObstacleWire(scene)).visible = enabled; break
