@@ -31,6 +31,28 @@ const ladder = (parts) => parts.slice(0, -1).map((_, k) => ({ name: parts.slice(
 
 // Each group is measured twice (forward, then reverse) unless `once`; its `drill` states
 // once, and only when the group crossed DRILL_MIN_MS.
+
+// The default battery (29 steps, just under two minutes): what the ground, the far trees, the lake and MSAA cost a GPU-bound frame. An A/B group
+// turns OFF the toggle that names its experiment and changes no draw, so its audit line reads NOTHING; `rows` and `everything` keep the floor.
+const GPU_GROUPS = [
+  { name: 'terrain', off: ['terrain'], drill: [] },
+  // The ground's shader in two cuts: without its texture fetches, then as one unlit colour. `terrain` less `flat ground` is what its pixels cost with no shader at all.
+  { name: 'no stipple', off: ['terrainStipple'], drill: [] },
+  { name: 'flat ground', off: ['terrainFlat'], drill: [] },
+  // The ground shading itself, far hills under near ones: chunks sorted near to far.
+  { name: 'sort ground', off: ['terrainSort'], drill: [] },
+  // The ground shaded under props: drawn after every other opaque layer.
+  { name: 'ground last', off: ['terrainLast'], drill: [] },
+  { name: 'trees', off: ['trees'], drill: [] },
+  { name: 'no clumps', off: ['treeClumps'], drill: [] },
+  { name: 'water', off: ['water', 'reflections'], drill: [] },
+  // 2 MSAA samples for 4; each sample's `xrSamples` is the GL readback.
+  { name: 'msaa 2x', off: ['msaa2'], drill: [] },
+  { name: 'rows', off: ROWS, drill: [], once: true },
+  { name: 'everything', off: [...ROWS, 'world'], drill: [], once: true },
+]
+
+// `?suite=full`: every layer group and its drills.
 const FULL_GROUPS = [
   { name: 'scatter', off: ['litter', 'boulders', 'ferns', 'grass', 'trees'], drill: ladder(['litter', 'boulders', 'ferns', 'grass', 'trees']) },
   {
@@ -73,4 +95,7 @@ const FULL_GROUPS = [
 // `?suite=scatter`: each scatter layer taken away alone (about a minute), for its own frame-ms and triangle saving; run it at `?fbscale=1` and `?fbscale=0.7` to split each saving into fill and the rest.
 const SCATTER_GROUPS = ['trees', 'grass', 'ferns', 'boulders', 'litter'].map((k) => ({ name: k, off: [k], drill: [] }))
 
-export const GROUPS = new URLSearchParams(location.search).get('suite') === 'scatter' ? SCATTER_GROUPS : FULL_GROUPS
+const SUITES = { full: FULL_GROUPS, scatter: SCATTER_GROUPS }
+const suite = new URLSearchParams(location.search).get('suite')
+if (suite !== null && !(suite in SUITES)) throw new Error(`?suite=${suite} is not a battery; the choices are ${Object.keys(SUITES).join(', ')}`)
+export const GROUPS = suite === null ? GPU_GROUPS : SUITES[suite]

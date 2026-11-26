@@ -33,7 +33,8 @@ const summary = []
 for (const { f, t } of run) {
   const c = t.context
   if (t.error) {
-    console.log(`${t.bench}  FAILED: ${t.error}  (${f})\n`)
+    const t0 = c.stages[0][1]
+    console.log(`${t.bench}  FAILED: ${t.error}  stages ${c.stages.map(([name, at]) => `${name} +${((at - t0) / 1000).toFixed(1)} s`).join(', ')}  (${f})\n`)
     continue
   }
   const layer = c.layer ? `${c.layer.kind} ${c.layer.width}x${c.layer.height}${c.layer.arrayLength ? ` x${c.layer.arrayLength}` : ''} foveation ${c.layer.fixedFoveation ?? '?'}` : 'no layer'

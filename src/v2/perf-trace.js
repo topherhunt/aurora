@@ -102,6 +102,7 @@ export class PerfTrace {
    * host: {
    *   camera,                         the head, for the HUD and for movement during a sample
    *   gpuTake(),                      mean GPU ms per frame since the last call, or null (gpu-timer.js)
+   *   xrSamples(),                    the last MSAA rebuild's GL readback { asked, got, complete }, or null if none ran (ab-switch.js)
    *   spikes(),                       the Spikes instance, whose laps for the current frame are summed per stage
    *   census,                         a Census (perf-census.js), run once with every layer on for the per-layer table
    *   audit,                          a DrawAudit (perf-audit.js), taken on one unmeasured frame at the end of every step
@@ -293,6 +294,8 @@ export class PerfTrace {
       // The frame interval no js or render lap explains: compositor, GPU and vsync wait.
       gpuMs: this.gpuMs(),
       waitMs: r2(Math.max(0, mean - this.js / n - this.render / n)),
+      // Proof the `msaa2` row took: `got` is 2 on its steps and 4 on every step after the first of them.
+      xrSamples: this.host.xrSamples(),
       stages,
       // The slowest frame of the sample and where its laps went: what a stall was, without a record trace.
       worst: { ms: r2(this.worstMs), stages: Object.fromEntries(Object.entries(this.worstStages).filter(([, v]) => v >= SPIKES.floor).map(([k, v]) => [k, r2(v)])) },

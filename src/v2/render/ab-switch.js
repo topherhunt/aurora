@@ -1,4 +1,4 @@
-// Trace-only A/B switches over a layer's draw, so the perf battery can tell per-instance work from fill.
+// Trace-only A/B switches over a layer's draw or the XR target, so the perf battery can tell per-instance work from fill.
 
 /** Draw half of `mesh`'s instances while `on`: a saving that tracks the count is vertex/instance work, one that does not is fill. */
 export function halveDraw(mesh, on) {
@@ -12,4 +12,29 @@ export function halveDraw(mesh, on) {
 export function dropDiscard(material, off, alphaTest = 0.5) {
   material.alphaTest = off ? 0 : alphaTest
   material.needsUpdate = true
+}
+
+const XR_TARGET_GL = ['__webglFramebuffer', '__webglMultisampledFramebuffer', '__webglDepthbuffer', '__webglDepthRenderbuffer', '__webglColorRenderbuffer']
+
+/**
+ * Rebuild the XR projection target at `samples` MSAA samples and return what GL then reports: { asked, got, complete }, or null when no layers-path XR
+ * target is current. three fixes the count at session start and keeps the framebuffers in private properties, so this deletes them and lets
+ * setRenderTarget run its first-frame setup again. Call it at the top of an XR frame, where three has just made the XR target current.
+ * `target.dispose()` is not a shortcut: it deletes the session's swapchain texture too.
+ */
+export function setXrSamples(renderer, samples) {
+  const target = renderer.getRenderTarget()
+  if (!renderer.xr.isPresenting || !target || !target.isXRRenderTarget) return null
+  const props = renderer.properties.get(target)
+  // An XRWebGLLayer session draws into the browser's own framebuffer, whose sample count is the browser's.
+  if (props.__useDefaultFramebuffer !== undefined) return null
+  const gl = renderer.getContext()
+  renderer.state.bindFramebuffer(gl.FRAMEBUFFER, null)
+  gl.deleteFramebuffer(props.__webglFramebuffer)
+  if (props.__webglMultisampledFramebuffer) gl.deleteFramebuffer(props.__webglMultisampledFramebuffer)
+  for (const rb of [props.__webglDepthbuffer, props.__webglDepthRenderbuffer, ...(props.__webglColorRenderbuffer ?? [])]) if (rb) gl.deleteRenderbuffer(rb)
+  for (const k of XR_TARGET_GL) delete props[k]
+  target.samples = samples
+  renderer.setRenderTarget(target)
+  return { asked: samples, got: gl.getParameter(gl.SAMPLES), complete: gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE }
 }

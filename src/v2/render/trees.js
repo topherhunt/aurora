@@ -696,6 +696,8 @@ export class Trees {
     this.perTile = Math.max(1, Math.round(TILE * TILE * density))
     // The diagnostic switch behind `setCardsOnly`, read by `_near`.
     this.cardsOnly = false
+    // The diagnostic switch behind `setClumps`, read by `_farFor`.
+    this.clumpsOff = false
 
     this.nearSq = this._near(this.lodBands[this.lodBands.length - 1])
     // The room's disc, if it has one (tile-pool.js): no tile outside it, and a
@@ -1220,6 +1222,16 @@ export class Trees {
     this.material.alphaTest = on ? this.shippedAlphaTest : 0
     this.material.userData.noDiscard = !on
     this.material.needsUpdate = true
+  }
+
+  /**
+   * The battery's `treeClumps` row. Off, every far tree draws its single card: the same instances, so the saving is what a clump card costs
+   * over a single one. Each tile is re-cut at its own level and recounted on the next update.
+   */
+  setClumps(on) {
+    this.clumpsOff = !on
+    for (const tile of this.tiles.values()) this._reclump(tile, tile.qc)
+    this.walkAll = true
   }
 
   /**
@@ -2482,7 +2494,7 @@ export class Trees {
    * that was never there.
    */
   _farFor(id, u, top) {
-    return u < top && this.instInWood[id] === 1 ? this.clumpTier : this.cardTier
+    return !this.clumpsOff && u < top && this.instInWood[id] === 1 ? this.clumpTier : this.cardTier
   }
 
   /**

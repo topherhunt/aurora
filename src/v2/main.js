@@ -37,7 +37,7 @@ import { lazyLoad, openLoads } from './lazy-load.js'
 import { PerfTrace, postTrace, r2 } from './perf-trace.js'
 import { Census } from './perf-census.js'
 import { DrawAudit } from './perf-audit.js'
-import { halveDraw, dropDiscard } from './render/ab-switch.js'
+import { halveDraw, dropDiscard, setXrSamples } from './render/ab-switch.js'
 import { UploadCounter } from './gl-uploads.js'
 import { UniformLatch } from '../uniform-latch.js'
 import { failedPrograms, textureAudit } from './render/gl-audit.js'
@@ -597,8 +597,14 @@ camera.rotation.order = 'YXZ'
 // Desktop only. In XR three overwrites the camera's local transform with the headset pose (local-floor, under the rig) at every render; the session
 // handlers at the end of the file put the desktop pose back on exit.
 camera.position.y = LOCOMOTION.eyeHeight
+// The `msaa2` row: the sample count it asked for, applied at the top of the next XR frame (the one place the XR target is current), and what GL read back.
+const xrMsaa = { ask: null, read: null }
 // Drawn from the first frame, so the boot's steps show; the world's tick joins once it exists (frameBody).
 renderer.setAnimationLoop((t, frame) => {
+  if (xrMsaa.ask !== null) {
+    xrMsaa.read = setXrSamples(renderer, xrMsaa.ask)
+    xrMsaa.ask = null
+  }
   updateXrHands(xrHands, renderer, frame)
   if (frameBody) frameBody()
   else renderer.render(scene, camera)
@@ -1596,8 +1602,8 @@ const QUEST_TOGGLE_ROWS = [
   { key: 'fly', text: 'fly', action: () => setFlying(!player.flying), value: () => (player.flying ? 'on' : 'off') },
 ]
 
-// Toggles the perf-trace battery drives (perf-suite.js) that have no cell on the panel: one per animal species under the `animals` row, the parts of `townsfolk` and `litter`, and `world` (the scene's render hooks beside `questToggles`).
-const TRACE_ONLY_ROWS = ['world', 'fish', 'frogs', 'crabs', 'butterflies', 'grasshoppers', 'fireflies', 'spiders', 'wildlife', 'snowmen', 'leafkin', 'dragons', 'townsPeople', 'townsStriders', 'townsFires', 'cardsHalf', 'litterHalf', 'litterDiscard', 'grassHalf', 'grassDiscard', 'litterPebbles', 'litterSticks', 'litterMushrooms', 'litterDeadwood', 'litterBones'].map((key) => ({ key, text: key }))
+// Toggles the perf-trace battery drives (perf-suite.js) that have no cell on the panel: one per animal species under the `animals` row, the parts of `townsfolk` and `litter`, the A/B rows (off applies the experiment the key names), and `world` (the scene's render hooks beside `questToggles`).
+const TRACE_ONLY_ROWS = ['world', 'terrainStipple', 'terrainFlat', 'terrainSort', 'terrainLast', 'treeClumps', 'msaa2', 'fish', 'frogs', 'crabs', 'butterflies', 'grasshoppers', 'fireflies', 'spiders', 'wildlife', 'snowmen', 'leafkin', 'dragons', 'townsPeople', 'townsStriders', 'townsFires', 'cardsHalf', 'litterHalf', 'litterDiscard', 'grassHalf', 'grassDiscard', 'litterPebbles', 'litterSticks', 'litterMushrooms', 'litterDeadwood', 'litterBones'].map((key) => ({ key, text: key }))
 
 function questRowByKey(key) {
   const row = QUEST_SETTING_ROWS.find((r) => r.key === key) ?? QUEST_TOGGLE_ROWS.find((r) => r.key === key) ?? TRACE_ONLY_ROWS.find((r) => r.key === key)
@@ -1623,6 +1629,13 @@ function applyQuestToggle(key) {
   const enabled = (questToggles[key] = !questToggles[key])
   switch (key) {
     case 'terrain': terrain.batch.visible = enabled; break
+    case 'terrainStipple': case 'terrainFlat': applyTerrainShader(); break
+    // Off, three sorts the chunks near to far each eye, so far ground fails depth behind near ground; it pays the CPU sweep the NO-SORT note prices.
+    case 'terrainSort': terrain.batch.sortObjects = !enabled; break
+    // Off, the ground draws after every other opaque layer and before the sky (950), so what they cover is never shaded.
+    case 'terrainLast': terrain.batch.renderOrder = enabled ? 0 : 940; break
+    case 'treeClumps': trees.setClumps(enabled); break
+    case 'msaa2': xrMsaa.ask = enabled ? 4 : 2; break
     case 'terrainWire': terrainWire.visible = enabled; break
     case 'roadLines': if (roadLines) roadLines.visible = enabled; break
     case 'obstacleWire': (obstacleWire ??= new ObstacleWire(scene)).visible = enabled; break
@@ -3980,6 +3993,8 @@ const questToggles = {
   // See QUEST_SETTING_ROWS.
   teleport: true, standHeight: true,
   world: true,
+  // Trace-only A/B rows: true is the world as it ships.
+  terrainStipple: true, terrainFlat: true, terrainSort: true, terrainLast: true, treeClumps: true, msaa2: true,
 }
 // `world` off draws the dome and what rides on her rig and nothing else, whichever layer added it and whatever its update
 // sets: every other top-level object is hidden for the length of each render of the scene. A row's own switch can miss
@@ -4017,6 +4032,7 @@ const perfTrace = new PerfTrace({
   get audit() { return auditInstance ??= new DrawAudit(scene, renderer, (r, cam) => this.census.mainPass(r, cam), (obj) => (litterCards && obj.parent === litterCards.group ? litterCards.drawnByOwner() : null)) },
   spikes: () => spikes,
   gpuTake: () => gpuTimer.take(),
+  xrSamples: () => xrMsaa.read,
   toggles: questToggles,
   setToggle: (key, on) => { if (questToggles[key] !== on) activateQuestButton(key) },
   // Whether `key` has a layer in this room, so the battery skips drills that would measure nothing.
@@ -6373,8 +6389,8 @@ async function buildRoom(room, at) {
   // world that is nowhere near GPU-bound, and the yaw cull below gets most of
   // it back for free: TerrainV2.cullDeg reuses the cone test _syncVisibility
   // was already running for a stats readout. Worst case over the same sweep:
-  // 224k submitted becomes 108k. A menu row used to A/B this; it measured the
-  // same answer every time and is gone.
+  // 224k submitted becomes 108k. The battery's `terrainSort` row prices the
+  // sort against the far ground it would stop shading.
   terrain.batch.perObjectFrustumCulled = false
   terrain.batch.sortObjects = false
   terrain.cullDeg = (70 * Math.PI) / 180
@@ -6637,7 +6653,8 @@ function logSceneCensus() {
 const builtPlainTerrain = new Map()
 
 /**
- * The stipple rung, dry or wet, built once each and kept.
+ * The ground's rung, dry or wet, built once per key and kept. It carries its stipple block unless the battery's `terrainStipple` row is off,
+ * which leaves vertex colours alone: no cliff, forest-floor, stipple or cobble fetch.
  *
  * PATCHED IN VERTEX MODE. Unpatched it had no aerial ramp, so distant mountains
  * faded to flat white fogColor -- the opposite of what air does, which is to go
@@ -6663,19 +6680,23 @@ const builtPlainTerrain = new Map()
  * shipped, byte for byte. See applySubmersion for when the swap happens.
  */
 function plainTerrainRung(wet) {
-  const key = wet ? 'stipple-wet' : 'stipple'
+  const stipple = questToggles.terrainStipple
+  const key = `${stipple ? 'stipple' : 'bare'}${wet ? '-wet' : ''}`
   let mat = builtPlainTerrain.get(key)
   if (!mat) {
-    mat = createPlainTerrainMaterial(terrain.material, { stipple: true })
+    mat = createPlainTerrainMaterial(terrain.material, { stipple })
     lighting.patch(mat, { mode: 'vertex', cacheKey: `v2-terrain-shadow-${key}`, caustics: wet, hearths: true })
     builtPlainTerrain.set(key, mat)
   }
   return mat
 }
 
+// The battery's `terrainFlat` row off: one unlit colour, so the ground keeps its triangles, depth and pixels and loses its whole shader.
+const flatTerrain = new THREE.MeshBasicMaterial({ color: 0x6b7558, fog: false })
+
 /** Put the ground's material on the mesh, wet or dry for where her head is. */
 function applyTerrainShader() {
-  terrain.batch.material = plainTerrainRung(causticsArmed)
+  terrain.batch.material = questToggles.terrainFlat ? plainTerrainRung(causticsArmed) : flatTerrain
 }
 
 /**

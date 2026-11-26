@@ -17,6 +17,7 @@ const WARMUP_MS = 4000
 const WARM_FRAMES = 30
 const WARMUP_CAP_MS = 30000
 const SETTLE_MS = 2000
+const STUCK_MS = 20000
 const MEASURE_MS = 4000
 // [draws per eye, ms of busy-wait standing in for the game's js]. Mirrored so drift over the mode cancels between each pair; 86 draws and ~80
 // programs is the game's census.
@@ -182,7 +183,7 @@ function measure(renderer, scene, camera, setDraws, drawCalls, abort, inXR) {
       // replace XRManager's pose update). Until the session starts this is the page's rAF, with no XRFrame.
       if (inXR && !frame) return
       const now = performance.now()
-      start ??= now
+      if (start === null) { start = now; abort.firstFrame() }
       const dt = lastT === null ? null : t - lastT
       const elapsed = phasesStart === null ? -1 : now - phasesStart
       const k = elapsed < 0 ? -1 : Math.floor(elapsed / (SETTLE_MS + MEASURE_MS))
@@ -267,7 +268,19 @@ async function runMode(mode) {
     }
     store({ bench: mode, error: trace.error, uploaded: trace.uploaded, uploadError: trace.uploadError, context: trace.context, samples: trace.samples })
   }
+  // Each await between page load and the first session frame is a stage. One that never settles (WebGPU in XR is experimental on Quest)
+  // would otherwise leave a frozen headset and no trace, so the watchdog fails the mode with the stage it was stuck in.
+  trace.context.stages = []
+  const stage = (name) => trace.context.stages.push([name, Math.round(performance.now())])
+  const watchdog = setInterval(() => {
+    const [name, at] = trace.context.stages.at(-1)
+    if (name !== 'waiting for tap' && name !== 'measuring' && performance.now() - at > STUCK_MS) fail(new Error(`stuck for ${STUCK_MS / 1000} s at "${name}"`))
+  }, 1000)
+  let failed = false
   const fail = async (err) => {
+    if (failed) return
+    failed = true
+    clearInterval(watchdog)
     console.error('[renderer-bench]', mode, err)
     trace.error = String(err.message ?? err)
     await finish()
@@ -277,6 +290,7 @@ async function runMode(mode) {
   }
 
   let built
+  stage('renderer init')
   try {
     built = await makeRenderer(mode)
   } catch (err) {
@@ -294,10 +308,16 @@ async function runMode(mode) {
 
   const abort = {}
   const go = async (session) => {
+    abort.firstFrame = () => stage('measuring')
+    if (!session) stage('first frame')
     const measuring = measure(renderer, scene, camera, setDraws, drawCalls, abort, !!session)
     if (session) {
+      stage('setSession')
       await renderer.xr.setSession(session)
       if (!renderer.xr.isPresenting) throw new Error('setSession returned but the renderer is not presenting')
+      // XRManager applies foveation before it creates the projection layer, so the layer keeps the browser's 0 until it is set again.
+      renderer.xr.setFoveation(FOVEATION)
+      stage('first frame')
       const rates = [...(session.supportedFrameRates ?? [])]
       if (rates.includes(TARGET_HZ)) await session.updateTargetFrameRate(TARGET_HZ)
       Object.assign(trace.context, {
@@ -316,6 +336,7 @@ async function runMode(mode) {
     if (session) trace.context.frameRateAtEnd = session.frameRate
     trace.samples = summarize(phases)
     trace.frames = phases.map((p) => ({ dt: p.dt, render: p.render }))
+    clearInterval(watchdog)
     await finish()
     location.assign(nextUrl())
   }
@@ -327,6 +348,7 @@ async function runMode(mode) {
     if (entering) return
     entering = true
     panel.textContent = `entering VR for ${mode} ...`
+    stage('requestSession')
     const features = mode === 'gpu'
       ? { requiredFeatures: ['local-floor', 'webgpu'], optionalFeatures: ['layers'] }
       : { requiredFeatures: ['local-floor'], optionalFeatures: ['layers'] }
@@ -340,8 +362,9 @@ async function runMode(mode) {
   }
   panel.onclick = enter
   onGranted = enter
-  if (granted) enter()
+  stage('waiting for tap')
   panel.textContent = `Renderer bench  run ${runId}\n\nMode ${step + 1} of ${plan.length}: ${mode}\n${MODES[mode].label}\n\nTap anywhere to enter VR.\nLook ahead at the horizon and keep still for about a minute;\nit uploads and moves on by itself.`
+  if (granted) enter()
 }
 
 function showResults() {
