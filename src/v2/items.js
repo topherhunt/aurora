@@ -29,7 +29,7 @@ export const SMALL = Object.keys(ITEMS).filter((k) => ITEMS[k].small)
 
 // How a tool sits in a controller's grip (hands.js addSource `holds`): `at` the point of it, in its own frame, in the fist, and
 // `q` its turn in the grip frame. The grip's -Z runs up the controller's handle, about 40 deg above where a Touch controller
-// points (A-Frame's ray, (0, -0.85, -1) in the grip), so a tool along it stands up out of the fist; TOOL_PITCH_DEG lays it
+// points (xr-hands.js RAY, about (±0.12, -0.6, -0.8) in the grip), so a tool along it stands up out of the fist; TOOL_PITCH_DEG lays it
 // down toward the pointing line, its working end leading a little above where the hand points.
 export const TOOL_PITCH_DEG = 25
 const toolPitch = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), THREE.MathUtils.degToRad(-TOOL_PITCH_DEG))

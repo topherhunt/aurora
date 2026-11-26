@@ -1415,8 +1415,7 @@ ${spin ? spinBody : ''}
 // THREE ITSELF NOW CLAIMS THAT CHANNEL and the fragment stage takes it back --
 // see COLOR_FRAGMENT, which is the whole defence. Through r180
 // `getBatchingColor` returned a vec3 and `color_fragment` did
-// `diffuseColor.rgb *= vColor`, leaving alpha spare. The three A-Frame 1.8 ships
-// -- the three every page here runs, see three-instance.js -- returns a vec4,
+// `diffuseColor.rgb *= vColor`, leaving alpha spare. Since r181 it returns a vec4,
 // defines USE_COLOR_ALPHA for any batch with a colour texture, and does
 // `diffuseColor *= vColor`, multiplying a stamped clock reading of about -4096
 // into diffuseColor.a for alphaTest 0.5 to discard. Every dissolving prop went
@@ -1703,7 +1702,7 @@ export const FADE_FRAGMENT = /* glsl */ `
  *
  * Both spellings of the guard are named, so this is right whichever the renderer
  * defines: three <= r180 gives a batched colour texture USE_COLOR and a vec3
- * vColor, r181 and A-Frame's fork USE_COLOR_ALPHA and a vec4. `.rgb` is legal on
+ * vColor, r181 on USE_COLOR_ALPHA and a vec4. `.rgb` is legal on
  * both.
  */
 const COLOR_FRAGMENT = /* glsl */ `

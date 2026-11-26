@@ -170,11 +170,7 @@ export function saddleOf(url, asset, verts = Infinity) {
   return { hips, head, seat, rest }
 }
 
-/**
- * One load per url, shared by the town and wild layers: two loads of one GLB
- * racing through A-Frame's image cache leave the second texture with no image,
- * which draws the body black.
- */
+/** One load per url, shared by the town and wild layers. */
 export function loadStriderGlb(url = STRIDER.url) {
   if (!loads.has(url)) loads.set(url, loadStrider(url))
   return loads.get(url)

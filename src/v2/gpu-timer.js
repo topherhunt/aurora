@@ -31,7 +31,7 @@ export class GpuTimer {
     }
   }
 
-  /** Once a frame (tock): reads every finished query, oldest first. */
+  /** Once a frame, after the main render: reads every finished query, oldest first. */
   poll() {
     if (!this.supported) return
     const { gl, ext } = this

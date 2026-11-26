@@ -1,9 +1,9 @@
 // ---------------------------------------------------------------------------
 // SoundEngine: the Web Audio half of the ambience. It knows nothing about the
 // world -- Ambience (ambience.js) decides WHAT plays and hands this WHERE and
-// HOW LOUD. Raw Web Audio rather than three's Audio classes, so the same code
-// runs under A-Frame's bundled three, and so the loop crossfade below can be
-// scheduled sample-accurately rather than from the frame loop.
+// HOW LOUD. Raw Web Audio rather than three's Audio classes, so the loop
+// crossfade below can be scheduled sample-accurately rather than from the frame
+// loop.
 //
 // THREE BUSES, `air`, `near` and `water`. Every sound of the world above the
 // surface goes through `air`; her own body, the door, the UI and anyone inside

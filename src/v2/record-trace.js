@@ -1,7 +1,7 @@
 // The manual recorder: press the debug row to start, walk or fly somewhere slow, press it again to stop
 // and upload. Unlike perf-trace.js it changes nothing in the world -- it logs what the frames cost where
 // the player actually was, in WINDOW_MS windows, plus the worst frames with their per-stage breakdown
-// (the Spikes laps from tick()/tock()). ambient-trace.js runs the same windows with no HUD.
+// (the Spikes laps from tick() and frameBody). ambient-trace.js runs the same windows with no HUD.
 // Read with `node scripts/trace-report.mjs`.
 
 import { TraceHud, postTrace, quantile, r2 } from './perf-trace.js'

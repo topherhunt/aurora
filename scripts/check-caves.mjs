@@ -10,7 +10,8 @@ import { columnAt, MUSH_FOOT } from '../src/v2/caves/props.js'
 import { CaveWalk } from '../src/v2/caves/walk.js'
 import { streamAt } from '../src/v2/caves/water.js'
 import { WalkSurface } from '../src/v2/walk.js'
-import { chunkList, meshChunk, drawnSurface, CHUNK, LODS, drawnLod, drawnRegions, chunkGap } from '../src/v2/caves/mesh.js'
+import { chunkList, meshChunk, drawnSurface, CHUNK, LODS, CULL_M, drawnLod, drawnRegions, chunkGap } from '../src/v2/caves/mesh.js'
+import { CaveRoom } from '../src/v2/render/cave-room.js'
 import { mulberry32 } from '../src/sim/mathx.js'
 import { Surface } from '../src/v2/caves/surface.js'
 import { Chalk, ChalkPen, encode, decode, valid, onRock, rayRock, ribbons, QUANT_M, STEP_M, STROKE_MAX, BATCH } from '../src/v2/caves/chalk.js'
@@ -63,6 +64,8 @@ const STRIDE = 1.5
 const FLOAT = 1.32
 // Cave wall triangles CaveRoom draws at once, wherever she stands.
 const DRAWN_MAX = 120000
+// Prop triangles it draws at once, every kind on its LOD ladder (cave-room.js _ladder).
+const PROPS_DRAWN_MAX = 60000
 const SYSTEMS = [
   { seed: 11, entries: [{ x: 0, z: 0, dx: 1, dz: 0 }] },
   { seed: 12, entries: [{ x: 0, z: 0, dx: 0, dz: 1 }, { x: 90, z: 140, dx: -0.6, dz: -0.8 }] },
@@ -398,6 +401,30 @@ for (const sys of SYSTEMS) {
     if (drawn > worst) { worst = drawn; at = n.i }
   }
   check(worst < DRAWN_MAX, `${tag}: under ${DRAWN_MAX / 1000}k triangles drawn from any node`, `${(worst / 1000).toFixed(0)}k at node ${at}, ${(tris / 1000).toFixed(0)}k near-LOD in ${chunks.length} chunks, plan ${planMs.toFixed(0)} ms, mesh ${(meshMs / 1000).toFixed(1)} s`)
+  {
+    // The props as CaveRoom draws them (its constructor throws on a placeProps kind on no ladder): from every node, none past CULL_M and their triangles in budget.
+    const room = new CaveRoom(cave, 0, { uniforms: { uTorch: { value: [] }, uTorchInvReach: { value: [] }, uTorchTint: { value: [] } } }, new THREE.Texture(), new THREE.Texture(), new THREE.DataArrayTexture(), { uZenith: { value: 0 } })
+    let worstProps = 0, propsAt = -1, far = 0
+    for (const n of graph.nodes) {
+      const eye = { x: n.x, y: n.y + 1.6, z: n.z }
+      room.pickEye = null
+      room.update(eye, false, 0, false)
+      let drawn = 0
+      for (const l of room.ladders) {
+        for (const mesh of l.meshes) {
+          if (!mesh.visible) continue
+          const g = mesh.geometry
+          drawn += ((g.index === null ? g.getAttribute('position').count : g.index.count) / 3) * mesh.count
+          const a = mesh.instanceMatrix.array
+          for (let j = 0; j < mesh.count; j++) if (Math.hypot(a[j * 16 + 12] - eye.x, a[j * 16 + 13] - eye.y, a[j * 16 + 14] - eye.z) > CULL_M) far++
+        }
+      }
+      if (drawn > worstProps) { worstProps = drawn; propsAt = n.i }
+    }
+    room.dispose()
+    check(far === 0, `${tag}: no prop drawn past CULL_M ${CULL_M} m from any node`, `${far} drawn past it`)
+    check(worstProps < PROPS_DRAWN_MAX, `${tag}: under ${PROPS_DRAWN_MAX / 1000}k prop triangles drawn from any node`, `${(worstProps / 1000).toFixed(1)}k at node ${propsAt}`)
+  }
   const kinds = {}
   for (const n of graph.nodes) kinds[n.kind] = (kinds[n.kind] || 0) + 1
   console.log(`       ${JSON.stringify(kinds)} edges ${graph.edges.length} (${drops.length} drops, ${graph.edges.filter((q) => q.kind === 'sump').length} sumps, ${graph.edges.filter((q) => q.kind === 'drowned').length} drowned, ${graph.rivers.length} rivers, ${chokes.length} chokes) pools ${graph.pools.length} regions ${graph.regions.length} depth ${Math.min(...graph.nodes.map((n) => n.y)).toFixed(0)} m; props mites ${props.mites.length} tites ${props.tites.length} mush ${props.mush.length} ruins ${props.ruins.length} chalk ${props.chalk.length} boulders ${props.boulders.length} (${props.boulders.filter((b) => b.r >= 0.5).length} over 1 m) pebbles ${props.pebbles.length} lights ${cave.lights.length}`)

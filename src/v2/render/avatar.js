@@ -32,8 +32,7 @@ export function peerTier(size, dist, prev) {
 // ship.mjs as ONE right hand in Tripo's unit box: fingers along +Z, thumb +Y,
 // palm facing +X, the forearm stub ending at -Z. The left is its mirror.
 //
-// The node it hangs from is WebXR's grip space (A-Frame's tracked-controls puts
-// the gripSpace pose on the hand entity): origin at the centroid of the curled
+// The node it hangs from is WebXR's grip space (xr-hands.js poses it): origin at the centroid of the curled
 // fingers, -Z toward the thumb, +Y up the forearm toward the elbow, +X out the
 // back of the RIGHT hand and into the back of the left. So mesh +Z (fingers)
 // goes to grip -Y, mesh +Y (thumb) to grip -Z and mesh -X (back) to grip +X: a

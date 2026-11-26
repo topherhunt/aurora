@@ -1836,12 +1836,10 @@ export function createPlainTerrainMaterial(source, { stipple = false } = {}) {
         // more than a quarter, so reading the snow knee off an already-toned
         // vColor would classify toned grass against a moved threshold.
         //
-        // SWIZZLED, AND NEVER BARE vColor. The three A-Frame 1.8 ships -- the
-        // three every headset page runs, see three-instance.js -- declares vColor
-        // a vec4 unconditionally, where npm's r180 gives a vec3 unless
-        // USE_COLOR_ALPHA. A bare vColor *= vec3 does not compile there at all,
-        // and a bare vColor *= float compiles and quietly scales alpha, which
-        // that fork's color_fragment then multiplies into diffuseColor whole.
+        // SWIZZLED, AND NEVER BARE vColor. three r181+ declares vColor a vec4
+        // unconditionally. A bare vColor *= vec3 does not compile at all, and a
+        // bare vColor *= float compiles and quietly scales alpha, which
+        // color_fragment then multiplies into diffuseColor whole.
         // Same trap as COLOR_FRAGMENT in material.js. A swizzle is right on both.
         float auroraGreenBase = smoothstep( 0.004, 0.030, vColor.g - max( vColor.r, vColor.b ) );
         float auroraVertexSnow = smoothstep( 0.30, 0.60, vColor.b );

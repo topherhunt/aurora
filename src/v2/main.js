@@ -40,7 +40,8 @@ import { DrawAudit } from './perf-audit.js'
 import { halveDraw, dropDiscard } from './render/ab-switch.js'
 import { UploadCounter } from './gl-uploads.js'
 import { UniformLatch } from '../uniform-latch.js'
-import { installMultiviewShim, installUploadFix, assertUploadFix, failedPrograms, multiviewSelfTest, textureAudit } from './render/multiview-shim.js'
+import { failedPrograms, textureAudit } from './render/gl-audit.js'
+import { XrHand, updateXrHands } from './xr-hands.js'
 import { BuildScheduler } from './build-budget.js'
 
 // Ms of a frame the tile layers' builds share, nearest tile first (build-budget.js). Infinity builds every queued tile the frame it is queued; a finite value spreads them.
@@ -186,7 +187,7 @@ import { CaveRoom, CAVE_AIR, CAVE_MURK, DOOR as CAVE_DOOR } from './render/cave-
 import { ChalkStones, KIND as CHALK } from './render/chalk.js'
 import { Chalk, ChalkPen, onRock, rayRock } from './caves/chalk.js'
 
-// The terrain's detail textures and the prop atlas's procedural layers, each on another core while A-Frame and the room's first steps take the main thread. The atlas is awaited at its first use (propAtlas), the detail by the terrain step.
+// The terrain's detail textures and the prop atlas's procedural layers, each on another core while the renderer and the room's first steps take the main thread. The atlas is awaited at its first use (propAtlas), the detail by the terrain step.
 const terrainDetail = preloadTerrainDetail()
 const atlasData = new Promise((resolve, reject) => {
   const worker = new Worker(new URL('../atlas-worker.js', import.meta.url), { type: 'module' })
@@ -317,13 +318,13 @@ let bootStepAt = 0
 let bootUnyielded = 0
 const YIELD_AFTER_MS = 16
 const bootFmtMs = (ms) => (ms >= 1000 ? `${(ms / 1000).toFixed(1)} s` : `${ms.toFixed(0)} ms`)
-// performance.now() at each boot phase's start, for the report: `main` is this module's body (every static import fetched and run), then A-Frame's scene up, then the room build begun.
-const bootMarks = { main: performance.now(), aframe: 0, room: 0 }
-// The setup phase (A-Frame up to the room build) split at setupMark()s, each the time since the mark before it.
+// performance.now() at each boot phase's start, for the report: `main` is this module's body (every static import fetched and run), then the renderer and scene up, then the room build begun.
+const bootMarks = { main: performance.now(), renderer: 0, room: 0 }
+// The setup phase (renderer up to the room build) split at setupMark()s, each the time since the mark before it.
 const setupMarks = []
 function setupMark(name) {
   const at = performance.now()
-  setupMarks.push({ name, ms: at - (setupMarks.length ? setupMarks[setupMarks.length - 1].at : bootMarks.aframe), at })
+  setupMarks.push({ name, ms: at - (setupMarks.length ? setupMarks[setupMarks.length - 1].at : bootMarks.renderer), at })
 }
 // Deploy-baked card photographs (props/card-cache.js); scripts/bake-cards.mjs boots the build with ?bakecards to record them. Dev always bakes live.
 const BAKE_CARDS = new URLSearchParams(location.search).has('bakecards')
@@ -380,14 +381,13 @@ function bootReport(swapTo) {
   const fetches = performance.getEntriesByType('resource')
   const lastEnd = (list) => list.reduce((m, e) => Math.max(m, e.responseEnd), 0)
   const isJs = (e) => /\.m?js(\?|$)/.test(e.name)
-  const cdnJs = fetches.filter((e) => isJs(e) && !e.name.startsWith(location.origin))
   const gl = renderer.getContext()
   const device = navigator.userAgent.match(/Quest[ \d]*(Pro)?/)?.[0].trim() ?? 'desktop'
   const cards = cardStats()
   reportLog(
     `[v2] boot ready ${bootFmtMs(now)} on ${device} (${import.meta.env.DEV ? 'dev' : 'prod'}, ${gl.drawingBufferWidth}x${gl.drawingBufferHeight}): ` +
-    `code ${bootFmtMs(bootMarks.main)} (CDN scripts done ${bootFmtMs(lastEnd(cdnJs))}), aframe ${bootFmtMs(bootMarks.aframe - bootMarks.main)}, ` +
-    `setup ${bootFmtMs(bootMarks.room - bootMarks.aframe)} (${setupMarks.map((m) => `${m.name} ${bootFmtMs(m.ms)}`).join(', ')}, to room ${bootFmtMs(bootMarks.room - setupMarks[setupMarks.length - 1].at)}), ${build}; ` +
+    `code ${bootFmtMs(bootMarks.main)}, renderer ${bootFmtMs(bootMarks.renderer - bootMarks.main)}, ` +
+    `setup ${bootFmtMs(bootMarks.room - bootMarks.renderer)} (${setupMarks.map((m) => `${m.name} ${bootFmtMs(m.ms)}`).join(', ')}, to room ${bootFmtMs(bootMarks.room - setupMarks[setupMarks.length - 1].at)}), ${build}; ` +
     `${renderer.info.programs.length} shader programs, parallel compile ${renderer.extensions.has('KHR_parallel_shader_compile') ? 'yes' : 'no'}; ` +
     `cards ${cards.mode === 'off' ? 'all live (dev)' : `${cards.baked} pre-baked, ${cards.live} live`} so far; ` +
     `${fetches.length} fetches ${(fetches.reduce((s, e) => s + e.transferSize, 0) / 2 ** 20).toFixed(1)} MB over the wire, ` +
@@ -410,11 +410,9 @@ const bootFail = (err) => {
   }
 }
 
-// A headset has no devtools console. Quest V3 (quest-main.js) already solved
-// this by routing crashes onto a world-space panel instead of a flat DOM
-// overlay, since the DOM overlay isn't rendered inside the VR canvas at all
-// -- ported here so a crash AFTER VR entry (this file's bootFail above only
-// helps before/outside VR) is still visible on the headset. Set once there is a
+// A headset has no devtools console, and the DOM overlay isn't rendered inside
+// the VR session at all, so a crash AFTER VR entry (bootFail above only helps
+// before/outside VR) goes onto a world-space panel as well. Set once there is a
 // camera to attach the error plane to (see the block after the renderer boot
 // below); reportRuntimeError still runs bootFail unconditionally, since it
 // also covers the flatscreen case.
@@ -423,7 +421,7 @@ let showQuestRuntimeError = null
 let uploadCrashTrace = null
 
 // The first error to arrive, held forever. Two things read it: tick(), which
-// stops dead (a throw inside A-Frame's tick fires window.onerror EVERY frame
+// stops dead (a throw inside the frame fires window.onerror EVERY frame
 // after, and the fiftieth copy of a stack buries the first), and
 // reportRuntimeError itself, so the overlay keeps the first error rather than
 // whatever the dying frame threw next.
@@ -436,23 +434,15 @@ let fatalError = null
  * SESSION's framebuffer and nothing in the page is on screen at all, so the red
  * message is invisible until the session is gone.
  *
- * try/catch around the whole of it, and around `sceneEl` in particular, because
- * this runs from window.onerror: a crash during module evaluation reaches here
- * before the `let sceneEl` line has run, and reading it then is a temporal dead
- * zone throw out of the one handler nobody else is watching.
+ * try/catch around the whole of it, because this runs from window.onerror: a
+ * crash during module evaluation reaches here before the `let renderer` line
+ * has run, and reading it then is a temporal dead zone throw out of the one
+ * handler nobody else is watching. The session's 'end' runs the sessionend
+ * handler, which puts the desktop view back.
  */
 function exitVR() {
   try {
-    // A-Frame's own exit, since A-Frame owns the session: it ends the session
-    // AND does its bookkeeping (the vr-mode state, the enter-VR button, the
-    // canvas resize back to the page). Raw session.end() is the fallback for a
-    // crash that lands before the scene element is usable.
-    //
-    // `sceneEl.is` is guarded as well as `sceneEl`: the element is created
-    // before A-Frame upgrades it, so a crash in that window would find a plain
-    // <a-scene> with none of its prototype on it yet.
-    if (sceneEl && sceneEl.is && sceneEl.is('vr-mode')) sceneEl.exitVR()
-    else if (renderer) renderer.xr.getSession()?.end()
+    if (renderer) renderer.xr.getSession()?.end()
   } catch (err) {
     console.error('[v2] could not leave VR to show the error', err)
   }
@@ -484,26 +474,20 @@ window.addEventListener('unhandledrejection', (e) => {
 
 // --- renderer ---------------------------------------------------------------
 //
-// The renderer/session bootstrap is A-Frame's (the proven-reliable VR entry
-// path, per quest.html/quest-main.js) but locomotion is NOT -- unlike
-// quest.html, there's no movement-controls/look-controls/blink-controls here.
-// Only laser-controls per hand, for the controller pose. Moving around is entirely
-// Player.update(dt, moveInput) below, in and out of XR. Everything below this
-// block only ever touches the `renderer`/`scene`/`camera`/`rig` locals, never
-// the construction details.
-// three-instance.js already resolves to AFRAME.THREE once A-Frame's own
-// <script> tag has run (index.html loads it before this module), so objects
-// built below are native to the THREE that owns the live scene -- no foreign
-// objects, no shim.
+// A plain three WebGLRenderer owns the canvas and the XR session. Moving around is entirely Player.update(dt, moveInput) below, in and out of XR; the
+// controllers are XrHand grips (xr-hands.js) posed from the XR frame. Everything below this block only ever touches the `renderer`/`scene`/`camera`/`rig`
+// locals and the two hands, never the construction details.
 
 let renderer, scene, camera, rig, leftGrip, rightGrip
-let sceneEl = null, rigEl = null, leftHandEl = null, rightHandEl = null
+const leftHand = new XrHand('left')
+const rightHand = new XrHand('right')
+const xrHands = [leftHand, rightHand]
+// The frame body, from the end of this file once the world's tick exists; until then the loop only draws.
+let frameBody = null
 
-// FIXED FOVEATED RENDERING, at the maximum, and stated rather than defaulted to.
-// Both stacks under this file already land here silently -- three r180's
-// WebXRManager opens `let foveation = 1.0`, A-Frame 1.8's renderer schema carries
-// `foveationLevel: {default: 1}` -- so writing it down changes nothing and makes
-// the number findable. 1 is the driver's most aggressive setting, 0 is off.
+// FIXED FOVEATED RENDERING, at the maximum, and stated rather than defaulted to
+// (three's WebXRManager opens `let foveation = 1.0`), so the number is
+// findable. 1 is the driver's most aggressive setting, 0 is off.
 //
 // MEASURED ON A QUEST 2 and it is load-bearing: in a frame already struggling at
 // 41 fps, turning foveation off took it to 30. There is no toggle for it because
@@ -516,37 +500,11 @@ let sceneEl = null, rigEl = null, leftHandEl = null, rightHandEl = null
 // re-run this experiment.
 const FOVEATION = 1
 
-// Everything from here to the end of the file is wrapped in an async IIFE
-// (rather than using a top-level `await`) because Vite's default esbuild
-// build target predates ES2022 top-level await -- and every line below this
-// point depends on renderer/scene/camera/rig, which aren't resolved until the
-// injected <a-scene>'s 'loaded' event fires.
+// Everything from here to the end of the file runs in an async IIFE so the boot can await its steps.
 ;(async () => {
 
-sceneEl = document.createElement('a-scene')
-// A-Frame's own enter-VR UI is off, and the button below is the only way in.
-// Its xr-mode-ui offers the session to the headset's toolbar button
-// (navigator.xr.offerSession) whenever its own button is showing, and a
-// session entered from the toolbar is no user activation on the page: the
-// AudioContext then stays suspended until the first trigger pull. A click on
-// a page button is the activation the audio needs.
-sceneEl.setAttribute('xr-mode-ui', 'enabled: false')
-// A-Frame 1.8's renderer defaults are a plain `new THREE.WebGLRenderer(...)`:
-// toneMapping defaults to 'no' and there is no physicallyCorrectLights
-// property in the schema at all. What diverges from a bare three renderer is
-// the LIGHTS, which are dealt with after appendChild below.
-//
-// `toneMapping: no` stays stated even though it is the default, because the
-// value is interpolated straight into a THREE constant name with no
-// validation: 'no' -> NoToneMapping, and the plausible-looking 'none' ->
-// undefined, which three reports as unsupported and silently compiles as
-// Linear.
-//
-// `antialias: true` is NOT redundant with A-Frame's default. A-Frame's
-// renderer schema defaults antialias to `auto`, which it resolves to FALSE on
-// mobile GPUs -- and the Quest browser is a mobile GPU. Without it the
-// headset draws every distant ridge line with no edge coverage at all, and on
-// a shimmering skyline that reads as the terrain itself flickering.
+// `antialias: true` matters on the Quest: without edge coverage on the distant
+// ridge lines a shimmering skyline reads as the terrain itself flickering.
 //
 // `logarithmicDepthBuffer` is opt-in behind `?logdepth` rather than on
 // by default: it costs a per-fragment gl_FragDepth write (which defeats early
@@ -554,103 +512,52 @@ sceneEl.setAttribute('xr-mode-ui', 'enabled: false')
 // near/far fix below should make it unnecessary. It is here so the two can be
 // A/B'd in the headset without a code change, because depth precision is not
 // something a desktop can reproduce.
-const questRenderer = ['toneMapping: no', 'antialias: true', `foveationLevel: ${FOVEATION}`]
-if (new URLSearchParams(location.search).has('logdepth')) questRenderer.push('logarithmicDepthBuffer: true')
-// `?multiview` draws both eyes in one pass (OVR_multiview2): every draw call, program switch and uniform refresh is paid once instead of twice. Opt-in until it has been looked at in the headset.
-const MULTIVIEW = new URLSearchParams(location.search).has('multiview')
-if (MULTIVIEW) { questRenderer.push('multiviewStereo: true'); installMultiviewShim(); installUploadFix() }
-sceneEl.setAttribute('renderer', questRenderer.join('; '))
-// No movement-controls/look-controls/blink-controls: locomotion is entirely
-// Player.update(dt, moveInput) + the manual mouse-drag look below. Only
-// laser-controls stays, for panel-button raycasting.
-//
-// look-controls and wasd-controls must be disabled EXPLICITLY, because the
-// <a-camera> PRIMITIVE attaches both by default (defaultComponents in
-// A-Frame's primitives/a-camera.js) whether or not they are written here.
-// Left on, they do not merely duplicate this file's locomotion, they fight
-// it at a different level of the graph: A-Frame's `camera` component parents
-// the actual THREE.PerspectiveCamera UNDER the entity's object3D, so
-// look-controls' yaw/pitch land on the parent while the mouse-drag handler
-// below writes the child. Two pitch/yaw pairs composed like that produce
-// roll (the tilted, eventually upside-down horizon), and wasd-controls then
-// pushes along the PARENT's rotation only -- the entity's `rotation`
-// attribute -- so its motion diverges from the direction actually being
-// looked down. Its 65 m/s^2 acceleration with velocity easing rides on top
-// of Player's 1.45 m/s walk as well, which is the ice-skating glide.
-//
-// The explicit `position` is the same class of default: the primitive puts
-// the ENTITY at y 1.6. In XR A-Frame overwrites the entity's transform with
-// the headset pose (local-floor, so y is her real eye height), and the THREE
-// camera child under it must then carry NO offset of its own -- see the
-// sessionstart handler at the end of the file. Zero the entity here and
-// set the desktop eyeHeight on the camera itself below.
-// near/far ARE NOT COSMETIC HERE, and this is the fix for the distant-ridge
-// Z-fighting that only shows up in the headset. The <a-camera> primitive
-// defaults to near 0.005 / far 10000 -- a 2,000,000:1 ratio -- against
-// 0.1 / 20000 here, a ratio of 200,000. A 24-bit
-// depth buffer spends its precision logarithmically in that ratio, so at
-// 0.005 near the quantisation at 2 km is on the order of tens of metres and
-// at 4 km it is hundreds. Chunk skirts alone are up to 192 m deep on the
-// coarsest tiers (skirtDepth = max(2, step * 3) in the chunk mesher), so the
-// skirt and the neighbouring chunk's face land in the SAME depth bucket and
-// whichever drew last wins. On a monitor that is a static, invisible tie; in
-// XR the head never stops moving by a millimetre or two, so the tie is
-// re-broken every frame and the whole skyline crawls. 0.1 buys back a factor
-// of twenty of near-plane precision.
-//
-// far 20000 also matters on its own: stars.js puts its sphere at 15000, which
-// A-Frame's default far of 10000 clips away entirely.
-sceneEl.innerHTML = `
-  <a-entity id="rig">
-    <a-camera id="camera" look-controls="enabled: false" wasd-controls="enabled: false" position="0 0 0" near="0.1" far="20000"></a-camera>
-    <a-entity id="left-hand" laser-controls="hand: left"></a-entity>
-    <a-entity id="right-hand" laser-controls="hand: right"></a-entity>
-  </a-entity>
-`
-document.body.appendChild(sceneEl)
-await new Promise((resolve) => {
-  if (sceneEl.hasLoaded) resolve()
-  else sceneEl.addEventListener('loaded', resolve, { once: true })
+renderer = new THREE.WebGLRenderer({
+  alpha: true,
+  antialias: true,
+  powerPreference: 'high-performance',
+  precision: 'highp',
+  logarithmicDepthBuffer: new URLSearchParams(location.search).has('logdepth'),
 })
-bootMarks.aframe = performance.now()
-// A-FRAME'S DEFAULT LIGHTS ARE THE WHOLE OF QUEST MODE'S LIGHTING DIVERGENCE.
-// Its light system hangs two entities off any scene that has not declared a
-// light of its own, on the 'loaded' event: an ambient #BBB at intensity 1 and
-// a directional #FFF at 1.884 aimed down -0.5 1 1. This file builds its sun
-// and hemi as bare THREE objects on scene.object3D, which that system cannot
-// see, so it fired every time -- and the props and the terrain are
-// MeshLambertMaterial, so a flat 0.46-linear ambient landed on all of them.
-// It reads as bright, flat and fake because it is: a constant that noon
-// merely dilutes and midnight has nothing to hide.
-//
-// BOTH CALLS, BECAUSE THE ORDER IS NOT OURS TO KNOW. The system builds the
-// lights from its own 'loaded' listener, and whether that runs before this
-// block depends on when A-Frame got round to initSystems -- which is NOT at
-// appendChild: ANode.connectedCallback defers the whole of it to the
-// `aframeready` event unless A-Frame is already up, so `sceneEl.systems` is
-// still empty on the line after the append. So: the flag stops a setup that
-// has not run, and removeDefaultLights clears one that has. Either way this
-// is after 'loaded', by which point the system certainly exists.
-//
-// THE SYSTEM'S OWN DATA, and not the `light="defaultLightsEnabled: false"`
-// attribute the docs suggest. `light` is a registered COMPONENT as well as a
-// system, and A-Frame's entity code does not exempt the scene: the attribute
-// would ALSO initialise a light component on <a-scene> itself, which warns
-// about the unknown property, falls back to its own schema, and hangs a white
-// directional light at intensity 1 on the scene root. That is the bug being
-// fixed here, arrived at by the cure.
-if (!sceneEl.systems.light) throw new Error("A-Frame's light system is missing: its default lights would light the world a second time")
-sceneEl.systems.light.data.defaultLightsEnabled = false
-sceneEl.systems.light.removeDefaultLights()
-renderer = sceneEl.renderer
-if (MULTIVIEW) assertUploadFix()
-// `?multiview&nomdraw`: three falls back to one draw per BatchedMesh chunk with a `_gl_DrawID` uniform instead of gl_DrawID, to test whether multi-draw misreads the draw index under multiview.
-if (MULTIVIEW && new URLSearchParams(location.search).has('nomdraw')) {
-  const ext = renderer.extensions
-  const { get, has } = ext
-  ext.has = (name) => name !== 'WEBGL_multi_draw' && has.call(ext, name)
-  ext.get = (name) => (name === 'WEBGL_multi_draw' ? null : get.call(ext, name))
+renderer.setPixelRatio(window.devicePixelRatio)
+renderer.toneMapping = THREE.NoToneMapping
+renderer.outputColorSpace = THREE.SRGBColorSpace
+renderer.sortObjects = true
+// Transparent draws sort by renderOrder alone, then scene-graph order, never by depth.
+renderer.setTransparentSort((a, b) => a.groupOrder - b.groupOrder || a.renderOrder - b.renderOrder || a.id - b.id)
+renderer.xr.enabled = true
+renderer.xr.setReferenceSpaceType('local-floor')
+renderer.xr.setFoveation(FOVEATION)
+renderer.domElement.classList.add('world-canvas')
+document.body.prepend(renderer.domElement)
+scene = new THREE.Scene()
+// near/far ARE NOT COSMETIC HERE, and this is the fix for the distant-ridge
+// Z-fighting that only shows up in the headset. A 24-bit depth buffer spends its
+// precision logarithmically in the far:near ratio, so at a near of 0.005 the
+// quantisation at 2 km is on the order of tens of metres and at 4 km it is
+// hundreds. Chunk skirts alone are up to 192 m deep on the coarsest tiers
+// (skirtDepth = max(2, step * 3) in the chunk mesher), so the skirt and the
+// neighbouring chunk's face land in the SAME depth bucket and whichever drew
+// last wins. On a monitor that is a static, invisible tie; in XR the head never
+// stops moving by a millimetre or two, so the tie is re-broken every frame and
+// the whole skyline crawls. far 20000 also matters on its own: stars.js puts its
+// sphere at 15000.
+camera = new THREE.PerspectiveCamera(80, window.innerWidth / window.innerHeight, 0.1, 20000)
+rig = new THREE.Group()
+rig.name = 'rig'
+leftGrip = leftHand.grip
+rightGrip = rightHand.grip
+rig.add(camera, leftGrip, rightGrip)
+scene.add(rig)
+const fitCanvas = () => {
+  if (renderer.xr.isPresenting) return
+  camera.aspect = window.innerWidth / window.innerHeight
+  camera.updateProjectionMatrix()
+  renderer.setSize(window.innerWidth, window.innerHeight, false)
 }
+fitCanvas()
+window.addEventListener('resize', fitCanvas)
+bootMarks.renderer = performance.now()
 // PERFORMANCE MANDATE: draw calls are the Quest's bottleneck (~6 us of main thread per WebGL call, _notes/perf-ledger.md). three's default opaque order groups by material id, which interleaves
 // programs (80 program switches in 86 draws); grouping by compiled program first makes each program's `useProgram`, camera and light refresh happen once a pass. Do not revert to material order.
 {
@@ -677,10 +584,8 @@ if (MULTIVIEW && new URLSearchParams(location.search).has('nomdraw')) {
 const FB_SCALE = Number(new URLSearchParams(location.search).get('fbscale') ?? 1)
 if (!(FB_SCALE > 0 && FB_SCALE <= 2)) throw new Error(`?fbscale must be a number in (0, 2], got ${new URLSearchParams(location.search).get('fbscale')}`)
 renderer.xr.setFramebufferScaleFactor(FB_SCALE)
-scene = sceneEl.object3D
 // Every baked creature body draws from here (render/baked-puppet.js); its matrix pass is the flush.
 scene.add(bakedRoot)
-camera = sceneEl.camera
 cullBakedTo(camera)
 // The mouse-drag look handler assigns rotation.x/y directly (not via
 // quaternion), and three's default Euler order ('XYZ') couples yaw into roll
@@ -689,58 +594,50 @@ cullBakedTo(camera)
 // local axes) comes out backwards. 'YXZ' (yaw first, then pitch) is the
 // standard FPS-camera order.
 camera.rotation.order = 'YXZ'
-// Desktop only. In XR, A-Frame writes the headset pose to the camera ENTITY
-// (renderer.xr.setPoseTarget(camera.el.object3D)), not to this child camera,
-// so this offset would stack under the pose: the session handlers below zero
-// it on entry and put it back on exit.
+// Desktop only. In XR three overwrites the camera's local transform with the headset pose (local-floor, under the rig) at every render; the session
+// handlers at the end of the file put the desktop pose back on exit.
 camera.position.y = LOCOMOTION.eyeHeight
-rigEl = sceneEl.querySelector('#rig')
-leftHandEl = sceneEl.querySelector('#left-hand')
-rightHandEl = sceneEl.querySelector('#right-hand')
-rig = rigEl.object3D
-rig.name = 'rig'
-leftGrip = leftHandEl.object3D
-rightGrip = rightHandEl.object3D
-// A-Frame's tracked-controls poses the grips against a reference space of its own, re-requested on every input-source change, so an offset set on renderer.xr (Player.liftXR, recenterXR) would move her head and leave her hands where they were. It reads the renderer's instead.
-{
-  const trackedControls = sceneEl.systems['tracked-controls']
-  if (!trackedControls) throw new Error("A-Frame's tracked-controls system is missing: the hands would not follow the lifted reference space")
-  Object.defineProperty(trackedControls, 'referenceSpace', { get: () => renderer.xr.getReferenceSpace(), set() {} })
-}
-// LASER-CONTROLS' OWN RAYCASTER AND LINE ARE SWITCHED OFF THE MOMENT IT PUTS
-// THEM ON. Its raycaster lists no objects, so it intersects every entity in the
-// scene -- the other hand's line and controller model included -- and three
-// raycasts a Line with a one-metre threshold, so with both controllers up each
-// beam ended where it first passed within a metre of the other one: a length
-// that wandered with the hands and never reached the menu. The menu draws its
-// own pointer (updateQuestPointer) off the component's origin and direction,
-// which laser-controls still fills in from the controller model, and the
-// teleport aims along the same. Registered here, after the scene has loaded
-// and so after laser-controls' own listeners, and before a session can start.
-for (const el of [leftHandEl, rightHandEl]) {
-  for (const ev of ['controllerconnected', 'controllermodelready']) {
-    el.addEventListener(ev, () => el.setAttribute('raycaster', { enabled: false, showLine: false }))
-  }
+// Drawn from the first frame, so the boot's steps show; the world's tick joins once it exists (frameBody).
+renderer.setAnimationLoop((t, frame) => {
+  updateXrHands(xrHands, renderer, frame)
+  if (frameBody) frameBody()
+  else renderer.render(scene, camera)
+})
+
+// The perf target is 80 Hz (12.5 ms); `?hz=` overrides it for A/B.
+const TARGET_HZ = Number(new URLSearchParams(location.search).get('hz')) || 80
+async function askHeadsetHz(session) {
+  const rates = [...(session.supportedFrameRates ?? [])]
+  if (!rates.includes(TARGET_HZ)) { reportWarning(`headset refresh rates ${rates.join('/') || 'unreported'} lack ${TARGET_HZ} Hz; staying at ${session.frameRate ?? 'default'}`); return }
+  await session.updateTargetFrameRate(TARGET_HZ)
+  reportLog(`[v2] headset refresh rate asked ${TARGET_HZ} Hz, now ${session.frameRate} Hz (offered ${rates.join('/')})`)
 }
 
-// The page's one Enter VR button, where three's VRButton would put it.
-// sceneEl.enterVR() requests the session inside the click, so A-Frame keeps
-// owning it (vr-mode state, pose target, enter-vr/exit-vr).
+// The page's one way into VR, where three's VRButton would put it. A click on it is the user activation the AudioContext needs, which a session
+// entered from the headset's toolbar (navigator.xr.offerSession) is not: audio would stay suspended until the first trigger pull. three draws into a
+// WebXR projection layer wherever the browser has one, so the session asks for 'layers', as VRButton does.
 const enterVR = document.createElement('button')
 enterVR.className = 'qa-enter-vr'
 enterVR.textContent = 'ENTER VR'
 enterVR.style.cssText = 'position:absolute;bottom:20px;left:calc(50% - 60px);width:120px;padding:12px 6px;border:1px solid #fff;border-radius:4px;background:rgba(0,0,0,0.5);color:#fff;font:normal 13px sans-serif;text-align:center;opacity:0.5;outline:none;z-index:999;cursor:pointer'
 enterVR.onmouseenter = () => { enterVR.style.opacity = '1' }
 enterVR.onmouseleave = () => { enterVR.style.opacity = '0.5' }
-enterVR.onclick = () => {
+enterVR.onclick = async () => {
   enterVR.textContent = 'ENTERING ...'
-  sceneEl.enterVR().catch((err) => {
+  let session
+  try {
+    if (!navigator.xr) throw new Error('this browser has no WebXR')
+    session = await navigator.xr.requestSession('immersive-vr', { requiredFeatures: ['local-floor'], optionalFeatures: ['bounded-floor', 'layers'] })
+    await renderer.xr.setSession(session)
+  } catch (err) {
     console.error('[v2] enter VR', err)
     enterVR.textContent = `VR FAILED: ${err.message ?? err}`
-  })
+    return
+  }
+  askHeadsetHz(session).catch(reportRuntimeError)
 }
-sceneEl.addEventListener('enter-vr', () => { enterVR.hidden = true })
-sceneEl.addEventListener('exit-vr', () => { enterVR.hidden = false; enterVR.textContent = 'ENTER VR' })
+renderer.xr.addEventListener('sessionstart', () => { enterVR.hidden = true })
+renderer.xr.addEventListener('sessionend', () => { enterVR.hidden = false; enterVR.textContent = 'ENTER VR' })
 document.body.appendChild(enterVR)
 
 // A plane fixed to the camera (not the panel or the rig -- both can be
@@ -774,7 +671,7 @@ showQuestRuntimeError = (err) => {
   errMesh.visible = true
 }
 
-sceneEl.canvas?.addEventListener('webglcontextlost', (e) => {
+renderer.domElement.addEventListener('webglcontextlost', (e) => {
   e.preventDefault() // per spec: without this the context never becomes eligible to restore
   reportRuntimeError(new Error('WebGL context lost (GPU/driver crash, not a JS exception)'))
 })
@@ -905,9 +802,7 @@ function probeVantage(head, out) {
 }
 
 // ---------------------------------------------------------------------------
-// The menu: a world-space panel, ported from quest-main.js's already-proven
-// pattern (a raycast down the hand, canvas-texture buttons) rather than
-// reinvented. It is the one control surface the headset has, and Tab
+// The menu: a world-space panel (a raycast down the hand, canvas-texture buttons). It is the one control surface the headset has, and Tab
 // opens it on a desktop. Four views under one tab bar -- backpack, settings,
 // debug, help -- and the view she last chose is kept for the session only: a
 // refresh opens on the backpack.
@@ -929,7 +824,6 @@ const QUEST_POINTER_FAR = 1000
 // The menu's render order, past the error plane's 999; its pointer draws over the menu in turn.
 const QUEST_PANEL_ORDER = 1000
 const QUEST_POINTER_ORDER = 1010
-const questPointerDir = new THREE.Vector3()
 const Z_AXIS = new THREE.Vector3(0, 0, 1)
 
 const QUEST_VIEWS = ['backpack', 'settings', 'debug', 'help']
@@ -1096,7 +990,7 @@ function saveGame() {
 function applySave(doc) {
   rig.rotation.set(0, doc.rigYaw, 0)
   // In XR the headset owns the camera's rotation and overwrites it every frame.
-  if (!sceneEl.is('vr-mode')) camera.rotation.set(doc.camPitch, doc.camYaw, 0)
+  if (!renderer.xr.isPresenting) camera.rotation.set(doc.camPitch, doc.camYaw, 0)
   if (doc.backpack.length !== BACKPACK_SLOTS) throw new Error(`v2: a save with ${doc.backpack.length} backpack slots`)
   backpack.splice(0, BACKPACK_SLOTS, ...doc.backpack)
   for (const k of SMALL) purse[k] = doc.purse[k]
@@ -1255,7 +1149,7 @@ function newGame() {
   paintBackpack()
   player.teleportTo(SPAWN.x, SPAWN.z)
   rig.rotation.set(0, 0, 0)
-  if (!sceneEl.is('vr-mode')) camera.rotation.set(0, 0, 0)
+  if (!renderer.xr.isPresenting) camera.rotation.set(0, 0, 0)
   health.heal()
   effects.reset()
   placeQuestPanel()
@@ -1994,8 +1888,8 @@ function paintQuestCell(ctx, x, y, w, h, text, face = QUEST_SERIF(28), bg = '#17
 //     that no longer exist. Whole-framebuffer, so it hits grass beside and behind
 //     the panel too, not just grass silhouetted against it.
 //
-// initTexture forces the upload here in tick(), where A-Frame has not started
-// the frame's render pass yet, so there is no pass to break. The cost is the
+// initTexture forces the upload here in tick(), before frameBody has started
+// the frame's render pass, so there is no pass to break. The cost is the
 // same texImage2D either way; only its timing changes.
 function uploadQuestTexture(texture) {
   texture.needsUpdate = true
@@ -2320,7 +2214,7 @@ function buildBackpackView() {
   return group
 }
 
-const pressKey = () => (sceneEl.is('vr-mode') ? (questPointerHand === leftHandEl ? 'left' : 'right') : 'desk')
+const pressKey = () => (renderer.xr.isPresenting ? (questPointerHand === leftHand ? 'left' : 'right') : 'desk')
 
 /** A packed or held small thing's count into the purse; false for anything else. */
 function intoPurse(slot) {
@@ -2839,7 +2733,7 @@ function updatePicks(dt) {
 
 /** Vein `v` pried loose by the pick in hand `key`: taken in the ledger, gone from the wall, into her other hand if it is free, else the backpack; left in the wall when neither has room. */
 function mineVein(key, v) {
-  const free = (sceneEl.is('vr-mode') ? ['left', 'right'] : ['desk']).find((k) => k !== key && hands.holding(k) === null && items.dress({ kind: v.kind }) !== null)
+  const free = (renderer.xr.isPresenting ? ['left', 'right'] : ['desk']).find((k) => k !== key && hands.holding(k) === null && items.dress({ kind: v.kind }) !== null)
   if (free === undefined && !SMALL.includes(v.kind) && backpack.indexOf(null) < 0) { console.warn(`[v2] pickaxe: no free hand or backpack slot for the ${v.kind}; it stays in the wall`); return }
   const { sys, room } = caveBuild
   if (loot.take(place('c', sys.seed), caveBuild.veins.indexOf(v))) {
@@ -3296,17 +3190,17 @@ function buildQuestPanel() {
   questPointer = { line, dot, hit: null }
 
   if (!ownHandBank) throw new Error('buildQuestPanel: the hand mesh is not loaded')
-  for (const el of [leftHandEl, rightHandEl]) {
-    const hand = ownHand(ownHandBank, el === leftHandEl ? 'left' : 'right')
+  for (const xrHand of xrHands) {
+    const hand = ownHand(ownHandBank, xrHand.key)
     hand.visible = false
-    el.object3D.add(hand)
-    questHands.set(el, hand)
+    xrHand.grip.add(hand)
+    questHands.set(xrHand, hand)
     // The hand that pulls the trigger takes the pointer, and the press lands on
     // whatever THAT hand's ray is on -- re-cast now, so a pull on the hand that
     // was not pointing does not act on the other hand's hit.
-    el.addEventListener('triggerdown', () => {
+    xrHand.onTrigger = () => {
       if (health.dead) {
-        questPointerHand = el
+        questPointerHand = xrHand
         updateQuestPointer()
         const choice = questPointer.hit === null ? undefined : questPointer.hit.object.userData.death
         if (choice !== undefined) reviveFrom(choice === 'load')
@@ -3315,51 +3209,40 @@ function buildQuestPanel() {
       if (vitalsHold()) return
       // With the menu open the trigger presses what the pointer is on; off the menu, and with it closed, the trigger is her hand: it takes, drops and stows (see hands.js), except that a flare gun held anywhere but the backpack fires.
       if (questPanelGroup.visible) {
-        questPointerHand = el
+        questPointerHand = xrHand
         updateQuestPointer()
         const act = questActionAt(questPointer.hit)
         if (act) { act(); return }
-        if (el.components.raycaster && questPanelBlocks(el.components.raycaster.raycaster)) return
+        if (questPanelBlocks(xrHand.aim())) return
       } else if (conversations !== null && conversations.open) {
-        questPointerHand = el
+        questPointerHand = xrHand
         updateQuestPointer()
         if (questPointer.hit !== null && conversations.press(questPointer.hit, handsHead())) return
       } else if (runePanel !== null && runePanel.open) {
-        questPointerHand = el
+        questPointerHand = xrHand
         updateQuestPointer()
         if (pressRunes(questPointer.hit)) return
       }
       if (!hands) return
-      const key = el === leftHandEl ? 'left' : 'right'
+      const key = xrHand.key
       // A finger at a tamed strider's jowl takes its rein; on a friendly one's back, from its side, it puts her on it.
       const finger = hands.pointOf(key, new THREE.Vector3())
       if (takeRein((layer, tamed) => layer.leadableAt(finger, tamed), key)) return
       if (mountStrider((layer) => layer.mountableAt(finger, handsHead()))) return
-      if (el.components.raycaster) {
-        const rc = el.components.raycaster
-        rc.updateOriginDirection()
-        if (touchWard(rc.raycaster.ray.origin, rc.raycaster.ray.direction)) { questPointerHand = el; return }
-        if (pullRope(key, rc.raycaster.ray.origin, rc.raycaster.ray.direction)) return
-      }
+      const { ray } = xrHand.aim()
+      if (touchWard(ray.origin, ray.direction)) { questPointerHand = xrHand; return }
+      if (pullRope(key, ray.origin, ray.direction)) return
       if (holdsGun(key) && !hands.wouldStow(key, handsHead())) fireFlare(key)
       else if (holdsFlint(key) && !hands.wouldStow(key, handsHead())) strikeFlint(key)
       else {
         const empty = hands.holding(key) === null
-        if (empty && el.components.raycaster) {
-          const rc = el.components.raycaster
-          rc.updateOriginDirection()
-          if (knockDoor(key, rc.raycaster.ray.origin, rc.raycaster.ray.direction)) return
-        }
+        if (empty && knockDoor(key, ray.origin, ray.direction)) return
         let got = hands.press(key, handsHead())
         // A hand that reaches nothing presses along its pointer, so nothing asks her to bend or crouch (eye-level.js).
-        if (got === null && empty && el.components.raycaster) {
-          const rc = el.components.raycaster
-          rc.updateOriginDirection()
-          got = reachAlong(key, rc.raycaster.ray.origin, rc.raycaster.ray.direction)
-        }
+        if (got === null && empty) got = reachAlong(key, ray.origin, ray.direction)
         if (got === 'pick') playPick()
       }
-    })
+    }
   }
 
   // Flatscreen click support on a desktop, before entering XR. With the menu
@@ -3375,21 +3258,19 @@ function buildQuestPanel() {
   let downY = 0
   renderer.domElement.addEventListener('pointerdown', (e) => {
     downX = e.clientX; downY = e.clientY
-    if (e.button === 0 && hands && !sceneEl.is('vr-mode')) deskPress = { at: performance.now(), food: edible(hands.holding('desk')) }
+    if (e.button === 0 && hands && !renderer.xr.isPresenting) deskPress = { at: performance.now(), food: edible(hands.holding('desk')) }
   })
   window.addEventListener('pointerup', (e) => {
     const press = e.button === 0 ? deskPress : null
     if (e.button === 0) deskPress = null
-    if (sceneEl.is('vr-mode')) return
+    if (renderer.xr.isPresenting) return
     if (vitalsHold()) {
       if (e.button === 0 && e.target === renderer.domElement && Math.hypot(e.clientX - downX, e.clientY - downY) <= DESK_CLICK_PX) vitalsPress = true
       return
     }
-    const cam = sceneEl.camera
-    if (!cam) return
     if (mouseCaptured()) pointer.set(0, 0)
     else pointer.set((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1)
-    raycaster.setFromCamera(pointer, cam)
+    raycaster.setFromCamera(pointer, camera)
     // THE VISIBILITY CHECK IS NOT BELT AND BRACES. Raycaster does not consult
     // `visible` -- it tests layers and then calls raycast() -- so a closed menu
     // is still fully clickable unless the caller says otherwise, and a stray
@@ -3455,19 +3336,11 @@ function questActionAt(hit) {
   return null
 }
 
-// A hand entity with a controller matched to it. The entity's own object3D is
-// auto-hidden without one, but not before a controller component has claimed
-// it at all, and on a desktop that is never: the grips then sit at the rig's
-// origin, at her feet.
-function questHandConnected(el) {
-  return !!el.components['tracked-controls']?.controller
-}
-
 // The hand the pointer comes off: the last one pressed, or failing a controller
 // on it the other one, the right first when nothing has been pressed yet.
-function questPointerEl() {
-  const order = questPointerHand === leftHandEl ? [leftHandEl, rightHandEl] : [rightHandEl, leftHandEl]
-  for (const el of order) if (questHandConnected(el) && el.components.raycaster) return el
+function questPointerXrHand() {
+  const order = questPointerHand === leftHand ? [leftHand, rightHand] : [rightHand, leftHand]
+  for (const h of order) if (h.connected) return h
   return null
 }
 
@@ -3478,32 +3351,22 @@ function updateQuestPointer() {
   const talking = !questPanelGroup.visible && conversations !== null && conversations.open
   const warding = !questPanelGroup.visible && !talking && runePanel !== null && runePanel.open
   const open = questPanelGroup.visible || dying || talking || warding
-  for (const el of [leftHandEl, rightHandEl]) {
-    // The controller model is never drawn: it loads only to set the pointer's origin and direction.
-    const model = el.getObject3D('mesh')
-    if (model) model.visible = false
-    questHands.get(el).visible = questHandConnected(el)
-  }
+  for (const h of xrHands) questHands.get(h).visible = h.connected
   const p = questPointer
-  const el = open ? questPointerEl() : null
-  if (!el) {
+  const xrHand = open ? questPointerXrHand() : null
+  if (!xrHand) {
     p.hit = null
     p.line.visible = false
     p.dot.visible = false
     return
   }
-  // The component's ray is the controller model's pointing pose in the grip's
-  // frame, which is what laser-controls put there; the component itself is
-  // disabled and casts nothing.
-  const rc = el.components.raycaster
-  rc.updateOriginDirection()
-  const hit = rc.raycaster.intersectObjects(dying ? vitalsHud.deathTargets : talking ? [conversations.panel.mesh] : warding ? [runePanel.mesh] : questHitMeshes)[0] || null
+  const hit = xrHand.aim().intersectObjects(dying ? vitalsHud.deathTargets : talking ? [conversations.panel.mesh] : warding ? [runePanel.mesh] : questHitMeshes)[0] || null
   p.hit = hit
   p.line.renderOrder = p.dot.renderOrder = dying ? vitalsHud.pointerOrder : QUEST_POINTER_ORDER
-  if (p.line.parent !== el.object3D) el.object3D.add(p.line)
+  if (p.line.parent !== xrHand.grip) xrHand.grip.add(p.line)
   p.line.visible = true
-  p.line.position.copy(rc.data.origin)
-  p.line.quaternion.setFromUnitVectors(Z_AXIS, questPointerDir.copy(rc.data.direction).normalize())
+  p.line.position.copy(xrHand.rayOrigin)
+  p.line.quaternion.setFromUnitVectors(Z_AXIS, xrHand.rayDirection)
   // The line hangs under the rig, so a world distance is its length over her scale; the dot stands in the world at her scale.
   p.line.scale.z = (hit ? hit.distance : QUEST_POINTER_FAR) / herScale()
   p.dot.visible = !!hit
@@ -4166,7 +4029,7 @@ const perfTrace = new PerfTrace({
       at: { x: Math.round(player.rig.position.x), y: Math.round(player.rig.position.y), z: Math.round(player.rig.position.z) },
       clock: clock.clockText, weather: weatherLabel(), puppets: puppetMode(), flying: player.flying,
       xr: renderer.xr.isPresenting, refreshHz: session ? session.frameRate ?? null : null, offeredHz: session ? [...(session.supportedFrameRates ?? [])] : null, foveation: renderer.xr.getFoveation(),
-      fbScale: FB_SCALE, multiDraw: hasMultiDraw(), failedPrograms: MULTIVIEW ? failedPrograms(renderer) : undefined, search: location.search, userAgent: navigator.userAgent,
+      fbScale: FB_SCALE, multiDraw: hasMultiDraw(), search: location.search, userAgent: navigator.userAgent,
       toggles: { ...questToggles },
     }
   },
@@ -4218,9 +4081,7 @@ async function sendProgramCheck() {
   refreshQuestRow('programCheck')
   try {
     const drawErrors = await captureDrawErrors()
-    const views = {}
-    for (const p of renderer.info.programs) views[p.numMultiviewViews] = (views[p.numMultiviewViews] ?? 0) + 1
-    const context = { ...perfTrace.host.context(), failedPrograms: failedPrograms(renderer), programCount: renderer.info.programs.length, programViews: views, drawErrors, selfTest: multiviewSelfTest(), textureAudit: textureAudit(renderer, scene), inRenderAudit }
+    const context = { ...perfTrace.host.context(), failedPrograms: failedPrograms(renderer), programCount: renderer.info.programs.length, drawErrors, textureAudit: textureAudit(renderer, scene), inRenderAudit }
     const id = await postTrace({ mode: 'programs', startedAt: new Date().toISOString(), seconds: 0, samples: [], context })
     programCheckLabel = `${context.failedPrograms.length} bad`
     console.log('program check filed as', id)
@@ -4236,7 +4097,7 @@ window.v2perfTrace = perfTrace // console: `v2perfTrace.start()` runs it on the 
 const animalOn = (key) => questToggles.animals && questToggles[key]
 
 // Main-thread ms each animal layer's step spent this frame, keyed by its toggle row; the trace windows fold it into a
-// mean and a slowest frame per layer, and tock() zeroes it once they have read it. performance.now() is coarsened to
+// mean and a slowest frame per layer, and frameBody zeroes it once they have read it. performance.now() is coarsened to
 // 100 us on this page, so one frame reads 0 or 0.1 for a cheap step: read the window mean, not a single frame.
 const ANIMAL_LAYERS = ['fish', 'frogs', 'crabs', 'butterflies', 'grasshoppers', 'fireflies', 'spiders', 'wildlife', 'snowmen', 'leafkin', 'dragons']
 const animalFrameMs = Object.fromEntries(ANIMAL_LAYERS.map((k) => [k, 0]))
@@ -6517,8 +6378,6 @@ async function buildRoom(room, at) {
   terrain.batch.perObjectFrustumCulled = false
   terrain.batch.sortObjects = false
   terrain.cullDeg = (70 * Math.PI) / 180
-  // `?multiview&tbasic`: draws the same BatchedMesh with a stock material, to tell three's batching under multiview from the terrain shader.
-  if (MULTIVIEW && new URLSearchParams(location.search).has('tbasic')) terrain.batch.material = new THREE.MeshBasicMaterial({ vertexColors: true })
   // The first build reports from bootDone, which has the overlay to take down
   // and a save to apply after this returns; a swap has nothing after it.
   if (build > 1) bootReport(room.id)
@@ -6710,13 +6569,10 @@ function replacePropsOnMovedGround(cx, cz) {
 // at. This walks the graph once at boot and names every drawable that is actually
 // visible, so the boot number is an inventory rather than a mystery.
 //
-// TWO THINGS THIS DELIBERATELY DOES NOT DO. It does not filter by frustum -- an
+// IT DELIBERATELY DOES NOT FILTER BY FRUSTUM -- an
 // object out of view still costs its slot in this inventory the moment you turn
 // towards it, and hiding it here would make the census disagree with the panel
-// depending on which way the wearer happened to be facing. And it counts three's
-// side of the graph only: A-Frame's own entities (the controller models once a
-// controller connects) live in the same scene and are counted like anything
-// else, which is the point -- they are draw calls too.
+// depending on which way the wearer happened to be facing.
 //
 // One line per drawable, coarsest first, and a total that should match the
 // panel's CALLS on the flatscreen. In XR the panel's number is the TWO-EYE sum
@@ -7584,10 +7440,8 @@ function updateAmbience(dt, state) {
 
 // Browsers keep an AudioContext suspended until a user gesture on the page;
 // every gesture the world already listens for is one, and the resume is
-// idempotent. Entering VR is not always one: A-Frame offers the session to the
-// headset's own toolbar button (offerSession), so the resume at sessionstart
-// can be refused and the first gesture the page ever sees is a trigger pull.
-// A WebXR select is a user activation, so the session's own events unlock too.
+// idempotent. The ENTER VR click is one; a session's select is a user
+// activation too, so the session's own events unlock as well.
 function unlockSound() {
   if (!sound) return
   sound.unlock()
@@ -7819,13 +7673,13 @@ let avgMs5 = 0
 let worstMs5 = 0
 let lastPanelAt = 0
 let shownError = ''
-// The main render's counts, copied out in tock() the moment it finishes.
+// The main render's counts, copied out in frameBody the moment it finishes.
 // renderer.info resets at the START of every renderer.render(), and the skymap
 // (at night) and both probes each render before the frame's real pass -- so
 // read live from tick(), info holds whichever pass ran last: the aurora's one
 // quad, 2 tris and 1 call. Both stats panels read this copy instead.
 const mainRender = { triangles: 0, calls: 0 }
-// Main-thread ms a frame, meaned over CPU_FRAMES: `jsMs` is tick() (every layer's step), `renderMs` from tick()'s end to tock() (A-Frame's other ticks and renderer.render's CPU side). A frame MS well over their sum is waiting on the GPU. A GPU backlog can also stall inside renderer.render, so a large `renderMs` beside a small `jsMs` does not by itself say CPU.
+// Main-thread ms a frame, meaned over CPU_FRAMES: `jsMs` is tick() (every layer's step), `renderMs` from tick()'s end to the main pass's end (renderer.render's CPU side). A frame MS well over their sum is waiting on the GPU. A GPU backlog can also stall inside renderer.render, so a large `renderMs` beside a small `jsMs` does not by itself say CPU.
 const CPU_FRAMES = 30
 // GPU ms per frame where the browser exposes a timer query; the traces record it beside the CPU laps (gpu-timer.js).
 const gpuTimer = new GpuTimer(renderer)
@@ -7918,56 +7772,16 @@ function peerHeadsNow() {
 // every layer being profiled looks identical from one standing spot.
 // ---------------------------------------------------------------------------
 
-// Standard xr-standard gamepad mapping; same table as input.js, repeated here
-// because the fallback below decodes a raw gamepad that Input never saw.
 // A world hand's position for a ladder grip (climb.grip).
 const climbHand = new THREE.Vector3()
 // Landing on a palisade's points: the HP it costs, and the metres she is pushed off across the wall.
 const WALL_TOP = { harm: 30, shove: 0.55 }
 const wallAcross = { x: 0, z: 0 }
-const QUEST_BTN = { TRIGGER: 0, GRIP: 1, STICK: 3, PRIMARY: 4, SECONDARY: 5 }
-const questFallbackPrev = { left: {}, right: {} }
 
-// Which path produced this frame's axes, shown on the panel. If locomotion is
+// Whether this frame's axes came from a controller, shown on the panel. If locomotion is
 // dead in the headset the FIRST thing to know is whether the sticks are being
 // read at all, and there is no console in there to ask.
 let questInputSource = 'none'
-
-/**
- * Fill `input.state` from A-Frame's own controller entities.
- *
- * A SECOND ROUTE TO THE SAME GAMEPADS, not a second input scheme. Input polls
- * `renderer.xr.getSession().inputSources` directly; A-Frame's tracked-controls
- * holds the XRInputSource it matched to each hand entity. Those are normally
- * the same objects -- but this file does not own the session (A-Frame does),
- * and if the session this file's renderer reference exposes is ever not the one
- * A-Frame entered, the direct poll returns nothing and locomotion silently
- * dies with no error anywhere. The hand entities are visibly tracking in that
- * case, which is the confusing part, so the fallback reads from the same place
- * the visible hands do.
- */
-function readQuestFallback(st) {
-  let found = 0
-  for (const [hand, el] of [['left', leftHandEl], ['right', rightHandEl]]) {
-    const side = st[hand]
-    const tracked = el?.components?.['tracked-controls-webxr'] ?? el?.components?.['tracked-controls']
-    const gp = tracked?.controller?.gamepad
-    if (!gp) {
-      side.axes = [0, 0]
-      continue
-    }
-    found++
-    side.source = el
-    side.axes = [gp.axes[2] ?? 0, gp.axes[3] ?? 0]
-    const prev = questFallbackPrev[hand]
-    for (const [name, idx] of Object.entries(QUEST_BTN)) {
-      const pressed = !!gp.buttons[idx]?.pressed
-      side.buttons[name] = { pressed, justPressed: pressed && !prev[name] }
-      prev[name] = pressed
-    }
-  }
-  st.connected = found
-}
 
 // Her head for the hands: where it is and the bearing it faces, the frame the
 // backpack zone is judged in. One object, rewritten each call.
@@ -7981,7 +7795,7 @@ const deskMouth = new THREE.Vector3()
 // fern sat 2.4 m out with its centre at the ground, and was never seen.
 // Nothing in XR, where the grips are the hands.
 function placeDeskHand() {
-  if (sceneEl.is('vr-mode')) return
+  if (renderer.xr.isPresenting) return
   const held = hands.holding('desk')
   if (held === null) { deskHand.position.set(DESK_HAND_REST.x, DESK_HAND_REST.y, DESK_HAND_REST.z); return }
   const k = herScale()
@@ -8006,15 +7820,10 @@ function handsHead() {
   return handsHeadTmp
 }
 
-// A buzz on one controller, read from the same place the fallback reads the
-// gamepad. A hand with no actuator -- the desktop's, or a Quest tracked without
-// haptics -- is silent, which is not an error.
+// A buzz on one controller; the desktop's hand is silent.
 function questPulse(key, intensity, ms) {
-  const el = key === 'left' ? leftHandEl : key === 'right' ? rightHandEl : null
-  if (!el) return
-  const tracked = el.components?.['tracked-controls-webxr'] ?? el.components?.['tracked-controls']
-  const actuator = tracked?.controller?.gamepad?.hapticActuators?.[0]
-  if (actuator) actuator.pulse(intensity, ms)
+  if (key === 'left') leftHand.pulse(intensity, ms)
+  else if (key === 'right') rightHand.pulse(intensity, ms)
 }
 
 // Teleport. In the headset, armed by pushing a stick forward and fired on
@@ -8532,19 +8341,13 @@ function aimSwimTeleport(origin, dir) {
 
 /**
  * The pointer of the hand pushing the stick, taken from the SAME ray the menu's
- * pointer is drawn along. The hand entity itself sits at the XR gripSpace, whose
- * -Z is pitched well above where a Touch controller points; the ray is the
- * model's pointing pose, and the arc has to leave from where the wearer would
- * see the pointer. Aimed off the pushing hand rather than the gaze so that
+ * pointer is drawn along (XrHand.aim), so the arc leaves from where the wearer
+ * would see the pointer. Aimed off the pushing hand rather than the gaze so that
  * looking around while holding the stick does not move the destination.
  */
-function questTeleportAim(handEl) {
-  const rc = handEl.components.raycaster
-  if (!rc || typeof rc.updateOriginDirection !== 'function') {
-    throw new Error(`teleport: ${handEl.id} has no raycaster component to aim along`)
-  }
-  rc.updateOriginDirection()
-  aimTeleport(rc.raycaster.ray.origin, rc.raycaster.ray.direction)
+function questTeleportAim(xrHand) {
+  const { ray } = xrHand.aim()
+  aimTeleport(ray.origin, ray.direction)
 }
 
 /**
@@ -8566,12 +8369,6 @@ function desktopTeleportAim() {
 function readInput(dt) {
   const st = input.update()
   questInputSource = st.connected > 0 ? 'xr' : 'none'
-  // Only when the direct poll came up empty: when it works it is the shorter
-  // path.
-  if (st.connected === 0) {
-    readQuestFallback(st)
-    if (st.connected > 0) questInputSource = 'aframe'
-  }
   if (st.connected > 0) {
     if (vitalsHold()) {
       const pressed = (name) => st.left.buttons[name]?.justPressed || st.right.buttons[name]?.justPressed
@@ -8612,8 +8409,8 @@ function readInput(dt) {
 
     // Any button takes the menu's pointer for its hand, BEFORE the B / Y below
     // opens the menu, so it opens with the pointer on the hand that pressed.
-    for (const [hand, el] of [['left', leftHandEl], ['right', rightHandEl]]) {
-      if (Object.values(st[hand].buttons).some((b) => b.justPressed)) questPointerHand = el
+    for (const xrHand of xrHands) {
+      if (Object.values(st[xrHand.key].buttons).some((b) => b.justPressed)) questPointerHand = xrHand
     }
 
     // Mirrored; see the banner.
@@ -8650,7 +8447,7 @@ function readInput(dt) {
       if (push > QUEST_TELEPORT_ARM) {
         if (!questTeleportArmed) armTeleport()
         questTeleportArmed = true
-        questTeleportAim(useRight ? rightHandEl : leftHandEl)
+        questTeleportAim(useRight ? rightHand : leftHand)
       } else if (questTeleportArmed && push < QUEST_TELEPORT_FIRE) {
         questTeleportArmed = false
         fireTeleport()
@@ -8682,7 +8479,7 @@ function readInput(dt) {
     if (push > QUEST_TELEPORT_ARM) {
       if (!questTeleportArmed) armTeleport()
       questTeleportArmed = true
-      questTeleportAim(useRight ? rightHandEl : leftHandEl)
+      questTeleportAim(useRight ? rightHand : leftHand)
     } else if (questTeleportArmed && push < QUEST_TELEPORT_FIRE) {
       questTeleportArmed = false
       fireTeleport()
@@ -8944,7 +8741,7 @@ function panelStats() {
 }
 
 function tick() {
-  // A frame that threw once throws every frame, and A-Frame's tick loop has no
+  // A frame that threw once throws every frame, and the frame loop has no
   // catch of its own -- so without this the overlay's first stack is replaced
   // sixty times a second by the same one. See reportRuntimeError.
   if (fatalError) return
@@ -9215,9 +9012,8 @@ function tick() {
   else if (indoors) stepIndoors()
   spikes.lap('probes')
 
-  // A-Frame renders the scene itself after every registered component's tick()
-  // runs (see the `v2-quest-tick` component below) -- a renderer.render here
-  // would be a second render of the same frame.
+  // frameBody renders the scene after tick() -- a renderer.render here would be
+  // a second render of the same frame.
 }
 
 /** The overworld's layers and creatures, each frame above ground. Underground they are frozen as they stand: kept in memory, neither stepped nor tracked (stepCave hides them). */
@@ -9416,10 +9212,6 @@ function stepOverworld(dt, now) {
   spikes.lap('animals')
 }
 
-// A-Frame drives its own render loop via component tick() methods, not
-// renderer.setAnimationLoop -- see quest-main.js's header for why calling
-// setAnimationLoop here would silently stop laser-controls (and any other
-// A-Frame component) from ticking at all.
 // WHAT HER HANDS HOLD (hands.js `over`, and the flare gun's window on it) is `heldLayer`. With the menu closed it is in the scene,
 // so her hands, each other and the world hide it like anything else. With the menu open it moves to `overlay`, drawn here
 // after the frame with the depth cleared, so the menu (which has no depth) does not cover it; the pass runs only then.
@@ -9450,40 +9242,36 @@ function renderOverlay() {
   const autoClear = renderer.autoClear
   renderer.autoClear = false
   renderer.clearDepth()
-  renderer.render(overlay, sceneEl.camera)
+  renderer.render(overlay, camera)
   renderer.autoClear = autoClear
 }
 
-AFRAME.registerComponent('v2-quest-tick', {
-  tick: () => {
-    cpuTime.tickAt = performance.now()
-    tick()
-    cpuTime.tickEnd = performance.now()
-  },
-  // After A-Frame's renderer.render, so this is the main pass and not the last
-  // offscreen one -- see mainRender. The overlay pass goes after the copy.
-  tock: () => {
-    spikes.lap('render')
-    bankCpuTime()
-    gpuTimer.poll()
-    mainRender.triangles = renderer.info.render.triangles
-    mainRender.calls = renderer.info.render.calls
-    perfTraceFrame.jsMs = cpuTime.tickEnd - cpuTime.tickAt
-    perfTraceFrame.renderMs = performance.now() - cpuTime.tickEnd
-    perfTraceFrame.calls = mainRender.calls
-    perfTraceFrame.tris = mainRender.triangles
-    const sent = uploads.take()
-    perfTraceFrame.uploadCalls = sent.calls
-    perfTraceFrame.uploadBytes = sent.bytes
-    perfTrace.frame(perfTraceFrame)
-    recordTrace.frame(perfTraceFrame)
-    ambientTrace.frame(perfTraceFrame)
-    for (const part of Object.values(perfTraceFrame.parts)) for (const k in part) part[k] = 0
-    renderOverlay()
-    spikes.end()
-  },
-})
-sceneEl.setAttribute('v2-quest-tick', '')
+// The frame: the world's tick, the main pass, then the books on it. The books read renderer.info straight after the main pass, so it
+// is that pass and not the last offscreen one -- see mainRender. The overlay pass goes after the copy.
+frameBody = () => {
+  cpuTime.tickAt = performance.now()
+  tick()
+  cpuTime.tickEnd = performance.now()
+  renderer.render(scene, camera)
+  spikes.lap('render')
+  bankCpuTime()
+  gpuTimer.poll()
+  mainRender.triangles = renderer.info.render.triangles
+  mainRender.calls = renderer.info.render.calls
+  perfTraceFrame.jsMs = cpuTime.tickEnd - cpuTime.tickAt
+  perfTraceFrame.renderMs = performance.now() - cpuTime.tickEnd
+  perfTraceFrame.calls = mainRender.calls
+  perfTraceFrame.tris = mainRender.triangles
+  const sent = uploads.take()
+  perfTraceFrame.uploadCalls = sent.calls
+  perfTraceFrame.uploadBytes = sent.bytes
+  perfTrace.frame(perfTraceFrame)
+  recordTrace.frame(perfTraceFrame)
+  ambientTrace.frame(perfTraceFrame)
+  for (const part of Object.values(perfTraceFrame.parts)) for (const k in part) part[k] = 0
+  renderOverlay()
+  spikes.end()
+}
 
 // §18: editing is a desktop activity and the gizmo has no controller binding.
 // Entering XR with a tool armed would leave a mode running that nothing in the
@@ -9495,34 +9283,17 @@ renderer.xr.addEventListener('sessionstart', () => {
   if (panel) panel.syncSelection()
 })
 
-// The headset pose lands on the camera ENTITY, and `camera` is a child under it
-// (A-Frame's setPoseTarget, see the renderer boot block). Its desktop offset --
-// eyeHeight and whatever the drag-look left in its rotation -- composes under
-// the pose, invisibly to the wearer (cameraXR is built from the entity alone)
-// but not to anything that asks `camera` where her head is: the netplay pose
-// put every peer's feet at her eye line, and headPosition / headYaw feed
-// terrain selection. So the child is made identity for the session and handed
-// its desktop offset back on exit.
+// In XR three writes the headset pose over the camera's local transform at every render, and puts the fov and zoom back when the
+// session ends; the desktop pose (eyeHeight, and whatever the drag-look left in its rotation) is put back here.
 const desktopRotation = new THREE.Euler()
 renderer.xr.addEventListener('sessionstart', () => {
   desktopRotation.copy(camera.rotation)
-  camera.position.y = 0
-  camera.rotation.set(0, 0, 0)
 })
-// The perf target is 80 Hz (12.5 ms); `?hz=` overrides it for A/B. A-Frame asks for 90 itself through this method once the
-// session is set, which is after `sessionstart`, so a request made there is overruled: this replaces A-Frame's instead.
-const TARGET_HZ = Number(new URLSearchParams(location.search).get('hz')) || 80
-if (typeof sceneEl.systems.renderer.setWebXRFrameRate !== 'function') throw new Error('A-Frame no longer sets the refresh rate through systems.renderer.setWebXRFrameRate')
-sceneEl.systems.renderer.setWebXRFrameRate = async (session) => {
-  const rates = [...(session.supportedFrameRates ?? [])]
-  if (!rates.includes(TARGET_HZ)) { reportWarning(`headset refresh rates ${rates.join('/') || 'unreported'} lack ${TARGET_HZ} Hz; staying at ${session.frameRate ?? 'default'}`); return }
-  await session.updateTargetFrameRate(TARGET_HZ)
-  reportLog(`[v2] headset refresh rate asked ${TARGET_HZ} Hz, now ${session.frameRate} Hz (offered ${rates.join('/')})`)
-}
 renderer.xr.addEventListener('sessionend', () => {
   eyeLevel.reset()
-  camera.position.y = LOCOMOTION.eyeHeight
+  camera.position.set(0, LOCOMOTION.eyeHeight, 0)
   camera.rotation.copy(desktopRotation)
+  fitCanvas()
 })
 
 setupMark('module rest')

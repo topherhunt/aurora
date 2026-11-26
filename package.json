@@ -45,7 +45,7 @@
     "props:layers": "BLENDER=${BLENDER:-$(command -v blender || echo /Applications/Blender.app/Contents/MacOS/Blender)} && \"$BLENDER\" --background --factory-startup --python tools/trees/layers.py"
   },
   "dependencies": {
-    "three": "^0.180.0"
+    "three": "^0.187.0"
   },
   "devDependencies": {
     "@dgreenheck/ez-tree": "^1.1.0",

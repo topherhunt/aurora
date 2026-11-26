@@ -21,14 +21,17 @@ import { CaveSpiders } from './cave-spiders.js'
 import { CHUNK, LODS, CULL_M, drawnLod, drawnRegions, chunkGap, lightsIn, rockAt, ROCK_AT } from '../caves/mesh.js'
 import { shoreMesh, streamMesh } from '../caves/water.js'
 import { WATER, RIPPLE_GLSL } from '../../water.js'
-import { stalagmite, stalagmiteCard } from '../caves/stalagmite.js'
+import { stalagmite, stalagmiteCard, SIDES as DRIP_SIDES, RINGS as DRIP_RINGS } from '../caves/stalagmite.js'
 import { mouthFlare } from '../caves/field.js'
 import { TORCH_LEAN } from '../caves/props.js'
 import { SKY_GLSL } from '../../sky-glsl.js'
 import { buildFern } from '../../props/fern.js'
-import { shipFernParams, FERN_TIERS } from '../../props/fern-bank.js'
+import { shipFernParams, shipFernCard, FERN_TIERS } from '../../props/fern-bank.js'
+import { FERN_LOD } from './ferns.js'
+import { GRASS_TUNING } from './grass.js'
+import { PROP_STEPS, propCull } from './gen-props.js'
 import { buildBladeClump } from '../../props/grass-blades.js'
-import { buildRock, ROCK_TIERS, ROCK_LOD_AT, ROCK_LOD_HYSTERESIS, rockLodSize } from '../../props/rock.js'
+import { buildRock, ROCK_TIERS, ROCK_LOD_AT, ROCK_LOD_HYSTERESIS } from '../../props/rock.js'
 import { rockParams, rockCardGeometry, ROCK_IMPOSTOR_LAYERS } from '../../props/rock-bank.js'
 import { buildStickGeometry, LENGTH_M as STICK_M, TINT } from './sticks.js'
 import { TriFlames, TRI_TORCH } from './fire-tris.js'
@@ -410,18 +413,30 @@ function mushroomCard(ext, layer) {
 // Every dripstone is the one seed /gen-stalagmite picked, varied by its row's yaw, lean and scale.
 const DRIP_VARIANTS = 1
 const DRIP_SEED = 150552
-// Past DRIP_NEAR metres a dripstone is its card; every prop ladder is re-picked each time her eye moves DRIP_STEP or her region changes.
-const DRIP_NEAR = 20
-const DRIP_STEP = 2
+// Every prop ladder is re-picked each time her eye moves PICK_STEP metres or her region changes.
+const PICK_STEP = 2
 // Texels of each variant's column in the card atlas.
 const CARD_W = 32, CARD_H = 64
-function dripstone(seed) {
+// `seed`'s dripstone, or with `coarse` every other side and ring of the same vertices (about 120 triangles): its far mesh rung, the same shape.
+function dripstone(seed, coarse) {
   const { position, index } = stalagmite(seed)
   const g = new THREE.BufferGeometry()
   g.setAttribute('position', new THREE.BufferAttribute(position, 3))
-  g.setIndex(new THREE.BufferAttribute(index, 1))
+  g.setIndex(new THREE.BufferAttribute(coarse ? coarseDrip() : index, 1))
   g.computeVertexNormals()
   return g
+}
+function coarseDrip() {
+  const rings = [0]
+  for (let r = 1; r < DRIP_RINGS; r += 2) rings.push(r)
+  rings.push(DRIP_RINGS)
+  const idx = [], at = (r, s) => r * DRIP_SIDES + (s % DRIP_SIDES)
+  for (let k = 0; k + 1 < rings.length; k++) {
+    for (let s = 0; s < DRIP_SIDES; s += 2) idx.push(at(rings[k], s), at(rings[k + 1], s), at(rings[k], s + 2), at(rings[k], s + 2), at(rings[k + 1], s), at(rings[k + 1], s + 2))
+  }
+  const apex = (DRIP_RINGS + 1) * DRIP_SIDES
+  for (let s = 0; s < DRIP_SIDES; s += 2) idx.push(at(DRIP_RINGS, s), apex, at(DRIP_RINGS, s + 2))
+  return Uint16Array.from(idx)
 }
 
 // The variants' cards side by side in one texture, and each one's quad onto its column.
@@ -455,6 +470,14 @@ const BOULDER_SINK = 0.4
 const STONE_LIT_M = 2
 // A pebble's shape and keep rolls, off its one seed.
 const roll = (seed, k) => (seed * k) % 1
+// The rung of ascending `bands` at `d`, leaving a rung `h` further out than it came in; bands.length past the last.
+function bandTier(bands, h, d, prev) {
+  let r = 0
+  while (r < bands.length && d >= bands[r] * (prev <= r ? 1 + h : 1)) r++
+  return r
+}
+// placeProps kinds drawn without a ladder: a torch is a light she steers by and chalk a lump she hunts for, both few; obstacles and lights are not drawn. _props throws on any other kind no _ladder draws.
+const UNLADDERED = ['torches', 'chalk', 'obstacles', 'lights']
 
 const tmpM = new THREE.Matrix4()
 const tmpQ = new THREE.Quaternion()
@@ -496,6 +519,7 @@ export class CaveRoom {
     this.cardMaterial = new THREE.ShaderMaterial({ uniforms: { ...this.uniforms, uCard: { value: this.cards.texture } }, vertexShader: VERT, fragmentShader: FRAG, defines: { INSTANCED: '', STONE: '', DRIP: '', CARD: '' }, side: THREE.DoubleSide })
     this.rockCardMaterial = new THREE.ShaderMaterial({ uniforms: this.mushUniforms, vertexShader: VERT, fragmentShader: FRAG, defines: { INSTANCED: '', STONE: '', ROCKCARD: '', PICTURE: '' }, side: THREE.DoubleSide })
     this.mushCardMaterial = new THREE.ShaderMaterial({ uniforms: this.mushUniforms, vertexShader: VERT, fragmentShader: FRAG, defines: { INSTANCED: '', CARD: '', MUSHCARD: '', PICTURE: '' }, side: THREE.DoubleSide })
+    this.fernCardMaterial = new THREE.ShaderMaterial({ uniforms: this.mushUniforms, vertexShader: VERT, fragmentShader: FRAG, defines: { INSTANCED: '', CARD: '', FOLIAGE: '', PICTURE: '' }, side: THREE.DoubleSide })
     // The water's reflection: the lake's cube (world-probe.js), its own per room so the first capture snaps in rather than fading from the last room's. main.js adds what its world probe hides.
     this.probe = new WorldProbe()
     this.probe.setVantage((head, out) => this._vantage(head, out))
@@ -531,7 +555,7 @@ export class CaveRoom {
     this.rock.matrixAutoUpdate = false
     this.group.add(this.rock)
     this.region = plan.graph.nodes[plan.doors[0].node].region
-    this.disposables = [this.material, this.propMaterial, this.rockMaterial, this.woodMaterial,this.mushMaterial, this.foliageMaterial, this.dripMaterial, this.cardMaterial, this.rockCardMaterial, this.mushCardMaterial, this.cards.texture, this.waterMaterial, this.markMaterial, this.probe, this.rock]
+    this.disposables = [this.material, this.propMaterial, this.rockMaterial, this.woodMaterial,this.mushMaterial, this.foliageMaterial, this.dripMaterial, this.cardMaterial, this.rockCardMaterial, this.mushCardMaterial, this.fernCardMaterial, this.cards.texture, this.waterMaterial, this.markMaterial, this.probe, this.rock]
     this._props(plan.props)
     this._water(plan.waters)
     this.probe.exclude(...this.waterMeshes)
@@ -679,9 +703,10 @@ export class CaveRoom {
     return mesh
   }
 
-  // Rows (place as _rows) each drawn by one of `rungs`, [geometry, material] pairs, or none, as _repick says: { src, n, meshes }, or null for no rows.
-  _picked(rungs, rows, place) {
-    if (rows.length === 0) { for (const [g] of rungs) g.dispose(); return null }
+  // The one way a placeProps kind is drawn (bar UNLADDERED): `rows` of props kinds `kinds` (place as _rows), each drawn by one of `rungs`, [geometry, material] pairs finest first, as `tier(i, size, d, prev)` says from the row's size (metres: `box`, the first rung's extents unless the overworld measures the kind by others, as placed), its distance and its last rung: a rung index, or rungs.length for none. _pick culls a row past CULL_M or outside the drawn regions before its tier is asked, as the rock round it is culled.
+  _ladder(kinds, rungs, rows, place, tier, box = new THREE.Box3().setFromBufferAttribute(rungs[0][0].getAttribute('position')).getSize(new THREE.Vector3())) {
+    this.ladderKinds.push(...kinds)
+    if (rows.length === 0) { for (const [g] of rungs) g.dispose(); return }
     const meshes = rungs.map(([g, material]) => {
       const mesh = new THREE.InstancedMesh(g, material, rows.length)
       for (const k in ROW_ATTRS) g.setAttribute(k, new THREE.InstancedBufferAttribute(new Float32Array(rows.length * ROW_ATTRS[k]), ROW_ATTRS[k]))
@@ -691,53 +716,42 @@ export class CaveRoom {
       this.disposables.push(g)
       return mesh
     })
-    return { src: this._rows(rows, place), n: rows.length, meshes }
-  }
-
-  // Each row of a _picked set packed into mesh `pick(i, x, y, z)` (an index, or -1 for none), its translation (x, y, z) relative to the cave-local eye.
-  _repick(set, ex, ey, ez, pick) {
-    if (set === null) return
-    const fill = set.meshes.map(() => 0), m = set.src.matrix
-    for (let i = 0; i < set.n; i++) {
-      const f = pick(i, m[i * 16 + 12] - ex, m[i * 16 + 13] - ey, m[i * 16 + 14] - ez)
-      if (f < 0) continue
-      const mesh = set.meshes[f], j = fill[f]++
-      mesh.instanceMatrix.array.set(m.subarray(i * 16, i * 16 + 16), j * 16)
-      for (const k in ROW_ATTRS) {
-        const s = ROW_ATTRS[k]
-        mesh.geometry.getAttribute(k).array.set(set.src[k].subarray(i * s, i * s + s), j * s)
-      }
+    const src = this._rows(rows, place), m = src.matrix, field = this.plan.field
+    const size = new Float32Array(rows.length), region = new Int32Array(rows.length)
+    for (let i = 0, o = 0; i < rows.length; i++, o += 16) {
+      const sy = Math.hypot(m[o + 4], m[o + 5], m[o + 6])
+      size[i] = Math.max(Math.hypot(m[o], m[o + 1], m[o + 2]) * box.x, sy * box.y, Math.hypot(m[o + 8], m[o + 9], m[o + 10]) * box.z)
+      // Half a metre up the prop's own axis is in the air it stands, hangs or leans into, not the rock it is rooted in.
+      const x = m[o + 12] + (m[o + 4] / sy) * 0.5, y = m[o + 13] + (m[o + 5] / sy) * 0.5, z = m[o + 14] + (m[o + 6] / sy) * 0.5
+      field.at(x, y, z)
+      if (field.owner < 0) throw new Error(`CaveRoom: the ${kinds[0]} at (${x.toFixed(1)}, ${y.toFixed(1)}, ${z.toFixed(1)}) is in no prim's reach`)
+      region[i] = field.prims[field.owner].region
     }
-    set.meshes.forEach((mesh, f) => {
-      mesh.count = fill[f]
-      mesh.visible = fill[f] > 0
-      mesh.instanceMatrix.needsUpdate = true
-      for (const k in ROW_ATTRS) mesh.geometry.getAttribute(k).needsUpdate = true
-    })
+    this.ladders.push({ src, n: rows.length, meshes, size, region, rung: new Int8Array(rows.length).fill(rungs.length), tier })
   }
 
-  // The props at cave-local eye (x, y, z) in `shown` regions, re-picked: a dripstone its model within DRIP_NEAR and its card beyond; a boulder on the rock ladder (props/rock.js), leaving a rung one ROCK_LOD_HYSTERESIS further out than it came in, and gone past CULL_M as the rock round it is; a mushroom on the forest's ladder (render/mushrooms.js); a pebble kept at full density inside FULL_RADIUS and thinned by rank as FULL_RADIUS / d past it, out to its own reach, as litter.js keeps the overworld's.
+  // Every ladder's rows at cave-local eye (x, y, z) packed into the meshes of the rungs they are drawn at.
   _pick(x, y, z, shown) {
-    for (const set of this.dripSets) this._repick(set, x, y, z, (i, dx, dy, dz) => (dx * dx + dy * dy + dz * dz < DRIP_NEAR * DRIP_NEAR ? 0 : 1))
-    this._repick(this.boulderSet, x, y, z, (i, dx, dy, dz) => {
-      const m = Math.hypot(dx, dy, dz)
-      if (m > CULL_M || !shown.has(this.boulderRegion[i])) return -1
-      const d = m / this.boulderSize[i], cur = this.boulderRung[i]
-      let r = 0
-      while (r < ROCK_LOD_AT.length && d >= ROCK_LOD_AT[r] * (cur <= r ? 1 + ROCK_LOD_HYSTERESIS : 1)) r++
-      return (this.boulderRung[i] = r)
-    })
-    for (const set of this.mushSets) {
-      this._repick(set, x, y, z, (i, dx, dy, dz) => {
-        if (!shown.has(set.region[i])) return -1
-        const r = (set.rung[i] = ladderTier(set.base[i], MUSHROOM_STEPS, MUSHROOM_STEPS.length, Math.hypot(dx, dy, dz), set.rung[i]))
-        return r < MUSHROOM_STEPS.length ? r : -1
+    for (const l of this.ladders) {
+      const none = l.meshes.length, fill = l.meshes.map(() => 0), m = l.src.matrix
+      for (let i = 0; i < l.n; i++) {
+        const d = Math.hypot(m[i * 16 + 12] - x, m[i * 16 + 13] - y, m[i * 16 + 14] - z)
+        const r = (l.rung[i] = d > CULL_M || !shown.has(l.region[i]) ? none : l.tier(i, l.size[i], d, l.rung[i]))
+        if (r >= none) continue
+        const mesh = l.meshes[r], j = fill[r]++
+        mesh.instanceMatrix.array.set(m.subarray(i * 16, i * 16 + 16), j * 16)
+        for (const k in ROW_ATTRS) {
+          const s = ROW_ATTRS[k]
+          mesh.geometry.getAttribute(k).array.set(l.src[k].subarray(i * s, i * s + s), j * s)
+        }
+      }
+      l.meshes.forEach((mesh, f) => {
+        mesh.count = fill[f]
+        mesh.visible = fill[f] > 0
+        mesh.instanceMatrix.needsUpdate = true
+        for (const k in ROW_ATTRS) mesh.geometry.getAttribute(k).needsUpdate = true
       })
     }
-    this._repick(this.pebbleSet, x, y, z, (i, dx, dy, dz) => {
-      const d = Math.hypot(dx, dy, dz)
-      return d < this.pebbleReach[i] && this.pebbleRank[i] * d < FULL_RADIUS ? 0 : -1
-    })
   }
 
   _props(props) {
@@ -752,45 +766,45 @@ export class CaveRoom {
       const k = 0.92 + 0.16 * t.seed
       return { color: [lit[3] * k, lit[4] * k, lit[5] * k], lit }
     }
-    // The dripstone model in its DRIP_VARIANTS seeds, pointed down for a stalactite and up for a stalagmite, its card the far rung.
-    this.dripSets = []
-    const drips = (model, card, rows, place) => {
-      const s = this._picked([[model, this.dripMaterial], [card, this.cardMaterial]], rows, place)
-      if (s !== null) this.dripSets.push(s)
-    }
-    for (let k = 0; k < DRIP_VARIANTS; k++) {
-      const mine = (t) => Math.floor(t.seed * DRIP_VARIANTS) === k
-      const model = dripstone(DRIP_SEED + k)
-      drips(model, this.cards.quads[k], props.tites.filter(mine), (t) => {
-        set(t.x, t.y + 0.1, t.z, t.seed * 40, Math.PI + lean(t.seed), lean(1 - t.seed), t.r, t.len + 0.1, t.r * (0.8 + 0.4 * t.seed))
-        return wall(t)
-      })
-      drips(model.clone(), this.cards.quads[k].clone(), props.mites.filter(mine), (t) => {
-        set(t.x, t.y - 0.05, t.z, t.seed * 40, lean(t.seed), lean(1 - t.seed), t.r * 1.4, t.len + 0.05, t.r * (1.2 + 0.4 * t.seed))
-        return wall(t)
-      })
-    }
+    this.ladders = []
+    this.ladderKinds = []
     this.pickEye = null
     this.pickRegion = null
+    // The dripstone model in its DRIP_VARIANTS seeds, pointed down for a stalactite and up for a stalagmite, on the overworld props' ladder (gen-props.js PROP_STEPS): the model, its coarse cut, its card.
+    const dripTier = (i, s, d, prev) => ladderTier(distAt(s, LOD_DEG), PROP_STEPS, PROP_STEPS.length, d, prev)
+    for (let k = 0; k < DRIP_VARIANTS; k++) {
+      const mine = (t) => Math.floor(t.seed * DRIP_VARIANTS) === k
+      const rungs = (card) => [[dripstone(DRIP_SEED + k, false), this.dripMaterial], [dripstone(DRIP_SEED + k, true), this.dripMaterial], [card, this.cardMaterial]]
+      this._ladder(['tites'], rungs(this.cards.quads[k]), props.tites.filter(mine), (t) => {
+        set(t.x, t.y + 0.1, t.z, t.seed * 40, Math.PI + lean(t.seed), lean(1 - t.seed), t.r, t.len + 0.1, t.r * (0.8 + 0.4 * t.seed))
+        return wall(t)
+      }, dripTier)
+      this._ladder(['mites'], rungs(this.cards.quads[k].clone()), props.mites.filter(mine), (t) => {
+        set(t.x, t.y - 0.05, t.z, t.seed * 40, lean(t.seed), lean(1 - t.seed), t.r * 1.4, t.len + 0.05, t.r * (1.2 + 0.4 * t.seed))
+        return wall(t)
+      }, dripTier)
+    }
 
-    // Ferns and grass: by the mouths, and ferns in the glow of a well-lit chamber.
-    const fern = buildFern({ ...shipFernParams(FERN_TIERS[1].segments), seed: 0xfe2 })
-    this._instanced(fern, props.ferns, (f) => {
+    // Ferns and grass: by the mouths, and ferns in the glow of a well-lit chamber. A fern on the overworld bed's rings (ferns.js FERN_LOD), its shared card past the last mesh ring; a grass clump out to the overworld's blade radius.
+    const fernRungs = FERN_LOD.rings.map((ring) => ring.tier === null
+      ? [shipFernCard({ planes: 1, billboard: true }).geometry, this.fernCardMaterial]
+      : [buildFern({ ...shipFernParams(FERN_TIERS.find((t) => t.name === ring.tier).segments), seed: 0xfe2 }), this.foliageMaterial])
+    const fernBands = FERN_LOD.rings.map((ring) => ring.to)
+    this._ladder(['ferns'], fernRungs, props.ferns, (f) => {
       set(f.x, f.y, f.z, f.yaw, 0, 0, f.s, f.s, f.s)
       return { color: [0.6, 0.62, 0.55], lit: this._rock(f.x, f.y, f.z) }
-    }, this.foliageMaterial)
-    this._instanced(buildBladeClump({}, 0x6a5), props.grass, (g) => {
+    }, (i, s, d, prev) => bandTier(fernBands, FERN_LOD.hysteresis, d, prev))
+    this._ladder(['grass'], [[buildBladeClump({}, 0x6a5), this.propMaterial]], props.grass, (g) => {
       set(g.x, g.y, g.z, g.yaw, 0, 0, g.s, g.s, g.s)
       return { color: [0.05, 0.09, 0.025], lit: this._rock(g.x, g.y, g.z) }
-    }, this.propMaterial)
+    }, (i, s, d) => (d < GRASS_TUNING.BLADE_DRAW_RADIUS ? 0 : 1))
 
-    // Mushrooms: the forest's species grown large, a glowing cap lit from within. Each species is one set on the forest's ladder, its two mesh tiers and then its card, each row's rung measured from its span as mushrooms.js measures one.
+    // Mushrooms: the forest's species grown large, a glowing cap lit from within. Each species is one ladder, the forest's (mushrooms.js): its two mesh tiers and then its card.
     const tiers = [mushroomGeometries(0), mushroomGeometries(1)], variants = mushroomVariants()
-    this.mushSets = []
     tiers[0].forEach(({ geometry, height, spread }, species) => {
       const rows = props.mush.filter((m) => Math.floor(m.seed * variants.length) === species)
       const card = mushroomCard(impostorCardExtents({ width: spread, height }), variants[species].impostorLayer)
-      const s = this._picked([[geometry, this.mushMaterial], [tiers[1][species].geometry, this.mushMaterial], [card, this.mushCardMaterial]], rows, (m) => {
+      this._ladder(['mush'], [[geometry, this.mushMaterial], [tiers[1][species].geometry, this.mushMaterial], [card, this.mushCardMaterial]], rows, (m) => {
         tmpS.set(...m.up).normalize()
         tmpQ.setFromUnitVectors(tmpP.set(0, 1, 0), tmpS).multiply(tmpQ2.setFromEuler(tmpE.set(m.lean, m.yaw, 0, 'YXZ')))
         tmpP.set(m.x, m.y, m.z).addScaledVector(tmpS, -0.04)
@@ -798,22 +812,16 @@ export class CaveRoom {
         tmpM.compose(tmpP, tmpQ, tmpS.set(k, k, k))
         const lit = this._rock(m.x, m.y, m.z)
         return m.glow ? { color: [0.35, 0.35, 0.35], emit: m.glow.map((c) => c * (m.giant ? 0.9 : 0.7)), lit } : { color: [0.7, 0.7, 0.7], lit }
-      })
-      if (s === null) return
-      const span = Math.max(height, spread)
-      s.region = Int32Array.from(rows, (m) => m.region)
-      s.base = Float32Array.from(rows, (m) => distAt((span * m.h) / height, LOD_DEG))
-      s.rung = new Int8Array(rows.length).fill(MUSHROOM_STEPS.length)
-      this.mushSets.push(s)
+      }, (i, s, d, prev) => ladderTier(distAt(s, LOD_DEG), MUSHROOM_STEPS, MUSHROOM_STEPS.length, d, prev), new THREE.Vector3(spread, height, spread))
     })
 
-    // Ruins: blocks, a lintel spanning its gap.
-    this._instanced(new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0), props.ruins, (b) => {
+    // Ruins: blocks, a lintel spanning its gap, each gone past an overworld prop's cull for its size.
+    this._ladder(['ruins'], [[new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0), this.rockMaterial]], props.ruins, (b) => {
       set(b.x, b.y, b.z, b.yaw, b.tilt, 0, b.span ?? b.w, b.h, b.w)
       return { color: [0.13, 0.12, 0.105], lit: this._rock(b.x, b.y, b.z) }
-    })
+    }, (i, s, d) => (d < propCull(s) ? 0 : 1))
 
-    // Stones: a boulder row's `y` is 0.3 r under the floor it lies on, a pebble row's the floor. Both wear the rock surface under them, a shade either way, and update() re-picks which are drawn and at what rung. The sample climbs out of rock first: rockAt from inside the wall finds every light shadowed and its AO floored, so the stone goes dark beside a glowing floor.
+    // Stones: a boulder row's `y` is 0.3 r under the floor it lies on, a pebble row's the floor. Both wear the rock surface under them, a shade either way. The sample climbs out of rock first: rockAt from inside the wall finds every light shadowed and its AO floored, so the stone goes dark beside a glowing floor. A boulder is on the rock ladder (props/rock.js); a pebble is kept at full density inside FULL_RADIUS and thinned by rank as FULL_RADIUS / d past it, out to its own reach, as litter.js keeps the overworld's.
     const cells = new Map(), field = this.plan.field
     const stoneLit = (x, y0, z, seed) => {
       let y = y0
@@ -826,28 +834,21 @@ export class CaveRoom {
     const rungs = ROCK_TIERS.map((_, tier) => buildRock({ ...rockParams(), tier }))
     const mm = rungs[0].userData.rock.measured
     const big = props.boulders.filter((b) => 2 * b.r >= BOULDER_FROM)
-    this.boulderSet = this._picked([...rungs.map((g) => [g, this.rockMaterial]), [rockCardGeometry(mm, ROCK_IMPOSTOR_LAYERS.boulder, 'spun'), this.rockCardMaterial]], big, (b) => {
+    this._ladder(['boulders'], [...rungs.map((g) => [g, this.rockMaterial]), [rockCardGeometry(mm, ROCK_IMPOSTOR_LAYERS.boulder, 'spun'), this.rockCardMaterial]], big, (b) => {
       const k = (2 * b.r) / mm.width
       set(b.x, b.y + 0.3 * b.r - BOULDER_SINK * mm.height * k, b.z, b.yaw, 0, 0, k, k, k)
       return stoneLit(b.x, b.y + 0.3 * b.r, b.z, b.seed)
-    })
-    this.boulderSize = Float32Array.from(big, (b) => (rockLodSize(mm) * 2 * b.r) / mm.width)
-    this.boulderRung = new Int8Array(big.length).fill(ROCK_LOD_AT.length)
-    this.boulderRegion = Int32Array.from(big, (b) => {
-      field.at(b.x, b.y + 0.3 * b.r + 0.5, b.z)
-      if (field.owner < 0) throw new Error(`CaveRoom: the boulder at (${b.x.toFixed(1)}, ${b.y.toFixed(1)}, ${b.z.toFixed(1)}) is in no prim's reach`)
-      return field.prims[field.owner].region
-    })
+    }, (i, s, d, prev) => bandTier(ROCK_LOD_AT, ROCK_LOD_HYSTERESIS, d / s, prev), new THREE.Vector3(mm.width, mm.height, mm.depth))
     const pebble = buildPebble(), ph = pebble.userData.rock.measured.height
     const small = [...props.pebbles, ...props.boulders.filter((b) => 2 * b.r < BOULDER_FROM).map((b) => ({ ...b, y: b.y + 0.3 * b.r, s: 2 * b.r }))]
-    this.pebbleSet = this._picked([[pebble, this.rockMaterial]], small, (p) => {
+    const pebbleReach = Float32Array.from(small, (p) => Math.min(PEBBLE_REACH, REACH_SIZES * p.s))
+    const pebbleRank = Float32Array.from(small, (p) => roll(p.seed, 53.1))
+    this._ladder(['pebbles', 'boulders'], [[pebble, this.rockMaterial]], small, (p) => {
       const stretch = STRETCH[0] + roll(p.seed, 7.13) * (STRETCH[1] - STRETCH[0]), flat = FLAT[0] + roll(p.seed, 13.7) * (FLAT[1] - FLAT[0])
       const sink = (SINK[0] + roll(p.seed, 29.3) * (SINK[1] - SINK[0])) * ph * p.s * flat
       set(p.x, p.y - sink, p.z, p.yaw, 0, 0, p.s * stretch, p.s * flat, p.s / stretch)
       return stoneLit(p.x, p.y, p.z, p.seed)
-    })
-    this.pebbleReach = Float32Array.from(small, (p) => Math.min(PEBBLE_REACH, REACH_SIZES * p.s))
-    this.pebbleRank = Float32Array.from(small, (p) => roll(p.seed, 53.1))
+    }, (i, s, d) => (d < pebbleReach[i] && pebbleRank[i] * d < FULL_RADIUS ? 0 : 1))
 
     // Wall torches: the overworld's stick (sticks.js) set in the rock from its foot (props.js), lengthened by its buried `out` and wearing the light of the wall where it leaves it, the held torch's flame (wildfire.js) on its tip.
     const tilt = (t) => tmpV.set(t.nx * Math.sin(TORCH_LEAN), Math.cos(TORCH_LEAN), t.nz * Math.sin(TORCH_LEAN))
@@ -876,6 +877,8 @@ export class CaveRoom {
       if (this.chalkGone[i]) m.makeScale(0, 0, 0)
       return { color: CHALK_STONE }
     })
+
+    for (const k in props) if (!this.ladderKinds.includes(k) && !UNLADDERED.includes(k)) throw new Error(`CaveRoom: props.${k} is on no LOD ladder: draw it through _ladder, or list it in UNLADDERED`)
   }
 
   _water(waters) {
@@ -974,7 +977,7 @@ export class CaveRoom {
     for (const s of this.skies) s.mesh.visible = shown.has(s.region) && (flying || chunkGap(s, eye.x, ly, eye.z) < CULL_M)
     if (this.flames !== null) this.flames.update(t, [1, 1, 1])
     const e = this.pickEye
-    if (e === null || region !== this.pickRegion || (e.x - eye.x) ** 2 + (e.y - ly) ** 2 + (e.z - eye.z) ** 2 > DRIP_STEP * DRIP_STEP) {
+    if (e === null || region !== this.pickRegion || (e.x - eye.x) ** 2 + (e.y - ly) ** 2 + (e.z - eye.z) ** 2 > PICK_STEP * PICK_STEP) {
       this.pickEye = { x: eye.x, y: ly, z: eye.z }
       this.pickRegion = region
       this._pick(eye.x, ly, eye.z, shown)

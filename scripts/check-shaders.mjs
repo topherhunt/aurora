@@ -124,6 +124,7 @@ const resolveIncludes = (src, depth = 0) => {
 // Order copied from WebGLProgram.js replaceLightNums: SHADOWS_WITH_MAPS has to
 // be substituted before SHADOWS or the longer name never matches.
 const LIGHT_NUMS = [
+  ['NUM_SUN_LIGHTS', 0],
   ['NUM_DIR_LIGHTS', 1],
   ['NUM_SPOT_LIGHTS', 0],
   ['NUM_SPOT_LIGHT_MAPS', 0],
@@ -131,10 +132,12 @@ const LIGHT_NUMS = [
   ['NUM_RECT_AREA_LIGHTS', 0],
   ['NUM_POINT_LIGHTS', 0],
   ['NUM_HEMI_LIGHTS', 1],
+  ['NUM_SUN_LIGHT_SHADOWS', 0],
   ['NUM_DIR_LIGHT_SHADOWS', 0],
   ['NUM_SPOT_LIGHT_SHADOWS_WITH_MAPS', 0],
   ['NUM_SPOT_LIGHT_SHADOWS', 0],
   ['NUM_POINT_LIGHT_SHADOWS', 0],
+  ['NUM_LIGHT_PROBE_GRIDS', 0],
   ['NUM_CLIPPING_PLANES', 0],
   ['UNION_CLIPPING_PLANES', 0],
 ]
@@ -289,7 +292,7 @@ ${COLOR_FNS}
 // harness was type-checking the dissolve by not looking at it.
 //
 // The FRAGMENT half of that pair is USE_COLOR_ALPHA and NOT USE_COLOR, which is
-// the shape three hands us today: r181 and the fork A-Frame 1.8 ships make the
+// the shape three hands us today: r181 on makes the
 // per-instance colour a vec4 and define USE_COLOR_ALPHA for any batch with a
 // colour texture, where r180 defined USE_COLOR and kept vColor a vec3. Modelling
 // the newer rule is the point -- it is what makes `diffuseColor *= vColor` reach
@@ -1161,14 +1164,10 @@ for (const [label, opts, defines] of [
 // because v2's scene carries FogExp2 -- which is now load-bearing rather than
 // incidental, since auroraDetailK reads `fogDensity` out of the fog chunk.
 //
-// USE_COLOR_ALPHA ALONGSIDE IT, AND vColor IS A vec4 HERE. Not because the
-// terrain geometry has a four-wide colour attribute -- it does not -- but
-// because the three A-Frame 1.8 ships declares `varying vec4 vColor` for every
-// spelling of the guard, with no vec3 form left in the bundle at all. npm's r180
-// still has both, so pairing the defines is what gives this harness the type the
-// headset actually compiles; without it a `vColor *= vec3(...)` type-checks in
-// node and fails to compile on the device. Same trick, same reason, as
-// propDefines above.
+// vColor IS A vec4 HERE although the terrain's colour attribute is three-wide:
+// three r181+ declares `varying vec4 vColor` under every spelling of the guard,
+// so a bare `vColor *= vec3(...)` fails to compile. USE_COLOR_ALPHA beside it
+// matches propDefines above.
 const TERRAIN_DEFINES = ['#define USE_COLOR', '#define USE_COLOR_ALPHA', '#define USE_FOG', '#define FOG_EXP2']
 const TERRAIN_VARIANTS = [
   ['no atlas   ', { atlas: false, lofi: false }],

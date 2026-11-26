@@ -128,11 +128,10 @@ export class Census {
     })
   }
 
-  /** In a headset the main pass is drawn into the XR framebuffer, which is itself a render target, per eye camera or (multiview) once with the array camera; on the desktop it is the null target. */
+  /** In a headset the main pass is drawn into the XR framebuffer, which is itself a render target, once per eye camera; on the desktop it is the null target. */
   mainPass(renderer, camera) {
     if (!renderer.xr.isPresenting) return renderer.getRenderTarget() === null
-    const xr = renderer.xr.getCamera()
-    return camera === xr || xr.cameras.includes(camera)
+    return renderer.xr.getCamera().cameras.includes(camera)
   }
 
   draw(st, obj, geometry, material, renderer, camera) {

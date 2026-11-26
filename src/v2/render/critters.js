@@ -40,10 +40,7 @@ export const CRITTER_GLB = {
 }
 export const critterLodUrl = (url, level) => url.replace(/\.glb$/, `-lod${level}.glb`)
 
-// three-instance resolves to A-Frame's bundled three on the world page, which
-// hangs its loaders on the namespace; npm three keeps them in addons.
 export async function gltfLoader() {
-  if (THREE.GLTFLoader) return new THREE.GLTFLoader()
   const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js')
   return new GLTFLoader()
 }

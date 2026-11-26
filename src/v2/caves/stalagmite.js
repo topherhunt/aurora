@@ -3,8 +3,9 @@
 import { mulberry32 } from '../../sim/mathx.js'
 
 const TAU = Math.PI * 2
-const SIDES = 16
-const RINGS = 12
+// Sides round each ring, and rings above the skirt: vertex (ring r, side s) is r * SIDES + s, the apex last.
+export const SIDES = 16
+export const RINGS = 12
 // The card's base below y 0, matching the skirt ring.
 const SKIRT = -0.15
 
