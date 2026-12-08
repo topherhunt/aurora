@@ -1,6 +1,6 @@
 # Multiview
 
-> **Covers:** what drawing both eyes in one pass was measured to buy here, why it is not in the game, and when and how to try it again.
+> **Covers:** what drawing both eyes in one pass was measured to buy here, why it is not in the game, when and how to try it again, and the WebGPU check left open.
 > **Read this when:** someone proposes multiview, `OVR_multiview2`, or "halving the draw calls" as a frame-rate fix.
 
 ## What it is
@@ -22,6 +22,22 @@ The Quest 2's browser exposes `OVR_multiview2`. A-Frame's three fork (super-thre
 - Render CPU fell about 1 ms: 5.8 to about 4.75 ms in one ambient headset session (a2630a7, multiview then plain), with js unchanged.
 - Frame time did not move: about 19 to 20 ms either way, and 15 to 16 ms on the battery at fb 1.
 - Standing still under multiview (battery 2026-11-15T21-19-16), terrain alone saved 5.7 ms with no main-thread change, all GPU time. Fill showed in trees and grass.
+
+### Through three's node Renderer (`/renderer-bench`, Quest 2, 2026-11-26)
+
+Two runs, 18-17-47 and 18-49-30 (`node scripts/renderer-bench-report.mjs <runId>`), the second with foveation 1 in every mode. They agree. Main-thread render ms for both eyes, then frame ms:
+
+| mode | render @ 86 draws | render @ 250 | frame @ 250 | frame @ 86 + 6 ms js |
+| --- | --- | --- | --- | --- |
+| `WebGLRenderer` | 3.6 | 5.7 | 12.5 | 13.4 |
+| node Renderer, WebGL2 | 3.75 | 7.5 | 19.9 | 16.2 |
+| node Renderer, WebGL2 multiview | 3.35 | 6.6 | 14.3 | 14.4 |
+
+- The node Renderer costs about 50% more main thread per draw than `WebGLRenderer`, and its frame cost grows faster still.
+- Multiview halves its GL calls but saves under 1 ms of render; the per-object cost is its own JS, not GL. Its frame-time gain is mostly GPU-side, and it still loses to plain `WebGLRenderer`.
+- WebGPU never produced a number: the session hung both times (see below).
+
+So moving to the node Renderer to get multiview makes frames slower, not faster.
 
 ## Why it was dropped
 
@@ -51,4 +67,15 @@ Any one of these:
    - Confirm in the trace that foveation and MSAA are active under multiview, and that the census counts its draws.
 4. **Adopt only if frame time moves.** Two ways to ship it on current three:
    - **Patch `WebGLRenderer`'s XR loop ourselves**, porting the fork's multiview path, with the shim's shader rewrites. Cost: we maintain a renderer patch, and the four fixes above show what that patch would involve.
-   - **Move to three's node `Renderer` (`WebGPURenderer`)**. Its WebGL2 backend supports XR multiview over `OVR_multiview2` (`XRManager`'s `multiview` flag), so this does not need WebGPU on the headset. Its WebGPU backend does not support multiview in r187 (it warns and turns it off). Cost: every hand-written GLSL and `onBeforeCompile` patch (terrain, water, grass, trees, cards, the dissolve) is rewritten as TSL node materials. That reverses the decision recorded in `design/01-platform.md`.
+   - **Move to three's node `Renderer` (`WebGPURenderer`)**: measured slower than what we have (above). Its WebGPU backend has no XR multiview in r187 either. It would also mean rewriting every hand-written GLSL and `onBeforeCompile` patch as TSL node materials, reversing `design/01-platform.md`.
+
+## WebGPU: one last check, not taken
+
+On our Quest 2 (OculusBrowser 157) the bench's `gpu` mode hung in both runs and left no trace. Meta still labels WebGPU in WebXR experimental. Plain WebGPU draws are not expected to beat `WebGLRenderer` anyway: they go through the same node Renderer front end that cost the extra main thread above, with no multiview.
+
+The one result that could change the picture is **render bundles**: three's `BundleGroup` (`three/webgpu`, WebGPU backend only) records static draws once and replays them for almost no main-thread cost, and most of the world's draws are static. If it worked in XR it could take a few ms off render; it would not touch js or fill. Deliberately not built or tested. If it is ever worth a try:
+
+1. Run `/renderer-bench?only=gpu` first. Each step now also goes to the client log (`devops/fetch-traces.sh`, then `tmp/traces/client-log.txt`), so a hang names the step it stopped at. If WebGPU XR still hangs, stop there.
+2. Only if it runs, add a `gpu-bundle` mode with the static objects in a `BundleGroup`. Render near 1 ms at 250 draws would justify thinking about a migration; anything near the node Renderer's numbers closes the question.
+
+Even a good number only ships once Quest Browser enables WebGPU in WebXR by default.

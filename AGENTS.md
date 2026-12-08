@@ -8,6 +8,10 @@ small graphics such as pixel art, generate them deterministically in code instea
 assets appropriate to their runtime use: small, stylized, and cheap to load when they are intended
 for the Quest client.
 
+## Performance work
+
+The 80 FPS effort's status is `_notes/perf-ledger.md`. Its `NEXT` section at the top is the pending task; read the ledger before proposing any perf experiment and edit its facts in place after each trace.
+
 ## The comment ratchet
 
 Comments in this repo run about 43% of non-blank JS lines, and they got there one well-meaning session at a time. That ratio is the reason a single discovery question can cost 100K tokens: answering "how does rock LOD work?" means reading `rocks.js` + `rock-bank.js` + `check-rocks.mjs`, and most of what gets read is prose. Every line you add is a line every future session pays to read.
