@@ -32,7 +32,7 @@ import { GRASS_TUNING } from './grass.js'
 import { PROP_STEPS, propCull } from './gen-props.js'
 import { buildBladeClump } from '../../props/grass-blades.js'
 import { buildRock, ROCK_TIERS, ROCK_LOD_AT, ROCK_LOD_HYSTERESIS } from '../../props/rock.js'
-import { rockParams, rockCardGeometry, ROCK_IMPOSTOR_LAYERS } from '../../props/rock-bank.js'
+import { rockParams, rockCardGeometry, ROCK_IMPOSTOR_LAYERS, ENV_TINTS, TINT_GAIN } from '../../props/rock-bank.js'
 import { buildStickGeometry, LENGTH_M as STICK_M, TINT } from './sticks.js'
 import { TriFlames, TRI_TORCH } from './fire-tris.js'
 import { TORCH as HELD_FLAME } from './wildfire.js'
@@ -466,6 +466,9 @@ const NO_LIGHT = new Float32Array(ROCK_AT)
 // Stones this many metres across and up are the world's boulder on its LOD ladder (props/rock.js), and smaller ones litter.js's pebble on its reach. The fraction of a boulder's height bedded under the floor, as render/boulders.js beds a village's.
 const BOULDER_FROM = 1
 const BOULDER_SINK = 0.4
+// A rockfall's stones roll the overworld cliff's mineral palette (rock-bank.js), each tint as its ratio to granite so it shifts the cave rock's own colour rather than replacing it, and a lightness from FALL_TONE.
+const FALL_TINTS = ENV_TINTS.cliff.map((t) => TINT_GAIN[t].map((g, c) => g / TINT_GAIN[0][c]))
+const FALL_TONE = [0.75, 1.3]
 // Stones share their rock's colour and light sampled once per cell this many metres wide: a rockAt per pebble is most of a second on a big system.
 const STONE_LIT_M = 2
 // A pebble's shape and keep rolls, off its one seed.
@@ -821,7 +824,7 @@ export class CaveRoom {
       return { color: [0.13, 0.12, 0.105], lit: this._rock(b.x, b.y, b.z) }
     }, (i, s, d) => (d < propCull(s) ? 0 : 1))
 
-    // Stones: a boulder row's `y` is 0.3 r under the floor it lies on, a pebble row's the floor. Both wear the rock surface under them, a shade either way. The sample climbs out of rock first: rockAt from inside the wall finds every light shadowed and its AO floored, so the stone goes dark beside a glowing floor. A boulder is on the rock ladder (props/rock.js); a pebble is kept at full density inside FULL_RADIUS and thinned by rank as FULL_RADIUS / d past it, out to its own reach, as litter.js keeps the overworld's.
+    // Stones: a boulder row's `y` is 0.3 r under the floor it lies on, a rockfall row's the boulder's tipped foot, a pebble row's the floor. All wear the rock surface under them, a shade either way. The sample climbs out of rock first: rockAt from inside the wall finds every light shadowed and its AO floored, so the stone goes dark beside a glowing floor. A boulder is on the rock ladder (props/rock.js); a pebble is kept at full density inside FULL_RADIUS and thinned by rank as FULL_RADIUS / d past it, out to its own reach, as litter.js keeps the overworld's.
     const cells = new Map(), field = this.plan.field
     const stoneLit = (x, y0, z, seed) => {
       let y = y0
@@ -834,10 +837,16 @@ export class CaveRoom {
     const rungs = ROCK_TIERS.map((_, tier) => buildRock({ ...rockParams(), tier }))
     const mm = rungs[0].userData.rock.measured
     const big = props.boulders.filter((b) => 2 * b.r >= BOULDER_FROM)
-    this._ladder(['boulders'], [...rungs.map((g) => [g, this.rockMaterial]), [rockCardGeometry(mm, ROCK_IMPOSTOR_LAYERS.boulder, 'spun'), this.rockCardMaterial]], big, (b) => {
+    this._ladder(['boulders', 'rockfall'], [...rungs.map((g) => [g, this.rockMaterial]), [rockCardGeometry(mm, ROCK_IMPOSTOR_LAYERS.boulder, 'spun'), this.rockCardMaterial]], [...big, ...props.rockfall], (b, m, i) => {
       const k = (2 * b.r) / mm.width
-      set(b.x, b.y + 0.3 * b.r - BOULDER_SINK * mm.height * k, b.z, b.yaw, 0, 0, k, k, k)
-      return stoneLit(b.x, b.y + 0.3 * b.r, b.z, b.seed)
+      if (i < big.length) {
+        set(b.x, b.y + 0.3 * b.r - BOULDER_SINK * mm.height * k, b.z, b.yaw, 0, 0, k, k, k)
+        return stoneLit(b.x, b.y + 0.3 * b.r, b.z, b.seed)
+      }
+      set(b.x, b.y, b.z, b.yaw, b.tipX, b.tipZ, k, k, k)
+      const c = stoneLit(b.x, b.y + 0.5 * mm.height * k, b.z, b.seed)
+      const tint = FALL_TINTS[Math.floor(roll(b.seed, 17.3) * FALL_TINTS.length)], tone = FALL_TONE[0] + roll(b.seed, 5.71) * (FALL_TONE[1] - FALL_TONE[0])
+      return { color: c.color.map((v, ch) => v * tint[ch] * tone), lit: c.lit }
     }, (i, s, d, prev) => bandTier(ROCK_LOD_AT, ROCK_LOD_HYSTERESIS, d / s, prev), new THREE.Vector3(mm.width, mm.height, mm.depth))
     const pebble = buildPebble(), ph = pebble.userData.rock.measured.height
     const small = [...props.pebbles, ...props.boulders.filter((b) => 2 * b.r < BOULDER_FROM).map((b) => ({ ...b, y: b.y + 0.3 * b.r, s: 2 * b.r }))]

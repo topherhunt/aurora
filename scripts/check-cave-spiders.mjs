@@ -6,8 +6,8 @@
 
 import THREE from '../src/three-instance.js'
 import { planCave } from '../src/v2/caves/build.js'
-import { CaveSpiders, SPIDER, SHADE, BASE_COLOR, TICK_S } from '../src/v2/render/cave-spiders.js'
-import { TINT_DARK } from '../src/v2/render/spiders.js'
+import { CaveSpiders, SPIDER, SPAN_M, TINT, TICK_S } from '../src/v2/render/cave-spiders.js'
+import { TINT_DARK, MESH_TIER } from '../src/v2/render/spiders.js'
 
 let failures = 0
 function check(ok, title, detail = '') {
@@ -24,8 +24,38 @@ const SYSTEMS = [
 const noLights = [new THREE.Vector4(0, 0, 0, 0), new THREE.Vector4(0, 0, 0, 0), new THREE.Vector4(0, 0, 0, 0), new THREE.Vector4(0, 0, 0, 0)]
 const DT = 1 / 72
 
-// Darker than the wood spiders: the cave spider's body shade is under the darkest wood spider's multiplier.
-check(SHADE < TINT_DARK && BASE_COLOR.every((c) => c * SHADE < c * TINT_DARK), 'a cave spider is tinted darker than the darkest wood spider', `${SHADE.toFixed(3)} vs ${TINT_DARK}`)
+// Darker than the wood spiders: every channel of the cave spider's multiplier on the shipped map is under the darkest wood spider's.
+check(TINT.every((c) => c < TINT_DARK), 'a cave spider is tinted darker than the darkest wood spider', `${TINT.map((c) => c.toFixed(3)).join(', ')} vs ${TINT_DARK}`)
+
+// A stand-in for the shipped spider (render/spiders.js shippedSpider; node cannot decode its map): a slab a unit across, feet at y 0, forward -Z, its outer quarters skinned to the eight Leg hips as GLTFLoader names them.
+function shipped() {
+  const root = new THREE.Bone()
+  root.name = 'Pedicel'
+  const bones = [root]
+  for (let n = 0; n < 4; n++) for (const side of ['L', 'R']) {
+    const hip = new THREE.Bone()
+    hip.name = THREE.PropertyBinding.sanitizeNodeName(`Leg${n + 1}Hip.${side}`)
+    hip.position.set(side === 'L' ? -0.25 : 0.25, 0.1, -0.375 + n * 0.25)
+    root.add(hip)
+    bones.push(hip)
+  }
+  root.updateMatrixWorld(true)
+  const skeleton = new THREE.Skeleton(bones, bones.map((b) => b.matrixWorld.clone().invert()))
+  const tiers = [8, 6, 4, 2].map((seg) => {
+    const geo = new THREE.BoxGeometry(1, 0.25, 1, seg, 1, seg).translate(0, 0.125, 0)
+    const pos = geo.getAttribute('position')
+    const idx = new Uint16Array(pos.count * 4), wgt = new Float32Array(pos.count * 4)
+    for (let v = 0; v < pos.count; v++) {
+      const x = pos.getX(v), z = pos.getZ(v)
+      idx[v * 4] = Math.abs(x) < 0.25 ? 0 : 1 + Math.min(3, Math.floor((z + 0.5) / 0.25)) * 2 + (x > 0 ? 1 : 0)
+      wgt[v * 4] = 1
+    }
+    geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(idx, 4))
+    geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(wgt, 4))
+    return geo
+  })
+  return { skeleton, tiers, map: new THREE.Texture() }
+}
 
 let total = 0, ceilings = 0, walls = 0
 for (const sys of SYSTEMS) {
@@ -34,6 +64,10 @@ for (const sys of SYSTEMS) {
   const group = new THREE.Group()
   const cs = new CaveSpiders(group, {}, '', plan, OY)
   const n = cs.spiders.length
+  cs.update(DT, { x: cs.spiders[0].p[0], y: cs.spiders[0].p[1] + OY, z: cs.spiders[0].p[2] }, noLights)
+  check(!cs.mesh.visible && cs.mesh.count === 0, `${tag}: nothing is drawn before the shipped spider lands`)
+  const asset = shipped()
+  cs.setAsset(asset)
   total += n
   check(n >= 2 && n <= SPIDER.max, `${tag}: spiders are seated`, `${n}`)
   const f = plan.field
@@ -75,6 +109,11 @@ for (const sys of SYSTEMS) {
   const d0 = Math.hypot(s0.p[0] - open[0], s0.p[1] - open[1], s0.p[2] - open[2])
   for (let i = 0; i < 72 * 0.5; i++) cs.update(DT, eye, lights)
   check(hissed.includes(s0.id) && s0.state === 'hiss', `${tag}: a torch 2 m off the wall makes the spider hiss and rear`, `state ${s0.state}, rear ${s0.rear.toFixed(2)}`)
+  // Reared as the woods' spiders rear: its drawn up axis pitched off the wall's normal.
+  const i0 = cs.spiders.filter((q) => Math.hypot(q.p[0] - eye.x, q.p[1] + OY - eye.y, q.p[2] - eye.z) <= SPIDER.drawM).indexOf(s0)
+  const up = new THREE.Vector3().setFromMatrixColumn(new THREE.Matrix4().fromArray(cs.mesh.instanceMatrix.array, i0 * 16), 1).normalize()
+  const pitch = Math.acos(Math.min(1, up.dot(new THREE.Vector3(...s0.n))))
+  check(i0 >= 0 && s0.rear > 0.5 && pitch > 0.2, `${tag}: rearing pitches its body off the wall`, `${pitch.toFixed(2)} rad at rear ${s0.rear.toFixed(2)}`)
   const startAt = [...s0.p]
   for (let i = 0; i < 72 * 6; i++) cs.update(DT, eye, lights)
   const toLight = [open[0] - s0.p[0], open[1] - s0.p[1], open[2] - s0.p[2]]
@@ -104,7 +143,21 @@ for (const sys of SYSTEMS) {
   try { cs.hurt(9999, 1) } catch { threw = true }
   check(threw, `${tag}: hurting an unknown spider throws`)
   const m = cs.mesh
-  check(m.isInstancedMesh && m.count === cs.spiders.filter((q) => Math.hypot(q.p[0] - eye.x, q.p[1] + OY - eye.y, q.p[2] - eye.z) <= SPIDER.drawM).length && cs.tris > 100 && cs.tris < 600, `${tag}: one instanced mesh draws them`, `${m.count} instances, ${cs.tris} triangles each`)
+  const tier = asset.tiers[MESH_TIER]
+  check(m.isInstancedMesh && m.visible && m.count === cs.spiders.filter((q) => Math.hypot(q.p[0] - eye.x, q.p[1] + OY - eye.y, q.p[2] - eye.z) <= SPIDER.drawM).length && cs.tris === tier.index.count / 3 && cs.material.uniforms.uMap.value === asset.map, `${tag}: one instanced mesh draws them, the shipped spider's drawn tier in its own map`, `${m.count} instances, ${cs.tris} triangles each`)
+  const leg = cs.geometry.getAttribute('aLeg')
+  check(leg !== undefined && leg.array.some((v, i) => i % 2 === 1 && v > 0.9) && tier.getAttribute('iPose') === undefined && tier.getAttribute('skinIndex') !== undefined, `${tag}: its legs are baked onto a copy, the woods' tier left as it was`)
+  const pose = cs.pose.array
+  const inRange = () => cs.spiders.filter((q) => Math.hypot(q.p[0] - eye.x, q.p[1] + OY - eye.y, q.p[2] - eye.z) <= SPIDER.drawM)
+  for (let i = 0; i < 72 * 8 && !inRange().some((q) => q.clip !== null); i++) cs.update(DT, eye, noLights)
+  cs.update(DT, eye, noLights)
+  const drawn = inRange()
+  const swinging = drawn.filter((q, i) => q.clip !== null && pose[i * 3 + 1] > 0).length
+  check(swinging > 0, `${tag}: a crawling spider's legs swing`, `${swinging} of ${drawn.length} drawn`)
+  const box = new THREE.Box3().setFromBufferAttribute(asset.tiers[0].getAttribute('position'))
+  const sz = new THREE.Vector3().setFromMatrixColumn(new THREE.Matrix4().fromArray(m.instanceMatrix.array, 0), 0).length() * (box.max.x - box.min.x)
+  const s0d = cs.spiders.find((q) => Math.hypot(q.p[0] - eye.x, q.p[1] + OY - eye.y, q.p[2] - eye.z) <= SPIDER.drawM)
+  check(Math.abs(sz - s0d.size * SPAN_M) < 1e-3, `${tag}: drawn SPAN_M across its legs a unit of size`, `${sz.toFixed(2)} m at size ${s0d.size.toFixed(2)}`)
   cs.dispose()
 }
 check(total >= 6, 'caves seat giant spiders', `${total} over ${SYSTEMS.length} caves`)

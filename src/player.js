@@ -274,7 +274,18 @@ export class Player {
     this.blocked = false
     this.rig.position.x = x
     this.rig.position.z = z
-    this._landAt(this.th.heightAt(x, z, feetY), feetY)
+    this._landAt(this._floorAt(x, z, feetY) ?? this._shelfUnder(x, z, eyeY, feetY), feetY)
+  }
+
+  /**
+   * The top of the rock her feet are in at (x, z), stepped down to from her eye. The swim aim flattens onto the surface and keeps her eye out of rock, so over a shelf at the shore her feet are in it, and heightAt from them answers a wall (_floorAt). Not heightAt from her eye either: its march steps over the sliver of air an aim's end can leave her eye in.
+   */
+  _shelfUnder(x, z, eyeY, feetY) {
+    const step = 0.02 * this.scale
+    for (let y = eyeY - step; y > feetY - 2 * this.scale; y -= step) {
+      if (this.th.solidAt(x, y, z)) return y + step
+    }
+    throw new Error(`Player.swimTo: no rock under her eye at (${x}, ${eyeY}, ${z}), yet heightAt from her feet answers a wall`)
   }
 
   // World position of her head, which is where she is LOOKING FROM.

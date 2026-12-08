@@ -84,7 +84,7 @@ import { Crabs } from './render/crabs.js'
 import { Butterflies } from './render/butterflies.js'
 import { Grasshoppers } from './render/grasshoppers.js'
 import { Fireflies } from './render/fireflies.js'
-import { Spiders } from './render/spiders.js'
+import { Spiders, shippedSpider } from './render/spiders.js'
 import { Wildlife } from './render/wildlife.js'
 import { Snowmen } from './render/snowmen.js'
 import { Skeletons, placeKey } from './render/skeletons.js'
@@ -5003,6 +5003,8 @@ function buildCave(sys, door) {
   const plan = planCave({ seed: sys.seed, entries })
   const room = new CaveRoom(plan, CAVE_OY, lighting, caveStone, caveGrain, propTextures, sky.uniforms)
   room.probe.exclude(...worldProbe.hidden)
+  // The cave spiders are the woods' shipped spider, drawn once it lands.
+  shippedSpider().then((asset) => { if (caveBuild !== null && caveBuild.room === room) room.spiders.setAsset(asset) }).catch(reportRuntimeError)
   chalkStones.setRoom(room)
   chalkShown = -1
   const id = ++caveJob

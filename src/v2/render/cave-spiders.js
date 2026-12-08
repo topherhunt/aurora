@@ -2,16 +2,16 @@ import THREE from '../../three-instance.js'
 import { mulberry32 } from '../../sim/mathx.js'
 import { rayRock, gradient } from '../caves/chalk.js'
 import { columnAt } from '../caves/props.js'
+import { MESH_TIER, STRIDE, AMP_EASE_S, REAR_RAD, SINK, TINT_DARK, TINT_BROWN, bakeLegs } from './spiders.js'
 
-// The giant cave spiders (design/39-caves.md §12): body-length-a-metre crawlers on the walls and ceilings of the caverns and chambers. They never attack her. A torch near one stops it, it rears and hisses, then backs away from the light, facing it, until the light is far. Each has HP for the fight (hurt, onDeath).
+// The giant cave spiders (design/39-caves.md §10): body-length-a-metre crawlers on the walls and ceilings of the caverns and chambers. They never attack her. A torch near one stops it, it rears and hisses, then backs away from the light, facing it, until the light is far. Each has HP for the fight (hurt, onDeath).
 //
-// The sim steps each spider every TICK_S on the field's own surface (one projection per step) and the draw lerps between steps; spiders further than SLEEP_M from her eye do not step. One InstancedMesh draws them all; the legs swing in the vertex shader from a per-instance phase.
+// The sim steps each spider every TICK_S on the field's own surface (one projection per step) and the draw lerps between steps; spiders further than SLEEP_M from her eye do not step. They are the woods' shipped spider (render/spiders.js), its drawn tier in one InstancedMesh under the cave's torchlight: its legs swing in the vertex shader as the woods' do, it rears by pitching nose-up as theirs do, and a dead one draws its legs in. Nothing is drawn until setAsset.
 
 export const SPIDER = {
   hp: 20,
+  // Its span across the legs over SPAN_M.
   size: [0.8, 1.3],
-  // Body centre this far off the wall, per unit size: the feet reach it.
-  bodyH: 0.45,
   walkMps: 0.5,
   retreatMps: 1.5,
   // A torch this near (metres, world) makes one hiss; it stops retreating once every torch is CALM_M away.
@@ -26,11 +26,14 @@ export const SPIDER = {
   // Not within this many metres of a mouth as the crow flies; nodes this big (rx) take 1 to 3, chambers 0 to 1.
   mouthM: 50,
 }
+// A spider of size 1 is this many metres across its legs.
+export const SPAN_M = 2.1
 // Spiders step this often; the draw lerps between steps.
 export const TICK_S = 0.15
-// The wood spiders (render/spiders.js) multiply their map by at least 0.3; a cave spider's body is this share of that darkest, on a nominal brown.
-export const SHADE = 0.35 * 0.3
-export const BASE_COLOR = [0.32, 0.24, 0.18]
+// The multiplier on the shipped map: SHADE of the darkest, brownest wood spider's tint (TINT_DARK, TINT_BROWN).
+export const SHADE = 0.35
+export const TINT = [1, 1 - TINT_BROWN.g, 1 - TINT_BROWN.b].map((c) => c * TINT_DARK * SHADE)
+const GAIT_MPS = { walk: SPIDER.walkMps, run: SPIDER.retreatMps }
 
 const LIFT_M = 0.1
 const REACH_M = 1.5
@@ -58,13 +61,15 @@ class Spider {
     this.state = 'wander'
     this.until = 0
     this.clock = rand() * TICK_S
-    this.phase = rand() * 6.28
+    this.phase = rand() * Math.PI * 2
+    this.amp = 0
     this.rear = 0
     this.curl = 0
     this.hp = SPIDER.hp
     this.turns = 0
     this.rand = rand
-    this.speed = 0
+    // The gait it is crawling at (STRIDE's walk or run), null while it is still.
+    this.clip = null
     this.deadFor = 0
   }
 }
@@ -129,80 +134,22 @@ export function spiderHomes(plan) {
   return out
 }
 
-// Unit spider, +Z forward, +Y the wall's normal, feet at y = -bodyH: a thorax and abdomen and eight two-jointed legs.
-// Vertex `part` = (leg index 0..7 or -1 for the body, how far out along its leg 0..1, tone).
-function spiderGeometry() {
-  const pos = [], nrm = [], part = []
-  const tri = (a, b, c, info) => {
-    const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2]
-    let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx
-    const l = Math.hypot(nx, ny, nz) || 1
-    nx /= l; ny /= l; nz /= l
-    ;[a, b, c].forEach((p, i) => { pos.push(...p); nrm.push(nx, ny, nz); part.push(info[0], info[1][i], info[2]) })
-  }
-  const ellipsoid = (cx, cy, cz, rx, ry, rz, tone) => {
-    const U = 8, V = 5
-    const P = (i, j) => { const th = (i / U) * Math.PI * 2, ph = (j / V) * Math.PI; return [cx + Math.cos(th) * Math.sin(ph) * rx, cy + Math.cos(ph) * ry, cz + Math.sin(th) * Math.sin(ph) * rz] }
-    for (let j = 0; j < V; j++) for (let i = 0; i < U; i++) {
-      const a = P(i, j), b = P(i + 1, j), c = P(i + 1, j + 1), d = P(i, j + 1)
-      if (j > 0) tri(a, d, b, [-1, [0, 0, 0], tone])
-      if (j < V - 1) tri(b, d, c, [-1, [0, 0, 0], tone])
-    }
-  }
-  ellipsoid(0, 0.05, 0.2, 0.16, 0.13, 0.2, 0.9)
-  ellipsoid(0, 0.1, -0.25, 0.24, 0.2, 0.3, 1.1)
-  const tube = (a, b, ta, tb, ra, rb, leg) => {
-    const d = norm([b[0] - a[0], b[1] - a[1], b[2] - a[2]])
-    const s = norm([-d[2], 0, d[0]]) ?? [1, 0, 0]
-    const q = [d[1] * s[2] - d[2] * s[1], d[2] * s[0] - d[0] * s[2], d[0] * s[1] - d[1] * s[0]]
-    const ring = (c, r) => [0, 1, 2].map((k) => [0, 1, 2].map((m) => c[m] + (s[m] * Math.cos((k * 2 * Math.PI) / 3) + q[m] * Math.sin((k * 2 * Math.PI) / 3)) * r))
-    const A = ring(a, ra), B = ring(b, rb)
-    for (let k = 0; k < 3; k++) {
-      const m = (k + 1) % 3
-      tri(A[k], A[m], B[m], [leg, [ta, ta, tb], 0.8])
-      tri(A[k], B[m], B[k], [leg, [ta, tb, tb], 0.8])
-    }
-  }
-  for (let leg = 0; leg < 8; leg++) {
-    const side = leg % 2 === 0 ? 1 : -1, pair = leg >> 1
-    const yaw = [0.7, 0.2, -0.3, -0.75][pair]
-    const d = [side * Math.cos(yaw), 0, Math.sin(yaw)]
-    const hip = [side * 0.12, 0.02, 0.28 - pair * 0.13]
-    const knee = [hip[0] + d[0] * 0.5, 0.38, hip[2] + d[2] * 0.5]
-    const foot = [knee[0] + d[0] * 0.45, -SPIDER.bodyH, knee[2] + d[2] * 0.45]
-    tube(hip, knee, 0, 0.55, 0.035, 0.028, leg)
-    tube(knee, foot, 0.55, 1, 0.028, 0.008, leg)
-  }
-  const g = new THREE.BufferGeometry()
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
-  g.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3))
-  g.setAttribute('part', new THREE.Float32BufferAttribute(part, 3))
-  return g
-}
-
+// The woods' leg swing (render/spiders.js) on the shipped tier, forward -Z; `iPose` is per instance (phase, amplitude, curl), and a dead spider's legs draw in under it by its curl.
 const VERT = /* glsl */ `
-attribute vec3 part;
-attribute vec4 iAnim;
+attribute vec2 aLeg;
+attribute vec3 iPose;
+varying vec2 vUv;
 varying vec3 vPos;
 varying vec3 vNrm;
-varying float vTone;
 void main() {
   vec3 p = position;
-  float leg = part.x, tip = part.y;
-  if (leg >= 0.0) {
-    float side = mod(leg, 2.0) < 0.5 ? 1.0 : -1.0;
-    float pair = floor(leg * 0.5);
-    float phi = iAnim.x + (mod(pair, 2.0) < 0.5 ? 0.0 : 3.14159) * side + pair * 0.6;
-    p.z += sin(phi) * 0.12 * iAnim.y * tip;
-    p.y += max(0.0, cos(phi)) * 0.1 * iAnim.y * tip;
-    float front = pair < 0.5 ? 1.0 : (pair < 1.5 ? 0.4 : 0.0);
-    p.y += iAnim.z * front * 0.55 * tip;
-    p.z += iAnim.z * front * 0.25 * tip;
-    p.x -= p.x * 0.6 * iAnim.w * tip;
-    p.z -= (p.z - 0.1) * 0.5 * iAnim.w * tip;
-    p.y += 0.7 * iAnim.w * tip;
-  }
-  vTone = part.z;
+  float legAt = iPose.x + aLeg.x;
+  float legSwing = aLeg.y * iPose.y;
+  p.z -= legSwing * sin(legAt);
+  p.y += 0.5 * legSwing * max(0.0, cos(legAt));
+  p.xz -= p.xz * (0.6 * iPose.z * aLeg.y);
+  p.y += 0.3 * iPose.z * aLeg.y;
+  vUv = uv;
   vec4 w = modelMatrix * (instanceMatrix * vec4(p, 1.0));
   mat3 m = mat3(instanceMatrix);
   vNrm = normalize(mat3(modelMatrix) * (m * (normal / vec3(dot(m[0], m[0]), dot(m[1], m[1]), dot(m[2], m[2])))));
@@ -212,31 +159,22 @@ void main() {
 
 const fragment = (common) => /* glsl */ `
 ${common}
+uniform sampler2D uMap;
+varying vec2 vUv;
 varying vec3 vPos;
 varying vec3 vNrm;
-varying float vTone;
 void main() {
-  vec3 n = normalize(vNrm);
-  vec3 albedo = vec3(${BASE_COLOR.map((c) => (c * SHADE).toFixed(4)).join(', ')}) * vTone;
-  vec3 v = normalize(cameraPosition - vPos);
-  vec3 lit = caveTorch(vPos, n);
-  // A torch-side sheen off the carapace.
-  vec3 sheen = vec3(0.0);
-  for (int i = 0; i < 4; i++) {
-    float s = uTorch[i].w;
-    if (s <= 0.0) continue;
-    vec3 l = uTorch[i].xyz - vPos;
-    float d = length(l);
-    float k = clamp(1.0 - d / 8.0, 0.0, 1.0);
-    sheen += uTorchTint[i].rgb * (s * k * k * pow(max(dot(n, normalize(l / max(d, 0.001) + v)), 0.0), 18.0) * 0.5);
-  }
-  vec3 c = albedo * max(lit, vec3(uLitFloor)) + sheen * 0.25;
+  vec3 albedo = texture2D(uMap, vUv).rgb * vec3(${TINT.map((c) => c.toFixed(4)).join(', ')});
+  vec3 c = albedo * max(caveTorch(vPos, normalize(vNrm)), vec3(uLitFloor));
   gl_FragColor = vec4(caveFog(c, vPos), 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }`
 
 const _m = new THREE.Matrix4()
+const _x = new THREE.Vector3()
+const _y = new THREE.Vector3()
+const _z = new THREE.Vector3()
 
 export class CaveSpiders {
   /** `group` is the cave room's group (at height `oy`), `uniforms` its shared cave uniforms, `common` its torch and fog GLSL, `plan` from planCave. */
@@ -251,19 +189,40 @@ export class CaveSpiders {
     /** Called (spider) once when one's HP runs out: the spider freezes curled until remove(id), or goes by itself after deathS if this is null. */
     this.onDeath = null
     this.spiders = spiderHomes(plan).map((h, i) => new Spider(i, h.x, h.y, h.z, [h.nx, h.ny, h.nz], mulberry32((plan.seed * 7919 + i) >>> 0)))
-    this.geometry = spiderGeometry()
-    this.tris = this.geometry.getAttribute('position').count / 3
-    this.anim = new THREE.InstancedBufferAttribute(new Float32Array(SPIDER.max * 4), 4)
-    this.anim.setUsage(THREE.DynamicDrawUsage)
-    this.geometry.setAttribute('iAnim', this.anim)
-    this.material = new THREE.ShaderMaterial({ uniforms, vertexShader: VERT, fragmentShader: fragment(common) })
-    this.mesh = new THREE.InstancedMesh(this.geometry, this.material, SPIDER.max)
+    this.geometry = null
+    this.tris = 0
+    // The shipped spider's span and height in its own units, from setAsset.
+    this.span = 1
+    this.bodyH = 0
+    this.pose = new THREE.InstancedBufferAttribute(new Float32Array(SPIDER.max * 3), 3)
+    this.pose.setUsage(THREE.DynamicDrawUsage)
+    this.material = new THREE.ShaderMaterial({ uniforms: { ...uniforms, uMap: { value: null } }, vertexShader: VERT, fragmentShader: fragment(common) })
+    this.mesh = new THREE.InstancedMesh(new THREE.BufferGeometry(), this.material, SPIDER.max)
     this.mesh.name = 'cave-spiders'
+    this.mesh.visible = false
     this.mesh.frustumCulled = false
     this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
     this.mesh.count = 0
     group.add(this.mesh)
     this.now = 0
+  }
+
+  /** The shipped spider (render/spiders.js shippedSpider): its drawn tier copied, legs baked, onto the mesh. The woods hold the tier itself, with their own per-instance attributes on it. */
+  setAsset(asset) {
+    if (asset.tiers.length <= MESH_TIER) throw new Error(`CaveSpiders.setAsset: at least ${MESH_TIER + 1} tiers, got ${asset.tiers.length}`)
+    const box = new THREE.Box3().setFromBufferAttribute(asset.tiers[0].getAttribute('position'))
+    this.span = Math.max(box.max.x - box.min.x, box.max.z - box.min.z)
+    this.bodyH = box.max.y - box.min.y
+    const geo = asset.tiers[MESH_TIER].clone()
+    if (bakeLegs(geo, asset.skeleton) === 0) throw new Error(`CaveSpiders.setAsset: tier ${MESH_TIER} has no vertex on a Leg bone`)
+    for (const name of ['skinIndex', 'skinWeight', 'aGait']) geo.deleteAttribute(name)
+    geo.setAttribute('iPose', this.pose)
+    this.geometry = geo
+    this.tris = (geo.index === null ? geo.getAttribute('position').count : geo.index.count) / 3
+    this.mesh.geometry.dispose()
+    this.mesh.geometry = geo
+    this.material.uniforms.uMap.value = asset.map
+    this.mesh.visible = true
   }
 
   /** Each spider with its world position: [{ id, x, y, z, hp, maxHp, state, size }]. */
@@ -281,6 +240,7 @@ export class CaveSpiders {
       s.state = 'dead'
       s.deadFor = 0
       s.rear = 0
+      s.clip = null
       if (this.onDeath !== null) this.onDeath(s)
     }
     return { hp: s.hp, dead: s.hp === 0 }
@@ -336,7 +296,7 @@ export class CaveSpiders {
         s.state = 'hiss'
         s.until = this.now + SPIDER.hissS
         s.face = tangent(s.n, [light.x - s.p[0], light.y - this.oy - s.p[1], light.z - s.p[2]], s.face)
-        s.speed = 0
+        s.clip = null
         if (this.onHiss !== null) this.onHiss(s)
       }
     }
@@ -344,7 +304,7 @@ export class CaveSpiders {
       s.rear = Math.min(1, s.rear + dt * 6)
       if (light !== null) s.face = tangent(s.n, [light.x - s.p[0], light.y - this.oy - s.p[1], light.z - s.p[2]], s.face)
       if (this.now >= s.until) s.state = 'retreat'
-      s.speed = 0
+      s.clip = null
       return
     }
     s.rear = Math.max(0, s.rear - dt * 3)
@@ -354,11 +314,11 @@ export class CaveSpiders {
       s.h = away
       s.face = tangent(s.n, [-away[0], -away[1], -away[2]], s.face)
       this._move(s, SPIDER.retreatMps * dt, false)
-      s.speed = 1
+      s.clip = 'run'
       return
     }
     if (s.state === 'pause') {
-      s.speed = 0
+      s.clip = null
       if (this.now >= s.until) s.state = 'wander'
       return
     }
@@ -368,9 +328,9 @@ export class CaveSpiders {
     const side = [s.n[1] * s.h[2] - s.n[2] * s.h[1], s.n[2] * s.h[0] - s.n[0] * s.h[2], s.n[0] * s.h[1] - s.n[1] * s.h[0]]
     s.h = tangent(s.n, [s.h[0] * c + side[0] * sn, s.h[1] * c + side[1] * sn, s.h[2] * c + side[2] * sn], s.h)
     s.face = s.h
-    if (s.rand() < 0.03) { s.state = 'pause'; s.until = this.now + SPIDER.pauseS[0] + (SPIDER.pauseS[1] - SPIDER.pauseS[0]) * s.rand(); s.speed = 0; return }
+    if (s.rand() < 0.03) { s.state = 'pause'; s.until = this.now + SPIDER.pauseS[0] + (SPIDER.pauseS[1] - SPIDER.pauseS[0]) * s.rand(); s.clip = null; return }
     this._move(s, SPIDER.walkMps * dt, true)
-    s.speed = 0.5
+    s.clip = 'walk'
   }
 
   /** One step of `dist` along the heading, re-seated on the rock. A step that finds no wall, a floor or water, or lands under half its length or over GONE_MAX away, is retried at a new heading, up to 5 times; STUCK_TURNS failed steps in a row sit it down. */
@@ -410,39 +370,51 @@ export class CaveSpiders {
   }
 
   _draw(ex, ey, ez, dt) {
-    const arr = this.anim.array
+    if (this.geometry === null) return
+    const arr = this.pose.array
     let n = 0
     for (const s of this.spiders) {
       if (n === SPIDER.max) break
+      const k = (s.size * SPAN_M) / this.span
+      // The legs run one cycle a stride, as the woods' do, so the feet hold the rock.
+      if (s.clip !== null) s.phase = (s.phase + (Math.PI * 2 * GAIT_MPS[s.clip] * dt) / (STRIDE[s.clip] * k)) % (Math.PI * 2)
+      s.amp += ((s.clip === null ? 0 : STRIDE[s.clip] / 2) - s.amp) * Math.min(1, dt / AMP_EASE_S)
       const a = Math.min(1, s.clock / TICK_S)
       const x = s.prev[0] + (s.p[0] - s.prev[0]) * a, y = s.prev[1] + (s.p[1] - s.prev[1]) * a, z = s.prev[2] + (s.p[2] - s.prev[2]) * a
       if ((x - ex) ** 2 + (y - ey) ** 2 + (z - ez) ** 2 > SPIDER.drawM * SPIDER.drawM) continue
       const nn = norm([s.prevN[0] + (s.n[0] - s.prevN[0]) * a, s.prevN[1] + (s.n[1] - s.prevN[1]) * a, s.prevN[2] + (s.n[2] - s.prevN[2]) * a]) ?? s.n
       const fz = tangent(nn, s.face, s.h)
-      const fx = [nn[1] * fz[2] - nn[2] * fz[1], nn[2] * fz[0] - nn[0] * fz[2], nn[0] * fz[1] - nn[1] * fz[0]]
-      const k = s.size, lift = SPIDER.bodyH * k
+      // Local +Y along the normal, local -Z along the way it faces; a rearing spider pitches both back about its local X by REAR_RAD.
+      _y.set(nn[0], nn[1], nn[2])
+      _z.set(-fz[0], -fz[1], -fz[2])
+      if (s.rear > 0) {
+        const r = REAR_RAD * s.rear, c = Math.cos(r), sn = Math.sin(r)
+        const zx = _z.x * c - _y.x * sn, zy = _z.y * c - _y.y * sn, zz = _z.z * c - _y.z * sn
+        _y.set(_y.x * c + _z.x * sn, _y.y * c + _z.y * sn, _y.z * c + _z.z * sn)
+        _z.set(zx, zy, zz)
+      }
+      _x.crossVectors(_y, _z)
+      const sink = SINK * this.bodyH * k
       _m.set(
-        fx[0] * k, nn[0] * k, fz[0] * k, x + nn[0] * lift,
-        fx[1] * k, nn[1] * k, fz[1] * k, y + nn[1] * lift,
-        fx[2] * k, nn[2] * k, fz[2] * k, z + nn[2] * lift,
+        _x.x * k, _y.x * k, _z.x * k, x - nn[0] * sink,
+        _x.y * k, _y.y * k, _z.y * k, y - nn[1] * sink,
+        _x.z * k, _y.z * k, _z.z * k, z - nn[2] * sink,
         0, 0, 0, 1,
       )
       this.mesh.setMatrixAt(n, _m)
-      s.phase += dt * (s.speed > 0.75 ? 16 : s.speed > 0 ? 7 : 0)
-      arr[n * 4] = s.phase
-      arr[n * 4 + 1] = s.speed > 0 ? 1 : 0
-      arr[n * 4 + 2] = s.rear
-      arr[n * 4 + 3] = s.curl
+      arr[n * 3] = s.phase
+      arr[n * 3 + 1] = s.amp
+      arr[n * 3 + 2] = s.curl
       n++
     }
     this.mesh.count = n
     this.mesh.instanceMatrix.needsUpdate = true
-    this.anim.needsUpdate = true
+    this.pose.needsUpdate = true
   }
 
   dispose() {
     this.mesh.removeFromParent()
-    this.geometry.dispose()
+    this.mesh.geometry.dispose()
     this.material.dispose()
     this.mesh.dispose()
   }

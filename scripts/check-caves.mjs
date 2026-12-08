@@ -291,7 +291,7 @@ for (const sys of SYSTEMS) {
 
   // Ten seconds of swimming and diving from a point of every pool and sump over 2.5 m deep, heading and pitch rerolled each second, wading out where she reaches a bank. Any heightAt WALL taken as ground (Player._floorAt) throws her into the rock round the cave, a kilometre a frame upward.
   {
-    const thrown = [], trapped = []
+    const thrown = [], trapped = [], leapt = []
     for (const [bi, b] of deep.waters.entries()) {
       if (b.kind === 'river') continue
       // Started where the surface is open to the air: a sump's surface under its roof is reached only by diving in.
@@ -329,8 +329,18 @@ for (const sys of SYSTEMS) {
         const open = Array.from({ length: 16 }, (_, a) => player._walkable(q.x, q.z, player.standY, Math.cos(a * Math.PI / 8) * 0.02, Math.sin(a * Math.PI / 8) * 0.02, 0.02)).some((h) => !Number.isNaN(h))
         if (!open) trapped.push(`${b.kind} ${b.node ?? b.edge}`)
       }
+      // A swim teleport to every wet point's surface open to the air, as aimSwimTeleport flattens one: over a shelf at the shore her feet are then in its rock.
+      for (let c = 0; c < sh.s.length && !gone; c++) {
+        const sx = sh.x0 + (c % sh.nx) * sh.cell, sz = sh.z0 + Math.floor(c / sh.nx) * sh.cell
+        if (sh.s[c] >= 0 || deep.solidAt(sx, level, sz)) continue
+        deep.hintY = player.originPosition().y
+        player.swimTo(sx, level, sz)
+        rig.updateMatrixWorld(true)
+        if (Math.abs(rig.position.y - level) > 25) { leapt.push(`${b.kind} ${b.node ?? b.edge} to ${rig.position.y.toFixed(0)} at (${sx.toFixed(1)}, ${sz.toFixed(1)})`); gone = true }
+      }
     }
     check(thrown.length === 0 && trapped.length === 0, `${tag}: swimming and diving in its pools and sumps never throws her off or traps her in the rock`, thrown.concat(trapped.map((t) => `${t} trapped`)).join('; '))
+    check(leapt.length === 0, `${tag}: a swim teleport to any point of a pool's or sump's surface lands her by it, never in the rock`, leapt.join('; '))
   }
 
   // The fish as main.js aims them: placed from the door's height, yet each pool a fish fits in (some site clear of its shore) is stocked.

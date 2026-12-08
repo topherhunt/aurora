@@ -16,6 +16,19 @@ const CLEAR = 2.0
 // A scatter of pebbles per this much of a node's rx * rz, and one per this many metres of passage.
 const PEBBLE_M2 = 3
 const PEBBLE_STEP = 2
+// A rockfall's mound: its flanks' least rise over run and their longest run, the share of the tube's height it climbs the walls, the metres either side of the choke it stands at the roof, its heightmap's cell, the radius its smallest and (at most) biggest stones start from, the share of each stone's height sunk into what it rests on, the share of the mound left short of its cap, its bounds, and the crack under the roof its plugging leaves open. A `rockfall` row's `y` is the foot of the boulder mesh (props/rock.js), BOULDER_TALL of its width tall.
+const TALUS = 0.8
+const FALL_FLANK = 4.5
+const FALL_LEDGE = 0.6
+const FALL_CORE = 0.8
+const FALL_CELL = 0.25
+const FALL_R = [0.18, 1.6]
+const FALL_NEST = 0.4
+const FALL_GAPS = 0.03
+const FALL_TRIES = 3000
+const FALL_MAX = 220
+const FALL_CRACK = 0.3
+const BOULDER_TALL = 0.58
 
 // Metres from (x, y, z), in air, to the first rock along the vertical `dir` (+1 up, -1 down), or `limit` if none: sphere-traced on the field, then bisected to 0.1 m.
 function reach(field, x, y, z, dir, limit) {
@@ -52,7 +65,7 @@ function surface(field, x, z, y, dir, reachM) {
 export function placeProps(graph, field, seed) {
   const rand = mulberry32(seed ^ 0x9f05)
   const rr = (a, b) => a + (b - a) * rand()
-  const out = { mites: [], tites: [], mush: [], boulders: [], ferns: [], grass: [], torches: [], ruins: [], chalk: [], obstacles: [], lights: [], pebbles: [] }
+  const out = { mites: [], tites: [], mush: [], boulders: [], rockfall: [], ferns: [], grass: [], torches: [], ruins: [], chalk: [], obstacles: [], lights: [], pebbles: [] }
   const lines = graph.nodes.map(() => [])
   for (const e of graph.edges) { lines[e.a].push(e.pts); lines[e.b].push(e.pts) }
   const clear = (n, x, z, pad) => lines[n.i].every((pts) => pts.every((p, k) => k + 1 >= pts.length || segDist(x, z, p, pts[k + 1]) > CLEAR + pad))
@@ -436,7 +449,7 @@ export function placeProps(graph, field, seed) {
     out.lights.push({ x: g.x, y: col.floor + h, z: g.z, color: g.color, reach: g.reach * 1.4, power: 0.6 })
   }
 
-  // Along the passages: pebbles, a few small stones against the walls, and at a braid's `choke` (graph.js) a rockfall filling it wall to wall and floor to roof, an obstacle she cannot pass.
+  // Along the passages: pebbles, a few small stones against the walls, and at a braid's `choke` (graph.js) a rockfall: a talus mound of `rockfall` boulders filling it wall to wall and floor to roof, with a wall-to-wall row of obstacles at its crest she cannot pass.
   for (const e of graph.edges) {
     const len = e.pts[e.pts.length - 1].s
     for (let k = Math.round(len / PEBBLE_STEP); k > 0; k--) {
@@ -459,18 +472,80 @@ export function placeProps(graph, field, seed) {
     for (let y = col.floor + 0.3; y < col.roof; y += 0.65) {
       const half = [-1, 1].map((sd) => (rayRock(field, p.x, y, p.z, -p.dz * sd, 0, p.dx * sd, reach, hit) ? Math.hypot(hit[0] - p.x, hit[2] - p.z) : reach))
       wide[0] = Math.max(wide[0], half[0]); wide[1] = Math.max(wide[1], half[1])
-      for (const along of [-0.45, 0.45]) {
-        for (let u = -half[0]; u < half[1] + 0.3; u += 0.85) {
-          const v = along + rr(-0.2, 0.2)
-          stone(p.x + p.dx * v - p.dz * u, y + rr(-0.15, 0.15), p.z + p.dz * v + p.dx * u, rr(0.5, 0.85))
-        }
+    }
+    // The mound: a heightmap over the plan (u across, v along), the floor (or a ledge of the wall in the lower FALL_LEDGE of the tube, where it widens above its foot) under the first open air up from its line's height + 1, NaN in solid wall, under a cap that is the roof over the middle 2 * FALL_CORE and falls to the floor either side, at TALUS or as steep as keeps the flank within FALL_FLANK.
+    const rise = col.roof - col.floor, slope = Math.max(TALUS, rise / FALL_FLANK), L = FALL_CORE + rise / slope
+    const nu = 2 * Math.ceil(reach / FALL_CELL) + 1, nv = 2 * Math.ceil(L / FALL_CELL) + 1
+    const top = new Float32Array(nu * nv), cap = new Float32Array(nu * nv), floor = new Float32Array(nu * nv)
+    const plan = (u, v) => [p.x + p.dx * v - p.dz * u, p.z + p.dz * v + p.dx * u]
+    for (let j = 0; j < nv; j++) {
+      const v = (j - (nv - 1) / 2) * FALL_CELL, q = alongPts(e.pts, e.choke + v)
+      for (let i = 0; i < nu; i++) {
+        const [x, z] = plan((i - (nu - 1) / 2) * FALL_CELL, v)
+        let c = null
+        if (q !== null) for (let y = q.y + 1; c === null && y < q.y + FALL_LEDGE * rise; y += 0.5) c = columnAt(field, x, z, y)
+        if (c !== null && c.floor > q.y + FALL_LEDGE * rise) c = null
+        top[j * nu + i] = floor[j * nu + i] = c === null ? NaN : c.floor
+        cap[j * nu + i] = c === null ? NaN : Math.min(c.roof, c.floor + (L - Math.abs(v)) * slope)
       }
     }
-    for (let k = 0; k < 12; k++) {
-      const v = (k % 2 === 0 ? 1 : -1) * rr(0.9, 2.6), u = rr(-0.8, 0.8)
-      const x = p.x + p.dx * v - p.dz * u, z = p.z + p.dz * v + p.dx * u
-      const y = surface(field, x, z, p.y + 1, -1, 3)
-      if (y !== null) stone(x, y - 0.1, z, rr(0.15, 0.45))
+    // Dropped on a cell still short of the cap, drawn ever likelier toward the choke so the passage is shut before the flanks are dressed, shrinking from rBig as the mound fills: each rests on the highest ground under its footprint, sunk FALL_NEST of its height into the gaps, and raises the map by its own dome. Done when all but FALL_GAPS of the mound is at its cap.
+    const want = []
+    for (let c = 0; c < top.length; c++) if (cap[c] - floor[c] > 0.3) want.push(c)
+    const all = want.slice(), room = want.reduce((a, c) => a + cap[c] - floor[c], 0), rBig = Math.min(FALL_R[1], 0.3 + 0.2 * rise)
+    const mine = []
+    let placed = 0, fill = 0
+    for (let t = 0; t < FALL_TRIES && placed < FALL_MAX; t++) {
+      if (t % 20 === 0) {
+        if (want.length === 0 || all.filter((c) => top[c] < cap[c] - 0.4).length < FALL_GAPS * all.length) break
+        fill = all.reduce((a, c) => a + Math.min(top[c], cap[c]) - floor[c], 0) / room
+      }
+      let c0 = want[Math.floor(rand() * want.length)]
+      for (let k = 0; k < 2; k++) {
+        const c = want[Math.floor(rand() * want.length)]
+        if (Math.abs(Math.floor(c / nu) - (nv >> 1)) < Math.abs(Math.floor(c0 / nu) - (nv >> 1))) c0 = c
+      }
+      if (top[c0] >= cap[c0] - 0.25) { want.splice(want.indexOf(c0), 1); continue }
+      const r = (rBig + (FALL_R[0] - rBig) * fill ** 1.5) * rr(0.75, 1.2), h = 2 * r * BOULDER_TALL
+      const i0 = c0 % nu, j0 = Math.floor(c0 / nu), reachC = Math.ceil(r / FALL_CELL)
+      let rest = -Infinity
+      for (let j = Math.max(0, j0 - reachC); j <= Math.min(nv - 1, j0 + reachC); j++) {
+        for (let i = Math.max(0, i0 - reachC); i <= Math.min(nu - 1, i0 + reachC); i++) {
+          if (Math.hypot(i - i0, j - j0) * FALL_CELL <= 0.75 * r && top[j * nu + i] > rest) rest = top[j * nu + i]
+        }
+      }
+      const base = rest - FALL_NEST * h
+      if (base + 0.5 * h > cap[c0]) continue
+      for (let j = Math.max(0, j0 - reachC); j <= Math.min(nv - 1, j0 + reachC); j++) {
+        for (let i = Math.max(0, i0 - reachC); i <= Math.min(nu - 1, i0 + reachC); i++) {
+          const d = Math.hypot(i - i0, j - j0) * FALL_CELL / (0.95 * r), c = j * nu + i
+          if (d < 1 && !Number.isNaN(top[c])) top[c] = Math.max(top[c], base + h * Math.sqrt(1 - d * d))
+        }
+      }
+      const u = (i0 - (nu - 1) / 2 + rr(-0.5, 0.5)) * FALL_CELL, v = (j0 - (nv - 1) / 2 + rr(-0.5, 0.5)) * FALL_CELL
+      const [x, z] = plan(u, v)
+      mine.push({ u, y: base, r })
+      out.rockfall.push({ x, y: base, z, r, yaw: rand() * 6.28, tipX: rr(-0.5, 0.5), tipZ: rr(-0.5, 0.5), seed: rand() })
+      if (base < floor[c0] + 0.5) block(x, z, 0.8 * r, base, base + h)
+      placed++
+    }
+    // Plugged: the mound leaves voids under the stones that bridge them, and where they line up she would see through it. Each point of the choke's own section below FALL_CRACK under the roof that no stone hides, seen along the passage, gets one wedged in within the core.
+    const hides = (u, y) => mine.some((m) => { const dy = (y - m.y) / (m.r * BOULDER_TALL) - 1; return ((u - m.u) / (0.85 * m.r)) ** 2 + dy * dy < 1 })
+    for (let y = col.floor + 0.15; y < col.roof - FALL_CRACK; y += 0.3) {
+      for (let u = -reach; u <= reach; u += 0.3) {
+        const [x, z] = plan(u, 0)
+        if (field.at(x, y, z) > 0 || hides(u, y)) continue
+        const r = rr(0.35, 0.6), base = y - r * BOULDER_TALL, [sx, sz] = plan(u, rr(-FALL_CORE, FALL_CORE))
+        mine.push({ u, y: base, r })
+        out.rockfall.push({ x: sx, y: base, z: sz, r, yaw: rand() * 6.28, tipX: rr(-0.5, 0.5), tipZ: rr(-0.5, 0.5), seed: rand() })
+      }
+    }
+    // Spill past its toe.
+    for (let k = 0; k < 10; k++) {
+      const v = (k % 2 === 0 ? 1 : -1) * rr(L - 0.5, L + 1.5), u = rr(-0.8, 0.8) * reach / 2
+      const [x, z] = plan(u, v), q = alongPts(e.pts, e.choke + v)
+      const y = q === null ? null : surface(field, x, z, q.y + 1, -1, 3)
+      if (y !== null) { stone(x, y - 0.1, z, rr(0.12, 0.4)); strew(x, y, z) }
     }
     for (let u = -wide[0]; u <= wide[1]; u += 0.5) block(p.x - p.dz * u, p.z + p.dx * u, 0.4, col.floor - 1, col.roof + 1)
   }

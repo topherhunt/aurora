@@ -275,6 +275,9 @@ function hostSeed(x, z, seed) {
 
 /** The shipped spider (tools/creatures/ship-spider.mjs): its tiers, skeleton and map, in render/puppet.js's shape. */
 export const loadSpiderGlb = (url) => loadSkinnedAsset(url, { tiers: SHIPPED_TIERS })
+let shipped = null
+/** CRITTER_GLB.spider, fetched once for the woods and the caves (render/cave-spiders.js) alike. */
+export const shippedSpider = () => (shipped ??= loadSpiderGlb(CRITTER_GLB.spider))
 
 /**
  * `aLeg` onto a skinned tier: for each vertex, the swing half of the leg whose
@@ -479,7 +482,7 @@ export class Spiders {
   }
 
   async load() {
-    this.setAsset(await loadSpiderGlb(CRITTER_GLB.spider))
+    this.setAsset(await shippedSpider())
     return true
   }
 
