@@ -76,6 +76,8 @@ The same pass accumulates `mean_a(cos^2(h_a))`, the closed-form cosine-weighted 
 
 **Two shading granularities.** Terrain samples the horizon map **per fragment**; props and village geometry sample it **per vertex** and pass a `vec2` varying. Terrain has to be per-fragment because far-LOD triangles are 64 m across and per-vertex shading would pin every shadow edge to a quadtree boundary. Props are the triangle budget, and a tree is small against a mountain shadow, so per-vertex is not a compromise there -- it is the right answer.
 
+**Every lit material in the world goes through `patch()`.** A stock three.js material looks right wherever the sun and sky are on, but a cave turns both off and only the patch carries the torches (`uTorch`), so an unpatched one draws black there. `Hands` refuses a record on a lit material the patch has not touched (`lit` in its constructor, `lighting.materials`); a `MeshBasicMaterial` is unlit by design and exempt.
+
 `WorldLighting.patch()` chains onto any existing `onBeforeCompile` rather than replacing it, which is how the terrain keeps its own surface-grain patch. The gate runs those patches against three.js's real `ShaderLib.lambert` source and asserts the injected identifiers are present, because **a** `String.replace` **that matches nothing returns the string unchanged** -- a three.js version bump that renames a chunk would silently delete every shadow in the game while everything still compiled and rendered.
 
 The uniforms are shared **by reference** into each compiled shader, so the horizon maps can land four seconds after the world is already on screen with no recompile and no pop. Until they arrive a flag uniform makes the sampler functions early-return 1.0.

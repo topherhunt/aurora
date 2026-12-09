@@ -11,7 +11,7 @@
 
 import * as THREE from 'three'
 import { Labyrinths, POST_HEIGHT } from '../src/v2/layers/labyrinths.js'
-import { Giants, roundOf, roundAt, ROUND_SPEED, HEIGHT_M, NOTICE_M, FORGET_M, REACH_M, BLOW, CHASE_SPEED, ABOVE_M, ANCHOR_S, NOTICE_HALF, SCARE_M, COWER_S, FLEE_S } from '../src/v2/render/giants.js'
+import { Giants, roundOf, roundAt, ROUND_SPEED, HEIGHT_M, NOTICE_M, FORGET_M, REACH_M, BLOW, CHASE_SPEED, ABOVE_M, ANCHOR_S, NOTICE_HALF, SCARE_M, COWER_S, FLEE_S, DREAD_M } from '../src/v2/render/giants.js'
 import { CRITTER_GLB } from '../src/v2/render/critters.js'
 import { LOD_TIERS } from '../src/v2/render/snowmen.js'
 import { setPuppetMode } from '../src/v2/render/baked-puppet.js'
@@ -244,11 +244,13 @@ console.log('\nher spider')
   const g = make()
   step(g, 1000, 1001, 30)
   const c = giantOf(g)
-  const her = herAt(c, 1, NOTICE_M - 2)
-  step(g, 1001, 1001.2, 30, her)
+  step(g, 1001, 1001.2, 30, herAt(c, 1, NOTICE_M - 2))
   g.voices([])
   g.pending()
   g.dread = true
+  step(g, 1001.2, 1001.23, 30, herAt(c, 1, DREAD_M + 2))
+  check(c.state === 'chase', `${DREAD_M + 2} m off, her spider does not put it to flight`, c.state)
+  const her = herAt(c, 1, DREAD_M - 1)
   const d0 = Math.hypot(c.sx - her[0], c.sz - her[2])
   step(g, 1001.23, 1001.3, 30, her)
   const said = g.voices([]).filter((v) => v.sound !== undefined)
@@ -264,8 +266,20 @@ console.log('\nher spider')
   step(g2, 1000, 1001, 30)
   const c2 = giantOf(g2)
   g2.dread = true
-  step(g2, 1001, 1001.2, 30, herAt(c2, 1, NOTICE_M - 2))
-  check(c2.state === 'flee', 'a giant on its round that sees her holding a spider flees instead of chasing', c2.state)
+  step(g2, 1001, 1001.2, 30, herAt(c2, 1, DREAD_M - 1))
+  check(c2.state === 'flee', `a giant on its round that sees her holding a spider within ${DREAD_M} m flees instead of chasing`, c2.state)
+  const g3 = make()
+  step(g3, 1000, 1001, 30)
+  const c3 = giantOf(g3)
+  g3.dread = true
+  step(g3, 1001, 1001.2, 30, herAt(c3, 1, NOTICE_M - 2))
+  check(c3.state === 'chase', `one that sees her holding a spider ${NOTICE_M - 2} m off chases`, c3.state)
+  const g4 = make()
+  step(g4, 1000, 1001, 30)
+  const c4 = giantOf(g4)
+  g4.dread = g4.glow = true
+  step(g4, 1001, 1001.2, 30, herAt(c4, -1, NOTICE_M - 2))
+  check(c4.state === 'chase', `one that sees her lit lantern ${NOTICE_M - 2} m behind it chases`, c4.state)
 
   // A peer hears the flee anchor: its giant flees too.
   const peer = make()

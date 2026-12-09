@@ -39,7 +39,8 @@ export const SCARE_M = 10
 export const COWER_S = 15
 // The threaten clip's rate, as a swing.
 const SWING_RATE = 1.2
-// Her holding a spider or a lit lantern (`dread`), one that notices her, or is after her and within NOTICE_M, bellows and flees FLEE_S to the cell of its maze farthest from her.
+// Her holding a spider or a lit lantern (`dread`) within DREAD_M of one that notices her or is after her puts it to flight: it bellows and flees FLEE_S to the cell of its maze farthest from her.
+export const DREAD_M = 5
 export const FLEE_S = 12
 // The leafkin's scream slowed to a giant's.
 const SCREAM_RATE = 0.4
@@ -180,7 +181,7 @@ export class Giants {
     this.frame = 0
     this.hx = 0; this.hy = 0; this.hz = 0
     this.peers = []
-    // Whether she holds a spider this frame (main.js).
+    // Whether she holds a spider or a lit lantern this frame (main.js).
     this.dread = false
     this.glow = false
     this.anchored = new Map()
@@ -497,7 +498,7 @@ export class Giants {
     if (c.state === 'flee') {
       if (!fresh || k >= c.cowerEnd) { this._unlive(c, k); return }
       this._go(c, c.fleeTo[0], c.fleeTo[1], CHASE_SPEED, k)
-    } else if (live.by === null && this.dread && c.state !== 'cower' && d <= NOTICE_M) {
+    } else if (live.by === null && this.dread && c.state !== 'cower' && d <= DREAD_M) {
       this._dread(c, k)
     } else if (c.state === 'cower') {
       if (!fresh || (k >= c.cowerEnd && !(c.cowerChase && d <= FORGET_M && p.y - c.sy <= ABOVE_M))) { this._unlive(c, k); return }
@@ -554,7 +555,7 @@ export class Giants {
     const dx = this.hx - c.sx, dz = this.hz - c.sz
     if (dx * dx + dz * dz < NOTICE_M * NOTICE_M && this.hy - c.sy <= ABOVE_M && (this.glow || Math.abs(swing(c.sh, Math.atan2(-dz, dx))) < NOTICE_HALF)) {
       this._golive(c, null, k)
-      if (this.dread) this._dread(c, k)
+      if (this.dread && dx * dx + dz * dz <= DREAD_M * DREAD_M) this._dread(c, k)
     }
   }
 

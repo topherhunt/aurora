@@ -5859,6 +5859,7 @@ async function buildRoom(room, at) {
   // The village's own ferns come in as plants: the ones leaning on a wall, and the ones seated on a roof, which carry their own y.
   ferns = new Ferns(scene, height, waterSurfaces, layers, propTextures, { seed, rocks, bounds, cards: litterCards, plants: room.village ? [...roomSpec.decor.ferns, ...roofPlants] : [], nests: roosts })
   lighting.patch(ferns.material, { mode: 'vertex', cacheKey: 'v2-prop-bb' })
+  lighting.patch(ferns.heldMaterial, { mode: 'vertex', cacheKey: 'v2-fern-held' })
   ferns.syncSnowLine(layers)
   ferns.place(spawn.x, spawn.z)
   const fs = ferns.stats
@@ -6010,6 +6011,7 @@ async function buildRoom(room, at) {
   // The pumpkins: the back row of every town field (layers/trades.js pumpkinSpots).
   pumpkins = new Pumpkins(scene, (x, z) => height.heightAt(x, z), townPlan && !room.village ? townPlan.towns.flatMap((t) => t.works.filter((w) => w.kind === 'field').map((w) => ({ spots: pumpkinSpots(w) }))) : [], litterCards)
   lighting.patch(pumpkins.material, { mode: 'vertex', cacheKey: 'v2-pumpkin' })
+  lighting.patch(pumpkins.lanternMaterial, { mode: 'vertex', cacheKey: 'v2-lantern' })
   pumpkins.bakeCards(renderer)
   window.v2pumpkins = pumpkins
 
@@ -6194,6 +6196,7 @@ async function buildRoom(room, at) {
   await bootStep('hands')
   hands = new Hands(scene, {
     walk,
+    lit: (m) => lighting.materials.has(m),
     water: waterSurfaces,
     haptic: questPulse,
     stow: (rec) => {

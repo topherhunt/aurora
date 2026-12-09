@@ -32,6 +32,7 @@ import { GLINT, glint, hueVary } from '../src/v2/render/critters.js'
 import { LitterCards } from '../src/v2/render/litter-cards.js'
 import { createGenPropMaterial } from '../src/v2/render/gen-props.js'
 import { Grasshoppers } from '../src/v2/render/grasshoppers.js'
+import { Pumpkins } from '../src/v2/render/pumpkins.js'
 import { Crabs } from '../src/v2/render/crabs.js'
 import { Frogs, LOD_TIERS } from '../src/v2/render/frogs.js'
 import { FROG_ANIM_URL, parseFrogAnim } from '../src/v2/render/frog-anim.js'
@@ -993,6 +994,23 @@ for (const wind of [true, false]) for (const instancedFade of [false, true]) {
   const label = 'grasshopper mesh     '
   const vert = finish(shader.vertexShader)
   const frag = finish(shader.fragmentShader)
+  SHADERS.push([`${label}  vert`, 'vert', builtinPrologue('vert', defines), vert])
+  SHADERS.push([`${label}  frag`, 'frag', builtinPrologue('frag', defines), frag])
+  CROSS_STAGE.push([label, vert, frag])
+}
+
+// The jack-o'-lantern (pumpkins.js): its own carve and flame splices under the vertex-mode lighting patch, which a held lantern needs to be lit in a cave.
+{
+  const material = new Pumpkins(new THREE.Scene(), () => 0, [], new LitterCards(4096)).lanternMaterial
+  new WorldLighting().patch(material, { mode: 'vertex', cacheKey: 'check-lantern' })
+  const lib = THREE.ShaderLib.lambert
+  const shader = { uniforms: THREE.UniformsUtils.clone(lib.uniforms), vertexShader: lib.vertexShader, fragmentShader: lib.fragmentShader, defines: {} }
+  material.onBeforeCompile(shader, { capabilities: { isWebGL2: true } })
+  const defines = ['#define USE_INSTANCING', '#define USE_COLOR', '#define DOUBLE_SIDED', '#define USE_FOG', '#define FOG_EXP2']
+  const label = 'jack-o-lantern       '
+  const vert = finish(shader.vertexShader)
+  const frag = finish(shader.fragmentShader)
+  for (const mark of ['vWlTorch', 'carved(']) if (!frag.includes(mark)) MISSING_MARKS.push(`${label} frag: ${mark}`)
   SHADERS.push([`${label}  vert`, 'vert', builtinPrologue('vert', defines), vert])
   SHADERS.push([`${label}  frag`, 'frag', builtinPrologue('frag', defines), frag])
   CROSS_STAGE.push([label, vert, frag])

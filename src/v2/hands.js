@@ -195,8 +195,12 @@ export class Hands {
    * §30): each hand's reach, the size of thing it lifts and the backpack zone
    * about her head are hers, and shrink with her. `world` names where she is
    * (see setWorld), and `worldOf(y)` where a peer's thing at height y lies.
+   * `lit(material)` says whether the world's lighting (lighting.js patch) is on a material: a record on any other lit
+   * material is refused, because a cave turns the sun and sky off and only the patch carries the torches.
    */
-  constructor(scene, { walk, water, haptic, stow, thud, splash, douse, eaten, rand = Math.random, scale = 1, world = null, worldOf = () => this.world }) {
+  constructor(scene, { walk, water, haptic, stow, thud, splash, douse, eaten, lit, rand = Math.random, scale = 1, world = null, worldOf = () => this.world }) {
+    if (typeof lit !== 'function') throw new Error('Hands needs lit(material), whether the world lighting is patched onto it')
+    this.lit = lit
     if (!walk || typeof walk.heightAt !== 'function' || typeof walk.normalAt !== 'function') throw new Error('Hands needs the WalkSurface, for heightAt and normalAt')
     if (!water || typeof water.levelAt !== 'function' || typeof water.flowAt !== 'function') throw new Error('Hands needs WaterSurfaces, for levelAt and flowAt')
     if (typeof haptic !== 'function' || typeof stow !== 'function' || typeof thud !== 'function' || typeof splash !== 'function' || typeof douse !== 'function' || typeof eaten !== 'function') throw new Error('Hands needs haptic(key, intensity, ms), stow(rec), thud(x, y, z), splash(x, y, z), douse(x, y, z) and eaten(lure, eater, rec)')
@@ -793,6 +797,8 @@ export class Hands {
   _checkRecord(rec) {
     if (!rec || typeof rec.kind !== 'string' || typeof rec.name !== 'string') throw new Error('Hands: a record has a kind and a name')
     if (!(rec.size > 0) || !rec.geometry?.isBufferGeometry || !rec.material?.isMaterial) throw new Error(`Hands: the ${rec.kind} record has no size, geometry or material`)
+    // A MeshBasicMaterial ignores lights by design (a glowing cap).
+    if (!rec.material.isMeshBasicMaterial && !this.lit(rec.material)) throw new Error(`Hands: the ${rec.kind} record's material is not lighting-patched (lighting.patch), so it draws black in a cave`)
     if (!Array.isArray(rec.scale) || rec.scale.length !== 3) throw new Error(`Hands: the ${rec.kind} record's scale is not [x, y, z]`)
     if (rec.color !== null && (!Array.isArray(rec.color) || rec.color.length !== 3)) throw new Error(`Hands: the ${rec.kind} record's color is not [r, g, b] or null`)
     if (typeof rec.stowable !== 'boolean') throw new Error(`Hands: the ${rec.kind} record does not say whether it stows`)

@@ -87,7 +87,7 @@ const build = (wet = water) => {
   const douses = []
   const eatens = []
   let room = 8
-  const hands = new Hands(scene, { walk, water: wet, haptic: (key, i, ms) => pulses.push({ key, i, ms }), stow: (rec) => { if (pack.length >= room) return false; pack.push(rec); return true }, thud: (x, y, z) => thuds.push({ x, y, z }), splash: (x, y, z) => splashes.push({ x, y, z }), douse: (x, y, z) => douses.push({ x, y, z }), eaten: (lure, eater) => eatens.push(eater), rand: mulberry32(3) })
+  const hands = new Hands(scene, { walk, water: wet, haptic: (key, i, ms) => pulses.push({ key, i, ms }), stow: (rec) => { if (pack.length >= room) return false; pack.push(rec); return true }, thud: (x, y, z) => thuds.push({ x, y, z }), splash: (x, y, z) => splashes.push({ x, y, z }), douse: (x, y, z) => douses.push({ x, y, z }), eaten: (lure, eater) => eatens.push(eater), lit: () => true, rand: mulberry32(3) })
   const src = new Source([thing('mushroom', 0, 0, 0, 0.2), thing('fish', 2, 0, 0, 0.6), { ...thing('crab', 4, 0, 0, 1.5), bulky: true }, thing('crab', 6, 0, 0, 2.5)])
   hands.addSource(src, ['mushroom', 'fish', 'crab'])
   const node = new THREE.Group()
@@ -106,7 +106,10 @@ const build = (wet = water) => {
     try { new Hands(new THREE.Scene(), bad) } catch { threw++ }
   }
   check(threw === 6, 'the constructor throws without the walk surface, the water, the buzz, the backpack, the thud or the splash', `${threw} of 6`)
-  const h = new Hands(new THREE.Scene(), { walk, water, haptic() {}, stow() {}, thud() {}, splash() {}, douse() {}, eaten() {} })
+  let unlit = false
+  try { new Hands(new THREE.Scene(), { walk, water, haptic() {}, stow() {}, thud() {}, splash() {}, douse() {}, eaten() {} }) } catch { unlit = true }
+  check(unlit, 'the constructor throws without lit(material)')
+  const h = new Hands(new THREE.Scene(), { walk, water, haptic() {}, stow() {}, thud() {}, splash() {}, douse() {}, eaten() {}, lit: () => true })
   let bad = 0
   try { h.addSource({}) } catch { bad++ }
   try { h.addSource({ pickAt() {}, take() {} }, 'x') } catch { bad++ }
@@ -639,6 +642,22 @@ const build = (wet = water) => {
   check(w.hands.drop('right', w.head) === 'drop' && w.pack.length === 2 && w.hands.loose.length === 1, 'and the grip there drops it')
 }
 
+// --- a record's material must be lit by the world (cave: no sun, no sky) ------------
+{
+  const patched = new Set()
+  const h = new Hands(new THREE.Scene(), { walk, water, haptic() {}, stow() {}, thud() {}, splash() {}, douse() {}, eaten() {}, lit: (m) => patched.has(m) })
+  let worn = new THREE.MeshLambertMaterial()
+  h.addSource({ pickAt: () => null, take() {}, dress: () => ({ geometry: geo, material: worn }) }, 'tool')
+  const slot = { kind: 'tool', name: 'tool', size: 0.5, scale: [1, 1, 1], color: null, stowable: true, attrs: {} }
+  let refused = false
+  try { h.dressed(slot) } catch (e) { refused = /tool/.test(e.message) }
+  check(refused, 'a record on a Lambert the world lighting has not patched throws, naming its kind')
+  patched.add(worn)
+  check(h.dressed(slot).material === worn, 'and dresses once that Lambert is patched')
+  worn = new THREE.MeshBasicMaterial()
+  check(h.dressed(slot).material === worn, 'a MeshBasicMaterial, unlit by design, dresses unpatched')
+}
+
 // --- the packed slot, and its way back into a hand ----------------------------------
 {
   const w = build()
@@ -777,7 +796,7 @@ const build = (wet = water) => {
     take(hit, stowMax) { return { ...super.take(hit, stowMax), geometry: gourdGeo, attrs: {}, scale: [1, 1, 1] } }
   }
   let over = false
-  try { new Hands(new THREE.Scene(), { walk, water, haptic() {}, stow() {}, thud() {}, splash() {}, douse() {}, eaten() {} }).addSource({ ...new Gourds([]), pickAt() {}, take() {}, dress() {}, keep: { gourd: LOOSE_MAX + 1 } }, 'gourd') } catch { over = true }
+  try { new Hands(new THREE.Scene(), { walk, water, haptic() {}, stow() {}, thud() {}, splash() {}, douse() {}, eaten() {}, lit: () => true }).addSource({ ...new Gourds([]), pickAt() {}, take() {}, dress() {}, keep: { gourd: LOOSE_MAX + 1 } }, 'gourd') } catch { over = true }
   check(over, 'a source keeping more of a kind loose than LOOSE_MAX throws')
 
   const w = build()
@@ -1015,7 +1034,7 @@ const build = (wet = water) => {
   const K = 0.5
   const scene = new THREE.Scene()
   const pulses = []
-  const hands = new Hands(scene, { walk, water, haptic: (key) => pulses.push(key), stow: () => true, thud() {}, splash() {}, douse() {}, eaten() {}, rand: mulberry32(3), scale: K })
+  const hands = new Hands(scene, { walk, water, haptic: (key) => pulses.push(key), stow: () => true, thud() {}, splash() {}, douse() {}, eaten() {}, lit: () => true, rand: mulberry32(3), scale: K })
   const src = new Source([thing('mushroom', 0, 0, 0, 0.2), thing('crab', 4, 0, 0, 1.5)])
   hands.addSource(src, ['mushroom', 'crab'])
   const node = new THREE.Group()
@@ -1024,7 +1043,7 @@ const build = (wet = water) => {
   const head = { x: 0, y: 0.8, z: 0, yaw: 0 }
   const at = (x, y, z) => { node.position.set(x, y, z); node.updateMatrixWorld(true) }
   let threw = false
-  try { new Hands(new THREE.Scene(), { walk, water, haptic() {}, stow() {}, thud() {}, splash() {}, douse() {}, eaten() {}, scale: 0 }) } catch { threw = true }
+  try { new Hands(new THREE.Scene(), { walk, water, haptic() {}, stow() {}, thud() {}, splash() {}, douse() {}, eaten() {}, lit: () => true, scale: 0 }) } catch { threw = true }
   check(threw, 'a scale that is not positive throws')
   at(0, 0.1 + REACH_M * K + 0.02, 0)
   check(hands.press('right', head) === null, 'at half size a thing just past half her reach is out of it', `hand ${(REACH_M * K + 0.02).toFixed(3)} m over a 0.2 m cap`)
@@ -1077,7 +1096,7 @@ const build = (wet = water) => {
 // --- a tool's hold: a controller's grip seats its `at` in the fist, turned by its `q`; any other hand holds it at HOLD_OFFSET ---
 {
   const scene = new THREE.Scene()
-  const hands = new Hands(scene, { walk, water, haptic() {}, stow: () => true, thud() {}, splash() {}, douse() {}, eaten() {}, rand: mulberry32(3) })
+  const hands = new Hands(scene, { walk, water, haptic() {}, stow: () => true, thud() {}, splash() {}, douse() {}, eaten() {}, lit: () => true, rand: mulberry32(3) })
   const hold = { at: new THREE.Vector3(0.3, 0.2, -0.4), q: new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.4, 0.9, 0.2)) }
   let bad = false
   try { hands.addSource({ ...new Source([]), dress: Source.prototype.dress, pickAt() {}, take() {}, holds: { fish: hold } }, 'mushroom') } catch { bad = true }
