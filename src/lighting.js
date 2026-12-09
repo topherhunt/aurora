@@ -515,6 +515,24 @@ const TORCH_GLSL = /* glsl */ `
     return sum;
   }
 `
+// A `torchFacing` patch's torches, per fragment after three's own lights: 0.3 of the light flat, as wlTorch gives it, and the rest
+// through the material's own RE_Direct, so a face turned from the flame darkens and a Phong takes its glint. The cave rock (cave-room.js
+// caveTorch) shades with the same 0.3. PI because three's BRDF_Lambert divides by it: a face square on to the flame gets what wlTorch gives.
+const TORCH_FACING_GLSL = /* glsl */ `
+  for ( int i = 0; i < ${TORCHES}; i++ ) {
+    float s = uTorch[ i ].w;
+    if ( s <= 0.0 ) continue;
+    vec3 wlL = ( viewMatrix * vec4( uTorch[ i ].xyz, 1.0 ) ).xyz - geometryPosition;
+    float wlD = length( wlL );
+    float k = clamp( 1.0 - wlD * uTorchInvReach[ i ], 0.0, 1.0 );
+    vec3 wlC = uTorchTint[ i ].rgb * ( s * k * k );
+    reflectedLight.directDiffuse += diffuseColor.rgb * wlC * 0.3;
+    IncidentLight wlFlame;
+    wlFlame.color = wlC * ( 0.7 * PI );
+    wlFlame.direction = wlL / max( wlD, 0.001 );
+    wlFlame.visible = true;
+    RE_Direct( wlFlame, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );
+  }`
 // The terrain's baked glow (v2/hearth-light.js): a town hearth's index + amount, dimmed by its uHearthFar, or minus a labyrinth torch's amount, dropped inside a labyrinth whose torches are live.
 const HEARTH_GLSL = /* glsl */ `
   if ( hearth < 0.0 ) {
@@ -842,6 +860,9 @@ export class WorldLighting {
    * `mode` is 'fragment' for the terrain and 'vertex' for everything else --
    * see the header for why the two exist.
    *
+   * `torchFacing` shades the torches by the surface's facing, with a Phong's glint (TORCH_FACING_GLSL), per fragment: for a carried thing,
+   * small on screen, which by a flat torch reads as a cut-out.
+   *
    * `worldPosVarying` lets a material that ALREADY carries a world-position
    * varying reuse it instead of declaring a second one; terrain-material.js
    * has had `vWorldPos` since the surface grain was written.
@@ -874,8 +895,9 @@ export class WorldLighting {
    * to read "no difference" on a headset. variantKey() rides in the same key
    * for the same reason: this file's own two axes are three programs.
    */
-  patch(material, { mode, cacheKey, worldPosVarying = null, caustics = mode === 'fragment', liftAlbedo = null, hearths = false }) {
+  patch(material, { mode, cacheKey, worldPosVarying = null, caustics = mode === 'fragment', liftAlbedo = null, hearths = false, torchFacing = false }) {
     if (mode !== 'fragment' && mode !== 'vertex') throw new Error(`patch: bad mode ${mode}`)
+    if (torchFacing && hearths) throw new Error('patch: the hearth glow rides the flat torch varying torchFacing drops')
     // The baked glow rides a per-vertex `hearth` attribute only the terrain carries.
     if (hearths && mode !== 'vertex') throw new Error('patch: hearths needs vertex mode')
     // vec4-packed: a float[] may take a whole vector slot per element, and HEARTHS of those would crowd the vertex stage's uniform budget.
@@ -931,7 +953,7 @@ export class WorldLighting {
               liftMix
             )}
             ${lamps ? `reflectedLight.directDiffuse += diffuseColor.rgb * wlLamp( ${worldPosVarying}.xyz );` : ''}
-            reflectedLight.directDiffuse += diffuseColor.rgb * wlTorch( ${worldPosVarying}.xyz );`
+            ${torchFacing ? TORCH_FACING_GLSL : `reflectedLight.directDiffuse += diffuseColor.rgb * wlTorch( ${worldPosVarying}.xyz );`}`
           )
           // Caustics ahead of the aerial mix, in the same slot, so the murk
           // gets the last word on a bed at range.
@@ -951,7 +973,7 @@ export class WorldLighting {
         // in the program she is under water for.
         const bed = caustics ? '\nvarying vec3 vWlBed;' : ''
         // The lamps' light at the vertex, a varying only while a room has lamps.
-        const lamp = (lamps ? '\nvarying vec3 vWlLamp;' : '') + '\nvarying vec3 vWlTorch;'
+        const lamp = (lamps ? '\nvarying vec3 vWlLamp;' : '') + (torchFacing ? '' : '\nvarying vec3 vWlTorch;')
         shader.vertexShader = shader.vertexShader
           .replace('#include <common>', `#include <common>\n${maps ? `${SAMPLE_GLSL}\n` : ''}${varying}${bed}${lamp}${lamps ? LAMP_GLSL : ''}${TORCH_GLSL}${hearthDecl}`)
           .replace(
@@ -964,11 +986,11 @@ export class WorldLighting {
               : `vWlNear = ${NEAR_GLSL('wlWorld')};`}
             ${caustics ? 'vWlBed = wlWorld;' : ''}
             ${lamps ? 'vWlLamp = wlLamp( wlWorld );' : ''}
-            vWlTorch = wlTorch( wlWorld );
+            ${torchFacing ? '' : 'vWlTorch = wlTorch( wlWorld );'}
             ${hearths ? HEARTH_GLSL : ''}`
           )
         shader.fragmentShader = shader.fragmentShader
-          .replace('#include <common>', `#include <common>\n${varying}${bed}${lamp}\n${NIGHT_GLSL}${liftDecl}\n${caustics ? CAUSTIC_DEFS : ''}`)
+          .replace('#include <common>', `#include <common>\n${varying}${bed}${lamp}\n${NIGHT_GLSL}${liftDecl}\n${caustics ? CAUSTIC_DEFS : ''}${torchFacing ? TORCH_GLSL : ''}`)
           .replace(
             '#include <lights_fragment_end>',
             `#include <lights_fragment_end>
@@ -979,7 +1001,7 @@ export class WorldLighting {
               liftMix
             )}
             ${lamps ? 'reflectedLight.directDiffuse += diffuseColor.rgb * vWlLamp;' : ''}
-            reflectedLight.directDiffuse += diffuseColor.rgb * vWlTorch;`
+            ${torchFacing ? TORCH_FACING_GLSL : 'reflectedLight.directDiffuse += diffuseColor.rgb * vWlTorch;'}`
           )
           // Same slot and same order as the fragment path: the net goes on
           // before the murk gets the last word.
@@ -989,7 +1011,7 @@ export class WorldLighting {
     }
 
     const prevKey = material.customProgramCacheKey
-    material.customProgramCacheKey = () => `${cacheKey}|${self.variantKey()}|${prevKey.call(material)}`
+    material.customProgramCacheKey = () => `${cacheKey}|${torchFacing ? 'facing' : 'flat'}|${self.variantKey()}|${prevKey.call(material)}`
     return material
   }
 

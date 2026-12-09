@@ -1,4 +1,5 @@
 import THREE from '../three-instance.js'
+import { describeReason, reportWarning } from './log-ship.js'
 
 // Where a Touch controller points, in its grip space (the oculus-touch-v3 / Touch Pro / Touch Plus ray), which the pointer, the teleport lob and the tool grips
 // (items.js TOOL_PITCH_DEG) are tuned against. The grip's own -Z is pitched well above it.
@@ -34,10 +35,10 @@ export class XrHand {
     return this.raycaster
   }
 
-  /** A buzz; a hand with no controller or no actuator is silent. */
+  /** A buzz; a hand with no controller or no actuator is silent. The browser may refuse one (a controller dropping out mid-pulse), and an uncaught refusal is a fatal unhandled rejection. */
   pulse(intensity, ms) {
     const actuator = this.source?.gamepad.hapticActuators?.[0]
-    if (actuator) actuator.pulse(intensity, ms)
+    if (actuator) actuator.pulse(intensity, ms).catch((r) => reportWarning(`haptic pulse refused: ${r instanceof Error ? r.message : describeReason(r)}`))
   }
 }
 

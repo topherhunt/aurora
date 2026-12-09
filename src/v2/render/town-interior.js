@@ -816,6 +816,8 @@ const ITEMS = {
     iron(M.grain, K, F, [-0.03, T - 0.16, hz + 0.016], [0.03, T - 0.02, hz + 0.03])
     if (it.scrolls) for (let k = 0; k < 3; k++) scrollAt(M, K, tip({ ...F, ...xyz(put(F, K.j(hx * 0.4), T + 0.006 + k * 0.03, K.j(hz * 0.4))) }, 'ay', K.j(0.4)), 0.3 + rng() * 0.1)
   },
+  // Drawn from its GLB by main.js (innChest), which also opens the chest panel on it.
+  'storage-chest'() {},
   desk(it, M, K) {
     const F = F0(it), tint = WOOD(it.hue, -0.06), T = it.top
     hewn(M.grain, K, F, [-it.hx, T - 0.045, -it.hz], [it.hx, T, it.hz], tint, 0.003)

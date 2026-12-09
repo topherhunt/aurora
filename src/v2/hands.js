@@ -59,7 +59,7 @@ import THREE from '../three-instance.js'
 // A click's ray is probed a ball of this radius at a time, so nothing thinner than it is stepped over.
 export const RAY_STEP = 0.15
 export const REACH_M = 0.25
-// Metres a thing may be along its longest side and still be lifted, and still be stowed: one cap, so whatever a hand lifts fits the backpack (a fern spans 1.3 m at unit scale).
+// Metres a thing may be along its longest side and still be lifted, and still be stowed: one cap, so whatever a hand lifts fits the backpack.
 export const GRAB_MAX_M = 2
 export const STOW_MAX_M = GRAB_MAX_M
 // Loose things kept in the world; past this the oldest is forgotten. The relay keeps the same (server/src/main.js ROOM_LOOSE_CAP), so a room's list and this one forget the same thing.
@@ -279,7 +279,7 @@ export class Hands {
 
   /**
    * A bed or a creature layer that can be picked from, and the kind or kinds
-   * of record it hands out: pickAt(x, y, z, reach, maxSize) -> hit | null, a hit
+   * of record it hands out. Only a thing with a use is picked up (eaten, lit, a lure, a tool, a valuable); scenery stays put. pickAt(x, y, z, reach, maxSize) -> hit | null, a hit
    * being { dist, size, x, y, z } (x, y, z the thing's middle, world metres) and whatever take() needs, which also names the thing (sameThing);
    * take(hit, stowMax) -> record, dress(slot) -> { geometry, material, ground? } for a
    * packed slot of its kind (null while its asset has not landed; `ground`, a coarser geometry it is drawn with once not in her hand), and

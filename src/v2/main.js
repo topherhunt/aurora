@@ -31,7 +31,7 @@ import { Editor, TOOL_KEYS, TOOLS } from './edit/editor.js'
 import { raymarchGround, screenRay, pointerNdc, pickProp } from './edit/pick.js'
 import { Panel } from './ui/panel.js'
 import * as persist from './edit/persist.js'
-import { installLogShip, reportFatal, reportLog, reportWarning } from './log-ship.js'
+import { describeReason, installLogShip, reportFatal, reportLog, reportWarning } from './log-ship.js'
 import { cardStats, loadBakedCards, packCards, recordCards } from '../props/card-cache.js'
 import { lazyLoad, openLoads } from './lazy-load.js'
 import { PerfTrace, postTrace, r2 } from './perf-trace.js'
@@ -93,6 +93,7 @@ import { Wisps } from './render/wisps.js'
 import { CastleGhost, GHOST } from './render/ghost.js'
 import { CastleFolk, FOLK, maidSays } from './render/castle-folk.js'
 import { RunePanel } from './ui/rune-panel.js'
+import { ChestPanel, CHEST_SLOTS } from './ui/chest-panel.js'
 import { buildRuneAtlas } from './render/rune-atlas.js'
 import { WardHum } from './audio/ward-hum.js'
 import { Sheets } from './render/sheets.js'
@@ -122,7 +123,7 @@ import { Residents } from './render/residents.js'
 import { InteriorStone, flatField, rAt, rollInterior } from './rooms/interior.js'
 import { TownInteriorView } from './render/town-interior.js'
 import { TownResidents } from './render/town-residents.js'
-import { CELLAR, TownInteriorStone, rollTownInterior, townFloorAt, within } from './rooms/town-interior.js'
+import { CELLAR, STORAGE_CHEST, TownInteriorStone, rollTownInterior, townFloorAt, within } from './rooms/town-interior.js'
 import { LAMP, Lamps, loadLampBank } from './render/lamps.js'
 import { Hearth } from './render/hearth.js'
 import { Stools } from './render/stools.js'
@@ -469,9 +470,24 @@ function reportRuntimeError(err) {
   // world-space plane is the only surface the wearer has left.
   if (showQuestRuntimeError) showQuestRuntimeError(err)
 }
-window.addEventListener('error', (e) => reportRuntimeError(e.error ?? new Error(e.message)))
+/** What she was doing, for an error that carries no stack of its own. In a try: an error during boot fires before the lets read here exist. */
+function whereNow() {
+  try {
+    const p = player.rig.position
+    return `room ${currentRoom.id}, cave ${cave !== null}, cave build ${caveBuild !== null}, indoors ${indoors !== null}, door busy ${doorBusy}, xr ${renderer.xr.isPresenting}, flying ${player.flying}, at ${Math.round(p.x)},${Math.round(p.y)},${Math.round(p.z)}`
+  } catch (err) {
+    return `(during boot: ${err.message})`
+  }
+}
+/** An Error for a throw or rejection that is not one; its stack is only its message, since a stack taken here would name this listener. */
+function stackless(what) {
+  const err = new Error(`${what}; ${whereNow()}`)
+  err.stack = err.message
+  return err
+}
+window.addEventListener('error', (e) => reportRuntimeError(e.error instanceof Error ? e.error : stackless(`uncaught ${describeReason(e.error)}: "${e.message}" at ${e.filename}:${e.lineno}:${e.colno}`)))
 window.addEventListener('unhandledrejection', (e) => {
-  reportRuntimeError(e.reason instanceof Error ? e.reason : new Error(String(e.reason)))
+  reportRuntimeError(e.reason instanceof Error ? e.reason : stackless(`unhandled rejection with ${describeReason(e.reason)}`))
 })
 
 // --- renderer ---------------------------------------------------------------
@@ -859,21 +875,23 @@ let questBackpackSlots = null
 const BACKPACK_SLOTS = 12
 const backpack = new Array(BACKPACK_SLOTS).fill(null)
 const purse = Object.fromEntries(SMALL.map((k) => [k, 0]))
+// The inns' storage chest, one store for every inn (ui/chest-panel.js): CHEST_SLOTS packed slots or null, a small kind's as one stack with its count.
+const chest = new Array(CHEST_SLOTS).fill(null)
 // The photograph of each cell, in pixels a side, in one render target of BACKPACK_PHOTO_COLS columns.
 const BACKPACK_PHOTO_PX = 192
 const BACKPACK_PHOTO_COLS = 5
 
 // --- settings ----------------------------------------------------------------
 
-// The saved game: where she stands, which way she faces, what she carries and
-// the hour of day. Written only when she wakes from sleep (stepVitals), in this
-// browser's localStorage and nowhere else -- nothing goes to a server -- and a
-// refresh boots straight into it (see the spawn in bootWorld). Her health is
-// not in it: she saves only on waking, when it is full.
+// The saved game, one slot: where she stands, which way she faces, what she
+// carries and the hour of day. Written when she wakes from sleep (stepVitals)
+// and by the menu's Save, in this browser's localStorage and nowhere else --
+// nothing goes to a server -- and a refresh boots straight into it (see the
+// spawn in bootWorld).
 const SAVE_KEY = 'v2.save.2'
 const hasSave = () => localStorage.getItem(SAVE_KEY) !== null
 const readSave = () => { const raw = localStorage.getItem(SAVE_KEY); return raw === null ? null : migrateSave(JSON.parse(raw)) }
-/** An older save brought up to this one: one from before the purse gets its 8 large slots padded to 12, an empty purse and no loot; one from before carving has no lanterns left about, and its jack-o'-lanterns uncut; flares from before they could strike ground all rest in the sky. */
+/** An older save brought up to this one: one from before the purse gets its 8 large slots padded to 12, an empty purse and no loot; one from before carving has no lanterns left about, and its jack-o'-lanterns uncut; flares from before they could strike ground all rest in the sky; a fern, no longer carried, is dropped from the backpack and her hands; one from before health was saved, made waking, is at full health; one from before the inns' storage chest has it empty. */
 function migrateSave(doc) {
   if (doc.purse === undefined) {
     if (doc.backpack.length !== 8) throw new Error(`v2: a save with no purse has ${doc.backpack.length} slots, not 8`)
@@ -884,6 +902,10 @@ function migrateSave(doc) {
     doc = { ...doc, backpack: doc.backpack.map(uncut), held: Object.fromEntries(Object.entries(doc.held ?? {}).map(([k, slot]) => [k, uncut(slot)])), lanterns: {} }
   }
   if (doc.castle === undefined) doc = { ...doc, castle: null }
+  if (doc.cave === undefined) doc = { ...doc, cave: null }
+  if (doc.hp === undefined) doc = { ...doc, hp: MAX_HP }
+  if (doc.chest === undefined) doc = { ...doc, chest: new Array(CHEST_SLOTS).fill(null) }
+  doc = { ...doc, backpack: doc.backpack.map((slot) => (slot !== null && slot.kind === 'fern' ? null : slot)), held: Object.fromEntries(Object.entries(doc.held ?? {}).filter(([, slot]) => slot.kind !== 'fern')) }
   if (doc.flares === undefined) return doc
   return { ...doc, flares: doc.flares.map((a) => (a.length === 10 ? [...a, REST_M] : a)) }
 }
@@ -948,22 +970,34 @@ const lanternsIn = new Map()
 const talkGaze = new THREE.Vector3()
 const talkHead = new THREE.Vector3()
 
-function saveGame() {
+/** The game saved where she stands; `bed`, the house's or castle's bed she just slept in, which a load stands her beside instead. */
+function saveGame(bed = null) {
+  if (bed !== null && !indoors && !inCastle) throw new Error('v2: a save from a bed outside any house or castle')
   // The rig only ever turns about Y (snap turns, recenter), so its quaternion
   // is a yaw and this is exact; rig.rotation's Euler would fold past 90 deg.
   const q = rig.quaternion
   const back = indoors ? indoors.back : cave ? cave.back : inCastle ? inCastle.back : null
+  const feet = [rig.position.x, player.standY, rig.position.z]
+  // Where in a house, castle or cave she is: beside `bed`, or `at` her feet (a house's from its room's origin, which a load rebuilds it at; a castle's and a cave's in the world).
+  const spot = () => {
+    if (bed !== null) return { bed }
+    if (!indoors) return { at: feet }
+    const o = indoors.view.group.position
+    return { at: [feet[0] - o.x, feet[1] - o.y, feet[2] - o.z] }
+  }
   const doc = {
-    // Her feet; in a house, the landing before its door, which the room is built around; in a cave, the apron before the mouth she came in by; in a castle, the ground outside the door she came in by, where leaving it sets her down. `y` keeps a load under an awning from the roof.
-    x: back ? back.x : rig.position.x, y: back ? back.y : player.standY, z: back ? back.z : rig.position.z,
-    // In a house, which one and which of its beds she slept in: a load opens it again (it is rolled, not saved) and stands her beside that bed.
-    house: indoors ? { ...(indoors.town ? { town: indoors.town } : { k: indoors.e.k }), bed: sleptIn } : null,
-    // In a castle, the same: a load opens its interior again and stands her beside that bed.
-    castle: inCastle ? { site: inCastle.site.id, bed: sleptIn } : null,
+    // Outdoors, her feet; in a house, the landing before its door, which the room is built around; in a cave, the apron before the mouth she came in by; in a castle, the ground outside the door she came in by, where leaving it sets her down. `y` keeps a load under an awning from the roof.
+    x: back ? back.x : feet[0], y: back ? back.y : feet[1], z: back ? back.z : feet[2],
+    // A load opens the house again (it is rolled, not saved), the castle's interior, or the cave by the door she came in by, and puts her at the spot.
+    house: indoors ? { ...(indoors.town ? { town: indoors.town } : { k: indoors.e.k }), ...spot() } : null,
+    castle: inCastle ? { site: inCastle.site.id, ...spot() } : null,
+    cave: cave ? { sys: cave.sys.id, door: cave.door, ...spot() } : null,
+    hp: health.hp,
     rigYaw: 2 * Math.atan2(q.y, q.w),
     camYaw: camera.rotation.y, camPitch: camera.rotation.x,
     backpack: backpack.slice(),
     purse: { ...purse },
+    chest: chest.slice(),
     loot: loot.save(),
     held: {},
     hour: clock.hour,
@@ -985,7 +1019,6 @@ function saveGame() {
     pets: { ...Object.fromEntries(petsIn), ...(wildlife ? { [petRoom]: wildlife.pets() } : {}) },
     lanterns: { ...Object.fromEntries(lanternsIn), ...(hands ? { [petRoom]: roomLanterns() } : {}) },
   }
-  if ((indoors || inCastle) && sleptIn === null) throw new Error('v2: a save indoors names no bed she slept in')
   for (const key of HAND_KEYS) {
     const rec = hands.holding(key)
     if (rec !== null) doc.held[key] = hands.pack(rec)
@@ -995,6 +1028,13 @@ function saveGame() {
   refreshQuestRow('load')
 }
 
+/** The menu's Save; refused mid-fade or dead, when what she is in is half built or about to change. */
+function menuSave() {
+  if (!ready || reviving || health.dead) { console.warn('[v2] save: not now'); return }
+  saveGame()
+  vitalsHud.showSaved()
+}
+
 // Everything in a save but her position, which boot and the Load button put
 // her at differently.
 function applySave(doc) {
@@ -1002,8 +1042,12 @@ function applySave(doc) {
   // In XR the headset owns the camera's rotation and overwrites it every frame.
   if (!renderer.xr.isPresenting) camera.rotation.set(doc.camPitch, doc.camYaw, 0)
   if (doc.backpack.length !== BACKPACK_SLOTS) throw new Error(`v2: a save with ${doc.backpack.length} backpack slots`)
+  if (!(doc.hp > 0 && doc.hp <= MAX_HP)) throw new Error(`v2: a save with ${doc.hp} HP`)
+  health.hp = doc.hp
   backpack.splice(0, BACKPACK_SLOTS, ...doc.backpack)
   for (const k of SMALL) purse[k] = doc.purse[k]
+  if (doc.chest.length !== CHEST_SLOTS) throw new Error(`v2: a save with ${doc.chest.length} chest slots`)
+  chest.splice(0, CHEST_SLOTS, ...doc.chest)
   loot.load(doc.loot)
   // A save from before the hands were written has no `held`.
   restoreHeld(doc.held ?? {})
@@ -1133,9 +1177,9 @@ async function menuNewGame() {
 // The start as a first boot has it: SPAWN at CLOCK.startHour, facing the way
 // the world opens, the sky clear of flares, hands empty and a fresh flare gun
 // the only thing in the backpack -- what she held is let go where she stood,
-// but a gun in hand is gone with the old one. The saved game is wiped.
+// but a gun in hand is gone with the old one. The saved game is kept until she
+// saves over it.
 function newGame() {
-  localStorage.removeItem(SAVE_KEY)
   restoreHour(CLOCK.startHour)
   for (const key of HAND_KEYS) {
     const rec = hands.holding(key)
@@ -1144,6 +1188,8 @@ function newGame() {
   }
   backpack.fill(null)
   for (const k of SMALL) purse[k] = 0
+  chest.fill(null)
+  if (chestPanel.open) closeChest()
   flares.clear()
   chalk.clear()
   trust.clear()
@@ -1276,7 +1322,7 @@ function getUp() {
   else rig.position.copy(pos)
   const slept = upAt !== null
   feetWereOnBed = true
-  if (slept) { saveGame(); vitalsHud.showSaved() }
+  if (slept) { saveGame(sleptIn); vitalsHud.showSaved() }
 }
 
 /** `n` hp off her for `why`; `from`, a creature's { x, z } when one dealt it, is what her shield can turn. */
@@ -1307,12 +1353,13 @@ function swallowed(why) {
   vitalsHud.showDeath(hasSave(), true)
 }
 
-/** Back from death under the black: into the saved game's room and place, or a new game's. */
+/** Back from death under the black: into the saved game's room, place and health, or a new game's. */
 async function revive(doc) {
   reviving = true
   if (laid !== null) unlay()
   closeHouse()
   closeCastle()
+  closeCave()
   if (wildStriders) wildStriders.letGo()
   const room = doc === null ? ROOMS.overworld : ROOMS[doc.room]
   if (!room) throw new Error(`v2: the save is in a room this build has no file for: ${doc.room}`)
@@ -1326,10 +1373,10 @@ async function revive(doc) {
     ready = true
   } else if (doc !== null) player.teleportTo(doc.x, doc.z, doc.y)
   if (doc === null) newGame()
-  else applySave(doc)
-  if (doc !== null && doc.house) await intoSavedHouse(doc.house)
-  if (doc !== null && doc.castle) await intoSavedCastle(doc.castle, [doc.x, doc.y, doc.z])
-  health.heal()
+  else {
+    applySave(doc)
+    await intoSaved(doc)
+  }
   effects.clear()
   bites.clear()
   reviving = false
@@ -1477,7 +1524,7 @@ function stepVitals(dt, now) {
   if (event === 'woke') {
     health.heal()
     if (laid) laid.upAt = now + (SLEEP.openS + SLEEP.upS) * 1000
-    else { saveGame(); vitalsHud.showSaved() }
+    else { saveGame(sleptIn); vitalsHud.showSaved() }
   }
 
   netplay.asleep = sleep.asleep
@@ -1515,6 +1562,7 @@ window.v2vitals = { health, sleep, harm: (n) => harm(n, 'the console'), lie: () 
 // `value` readout. Shared by the settings and debug grids; a key is unique
 // across both, since applyQuestToggle and refreshQuestRow find rows by it.
 const QUEST_SETTING_ROWS = [
+  { key: 'save', text: 'Save', action: () => menuSave() },
   { key: 'load', text: 'Load', action: () => loadGame().catch(reportRuntimeError), value: () => (hasSave() ? 'saved game' : 'nothing saved') },
   { key: 'new', text: 'New game', action: () => menuNewGame().catch(reportRuntimeError) },
   // Teleport is the headset's default (§12: comfort over capability); walk is
@@ -2291,9 +2339,26 @@ function pressPurse(kind) {
   paintBackpack()
 }
 
-/** What she carries, for the talk to trade against (conversations ctx.pack): the purse, the large slots and both hands. */
-// The roosts' eggs are a hands kind of their own (hands.addSource(roosts, 'egg')), large, outside ITEMS.
+/** The one hands source of dragon eggs over the beds that lay them (the roosts, the labyrinths' altars): a hit names its bed, which takes it. A packed egg dresses as the first bed's. */
+function eggSource(beds) {
+  return {
+    pickAt(x, y, z, reach, maxSize) {
+      let best = null
+      for (const bed of beds) {
+        const hit = bed.pickAt(x, y, z, reach, maxSize)
+        if (hit !== null && (best === null || hit.dist < best.dist)) best = { ...hit, bed }
+      }
+      return best
+    },
+    take: (hit, stowMax) => hit.bed.take(hit, stowMax),
+    dress: (slot) => beds[0].dress(slot),
+    evict: (key, x, z) => beds.some((bed) => typeof bed.evict === 'function' && bed.evict(key, x, z)),
+  }
+}
+
+// Dragon eggs are a hands kind of their own (eggSource), large, outside ITEMS.
 const PACKABLE = new Set([...Object.keys(ITEMS), 'egg'])
+/** What she carries, for the talk to trade against (conversations ctx.pack): the purse, the large slots and both hands. */
 const pack = {
   count(kind) {
     if (!PACKABLE.has(kind)) throw new Error(`pack.count: no item ${kind}`)
@@ -2912,6 +2977,9 @@ const HOARD = ['diamond', 'sapphire', 'ruby', 'firestone']
 const DUNGEON_BITS = { key: 8, coins: 9, gem: 10, spare: 11, spares: 5, unlocked: 16 }
 const WARD_BITS = { ward: 20, book: 40 }
 const castleKey = (s) => { const [rx, rz] = s.id.split(',').map(Number); return (rx + 0x8000) * 0x10000 + (rz + 0x8000) }
+// A labyrinth's ledger id, and the bit of its altar's dragon egg beside the coins (0) and gem (1) layLoot lays.
+const labyrinthKey = (s) => (s.rx + 0x8000) * 0x10000 + (s.rz + 0x8000)
+const ALTAR_EGG_BIT = 2
 
 /** Built castle `site`'s wards opened and runebooks spent, as bitmasks off the loot ledger. */
 function wardMasks(site) {
@@ -2939,6 +3007,71 @@ function touchWard(origin, dir) {
   runePanel.keep(handsHead(), herScale())
   updateQuestPointer()
   if (ambience) sound.play('uiOpen', { bus: 'near', rate: THREE.MathUtils.randFloat(RATE[0], RATE[1]), gain: 0.5 })
+  return true
+}
+
+const STORAGE_CHEST_GLB = 'gen-props/storage-chest.glb'
+const _chestRay = new THREE.Ray()
+const _chestInv = new THREE.Matrix4()
+const _chestHit = new THREE.Vector3()
+
+/** The inn's storage chest for `room` set into its view's group, its GLB fitted to STORAGE_CHEST's box on the floor; null in a house without one. */
+async function innChest(room, group) {
+  const it = room.items.find((q) => q.kind === 'storage-chest')
+  if (it === undefined) return null
+  if (chestAsset === null) chestAsset = loadCritterGlb(STORAGE_CHEST_GLB, { origin: [0, 0, 0] }).then((asset) => {
+    const geo = new THREE.BufferGeometry()
+    geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(asset.pos), 3))
+    geo.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(asset.nrm), 3))
+    geo.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(asset.uv), 2))
+    geo.setIndex(asset.idx)
+    geo.computeBoundingBox()
+    const b = geo.boundingBox, S = STORAGE_CHEST
+    // Its padlock faces +Z, the way a wall piece's yaw turns into the room.
+    geo.translate(-(b.min.x + b.max.x) / 2, -b.min.y, -(b.min.z + b.max.z) / 2)
+    geo.scale((2 * S.hx) / (b.max.x - b.min.x), S.top / (b.max.y - b.min.y), (2 * S.hz) / (b.max.z - b.min.z))
+    geo.computeBoundingBox()
+    geo.computeBoundingSphere()
+    return { geo, material: patchTool(new THREE.MeshLambertMaterial({ map: asset.map })) }
+  })
+  const { geo, material } = await chestAsset
+  const mesh = new THREE.Mesh(geo, material)
+  mesh.name = 'qa-storage-chest'
+  mesh.position.set(it.x, it.y, it.z)
+  mesh.rotation.y = it.yaw
+  group.add(mesh)
+  mesh.updateMatrixWorld(true)
+  return mesh
+}
+
+/** A ray from `origin` along unit `dir` onto the storage chest of the inn she is in, within reach: the chest panel opens on it. */
+function openChest(origin, dir) {
+  if (!indoors || indoors.chest === null || chestPanel.open) return false
+  const mesh = indoors.chest
+  _chestInv.copy(mesh.matrixWorld).invert()
+  _chestRay.set(origin, dir).applyMatrix4(_chestInv)
+  if (_chestRay.intersectBox(mesh.geometry.boundingBox, _chestHit) === null) return false
+  if (_chestHit.applyMatrix4(mesh.matrixWorld).distanceTo(origin) > DESK_CLICK_M * herScale()) return false
+  chestPanel.show(mesh.localToWorld(_chestHit.set(0, STORAGE_CHEST.top, 0)))
+  chestPanel.keep(handsHead(), herScale())
+  updateQuestPointer()
+  if (ambience) sound.play('chestOpen', { bus: 'near', at: chestPanel.at, rate: THREE.MathUtils.randFloat(RATE[0], RATE[1]), gain: 0.8 })
+  return true
+}
+
+function closeChest() {
+  chestPanel.hide()
+  updateQuestPointer()
+  if (ambience) sound.play('chestClose', { bus: 'near', at: chestPanel.at, rate: THREE.MathUtils.randFloat(RATE[0], RATE[1]), gain: 0.8 })
+}
+
+/** A raycast `hit` pressed while the chest panel is open: true when it lands on the panel. */
+function pressChest(hit) {
+  const cell = chestPanel.cellAt(hit)
+  if (cell === null) return false
+  const r = chestPanel.press(cell)
+  if (r === 'close') closeChest()
+  else if (r === 'moved') { paintBackpack(); playStow() }
   return true
 }
 
@@ -2989,7 +3122,7 @@ function layLoot() {
   }
   if (palisades) {
     for (const { site: s } of palisades.active.values()) {
-      const key = (s.rx + 0x8000) * 0x10000 + (s.rz + 0x8000)
+      const key = labyrinthKey(s)
       const rand = mulberry32((SEED ^ Math.imul(key, 0x9e3779b1)) >>> 0)
       const maze = palisades.labyrinths.mazeOf(s), al = maze.altar
       const y = altarY(maze, (x, z) => height.heightAt(x, z)) + ALTAR.height
@@ -3161,6 +3294,7 @@ function buildQuestPanel() {
   questPanelGroup.add(questTabs.mesh)
 
   questViewGroups = { backpack: buildBackpackView(), settings: buildSettingsView(), debug: buildDebugView(), help: buildHelpView() }
+  chestPanel = new ChestPanel(scene, { backpack, purse, chest, small: SMALL, slot: (kind, count) => items.slot(kind, count) }, { photograph: (slot, target, rect) => hands.photograph(renderer, slot, target, rect), upload: uploadQuestTexture, backpackCols: QUEST_SLOT_COLS })
   for (const group of Object.values(questViewGroups)) questPanelGroup.add(group)
   // THE MENU DRAWS OVER THE WORLD, never through it: opened in a cave or
   // against a hillside it would otherwise be cut by the terrain, and in the
@@ -3240,6 +3374,10 @@ function buildQuestPanel() {
         questPointerHand = xrHand
         updateQuestPointer()
         if (pressRunes(questPointer.hit)) return
+      } else if (chestPanel.open) {
+        questPointerHand = xrHand
+        updateQuestPointer()
+        if (pressChest(questPointer.hit)) return
       }
       if (!hands) return
       const key = xrHand.key
@@ -3249,6 +3387,7 @@ function buildQuestPanel() {
       if (mountStrider((layer) => layer.mountableAt(finger, handsHead()))) return
       const { ray } = xrHand.aim()
       if (touchWard(ray.origin, ray.direction)) { questPointerHand = xrHand; return }
+      if (hands.holding(key) === null && openChest(ray.origin, ray.direction)) { questPointerHand = xrHand; return }
       if (pullRope(key, ray.origin, ray.direction)) return
       if (holdsGun(key) && !hands.wouldStow(key, handsHead())) fireFlare(key)
       else if (holdsFlint(key) && !hands.wouldStow(key, handsHead())) strikeFlint(key)
@@ -3305,6 +3444,7 @@ function buildQuestPanel() {
       const hit = raycaster.intersectObject(conversations.panel.mesh)[0]
       if (hit !== undefined && conversations.press(hit, handsHead())) return
     } else if (runePanel !== null && runePanel.open && pressRunes(raycaster.intersectObject(runePanel.mesh)[0] ?? null)) return
+    else if (chestPanel.open && pressChest(raycaster.intersectObject(chestPanel.mesh)[0] ?? null)) return
     if (e.button !== 0 || e.target !== renderer.domElement || !ready || !hands) return
     if (editor && editor.active) return
     if (Math.hypot(e.clientX - downX, e.clientY - downY) > DESK_CLICK_PX) return
@@ -3315,6 +3455,7 @@ function buildQuestPanel() {
     if (takeRein((layer, tamed) => layer.leadableOnRay(raycaster.ray.origin, raycaster.ray.direction, DESK_CLICK_M * herScale(), tamed), 'desk')) return
     if (mountStrider((layer) => layer.mountableOnRay(raycaster.ray.origin, raycaster.ray.direction, DESK_CLICK_M * herScale(), handsHead()))) return
     if (touchWard(raycaster.ray.origin, raycaster.ray.direction)) return
+    if (hands.holding('desk') === null && openChest(raycaster.ray.origin, raycaster.ray.direction)) return
     if (pullRope('desk', raycaster.ray.origin, raycaster.ray.direction)) return
     if (holdsGun('desk')) fireFlare('desk', raycaster.ray.direction)
     else if (holdsFlint('desk') && !hands.wouldStow('desk', handsHead())) strikeFlint('desk')
@@ -3352,7 +3493,7 @@ const _hoverEye = new THREE.Vector3()
 
 /** Each frame: the hover glow and its tick, headset hands only, and none while a menu, a talk or the runes take the pointer. */
 function stepHover(dt) {
-  const open = !renderer.xr.isPresenting || hands === null || health.dead || vitalsHold() || (questPanelGroup !== null && questPanelGroup.visible) || (conversations !== null && conversations.open) || (runePanel !== null && runePanel.open)
+  const open = !renderer.xr.isPresenting || hands === null || health.dead || vitalsHold() || (questPanelGroup !== null && questPanelGroup.visible) || (conversations !== null && conversations.open) || (runePanel !== null && runePanel.open) || (chestPanel !== null && chestPanel.open)
   camera.getWorldPosition(_hoverEye)
   hoverGlow.update(performance.now() / 1000)
   for (const xrHand of xrHands) {
@@ -3412,7 +3553,8 @@ function updateQuestPointer() {
   // With the menu closed, an open conversation's grid takes the pointer.
   const talking = !questPanelGroup.visible && conversations !== null && conversations.open
   const warding = !questPanelGroup.visible && !talking && runePanel !== null && runePanel.open
-  const open = questPanelGroup.visible || dying || talking || warding
+  const storing = !questPanelGroup.visible && !talking && !warding && chestPanel !== null && chestPanel.open
+  const open = questPanelGroup.visible || dying || talking || warding || storing
   for (const h of xrHands) questHands.get(h).visible = h.connected
   const p = questPointer
   const xrHand = open ? questPointerXrHand() : null
@@ -3422,7 +3564,7 @@ function updateQuestPointer() {
     p.dot.visible = false
     return
   }
-  const hit = xrHand.aim().intersectObjects(dying ? vitalsHud.deathTargets : talking ? [conversations.panel.mesh] : warding ? [runePanel.mesh] : questHitMeshes)[0] || null
+  const hit = xrHand.aim().intersectObjects(dying ? vitalsHud.deathTargets : talking ? [conversations.panel.mesh] : warding ? [runePanel.mesh] : storing ? [chestPanel.mesh] : questHitMeshes)[0] || null
   p.hit = hit
   p.line.renderOrder = p.dot.renderOrder = dying ? vitalsHud.pointerOrder : QUEST_POINTER_ORDER
   if (p.line.parent !== xrHand.grip) xrHand.grip.add(p.line)
@@ -3877,10 +4019,12 @@ let flares = null
 let sparks = null
 const flints = new Flints()
 // Every tool and valuable she can carry is lit as the world is, torches included: a cave has no sun or sky to light a stock Lambert.
-const patchTool = (m) => lighting.patch(m, { mode: 'vertex', cacheKey: 'v2-tools' })
+const patchTool = (m) => lighting.patch(m, { mode: 'vertex', cacheKey: 'v2-tools', torchFacing: true })
 patchTool(flints.material)
 // The valuables and the smith's tools (items.js), worn once at boot; their spots in the world are the room's.
 const items = new Items(loot, patchTool)
+// Resolves once every shipped item has worn its mesh (bootWorld).
+let itemsLanded = null
 const FLARE_HEARD_M = 1000
 const FLARE_RATE = 0.8
 let roosts = null
@@ -3918,6 +4062,9 @@ let palisades = null
 // The sited castles (render/castles.js), and while she is in one { site, back, stone, outside }.
 let castles = null
 let runePanel = null
+// The inns' storage chest panel, built with the menu; the chest's own mesh is the house's (indoors.chest).
+let chestPanel = null
+let chestAsset = null
 let wardHum = null
 // The ward runes' silhouettes, cut from the room's far cards once they are baked (render/rune-atlas.js); null until then.
 let runeTexture = null
@@ -4377,8 +4524,9 @@ async function propAtlas() {
 async function bootWorld() {
   // The flare gun's mesh, worn before the first room: a saved gun in a hand or the backpack is dressed as the room builds.
   const flareGunMesh = loadCritterGlb(FLAREGUN_GLB, { origin: [0, 0, 0] })
-  // The items' meshes land in the background; until one has, its kind dresses nothing (items.js).
-  for (const kind of Object.keys(ITEMS)) if (!ITEMS[kind].built) loadCritterGlb(itemUrl(kind), { origin: [0, 0, 0] }).then((asset) => { items.wear(kind, asset); if (paintBackpack) paintBackpack() }).catch(reportRuntimeError)
+  // The items' meshes land in the background; until one has, its kind dresses nothing (items.js), and a cave's veins wait for all of them.
+  itemsLanded = Promise.all(Object.keys(ITEMS).filter((kind) => !ITEMS[kind].built).map((kind) => loadCritterGlb(itemUrl(kind), { origin: [0, 0, 0] }).then((asset) => { items.wear(kind, asset); if (paintBackpack) paintBackpack() })))
+  itemsLanded.catch(reportRuntimeError)
   const knife = buildKnife()
   items.wearBuilt('knife', knife.geometry, knife.material)
   const key = buildKey()
@@ -4498,9 +4646,8 @@ async function bootWorld() {
   // position was the spawn above.
   if (saved) {
     applySave(saved)
-    if (saved.house) await intoSavedHouse(saved.house)
-    if (saved.castle) await intoSavedCastle(saved.castle, [saved.x, saved.y, saved.z])
-    console.log(`[v2] resumed at ${saved.x.toFixed(0)}, ${saved.z.toFixed(0)} in ${currentRoom.id}${saved.house ? `, house ${saved.house.k}` : ''}`)
+    await intoSaved(saved)
+    console.log(`[v2] resumed at ${saved.x.toFixed(0)}, ${saved.z.toFixed(0)} in ${currentRoom.id}${saved.house ? ', in a house' : saved.castle ? ', in a castle' : saved.cave ? ', in a cave' : ''}`)
   }
   else { giveFlareGun(); giveFlint() }
   logSceneCensus()
@@ -4722,7 +4869,14 @@ async function enterHouse(open) {
   doorBusy = false
 }
 
-/** A saved game's house open again, and her beside the bed she slept in, facing away from it as if just up. */
+/** The save's house, castle or cave open again, her standing outside it at the save's x, y, z, and her put where in it the save says. */
+async function intoSaved(doc) {
+  if (doc.house) await intoSavedHouse(doc.house)
+  if (doc.castle) await intoSavedCastle(doc.castle, [doc.x, doc.y, doc.z])
+  if (doc.cave) await intoSavedCave(doc.cave, { x: doc.x, y: doc.y, z: doc.z })
+}
+
+/** A saved game's house open again, and her beside the bed she slept in, facing away from it as if just up, or where she stood. */
 async function intoSavedHouse(house) {
   if (house.town) {
     await townsfolk.lazy.need()
@@ -4732,19 +4886,38 @@ async function intoSavedHouse(house) {
     villagers.settle(clock.seconds)
     await openHouse(roomProps.entries()[house.k])
   }
-  standBesideBed(house.bed)
-  // As getUp leaves her: beside the bed is within its reach, and must not lay her straight back in it.
+  if ('bed' in house) standBesideBed(house.bed)
+  else {
+    const o = indoors.view.group.position
+    player.teleportTo(o.x + house.at[0], o.z + house.at[2], o.y + house.at[1])
+  }
+  // As getUp leaves her: beside a bed is within its reach, and a save made on one must not lay her straight back in it.
   feetWereOnBed = true
 }
 
-/** A saved game's castle open again, and her beside the bed she slept in. `back` (world) is the ground outside the door she came in by. */
+/** A saved game's castle open again, and her beside the bed she slept in or where she stood. `back` (world) is the ground outside the door she came in by. */
 async function intoSavedCastle(castle, back) {
   openCastle(await castles.whenBuilt(castle.site), back)
-  if (!inCastle.beds[castle.bed]) throw new Error(`v2: the save's castle ${castle.site} has no bed ${castle.bed}`)
-  inCastle.stone.hint = inCastle.beds[castle.bed].floor
-  standBesideBed(castle.bed)
+  if ('bed' in castle) {
+    if (!inCastle.beds[castle.bed]) throw new Error(`v2: the save's castle ${castle.site} has no bed ${castle.bed}`)
+    inCastle.stone.hint = inCastle.beds[castle.bed].floor
+    standBesideBed(castle.bed)
+  } else {
+    const [x, y, z] = castle.at
+    inCastle.stone.hint = y
+    player.teleportTo(x, z, y)
+  }
   castles.arrived(player.originPosition())
   feetWereOnBed = true
+}
+
+/** A saved game's cave open again by the door she came in by, and her where she stood, facing as the save turned her. `back` (world) is where she came in from. */
+async function intoSavedCave(c, back) {
+  const sys = caveSites.systems[c.sys]
+  if (!sys) throw new Error(`v2: the save's cave system ${c.sys} is not sited`)
+  const f = camera.getWorldDirection(new THREE.Vector3()).setY(0).normalize()
+  const [x, y, z] = c.at
+  await openCave(sys, c.door, back, { x, y, z, dx: f.x, dz: f.z })
 }
 
 /** House `e`'s room rolled off the village's seed, set down past the village's disc on its own floor above whatever ground is there, its residents in and her walk swapped for its own; where she stands in it is the caller's. */
@@ -4762,7 +4935,7 @@ async function openHouse(e) {
   const who = villagers.all.filter((c) => c.home === home && c.state === 'inside').map((c) => ({ id: c.id, size: c.size, pace: c.pace, feast: c.feast }))
   const residents = new Residents(scene, room, { asset: villagers.asset, sitY: villagers.sitY, who, seed: villageSeed(), ox, oy, oz, hands, mushrooms, hour: () => clock.hour })
   const rDoor = rAt(room.rs, Math.PI)
-  indoors = { e, back: e.back, room, view, residents, talk: { residents, t: null }, door: { x: ox - rDoor, y: oy, z: oz, nx: -1, nz: 0 }, outside: walk }
+  indoors = { e, back: e.back, room, view, chest: null, residents, talk: { residents, t: null }, door: { x: ox - rDoor, y: oy, z: oz, nx: -1, nz: 0 }, outside: walk }
   if (sound) sound.setIndoors(true)
   walk = window.v2walk = inner
   player.setGround(inner)
@@ -4793,13 +4966,14 @@ async function openTownHouse(t, i) {
   const room = rollTownInterior({ seed: SEED, index: t * 256 + i, plan: b.plan, wealth: b.wealth, shop: b.trade === 'potions' || b.trade === 'inn' ? b.trade : null, cellar: cellar !== null })
   const ox = b.x, oy = b.y + 250, oz = b.z
   const view = new TownInteriorView(room, await loadInteriorTextures(), ox, oy, oz, lighting.uniforms.uTorch)
+  const chestMesh = await innChest(room, view.group)
   scene.add(view.group)
   const inner = new WalkSurface({ heightAt: (x, z) => oy + townFloorAt(room, x - ox, z - oz) }, new TownInteriorStone(room, ox, oy, oz), { trunkAt: () => null }, { scale: herScale() })
   inner.flyThrough = true
   const who = [...townInside(t, i).values()].map((c) => ({ id: c.id, body: c.body, size: c.size, pace: c.pace }))
   const residents = new TownResidents(scene, room, { bodies: townsfolk.bodies, who, seed: SEED, ox, oy, oz, hour: () => clock.hour })
   const e = townDoor(t, i)
-  indoors = { town: { t, i }, e, back: e.back, room, view, residents, talk: { residents, t }, door: { x: ox + room.door.x, y: oy, z: oz + room.door.z, nx: room.door.nx, nz: room.door.nz }, cellar, outside: walk }
+  indoors = { town: { t, i }, e, back: e.back, room, view, chest: chestMesh, residents, talk: { residents, t }, door: { x: ox + room.door.x, y: oy, z: oz + room.door.z, nx: room.door.nx, nz: room.door.nz }, cellar, outside: walk }
   if (sound) sound.setIndoors(true)
   walk = window.v2walk = inner
   player.setGround(inner)
@@ -4826,6 +5000,9 @@ async function leaveHouse() {
 /** The house's view and residents down and the village walk hers again; nothing when she is outdoors. */
 function closeHouse() {
   if (!indoors) return
+  chestPanel.hide()
+  // The chest's geometry and material are kept for the next inn, out of the view's dispose.
+  if (indoors.chest !== null) indoors.chest.removeFromParent()
   indoors.view.dispose()
   indoors.residents.dispose()
   for (const o of houseHidden) o.visible = true
@@ -4992,7 +5169,7 @@ const caveWorld = (sys) => `cave ${sys.id}`
 // The overworld's mouths and systems (caves/sites.js), and their arches; null in a village.
 let caveSites = null
 let caveMouths = null
-// The system she is in or going into, planned and meshed only under the entry fade (planCave holds the main thread 0.25-1 s): { sys, plan, room, near (resolves once the chunks round her arrival are in) }.
+// The system she is in or going into, planned and meshed only under the entry fade (planCave holds the main thread 0.25-1 s): { sys, plan, room, veins, near (resolves once the chunks round her arrival are in) and nearIn (resolves it) }.
 let caveBuild = null
 // The cave she is in: { sys, door (her way in), back (the apron before its mouth), walk, outside }, or null.
 let cave = null
@@ -5055,9 +5232,16 @@ function siteCaves(mouths, townPlan) {
   return { mouths, cellars, systems, cellarOf: new Map(cellars.map((c) => [c.t * 256 + c.i, c])) }
 }
 
-/** System `sys` planned here and meshed on the worker, its door `door`'s chunks first; the build under way when it is already this system's. */
-function buildCave(sys, door) {
-  if (caveBuild !== null && caveBuild.sys === sys) return caveBuild
+/** System `sys` planned here and streamed from the worker round her (caves/stream.js), the chunks round `from` (cave space: world less CAVE_OY in y) first, by default its door `door`'s; the build already this system's, asked again for the rock round `from`. */
+function buildCave(sys, door, from = null) {
+  if (caveBuild !== null && caveBuild.sys === sys) {
+    const { room } = caveBuild, at = from ?? caveBuild.plan.doors[door]
+    caveBuild.near = new Promise((resolve) => { caveBuild.nearIn = resolve })
+    room.streamAt = { x: at.x, y: at.y, z: at.z }
+    caveWorker.postMessage({ id: caveJob, at: room.streamAt, drop: room.dropped, near: true })
+    room.dropped = []
+    return caveBuild
+  }
   dropCaveBuild()
   const t0 = performance.now()
   const entries = caveEntries(sys, caveSites.mouths, caveSites.cellars)
@@ -5066,21 +5250,29 @@ function buildCave(sys, door) {
   room.probe.exclude(...worldProbe.hidden)
   // The cave spiders are the woods' shipped spider, drawn once it lands.
   shippedSpider().then((asset) => { if (caveBuild !== null && caveBuild.room === room) room.spiders.setAsset(asset) }).catch(reportRuntimeError)
+  // The veins are the items they yield, drawn once those have landed.
+  if (itemsLanded === null) throw new Error('cave build before bootWorld loaded the items')
+  itemsLanded.then(() => { if (caveBuild !== null && caveBuild.room === room) room.veins.setLooks(items.worn) }).catch(reportRuntimeError)
   chalkStones.setRoom(room)
   chalkShown = -1
   const id = ++caveJob
-  if (caveWorker === null) caveWorker = new Worker(new URL('./caves/worker.js', import.meta.url), { type: 'module' })
-  let nearIn
-  caveBuild = { sys, plan, room, veins: veinsOf(room), near: new Promise((resolve) => { nearIn = resolve }) }
+  if (caveWorker === null) {
+    caveWorker = new Worker(new URL('./caves/worker.js', import.meta.url), { type: 'module' })
+    caveWorker.onerror = (e) => reportRuntimeError(new Error(`v2 cave worker: ${e.message} (${e.filename}:${e.lineno})`))
+  }
+  caveBuild = { sys, plan, room, veins: veinsOf(room), near: null, nearIn: null }
+  caveBuild.near = new Promise((resolve) => { caveBuild.nearIn = resolve })
   room.setMined(minedOf(sys.seed, caveBuild.veins))
+  const build = caveBuild
   caveWorker.onmessage = (ev) => {
     const d = ev.data
     if (d.id !== caveJob) return
-    if (d.type === 'chunk') room.addChunk(d)
-    else if (d.type === 'near') nearIn()
+    if (d.type === 'chunk') for (const t of d.tiers) room.addChunk({ key: d.key, ...t })
+    else if (d.type === 'near') build.nearIn()
     else console.log(`[v2] cave ${sys.id}: ${room.chunks.size} of ${d.chunks} chunks meshed in ${(performance.now() - t0).toFixed(0)} ms`)
   }
-  const at = plan.doors[door]
+  room.stream = (at, drop) => caveWorker.postMessage({ id, at, drop })
+  const at = from ?? plan.doors[door]
   caveWorker.postMessage({ id, seed: sys.seed, entries, from: { x: at.x, y: at.y, z: at.z } })
   return caveBuild
 }
@@ -5119,16 +5311,27 @@ function caveTest() {
   return true
 }
 
-/** Into system `sys` by its door `door` (caveEntries' order) under the fade: the house she is in shut, the cave's walk hers, her feet at that door inside, facing in. `back` is where a save made down here wakes her. Waits on the worker for the rock round her. */
+/** Into system `sys` by its door `door` (caveEntries' order) under the fade (openCave), her feet at that door inside, facing in. */
 async function enterCave(sys, door, back) {
   doorBusy = true
   if (indoors !== null && ambience) sound.play('door', { bus: 'near', gain: 0.3 })
   makeBlackout()
   ready = false
   await fade(1)
+  await openCave(sys, door, back)
+  const d = caveBuild.plan.doors[door]
+  faceAlong(d.dx, d.dz)
+  ready = true
+  await fade(0)
+  doorBusy = false
+}
+
+/** System `sys` open round `at` (world feet, and the way she faces, `dx`, `dz`; by default inside door `door`, facing in) with its walk hers and her feet at `at`: the house she is in shut, her pets brought down. `door` (caveEntries' order) is the one she came in by and `back` where she came in from, which leaving and a save go by. Waits on the worker for the rock round her. */
+async function openCave(sys, door, back, at = null) {
   closeHouse()
   if (wildStriders && wildStriders.riding) wildStriders.letGo()
-  const { plan, room, near } = buildCave(sys, door)
+  const { plan, room, near } = buildCave(sys, door, at && { x: at.x, y: at.y - CAVE_OY, z: at.z })
+  if (at === null) { const d = plan.doors[door]; at = { x: d.x, y: d.y + CAVE_OY, z: d.z, dx: d.dx, dz: d.dz } }
   await near
   const inner = new CaveWalk(plan.field, plan.graph, plan.props.obstacles, CAVE_OY)
   scene.add(room.group)
@@ -5136,8 +5339,7 @@ async function enterCave(sys, door, back) {
   cave = { sys, door, back, walk: inner, outside: walk }
   if (sound) sound.setIndoors(true)
   hideTeleport()
-  const d = plan.doors[door]
-  inner.hintY = d.y + CAVE_OY
+  inner.hintY = at.y
   walk = window.v2walk = inner
   skeletons.intoCave(sys, plan.graph, CAVE_OY, inner)
   player.setGround(inner)
@@ -5145,16 +5347,12 @@ async function enterCave(sys, door, back) {
   hands.setWorld(caveWorld(sys), inner, caveWater)
   cave.fishSeed = fish.seed
   const pools = inner.fishWorld()
-  aimFish(pools.bed, pools.water, pools.spots, sys.seed, d.x, d.z)
-  player.teleportTo(d.x, d.z, d.y + CAVE_OY)
-  faceAlong(d.dx, d.dz)
-  if (wildlife) wildlife.goUnder(inner, back, { x: d.x, y: d.y + CAVE_OY, z: d.z, dx: d.dx, dz: d.dz }, clock.seconds)
-  if (frogs) frogs.goUnder(inner, back, { x: d.x, y: d.y + CAVE_OY, z: d.z, dx: d.dx, dz: d.dz })
+  aimFish(pools.bed, pools.water, pools.spots, sys.seed, at.x, at.z)
+  player.teleportTo(at.x, at.z, at.y)
+  if (wildlife) wildlife.goUnder(inner, back, at, clock.seconds)
+  if (frogs) frogs.goUnder(inner, back, at)
   for (const l of [crabs, snowmen, wildStriders]) if (l) l.wait = back
-  console.log(`[v2] into cave ${sys.id} by door ${door} of ${sys.mouths.length} mouths and ${sys.cellars.length} cellars`)
-  ready = true
-  await fade(0)
-  doorBusy = false
+  console.log(`[v2] into cave ${sys.id} by door ${door} of ${sys.mouths.length} mouths and ${sys.cellars.length} cellars, at ${at.x.toFixed(0)}, ${at.y.toFixed(0)}, ${at.z.toFixed(0)}`)
 }
 
 /** Out of the cave by its door `i`: onto the apron before a mouth, facing away from the cliff, or through a cellar's door to the foot of its stair, facing up it. */
@@ -5190,7 +5388,7 @@ async function leaveCave(i) {
   doorBusy = false
 }
 
-/** The overworld back on screen and its walk hers again, the system kept meshed for her return; nothing when she is above ground. */
+/** The overworld back on screen and its walk hers again, the system kept for her return (only the rock round where she left it is held finer than its coarsest tier); nothing when she is above ground. */
 function closeCave() {
   if (cave === null) return
   for (const pen of Object.values(chalkPens)) pen.lift()
@@ -5219,6 +5417,7 @@ function keepUnderRoof(keep) {
   if (questPanelGroup !== null) keep.add(questPanelGroup)
   if (conversations !== null) keep.add(conversations.panel.group)
   if (runePanel !== null) keep.add(runePanel.group)
+  if (chestPanel !== null) keep.add(chestPanel.group)
   if (questPointer !== null) keep.add(questPointer.dot).add(questPointer.line)
   if (teleportGfx !== null) keep.add(teleportGfx.ring).add(teleportGfx.arc)
   return keep
@@ -5725,7 +5924,7 @@ async function buildRoom(room, at) {
     window.v2roads = { plan: roadPlan, signposts, bridges, lines: roadLines } // console: `v2roads.plan.signs`, `v2roads.bridges.items`
   }
   if (biome.labyrinths) {
-    palisades = new Palisades(scene, { labyrinths: biome.labyrinths, field: height, textures: propTextures, patch: (m, cacheKey) => lighting.patch(m, { mode: 'vertex', cacheKey }), cards: litterCards, egg: await loadEggBank(), light: lighting.uniforms })
+    palisades = new Palisades(scene, { labyrinths: biome.labyrinths, field: height, textures: propTextures, patch: (m, cacheKey) => lighting.patch(m, { mode: 'vertex', cacheKey }), cards: litterCards, egg: await loadEggBank(), light: lighting.uniforms, eggLedger: { taken: (s) => loot.taken(place('l', labyrinthKey(s)), ALTAR_EGG_BIT), take: (s) => loot.take(place('l', labyrinthKey(s)), ALTAR_EGG_BIT) } })
     palisades.update(spawn, fireNow())
     window.v2palisades = palisades // console: `v2palisades.stats`
   }
@@ -5859,7 +6058,6 @@ async function buildRoom(room, at) {
   // The village's own ferns come in as plants: the ones leaning on a wall, and the ones seated on a roof, which carry their own y.
   ferns = new Ferns(scene, height, waterSurfaces, layers, propTextures, { seed, rocks, bounds, cards: litterCards, plants: room.village ? [...roomSpec.decor.ferns, ...roofPlants] : [], nests: roosts })
   lighting.patch(ferns.material, { mode: 'vertex', cacheKey: 'v2-prop-bb' })
-  lighting.patch(ferns.heldMaterial, { mode: 'vertex', cacheKey: 'v2-fern-held' })
   ferns.syncSnowLine(layers)
   ferns.place(spawn.x, spawn.z)
   const fs = ferns.stats
@@ -6255,7 +6453,6 @@ async function buildRoom(room, at) {
   hands.addSource(fish, 'fish')
   hands.addSource(crabs, 'crab')
   hands.addSource(frogs, 'frog')
-  hands.addSource(ferns, 'fern')
   // Pebbles are not picked up; the source still dresses one already in a backpack.
   hands.addSource({ pickAt: () => null, take: () => { throw new Error('a pebble is not picked up') }, dress: (slot) => litter.dress(slot) }, 'pebble')
   hands.addSource(grasshoppers, 'grasshopper')
@@ -6293,7 +6490,7 @@ async function buildRoom(room, at) {
   await bootStep('dragons')
   if (!room.village) {
     walk.addStone(roosts)
-    hands.addSource(roosts, 'egg')
+    hands.addSource(eggSource(palisades ? [roosts, palisades] : [roosts]), 'egg')
     dragons = new Dragons(scene, height, { seed, ground: walk, roosts, wildlife, water: waterSurfaces, cards: litterCards, labyrinths: biome.labyrinths, harm, fright: (key, x, z) => wildStriders.fright(key, x, z) })
     for (const m of dragons.materials) lighting.patch(m, { mode: 'vertex', cacheKey: 'v2-dragons' })
     dragons.ready.then(() => {
@@ -9278,6 +9475,7 @@ function stepOverworld(dt, now) {
   const ghostQuest = inCastle !== null && castleGhost.at !== null && conversations !== null ? conversations.ghostOf(inCastle.site.id) : null
   castleGhost.update(dt, clock.seconds, headTmp, ghostQuest !== null && conversations.haunt(ghostQuest, castleGhost.at, headTmp, GHOST.near * herScale(), () => castleGhost.whisper(clock.seconds)))
   if (runePanel !== null) runePanel.keep(headTmp, herScale())
+  if (chestPanel !== null && chestPanel.keep(headTmp, herScale())) closeChest()
   if (ambience && inCastle !== null) {
     if (wardHum === null) wardHum = new WardHum(sound)
     wardHum.update(castles.nearShutWard(headTmp))

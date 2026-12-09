@@ -215,7 +215,7 @@ export function rayRock(field, ox, oy, oz, dx, dy, dz, maxDist, out) {
 
 /**
  * Strokes as one ribbon each, laid OFF_M out from the drawn surface (surface.js) along its face normal: { position, normal, grain, index, skipped }. `grain` is (metres along, -1..1 across, a seed per stroke) for the shader's broken chalk; a one-point stroke is a dab.
- * A stroke with a point further than SNAP_M from the drawn surface is left out and counted in `skipped`: its chunk has not meshed yet, or the cave it was drawn on no longer exists.
+ * A stroke with a point further than SNAP_M from the drawn surface is left out and counted in `skipped`: its chunk's finest tier is not in (not meshed yet, or dropped as she walked off), or the cave it was drawn on no longer exists.
  */
 export function ribbons(strokes, surface) {
   const lifted = []

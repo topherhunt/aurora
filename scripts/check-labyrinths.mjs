@@ -18,7 +18,8 @@ import { V2Height } from '../src/v2/height/field.js'
 import { RELIEF_SHIPPED } from '../src/v2/height/relief.js'
 import { Layers } from '../src/v2/layers/layers.js'
 import { BiomeField } from '../src/v2/layers/biome.js'
-import { CARROTS, CRACK, DEAD_ENDS_MAX, POST_FACE, POST_GIRTH, POST_HEIGHT, POST_R, POST_STRIDE, TOWER } from '../src/v2/layers/labyrinths.js'
+import { ALTAR, CARROTS, CRACK, DEAD_ENDS_MAX, POST_FACE, POST_GIRTH, POST_HEIGHT, POST_R, POST_STRIDE, TOWER, altarY } from '../src/v2/layers/labyrinths.js'
+import { Loot, place } from '../src/v2/loot.js'
 import { Palisades } from '../src/v2/render/palisades.js'
 import { scaffoldLadders } from '../src/v2/render/scaffold-parts.js'
 import { WalkSurface } from '../src/v2/walk.js'
@@ -36,6 +37,8 @@ const check = (ok, label, detail = '') => {
   if (!ok) failures++
   console.log(`${ok ? '  ok  ' : '  FAIL'} ${label}${detail ? `   ${detail}` : ''}`)
 }
+
+const throws = (f) => { try { f() } catch { return true } return false }
 
 const hm = await Heightmap.read({ path: new URL('../public/world/height.png', import.meta.url), metaPath: new URL('../public/world/height.json', import.meta.url) })
 const field = new V2Height({ heightmap: hm, layers: new Layers(), seed: SEED, relief: RELIEF_SHIPPED })
@@ -356,6 +359,39 @@ console.log('\nthe climber on the towers')
   check(downs === n, 'and walked off its deck down the ladder to its foot, unhurt', `${downs}/${n}`)
   check(pulls === n, 'a gripped rung drawn down 0.8 m lifts her 0.8 m, held when the hand lets go', `${pulls}/${n}`)
   check(holds === n && drops === n, 'held 4 m up, she stays; walking back off the ladder is a fall from there', `${holds}/${n} held, ${drops}/${n} fell`)
+}
+
+console.log('\naltar eggs')
+{
+  // Two clients' Palisades over one room's ledger, keyed as main.js keys the altar egg.
+  const loot = new Loot()
+  const bit = (s) => place('l', (s.rx + 0x8000) * 0x10000 + (s.rz + 0x8000))
+  const eggLedger = { taken: (s) => loot.taken(bit(s), 2), take: (s) => loot.take(bit(s), 2) }
+  const geometry = new THREE.SphereGeometry(0.5)
+  const material = new THREE.MeshStandardMaterial()
+  const client = () => Object.assign(Object.create(Palisades.prototype), {
+    labyrinths, field, eggLedger, egg: { geometry, bounds: { height: 1 } }, eggMaterial: material, eggScale: 0.5, altarEggs: [],
+    eggs: new THREE.InstancedMesh(geometry, material, 3),
+    active: new Map(sites.slice(0, 2).map((s) => [s.rx * 0x10000 + s.rz, { site: s }])),
+  })
+  const mine = client(), theirs = client()
+  mine._placeEggs()
+  theirs._placeEggs()
+  const [e] = mine.altarEggs
+  const top = altarY(labyrinths.mazeOf(e.site), (x, z) => field.heightAt(x, z)) + ALTAR.height
+  check(mine.altarEggs.length === 2 && mine.eggs.count === 2 && mine.eggs.visible && Math.abs(e.y - 0.25 - top) < 0.05, 'each placed labyrinth draws an egg resting on its altar', `${mine.eggs.count} eggs, ${(e.y - 0.25 - top).toFixed(3)} m off the plinth`)
+  const hit = mine.pickAt(e.x + 0.6, e.y + 0.2, e.z, 0.6, 2)
+  check(hit !== null && hit.egg === e && mine.pickAt(e.x + 3, e.y, e.z, 0.6, 2) === null && mine.pickAt(e.x, e.y, e.z, 0.6, 0.4) === null, 'a hand beside the altar finds its egg; one 3 m off, or capped under its size, does not')
+  const rec = mine.take(hit, 2)
+  check(rec.kind === 'egg' && rec.stowable && rec.size === 0.5 && rec.color.length === 3 && rec.material === material, 'taken, it is a stowable dragon egg in her hand, tinted its altar\'s colour', `${rec.name}, ${rec.size} m`)
+  check(loot.taken(bit(e.site), 2) && mine.altarEggs.length === 1 && mine.eggs.count === 1 && mine.pickAt(e.x, e.y, e.z, 0.6, 2)?.egg !== e, 'the ledger holds it, and that altar draws and offers no egg')
+  const stale = theirs.altarEggs.find((t) => t.site === e.site)
+  check(throws(() => theirs.take({ egg: stale }, 2)), 'a client still drawing it cannot take it a second time')
+  theirs._placeEggs()
+  check(theirs.altarEggs.length === 1 && !theirs.altarEggs.some((t) => t.site === e.site), 'and re-placed off the shared ledger, it draws only the other altar\'s egg')
+  const reloaded = new Loot()
+  reloaded.load(loot.save())
+  check(reloaded.taken(bit(e.site), 2), 'the taken egg survives a save and reload of the ledger')
 }
 
 console.log(failures === 0 ? '\nall labyrinth checks passed' : `\n${failures} labyrinth check(s) FAILED`)

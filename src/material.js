@@ -1269,9 +1269,9 @@ export const facingNormal = (k) => /* glsl */ `
 
 // `leafThrough`: a leaf whose authored normal faces the ground is lit as if it
 // faced the sky, its world-up component mirrored and scaled by `through`. A
-// prop that can be turned over -- a fern carried, dropped and rolled -- would
-// otherwise hand the lighting a downward normal: dotNL 0 from the sun and the
-// hemisphere's near-black ground colour, so the leaves go black in the hand.
+// leaf turned toward the ground would otherwise hand the lighting a downward
+// normal: dotNL 0 from the sun and the hemisphere's near-black ground colour,
+// so the leaves go black.
 // `through` < 1 mirrors to a flatter angle, so a seen-through leaf still reads
 // dimmer than an upturned one. The horizontal component is kept, so the leaves
 // keep their spread against the sun. World up in VIEW space, since `normal` is:

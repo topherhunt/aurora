@@ -18,6 +18,8 @@ export const HEAD = 2.0
 export const RAIL_H = 1.0
 // Stone for what she must not step onto -- tables, desks, rails -- stands this high whatever it looks: over her 1.2 m reach (walk.js WALK.reach), which would otherwise walk her up onto the dinner.
 export const BLOCK = 1.3
+// An inn's storage chest: half-length, half-depth and height in metres, the box its GLB is fitted to.
+export const STORAGE_CHEST = { hx: 0.5, hz: 0.3, top: 0.62 }
 export const CELL = 0.1
 // The walking grid keeps this many cells of body clear of anything solid.
 const BODY = 3
@@ -1087,6 +1089,8 @@ export function rollTownInterior({ seed, index, plan, wealth, shop = null, cella
       // The counter takes the hall first unless that leaves the house no table.
       if (shop === null) meals()
       else if (!tx(0, () => counter(rm, false) && meals())) { meals(); counter(rm, true) }
+      // The inn's storage chest (main.js draws it from its GLB and opens the shared chest panel on it), placed before the tables fill the floor.
+      if (shop === 'inn' && ![rm, ...rooms.filter((r) => r.level === 0 && r !== rm)].some((r) => standing(r, 'storage-chest', STORAGE_CHEST.hx, STORAGE_CHEST.hz, STORAGE_CHEST.top, {}, { front: 0.8 }))) throw new Error(`rollTownInterior: inn ${index} has no wall downstairs for its storage chest`)
       // An inn's taproom takes tables until its floor is full: a table tries only a dozen spots, so one miss is not yet full.
       if (shop === 'inn') { for (let n = 0, miss = 0; n < 8 && miss < 4;) if (table(rm, 0.12)) n++; else miss++ }
       else if (many) { table(rm, 0.13); if (chance(0.5)) table(rm, 0.12) }

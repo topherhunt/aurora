@@ -90,7 +90,7 @@ export function installLogShip() {
   })
   window.addEventListener('unhandledrejection', (e) => {
     const r = e.reason
-    push('error', `unhandled rejection: ${r instanceof Error ? r.message : fmt(r)}`, r instanceof Error ? r.stack : undefined)
+    push('error', `unhandled rejection: ${r instanceof Error ? r.message : describeReason(r)}`, r instanceof Error ? r.stack : undefined)
   })
   window.addEventListener('pagehide', flush)
   push('log', `log-ship: session start ${navigator.userAgent}`)
@@ -117,6 +117,26 @@ export function reportLog(message) {
   console.log(message)
   if (import.meta.env.DEV) shipLog(message)
   else postLog(message, 'log')
+}
+
+/** What a rejection's non-Error reason was, for a log line: its type and value, and for an Event its type and target, which is usually all that names the failed load or call. */
+export function describeReason(r) {
+  if (r === null || r === undefined) return String(r)
+  if (typeof r !== 'object') return `${typeof r} ${String(r).slice(0, 200)}`
+  const name = r.constructor?.name ?? 'Object'
+  if (typeof Event !== 'undefined' && r instanceof Event) {
+    const t = r.target
+    const where = t ? ` on ${t.constructor?.name ?? 'target'}${t.src || t.responseURL || t.url ? ` ${t.src || t.responseURL || t.url}` : ''}` : ''
+    const msg = r.message ? ` "${r.message}" at ${r.filename}:${r.lineno}:${r.colno}` : ''
+    return `${name} '${r.type}'${where}${msg}`
+  }
+  let json
+  try {
+    json = JSON.stringify(r)
+  } catch {
+    json = '(unserializable)'
+  }
+  return `${name} ${String(json).slice(0, 200)}`
 }
 
 /** The error that just ended the session. A headset crash leaves nothing else behind, so a deployed build posts its stack to the relay's /log, as level 'warn' prefixed FATAL; dev already ships it through console.error. Call it once per crash. */

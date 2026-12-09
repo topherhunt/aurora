@@ -18,6 +18,7 @@ import { Surface } from '../caves/surface.js'
 import { veinList } from '../caves/veins.js'
 import { VeinLayer } from './veins.js'
 import { CaveSpiders } from './cave-spiders.js'
+import { dropsTier } from '../caves/stream.js'
 import { CHUNK, LODS, CULL_M, drawnLod, drawnRegions, chunkGap, lightsIn, rockAt, ROCK_AT } from '../caves/mesh.js'
 import { shoreMesh, streamMesh } from '../caves/water.js'
 import { WATER, RIPPLE_GLSL } from '../../water.js'
@@ -415,6 +416,8 @@ const DRIP_VARIANTS = 1
 const DRIP_SEED = 150552
 // Every prop ladder is re-picked each time her eye moves PICK_STEP metres or her region changes.
 const PICK_STEP = 2
+// Metres her eye moves before the worker hears where she is (stream.js FETCH_M is the slack it has to keep up).
+const STREAM_STEP = 4
 // Texels of each variant's column in the card atlas.
 const CARD_W = 32, CARD_H = 64
 // `seed`'s dripstone, or with `coarse` every other side and ring of the same vertices (about 120 triangles): its far mesh rung, the same shape.
@@ -544,15 +547,19 @@ export class CaveRoom {
     this.marksWaiting = 0
     this.marksFresh = false
     this.marksAt = 0
-    // key -> { x, y, z (the chunk's centre), surface: tier 0's { pos, index } or null, lods: [per LODS tier, null until it arrives or if empty there, else { id, region } per region: an instance in `rock`] }.
+    // key -> { x, y, z (the chunk's centre), surface: tier 0's { pos, index } or null, lods: [per LODS tier, null until it arrives, if empty there or once dropped, else { id, geo, region, v, n } per region: an instance in `rock`] }.
     this.chunks = new Map()
     // Chalk lies on the tier-0 triangles drawn here, not on the field they were cut from.
     this.surface = new Surface((key) => {
       const c = this.chunks.get(key)
       return c === undefined ? null : c.surface
     })
-    // Every chunk's rock in one multi-draw. Its instance matrices stay identity: VERT reads modelMatrix only, so a transform set here would cull but not move.
-    this.rockUsed = { v: 0, i: 0, mv: 1 << 18, mi: 1 << 19 }
+    // Every chunk's rock in one multi-draw. Its instance matrices stay identity: VERT reads modelMatrix only, so a transform set here would cull but not move. `rockUsed`: the next free vertex and index (v, i), those held by live tiers (lv, li), and the buffers' sizes (mv, mi).
+    this.rockUsed = { v: 0, i: 0, lv: 0, li: 0, mv: 1 << 18, mi: 1 << 19 }
+    // The worker's feed (main.js): stream(at, drops) with her cave-local position and the [key, lod]s dropped since, called once she has moved STREAM_STEP or a tier is dropped. Null when nothing streams (the gate).
+    this.stream = null
+    this.streamAt = null
+    this.dropped = []
     this.rock = new THREE.BatchedMesh(1024, this.rockUsed.mv, this.rockUsed.mi, this.material)
     this.rock.frustumCulled = false
     this.rock.matrixAutoUpdate = false
@@ -563,7 +570,7 @@ export class CaveRoom {
     this._water(plan.waters)
     this.probe.exclude(...this.waterMeshes)
     this.mined = new Set()
-    this.veins = new VeinLayer(this.group, this.uniforms, COMMON, veinList(plan))
+    this.veins = new VeinLayer(this.group, oy, veinList(plan))
     this.spiders = new CaveSpiders(this.group, this.uniforms, COMMON, plan, oy)
     this.spiderT = null
     this._mouths(plan.graph)
@@ -640,11 +647,12 @@ export class CaveRoom {
         g.setAttribute(k, new THREE.BufferAttribute(out, size))
       }
       g.setIndex(new THREE.BufferAttribute(index, 1))
-      parts.push({ id: this._addRock(g, from.length, count), region: m.parts[p] })
+      parts.push({ ...this._addRock(g, from.length, count), region: m.parts[p], v: from.length, n: count })
     }
     const [i, j, k] = m.key.split(',').map(Number)
     if (!this.chunks.has(m.key)) this.chunks.set(m.key, { x: (i + 0.5) * CHUNK, y: (j + 0.5) * CHUNK, z: (k + 0.5) * CHUNK, surface: null, lods: LODS.map(() => null) })
     const chunk = this.chunks.get(m.key)
+    if (chunk.lods[m.lod] !== null) throw new Error(`CaveRoom: tier ${m.lod} of chunk ${m.key} arrived twice`)
     chunk.lods[m.lod] = parts
     if (m.lod === 0) {
       chunk.surface = { pos: m.position, index: m.index }
@@ -653,19 +661,41 @@ export class CaveRoom {
     }
   }
 
-  // Geometry `g` (`v` vertices, `n` indices) as a hidden instance in `rock`, its buffers doubled when full.
+  // Geometry `g` (`v` vertices, `n` indices) as a hidden instance in `rock`: { id (instance), geo (geometry) }. BatchedMesh only appends, so once full the dropped tiers' space is compacted out (optimize) first, and the buffers doubled while that leaves them over three quarters full, so a room at its working size does not compact on every chunk.
   _addRock(g, v, n) {
     const b = this.rock, u = this.rockUsed
-    let mv = u.mv, mi = u.mi
-    while (u.v + v > mv) mv *= 2
-    while (u.i + n > mi) mi *= 2
-    if (mv !== u.mv || mi !== u.mi) { b.setGeometrySize(mv, mi); u.mv = mv; u.mi = mi }
+    if (u.v + v > u.mv || u.i + n > u.mi) {
+      if (u.v > u.lv || u.i > u.li) { b.optimize(); u.v = u.lv; u.i = u.li }
+      let mv = u.mv, mi = u.mi
+      while ((u.v + v) * 4 > mv * 3) mv *= 2
+      while ((u.i + n) * 4 > mi * 3) mi *= 2
+      if (mv !== u.mv || mi !== u.mi) { b.setGeometrySize(mv, mi); u.mv = mv; u.mi = mi }
+    }
     if (b.instanceCount >= b.maxInstanceCount) b.setInstanceCount(b.maxInstanceCount * 2)
     u.v += v
     u.i += n
-    const id = b.addInstance(b.addGeometry(g))
+    u.lv += v
+    u.li += n
+    const geo = b.addGeometry(g)
+    const id = b.addInstance(geo)
     b.setVisibleAt(id, false)
-    return id
+    return { id, geo }
+  }
+
+  // Tier `l` of chunk `key` out of `rock`, owed back to the worker in `dropped`.
+  _dropTier(key, c, l) {
+    const u = this.rockUsed
+    for (const p of c.lods[l]) {
+      this.rock.deleteGeometry(p.geo)
+      u.lv -= p.v
+      u.li -= p.n
+    }
+    c.lods[l] = null
+    if (l === 0) {
+      c.surface = null
+      this.surface.drop(key)
+    }
+    this.dropped.push([key, l])
   }
 
   /** Her region, from the prim nearest her eye; kept while the eye is out of every prim's reach. */
@@ -970,6 +1000,7 @@ export class CaveRoom {
     this.uniforms.uTime.value = t % 1024
     this.spiders.update(this.spiderT === null ? 0 : Math.max(0, Math.min(t - this.spiderT, 0.1)), eye, this.uniforms.uTorch.value, feet)
     this.spiderT = t
+    this.veins.update(this.uniforms.uTorch.value, this.uniforms.uTorchInvReach.value)
     const ly = eye.y - this.oy
     if (this.marksWaiting > 0 && this.marksFresh && t - this.marksAt >= 1) {
       this.marksAt = t
@@ -978,13 +1009,20 @@ export class CaveRoom {
     }
     const region = flying ? -1 : this._regionAt(eye.x, ly, eye.z)
     const shown = flying ? this.everyRegion : drawnRegions(this.plan.graph, region)
-    for (const c of this.chunks.values()) {
+    for (const [key, c] of this.chunks) {
       const d = chunkGap(c, eye.x, ly, eye.z)
+      for (let l = 0; l < LODS.length; l++) if (c.lods[l] !== null && dropsTier(l, d)) this._dropTier(key, c, l)
       const lod = drawnLod(c.lods, flying ? Math.min(d, CULL_M - 1) : d)
       for (let l = 0; l < LODS.length; l++) {
         if (c.lods[l] === null) continue
         for (const { id, region } of c.lods[l]) this.rock.setVisibleAt(id, l === lod && shown.has(region))
       }
+    }
+    const s = this.streamAt
+    if (this.stream !== null && (this.dropped.length > 0 || s === null || (s.x - eye.x) ** 2 + (s.y - ly) ** 2 + (s.z - eye.z) ** 2 > STREAM_STEP * STREAM_STEP)) {
+      this.streamAt = { x: eye.x, y: ly, z: eye.z }
+      this.stream(this.streamAt, this.dropped)
+      this.dropped = []
     }
     this.waterMaterial.side = submerged ? THREE.BackSide : THREE.FrontSide
     for (const m of this.waterMeshes) {

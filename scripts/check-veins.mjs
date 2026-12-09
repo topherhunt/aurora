@@ -2,14 +2,14 @@
 //
 //   node scripts/check-veins.mjs
 //
-// What this can NOT check is how they look or that the shader compiles; shoot a screenshot for that.
+// What this can NOT check is how they look; shoot a screenshot for that.
 
 import THREE from '../src/three-instance.js'
 import { planCave } from '../src/v2/caves/build.js'
 import { columnAt } from '../src/v2/caves/props.js'
 import { buildNet, shortest, nearestVertex } from '../src/v2/caves/route.js'
 import { veinsOf, routeFrom, veinList, VEINS, GEMS } from '../src/v2/caves/veins.js'
-import { VeinLayer } from '../src/v2/render/veins.js'
+import { VeinLayer, VEIN_SINK } from '../src/v2/render/veins.js'
 
 let failures = 0
 function check(ok, title, detail = '') {
@@ -117,23 +117,34 @@ for (const sys of SYSTEMS) {
   try { routeFrom({ plan, oy: OY }, from, 'exit') } catch { threw = true }
   check(threw, `${tag}: a system with no mined set throws`)
 
-  // The draw.
+  // The draw: each kind as its item's own mesh and material, only while a torch reaches it.
   const group = new THREE.Group()
-  const layer = new VeinLayer(group, {}, '', list)
-  const full = layer.tris
-  const hide = new Set(list.slice(0, 20).map((v) => v.id))
-  layer.setMined(hide)
-  check(full > 0 && layer.tris < full && group.children.length === 1 && group.children[0].geometry.getAttribute('position').count === layer.tris * 3, `${tag}: setMined redraws without the taken veins`, `${full} -> ${layer.tris} triangles`)
-  const sh = layer.mesh.geometry.getAttribute('shine')
-  let gemTris = 0
-  for (let i = 0; i < sh.count; i++) if (sh.getX(i) === 1) gemTris++
-  layer.setMined(new Set())
-  const sh2 = layer.mesh.geometry.getAttribute('shine')
-  let g2 = 0
-  for (let i = 0; i < sh2.count; i++) if (sh2.getX(i) === 1) g2++
-  check(g2 / 3 > 0 && g2 < sh2.count, `${tag}: gems carry the glint flag and ore does not`, `${g2 / 3} gem triangles of ${layer.tris}`)
-  console.log(`       ${tag}: ${list.length} veins, ${full} triangles, 1 draw call`)
+  const layer = new VeinLayer(group, OY, list)
+  const torches = Array.from({ length: 4 }, () => new THREE.Vector4())
+  const inv = new Float32Array(4).fill(1 / 15)
+  layer.update(torches, inv)
+  check(group.children.length === 0, `${tag}: nothing is drawn before the item looks land`)
+  const worn = new Map(Object.keys(byKind).map((k) => [k, { geometry: new THREE.BoxGeometry(1, 2, 0.5), material: new THREE.MeshLambertMaterial() }]))
+  for (const g of worn.values()) g.geometry.computeBoundingBox()
+  layer.setLooks(worn)
+  const kinds = new Set(list.map((v) => v.kind))
+  check(group.children.length === kinds.size && group.children.every((m) => m.geometry === worn.get(m.name.replace('cave-vein-', '')).geometry && m.material === worn.get(m.name.replace('cave-vein-', '')).material), `${tag}: one instanced mesh per kind, wearing that item's geometry and material`, `${kinds.size} kinds`)
+  layer.update(torches, inv)
+  check(layer.drawn === 0, `${tag}: with every torch out no vein is drawn`)
+  const v0 = list[0]
+  torches[0].set(v0.x + 2, v0.y + OY, v0.z, 1)
+  layer.update(torches, inv)
+  const lit = layer.drawn
+  const reached = list.filter((v) => Math.hypot(v.x - v0.x - 2, v.y - v0.y, v.z - v0.z) < 16)
+  check(lit > 0 && lit === layer.veins.filter((p) => reached.some((v) => v.id === p.id)).reduce((n, p) => n + p.pieces.length, 0), `${tag}: a torch draws the pieces of the veins within its reach`, `${reached.length} veins, ${lit} pieces`)
+  layer.setMined(new Set([v0.id]))
+  layer.update(torches, inv)
+  check(layer.drawn === lit - layer.veins[0].pieces.length, `${tag}: a mined vein is no longer drawn`)
+  const piece = layer.veins[0].pieces[0]
+  const n = new THREE.Vector3(v0.nx, v0.ny, v0.nz).normalize()
+  check(Math.abs(piece.at.clone().sub(new THREE.Vector3(v0.x, v0.y, v0.z)).dot(n) + VEIN_SINK * piece.size) < 1e-6, `${tag}: a piece sinks part way into the wall`)
   layer.dispose()
+  check(group.children.length === 0, `${tag}: dispose takes the meshes away`)
 }
 
 console.log(`\nall systems ${all} veins; kinds ${JSON.stringify(byKind)}`)

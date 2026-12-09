@@ -188,12 +188,17 @@ function typicalModel(labyrinths, posts, meshes) {
 }
 
 export class Palisades {
-  /** `labyrinths` is the biome's Labyrinths, `field` the ground the posts stand on, `cards` the LitterCards that draw the posts' far band, `egg` the altars' egg (roosts.js loadEggBank), `light` lighting.js's uniforms, whose labyrinth glow this keeps. */
-  constructor(scene, { labyrinths, field, textures, patch, cards, egg, light }) {
+  /** `labyrinths` is the biome's Labyrinths, `field` the ground the posts stand on, `cards` the LitterCards that draw the posts' far band, `egg` the altars' egg (roosts.js loadEggBank), `light` lighting.js's uniforms, whose labyrinth glow this keeps. `eggLedger` is `{ taken(site), take(site) }`, the loot ledger's record of a site's altar egg: take(site) is false when the room took it first. */
+  constructor(scene, { labyrinths, field, textures, patch, cards, egg, light, eggLedger }) {
     if (POST.radius !== POST_R) throw new Error(`Palisades: the post's radius ${POST.radius} is not the labyrinths' wall half width ${POST_R}`)
     if (POST.height !== POST_HEIGHT) throw new Error(`Palisades: the post's height ${POST.height} is not the labyrinths' ${POST_HEIGHT}`)
     if (!egg) throw new Error('Palisades: needs the egg the altars carry')
+    if (typeof eggLedger?.taken !== 'function' || typeof eggLedger?.take !== 'function') throw new Error('Palisades: needs the eggLedger that says which altar eggs are taken')
     this.labyrinths = labyrinths
+    this.egg = egg
+    this.eggLedger = eggLedger
+    // The altar eggs drawn, in instance order: { site, x, y, z, color }.
+    this.altarEggs = []
     this.field = field
     this.textures = textures
     this.material = createPropMaterial(textures, { vertexColors: true })
@@ -294,7 +299,7 @@ export class Palisades {
     if (changed) {
       this._placeFixtures()
       this._liveGlow()
-    }
+    } else if (this.altarEggs.some((e) => this.eggLedger.taken(e.site))) this._placeEggs()
     if (changed || Math.hypot(eye.x - this._eye.x, eye.z - this._eye.z) > REBUCKET) {
       this._eye.copy(eye)
       this._rebucket()
@@ -376,16 +381,12 @@ export class Palisades {
         const top = x === m.beacon[0] && z === m.beacon[1] ? BEACON.height : TORCH_POLE.height
         this.torches.push({ x, y: ground(x, z) + top, z, phase: (x * 0.37 + z * 0.61) % TAU })
       }
-      const al = m.altar
-      _q.setFromAxisAngle(_along.set(al.ux, 0, al.uz), 0.12)
-      this.eggs.setMatrixAt(c.plinths - 1, _m.compose(_p.set(al.x, altarY(m, ground) + ALTAR.height + EGG_TALL / 2 - 0.03, al.z), _q, _s.setScalar(this.eggScale)))
-      this.eggs.setColorAt(c.plinths - 1, _c.setHex(EGG_TINTS[(a.site.rx * 7 + a.site.rz * 13 + 1000) % EGG_TINTS.length][1]))
     }
     if (this.torches.length > TORCHES) throw new Error(`Palisades: ${this.torches.length} torches in reach, room for ${TORCHES}`)
     this.flames.count = 0
     this.torches.forEach((t, i) => this.flames.place(i, t.x, t.y, t.z, { ...FLAME, phase: t.phase }))
     for (const kind in meshes) meshes[kind].count = c[kind]
-    this.eggs.count = c.plinths
+    this._placeEggs()
     const { geometry } = netGeometry(scaffolds, ground)
     this.net.geometry.dispose()
     this.net.geometry = geometry ?? new THREE.BufferGeometry()
@@ -395,6 +396,63 @@ export class Palisades {
       f.instanceMatrix.needsUpdate = true
       if (f.instanceColor) f.instanceColor.needsUpdate = true
     }
+  }
+
+  // The egg on each placed labyrinth's altar that the ledger has not seen taken.
+  _placeEggs() {
+    const ground = (x, z) => this.field.heightAt(x, z)
+    this.altarEggs.length = 0
+    for (const a of this.active.values()) {
+      if (this.eggLedger.taken(a.site)) continue
+      const m = this.labyrinths.mazeOf(a.site)
+      const al = m.altar
+      const y = altarY(m, ground) + ALTAR.height + EGG_TALL / 2 - 0.03
+      _q.setFromAxisAngle(_along.set(al.ux, 0, al.uz), 0.12)
+      _c.setHex(EGG_TINTS[(a.site.rx * 7 + a.site.rz * 13 + 1000) % EGG_TINTS.length][1])
+      this.eggs.setMatrixAt(this.altarEggs.length, _m.compose(_p.set(al.x, y, al.z), _q, _s.setScalar(this.eggScale)))
+      this.eggs.setColorAt(this.altarEggs.length, _c)
+      this.altarEggs.push({ site: a.site, x: al.x, y, z: al.z, color: [_c.r, _c.g, _c.b] })
+    }
+    this.eggs.count = this.altarEggs.length
+    this.eggs.visible = this.eggs.count > 0
+    this.eggs.instanceMatrix.needsUpdate = true
+    if (this.eggs.instanceColor) this.eggs.instanceColor.needsUpdate = true
+  }
+
+  // -- the altar egg in her hand (hands.js, through main.js's egg source with the roosts') --
+
+  /** The altar egg nearest (x, y, z) within `reach` metres of its shell and under `maxSize` tall: `{ dist, size, x, y, z, egg }`, or null. */
+  pickAt(x, y, z, reach, maxSize) {
+    if (EGG_TALL >= maxSize) return null
+    let best = null
+    for (const egg of this.altarEggs) {
+      const d = Math.hypot(egg.x - x, egg.y - y, egg.z - z) - EGG_TALL / 2
+      if (d < reach && (best === null || d < best.dist)) best = { dist: Math.max(0, d), size: EGG_TALL, x: egg.x, y: egg.y, z: egg.z, egg }
+    }
+    return best
+  }
+
+  /** Lift a pickAt() hit's egg off its altar into the ledger, and the record hands.js holds. */
+  take(hit, stowMax) {
+    if (!this.altarEggs.includes(hit.egg)) throw new Error('Palisades.take: that altar egg is not drawn')
+    if (!this.eggLedger.take(hit.egg.site)) throw new Error(`Palisades.take: the altar egg of ${hit.egg.site.rx},${hit.egg.site.rz} was taken already`)
+    this._placeEggs()
+    return {
+      kind: 'egg',
+      name: 'dragon egg',
+      size: EGG_TALL,
+      geometry: this.egg.geometry,
+      material: this.eggMaterial,
+      color: hit.egg.color,
+      scale: [this.eggScale, this.eggScale, this.eggScale],
+      stowable: EGG_TALL < stowMax,
+    }
+  }
+
+  /** The geometry and material a packed egg record is drawn with. */
+  dress(slot) {
+    if (slot.kind !== 'egg') throw new Error(`Palisades.dress: not an egg, ${slot.kind}`)
+    return { geometry: this.egg.geometry, material: this.eggMaterial }
   }
 
   // Hand each placed labyrinth's ground glow to its live torches (hearth-light.js LABYRINTH_GLOW).

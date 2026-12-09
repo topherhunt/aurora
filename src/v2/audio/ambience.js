@@ -146,6 +146,9 @@ export const SOUNDS = {
   uiOpen: 'sounds/ui-open-backpack.mp3',
   uiClose: 'sounds/ui-close-backpack.mp3',
   uiPop: 'sounds/ui-pop.mp3',
+  // An inn's storage chest (main.js openChest / closeChest).
+  chestOpen: 'sounds/chest-open.mp3',
+  chestClose: 'sounds/chest-close.mp3',
   // A castle ward (main.js pressRunes, audio/ward-hum.js): a wrong code's cast, the unlocking, and the hum near a shut ward.
   wardCast: 'sounds/effect-magic-spellcast1.mp3',
   wardUnlock: 'sounds/effect-magic-unlock.mp3',

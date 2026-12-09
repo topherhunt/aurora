@@ -43,6 +43,37 @@ export const HOLDS = {
 }
 export const itemUrl = (kind) => `gen-props/items/${kind}.glb`
 
+// How a shipped kind is drawn over its texture, whose bake alone reads as dull rock. `ramp` [dark, light, from, to] remaps the texture's
+// linear luminance from..to (about its 5th..95th percentile) onto two linear colours, keeping its relief and losing its hue; `spec` is the
+// glint's linear colour and `shine` its Phong exponent, under the sun and the torch alike (main.js patchTool's torchFacing). A kind with no
+// look is a plain Lambert. A cave's veins wear these too (render/veins.js).
+const GLINT = [0.4, 0.4, 0.4]
+export const LOOKS = {
+  coin: { ramp: [[0.3, 0.15, 0.03], [1, 0.72, 0.26], 0.06, 0.18], spec: [0.85, 0.65, 0.3], shine: 60 },
+  'bog-iron': { ramp: [[0.06, 0.025, 0.01], [0.5, 0.22, 0.08], 0.03, 0.15], spec: [0.05, 0.04, 0.03], shine: 8 },
+  lodestone: { ramp: [[0.03, 0.035, 0.045], [0.28, 0.3, 0.34], 0.012, 0.055], spec: [0.2, 0.22, 0.25], shine: 20 },
+  jade: { ramp: [[0.02, 0.09, 0.04], [0.22, 0.55, 0.3], 0.06, 0.12], spec: [0.25, 0.3, 0.27], shine: 40 },
+  ruby: { ramp: [[0.12, 0.005, 0.01], [0.85, 0.06, 0.09], 0.015, 0.16], spec: GLINT, shine: 120 },
+  sapphire: { ramp: [[0.005, 0.02, 0.15], [0.15, 0.35, 0.95], 0.025, 0.28], spec: GLINT, shine: 120 },
+  diamond: { ramp: [[0.3, 0.34, 0.4], [0.92, 0.95, 1], 0.09, 0.29], spec: GLINT, shine: 120 },
+}
+
+function lookMaterial(map, look) {
+  if (!look) return new THREE.MeshLambertMaterial({ map })
+  const material = new THREE.MeshPhongMaterial({ map, specular: new THREE.Color(...look.spec), shininess: look.shine })
+  const [dark, light, from, to] = look.ramp
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.uRampDark = { value: new THREE.Vector3(...dark) }
+    shader.uniforms.uRampLight = { value: new THREE.Vector3(...light) }
+    shader.uniforms.uRampSpan = { value: new THREE.Vector2(from, to) }
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform vec3 uRampDark;\nuniform vec3 uRampLight;\nuniform vec2 uRampSpan;')
+      .replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb = mix( uRampDark, uRampLight, smoothstep( uRampSpan.x, uRampSpan.y, dot( diffuseColor.rgb, vec3( 0.2126, 0.7152, 0.0722 ) ) ) );')
+  }
+  material.customProgramCacheKey = () => 'item-ramp'
+  return material
+}
+
 const PILE_MAX = 6
 // Metres past which a spot is not drawn: a coin is under a pixel well inside it.
 const SIGHT = 60
@@ -82,7 +113,7 @@ export class Items {
     geo.scale(s, s, s)
     geo.computeBoundingBox()
     geo.computeBoundingSphere()
-    this.wearBuilt(kind, geo, new THREE.MeshLambertMaterial({ map: asset.map }))
+    this.wearBuilt(kind, geo, lookMaterial(asset.map, LOOKS[kind]))
   }
 
   /** A kind's mesh, already centred and ITEMS[kind].size long. */

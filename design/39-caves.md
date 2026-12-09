@@ -16,7 +16,7 @@ Cave mouths stand at the feet of cliffs. Walking a couple of metres into one fad
 | `caves/field.js` | the signed distance field the graph describes |
 | `caves/props.js`, `caves/regions.js` | what stands in the cave, and each region's look |
 | `caves/build.js` | `planCave`: graph, field, props, lights and the doors, from `{ seed, entries }` |
-| `caves/mesh.js`, `caves/worker.js` | surface nets per 16 m chunk, in a worker, nearest chunks first |
+| `caves/mesh.js`, `caves/worker.js`, `caves/stream.js` | surface nets per 16 m chunk, in a worker, streamed round her nearest first |
 | `caves/walk.js` | `CaveWalk`: the walk surface read off the field |
 | `render/cave-room.js` | the system drawn: chunks, instanced props, water, chalk |
 | `caves/chalk.js`, `render/chalk.js` | chalk strokes: codec, store, pens, ribbons; the lumps as a hands source |
@@ -60,7 +60,7 @@ Nodes are `mouth`, `junction`, `chamber` and `cavern`. Each mouth gets a throat 
 
 **LOD and regions.** Every chunk is meshed once at 0.5 m and every tier vertex-clustered from that, its seam rows clustered at 1 m along the face whatever the tier, so a chunk's seam vertices are identical at every tier and neighbours at different tiers meet without a crack (the gate checks it). The hem is thus twice as fine as the 2 m tier and four times the 4 m; the seam fans are about half the coarse tiers' triangles. A seam vertex whose triangles a coarse tier would all collapse keeps them at full detail there, so none goes missing in one tier only. One mesh per region: 0.5 m within 10 m of her (gap to the chunk's box), 1 m clusters to 25 m, 2 m to 50 m, 4 m to `CULL_M` (80 m), nothing past it (`drawnLod`, shared by `CaveRoom` and the gate). Only her region and those it touches are drawn. Clear sightlines past 30 m are rare and the black fog hides most of what lies past 25 m, so the thin walls the coarse tiers drop do not show. The gate holds the triangles drawn from any node, counting every direction, under 120k; its systems peak around 110k, a great cavern's open floor among the heaviest. A full system meshes in about 115-170 s (7.3k-9.6k chunks) and plans in 1.9-3.3 s.
 
-**The worker** plans the same cave from `{ seed, entries }` and posts chunks nearest her arrival first, then 'near' once everything within `NEAR_M` is out; `enterCave` waits on 'near'. The main thread also runs `planCave` itself, for the walk and props.
+**The worker** plans the same cave from `{ seed, entries }` and streams what `ChunkStream` (stream.js) wants, nearest her first, each chunk's tiers in one message, then 'near' once everything within `NEAR_M` is out; `enterCave` waits on 'near', and re-entering a built system asks for it again from the new door. Every chunk's coarsest tier is kept for the whole system (flight draws it everywhere); a finer tier is fetched within `FETCH_M` (16 m) past the gap it is drawn to, and `CaveRoom` drops it past `DROP_M` (32 m) and hands the drop back with her position each `STREAM_STEP` (4 m). Holding every tier of a whole system once met ran a Quest tab out of memory (~0.17 MB a chunk, 7-10k chunks, before the GPU copy); streamed, a 4 km walk peaks at about 70 MB of rock buffers, about 17-34 MB in the browser. `rock` only appends, so `_addRock` compacts out dropped tiers (`optimize`) before it grows. `check-cave-stream` walks a system with stand-in meshes and holds the bound, the drawn tiers and the compaction. The main thread also runs `planCave` itself, for the walk and props.
 
 ## 5. Water
 
@@ -125,7 +125,7 @@ They are the woods' shipped spider (`shippedSpider()`, its `MESH_TIER` with `bak
 - The marks mesh rebuilds whole on every stroke commit; many strokes may hitch.
 - Chalk lumps come back on reload (`taken` is session only); things dropped in a cave are not kept once she leaves.
 - The arch does not collide; she can walk through its stones. Grass and ferns still grow in the notch.
-- Every chunk's finer LODs are held in GPU memory once met.
+- Chalk on a chunk whose finest tier was dropped waits (`marksWaiting`) until she is back within `FETCH_M` of it, so the next stroke's redraw leaves far marks out until then.
 - Torch shadows.
 - The chalk relay needs the server redeployed.
 - Not yet felt in a headset: how dark, how lost, VR chalk drawing.
