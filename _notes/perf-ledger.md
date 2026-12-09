@@ -55,6 +55,10 @@ Desktop headless boots at about 450 MB of JS heap and stays flat flying overworl
 - A forest-looking spot with birdsong showed no trees nearby after a long flight: either a treeless spot or the tree queue starved; check with `tmp/sched-order.mjs` style probes at that spot.
 
 ## Hitches (they cost more than the means)
+- Caves (Quest ambients 2026-12-08T13-57 to T14-57, ~50 fps base with sub-second dips; nothing streams in a cave, `parts` empty). Three causes, all fixed at desktop scale, unconfirmed on the headset until a new cave ambient:
+  - `probes` (= stepCave) ~37 ms once a second, up to 140-157 ms deep in: `routeFrom` x2 for the pets' leads floored the whole route to treasure and exit (`route.js` `onFloor`, ~5.5 ms desktop per 300-point route, growing with depth). Now floored only `CAVE_LEAD.ahead` along: 6.2 to 0.25 ms desktop (`tmp/route-time.mjs`).
+  - One-off 237-495 ms frames: shader programs first met mid-walk, +9 at the first water-probe faces (the non-XR render-target variants), a few more per new region. `CaveRoom.warm` compiles the room for the eyes and the probe cube behind the entry blackout; desktop walk of all 37 regions of system 0 then links 1 new program, was 9+ (`tmp/cave-programs-drive.mjs`). The XR/multiview variant is not verifiable headless.
+  - `_pick` every 2 m and on region change: 2-3 ms desktop over all 52,619 ladder rows and a full-buffer upload of 5.7 MB; now unshown regions skip before the distance test and only filled rows upload: 0.3 ms, 0.02 MB (`tmp/cave-pick-bytes.mjs`).
 - `probes` 4 to 5 ms on most windows in town and forest; `grass` 3 to 6 ms and `rocks` 2 to 7 ms tile growth while moving; `ferns` 2 to 4.5; `pebbles` 5 to 6 ms in the forest; a 79 ms `sky+ambience` frame; 15.9 ms `animals` spike; `other` (GC, A-Frame, GPU wait) 10 to 78 ms on single frames.
 
 ## Falsified (do not retry)

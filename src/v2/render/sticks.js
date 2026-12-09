@@ -316,7 +316,7 @@ export class Sticks {
       if (cdx > reach + CELL_M || cdz > reach + CELL_M) continue
       for (const id of cell.ids) {
         const d = this._dist(id, x, y, z)
-        if (d < bestD) { bestD = d; best = { dist: d, id, cell, size: LENGTH_M * this.k[id] } }
+        if (d < bestD) { bestD = d; best = { dist: d, id, cell, size: LENGTH_M * this.k[id], x: (this.ax[id] + this.bx[id]) / 2, y: (this.ay[id] + this.by[id]) / 2, z: (this.az[id] + this.bz[id]) / 2 } }
       }
     }
     return best

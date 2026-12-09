@@ -1300,7 +1300,7 @@ export class Ferns {
         const d = Math.hypot(this.instX[id] - x, this.instGround[id] - y, this.instZ[id] - z)
         if (d < bestD) {
           bestD = d
-          best = { dist: d, id, tile, k, size: span }
+          best = { dist: d, id, tile, k, size: span, x: this.instX[id], y: this.instGround[id] + span * 0.25, z: this.instZ[id] }
         }
       }
     }

@@ -1085,7 +1085,7 @@ export class Mushrooms {
         const d = Math.hypot(this.instX[id] - x, this.instY[id] + span * 0.5 - y, this.instZ[id] - z) - span * 0.5
         if (d < bestD) {
           bestD = d
-          best = { dist: Math.max(0, d), id, tile, k, size: span }
+          best = { dist: Math.max(0, d), id, tile, k, size: span, x: this.instX[id], y: this.instY[id] + span * 0.5, z: this.instZ[id] }
         }
       }
     }

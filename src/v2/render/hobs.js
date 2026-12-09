@@ -341,7 +341,7 @@ export class Hobs {
     for (const h of this.all) {
       if (h.held || h.gone || h.puppet === null || h.size >= maxSize) continue
       const d = Math.hypot(h.x - x, h.y + h.size * 0.3 - y, h.z - z) - h.size * 0.5
-      if (d < bestD) { bestD = d; best = { dist: Math.max(0, d), h, size: h.size } }
+      if (d < bestD) { bestD = d; best = { dist: Math.max(0, d), h, size: h.size, x: h.x, y: h.y + h.size * 0.3, z: h.z } }
     }
     return best
   }

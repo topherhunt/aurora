@@ -379,7 +379,7 @@ export class Pumpkins {
     for (const spot of this.spots) {
       if (spot.gone) continue
       const dist = Math.max(0, Math.hypot(spot.x - x, spot.y - y, spot.z - z) - R * spot.scale)
-      if (dist < reach && (best === null || dist < best.dist)) best = { dist, spot, size: SIZE_M * spot.scale }
+      if (dist < reach && (best === null || dist < best.dist)) best = { dist, spot, size: SIZE_M * spot.scale, x: spot.x, y: spot.y, z: spot.z }
     }
     return best
   }

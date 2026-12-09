@@ -1620,7 +1620,7 @@ ${FISH_GLSL}
         const d = Math.hypot(f.x - x, f.y - y, f.z - z) - f.size * 0.5
         if (d < bestD) {
           bestD = d
-          best = { dist: Math.max(0, d), sp, f, size: f.size }
+          best = { dist: Math.max(0, d), sp, f, size: f.size, x: f.x, y: f.y, z: f.z }
         }
       }
     }

@@ -174,6 +174,14 @@ const SLOPE_EPS = 0.2
 const UP = new THREE.Vector3(0, 1, 0)
 const between = (rand, [lo, hi]) => lo + (hi - lo) * rand()
 
+/** Whether two answers of Hands.aimed name one thing: the same loose thing, or one source's hits agreeing on every field but where they were asked from and where it is now. */
+export function sameThing(a, b) {
+  if (a.loose || b.loose) return a.loose === b.loose
+  if (a.src !== b.src) return false
+  for (const k in a.hit) if (k !== 'dist' && k !== 'x' && k !== 'y' && k !== 'z' && a.hit[k] !== b.hit[k]) return false
+  return true
+}
+
 export class Hands {
   /**
    * `walk.heightAt(x, z, y)` and `walk.normalAt(x, z)` are the ground a loose
@@ -267,7 +275,8 @@ export class Hands {
 
   /**
    * A bed or a creature layer that can be picked from, and the kind or kinds
-   * of record it hands out: pickAt(x, y, z, reach, maxSize) -> hit | null,
+   * of record it hands out: pickAt(x, y, z, reach, maxSize) -> hit | null, a hit
+   * being { dist, size, x, y, z } (x, y, z the thing's middle, world metres) and whatever take() needs, which also names the thing (sameThing);
    * take(hit, stowMax) -> record, dress(slot) -> { geometry, material, ground? } for a
    * packed slot of its kind (null while its asset has not landed; `ground`, a coarser geometry it is drawn with once not in her hand), and
    * release(record, x, y, z, head) -> boolean. One with drawn(name, record) gives its
@@ -581,12 +590,25 @@ export class Hands {
   pressRay(key, origin, dir, maxDist, head) {
     const hand = this._hand(key)
     if (hand.held) return this.press(key, head)
-    if (!(maxDist > 0)) throw new Error(`Hands.pressRay: maxDist must be positive, got ${maxDist}`)
+    const best = this._alongRay(origin, dir, maxDist)
+    if (!best) return null
+    this._take(hand, best)
+    return 'pick'
+  }
+
+  /** What an empty hand's press, and failing that its pressRay down the ray, would take: a _nearestAt answer, taking nothing; null for nothing or a full hand. */
+  aimed(key, origin, dir, maxDist) {
+    const hand = this._hand(key)
+    if (hand.held) return null
+    const p = this._point(hand)
+    return this._nearestAt(p.x, p.y, p.z, hand.reach * this.scale) || this._alongRay(origin, dir, maxDist)
+  }
+
+  _alongRay(origin, dir, maxDist) {
+    if (!(maxDist > 0)) throw new Error(`Hands: a ray's maxDist must be positive, got ${maxDist}`)
     for (let t = 0; t <= maxDist; t += RAY_STEP) {
       const best = this._nearestAt(origin.x + dir.x * t, origin.y + dir.y * t, origin.z + dir.z * t, RAY_STEP)
-      if (!best) continue
-      this._take(hand, best)
-      return 'pick'
+      if (best) return best
     }
     return null
   }
@@ -790,12 +812,13 @@ export class Hands {
       const hit = src.pickAt(x, y, z, reach, cap)
       if (!hit) continue
       if (!Number.isFinite(hit.size)) throw new Error(`Hands: a ${src.constructor.name} hit has no size to hold to the lift cap`)
+      if (!Number.isFinite(hit.x) || !Number.isFinite(hit.y) || !Number.isFinite(hit.z)) throw new Error(`Hands: a ${src.constructor.name} hit has no middle`)
       // Checked here too: not every source reads maxSize.
       if (hit.size < cap && (!best || hit.dist < best.hit.dist)) best = { src, hit }
     }
     for (const item of this.loose) {
       const d = Math.max(0, Math.hypot(item.x - x, item.y - y, item.z - z) - item.rec.size / 2)
-      if (d < reach && item.rec.size < cap && (!best || d < best.hit.dist)) best = { loose: item, hit: { dist: d } }
+      if (d < reach && item.rec.size < cap && (!best || d < best.hit.dist)) best = { loose: item, hit: { dist: d, size: item.rec.size, x: item.x, y: item.y, z: item.z } }
     }
     return best
   }

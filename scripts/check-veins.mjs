@@ -108,6 +108,10 @@ for (const sys of SYSTEMS) {
     checkRoute(x1, t1 ? t1[t1.length - 1] : from, `${tag}: the exit route is walkable floor in horizontal steps of 2.5 m or less`)
     const end = x1[x1.length - 1]
     check(mouths.some((m) => Math.hypot(m.x - end.x, m.z - end.z) < 3), `${tag}: the exit route ends at a mouth`)
+    const near = routeFrom(system, t1 ? t1[t1.length - 1] : from, 'exit', 3)
+    let ground = 0
+    for (let i = 1; i < near.length; i++) ground += Math.hypot(near[i].x - near[i - 1].x, near[i].z - near[i - 1].z)
+    check(near.length < x1.length && ground >= 3 && near.every((p, i) => p.x === x1[i].x && p.y === x1[i].y && p.z === x1[i].z), `${tag}: a route with a reach is the full route's start, at least that far across the ground`, `${near.length} of ${x1.length} points, ${ground.toFixed(1)} m`)
   }
   let threw = false
   try { routeFrom({ plan, oy: OY }, from, 'exit') } catch { threw = true }

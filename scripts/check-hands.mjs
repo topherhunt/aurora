@@ -18,7 +18,7 @@
 // that keeps growing; a bed that regrows what she took.
 
 import * as THREE from 'three'
-import { Hands, REACH_M, GRAB_MAX_M, STOW_MAX_M, LOOSE_MAX, ROLL_S, ROLL_MAX_S, ROLL_KICK, RAY_STEP, FLAP_S, FLAP_FADE_S, ZONE, ZONE_PULSE, EASE_S, POOL_CAP, OVER_CAP, CARRY_MAX, CARRIERS, UNPLACED_Y, KICK_S, KICK_BACK, KICK_FLIP, KICK_GROW, HOLD_OFFSET, THROW_MIN_MPS, THROW_GAIN, THROW_MAX_MPS, CURRENT_MPS } from '../src/v2/hands.js'
+import { Hands, sameThing, REACH_M, GRAB_MAX_M, STOW_MAX_M, LOOSE_MAX, ROLL_S, ROLL_MAX_S, ROLL_KICK, RAY_STEP, FLAP_S, FLAP_FADE_S, ZONE, ZONE_PULSE, EASE_S, POOL_CAP, OVER_CAP, CARRY_MAX, CARRIERS, UNPLACED_Y, KICK_S, KICK_BACK, KICK_FLIP, KICK_GROW, HOLD_OFFSET, THROW_MIN_MPS, THROW_GAIN, THROW_MAX_MPS, CURRENT_MPS } from '../src/v2/hands.js'
 import { Taken } from '../src/v2/taken.js'
 
 let failures = 0
@@ -61,7 +61,7 @@ class Source {
     for (const t of this.things) {
       if (t.size >= maxSize) continue
       const d = Math.hypot(t.x - x, t.y - y, t.z - z) - t.size / 2
-      if (d < reach && (!best || d < best.dist)) best = { dist: Math.max(0, d), t, size: t.size }
+      if (d < reach && (!best || d < best.dist)) best = { dist: Math.max(0, d), t, size: t.size, x: t.x, y: t.y, z: t.z }
     }
     return best
   }
@@ -342,6 +342,31 @@ const build = (wet = water) => {
   const loose = w.hands.loose.find((it) => it.state === 'still')
   const asked = w.src.taken.length
   check(loose !== undefined && w.hands.pressRay('right', { x: loose.x - 1, y: loose.y, z: loose.z }, dir, 2, w.head) === 'pick' && w.hands.loose.length === 1 && w.hands.holding('right') !== null && w.src.taken.length === asked, 'a loose thing on the ground is taken down a ray too, the bed not asked')
+}
+
+// --- what an empty hand aims at: what its press would take, nothing taken ---------
+{
+  const w = build()
+  w.src.things.length = 0
+  const near = thing('mushroom', 0, 1, 0, 0.2)
+  const along = thing('mushroom', 1.5, 1.6, 0, 0.2)
+  w.src.things.push(near, along)
+  const origin = { x: 0, y: 1.6, z: 0 }
+  const dir = { x: 1, y: 0, z: 0 }
+  w.at(5, 1, 5)
+  const a = w.hands.aimed('right', origin, dir, 2)
+  check(a !== null && a.hit.t === along && a.hit.x === 1.5 && w.src.taken.length === 0 && w.hands.holding('right') === null, 'out of reach of everything, the hand aims at the first thing down its ray, its middle given, and takes nothing', `${a?.hit.t?.x}`)
+  check(sameThing(a, w.hands.aimed('right', { x: 0.3, y: 1.6, z: 0 }, dir, 2)), 'asked again from further along, it is the same thing')
+  w.at(0, 1.1, 0)
+  const b = w.hands.aimed('right', origin, dir, 2)
+  check(b !== null && b.hit.t === near && !sameThing(a, b), 'a thing in the hand\'s reach is aimed at before one down the ray, and is another thing', `${b?.hit.t?.x}`)
+  w.hands.press('right', w.head)
+  check(w.hands.aimed('right', origin, dir, 2) === null, 'a full hand aims at nothing')
+  w.hands.drop('right', w.head)
+  let threw = false
+  w.hands.addSource({ pickAt: () => ({ dist: 0, size: 0.1 }), take() {}, dress() {} }, 'nomiddle')
+  try { w.hands.aimed('right', origin, dir, 2) } catch { threw = true }
+  check(threw, 'a source whose hit has no middle throws')
 }
 
 // --- a creature the source takes back leaves the hands ----------------------------

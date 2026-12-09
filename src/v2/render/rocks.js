@@ -4089,7 +4089,7 @@ class RockBed {
         const d = Math.hypot(this.instX[id] - x, this.instY[id] + m.height * scale * 0.5 - y, this.instZ[id] - z) - span * 0.5
         if (d < bestD) {
           bestD = d
-          best = { dist: Math.max(0, d), bed: this, tile: t, k, id, size: span }
+          best = { dist: Math.max(0, d), bed: this, tile: t, k, id, size: span, x: this.instX[id], y: this.instY[id] + m.height * scale * 0.5, z: this.instZ[id] }
         }
       }
     }

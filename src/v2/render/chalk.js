@@ -39,7 +39,7 @@ export class ChalkStones {
     this.room.chalkRows.forEach((c, i) => {
       if (this.room.chalkGone[i]) return
       const d = Math.max(0, Math.hypot(c.x - x, c.y + 0.04 - ly, c.z - z) - RADIUS_M)
-      if (d < bestD) { bestD = d; best = { dist: d, i, size: RADIUS_M * 2.6 } }
+      if (d < bestD) { bestD = d; best = { dist: d, i, size: RADIUS_M * 2.6, x: c.x, y: c.y + 0.04 + this.room.oy, z: c.z } }
     })
     return best
   }

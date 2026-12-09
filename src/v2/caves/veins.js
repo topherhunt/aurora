@@ -252,9 +252,9 @@ export function veinById(system, id) {
 }
 
 /**
- * The way on foot from the world point `from` to `to`, a polyline of world points along the floor, `from` first: `'treasure'` ends under the nearest vein or gem not in `system.mined` (nearest by walking), `'exit'` at the nearest mouth. Null when nothing is left to lead to or the way is shut.
+ * The way on foot from the world point `from` to `to`, a polyline of world points along the floor, `from` first: `'treasure'` ends under the nearest vein or gem not in `system.mined` (nearest by walking), `'exit'` at the nearest mouth. Null when nothing is left to lead to or the way is shut. With `reach`, only the way to its first point `reach` m or more along across the ground, since flooring the points is most of the cost.
  */
-export function routeFrom(system, from, to) {
+export function routeFrom(system, from, to, reach = Infinity) {
   checkSystem(system)
   if (to !== 'treasure' && to !== 'exit') throw new Error(`routeFrom: to is 'treasure' or 'exit', not ${to}`)
   const plan = system.plan
@@ -281,5 +281,7 @@ export function routeFrom(system, from, to) {
   if (end === null || best === Infinity) return null
   const pts = [{ x: fx, y: fy, z: fz }, ...walkBack(net, prev, end)]
   if (spot !== null) pts.push(spot)
-  return onFloor(plan.field, pts).map((p) => ({ x: p.x, y: p.y + system.oy, z: p.z }))
+  let n = 1
+  for (let run = 0; n < pts.length && run < reach; n++) run += Math.hypot(pts[n].x - pts[n - 1].x, pts[n].z - pts[n - 1].z)
+  return onFloor(plan.field, pts.slice(0, n)).map((p) => ({ x: p.x, y: p.y + system.oy, z: p.z }))
 }

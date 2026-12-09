@@ -44,7 +44,7 @@ class Source {
     let best = null
     for (const t of this.things) {
       const d = Math.hypot(t.x - x, t.y - y, t.z - z) - t.size / 2
-      if (d < reach && (!best || d < best.dist)) best = { dist: Math.max(0, d), t, size: t.size }
+      if (d < reach && (!best || d < best.dist)) best = { dist: Math.max(0, d), t, size: t.size, x: t.x, y: t.y, z: t.z }
     }
     return best
   }

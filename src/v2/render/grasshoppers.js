@@ -427,7 +427,7 @@ export class Grasshoppers {
       const d = Math.hypot(g.x - x, g.y + g.len * 0.5 - y, g.z - z) - g.len * 0.5
       if (d < bestD) {
         bestD = d
-        best = { dist: Math.max(0, d), g, size: g.len }
+        best = { dist: Math.max(0, d), g, size: g.len, x: g.x, y: g.y + g.len * 0.5, z: g.z }
       }
     }
     return best

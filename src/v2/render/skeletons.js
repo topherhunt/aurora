@@ -758,7 +758,7 @@ export class Skeletons {
     for (const [kind, list, size, up] of [[BONE_KIND, this.lying, BONE_M, 0], [CAP_KIND, this.caps, CAP_M, CAP_M / 2]]) {
       for (const at of list) {
         const dist = Math.max(0, Math.hypot(at.x - x, at.y + up - y, at.z - z) - size / 2)
-        if (dist < reach && (best === null || dist < best.dist)) best = { dist, kind, at, size }
+        if (dist < reach && (best === null || dist < best.dist)) best = { dist, kind, at, size, x: at.x, y: at.y + up, z: at.z }
       }
     }
     return best

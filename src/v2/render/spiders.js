@@ -199,7 +199,7 @@ const REST_S = [6, 14]
 // A gait's stride in the unit frame and its cycle in seconds, from tools/creatures/anim/clips/spider/{walk,run}.json; the seat moves at stride/cycle and the legs swing one cycle a stride, so the feet hold the bark.
 export const STRIDE = { walk: 0.11, run: 0.15 }
 const CYCLE_S = { walk: 0.9, run: 0.42 }
-const GAIT = { walk: STRIDE.walk / CYCLE_S.walk, run: STRIDE.run / CYCLE_S.run }
+export const GAIT = { walk: STRIDE.walk / CYCLE_S.walk, run: STRIDE.run / CYCLE_S.run }
 const RUN_CHANCE = 0.12
 // The legs' swing eases in and out over this long at either end of a scoot; a fleeing spider's eases at GAIT_EASE a second instead, its flight not being planned, and a rear-up eases up and down at REAR_EASE.
 export const AMP_EASE_S = 0.12
@@ -643,7 +643,7 @@ export class Spiders {
           const d = Math.hypot(c.x - x, c.y - y, c.z - z) - c.size * 0.5
           if (d < bestD) {
             bestD = d
-            best = { dist: Math.max(0, d), c, size: c.size }
+            best = { dist: Math.max(0, d), c, size: c.size, x: c.x, y: c.y, z: c.z }
           }
         }
       }
@@ -668,18 +668,13 @@ export class Spiders {
     host.spiders.splice(k, 1)
     c.host = null
     this.free.push(c)
-    const s = c.size / this.span
-    return {
-      kind: 'spider',
-      name: 'spider',
-      size: c.size,
-      geometry: this.asset.tiers[MESH_TIER],
-      material: this.material,
-      attrs: { aGait: [c.gait, 0] },
-      color: [c.tr, c.tg, c.tb],
-      scale: [s, s, s],
-      stowable: true,
-    }
+    return this.record(c.size, [c.tr, c.tg, c.tb], c.gait)
+  }
+
+  /** What a hand holds of a spider `size` across in tint `color`, legs at `gait`: the drawn tier, the shared material, its size's scale. A cave spider taken (render/cave-spiders.js) is held as one too. */
+  record(size, color, gait) {
+    const s = size / this.span
+    return { kind: 'spider', name: 'spider', size, geometry: this.asset.tiers[MESH_TIER], material: this.material, attrs: { aGait: [gait, 0] }, color, scale: [s, s, s], stowable: true }
   }
 
   /**

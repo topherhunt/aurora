@@ -85,7 +85,8 @@ import { Butterflies } from './render/butterflies.js'
 import { Grasshoppers } from './render/grasshoppers.js'
 import { Fireflies } from './render/fireflies.js'
 import { Spiders, shippedSpider } from './render/spiders.js'
-import { Wildlife } from './render/wildlife.js'
+import { TINT as CAVE_SPIDER_TINT, TAKEN as CAVE_SPIDER_TAKEN } from './render/cave-spiders.js'
+import { Wildlife, CAVE_LEAD } from './render/wildlife.js'
 import { Snowmen } from './render/snowmen.js'
 import { Skeletons, placeKey } from './render/skeletons.js'
 import { Wisps } from './render/wisps.js'
@@ -142,7 +143,8 @@ import { setSnow, setMoss, setPropClock, setDissolves, setStripTiling, getStripT
 import { Player, LOCOMOTION } from '../player.js'
 import { EyeLevel } from './eye-level.js'
 import { WalkSurface, lobLanding } from './walk.js'
-import { Hands, REACH_M } from './hands.js'
+import { Hands, REACH_M, sameThing } from './hands.js'
+import { HoverGlow } from './render/hover-glow.js'
 import { HandsNet } from './hands-net.js'
 import { FLAREGUN_GLB, FlareGuns, GunWindows, ShotFlash, KIND as FLAREGUN, CHARGES as FLARE_CHARGES, PALETTE, MUZZLE, RECALL_M, RECALL_DEG, aimTarget, strikeAt, pressSafety, roomKey } from './flaregun.js'
 import { FLARE, Flares, fromWire, toWire, recallFromWire, recallToWire, REST_M, GROUND_M, LIFT_M } from './render/flares.js'
@@ -3250,6 +3252,8 @@ function buildQuestPanel() {
       if (pullRope(key, ray.origin, ray.direction)) return
       if (holdsGun(key) && !hands.wouldStow(key, handsHead())) fireFlare(key)
       else if (holdsFlint(key) && !hands.wouldStow(key, handsHead())) strikeFlint(key)
+      // Chalk keeps to the hand: its trigger draws along the beam (stepChalk), and the grip lets it go.
+      else if (hands.holding(key)?.kind === CHALK && !hands.wouldStow(key, handsHead())) return
       else {
         const empty = hands.holding(key) === null
         if (empty && knockDoor(key, ray.origin, ray.direction)) return
@@ -3322,11 +3326,53 @@ function buildQuestPanel() {
 
 /** A press along a world ray, as Hands.pressRay: an empty hand takes what lies nearer than whomever the ray points at, or else hails them. */
 function reachAlong(key, origin, dir) {
-  const reach = DESK_CLICK_M * herScale()
-  const aim = conversations === null || hands.holding(key) !== null ? null : conversations.aimed(origin, dir, herScale())
-  const got = hands.pressRay(key, origin, dir, aim === null ? reach : Math.min(reach, aim.t), handsHead())
+  const { aim, reach } = rayReach(key, origin, dir)
+  const got = hands.pressRay(key, origin, dir, reach, handsHead())
   if (got === null && aim !== null) conversations.hailAimed(aim.person)
   return got
+}
+
+/** How far a hand's press reaches down a ray: DESK_CLICK_M, or only to whomever an empty hand points at first (`aim`, else null). */
+function rayReach(key, origin, dir) {
+  const reach = DESK_CLICK_M * herScale()
+  const aim = conversations === null || hands.holding(key) !== null ? null : conversations.aimed(origin, dir, herScale())
+  return { aim, reach: aim === null ? reach : Math.min(reach, aim.t) }
+}
+
+// What each empty headset hand's trigger would take glows (render/hover-glow.js), and the hand ticks as that changes from one thing to another. Each hand
+// asks HOVER_EVERY_S, the two out of step, since a ray's probe asks every source a dozen times.
+const HOVER_EVERY_S = 0.1
+// The tick: intensity and milliseconds, as short as the actuator will still feel.
+const HOVER_PULSE = [0.5, 5]
+const hoverGlow = new HoverGlow(xrHands.map((h) => h.key))
+scene.add(...hoverGlow.objects)
+worldProbe.exclude(...hoverGlow.objects)
+const hovers = new Map(xrHands.map((h, i) => [h.key, { next: (i * HOVER_EVERY_S) / xrHands.length, at: null }]))
+const _hoverEye = new THREE.Vector3()
+
+/** Each frame: the hover glow and its tick, headset hands only, and none while a menu, a talk or the runes take the pointer. */
+function stepHover(dt) {
+  const open = !renderer.xr.isPresenting || hands === null || health.dead || vitalsHold() || (questPanelGroup !== null && questPanelGroup.visible) || (conversations !== null && conversations.open) || (runePanel !== null && runePanel.open)
+  camera.getWorldPosition(_hoverEye)
+  hoverGlow.update(performance.now() / 1000)
+  for (const xrHand of xrHands) {
+    const h = hovers.get(xrHand.key)
+    if (open || !xrHand.connected || hands.holding(xrHand.key) !== null) {
+      h.at = null
+      hoverGlow.hide(xrHand.key)
+      continue
+    }
+    h.next -= dt
+    if (h.next <= 0) {
+      h.next += HOVER_EVERY_S
+      const { ray } = xrHand.aim()
+      const at = hands.aimed(xrHand.key, ray.origin, ray.direction, rayReach(xrHand.key, ray.origin, ray.direction).reach)
+      if (at !== null && (h.at === null || !sameThing(h.at, at))) xrHand.pulse(...HOVER_PULSE)
+      h.at = at
+    }
+    if (h.at === null) hoverGlow.hide(xrHand.key)
+    else hoverGlow.show(xrHand.key, h.at.hit.x, h.at.hit.y, h.at.hit.z, h.at.hit.size, _hoverEye)
+  }
 }
 
 // Whether a ray lands anywhere on the open menu -- a button or the plate
@@ -3830,8 +3876,11 @@ const flareGuns = new FlareGuns()
 let flares = null
 let sparks = null
 const flints = new Flints()
+// Every tool and valuable she can carry is lit as the world is, torches included: a cave has no sun or sky to light a stock Lambert.
+const patchTool = (m) => lighting.patch(m, { mode: 'vertex', cacheKey: 'v2-tools' })
+patchTool(flints.material)
 // The valuables and the smith's tools (items.js), worn once at boot; their spots in the world are the room's.
-const items = new Items(loot)
+const items = new Items(loot, patchTool)
 const FLARE_HEARD_M = 1000
 const FLARE_RATE = 0.8
 let roosts = null
@@ -4380,6 +4429,7 @@ async function bootWorld() {
   }
   setupMark('world prep')
   flareGuns.wear(await flareGunMesh)
+  patchTool(flareGuns.material)
   setupMark('flare gun wait')
   await cardsLoad
   setupMark('cards wait')
@@ -4984,6 +5034,17 @@ const chalkFrame = new THREE.Matrix4()
 const chalkTip = new THREE.Vector3()
 const chalkRay = new THREE.Raycaster()
 const chalkNdc = new THREE.Vector2()
+// A headset hand holding chalk off the rock draws, while its trigger is held, where its pointer meets the rock within DESK_CLICK_M; this beam shows that reach.
+// It hangs under the grip, so its length is in her own metres.
+const chalkBeams = new Map(xrHands.map((xrHand) => {
+  const beam = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3(0, 0, 1)]), new THREE.LineBasicMaterial({ color: 0xffffff, toneMapped: false }))
+  beam.visible = false
+  beam.position.copy(xrHand.rayOrigin)
+  beam.quaternion.setFromUnitVectors(Z_AXIS, xrHand.rayDirection)
+  xrHand.grip.add(beam)
+  worldProbe.exclude(beam)
+  return [xrHand.key, beam]
+}))
 
 /** The overworld's cave systems over the world plan's mouths; then the clefts behind them, cut into `layers` before the terrain first reads them. */
 function siteCaves(mouths, townPlan) {
@@ -5071,6 +5132,7 @@ async function enterCave(sys, door, back) {
   await near
   const inner = new CaveWalk(plan.field, plan.graph, plan.props.obstacles, CAVE_OY)
   scene.add(room.group)
+  await room.warm(renderer, scene, camera)
   cave = { sys, door, back, walk: inner, outside: walk }
   if (sound) sound.setIndoors(true)
   hideTeleport()
@@ -5132,6 +5194,7 @@ async function leaveCave(i) {
 function closeCave() {
   if (cave === null) return
   for (const pen of Object.values(chalkPens)) pen.lift()
+  for (const beam of chalkBeams.values()) beam.visible = false
   caveBuild.room.drawLive([])
   chalkLive = 0
   for (const o of caveHidden) o.visible = true
@@ -5190,21 +5253,21 @@ function stepCave(head, t) {
   caveKeep.clear()
   keepUnderRoof(caveKeep).add(caveBuild.room.group).add(fish.batch).add(wildlife.batch).add(frogs.batch).add(skeletons.batch)
   hideOutside(caveKeep, caveHidden)
-  // The ways her pets under with her lead along (wildlife.js CAVE_LEAD), from her feet once a second.
+  // The ways her pets under with her lead along (wildlife.js CAVE_LEAD), from her feet once a second, only as far as they read.
   if (t >= caveLeadAt) {
     caveLeadAt = t + 1
     const feet = player.originPosition()
-    wildlife.leads = { treasure: routeFrom(caveBuild.room, feet, 'treasure'), exit: routeFrom(caveBuild.room, feet, 'exit') }
+    wildlife.leads = { treasure: routeFrom(caveBuild.room, feet, 'treasure', CAVE_LEAD.ahead), exit: routeFrom(caveBuild.room, feet, 'exit', CAVE_LEAD.ahead) }
   }
-  // Her sword on a cave spider: on a wall or a roof it has no feet-up body for touches(), so any blade point within SINGE.reach of its size from its middle.
+  // Her sword on a cave spider: on a wall or a roof it has no feet-up body for touches(), so any blade point within SINGE.reach of its half-span from its middle.
   if (blades.length > 0) {
     const spiders = caveBuild.room.spiders
     for (const s of spiders.list()) {
-      if (s.state !== 'dead' && blades.some((b) => Math.hypot(b.x - s.x, b.y - s.y, b.z - s.z) <= SINGE.reach * s.size) && recut(spiderCuts, `${caveBuild.sys.seed}:${s.id}`, t)) spiders.hurt(s.id, SINGE.hp)
+      if (s.state !== 'dead' && blades.some((b) => Math.hypot(b.x - s.x, b.y - s.y, b.z - s.z) <= (SINGE.reach * s.size) / 2) && recut(spiderCuts, `${caveBuild.sys.seed}:${s.id}`, t)) spiders.hurt(s.id, SINGE.hp)
     }
   }
   caveBuild.room.setDay(dayness)
-  caveBuild.room.update(head, submerged, t, player.flying)
+  caveBuild.room.update(head, submerged, t, player.flying, player.originPosition().y)
   if (questToggles.reflections && !submerged) caveBuild.room.reflect(renderer, scene, head, Math.min(0.1, Math.max(0, t - caveReflectAt)), camera.getWorldDirection(probeLook))
   caveReflectAt = t
   stepChalk()
@@ -5217,11 +5280,21 @@ function stepChalk() {
     const pen = chalkPens[key]
     const rec = hands.holding(key)
     let on = false
+    const beam = chalkBeams.get(key)
+    if (beam) beam.visible = false
     if (rec !== null && rec.kind === CHALK) {
       if (key !== 'desk') {
         hands.heldFrame(key, chalkFrame)
         chalkTip.setFromMatrixPosition(chalkFrame)
         on = onRock(plan.field, chalkTip.x, chalkTip.y - CAVE_OY, chalkTip.z, CHALK_TOUCH_M, chalkAt)
+        const xrHand = xrHands.find((h) => h.key === key)
+        if (!on && xrHand.connected) {
+          const { origin: o, direction: d } = xrHand.aim().ray
+          const hit = rayRock(plan.field, o.x, o.y - CAVE_OY, o.z, d.x, d.y, d.z, DESK_CLICK_M * herScale(), chalkAt)
+          beam.visible = true
+          beam.scale.z = hit ? Math.hypot(chalkAt[0] - o.x, chalkAt[1] - (o.y - CAVE_OY), chalkAt[2] - o.z) / herScale() : DESK_CLICK_M
+          on = hit && xrHand.triggerWas && !hands.wouldStow(key, handsHead())
+        }
       } else if (dragging && !renderer.xr.isPresenting) {
         if (mouseCaptured()) chalkNdc.set(0, 0)
         else chalkNdc.set(cursorNdc.x, cursorNdc.y)
@@ -6162,7 +6235,19 @@ async function buildRoom(room, at) {
   hands.addSource(carrots, 'carrot')
   hands.addSource(pumpkins, [PUMPKIN, LANTERN])
   placeLanterns()
-  hands.addSource(spiders, 'spider')
+  // One source owns a kind, so 'spider' is the woods' and a built cave's together: a cave spider is held as a woods one, and goes back to whichever world she lets it go in.
+  const caveSpiders = () => (caveBuild !== null && spiders.loaded ? caveBuild.room.spiders : null)
+  hands.addSource({
+    pickAt: (x, y, z, reach, cap) => {
+      const woods = spiders.pickAt(x, y, z, reach, cap), under = caveSpiders()
+      const deep = under === null ? null : under.pickAt(x, y, z, woods === null ? reach : woods.dist)
+      return deep === null ? woods : deep
+    },
+    take: (hit, stowMax) => (hit.cave === true ? spiders.record(caveSpiders().take(hit).size, CAVE_SPIDER_TINT, hit.s.phase) : spiders.take(hit, stowMax)),
+    dress: (slot) => spiders.dress(slot),
+    release: (rec, x, y, z, head) => (cave !== null ? caveBuild.room.spiders.release(rec, x, y, z, head) : spiders.release(rec, x, y, z, head)),
+    evict: (key, x, z) => (key === CAVE_SPIDER_TAKEN ? caveBuild !== null && caveBuild.room.spiders.evict(key, x, z) : spiders.evict(key, x, z)),
+  }, 'spider')
   hands.addSource(butterflies, 'butterfly')
   hands.addSource(fish, 'fish')
   hands.addSource(crabs, 'crab')
@@ -8393,6 +8478,7 @@ function desktopTeleportAim() {
 }
 
 function readInput(dt) {
+  stepHover(dt)
   const st = input.update()
   questInputSource = st.connected > 0 ? 'xr' : 'none'
   if (st.connected > 0) {

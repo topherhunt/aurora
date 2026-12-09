@@ -645,7 +645,7 @@ export class Crabs {
       const d = Math.hypot(c.x - x, c.y - y, c.z - z) - c.size * 0.5
       if (d < bestD) {
         bestD = d
-        best = { dist: Math.max(0, d), c, size: c.size }
+        best = { dist: Math.max(0, d), c, size: c.size, x: c.x, y: c.y, z: c.z }
       }
     }
     for (const t of this.tiles.values()) {

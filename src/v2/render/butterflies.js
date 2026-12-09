@@ -1062,7 +1062,7 @@ ${FLIGHT_GLSL}
         const d = Math.hypot(b.x - x, b.y - y, b.z - z) - b.size * 0.5
         if (d < bestD) {
           bestD = d
-          best = { dist: Math.max(0, d), b, size: b.size }
+          best = { dist: Math.max(0, d), b, size: b.size, x: b.x, y: b.y, z: b.z }
         }
       }
     }

@@ -724,9 +724,10 @@ export class CaveRoom {
     for (let i = 0, o = 0; i < rows.length; i++, o += 16) {
       const sy = Math.hypot(m[o + 4], m[o + 5], m[o + 6])
       size[i] = Math.max(Math.hypot(m[o], m[o + 1], m[o + 2]) * box.x, sy * box.y, Math.hypot(m[o + 8], m[o + 9], m[o + 10]) * box.z)
-      // Half a metre up the prop's own axis is in the air it stands, hangs or leans into, not the rock it is rooted in.
+      // Half a metre up the prop's own axis is in the air it stands, hangs or leans into, not the rock it is rooted in; for a rockfall stone wedged under a low roof it is in the roof, and the stone's foot is in the air.
       const x = m[o + 12] + (m[o + 4] / sy) * 0.5, y = m[o + 13] + (m[o + 5] / sy) * 0.5, z = m[o + 14] + (m[o + 6] / sy) * 0.5
       field.at(x, y, z)
+      if (field.owner < 0) field.at(m[o + 12], m[o + 13], m[o + 14])
       if (field.owner < 0) throw new Error(`CaveRoom: the ${kinds[0]} at (${x.toFixed(1)}, ${y.toFixed(1)}, ${z.toFixed(1)}) is in no prim's reach`)
       region[i] = field.prims[field.owner].region
     }
@@ -735,11 +736,14 @@ export class CaveRoom {
 
   // Every ladder's rows at cave-local eye (x, y, z) packed into the meshes of the rungs they are drawn at.
   _pick(x, y, z, shown) {
+    const on = new Uint8Array(this.everyRegion.size)
+    for (const r of shown) on[r] = 1
     for (const l of this.ladders) {
       const none = l.meshes.length, fill = l.meshes.map(() => 0), m = l.src.matrix
       for (let i = 0; i < l.n; i++) {
+        if (!on[l.region[i]]) { l.rung[i] = none; continue }
         const d = Math.hypot(m[i * 16 + 12] - x, m[i * 16 + 13] - y, m[i * 16 + 14] - z)
-        const r = (l.rung[i] = d > CULL_M || !shown.has(l.region[i]) ? none : l.tier(i, l.size[i], d, l.rung[i]))
+        const r = (l.rung[i] = d > CULL_M ? none : l.tier(i, l.size[i], d, l.rung[i]))
         if (r >= none) continue
         const mesh = l.meshes[r], j = fill[r]++
         mesh.instanceMatrix.array.set(m.subarray(i * 16, i * 16 + 16), j * 16)
@@ -748,11 +752,15 @@ export class CaveRoom {
           mesh.geometry.getAttribute(k).array.set(l.src[k].subarray(i * s, i * s + s), j * s)
         }
       }
+      // Only the filled rows go up: a range-less needsUpdate sends every row of the ladder, megabytes a pick.
       l.meshes.forEach((mesh, f) => {
         mesh.count = fill[f]
         mesh.visible = fill[f] > 0
-        mesh.instanceMatrix.needsUpdate = true
-        for (const k in ROW_ATTRS) mesh.geometry.getAttribute(k).needsUpdate = true
+        if (fill[f] === 0) return
+        for (const a of [mesh.instanceMatrix, ...Object.keys(ROW_ATTRS).map((k) => mesh.geometry.getAttribute(k))]) {
+          a.addUpdateRange(0, fill[f] * a.itemSize)
+          a.needsUpdate = true
+        }
       })
     }
   }
@@ -953,14 +961,14 @@ export class CaveRoom {
     return m
   }
 
-  /** Each frame: her eye in world metres, whether it is under water, the clock, and whether she is flying (FLY_LIT). */
-  update(eye, submerged, t, flying) {
+  /** Each frame: her eye in world metres, whether it is under water, the clock, whether she is flying (FLY_LIT), and the world height of her feet. */
+  update(eye, submerged, t, flying, feet) {
     const fog = submerged ? CAVE_MURK : CAVE_AIR
     this.uniforms.uFogDensity.value = flying && !submerged ? 0 : fog.density
     this.uniforms.uFogColor.value.setRGB(...fog.color)
     this.uniforms.uLitFloor.value = flying ? FLY_LIT : 0
     this.uniforms.uTime.value = t % 1024
-    this.spiders.update(this.spiderT === null ? 0 : Math.max(0, Math.min(t - this.spiderT, 0.1)), eye, this.uniforms.uTorch.value)
+    this.spiders.update(this.spiderT === null ? 0 : Math.max(0, Math.min(t - this.spiderT, 0.1)), eye, this.uniforms.uTorch.value, feet)
     this.spiderT = t
     const ly = eye.y - this.oy
     if (this.marksWaiting > 0 && this.marksFresh && t - this.marksAt >= 1) {
@@ -1014,6 +1022,18 @@ export class CaveRoom {
     if (w === null || this.plan.field.at(w.x, w.y + WORLD_PROBE.height, w.z) > 0) return false
     out.set(w.x, w.y + WORLD_PROBE.height + this.oy, w.z)
     return true
+  }
+
+  /** Every program the room draws with compiled, for her eyes on the renderer's current target and for the water probe's cube, `scene` lighting it; resolves once the driver has linked them. A program first met mid-walk is a Quest hitch of a few hundred ms. */
+  warm(renderer, scene, camera) {
+    const eyes = renderer.compileAsync(this.group, camera, scene)
+    const xr = renderer.xr.enabled, target = renderer.getRenderTarget()
+    renderer.xr.enabled = false
+    renderer.setRenderTarget(this.probe.a)
+    const cube = renderer.compileAsync(this.group, this.probe.rig.children[0], scene)
+    renderer.setRenderTarget(target)
+    renderer.xr.enabled = xr
+    return Promise.all([eyes, cube])
   }
 
   /** Each frame she is above water, after update() and before the frame is drawn: the lake's world probe stepped (a cube a second, cross-faded), while any water is drawn within MIRROR_REACH. `dt` real seconds, `look` her unit view direction. The water is hidden from it; the torches are not, so the wall she lights shows in the ripple. */

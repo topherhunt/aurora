@@ -22,7 +22,7 @@ Cave mouths stand at the feet of cliffs. Walking a couple of metres into one fad
 | `caves/chalk.js`, `render/chalk.js` | chalk strokes: codec, store, pens, ribbons; the lumps as a hands source |
 | `caves/surface.js` | the drawn mesh as a lookup (`Surface`): chalk and the veins are placed on it, not on the field |
 | `caves/veins.js`, `caves/route.js`, `render/veins.js` | ore veins and gems on the walls, `veinsOf`, `routeFrom`; the walking network; the drawn layer (§9) |
-| `render/cave-spiders.js` | the giant cave spiders (§10) |
+| `render/cave-spiders.js` | the cave spiders (§10) |
 | `check-caves.mjs`, `check-veins.mjs`, `check-cave-spiders.mjs` | determinism, the no-trap proof on the built surface, sump flooding, triangle budget, chalk on the mesh; the veins and routes; the spiders |
 
 All of `caves/` is pure and node-runnable. main.js wires it (`--- caves` section): `siteCaves` groups the world plan's mouths at overworld build, `caveTest` runs the portal each step, `enterCave`/`leaveCave` swap the walk under the fade (`enterCave` plans the system and starts the worker there, nothing ahead of her: a plan on the main thread near a mouth froze flight 0.25-1.4 s per mouth passed), `stepCave` runs the frame underground.
@@ -108,11 +108,15 @@ A region is a connected group of nodes with one of seven `PALETTES` (grey rocky,
 
 **Pets.** Her pet foxes and hares within `KEEP_UP.m` of the mouth go under with her, set down inside the door; a fox keeps 3 m ahead along `routeFrom(..., 'treasure')`, yipping, a hare 3 m back along the way out (`render/wildlife.js` CAVE_LEAD; `main.js` refreshes the routes once a second). Frogs go under too and keep up as above ground. Stags, crabs, snowmen and striders wait at the mouth's apron. Surfacing, the ones under are set down behind her. A pet whose home tile leaves residency stays stepped (`Wildlife.kept`).
 
-## 10. Giant cave spiders
+## 10. Cave spiders
 
-`spiderHomes(plan)` seats them on the walls and ceilings of caverns and chambers at least 50 m from a mouth. `CaveSpiders` (render/cave-spiders.js) crawls them over the rock by Newton-seating on the field every `TICK_S`, sleeping past `sleepM` (70 m) from her eye. They are the woods' shipped spider (`shippedSpider()`, its `MESH_TIER` with `bakeLegs` and the woods' gait), scaled to `size * SPAN_M` across the legs and tinted `TINT`, darker than the woods' tint; nothing draws until main.js hands the loaded GLB to `setAsset`. A torch within `hissM` (6 m) makes one rear (a pitch by the woods' `REAR_RAD`) and hiss, then back away from the light facing it, until the light is `calmM` away; they never attack. One instanced draw of the tier's 240 triangles each, at most 40.
+Three `BREEDS`, `size` their span in metres: giants (1.7-2.7 m, 20 HP), seated by `spiderHomes(plan)` on the walls and ceilings of caverns and chambers at least 50 m from a mouth, at most 40; medium (0.45-0.95 m, 10 HP) and small (0.1-0.3 m, 5 HP), seated by `crawlerHomes(plan)` on the dry floors (three in five) and walls of every room but a mouth at `perM2` of its plan, about 450-550 a cave, a median of 3 medium and 5 small awake about her. Seating costs ~0.2-0.3 s under the entry fade. `CaveSpiders` (render/cave-spiders.js) crawls them over the rock by Newton-seating on the field every `TICK_S`; each breed steps and draws only within its `awakeM` of her eye (70, 30, 20 m). The step's lift, seating tolerance and slack scale with the span up to a metre, so a small one's step is not lost in the seat's tolerance. Giants keep off floors; crawlers walk them.
 
-**Hooks.** `hurt(id, amount)` returns `{ hp, dead }` (`SPIDER.hp` 20); `onHiss(spider)`, `onDeath(spider)` (a corpse freezes curled until `remove(id)`; with no `onDeath` it goes after `deathS`); `list()` gives `{ id, x, y, z, hp, maxHp, state, size }` in world coordinates.
+They are the woods' shipped spider (`shippedSpider()`, its `MESH_TIER` with `bakeLegs` and the woods' gait), scaled to `size` across the legs and tinted `TINT`, darker than the woods' tint; nothing draws until main.js hands the loaded GLB to `setAsset`. One instanced draw of the tier's 240 triangles each. They never attack. Her body (the capsule `update` gets from her eye and `feet`) within the woods' `FLEE_M` of one's legs sends it running at the woods' flight pace for its size, capped at `fleeMps`, until she is `FLEE_TO_M` off or it is cornered (`STALL_S`); it does not run again until she has left and come back. A torch within `hissM` (6 m) makes a giant rear (a pitch by the woods' `REAR_RAD`) and hiss, then back away from the light facing it, until the light is `calmM` away.
+
+**Picking up.** One under `PICK_M` (1 m) is held as a woods spider: main.js's one 'spider' hands source routes `pickAt` to whichever of the woods and the built cave has the nearer, takes a cave one as `spiders.record(size, TINT, phase)`, and lets it go to the cave while she is in one (`release` seats it on the floor under the hand, medium or small by size, already fleeing) or to the woods otherwise. `take` records the seat under `TAKEN` ('spider:cave') in the taken registry, so the cave never seats it again this session and a peer's `evict` removes it there too.
+
+**Hooks.** `hurt(id, amount)` returns `{ hp, dead }`; `onHiss(spider)`, `onDeath(spider)` (a corpse freezes curled until `remove(id)`; with no `onDeath` it goes after `deathS`); `list()` gives `{ id, breed, x, y, z, hp, maxHp, state, size }` in world coordinates. main.js's sword hurts one with a blade point within `SINGE.reach` of its half-span.
 
 ## 11. Open
 
@@ -126,3 +130,4 @@ A region is a connected group of nodes with one of seven `PALETTES` (grey rocky,
 - The chalk relay needs the server redeployed.
 - Not yet felt in a headset: how dark, how lost, VR chalk drawing.
 - The hiss makes no sound yet (only `onHiss`); the vein and spider shaders are compile-checked on a stub page, not yet in the room.
+- Cave spiders flee her alone, not peers; they walk through dripstone props; a giant in a tight crease backs off a torch slowly; one she lets go takes the cave tint wherever it lands.

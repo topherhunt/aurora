@@ -559,7 +559,7 @@ export class Bones {
       const d = Math.hypot(this.instX[id] - x, mid - y, this.instZ[id] - z) - span * 0.5
       if (d < bestD) {
         bestD = d
-        best = { dist: Math.max(0, d), tile, id, size: span }
+        best = { dist: Math.max(0, d), tile, id, size: span, x: this.instX[id], y: mid, z: this.instZ[id] }
       }
     }
     return best

@@ -618,7 +618,7 @@ export class Carrots {
         if (d < bestD) {
           bestD = d
           this.batch.getMatrixAt(id, this._m)
-          best = { dist: d, id, tile, k, size: this.size * this._s.setFromMatrixColumn(this._m, 0).length() }
+          best = { dist: d, id, tile, k, size: this.size * this._s.setFromMatrixColumn(this._m, 0).length(), x: this.instX[id], y: this.instGround[id], z: this.instZ[id] }
         }
       }
     }

@@ -878,7 +878,7 @@ export class Roosts {
       const d = Math.hypot(this.instX[id] - x, this.instY[id] - y, this.instZ[id] - z) - height * 0.5
       if (d < bestD) {
         bestD = d
-        best = { dist: Math.max(0, d), tile, id, size: height }
+        best = { dist: Math.max(0, d), tile, id, size: height, x: this.instX[id], y: this.instY[id], z: this.instZ[id] }
       }
     }
     return best

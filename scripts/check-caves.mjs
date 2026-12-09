@@ -418,7 +418,7 @@ for (const sys of SYSTEMS) {
     for (const n of graph.nodes) {
       const eye = { x: n.x, y: n.y + 1.6, z: n.z }
       room.pickEye = null
-      room.update(eye, false, 0, false)
+      room.update(eye, false, 0, false, n.y)
       let drawn = 0
       for (const l of room.ladders) {
         for (const mesh of l.meshes) {

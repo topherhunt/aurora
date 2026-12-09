@@ -1151,7 +1151,7 @@ export class Frogs {
     const consider = (f) => {
       if (f.size >= maxSize || f.lod === RUNGS || f.caught !== null) return
       const d = Math.hypot(f.x - x, f.y - y, f.z - z) - f.size * 0.5
-      if (d < bestD) { bestD = d; best = { dist: Math.max(0, d), f, size: f.size } }
+      if (d < bestD) { bestD = d; best = { dist: Math.max(0, d), f, size: f.size, x: f.x, y: f.y, z: f.z } }
     }
     for (const t of this.tiles.values()) for (const f of t.frogs) consider(f)
     for (const f of this.loose) consider(f)

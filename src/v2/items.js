@@ -51,9 +51,11 @@ const _q = new THREE.Quaternion()
 const _e = new THREE.Euler()
 
 export class Items {
-  /** `loot` the ledger (loot.js). The spots are drawn in `group`, for the caller to add to its scene. */
-  constructor(loot) {
+  /** `loot` the ledger (loot.js); `patch` (material) => material, the world's lighting on every kind's material, without which a cave (no sun, no sky) draws them black. The spots are drawn in `group`, for the caller to add to its scene. */
+  constructor(loot, patch) {
+    if (typeof patch !== 'function') throw new Error('Items: a patch for the world lighting')
     this.loot = loot
+    this.patch = patch
     this.group = new THREE.Group()
     this.group.name = 'v2-items'
     this.worn = new Map()
@@ -87,7 +89,7 @@ export class Items {
   wearBuilt(kind, geometry, material) {
     if (!ITEMS[kind]) throw new Error(`Items.wearBuilt: no item ${kind}`)
     if (this.worn.has(kind)) throw new Error(`Items.wear: ${kind} twice`)
-    this.worn.set(kind, { geometry, material })
+    this.worn.set(kind, { geometry, material: this.patch(material) })
     for (const spot of this.spots) if (spot.kind === kind) this._draw(spot)
   }
 
@@ -153,7 +155,7 @@ export class Items {
     for (const spot of this.spots) {
       if (!spot.mesh) continue
       const dist = Math.max(0, Math.hypot(spot.x - x, spot.y - y, spot.z - z) - ITEMS[spot.kind].size)
-      if (dist < reach && (!best || dist < best.dist)) best = { dist, size: ITEMS[spot.kind].size, spot }
+      if (dist < reach && (!best || dist < best.dist)) best = { dist, size: ITEMS[spot.kind].size, spot, x: spot.x, y: spot.y, z: spot.z }
     }
     return best
   }
