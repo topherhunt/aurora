@@ -34,7 +34,7 @@ export function settleWaters(graph, field) {
   }
 }
 
-// False for a great cavern's hollow its wall's shape octaves swallowed: it holds no water.
+// False for a pool that holds no water: a hollow or dish its cavern's shape octaves swallowed, or one too shallow once settled.
 function settle(p, graph, field) {
   const homes = []
   // A drowned passage's wet stretch runs under the cavern's dry rim, so its floor is read from under the surface, not over it.
@@ -78,10 +78,19 @@ function settle(p, graph, field) {
 
   // Priority flood: each corner's key is the lowest water that reaches it from the seed, the highest floor on its best path.
   const heap = new Heap()
-  const s0 = Math.round((seed[1] - z0) / CELL) * nx + Math.round((seed[0] - x0) / CELL)
+  let s0 = Math.round((seed[1] - z0) / CELL) * nx + Math.round((seed[0] - x0) / CELL)
   // Judged at the seed's cell, not the seed: off the grid by up to a quarter metre, a hollow's seed can sit in a sliver of air its cell does not.
   if (p.node !== undefined && graph.nodes[p.node].great && !(floorOf(s0) < p.level - 0.2)) return false
-  if (!(floorOf(s0) < p.level)) throw new Error(`settleWaters: ${p.node !== undefined ? `pool ${p.node}` : `sump ${p.edge}`} has no floor under its level at its deepest point`)
+  if (p.node !== undefined && !(floorOf(s0) < p.level)) {
+    // A big cavern's shape octaves can stand a pillar on its dish's middle: the lowest floor of the dish with air at the surface instead.
+    let low = p.level
+    for (let c = 0; c < floor.length; c++) {
+      const x = x0 + (c % nx) * CELL, z = z0 + Math.floor(c / nx) * CELL
+      if (Math.hypot(x - p.x, z - p.z) <= p.r && field.at(x, p.level - 0.1, z) <= 0 && floorOf(c) < low) { low = floorOf(c); s0 = c }
+    }
+    if (low === p.level) return false
+  }
+  if (!(floorOf(s0) < p.level)) throw new Error(`settleWaters: sump ${p.edge} has no floor under its level at its deepest point`)
   key[s0] = floorOf(s0)
   heap.push(key[s0], s0)
   while (heap.size > 0) {

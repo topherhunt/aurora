@@ -100,6 +100,7 @@ import { Sheets } from './render/sheets.js'
 import { TREAT, Treats, doorOnRay, nightOf } from './treats.js'
 import { Giants } from './render/giants.js'
 import { Dreapers } from './render/dreapers.js'
+import { EYELESS, Eyeless } from './render/eyeless.js'
 import { Leafkin } from './render/leafkin.js'
 import { LeafkinGround } from './render/leafkin-ground.js'
 import { Villagers } from './render/villagers.js'
@@ -423,6 +424,8 @@ const bootFail = (err) => {
 let showQuestRuntimeError = null
 // Set once the ambient trace exists: uploads its last windows with the error (AmbientTrace.crash).
 let uploadCrashTrace = null
+// Set once caves exist: takes an error that struck in one by getting her out of it, or returns false for it to end the game.
+let caveRescue = null
 
 // The first error to arrive, held forever. Two things read it: tick(), which
 // stops dead (a throw inside the frame fires window.onerror EVERY frame
@@ -456,6 +459,11 @@ function reportRuntimeError(err) {
   if (fatalError) {
     console.error(err)
     return
+  }
+  try {
+    if (caveRescue !== null && caveRescue(err)) return
+  } catch (rescueErr) {
+    console.error('[v2] could not get her out of the cave', rescueErr)
   }
   fatalError = err
   reportFatal(err)
@@ -3968,8 +3976,9 @@ let wildlife = null
 let snowmen = null
 // The bone friends (render/skeletons.js): its hideouts' shy ones and the ones she tamed, `boneFriends` the tamed ones' saved place keys.
 let skeletons = null
-// The dreapers (render/dreapers.js) of the cave she is in.
+// The dreapers (render/dreapers.js) and Eyeless (render/eyeless.js) of the cave she is in.
 let dreapers = null
+let eyeless = null
 let wisps = null
 let treats = null
 let castleGhost = null
@@ -4748,6 +4757,7 @@ function disposeRoom() {
   closeCave()
   dropCaveBuild()
   if (dreapers) { dreapers.dispose(); dreapers = null }
+  if (eyeless) { eyeless.dispose(); eyeless = null }
   if (caveMouths) { caveMouths.dispose(); caveMouths = null }
   items.clear()
   if (wildlife) petsIn.set(petRoom, wildlife.pets())
@@ -4898,10 +4908,16 @@ async function intoSavedCastle(castle, back) {
 /** A saved game's cave open again by the door she came in by, and her where she stood, facing as the save turned her. `back` (world) is where she came in from. */
 async function intoSavedCave(c, back) {
   const sys = caveSites.systems[c.sys]
-  if (!sys) throw new Error(`v2: the save's cave system ${c.sys} is not sited`)
+  // Not thrown: an error here would end every load of this save.
+  if (!sys) { reportWarning(`[v2] the save's cave system ${c.sys} is not sited: she is left outside`); return }
   const f = camera.getWorldDirection(new THREE.Vector3()).setY(0).normalize()
   const [x, y, z] = c.at
-  await openCave(sys, c.door, back, { x, y, z, dx: f.x, dz: f.z })
+  try {
+    await openCave(sys, c.door, back, { x, y, z, dx: f.x, dz: f.z })
+  } catch (err) {
+    // Caught here so the load round it goes on, with her at `back`.
+    reportRuntimeError(err)
+  }
 }
 
 /** House `e`'s room rolled off the village's seed, set down past the village's disc on its own floor above whatever ground is there, its residents in and her walk swapped for its own; where she stands in it is the caller's. */
@@ -5155,6 +5171,13 @@ let caveSites = null
 let caveMouths = null
 // The system she is in or going into, planned and meshed only under the entry fade (planCave holds the main thread 0.25-1 s): { sys, plan, room, veins, near (resolves once the chunks round her arrival are in) and nearIn (resolves it) }.
 let caveBuild = null
+// The way into or out of a cave she is on, from caveDoorway to endDoorway, or null: { back (where she is put if it fails), gone (resolves when it ends), end, late }.
+let doorway = null
+// A way that takes longer than this has failed: the worker died, or a program never linked.
+const DOORWAY_MS = 60000
+// A second error this soon after a rescue is not the cave's, and ends the game.
+const RESCUE_GAP_MS = 10000
+let rescuedAt = -Infinity
 // The cave she is in: { sys, door (her way in), back (the apron before its mouth), walk, outside }, or null.
 let cave = null
 let caveWorker = null
@@ -5165,9 +5188,10 @@ const caveHidden = new Set()
 let caveLeadAt = 0
 // The clock at the last stepCave, for the cave probe's dt.
 let caveReflectAt = 0
-// When her sword last cut each cave spider and dreaper (singe.js recut), keyed system seed and its id.
+// When her sword last cut each cave spider, dreaper and Eyeless (singe.js recut), keyed system seed and its id.
 const spiderCuts = new Map()
 const dreaperCuts = new Map()
+const eyelessCuts = new Map()
 let slashesRung = 0
 // In a house, the same hiding: everything but its view and residents, put back by closeHouse.
 const houseKeep = new Set()
@@ -5243,7 +5267,8 @@ function buildCave(sys, door, from = null) {
   const id = ++caveJob
   if (caveWorker === null) {
     caveWorker = new Worker(new URL('./caves/worker.js', import.meta.url), { type: 'module' })
-    caveWorker.onerror = (e) => reportRuntimeError(new Error(`v2 cave worker: ${e.message} (${e.filename}:${e.lineno})`))
+    caveWorker.onerror = (e) => caveWorkerLost(new Error(`v2 cave worker: ${e.message} (${e.filename}:${e.lineno})`))
+    caveWorker.onmessageerror = () => caveWorkerLost(new Error('v2 cave worker: a message would not decode'))
   }
   caveBuild = { sys, plan, room, veins: veinsOf(room), near: null, nearIn: null }
   caveBuild.near = new Promise((resolve) => { caveBuild.nearIn = resolve })
@@ -5254,6 +5279,7 @@ function buildCave(sys, door, from = null) {
     if (d.id !== caveJob) return
     if (d.type === 'chunk') for (const t of d.tiers) room.addChunk({ key: d.key, ...t })
     else if (d.type === 'near') build.nearIn()
+    else if (d.type === 'bad') reportWarning(`[v2] cave ${sys.id}: chunk ${d.key} did not mesh, a hole in the rock: ${d.message}`)
     else console.log(`[v2] cave ${sys.id}: ${room.chunks.size} of ${d.chunks} chunks meshed in ${(performance.now() - t0).toFixed(0)} ms`)
   }
   room.stream = (at, drop) => caveWorker.postMessage({ id, at, drop })
@@ -5265,11 +5291,68 @@ function buildCave(sys, door, from = null) {
 function dropCaveBuild() {
   if (caveBuild === null) return
   if (cave !== null) throw new Error('v2: dropping the cave she is in')
-  caveWorker.postMessage({ id: ++caveJob, cancel: true })
+  caveJob++
+  if (caveWorker !== null) caveWorker.postMessage({ id: caveJob, cancel: true })
   chalkStones.setRoom(null)
   dreapers.setCave(null)
+  eyeless.setCave(null)
   caveBuild.room.dispose()
   caveBuild = null
+}
+
+// The worker is done for: the next cave starts another. Her cave goes with it; with her above ground, only the system kept for her return.
+function caveWorkerLost(err) {
+  caveWorker.terminate()
+  caveWorker = null
+  if (cave !== null || doorway !== null) { reportRuntimeError(err); return }
+  reportWarning(err.message)
+  dropCaveBuild()
+}
+
+/** Her on the way into or out of a cave, until endDoorway: an error meanwhile puts her at `back` (world). Whoever awaits under it must see `doorway` still theirs after. */
+function caveDoorway(back) {
+  endDoorway()
+  const d = { back, late: setTimeout(() => reportRuntimeError(new Error(`v2: a cave's door took over ${DOORWAY_MS / 1000} s`)), DOORWAY_MS) }
+  d.gone = new Promise((resolve) => { d.end = resolve })
+  return (doorway = d)
+}
+
+function endDoorway() {
+  if (doorway === null) return
+  clearTimeout(doorway.late)
+  doorway.end()
+  doorway = null
+}
+
+// Her out of the cave she is in or on the way into or out of, put back where she came in from, and `err` told as loudly as a fatal one: whatever breaks underground costs her the cave and not the game. False with no cave to leave, on a second error within RESCUE_GAP_MS, or with the GPU gone.
+caveRescue = (err) => {
+  if ((cave === null && doorway === null) || renderer.getContext().isContextLost()) return false
+  const now = performance.now()
+  if (now - rescuedAt < RESCUE_GAP_MS) return false
+  rescuedAt = now
+  console.error(err)
+  reportFatal(err)
+  reportWarning(`[v2] a cave failed and put her back outside: ${err && err.message}`)
+  try {
+    uploadCrashTrace(err)
+  } catch (traceErr) {
+    console.error('[v2] could not cut a crash trace', traceErr)
+  }
+  const { back } = cave ?? doorway
+  // What an error mid-capture leaves set.
+  renderer.setRenderTarget(null)
+  renderer.xr.enabled = true
+  closeHouse()
+  closeCave()
+  dropCaveBuild()
+  player.teleportTo(back.x, back.z, back.y)
+  const yaw = player.headYaw()
+  if (wildlife) wildlife.goUp(back, Math.sin(yaw), Math.cos(yaw), clock.seconds)
+  if (frogs) frogs.goUp(back, Math.sin(yaw), Math.cos(yaw))
+  ready = true
+  doorBusy = false
+  if (blackout) fade(0)
+  return true
 }
 
 /** After the step: into the mouth her feet just walked into, or underground, out by the door she walked back to. True while she is in a cave or going in. */
@@ -5304,7 +5387,7 @@ async function enterCave(sys, door, back) {
   makeBlackout()
   ready = false
   await fade(1)
-  await openCave(sys, door, back)
+  if (!(await openCave(sys, door, back))) { doorBusy = false; return }
   const d = caveBuild.plan.doors[door]
   faceAlong(d.dx, d.dz)
   ready = true
@@ -5312,18 +5395,22 @@ async function enterCave(sys, door, back) {
   doorBusy = false
 }
 
-/** System `sys` open round `at` (world feet, and the way she faces, `dx`, `dz`; by default inside door `door`, facing in) with its walk hers and her feet at `at`: the house she is in shut, her pets brought down. `door` (caveEntries' order) is the one she came in by and `back` where she came in from, which leaving and a save go by. Waits on the worker for the rock round her. */
+/** System `sys` open round `at` (world feet, and the way she faces, `dx`, `dz`; by default inside door `door`, facing in) with its walk hers and her feet at `at`: the house she is in shut, her pets brought down. `door` (caveEntries' order) is the one she came in by and `back` where she came in from, which leaving and a save go by. Waits on the worker for the rock round her; false if she was taken elsewhere meanwhile. */
 async function openCave(sys, door, back, at = null) {
+  const way = caveDoorway(back)
   closeHouse()
   if (wildStriders && wildStriders.riding) wildStriders.letGo()
   const { plan, room, near } = buildCave(sys, door, at && { x: at.x, y: at.y - CAVE_OY, z: at.z })
   if (at === null) { const d = plan.doors[door]; at = { x: d.x, y: d.y + CAVE_OY, z: d.z, dx: d.dx, dz: d.dz } }
-  await near
+  await Promise.race([near, way.gone])
+  if (doorway !== way) return false
   const inner = new CaveWalk(plan.field, plan.graph, plan.props.obstacles, CAVE_OY)
   scene.add(room.group)
   dreapers.setCave(room)
-  await room.warm(renderer, scene, camera)
-  cave = { sys, door, back, walk: inner, outside: walk }
+  eyeless.setCave(room)
+  await Promise.race([room.warm(renderer, scene, camera), way.gone])
+  if (doorway !== way) { room.group.removeFromParent(); return false }
+  cave = { sys, door, back, walk: inner, outside: walk, fishSeed: fish.seed }
   if (sound) sound.setIndoors(true)
   hideTeleport()
   inner.hintY = at.y
@@ -5332,7 +5419,6 @@ async function openCave(sys, door, back, at = null) {
   player.setGround(inner)
   peerAvatars.ground(inner)
   hands.setWorld(caveWorld(sys), inner, caveWater)
-  cave.fishSeed = fish.seed
   const pools = inner.fishWorld()
   aimFish(pools.bed, pools.water, pools.spots, sys.seed, at.x, at.z)
   player.teleportTo(at.x, at.z, at.y)
@@ -5340,6 +5426,8 @@ async function openCave(sys, door, back, at = null) {
   if (frogs) frogs.goUnder(inner, back, at)
   for (const l of [crabs, snowmen, wildStriders]) if (l) l.wait = back
   console.log(`[v2] into cave ${sys.id} by door ${door} of ${sys.mouths.length} mouths and ${sys.cellars.length} cellars, at ${at.x.toFixed(0)}, ${at.y.toFixed(0)}, ${at.z.toFixed(0)}`)
+  endDoorway()
+  return true
 }
 
 /** Out of the cave by its door `i`: onto the apron before a mouth, facing away from the cliff, or through a cellar's door to the foot of its stair, facing up it. */
@@ -5348,8 +5436,10 @@ async function leaveCave(i) {
   makeBlackout()
   ready = false
   await fade(1)
-  const { sys } = cave
+  if (cave === null) { doorBusy = false; return }
+  const { sys, back } = cave
   closeCave()
+  const way = caveDoorway(back)
   if (i < sys.mouths.length) {
     const m = caveSites.mouths[sys.mouths[i]]
     const at = caveMouths.apron(m)
@@ -5361,7 +5451,8 @@ async function leaveCave(i) {
     const c = caveSites.cellars[sys.cellars[i - sys.mouths.length]]
     if (ambience) sound.play('door', { bus: 'near', gain: 0.3 })
     await townsfolk.lazy.need()
-    await openTownHouse(c.t, c.i)
+    if (doorway === way) await openTownHouse(c.t, c.i)
+    if (doorway !== way) { doorBusy = false; return }
     const o = indoors.view.group.position, d = indoors.room.cellar
     player.teleportTo(o.x + d.door.x - d.nx * CELLAR.foot, o.z + d.door.z - d.nz * CELLAR.foot)
     faceAlong(-d.nx, -d.nz)
@@ -5370,13 +5461,15 @@ async function leaveCave(i) {
     if (wildlife) wildlife.goUp(b, -e.nx, -e.nz, clock.seconds)
     if (frogs) frogs.goUp(b, -e.nx, -e.nz)
   }
+  endDoorway()
   ready = true
   await fade(0)
   doorBusy = false
 }
 
-/** The overworld back on screen and its walk hers again, the system kept for her return (only the rock round where she left it is held finer than its coarsest tier); nothing when she is above ground. */
+/** The overworld back on screen and its walk hers again, the system kept for her return (only the rock round where she left it is held finer than its coarsest tier); above ground, only any way in or out she is on given up. */
 function closeCave() {
+  endDoorway()
   if (cave === null) return
   for (const pen of Object.values(chalkPens)) pen.lift()
   for (const beam of chalkBeams.values()) beam.visible = false
@@ -5454,10 +5547,17 @@ function stepCave(head, t) {
   }
   if (blades.length > 0) {
     for (const d of dreapers.alive()) if (touches(blades, d.x, d.y, d.z, 2) && recut(dreaperCuts, `${caveBuild.sys.seed}:${d.id}`, t)) dreapers.hurt(d.id, SINGE.hp)
+    for (const d of eyeless.alive()) if (touches(blades, d.x, d.y, d.z, EYELESS.heightM) && recut(eyelessCuts, `${caveBuild.sys.seed}:${d.id}`, t)) eyeless.hurt(d.id, SINGE.hp)
+    for (const g of eyeless.drainGems()) hands.toss(items.slot(g.kind, g.count), g.x, g.y, g.z, g.vx, g.vy, g.vz)
   }
-  dreapers.update(Math.min(0.1, Math.max(0, t - caveReflectAt)), head, player.originPosition().y)
+  // A headset set down, or on a badly set floor, has her eye under her feet.
+  const feet = Math.min(head.y, player.originPosition().y), stalkDt = Math.min(0.1, Math.max(0, t - caveReflectAt))
+  dreapers.update(stalkDt, head, feet)
+  eyeless.update(stalkDt, head, feet)
   const blow = dreapers.drainBlows()
   if (blow > 0) harm(blow, 'a dreaper')
+  const bite = eyeless.drainBlows()
+  if (bite > 0) harm(bite, 'an Eyeless')
   caveBuild.room.setDay(dayness)
   caveBuild.room.update(head, submerged, t, player.flying, player.originPosition().y)
   if (questToggles.reflections && !submerged) caveBuild.room.reflect(renderer, scene, head, Math.min(0.1, Math.max(0, t - caveReflectAt)), camera.getWorldDirection(probeLook))
@@ -6460,7 +6560,9 @@ async function buildRoom(room, at) {
   for (const m of skeletons.materials) lighting.patch(m, { mode: 'vertex', cacheKey: 'v2-skeletons' })
   lighting.patch(skeletons.boneMat, { mode: 'vertex', cacheKey: 'v2-skeleton-bones' })
   dreapers = new Dreapers()
-  for (const m of dreapers.materials) lighting.patch(m, { mode: 'vertex', cacheKey: 'v2-dreapers' })
+  for (const m of dreapers.materials) lighting.patch(m, { mode: 'vertex', cacheKey: 'v2-dreapers', torchFacing: true })
+  eyeless = new Eyeless()
+  for (const m of eyeless.materials) lighting.patch(m, { mode: 'vertex', cacheKey: 'v2-eyeless', torchFacing: true })
   hands.addSource(skeletons, ['bone', 'ghostcap'])
   window.v2skeletons = skeletons
   wisps = new Wisps(scene)
@@ -6562,7 +6664,7 @@ async function buildRoom(room, at) {
       sense: new WorldSense({ field: height, water: waterSurfaces, rocks, frogs, biome: trees.biome }),
       // Whose feet are heard: each herd's walking bodies against the footfalls of its clip library, the fox's yip and the stag's grunt on top; the crabs together hold one loop and a startled spider fires it once; the dragons beat, roar and growl; the fish swoosh as they set off.
       herds: [{ layer: wildlife, clips: 'quadruped', calls: { fox: 'foxYip', stag: 'deerGrunt' }, steps: { stag: { sound: 'tread', rule: 'hoof' } } }, { layer: snowmen, clips: 'human', sound: 'tread', rule: 'thud' }, { layer: bonesWithHer(skeletons, true), clips: 'human', bus: 'near', sound: 'footstep', rule: 'villagerStep' }, { layer: bonesWithHer(skeletons, false), clips: 'human', sound: 'footstep', rule: 'villagerStep' }, giants && { layer: giants, clips: 'human', sound: 'tread', rule: 'giantThud' }, { layer: dreapers, clips: 'human', bus: 'near', cave: true, sound: 'tread', rule: 'dreaperThud' }, leafkin && { layer: leafkin, clips: 'human' }, villagers && { layer: villagers, clips: 'human', sound: 'footstep', rule: 'villagerStep' }, folk && { layer: { bodies: (into) => folk.walkers(into) }, clips: 'human', sound: 'footstep', rule: 'villagerStep' }, { layer: atHome, clips: 'human', bus: 'near', sound: 'footstep', rule: 'villagerStep' }, townsfolk && townsfolk.striders && { layer: townsfolk.striders, clips: 'bird', sound: 'tread', rule: 'stride' }, wildStriders && { layer: wildStriders, clips: 'bird', sound: 'tread', rule: 'stride' }].filter(Boolean),
-      voiced: [leafkin && { layer: leafkin, rule: 'voice' }, villagers && { layer: villagers, rule: 'villagerVoice' }, hobs && { layer: hobs, rule: 'hobCry' }, giants && { layer: giants, rule: 'giantScream' }, { layer: dreapers, rule: 'dreaperGrowl', bus: 'near', cave: true }, snowmen && { layer: snowmen, rule: 'giantScream' }, { layer: bonesWithHer(skeletons, true), rule: 'villagerVoice', bus: 'near' }, { layer: bonesWithHer(skeletons, false), rule: 'villagerVoice' }, { layer: castleGhost, rule: 'villagerVoice', bus: 'near' }, townsfolk && { layer: { voices: (into) => townsfolk.screams(into) }, rule: 'humanScream' }, { layer: atHome, rule: 'villagerVoice', bus: 'near' }, townDoors && { layer: townDoors, rule: 'door' }, { layer: frogs, rule: 'frogHop' }, { layer: fishLeap, rule: 'splash' }, townsfolk && townsfolk.striders && { layer: townsfolk.striders, rule: 'striderCall' }, wildStriders && { layer: wildStriders, rule: 'striderCall' }, { layer: wildlife, rule: 'contented' }].filter(Boolean),
+      voiced: [leafkin && { layer: leafkin, rule: 'voice' }, villagers && { layer: villagers, rule: 'villagerVoice' }, hobs && { layer: hobs, rule: 'hobCry' }, giants && { layer: giants, rule: 'giantScream' }, { layer: dreapers, rule: 'dreaperChatter', bus: 'near', cave: true }, { layer: eyeless, rule: 'eyelessGrowl', bus: 'near', cave: true }, snowmen && { layer: snowmen, rule: 'giantScream' }, { layer: bonesWithHer(skeletons, true), rule: 'villagerVoice', bus: 'near' }, { layer: bonesWithHer(skeletons, false), rule: 'villagerVoice' }, { layer: castleGhost, rule: 'villagerVoice', bus: 'near' }, townsfolk && { layer: { voices: (into) => townsfolk.screams(into) }, rule: 'humanScream' }, { layer: atHome, rule: 'villagerVoice', bus: 'near' }, townDoors && { layer: townDoors, rule: 'door' }, { layer: frogs, rule: 'frogHop' }, { layer: fishLeap, rule: 'splash' }, townsfolk && townsfolk.striders && { layer: townsfolk.striders, rule: 'striderCall' }, wildStriders && { layer: wildStriders, rule: 'striderCall' }, { layer: wildlife, rule: 'contented' }].filter(Boolean),
       crawlers: [crabs],
       startlers: [spiders],
       dragons,

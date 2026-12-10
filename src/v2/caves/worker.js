@@ -1,4 +1,4 @@
-// Meshes one cave system off the main thread (design/39-caves.md §4): plans it from { seed, entries }, then streams the tiers ChunkStream wants round her, nearest first, each chunk's tiers in one message, and 'near' once every chunk within NEAR_M of her is out. { id, at, drop, near } moves her, hands back the tiers the room dropped, and with `near` asks for 'near' again.
+// Meshes one cave system off the main thread (design/39-caves.md §4): plans it from { seed, entries }, then streams the tiers ChunkStream wants round her, nearest first, each chunk's tiers in one message, and 'near' once every chunk within NEAR_M of her is out; 'bad' for one that would not mesh. { id, at, drop, near } moves her, hands back the tiers the room dropped, and with `near` asks for 'near' again.
 
 import { planCave } from './build.js'
 import { chunkList, meshChunk } from './mesh.js'
@@ -41,7 +41,13 @@ function next() {
       return
     }
     const { i, j, k, key } = w.chunk
-    const meshed = meshChunk(s.cave.field, i, j, k, s.cave.lights)
+    let meshed = []
+    try {
+      meshed = meshChunk(s.cave.field, i, j, k, s.cave.lights)
+    } catch (err) {
+      // One hole in the drawn rock, said out loud, not the end of her cave: she walks on the field.
+      self.postMessage({ id: s.id, type: 'bad', key, message: String(err.stack) })
+    }
     const tiers = [], transfer = []
     meshed.forEach((m, lod) => {
       if (m === null || ((w.tiers >> lod) & 1) === 0) return

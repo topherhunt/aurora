@@ -11,7 +11,8 @@ import { buildNet, shortest } from '../src/v2/caves/route.js'
 import { columnAt } from '../src/v2/caves/props.js'
 import { rayRock } from '../src/v2/caves/chalk.js'
 import { SINGE } from '../src/v2/singe.js'
-import { COATS, DREAPER, Dreapers, PATROL_S, dreaperHomes } from '../src/v2/render/dreapers.js'
+import { COATS, DREAPER, Dreapers, dreaperHomes } from '../src/v2/render/dreapers.js'
+import { PATROL_S } from '../src/v2/render/stalkers.js'
 
 let failures = 0
 function check(ok, title, detail = '') {
@@ -29,6 +30,19 @@ const DT = 1 / 72
 const AWAKE = DREAPER.awakeM
 
 const plans = SYSTEMS.map((s) => planCave(s))
+// How deep the water over the floor under a dreaper at cave-local (x, y, z) is, metres; 0 on dry land.
+function depthAt(plan, x, y, z) {
+  const col = columnAt(plan.field, x, z, y + 0.8)
+  const floor = col === null ? y : col.floor
+  let deep = 0
+  for (const b of plan.waters) {
+    if (x < b.x0 || x > b.x1 || z < b.z0 || z > b.z1) continue
+    const level = b.levelAt(x, z)
+    // Floors stack: a body counts only down to a little under its own bed.
+    if (level !== null && floor > b.bed - 1.5) deep = Math.max(deep, level - floor)
+  }
+  return deep
+}
 const room = (plan) => ({ plan, oy: OY, group: new THREE.Group() })
 
 // Placement: deterministic, about half the gems, each start within the leash of its gem by path.
@@ -74,7 +88,7 @@ for (const plan of plans) {
   const net = ds.net
   const away = her(0, OY - 600, 0)
   const start = ds.list.map((d) => ({ x: d.x, z: d.z }))
-  let off = 0, inRock = 0, fast = 0, moved = 0, samples = 0, arrivals = 0, turns = 0
+  let off = 0, wet = 0, deepest = 0, inRock = 0, fast = 0, moved = 0, samples = 0, arrivals = 0, turns = 0
   const gaps = [], WALK_S = 240
   const lastTo = ds.list.map((d) => d.to), lastFrom = ds.list.map((d) => d.from)
   for (let t = 0; t < WALK_S; t += DT * 6) {
@@ -88,6 +102,9 @@ for (const plan of plans) {
       let near = Infinity
       for (const u of d.leash) near = Math.min(near, Math.hypot(net.x[u] - at.x, net.z[u] - at.z))
       if (near > 3) off++
+      const deep = depthAt(plan, at.x, at.y - OY, at.z)
+      if (deep > 0) wet++
+      deepest = Math.max(deepest, deep)
       const col = columnAt(plan.field, at.x, at.z, at.y - OY + 0.8)
       if (col === null) inRock++
       else gaps.push(Math.abs(col.floor - (at.y - OY)))
@@ -97,11 +114,12 @@ for (const plan of plans) {
   }
   for (const d of ds.list) moved += Math.hypot(d.x - start[d.id].x, d.z - start[d.id].z) > 3 ? 1 : 0
   check(off === 0, `seed ${plan.seed}: every patrol keeps to its leash`, `${off} of ${samples} samples off it`)
+  check(wet === 0, `seed ${plan.seed}: every patrol keeps out of the water`, `${wet} of ${samples} samples wet, the deepest ${deepest.toFixed(2)} m`)
   check(inRock === 0, `seed ${plan.seed}: every patrol keeps to the floor`, `${inRock} of ${samples} in rock`)
-  const growls = ds.voices([])
-  const each = growls.length / ds.list.length
-  check(growls.every((v) => v.sound === 'dreaperGrowl'), `seed ${plan.seed}: a patrol only growls`)
-  check(each > WALK_S / DREAPER.growlS[1] - 1 && each < WALK_S / DREAPER.growlS[0] + 1, `seed ${plan.seed}: a patrol growls every ${DREAPER.growlS.join('-')} s`, `${each.toFixed(1)} each in ${WALK_S} s`)
+  const said = ds.voices([])
+  const each = said.length / ds.list.length
+  check(said.every((v) => /^dreaperChatter[1-4]$/.test(v.sound) && v.rule === 'dreaperChatter'), `seed ${plan.seed}: a patrol only chatters`)
+  check(each > WALK_S / DREAPER.mutterS[1] - 1 && each < WALK_S / DREAPER.mutterS[0] + 1, `seed ${plan.seed}: a patrol chatters every ${DREAPER.mutterS.join('-')} s`, `${each.toFixed(1)} each in ${WALK_S} s`)
   gaps.sort((a, b) => a - b)
   const gap = (q) => gaps[Math.floor(q * (gaps.length - 1))]
   check(gap(0.5) < 0.05 && gap(0.99) < 0.2, `seed ${plan.seed}: a patrol's feet keep near the floor between its steps`, `${(gap(0.5) * 100).toFixed(0)} cm off at the middle, ${(gap(0.99) * 100).toFixed(0)} cm at the worst hundredth`)
@@ -194,6 +212,47 @@ const pick = (ds) => {
   const last = ds.hurt(d.id, SINGE.hp)
   run(ds, 3, w)
   check(last.dead && d.state === 'dead' && ds.alive().every((o) => o.id !== d.id) && ds.drainBlows() === 0, 'three cuts kill it')
+}
+
+// Water: lured with her in a pool or river within its sight, or cut so it flees past one, it never steps in; it waits at the shore while she stays, and she is not screamed at over and over.
+for (const plan of plans) {
+  const net = buildNet(plan.graph)
+  let trials = 0, wet = 0, deepest = 0, stalls = 0, loud = 0
+  for (let v = 0; v < net.x.length; v++) {
+    const col = columnAt(plan.field, net.x[v], net.z[v], net.y[v] + 0.8)
+    if (col === null || depthAt(plan, net.x[v], col.floor, net.z[v]) < 0.1) continue
+    const pool = { x: net.x[v], y: col.floor, z: net.z[v] }
+    const ds = new Dreapers({ draw: false })
+    ds.setCave(room(plan))
+    const d = ds.list.find((o) => Math.hypot(o.x - pool.x, o.z - pool.z) < 45 && [...o.leash].some((u) => Math.hypot(net.x[u] - pool.x, net.z[u] - pool.z) < 8 && Math.abs(net.y[u] - pool.y) < 2.5))
+    if (d === undefined) continue
+    // Seated on the point of its patrol nearest the water, after her at once.
+    const post = [...d.leash].reduce((a, b) => (Math.hypot(net.x[b] - pool.x, net.y[b] - pool.y, net.z[b] - pool.z) < Math.hypot(net.x[a] - pool.x, net.y[a] - pool.y, net.z[a] - pool.z) ? b : a))
+    for (const o of ds.list) if (o !== d) o.state = 'dead'
+    d.x = d.px = net.x[post]; d.z = d.pz = net.z[post]; d.y = d.py = ds._floor(d.x, d.z, net.y[post])
+    d.from = -1; d.to = post; d.path = []; d.way = post
+    ds._alarm(d)
+    ds.voices([])
+    trials++
+    const look = () => { const at = ds._at(d, {}); const deep = depthAt(plan, at.x, at.y, at.z); if (deep > 0) wet++; deepest = Math.max(deepest, deep) }
+    // She stands in the pool, wades 3 m about in it, then cuts it.
+    for (let t = 0; t < 20; t += DT * 3) {
+      const a = t < 10 ? 0 : (t - 10) * 0.6
+      const w = her(pool.x + (t < 10 ? 0 : 3 * Math.sin(a)), pool.y + OY, pool.z + (t < 10 ? 0 : 3 * (1 - Math.cos(a))))
+      d.seenAt = ds.now
+      ds.simulate(DT * 3, w.eye, w.feet)
+      look()
+      if (d.state === 'chase' && d.clip === 'walk' && Math.abs(Math.sin((d.h - d.aim) / 2)) < 0.3 && Math.hypot(d.x - d.px, d.z - d.pz) < 1e-6) stalls++
+    }
+    if (ds.voices([]).filter((s) => s.sound === 'leafkinScream').length > 2) loud++
+    ds.hurt(d.id, SINGE.hp)
+    const w = her(pool.x, pool.y + OY, pool.z)
+    for (let t = 0; t < 25; t += DT * 3) { ds.simulate(DT * 3, w.eye, w.feet); look() }
+    if (trials >= 25) break
+  }
+  check(trials > 0 && wet === 0, `seed ${plan.seed}: chasing her into water, or fleeing by it, it stays dry`, `${wet} wet steps over ${trials} spots, the deepest ${deepest.toFixed(2)} m`)
+  check(loud === 0, `seed ${plan.seed}: out of its reach in water, she is not screamed at over and over`, `${loud} of ${trials}`)
+  check(stalls === 0, `seed ${plan.seed}: stopped at the shore, it does not walk on the spot`, `${stalls} ticks`)
 }
 
 // She outruns it at a desk's pace: walking away from it down the passage at 2.9 m/s, it falls behind.

@@ -347,6 +347,35 @@ const build = (wet = water) => {
   check(loose !== undefined && w.hands.pressRay('right', { x: loose.x - 1, y: loose.y, z: loose.z }, dir, 2, w.head) === 'pick' && w.hands.loose.length === 1 && w.hands.holding('right') !== null && w.src.taken.length === asked, 'a loose thing on the ground is taken down a ray too, the bed not asked')
 }
 
+// --- a slot tossed loose, and a wall in a rolling thing's way -------------------
+{
+  const w = build()
+  const slot = { kind: 'mushroom', name: 'mushroom', size: 0.2, scale: [0.2, 0.2, 0.2], color: null, stowable: true, attrs: { aSwim: [1, 2, 3, 4] }, count: 3 }
+  w.hands.toss(slot, -5, 1, 0, 0.5, 2, 0)
+  const item = w.hands.loose[0]
+  check(w.hands.loose.length === 1 && item.mine && item.rec.count === 3, 'a tossed slot is loose and hers, with its count')
+  w.run(0.15)
+  check(item.y > 1.1 && item.x > -5 && item.state === 'fall', 'and flies as it was thrown', `y ${item.y.toFixed(2)}`)
+  w.run(4)
+  check(item.state === 'still' && Math.abs(item.y - (groundAt(item.x) + item.r)) < 1e-6, 'and comes to rest on the ground', item.state)
+  w.src.landed = false
+  let threw = false
+  try { w.hands.toss(slot, -5, 1, 0, 0, 0, 0) } catch { threw = true }
+  check(threw && w.hands.loose.length === 1, 'one whose asset has not landed throws')
+  // Rock all round 0.2 m off, as CaveWalk.heightAt answers it.
+  const ends = []
+  for (let i = 0; i < 6; i++) {
+    const c = build()
+    c.hands.rand = mulberry32(300 + i)
+    c.hands.walk = { ...walk, heightAt: (x, z, y) => (Math.hypot(x + 5, z) > 0.2 ? y + 1000 : groundAt(x)) }
+    c.hands.toss(slot, -5, 1, 0, 0, 0, 0)
+    c.run(5)
+    const it = c.hands.loose[0]
+    ends.push({ state: it.state, d: Math.hypot(it.x + 5, it.z), y: it.y })
+  }
+  check(ends.every((e) => e.state === 'still' && e.d <= 0.2 && e.y < 5), 'rock in its way stops a rolling thing, on the floor', ends.map((e) => `${e.d.toFixed(2)} m, y ${e.y.toFixed(1)}`).join('; '))
+}
+
 // --- what an empty hand aims at: what its press would take, nothing taken ---------
 {
   const w = build()

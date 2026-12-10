@@ -84,6 +84,8 @@ const ROLL_STILL = 0.04
 // The kick a landing gives the roll, in m/s -- on the flat, ROLL_FRICTION brings the slow end of it to rest half a metre on -- and how far the kick's heading leans downhill per unit of the ground's tilt (the horizontal part of its normal), so a steep slope all but decides it.
 export const ROLL_KICK = [0.95, 1.3]
 const ROLL_LEAN = 6
+// A frame's rise past this is a wall, which stops a rolling thing.
+const ROLL_STEP_M = 0.5
 // A thing on the ground is a ball of this fraction of its size, for the contact and the roll.
 const BALL = 0.4
 // A kind whose source says `lies` (a stick) is let go level, lands flat on a ball of this fraction of its size and slides rather than rolls, at this fraction of a roll's speed.
@@ -1003,6 +1005,21 @@ export class Hands {
       item.q.setFromAxisAngle(_axis.set(0, 1, 0), Math.atan2(-_c.x, -_c.z))
     } else item.q.identity()
     item.vx = _tv.x; item.vy = _tv.y; item.vz = _tv.z
+    this._letGo(item, head)
+  }
+
+  /** A packed slot thrown loose into the world she is in, from (x, y, z) at (vx, vy, vz), as if she had let it go. */
+  toss(slot, x, y, z, vx, vy, vz) {
+    const rec = this.dressed(slot)
+    if (rec === null) throw new Error(`Hands.toss: the ${slot.kind} has no asset yet`)
+    const item = this._item(rec, this.byKind.get(slot.kind))
+    item.x = x; item.y = y; item.z = z
+    item.vx = vx; item.vy = vy; item.vz = vz
+    this._letGo(item, { x, y, z })
+  }
+
+  /** `item`, posed and moving, loose and hers to settle. */
+  _letGo(item, head) {
     item.state = 'fall'
     item.t = 0
     item.tried = false
@@ -1162,9 +1179,16 @@ export class Hands {
         this._settled(item)
         return true
       }
-      item.x += item.vx * dt
-      item.z += item.vz * dt
-      item.y = this.walk.heightAt(item.x, item.z, item.y) + item.r
+      const x = item.x + item.vx * dt, z = item.z + item.vz * dt
+      const ground = this.walk.heightAt(x, z, item.y)
+      // A cave's heightAt is far overhead in its rock.
+      if (ground > item.y + ROLL_STEP_M) {
+        item.vx = item.vz = 0
+        return true
+      }
+      item.x = x
+      item.z = z
+      item.y = ground + item.r
       if (speed > 1e-4 && !this.lying.has(item.rec.kind)) {
         // Turned forward about the axis across the travel, up x v, by the arc the ball rolled: its top goes the way it is going.
         _axis.set(item.vz, 0, -item.vx).normalize()
