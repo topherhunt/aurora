@@ -6,7 +6,6 @@ import { POST, POST_CARD_FRAME, RUNG, TORCH_POLE, buildLadder, buildPalisadePost
 import { ALTAR, BEACON, POST_HEIGHT, POST_R, POST_STRIDE, TOWER, altarY } from '../layers/labyrinths.js'
 import { SCAFFOLD } from '../layers/scaffold.js'
 import { OVER, buildHatchDeck, netGeometry, poseScaffold, postTop, scaffoldLadders, scaffoldRope, scaffoldSpans } from './scaffold-parts.js'
-import { EGG_ROUGHNESS, EGG_TINTS } from './roosts.js'
 import { mulberry32 } from '../../sim/mathx.js'
 import { PropArena } from './prop-arena.js'
 import { TriFlames, TRI_TORCH } from './fire-tris.js'
@@ -42,8 +41,6 @@ const NET_PNG = 'gen-props/rope-net.png'
 export const LADDER_OVER = OVER
 // Metres of height a climber's feet may be off a scaffold ladder's ends and still be on it.
 const SCAFFOLD_REACH = 0.6
-// The egg's metres tall on the plinth.
-const EGG_TALL = 0.5
 // Metres under a post's top her feet may be and still stand on it rather than be walled by it.
 const ON_TOP = 0.05
 const DECK_THICK = 0.18
@@ -188,17 +185,11 @@ function typicalModel(labyrinths, posts, meshes) {
 }
 
 export class Palisades {
-  /** `labyrinths` is the biome's Labyrinths, `field` the ground the posts stand on, `cards` the LitterCards that draw the posts' far band, `egg` the altars' egg (roosts.js loadEggBank), `light` lighting.js's uniforms, whose labyrinth glow this keeps. `eggLedger` is `{ taken(site), take(site) }`, the loot ledger's record of a site's altar egg: take(site) is false when the room took it first. */
-  constructor(scene, { labyrinths, field, textures, patch, cards, egg, light, eggLedger }) {
+  /** `labyrinths` is the biome's Labyrinths, `field` the ground the posts stand on, `cards` the LitterCards that draw the posts' far band, `light` lighting.js's uniforms, whose labyrinth glow this keeps. */
+  constructor(scene, { labyrinths, field, textures, patch, cards, light }) {
     if (POST.radius !== POST_R) throw new Error(`Palisades: the post's radius ${POST.radius} is not the labyrinths' wall half width ${POST_R}`)
     if (POST.height !== POST_HEIGHT) throw new Error(`Palisades: the post's height ${POST.height} is not the labyrinths' ${POST_HEIGHT}`)
-    if (!egg) throw new Error('Palisades: needs the egg the altars carry')
-    if (typeof eggLedger?.taken !== 'function' || typeof eggLedger?.take !== 'function') throw new Error('Palisades: needs the eggLedger that says which altar eggs are taken')
     this.labyrinths = labyrinths
-    this.egg = egg
-    this.eggLedger = eggLedger
-    // The altar eggs drawn, in instance order: { site, x, y, z, color }.
-    this.altarEggs = []
     this.field = field
     this.textures = textures
     this.material = createPropMaterial(textures, { vertexColors: true })
@@ -223,15 +214,12 @@ export class Palisades {
     this.decks = new THREE.InstancedMesh(geo.decks, this.material, FIXTURES)
     this.ladders = new THREE.InstancedMesh(geo.ladders, this.material, FIXTURES)
     this.plinths = new THREE.InstancedMesh(geo.plinths, this.material, 3)
-    this.eggMaterial = patch(new THREE.MeshStandardMaterial({ map: egg.map, roughness: EGG_ROUGHNESS, metalness: 0 }), 'v2-palisade-egg')
-    this.eggs = new THREE.InstancedMesh(egg.geometry, this.eggMaterial, 3)
-    this.eggScale = EGG_TALL / egg.bounds.height
     this.scaffoldDecks = new THREE.InstancedMesh(geo.scaffoldDecks, this.material, SCAFFOLD_FIXTURES.scaffoldDecks)
     this.hatchDecks = new THREE.InstancedMesh(geo.hatchDecks, this.material, SCAFFOLD_FIXTURES.hatchDecks)
     this.rungs = new THREE.InstancedMesh(geo.rungs, this.material, SCAFFOLD_FIXTURES.rungs)
     this.coils = new THREE.InstancedMesh(geo.coils, this.material, SCAFFOLD_FIXTURES.coils)
     this.ropes = new THREE.InstancedMesh(geo.ropes, this.material, SCAFFOLD_FIXTURES.ropes)
-    this.fixtures = [this.poles, this.beacons, this.decks, this.ladders, this.plinths, this.eggs, this.scaffoldDecks, this.hatchDecks, this.rungs, this.coils, this.ropes]
+    this.fixtures = [this.poles, this.beacons, this.decks, this.ladders, this.plinths, this.scaffoldDecks, this.hatchDecks, this.rungs, this.coils, this.ropes]
     // Keys of the scaffolds whose rope she has dropped (ropeKey); this world's alone and unsaved.
     this.ropesDown = new Set()
     // An instanced mesh at count 0 still issues its draw: three skips only an invisible one, so every count here sets `visible` with it.
@@ -299,7 +287,7 @@ export class Palisades {
     if (changed) {
       this._placeFixtures()
       this._liveGlow()
-    } else if (this.altarEggs.some((e) => this.eggLedger.taken(e.site))) this._placeEggs()
+    }
     if (changed || Math.hypot(eye.x - this._eye.x, eye.z - this._eye.z) > REBUCKET) {
       this._eye.copy(eye)
       this._rebucket()
@@ -386,7 +374,6 @@ export class Palisades {
     this.flames.count = 0
     this.torches.forEach((t, i) => this.flames.place(i, t.x, t.y, t.z, { ...FLAME, phase: t.phase }))
     for (const kind in meshes) meshes[kind].count = c[kind]
-    this._placeEggs()
     const { geometry } = netGeometry(scaffolds, ground)
     this.net.geometry.dispose()
     this.net.geometry = geometry ?? new THREE.BufferGeometry()
@@ -396,63 +383,6 @@ export class Palisades {
       f.instanceMatrix.needsUpdate = true
       if (f.instanceColor) f.instanceColor.needsUpdate = true
     }
-  }
-
-  // The egg on each placed labyrinth's altar that the ledger has not seen taken.
-  _placeEggs() {
-    const ground = (x, z) => this.field.heightAt(x, z)
-    this.altarEggs.length = 0
-    for (const a of this.active.values()) {
-      if (this.eggLedger.taken(a.site)) continue
-      const m = this.labyrinths.mazeOf(a.site)
-      const al = m.altar
-      const y = altarY(m, ground) + ALTAR.height + EGG_TALL / 2 - 0.03
-      _q.setFromAxisAngle(_along.set(al.ux, 0, al.uz), 0.12)
-      _c.setHex(EGG_TINTS[(a.site.rx * 7 + a.site.rz * 13 + 1000) % EGG_TINTS.length][1])
-      this.eggs.setMatrixAt(this.altarEggs.length, _m.compose(_p.set(al.x, y, al.z), _q, _s.setScalar(this.eggScale)))
-      this.eggs.setColorAt(this.altarEggs.length, _c)
-      this.altarEggs.push({ site: a.site, x: al.x, y, z: al.z, color: [_c.r, _c.g, _c.b] })
-    }
-    this.eggs.count = this.altarEggs.length
-    this.eggs.visible = this.eggs.count > 0
-    this.eggs.instanceMatrix.needsUpdate = true
-    if (this.eggs.instanceColor) this.eggs.instanceColor.needsUpdate = true
-  }
-
-  // -- the altar egg in her hand (hands.js, through main.js's egg source with the roosts') --
-
-  /** The altar egg nearest (x, y, z) within `reach` metres of its shell and under `maxSize` tall: `{ dist, size, x, y, z, egg }`, or null. */
-  pickAt(x, y, z, reach, maxSize) {
-    if (EGG_TALL >= maxSize) return null
-    let best = null
-    for (const egg of this.altarEggs) {
-      const d = Math.hypot(egg.x - x, egg.y - y, egg.z - z) - EGG_TALL / 2
-      if (d < reach && (best === null || d < best.dist)) best = { dist: Math.max(0, d), size: EGG_TALL, x: egg.x, y: egg.y, z: egg.z, egg }
-    }
-    return best
-  }
-
-  /** Lift a pickAt() hit's egg off its altar into the ledger, and the record hands.js holds. */
-  take(hit, stowMax) {
-    if (!this.altarEggs.includes(hit.egg)) throw new Error('Palisades.take: that altar egg is not drawn')
-    if (!this.eggLedger.take(hit.egg.site)) throw new Error(`Palisades.take: the altar egg of ${hit.egg.site.rx},${hit.egg.site.rz} was taken already`)
-    this._placeEggs()
-    return {
-      kind: 'egg',
-      name: 'dragon egg',
-      size: EGG_TALL,
-      geometry: this.egg.geometry,
-      material: this.eggMaterial,
-      color: hit.egg.color,
-      scale: [this.eggScale, this.eggScale, this.eggScale],
-      stowable: EGG_TALL < stowMax,
-    }
-  }
-
-  /** The geometry and material a packed egg record is drawn with. */
-  dress(slot) {
-    if (slot.kind !== 'egg') throw new Error(`Palisades.dress: not an egg, ${slot.kind}`)
-    return { geometry: this.egg.geometry, material: this.eggMaterial }
   }
 
   // Hand each placed labyrinth's ground glow to its live torches (hearth-light.js LABYRINTH_GLOW).
@@ -703,9 +633,8 @@ export class Palisades {
     for (const tier of this.lods) for (const g of tier) g.dispose()
     for (const f of this.fixtures) {
       f.removeFromParent()
-      if (f !== this.eggs) f.geometry.dispose()
+      f.geometry.dispose()
     }
-    this.eggMaterial.dispose()
     this.flames.dispose()
     this.material.dispose()
   }

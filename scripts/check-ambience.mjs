@@ -1602,6 +1602,37 @@ for (const rule of ['voice', 'villagerVoice']) {
   check(!amb.loops.cave.active && amb.loops.lakeBed.active && amb.loops.campfire0.active && count(engine, 'wave') > 0, 'out of the cave the bed stops and the lake is heard again')
 }
 {
+  // A dreaper as main.js herds and voices it: heard underground alone, within reach, and not through water.
+  const T = RULES.dreaperThud, V = RULES.dreaperGrowl
+  const body = { x: 0, y: HEAD.y, z: 0, size: 2, clip: 'walk', cycle: 1, speed: 0.9 }
+  let said = 0
+  const voices = (into) => { for (; said > 0; said--) into.push({ sound: 'dreaperGrowl', rule: 'dreaperGrowl', x: body.x, y: body.y, z: body.z }); return into }
+  const deer = { x: HEAD.x + 2, y: HEAD.y, z: HEAD.z, size: 2, clip: 'walk', cycle: 1, speed: 1 }
+  const engine = fakeEngine(), sense = scripted()
+  const amb = new Ambience({
+    engine, sense, rand: mulberry32(23),
+    herds: [{ layer: { bodies: (into) => { into.push(body); return into } }, clips: 'human', bus: 'near', cave: true, sound: 'tread', rule: 'dreaperThud' }, { layer: { bodies: (into) => { into.push(deer); return into } }, clips: 'quadruped' }],
+    voiced: [{ layer: { voices }, rule: 'dreaperGrowl', bus: 'near', cave: true }],
+  })
+  const dry = { river: null, pool: null }
+  const heard = (d, ctx) => {
+    body.x = HEAD.x + d; body.z = HEAD.z; said = 1
+    engine.plays.length = 0
+    run(amb, 10, ctx)
+    return { steps: engine.plays.filter((p) => p.name === 'tread'), growls: engine.plays.filter((p) => p.name === 'dreaperGrowl'), feet: count(engine, 'footfall') }
+  }
+  const near = heard(5, { cave: dry }), far = heard(25, { cave: dry }), out = heard(31, { cave: dry })
+  check(near.steps.length >= 19 && far.steps.length >= 19 && out.steps.length === 0, `a dreaper's two steps a cycle are heard underground within ${T.reach} m`, `${near.steps.length} at 5 m, ${far.steps.length} at 25 m, ${out.steps.length} at 31 m`)
+  check(near.growls.length === 1 && far.growls.length === 1 && out.growls.length === 0, `its growl is heard underground within ${V.reach} m`, `${near.growls.length}, ${far.growls.length}, ${out.growls.length}`)
+  check([...near.steps, ...near.growls].every((p) => p.bus === 'near' && p.cave === 0.5 && p.at.x === HEAD.x + 5), 'both clear of the walls a cave stands the air bus behind, from where it is, into the cave\'s echo')
+  check(Math.max(...far.steps.map((p) => p.gain)) < Math.min(...near.steps.map((p) => p.gain)) && far.growls[0].gain < near.growls[0].gain, 'both fainter the farther off it is')
+  check(near.feet === 0, 'the overworld\'s herds are not heard underground')
+  const wet = heard(5, { cave: dry, submerged: true })
+  check(wet.steps.length === 0 && wet.growls.length === 0 && said === 0, 'under the cave\'s water neither is heard, and what it said is not kept for later')
+  const open = heard(5, {})
+  check(open.steps.length === 0 && open.growls.length === 0 && open.feet > 0, 'above ground neither is heard')
+}
+{
   // A fiddle inside a house: its own muffled loop, off out of reach, quiet and dull at the edge, loud and clearer at the wall, never clear.
   const F = RULES.fiddle
   const engine = fakeEngine(), sense = scripted()

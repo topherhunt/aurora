@@ -20,5 +20,6 @@
   {"id": "skeleton-whimper", "prompt": "a tiny cartoon skeleton pleading, a soft hopeful whine with a gentle hollow teeth chatter, cute and eager", "seconds": 1.5},
   {"id": "ghost-whisper", "prompt": "a raspy breathy wraith whisper, an old ghost murmuring unintelligible words in a dry airy voice, eerie but gentle and sad, not scary", "seconds": 2.5},
   {"id": "chest-open", "prompt": "the heavy domed wooden lid of an old iron-bound storage chest lifted open, an iron hasp clinking free then a short dry creak of old iron hinges", "seconds": 1.4},
-  {"id": "chest-close", "prompt": "the heavy domed wooden lid of an old iron-bound storage chest swung shut, a brief hinge creak then a solid deep wooden thud and a small iron hasp rattle", "seconds": 1.2}
+  {"id": "chest-close", "prompt": "the heavy domed wooden lid of an old iron-bound storage chest swung shut, a brief hinge creak then a solid deep wooden thud and a small iron hasp rattle", "seconds": 1.2},
+  {"id": "dreaper-growl", "prompt": "deep guttural growl of a large alien beast, a low wet throaty rumble breaking into slow rattling clicks, otherworldly and menacing", "seconds": 3}
 ]

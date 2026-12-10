@@ -1,4 +1,4 @@
-// Ore veins and gems in a cave's walls, and the routes pets lead her along to them (design/39-caves.md §11). Pure in the plan: the same seed places the same veins on every client, so a vein's id is its place in the ledger.
+// Ore veins and gems in a cave's walls, and the routes pets lead her along to them (design/39-caves.md §9). Pure in the plan: the same seed places the same veins on every client, so a vein's id is its place in the ledger.
 //
 // `system` below is anything with { plan, oy, mined }: the plan from planCave, the cave's world height, and the Set of vein ids already taken (CaveRoom has all three).
 
@@ -173,7 +173,7 @@ export function placeVeins(plan) {
     const pts = nook.pts
     const t = pts[Math.min(pts.length - 1, Math.floor(pts.length * (0.55 + 0.3 * rand())))]
     const d = nook.edge === undefined ? lbNode(graph.nodes[nook.node], t.x, t.z) : lbEdge(graph.edges[nook.edge], graph.edges[nook.edge].pts[0].s + 0, t.x, t.z)
-    if (d < VEINS.minPath || rand() > 0.3 + 0.45 * Math.min(1, (d - VEINS.minPath) / (VEINS.fullPath - VEINS.minPath))) continue
+    if (d < VEINS.minPath || rand() > 0.15 + 0.225 * Math.min(1, (d - VEINS.minPath) / (VEINS.fullPath - VEINS.minPath))) continue
     const i = pts.indexOf(t)
     const q = pts[Math.min(i + 1, pts.length - 1)], o = pts[Math.max(i - 1, 0)]
     const lift = Math.min(rr(...VEINS.height), Math.max(0.5, t.h - 0.5))
@@ -203,9 +203,9 @@ function standingSpot(field, v) {
   return null
 }
 
-/** The net vertex among the 12 nearest to `spot` whose straight way to it is floor all along (no rock between, no step over 0.8 m a metre); the nearest if none is. */
-function attachVertex(field, net, v, spot) {
-  if (spot === null) return nearestVertex(net, v.x, v.floor, v.z)
+/** The net vertex among the 12 nearest to `spot` whose straight way to it is floor all along (no rock between, no step over 0.8 m a metre), or null if none is: a route there would end through rock. */
+function attachVertex(field, net, spot) {
+  if (spot === null) return null
   const near = []
   for (let i = 0; i < net.x.length; i++) {
     const d = (net.x[i] - spot.x) ** 2 + (net.y[i] - spot.y) ** 2 + (net.z[i] - spot.z) ** 2
@@ -226,7 +226,7 @@ function attachVertex(field, net, v, spot) {
     }
     if (ok) return i
   }
-  return near[0][1]
+  return null
 }
 
 /** The memoized cave-local list of `plan`'s veins and gems (placeVeins), each with its `floor` and `path`. */
@@ -252,7 +252,7 @@ export function veinById(system, id) {
 }
 
 /**
- * The way on foot from the world point `from` to `to`, a polyline of world points along the floor, `from` first: `'treasure'` ends under the nearest vein or gem not in `system.mined` (nearest by walking), `'exit'` at the nearest mouth. Null when nothing is left to lead to or the way is shut. With `reach`, only the way to its first point `reach` m or more along across the ground, since flooring the points is most of the cost.
+ * The way on foot from the world point `from` to `to`, a polyline of world points along the floor, `from` first: `'treasure'` ends under the nearest vein or gem not in `system.mined` with clear floor from the net to stand at it (nearest by walking), `'exit'` at the nearest mouth. Null when nothing is left to lead to or the way is shut. With `reach`, only the way to its first point `reach` m or more along across the ground, since flooring the points is most of the cost.
  */
 export function routeFrom(system, from, to, reach = Infinity) {
   checkSystem(system)
@@ -262,7 +262,7 @@ export function routeFrom(system, from, to, reach = Infinity) {
   if (cached.net === null) {
     cached.net = buildNet(plan.graph)
     cached.spots = cached.list.map((v) => standingSpot(plan.field, v))
-    cached.attach = cached.list.map((v, i) => attachVertex(plan.field, cached.net, v, cached.spots[i]))
+    cached.attach = cached.list.map((v, i) => attachVertex(plan.field, cached.net, cached.spots[i]))
   }
   const net = cached.net
   const fx = from.x, fy = from.y - system.oy, fz = from.z
@@ -272,7 +272,7 @@ export function routeFrom(system, from, to, reach = Infinity) {
     for (const m of plan.graph.nodes) if (m.kind === 'mouth' && cost[net.nodeV[m.i]] < best) { best = cost[net.nodeV[m.i]]; end = net.nodeV[m.i] }
   } else {
     cached.list.forEach((v, i) => {
-      if (system.mined.has(v.id) || cached.spots[i] === null) return
+      if (system.mined.has(v.id) || cached.attach[i] === null) return
       const a = cached.attach[i]
       const c = cost[a] + Math.hypot(net.x[a] - cached.spots[i].x, net.z[a] - cached.spots[i].z)
       if (c < best) { best = c; end = a; spot = cached.spots[i] }

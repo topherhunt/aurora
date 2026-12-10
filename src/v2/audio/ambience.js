@@ -130,6 +130,7 @@ export const SOUNDS = {
   wingbeat: 'sounds/dragon-wings-flapping.mp3',
   roar: 'sounds/dragon-roar.mp3',
   growl: 'sounds/dragon-growl.mp3',
+  dreaperGrowl: 'sounds/dreaper-growl.mp3',
   fiddle: 'sounds/ambience-violin-playing.mp3',
   drums: 'sounds/npc-yeti-drums.mp3',
   campfire1: 'sounds/ambience-campfire-1.mp3',
@@ -239,6 +240,10 @@ export const RULES = {
   villagerVoice: { reach: 10, near: 2, edge: 5, level: 0.8, gain: [0.8, 1.0], walled: true },
   // A green giant's scream as a flare sets it cowering: the leafkin's, slowed (giants.js SCREAM_RATE), heard across the labyrinth and its wood, `echo` of it into the valley echo.
   giantScream: { reach: 80, near: 8, edge: 20, level: 1.0, gain: [0.9, 1.0], echo: 0.5 },
+  // A dreaper's feet, growl and scream (render/dreapers.js), heard down the passages, `cave` of each into the cave's echo. The growl is mastered 9 dB hotter than the scream.
+  dreaperThud: { reach: 30, near: 4, edge: 15, size: 1.2, level: 0.9, max: 1.2, deep: 0.95, jitter: 0.05, gain: [0.85, 1.0], cave: 0.5 },
+  dreaperGrowl: { reach: 30, near: 4, edge: 12, level: 0.5, gain: [0.8, 1.0], cave: 0.5 },
+  dreaperScream: { reach: 60, near: 8, edge: 20, level: 1.0, gain: [0.9, 1.0], cave: 0.5 },
   // A townsperson's scream fleeing a dragon, heard across the town.
   humanScream: { reach: 50, near: 4, edge: 15, level: 0.9, gain: [0.85, 1.0] },
   // A hob weevil's cry: at half volume up close, carrying as far as a villager's voice.
@@ -310,15 +315,15 @@ export const RULES = {
 
 const DEG = Math.PI / 180
 
-/** A rule's far treatment for a shot `d` metres off: `far` metres more than it is, or `air` times as dull at its true metres, or none. */
-const farOf = (R, d) => ({ ...(R.far !== undefined ? { distance: d + R.far } : R.air !== undefined ? { distance: d, air: R.air } : {}), ...(R.echo === undefined ? {} : { echo: R.echo }) })
+/** A rule's far treatment for a shot `d` metres off: `far` metres more than it is, or `air` times as dull at its true metres, or none; and its sends into the valley's echo and the cave's. */
+const farOf = (R, d) => ({ ...(R.far !== undefined ? { distance: d + R.far } : R.air !== undefined ? { distance: d, air: R.air } : {}), ...(R.echo === undefined ? {} : { echo: R.echo }), ...(R.cave === undefined ? {} : { cave: R.cave }) })
 
 export class Ambience {
   /**
    * @param engine  a SoundEngine (or the gate's fake): play, loop, setSubmerged, update.
    * @param sense   a WorldSense (or the gate's scripted one): sample(hx, hy, hz, out).
-   * @param voiced    the layers whose one-shots are heard, each { layer, rule, bus }: layer.voices(into) drains them (a one-shot's optional `rate` and `gain` scale its roll), `rule` names their RULES entry (voice, villagerVoice), or a one-shot's own `rule` does (door); `bus` 'near' keeps them out of the house's walls (a leafkin at home), else `air`.
-   * @param herds     the layers of animals whose feet are heard, each { layer, clips, calls, steps, bus, sound, rule }: layer.bodies(into) lists its living bodies (x, y, z, size, clip, cycle, speed), `clips` names their library in FOOTFALLS, `calls`, if any, maps a species key (body.sp.key) to the rule of its call, `bus` is as a voiced layer's, and `sound` and `rule` their step (footfall and RULES.footfall unless named), or `steps`, keyed by species, a species' own { sound, rule }.
+   * @param voiced    the layers whose one-shots are heard, each { layer, rule, bus, cave }: layer.voices(into) drains them (a one-shot's optional `rate` and `gain` scale its roll), `rule` names their RULES entry (voice, villagerVoice), or a one-shot's own `rule` does (door); `bus` 'near' keeps them out of the house's walls (a leafkin at home), else `air`; one with `cave` is heard underground alone, and the rest above ground alone.
+   * @param herds     the layers of animals whose feet are heard, each { layer, clips, calls, steps, bus, cave, sound, rule }: layer.bodies(into) lists its living bodies (x, y, z, size, clip, cycle, speed), `clips` names their library in FOOTFALLS, `calls`, if any, maps a species key (body.sp.key) to the rule of its call, `bus` and `cave` are as a voiced layer's, and `sound` and `rule` their step (footfall and RULES.footfall unless named), or `steps`, keyed by species, a species' own { sound, rule }.
    * @param crawlers  the layers whose moving bodies together hold the crawl loop: each has bodies(into) listing x, y, z and speed, and may have startled(into), listing the bodies that took fright this frame.
    * @param startlers the layers heard only when one takes fright (the spiders, silent on their feet): each has startled(into).
    * @param dragons   the dragon layer, if any: bodies(into) lists x, y, z, state ('roost' on the nest), clip ('fly' in the air) and cycle (the clip's length) on each.
@@ -672,21 +677,26 @@ export class Ambience {
    * ground over her head (a lake's waves, dulled as if far off), so it is not
    * sampled, and every overworld loop is stopped and every overworld timer and
    * body record dropped, so surfacing starts them fresh. Left are the cave's
-   * own (_cave), the flames she and her peers carry (_blaze), and her own feet
-   * and strokes.
+   * own (_cave, and the herds and voiced layers marked `cave`), the flames she
+   * and her peers carry (_blaze), and her own feet and strokes.
    */
   _underground(dt, head, cave, submerged, speed, afoot, swimming) {
     for (const key in this.loops) if (!CAVE_LOOPS.has(key)) this._loop(key, false)
     for (const key in this.timers) if (!CAVE_TIMERS.has(key)) this.timers[key].armed = false
-    this.bodies.clear()
     this.wings.clear()
     this.sensed = false
     this._loop('underwater', submerged, RULES.underwater.level)
     this._blaze(head)
     this._cave(dt, head, cave, submerged)
     this._strokes(dt, speed, swimming, submerged)
-    if (submerged) this.teleportCredit = Math.max(0, this.teleportCredit - dt)
-    else this._feet(dt, head, CAVE_SENSE, speed, afoot, true)
+    if (submerged) {
+      this.teleportCredit = Math.max(0, this.teleportCredit - dt)
+      this.bodies.clear()
+    } else {
+      this._feet(dt, head, CAVE_SENSE, speed, afoot, true)
+      this._herds(dt, head, true)
+    }
+    this._voices(head, true, submerged)
     this.engine.update()
   }
 
@@ -747,8 +757,9 @@ export class Ambience {
    * next. A body with a call keeps the seconds to its next one, counted only
    * within reach. A body not listed within reach this frame is gone from here.
    */
-  _herds(dt, head) {
+  _herds(dt, head, underground = false) {
     for (const h of this.herds) {
+      if ((h.cave === true) !== underground) continue
       const { sound: herdSound = 'footfall', rule: herdRule = 'footfall' } = h
       const table = FOOTFALLS[h.clips]
       const listed = this.listed
@@ -976,12 +987,14 @@ export class Ambience {
     this._loop('crawl', at !== null, C.level * Math.min(1, sum), at)
   }
 
-  /** The voiced layers: every one-shot since the last frame from where it was said, within reach. */
-  _voices(head) {
+  /** The voiced layers: every one-shot since the last frame from where it was said, within reach; `muted`, drained unheard. */
+  _voices(head, underground = false, muted = false) {
     const listed = this.listed
-    for (const { layer, rule, bus } of this.voiced) {
+    for (const { layer, rule, bus, cave } of this.voiced) {
+      if ((cave === true) !== underground) continue
       listed.length = 0
       layer.voices(listed)
+      if (muted) continue
       for (const v of listed) {
         if (!SOUNDS[v.sound]) throw new Error(`Ambience: a voiced layer said ${v.sound}, which is no sound`)
         const V = RULES[v.rule === undefined ? rule : v.rule]

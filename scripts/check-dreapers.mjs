@@ -1,0 +1,243 @@
+// The dreapers (render/dreapers.js): about half a cave's gems kept by one, each patrolling within its leash; it sees her only in front, within 10 m, with nothing between; it screams, comes on at 2 m/s and strikes 15 HP every 1.5-2.5 s; a sword cut sends it screaming off, and three kill it.
+//
+//   node scripts/check-dreapers.mjs
+//
+// The drawing is not checked here.
+
+import THREE from '../src/three-instance.js'
+import { planCave } from '../src/v2/caves/build.js'
+import { GEMS, veinList } from '../src/v2/caves/veins.js'
+import { buildNet, shortest } from '../src/v2/caves/route.js'
+import { columnAt } from '../src/v2/caves/props.js'
+import { rayRock } from '../src/v2/caves/chalk.js'
+import { SINGE } from '../src/v2/singe.js'
+import { COATS, DREAPER, Dreapers, PATROL_S, dreaperHomes } from '../src/v2/render/dreapers.js'
+
+let failures = 0
+function check(ok, title, detail = '') {
+  if (!ok) failures++
+  console.log(`${ok ? ' ok  ' : ' FAIL'} ${title}${detail ? `   ${detail}` : ''}`)
+}
+
+const OY = -2000
+const SYSTEMS = [
+  { seed: 11, entries: [{ x: 0, z: 0, dx: 1, dz: 0 }] },
+  { seed: 12, entries: [{ x: 0, z: 0, dx: 0, dz: 1 }, { x: 90, z: 140, dx: -0.6, dz: -0.8 }] },
+  { seed: 13, entries: [{ x: -60, z: 0, dx: 1, dz: 0 }, { x: 60, z: 10, dx: -1, dz: 0 }, { x: 0, z: 120, dx: 0, dz: -1 }] },
+]
+const DT = 1 / 72
+const AWAKE = DREAPER.awakeM
+
+const plans = SYSTEMS.map((s) => planCave(s))
+const room = (plan) => ({ plan, oy: OY, group: new THREE.Group() })
+
+// Placement: deterministic, about half the gems, each start within the leash of its gem by path.
+let gems = 0, kept = 0, worstStart = 0
+for (const plan of plans) {
+  const net = buildNet(plan.graph)
+  const homes = dreaperHomes(plan, net)
+  check(JSON.stringify(homes.map((h) => [h.gem, h.at])) === JSON.stringify(dreaperHomes(plan, net).map((h) => [h.gem, h.at])), `seed ${plan.seed}: the same dreapers every time`)
+  gems += veinList(plan).filter((v) => GEMS.includes(v.kind)).length
+  kept += homes.length
+  for (const h of homes) {
+    const v = veinList(plan).find((q) => q.id === h.gem)
+    const { cost } = shortest(net, h.at)
+    let toGem = Infinity
+    for (const u of h.leash) toGem = Math.min(toGem, cost[u] + Math.hypot(net.x[u] - v.x, net.y[u] - v.floor, net.z[u] - v.z))
+    worstStart = Math.max(worstStart, toGem)
+  }
+}
+check(gems > 0 && kept / gems > 0.4 && kept / gems < 0.6, 'about half the gems have a dreaper', `${kept} of ${gems}`)
+check(worstStart <= DREAPER.leashM + DREAPER.anchorM, 'each starts within its leash of its gem', `worst ${worstStart.toFixed(1)} m`)
+
+// Coats: each dark (its fur multiplier under 0.35 in every channel once on the shared base), and a cave's several unlike.
+{
+  const ds = new Dreapers({ draw: false })
+  ds.setCave(room(plans[2]))
+  const worn = ds.list.map((d) => d.coat.clone().multiply(ds.plain.color))
+  const kinds = new Set(ds.list.map((d) => COATS.findIndex((c) => Math.abs(c[1] / c[0] - (d.coat.g * COATS[0][1]) / (d.coat.r * COATS[0][0])) < 1e-6)))
+  check(worn.every((c) => Math.max(c.r, c.g, c.b) < 0.35), 'every dreaper wears a dark coat', worn.map((c) => c.getHexString()).join(' '))
+  check(kinds.size >= 4, 'a cave\'s dreapers wear several colours', `${kinds.size} of ${COATS.length} among ${ds.list.length}`)
+}
+
+// The sim, with her eye at (x, y, z) world and her feet under it.
+const her = (x, y, z) => ({ eye: new THREE.Vector3(x, y + 1.6, z), feet: y })
+const run = (ds, s, at) => { for (let t = 0; t < s; t += DT) ds.simulate(DT, at.eye, at.feet) }
+// Until d notices her, PATROL_S at most: how long it took.
+const notice = (ds, d, at) => { let t = 0; for (; t < PATROL_S + DT && d.state !== 'alarm'; t += DT) ds.simulate(DT, at.eye, at.feet); return t }
+
+// Patrol: far below every dreaper (unseen) and everyone awake, each stays on the floor within its leash, keeps moving, and seldom turns round.
+DREAPER.awakeM = Infinity
+for (const plan of plans) {
+  const ds = new Dreapers({ draw: false })
+  ds.setCave(room(plan))
+  const net = ds.net
+  const away = her(0, OY - 600, 0)
+  const start = ds.list.map((d) => ({ x: d.x, z: d.z }))
+  let off = 0, inRock = 0, fast = 0, moved = 0, samples = 0, arrivals = 0, turns = 0
+  const gaps = [], WALK_S = 240
+  const lastTo = ds.list.map((d) => d.to), lastFrom = ds.list.map((d) => d.from)
+  for (let t = 0; t < WALK_S; t += DT * 6) {
+    const was = ds.alive()
+    ds.simulate(DT * 6, away.eye, away.feet)
+    const are = ds.alive()
+    for (const d of ds.list) {
+      samples++
+      const at = are[d.id]
+      if (Math.hypot(at.x - was[d.id].x, at.z - was[d.id].z) > DREAPER.walkMps * DT * 6 + 0.01) fast++
+      let near = Infinity
+      for (const u of d.leash) near = Math.min(near, Math.hypot(net.x[u] - at.x, net.z[u] - at.z))
+      if (near > 3) off++
+      const col = columnAt(plan.field, at.x, at.z, at.y - OY + 0.8)
+      if (col === null) inRock++
+      else gaps.push(Math.abs(col.floor - (at.y - OY)))
+      if (d.to !== lastTo[d.id]) { arrivals++; if (d.to === lastFrom[d.id] && ds.ways[lastTo[d.id]].length > 1) turns++ }
+      lastTo[d.id] = d.to; lastFrom[d.id] = d.from
+    }
+  }
+  for (const d of ds.list) moved += Math.hypot(d.x - start[d.id].x, d.z - start[d.id].z) > 3 ? 1 : 0
+  check(off === 0, `seed ${plan.seed}: every patrol keeps to its leash`, `${off} of ${samples} samples off it`)
+  check(inRock === 0, `seed ${plan.seed}: every patrol keeps to the floor`, `${inRock} of ${samples} in rock`)
+  const growls = ds.voices([])
+  const each = growls.length / ds.list.length
+  check(growls.every((v) => v.sound === 'dreaperGrowl'), `seed ${plan.seed}: a patrol only growls`)
+  check(each > WALK_S / DREAPER.growlS[1] - 1 && each < WALK_S / DREAPER.growlS[0] + 1, `seed ${plan.seed}: a patrol growls every ${DREAPER.growlS.join('-')} s`, `${each.toFixed(1)} each in ${WALK_S} s`)
+  gaps.sort((a, b) => a - b)
+  const gap = (q) => gaps[Math.floor(q * (gaps.length - 1))]
+  check(gap(0.5) < 0.05 && gap(0.99) < 0.2, `seed ${plan.seed}: a patrol's feet keep near the floor between its steps`, `${(gap(0.5) * 100).toFixed(0)} cm off at the middle, ${(gap(0.99) * 100).toFixed(0)} cm at the worst hundredth`)
+  check(fast === 0, `seed ${plan.seed}: a patrol walks no faster than ${DREAPER.walkMps} m/s`, `${fast} fast steps`)
+  check(moved >= ds.list.length * 0.7, `seed ${plan.seed}: the patrols get about`, `${moved} of ${ds.list.length} moved 3 m`)
+  check(turns / Math.max(1, arrivals) < 0.1, `seed ${plan.seed}: a patrol seldom turns round short of a dead end`, `${turns} of ${arrivals}`)
+}
+DREAPER.awakeM = AWAKE
+
+// A spot on the net in front of dreaper d, `lo`-`hi` m off and on its level, with clear air from its eye to hers; faces d at it. Null if none.
+function spotFor(ds, d, lo, hi, clear = true) {
+  const net = ds.net
+  for (let v = 0; v < net.x.length; v++) {
+    const dist = Math.hypot(net.x[v] - d.x, net.z[v] - d.z)
+    if (dist < lo || dist > hi) continue
+    const col = columnAt(ds.field, net.x[v], net.z[v], net.y[v] + 0.5)
+    if (col === null || Math.abs(col.floor - d.y) > 1) continue
+    const ex = net.x[v] - d.x, ey = col.floor + 1.6 - (d.y + DREAPER.eyeM), ez = net.z[v] - d.z, l = Math.hypot(ex, ey, ez)
+    if (rayRock(ds.field, d.x, d.y + DREAPER.eyeM, d.z, ex / l, ey / l, ez / l, l - 0.2, [0, 0, 0]) === clear) continue
+    d.h = d.aim = Math.atan2(-ez, ex)
+    return { x: net.x[v], y: col.floor, z: net.z[v] }
+  }
+  return null
+}
+
+const plan = plans[0]
+const fresh = () => { const ds = new Dreapers({ draw: false }); ds.setCave(room(plan)); return ds }
+const pick = (ds) => {
+  for (const d of ds.list) {
+    const at = spotFor(ds, d, 5, 6)
+    if (at !== null) { for (const o of ds.list) if (o !== d) o.state = 'dead'; return { d, at } }
+  }
+  throw new Error('check-dreapers: no dreaper with 5-6 m of clear passage in front of it')
+}
+
+// Vision.
+{
+  const ds = fresh()
+  const { d, at } = pick(ds)
+  const w = her(at.x, at.y + OY, at.z)
+  ds.her = { x: w.eye.x, y: w.eye.y - OY, z: w.eye.z, feet: at.y }
+  check(ds._sees(d), 'it sees her 5-6 m in front with nothing between')
+  d.h += Math.PI
+  check(!ds._sees(d), 'it does not see her behind it')
+  let far = null
+  for (const o of ds.list) if ((far = spotFor(ds, o, 11, 13)) !== null) { ds.her = { x: far.x, y: far.y + 1.6, z: far.z, feet: far.y }; check(!ds._sees(o), 'it does not see her past 10 m'); break }
+  if (far === null) check(false, 'it does not see her past 10 m', 'no 11-13 m clear sightline to test it on')
+  let hid = null
+  for (const o of ds.list) if ((hid = spotFor(ds, o, 3, 9, false)) !== null) { ds.her = { x: hid.x, y: hid.y + 1.6, z: hid.z, feet: hid.y }; check(!ds._sees(o), 'it does not see her through rock'); break }
+  if (hid === null) check(false, 'it does not see her through rock', 'no blocked spot within 9 m to test it on')
+}
+
+// Seen: a scream and threaten, then it comes on no faster than 2 m/s, then strikes 15 HP every 1.5-2.5 s while she stands within reach.
+{
+  const ds = fresh()
+  const { d, at } = pick(ds)
+  const w = her(at.x, at.y + OY, at.z)
+  const t0 = notice(ds, d, w)
+  const said = ds.voices([]).filter((v) => v.sound === 'leafkinScream')
+  check(d.state === 'alarm', `it looks for her every ${PATROL_S} s`, `noticed after ${t0.toFixed(2)} s`)
+  check(d.state === 'alarm' && said.length === 1 && d.clip === 'threaten', 'seeing her, it screams and gestures', `${d.state}, ${said.length} screams, ${d.clip}`)
+  run(ds, DREAPER.alarmS + 0.2, w)
+  check(d.state === 'chase' || d.state === 'swing', 'then it comes after her', d.state)
+  const x0 = d.x, z0 = d.z
+  let t = 0
+  while (d.state === 'chase' && t < 10) { run(ds, DT, w); t += DT }
+  check(d.state === 'swing', 'it reaches her and swings', `${d.state} after ${t.toFixed(1)} s`)
+  const mps = Math.hypot(d.x - x0, d.z - z0) / t
+  check(mps <= DREAPER.chaseMps + 0.05 && mps > 1.2, 'it comes on at up to 2 m/s', `${mps.toFixed(2)} m/s`)
+  const blows = []
+  for (let s = 0; s < 20; s += DT) { ds.simulate(DT, w.eye, w.feet); const b = ds.drainBlows(); if (b > 0) blows.push([s, b]) }
+  const gaps = blows.slice(1).map((b, i) => b[0] - blows[i][0])
+  check(blows.length >= 7 && blows.every(([, b]) => b === 15), 'each blow is 15 HP', `${blows.length} blows in 20 s: ${blows.map(([, b]) => b).join(' ')}`)
+  check(gaps.every((g) => g >= DREAPER.swingS[0] - 0.05 && g <= DREAPER.swingS[1] + 0.15), 'a blow lands every 1.5-2.5 s', gaps.map((g) => g.toFixed(2)).join(' '))
+
+  // A cut: it flinches, screams, runs off, lands no blow, and keeps its distance while it flees.
+  ds.voices([])
+  const r = ds.hurt(d.id, SINGE.hp)
+  check(!r.dead && r.hp === DREAPER.hp - SINGE.hp && d.state === 'recoil' && ds.voices([]).filter((v) => v.sound === 'leafkinScream').length === 1, 'a cut makes it flinch and scream', `${d.state}, hp ${r.hp}`)
+  let owed = 0
+  run(ds, DREAPER.recoilS + 4, w)
+  owed += ds.drainBlows()
+  const fled = Math.hypot(d.x - at.x, d.z - at.z)
+  check(d.state === 'flee' && owed === 0 && fled > 4, 'then it runs from her and strikes no more', `${d.state}, ${owed} HP, ${fled.toFixed(1)} m off`)
+  run(ds, DREAPER.fleeS, w)
+  check(d.state !== 'flee' && d.state !== 'recoil', 'it stops fleeing after a while', d.state)
+
+  // Three cuts kill it.
+  ds.hurt(d.id, SINGE.hp)
+  const last = ds.hurt(d.id, SINGE.hp)
+  run(ds, 3, w)
+  check(last.dead && d.state === 'dead' && ds.alive().every((o) => o.id !== d.id) && ds.drainBlows() === 0, 'three cuts kill it')
+}
+
+// She outruns it at a desk's pace: walking away from it down the passage at 2.9 m/s, it falls behind.
+{
+  const ds = fresh()
+  const { d, at } = pick(ds)
+  notice(ds, d, her(at.x, at.y + OY, at.z))
+  run(ds, DREAPER.alarmS + 0.2, her(at.x, at.y + OY, at.z))
+  const net = ds.net, { cost, prev } = shortest(ds.wayNet, nearOf(ds, at))
+  // The end of a 30-60 m way that leads most nearly away from it.
+  const lead = (v) => Math.hypot(net.x[v] - d.x, net.z[v] - d.z) - Math.hypot(net.x[v] - at.x, net.z[v] - at.z)
+  let far = -1
+  for (let v = 0; v < cost.length; v++) if (cost[v] < 60 && cost[v] > 30 && (far === -1 || lead(v) > lead(far))) far = v
+  if (far === -1) check(false, 'she outruns it at 2.9 m/s', 'no 30-60 m way to run along')
+  else {
+    const path = []
+    for (let v = far; v !== -1; v = prev[v]) path.unshift(v)
+    let i = 0, x = at.x, z = at.z, y = at.y, gap0 = Math.hypot(d.x - x, d.z - z), hits = 0
+    for (let t = 0; t < 12 && i < path.length; t += DT) {
+      let step = 2.9 * DT
+      while (step > 0 && i < path.length) {
+        const v = path[i], l = Math.hypot(net.x[v] - x, net.z[v] - z)
+        if (l <= step) { x = net.x[v]; z = net.z[v]; step -= l; i++ } else { x += (net.x[v] - x) * step / l; z += (net.z[v] - z) * step / l; step = 0 }
+      }
+      const col = columnAt(ds.field, x, z, y + 1)
+      if (col !== null) y = col.floor
+      const w = her(x, y + OY, z)
+      ds.simulate(DT, w.eye, w.feet)
+      hits += ds.drainBlows()
+    }
+    const gap = Math.hypot(d.x - x, d.z - z)
+    check(gap > gap0 + 3, 'she outruns it at 2.9 m/s', `gap ${gap0.toFixed(1)} -> ${gap.toFixed(1)} m, ${hits} HP taken, ${d.state}`)
+  }
+}
+
+function nearOf(ds, p) {
+  let best = Infinity, at = -1
+  for (let v = 0; v < ds.net.x.length; v++) {
+    if (ds.ways[v].length === 0) continue
+    const q = (ds.net.x[v] - p.x) ** 2 + (ds.net.y[v] - p.y) ** 2 + (ds.net.z[v] - p.z) ** 2
+    if (q < best) { best = q; at = v }
+  }
+  return at
+}
+
+if (failures > 0) { console.log(`\n${failures} FAIL`); process.exit(1) }
+console.log('\nall ok')

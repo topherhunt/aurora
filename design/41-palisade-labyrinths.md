@@ -93,7 +93,7 @@ main.js (`mazeTick`) starts a site's clock as she steps inside its outer wall's 
 
 ## The middle
 
-A stone plinth 0.64 m square and 1 m tall carrying a dragon egg, a coin and a gem (main.js `layLoot`, tied to the loot ledger by `place('l', key)`), and behind it from the door a torch post 4 m tall (`ALTAR`, `BEACON`), tall enough to read from the lookouts' decks. In a tower labyrinth the plinth stands on the scaffold's plank (`altarY`) and the beacon behind the scaffold.
+A stone plinth 0.64 m square and 1 m tall carrying a coin and a gem (main.js `layLoot`, tied to the loot ledger by `place('l', key)`), and behind it from the door a torch post 4 m tall (`ALTAR`, `BEACON`), tall enough to read from the lookouts' decks. In a tower labyrinth the plinth stands on the scaffold's plank (`altarY`) and the beacon behind the scaffold.
 
 ## The drums
 
@@ -136,7 +136,6 @@ A dragon on foot keeps to the paths (render/dragons.js `_wayTo`). On the charge 
 
 ## Open
 
-- design/42-valuables.md plans a gem on the plinth; the egg stands there now.
 - The giant is wider than a 1.35 m corridor and clips the posts; a noticed giant can take long to reach her round the maze's turns.
 - Climbing and the giant are unseen in a headset.
 - The far card and its glow are seen only in a headless probe: the wood round a labyrinth hides most of the card, and at night its glow is a speck at 110 m.

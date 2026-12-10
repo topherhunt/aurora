@@ -549,7 +549,7 @@ export class CaveRoom {
     this.marksAt = 0
     // key -> { x, y, z (the chunk's centre), surface: tier 0's { pos, index } or null, lods: [per LODS tier, null until it arrives, if empty there or once dropped, else { id, geo, region, v, n } per region: an instance in `rock`] }.
     this.chunks = new Map()
-    // Chalk lies on the tier-0 triangles drawn here, not on the field they were cut from.
+    // Chalk and veins lie on the tier-0 triangles drawn here, not on the field they were cut from.
     this.surface = new Surface((key) => {
       const c = this.chunks.get(key)
       return c === undefined ? null : c.surface
@@ -570,7 +570,7 @@ export class CaveRoom {
     this._water(plan.waters)
     this.probe.exclude(...this.waterMeshes)
     this.mined = new Set()
-    this.veins = new VeinLayer(this.group, oy, veinList(plan))
+    this.veins = new VeinLayer(this.group, oy, veinList(plan), this.surface)
     this.spiders = new CaveSpiders(this.group, this.uniforms, COMMON, plan, oy)
     this.spiderT = null
     this._mouths(plan.graph)
@@ -657,6 +657,7 @@ export class CaveRoom {
     if (m.lod === 0) {
       chunk.surface = { pos: m.position, index: m.index }
       this.surface.drop(m.key)
+      this.veins.unseat(i * CHUNK, j * CHUNK, k * CHUNK, CHUNK)
       this.marksFresh = true
     }
   }

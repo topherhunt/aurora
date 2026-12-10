@@ -1,4 +1,4 @@
-// Walking routes through a cave's passages (design/39-caves.md §11): the graph's edges sampled into a network of floor points, for the pets that lead her to treasure and back out.
+// Walking routes through a cave's passages (design/39-caves.md §9): the graph's edges sampled into a network of floor points, for the pets that lead her to treasure and back out.
 
 import { columnAt } from './props.js'
 

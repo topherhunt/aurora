@@ -10,6 +10,8 @@ import { columnAt } from '../src/v2/caves/props.js'
 import { buildNet, shortest, nearestVertex } from '../src/v2/caves/route.js'
 import { veinsOf, routeFrom, veinList, VEINS, GEMS } from '../src/v2/caves/veins.js'
 import { VeinLayer, VEIN_SINK } from '../src/v2/render/veins.js'
+import { Surface } from '../src/v2/caves/surface.js'
+import { drawnSurface, CHUNK } from '../src/v2/caves/mesh.js'
 
 let failures = 0
 function check(ok, title, detail = '') {
@@ -119,7 +121,11 @@ for (const sys of SYSTEMS) {
 
   // The draw: each kind as its item's own mesh and material, only while a torch reaches it.
   const group = new THREE.Group()
-  const layer = new VeinLayer(group, OY, list)
+  // The rock as drawn, none of it arrived until it is let in.
+  const v0 = list[0]
+  let held = true
+  const surface = new Surface((key) => (held ? null : drawnSurface(plan.field, ...key.split(',').map(Number))))
+  const layer = new VeinLayer(group, OY, list, surface)
   const torches = Array.from({ length: 4 }, () => new THREE.Vector4())
   const inv = new Float32Array(4).fill(1 / 15)
   layer.update(torches, inv)
@@ -131,18 +137,51 @@ for (const sys of SYSTEMS) {
   check(group.children.length === kinds.size && group.children.every((m) => m.geometry === worn.get(m.name.replace('cave-vein-', '')).geometry && m.material === worn.get(m.name.replace('cave-vein-', '')).material), `${tag}: one instanced mesh per kind, wearing that item's geometry and material`, `${kinds.size} kinds`)
   layer.update(torches, inv)
   check(layer.drawn === 0, `${tag}: with every torch out no vein is drawn`)
-  const v0 = list[0]
   torches[0].set(v0.x + 2, v0.y + OY, v0.z, 1)
+  layer.update(torches, inv)
+  check(!layer.veins[0].seated, `${tag}: a vein whose rock has not arrived is not drawn`)
+  held = false
+  for (const key of [...surface.buckets.keys()]) surface.drop(key)
+  const [ci, cj, ck] = [v0.x, v0.y, v0.z].map((a) => Math.floor(a / CHUNK))
+  layer.unseat(ci * CHUNK, cj * CHUNK, ck * CHUNK, CHUNK)
   layer.update(torches, inv)
   const lit = layer.drawn
   const reached = list.filter((v) => Math.hypot(v.x - v0.x - 2, v.y - v0.y, v.z - v0.z) < 16)
-  check(lit > 0 && lit === layer.veins.filter((p) => reached.some((v) => v.id === p.id)).reduce((n, p) => n + p.pieces.length, 0), `${tag}: a torch draws the pieces of the veins within its reach`, `${reached.length} veins, ${lit} pieces`)
+  check(lit > 0 && layer.veins[0].seated && lit === layer.veins.filter((p) => reached.some((v) => v.id === p.id)).reduce((n, p) => n + p.pieces.length, 0), `${tag}: once its rock arrives, a torch draws the pieces of the veins within its reach`, `${reached.length} veins, ${lit} pieces`)
   layer.setMined(new Set([v0.id]))
   layer.update(torches, inv)
   check(layer.drawn === lit - layer.veins[0].pieces.length, `${tag}: a mined vein is no longer drawn`)
-  const piece = layer.veins[0].pieces[0]
-  const n = new THREE.Vector3(v0.nx, v0.ny, v0.nz).normalize()
-  check(Math.abs(piece.at.clone().sub(new THREE.Vector3(v0.x, v0.y, v0.z)).dot(n) + VEIN_SINK * piece.size) < 1e-6, `${tag}: a piece sinks part way into the wall`)
+  // Each piece lies on the drawn rock: its foot on a tier-0 triangle, turned out of it; and seating every vein in the cave is cheap.
+  layer.setMined(new Set())
+  for (let k = 0; k < 4; k++) torches[k].set(0, 0, 0, 1)
+  inv.fill(1e-4)
+  layer.update(torches, inv)
+  // Timed once the rock is meshed, which the worker does in the game.
+  for (const v of layer.veins) layer.unseat(v.x, v.y, v.z, 0)
+  const t0 = performance.now()
+  layer.update(torches, inv)
+  const seatMs = performance.now() - t0
+  let pieces = 0, onRock = 0, worst = 0
+  const hit = [0, 0, 0, 0, 0, 0, 0]
+  for (const v of layer.veins) for (const p of v.pieces) {
+    pieces++
+    if (!v.seated || !surface.nearest(p.at.x, p.at.y, p.at.z, 0.1, hit)) { worst = Infinity; continue }
+    // Tier 0 can sit a few dm inside the field's rock where it rounds a hollow: the open air is out along the piece's normal, not necessarily at its foot.
+    const out = [0.1, 0.2, 0.3, 0.4, 0.5, 0.6].some((d) => plan.field.at(p.at.x + p.nrm.x * d, p.at.y + p.nrm.y * d, p.at.z + p.nrm.z * d) < 0)
+    if (hit[6] < 1e-3 && out) onRock++
+    worst = Math.max(worst, hit[6])
+  }
+  check(onRock === pieces, `${tag}: every piece lies on the drawn rock, open air out along its normal`, `${onRock} of ${pieces}, worst ${worst.toFixed(4)} m off`)
+  check(seatMs < 30, `${tag}: laying every vein in the cave is cheap`, `${seatMs.toFixed(0)} ms for ${layer.veins.length} veins`)
+  inv.fill(1 / 15)
+  for (let k = 1; k < 4; k++) torches[k].set(0, 0, 0, 0)
+  torches[0].set(v0.x + 2, v0.y + OY, v0.z, 1)
+  // The first vein is its kind's first drawn: its first piece's box (1 x 2 x 0.5) stands its 0.5 out of the rock, so its centre is 0.125 of its size out, less the sink.
+  layer.update(torches, inv)
+  const p0 = layer.veins[0].pieces[0], m0 = new THREE.Matrix4(), drawnAt = new THREE.Vector3()
+  group.children.find((c) => c.name === `cave-vein-${v0.kind}`).getMatrixAt(0, m0)
+  drawnAt.setFromMatrixPosition(m0)
+  check(drawnAt.distanceTo(p0.at.clone().addScaledVector(p0.nrm, p0.size * (0.125 - VEIN_SINK))) < 1e-4, `${tag}: a piece is drawn standing its half-depth out of the rock, less the sink`)
   layer.dispose()
   check(group.children.length === 0, `${tag}: dispose takes the meshes away`)
 }
