@@ -83,14 +83,13 @@ For a headset, add `adb reverse tcp:3004 tcp:3004` next to the 6283 one. The rel
 
 Every `.html` file at the repo root other than `index.html` is a bench: a page that judges one thing the world can't show well on its own, such as twenty seeds of a tree side by side or a shader on an empty sky. Drop a file in and it is live at `/<name>` with no config. Examples: `/gen-tree-v9`, `/gen-rock`, `/gen-building`, `/gen-grass`, `/props`, `/map`, `/test-aurora`. The catalogue is in `design/17-workflow.md`.
 
-Several generator benches call paid services through dev-server endpoints, and need keys in a gitignored `.env` at the repo root:
+Several generator benches call paid services through dev-server endpoints, and need a key in a gitignored `.env` at the repo root:
 
 ```sh
 OPENROUTER_API_KEY=...   # image generation (character sheets, creature and prop candidates)
-TRIPO_API_KEY=...        # image-to-3D (creatures, tree v9, props)
 ```
 
-The world itself needs neither key. These benches spend real money per click, and they do not work from a static build.
+The world itself needs no key. These benches spend real money per click, and they do not work from a static build.
 
 ### Optional tooling
 

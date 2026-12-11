@@ -2,7 +2,7 @@
 
 A tree that a Quest 2 can afford to draw, made from a sentence. One bench, `/gen-tree-v9`, runs the chain: a candidate image, a solid mesh reconstructed from it, our own decimation, and a paint pass that dresses its faces in this world's tiling textures.
 
-It reuses §27's vendor client wholesale and departs from it in exactly two places. Both departures are the section.
+It is §27's chain with exactly two departures, and both departures are the section. **A new mesh comes from TRELLIS.2 (§27, §43)**: the bench's mesh button calls Tripo, which has no key, so it fails.
 
 ## Why this exists: alpha is the cost, not the triangles
 
@@ -19,7 +19,7 @@ Two passes were spent trying to prompt around that, and both failed in a way wor
 1. **Order the canopy closed.** It asked for foliage "like carved foam or modelling clay" and got exactly that: smooth, symmetrical, lumpy, a lollipop rather than a tree. The clause was not misread; it was granted.
 2. **Order a real photograph.** A survey photo on an overcast day, camera named, proportions as ratios, irregularity spelled out. The pictures came back genuinely good -- and reconstructed as *a contorted agglomeration of lollipops*, because a dense lush crown gives the reconstruction nothing to be right about. **The better the photograph, the worse the mesh.**
 
-So the prompt asks for the thing there is going to be a mesh of: **a clean low-poly model of the tree**, the kind sold as a game asset. Large flat facets, foliage as a few big masses, no individual leaves, no twigs, no holes smaller than a branch, one closed watertight object. Tripo reconstructs that well for the same reason it fails on leaves -- every surface in the picture is a surface the mesh can actually have -- and the decimator downstream is then reducing a shape that was already polygonal.
+So the prompt asks for the thing there is going to be a mesh of: **a clean low-poly model of the tree**, the kind sold as a game asset. Large flat facets, foliage as a few big masses, no individual leaves, no twigs, no holes smaller than a branch, one closed watertight object. A reconstruction model does that well for the same reason it fails on leaves -- every surface in the picture is a surface the mesh can actually have -- and the decimator downstream is then reducing a shape that was already polygonal.
 
 **Each mass has to be one faceted polyhedron, not a smooth blob.** Asked for "smooth masses" the oak came back as leaf-patterned clumps, and P1 -- trained on game assets, where foliage is leaf cards -- rebuilt it as a bare trunk with floating planes (`work/v9-oak/meshes/1-preview.png`). The aspen and birch prompts describe the Walkabout Mini Golf vocabulary instead: each mass a crumpled convex polyhedron of a few dozen flat triangles like a boulder or a paper ball, every facet its own shade of the one colour so the facets read, the trunk a faceted tapered prism, "no leaf texture or leaf pattern" refused by name. A picture with no leaf pattern anywhere gives the reconstruction nothing to turn into a card. The oak and pine prompts have not been rewritten; the oak is out of the vibe for now.
 
@@ -57,9 +57,9 @@ Three consequences, and they are why the whole stage is cheap:
 
 - **Texel density is constant by construction.** Two trunks of different girth wear the same size of bark, because both divide by the same metres-per-tile.
 - **There are no islands**, so no gutter to lose and no neighbour to bleed in from. The atlas is a `DataArrayTexture` with `RepeatWrapping` and each layer owns its whole `[0,1]` (`src/textures.js`), so a `u` of 3.7 is three tiles and a bit.
-- **Tripo's own unwrap is discarded**, which is what lets the decimator run in `'drop'` mode with no seams to pin. §27's reduction ceiling is a direct measurement of how badly the atlas shattered; here there is no ceiling because there is no atlas.
+- **The mesh's own unwrap is discarded**, which is what lets the decimator run in `'drop'` mode with no seams to pin. §27's reduction ceiling is a direct measurement of how badly the atlas shattered; here there is no ceiling because there is no atlas.
 
-It also means Tripo's texture is not worth buying. `runMesh` defaults `texture: false` -- the one parameter that differs from the creature pipeline's call -- which saves 10 credits and brings the price of a tree to **40 credits (~$0.40)** against a creature's 105. It stays switchable, because the vendor's own texture is the fastest way to see whether the *reconstruction* is right before deciding the paint job is wrong.
+The mesh's own texture is good for one thing: it is the fastest way to see whether the *reconstruction* is right before deciding the paint job is wrong.
 
 ### The two projections
 
@@ -86,7 +86,7 @@ Every mesh in the paint stage is unwelded, three positions per face. `texLayer` 
 |---|-------|--------|------|--------|
 | 1 | candidate image | OpenRouter (FLUX or Nano Banana) | $0.015-$0.15 | `candidates/<n>.png` |
 | 2 | pick an image | -- | free | `source.png` |
-| 3 | mesh | Tripo image-to-model, P1 | 40 credits (50 with texture) | `meshes/<n>.glb` |
+| 3 | mesh | Runware, TRELLIS.2 | ~$0.03 | `meshes/<n>.glb` |
 | 4 | pick a mesh | -- | free | `mesh.glb` |
 | 5 | decimate | ours, in the tab | free | `mesh-lod<n>.glb` |
 | 6 | paint | ours, in the tab | free | `painted.glb` + `paint.json` |

@@ -80,7 +80,7 @@ async function loadSpecies() {
   const preferred = imageModels.find((m) => m.id === 'google/gemini-2.5-flash-image') ?? imageModels[0]
   if (preferred) $('imageModel').value = preferred.id
   updateImagePrice()
-  if (!j.hasTripoKey) setStatus('TRIPO_API_KEY is not set -- the mesh step will fail until it is in .env', 'warn')
+  if (!j.hasTripoKey) setStatus('Tripo is retired, so the mesh button fails -- new meshes come from TRELLIS.2 (design/27)', 'warn')
   updateMeshPrice()
 }
 
@@ -106,7 +106,7 @@ async function loadBalance() {
   if (!res.ok) { box.innerHTML = `<span class="warn">could not read balance: ${j.error}</span>`; return }
   const need = credits.meshBare
   box.innerHTML = `${j.balance} credits ($${(j.balance / 100).toFixed(2)})${j.frozen ? ` &middot; ${j.frozen} frozen` : ''}` +
-    (j.balance >= need ? '' : `<br><span class="warn">not enough for a mesh (${need} credits) -- top up at tripo3d.ai</span>`)
+    (j.balance >= need ? '' : `<br><span class="warn">not enough for a mesh (${need} credits)</span>`)
 }
 
 /**

@@ -70,16 +70,25 @@ function build(sys) {
     veinsOf(room)
     for (const d of doors) for (const to of ['treasure', 'exit']) routeFrom(room, { x: d.x, y: d.y + OY, z: d.z }, to)
     stage = 'dreapers'
-    new Dreapers({ draw: false }).setCave(room)
+    const dreapers = new Dreapers({ draw: false })
+    dreapers.setCave(room)
     stage = 'eyeless'
-    new Eyeless().setCave(room)
+    const eyeless = new Eyeless()
+    eyeless.setCave(room)
     stage = 'mesh'
     for (const [i, j, k] of chunkList(field)) {
       const c = { x: (i + 0.5) * CHUNK, y: (j + 0.5) * CHUNK, z: (k + 0.5) * CHUNK }
       if (!doors.some((d) => chunkGap(c, d.x, d.y, d.z) < 8)) continue
       meshChunk(field, i, j, k, lights).forEach((m, lod) => { if (m !== null) room.addChunk({ key: `${i},${j},${k}`, lod, ...m }) })
     }
+    stage = 'dispose'
+    // An instanced mesh not disposed leaves its matrices on the GPU.
+    let held = 0
+    room.group.traverse((o) => { if (o.isInstancedMesh) { held++; o.addEventListener('dispose', () => held--) } })
+    dreapers.setCave(null)
+    eyeless.setCave(null)
     room.dispose()
+    if (held > 0) throw new Error(`${held} instanced meshes not freed`)
     return null
   } catch (err) {
     return `${stage}: ${err.stack.split('\n').slice(0, 2).join(' ')}`

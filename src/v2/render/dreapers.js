@@ -192,6 +192,8 @@ export class Dreapers extends Stalkers {
     for (let i = MAX_DRAWN; i < near.length; i++) if (near[i][1].puppet !== null) this._release(near[i][1])
     for (let i = 0; i < Math.min(MAX_DRAWN, near.length); i++) {
       const d = near[i][1]
+      // Every body held by one nearer or still fading out: this one waits.
+      if (d.puppet === null && this.freePuppets.length === 0) continue
       d.k = k
       const { x, y, z, h } = this._at(d, _pose)
       d.heading = h

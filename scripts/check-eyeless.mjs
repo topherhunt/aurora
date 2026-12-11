@@ -11,6 +11,7 @@ import { columnAt } from '../src/v2/caves/props.js'
 import { rayRock } from '../src/v2/caves/chalk.js'
 import { CaveWalk } from '../src/v2/caves/walk.js'
 import { Hands } from '../src/v2/hands.js'
+import { mulberry32 } from '../src/sim/mathx.js'
 import { SINGE } from '../src/v2/singe.js'
 import { buildNet } from '../src/v2/caves/route.js'
 import { DREAPER, dreaperHomes } from '../src/v2/render/dreapers.js'
@@ -168,7 +169,7 @@ function met() {
     const ds = new Eyeless()
     ds.setCave(room(plan))
     for (const d of ds.list) {
-      const hands = new Hands(new THREE.Scene(), { walk, water, haptic() {}, stow: () => false, thud() {}, splash() {}, douse() {}, eaten() {}, lit: () => true })
+      const hands = new Hands(new THREE.Scene(), { walk, water, haptic() {}, stow: () => false, thud() {}, splash() {}, douse() {}, eaten() {}, lit: () => true, rand: mulberry32(d.id) })
       hands.addSource({ pickAt: () => null, take() {}, dress: () => ({ geometry, material }) }, GEMS)
       ds.hurt(d.id, EYELESS.hp)
       for (const g of ds.drainGems()) hands.toss({ kind: g.kind, name: g.kind, size: 0.05, scale: [1, 1, 1], color: null, stowable: true, attrs: {}, count: g.count }, g.x, g.y, g.z, g.vx, g.vy, g.vz)

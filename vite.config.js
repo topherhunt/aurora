@@ -30,9 +30,6 @@ import * as props from './tools/props/gen/workspace.mjs'
 if (!process.env.OPENROUTER_API_KEY) {
   process.env.OPENROUTER_API_KEY = loadEnv('development', process.cwd(), 'OPENROUTER_API_KEY').OPENROUTER_API_KEY
 }
-if (!process.env.TRIPO_API_KEY) {
-  process.env.TRIPO_API_KEY = loadEnv('development', process.cwd(), 'TRIPO_API_KEY').TRIPO_API_KEY
-}
 
 // --- the prop originals index (dev only) ------------------------------------
 //

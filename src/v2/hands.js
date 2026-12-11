@@ -84,8 +84,9 @@ const ROLL_STILL = 0.04
 // The kick a landing gives the roll, in m/s -- on the flat, ROLL_FRICTION brings the slow end of it to rest half a metre on -- and how far the kick's heading leans downhill per unit of the ground's tilt (the horizontal part of its normal), so a steep slope all but decides it.
 export const ROLL_KICK = [0.95, 1.3]
 const ROLL_LEAN = 6
-// A frame's rise past this is a wall, which stops a rolling thing.
-const ROLL_STEP_M = 0.5
+// Ground rising this much a metre ahead, over a lip of ROLL_LIP_M, is a wall, which stops a rolling thing.
+const ROLL_CLIMB = 2
+const ROLL_LIP_M = 0.02
 // A thing on the ground is a ball of this fraction of its size, for the contact and the roll.
 const BALL = 0.4
 // A kind whose source says `lies` (a stick) is let go level, lands flat on a ball of this fraction of its size and slides rather than rolls, at this fraction of a roll's speed.
@@ -1182,7 +1183,7 @@ export class Hands {
       const x = item.x + item.vx * dt, z = item.z + item.vz * dt
       const ground = this.walk.heightAt(x, z, item.y)
       // A cave's heightAt is far overhead in its rock.
-      if (ground > item.y + ROLL_STEP_M) {
+      if (ground > item.y - item.r + ROLL_LIP_M + ROLL_CLIMB * speed * dt) {
         item.vx = item.vz = 0
         return true
       }

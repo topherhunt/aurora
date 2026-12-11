@@ -326,8 +326,9 @@
       <h2>this bench</h2>
       <p class="note">
         Every orange button spends real money and nothing fires on its own. The image step bills
-        OpenRouter (~$0.015); the mesh step bills Tripo credits at $0.01 each. Everything after the
-        mesh -- LOD tiers and the card cross -- is cut here, for free, as many times as you like.
+        OpenRouter (~$0.015). The mesh button calls Tripo, which is retired, so it fails: new meshes
+        come from TRELLIS.2 (design/27). Everything after the mesh -- LOD tiers and the card cross --
+        is cut here, for free, as many times as you like.
       </p>
       <p class="note">
         Working files land in <em>tools/props/gen/work/&lt;id&gt;/</em> (gitignored). Tripo's result
@@ -337,8 +338,7 @@
       <p class="note">
         <strong>A prop is judged at sixty metres.</strong> Most of a prop's screen life is the card
         cross and the coarsest tier, so bake the cards early and look at them before spending on a
-        second mesh. The texture panel is the gate on the near tiers, as it is for creatures: P1's
-        native quads give fewer, larger UV islands that survive the 128px downrez.
+        second mesh. The texture panel is the gate on the near tiers, as it is for creatures.
       </p>
       <h2>tripo wallet</h2>
       <div id="balance" class="note">checking&hellip;</div>

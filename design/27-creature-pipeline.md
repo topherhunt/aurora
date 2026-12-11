@@ -13,15 +13,11 @@ The tree already has two home-grown asset pipelines and both stay:
 
 Both work because their subjects are approximately extrusions of a silhouette. A fox is not. The loft has no answer for four legs that occlude each other, for antlers, or for a muzzle that is a different width than the skull. Rather than grow the loft into a general reconstruction engine, this pipeline hands that one job -- silhouette to volume -- to a vendor and keeps everything else local.
 
-## Why Tripo and not Meshy
+## New meshes come from TRELLIS.2
 
-Meshy was researched first and rejected on one hard fact: **its rigging and animation API is biped-only.** There is no `rig_type` parameter, no quadruped entries in the API changelog through 2026-08-28, and every animation preview in its library is served under `biped/`. Its webapp guide claims "humanoid and quadruped characters", which contradicts its own API reference; the API is the thing being integrated, so the API wins. A pipeline that cannot rig a fox does not solve the problem that motivated it.
+**Image to mesh is TRELLIS.2 on Runware (`microsoft:trellis-2@4b`), about $0.03 a mesh, then the sealed remesh (§43). Do not buy from Tripo.** This repo has no TRELLIS.2 client: pocket-game's `tools/props/gen/batch-mesh.mjs` makes the mesh and runs the same remesh. TRELLIS.2 returns no skeleton, so a new creature's is authored here (Stage 4) and its clips are solved here (Stage 5).
 
-Tripo exposes seven skeleton families -- `biped`, `quadruped`, `hexapod`, `octopod`, `avian`, `serpentine`, `aquatic` -- which covers the whole intended roster.
-
-**Tripo's animation library is nevertheless lopsided, and on a quadruped it is not merely thin but broken.** Bipeds get eleven presets on the v2.5 rig model; quadruped, hexapod and octopod get a single `walk` each, serpentine and aquatic a single `march`, and **avian gets none at all**. That one quadruped walk drives 7 of 36 bones and drags the fox's front paws through the floor -- Stage 5 has the measurement. So Tripo is used for the mesh and the *skeleton*, and **every clip is solved locally from the rig's own geometry**.
-
-`PRESETS` in `tools/creatures/tripo.mjs` is the honest record of that coverage, including the empty `avian` array. `scripts/check-creatures.mjs` asserts the biped/quadruped asymmetry rather than papering over it, so the day it changes, the gate says so.
+The bench's mesh, rig and retarget buttons call Tripo (`tools/creatures/tripo.mjs`), which has no key, so they fail; its image, LOD, rig-edit and clip steps work. Most shipped creatures are Tripo P1 meshes, many on Tripo skeletons, and what is said of Tripo below describes those files.
 
 ## The small texture is the gate, not the polycount
 
@@ -31,9 +27,9 @@ This is the load-bearing idea of the whole section.
 
 A high-fidelity model that is decimated down to budget gets its UVs re-solved after the fact, and an auto-unwrap of a decimated surface produces a scatter of many small islands. At 128px each island is a handful of texels; the smallest ones round away to nothing, and bilinear filtering bleeds neighbouring islands across every seam because there is no room left for a gutter. The full-size texture looks fine. The shipped one is mush.
 
-**P1 Smart Mesh (`P1-20260311`) is the default for this reason.** It generates native quad topology with coherent edge flow rather than decimating a dense surface, so the unwrap yields fewer and larger islands, and those survive the downrez. It is also all-inclusive on price where H3 stacks surcharges, which makes the default the cheap option too.
+The shipped Tripo meshes avoid this because P1 generates native quads with coherent edge flow, so the unwrap yields fewer and larger islands. A TRELLIS.2 mesh avoids it through §43's xatlas unwrap of the remeshed tier.
 
-The bench is built around checking this and nothing else is as important: `#texRow` draws the same texture into a 512px and a 128px canvas side by side, `image-rendering: pixelated` so the browser's smoothing does not flatter it. **Judge a candidate on the panel it ships at** -- the preview mesh wears the creature's designated size by default and never the 2048 source, because a creature evaluated under a 2k texture is a creature evaluated as it will never ship. Clicking either panel puts that size on the model, so the comparison is one click rather than a rebuild. `rotate light` turns a drag into swinging the sun instead of the camera, so the light sweeps across a still creature. H3 (`v3.1-20260211`) stays selectable for the case where a creature genuinely needs the fidelity and someone has looked at both panels and decided.
+The bench is built around checking this and nothing else is as important: `#texRow` draws the same texture into a 512px and a 128px canvas side by side, `image-rendering: pixelated` so the browser's smoothing does not flatter it. **Judge a candidate on the panel it ships at** -- the preview mesh wears the creature's designated size by default and never the 2048 source, because a creature evaluated under a 2k texture is a creature evaluated as it will never ship. Clicking either panel puts that size on the model, so the comparison is one click rather than a rebuild. `rotate light` turns a drag into swinging the sun instead of the camera, so the light sweeps across a still creature.
 
 **Tripo's PBR maps are stored and not used.** `pbr` stays on because P1 charges nothing for it, so every pick's work dir holds the tangent-space normal map and the metallic/roughness map beside the colour at 2048; none of it ships and the bench drops all three on load (`matte()` in `gen-creature-main.js`), so the preview is the colour map on a fully matte material, like the world. The decision: per-region shininess from Tripo's roughness map was too inaccurate to trust on people or animals, and the normal map, judged under a swinging light, does not add enough at 128 or 512 to be worth a channel. Both shippers (`tools/creatures/ship.mjs`, `tools/fauna/ship.mjs`) write one opaque WebP colour map through `tools/tripo-pack.mjs` with `metallicFactor: 0, roughnessFactor: 1`; the frog and crab keep their wet-look GGX glint (`glint()` in `src/v2/render/critters.js`) at a hand-set uniform roughness, `WET_ROUGHNESS` in `frogs.js` and `crabs.js`, in place of the map. The gates (`scripts/check-frogs.mjs`, `check-crabs.mjs`, `check-fish.mjs`) read the shipped WebP's header and refuse a map that is not the designated side.
 
@@ -43,14 +39,10 @@ The bench is built around checking this and nothing else is as important: `#texR
 |---|---|---|---|---|
 | 1 | species | -- | free | (form state) |
 | 2 | candidate image | OpenRouter, FLUX.2 Klein 4B | ~$0.015 | `candidates/<n>.png` |
-| 3 | mesh + texture | Tripo image-to-model | $0.40--$0.55 | `meshes/<n>.glb\|.fbx` |
-| 3b | LOD ladder + card cross | **ours** (`src/mesh/decimate.js`, `src/props/impostor.js`) | free | `meshes/<n>-lod<k>.glb` |
-| 4a | rig-check | Tripo | **free** | -- |
-| 4b | rig | Tripo | $0.25 | `rig.glb` |
-| 5 | animations | **ours** (`tools/creatures/anim/`) | free | `rig-map.json`, `anim-<clip>.glb` |
-| 5b | animations | Tripo retarget -- bipeds only, in practice | $0.10 each | `anim-<preset>.glb` |
-
-A quadruped is **75 credits, $0.75**: P1 mesh with texture, a rig, and a clip library that costs nothing. Buying three retargets on top would make it 105, and `check-creatures.mjs` pins that arithmetic, so a change to any price or default that moves it fails the gate rather than surprising the next invoice.
+| 3 | mesh + texture | Runware, TRELLIS.2 | ~$0.03 | a dense `.glb` |
+| 3b | closed LOD tiers | **ours** (`tools/mesh/remesh.mjs`, §43) | free | `<name>-<tris>.glb` |
+| 4 | skeleton | **ours** (Stage 4) | free | `rig-fixed.glb`, `rig-map.json` |
+| 5 | animations | **ours** (`tools/creatures/anim/`) | free | `anim-<clip>.glb` |
 
 ### Stage 2: the image is not a character sheet
 
@@ -62,19 +54,15 @@ A quadruped is **75 credits, $0.75**: P1 mesh with texture, a rig, and a clip li
 
 The pose clause is selected by rig type, because **a limb tucked against the torso is the documented cause of a bad auto-rig** -- the solver cannot find a leg it cannot see. Each clause asks for limbs held clear of the body; the serpentine clause, having no limbs to separate, forbids the body coiling across itself instead, which is the same failure in a different shape.
 
-### Stage 3: quad topology, and what the +5 credits buy
+### Stage 3: quad topology in the Tripo meshes
 
-H3 charges 5 extra credits for `quad: true`. **P1 rejects the field outright** (code 1004) rather than charging nothing for it, because quads are what it generates and there is nothing to ask for. `createMeshTask` omits `quad` for P1 for that reason -- `REJECTS_QUAD` is the list. The server's own error text says quad is supported only by `P2-20260801`; that is wrong, `v3.1` and `v2.5` both accept it, and P1 is the sole refusal.
-
-**glTF has no quad primitive.** Mode 4 is TRIANGLES and there is no other option, so whichever model produced it, `mesh.glb` arrives triangulated and no runtime anywhere in this repo will ever see a quad. Paying for quad mode does not buy a different file format. It buys a different *arrangement* of the triangles inside the same format: a quad-generated mesh is triangle pairs that were coplanar quads a moment earlier, laid out in edge loops that follow the form.
+**glTF has no quad primitive.** Mode 4 is TRIANGLES and there is no other option, so `mesh.glb` arrives triangulated and no runtime anywhere in this repo will ever see a quad. What a quad generator changes is the *arrangement* of the triangles: pairs that were coplanar quads a moment earlier, laid out in edge loops that follow the form.
 
 That arrangement is not cosmetic, and it matters for exactly one reason -- the one the previous section is about. Edge loops that follow the form unwrap into few large UV islands. Scattered triangles unwrap into many small ones. At 128px the second kind is mush.
 
 `estimateQuadFraction()` in `src/mesh/decimate.js` measures what survived: it greedily pairs adjacent triangles whose face normals agree to within `cosTol` and reports the fraction claimed. It is a lower bound and it is ambiguous on flat regions -- on a plane every neighbour is coplanar, so a flat grid reads ~0.91 rather than 1.0 while genuinely-independent planar quads read exactly 1.0. As a comparator between two meshes of the same creature it is still the right instrument, and the bench prints it next to the island count where the comparison is easy.
 
 **Every Tripo mesh is drawn with backface culling, in the benches and in the world.** Tripo writes `doubleSided: true` and GLTFLoader honours it, but a Tripo creature's thin parts -- fins above all -- are closed slabs whose two sheets sit 0--0.1 mm apart wearing different texture islands, so drawn double-sided they z-fight at every distance. The meshes are consistently wound (0--4 conflicting edges in ~750 on the fish), so culling removes exactly the far sheet from any viewpoint. `src/tripo-culling.js` is the one place that rule lives; every loader of Tripo output calls it, `check-creatures.mjs` asserts they import it, and a world placement that needs double-sided has to say why at its call site. Welding near-coincident vertices does not help: half of a Tripo mesh's vertices are UV-seam splits at the exact same position, and the two sheets' triangulations do not line up, so no weld threshold merges them.
-
-**Practically: pay it on H3, or use P1 and do not think about it.** P1 is the default and its price is all-inclusive, so the surcharge only ever arises when someone has deliberately chosen H3 for fidelity -- and having made that choice, refusing the 5 credits gives up the property that made H3 worth choosing. Five credits is $0.05 against a $1.05 creature.
 
 ### Stage 3b: the LOD ladder is ours
 
@@ -117,8 +105,6 @@ A regular grid was tried against it: sweep rings of eight points along the body'
 A quad term was tried and removed: pairing each face with the one across its longest edge when they lie within 18 degrees, and multiplying the cost of any collapse that leaves half a quad standing. A half-edge collapse reshapes every face around the vertex it removes, so the quads next to a "diagonal" collapse are distorted rather than orphaned and the penalty never bites; re-pairing after each collapse did not change that. Measured on five creatures at every tier the surviving clear-cut-quad fraction was the same with the term at 0, 3 and 10, and it cost silhouette. Keeping quads as quads needs a quad operator -- diagonal collapse with edge rotations, or poly-chord removal -- not a price on a triangle collapse.
 
 Welding harder does not help and eventually hurts. Decimating the fox's geometry to 49 triangles reaches it at every tolerance from the default (`1e-6` of the bounding diagonal) up to 0.5%; at 1% it overshoots to 43, and at 2% it *stalls at 101* with 42 points locked, because fusing across a gap makes non-manifold edges that then pin themselves. The blocker was never positional duplication. The bench exposes the tolerance as a percentage of the bounding diagonal anyway, defaulting to the hair-thin value.
-
-H3 with `smart_low_poly` (+10 credits, H3-only -- Tripo rejects it on P1) is the other lever: it retopologises and re-unwraps rather than decimating what P1 emitted, so it should arrive with a coarser atlas and a higher floor to begin with. The bench has a checkbox for it next to the model selector.
 
 This repo's own props hit the ceiling for two different reasons, neither of which is the fox's:
 
@@ -164,9 +150,9 @@ Tiers are decimated from the tier above rather than from the original, so tier 2
 
 The preview and the exported copy of a card carry the same bytes through different textures. Three uploads the raw array as-is, so what is on screen is exact; `GLTFExporter` can only serialise an image a canvas can draw, and a canvas backing store is premultiplied, which zeroes the colour of every fully transparent texel -- exactly the gutter `dilate` just wrote. The exported glb therefore loses the gutter and the preview keeps it, which is the right way round: the glb is for looking at, and the shipping card is re-photographed from the mesh by `bakeImpostor` into the prop atlas, dilating there.
 
-### Stage 4: rig-check first, always
+### Stage 4: the skeleton
 
-`POST /v3/animations/rig-check` costs nothing and returns `riggable` plus a recommended `rig_type`. It is the only way to learn that a mesh will not take a skeleton without paying 25 credits to find out. The bench offers it as its own non-orange button and writes Tripo's suggestion back into the rig-type selector.
+A new creature's skeleton is authored here from its mesh, either found (`rig-spider.mjs` walks each leg island) or stated joint by joint off orthographic renders (`rig-hob.mjs`); both use `rig-spider.mjs`'s loader, skinning and writer. Stage 5 describes the two.
 
 `rigType: 'none'` is a real answer, not a gap. A butterfly wants two textured planes on a hinge, and Tripo cannot model one from a photograph of spread wings -- so the bench's "cut wing cards" step (`tools/creatures/wing-cards.mjs`, free, local) cuts the picked image out and lays it on two quads that meet along the body, one 128px RGBA cutout drawn double-sided with a hard alpha cut, and files the 4-triangle glb as an ordinary mesh candidate (`kind: 'wing-cards'`, no Tripo task, so the rig steps refuse it). The cut fits a quadratic grey to the frame's edge ring, so the prompt's vignette is not foreground; a grey pixel darker than that model with no strong pixel below it in its column is the floor shadow the generator draws despite the prompt, and is dropped. The seam sits at the cutout's centre of mass plus the bench's seam offset. A picked wing-cards glb is already the shipped shape, so `ship.mjs` copies it whole (a critter only: `CRITTERS`) and `check-creatures.mjs` measures the PNG inside it instead of a WebP beside it. In the world the hinge is the vertex shader: `src/v2/render/butterflies.js` draws every butterfly from one InstancedMesh of the four triangles and a per-instance `aWing` (phase, amplitude, rest angle) turns each wing about the seam, normal and all -- a fast wide flutter in flight, a slow narrow pulse with the wings raised at rest -- so the flap costs no CPU per butterfly. They roll per 16 m tile at one per 100 m2 below the snow line at 5--20 cm of wingspan, fly 0.5--3 m over the walk surface the way a real one does -- sharp turn impulses over a weave, flap bursts and short glides that surge and bound the body, a climb capped at 40 degrees so nothing rises straight up, a per-stroke bounce on the wing phase -- and land on trunks, boulders, fern crowns, stumps, logs or the ground (`Ferns.perchesInto`, `Deadwood.perchesInto`, the tree and rock anchors); `scripts/check-butterflies.mjs` gates all of it on a synthetic meadow. A frog is small enough that a hop is a whole-body transform.
 
@@ -335,7 +321,7 @@ state.json               task ids, credits, picks
 
 **Nothing paid for is ever overwritten.** Images and meshes are both numbered candidates; the bench lists them and a pick copies one into the fixed name the next stage reads. Images are cheap enough to want several of, so the bench lets generations queue -- the button goes dead for a second and then takes another click, while meshes stay strictly one at a time at 50 credits apiece. Concurrent image writes mean the slot number cannot come from `state.candidates.length`: `saveCandidate` *claims* it on disk with an exclusive write, so two requests that pick the same number cannot both win it. An image can be deleted from the gallery (the only destructive control on the page, and the only one that asks first); `source.png` is a copy rather than a link, so deleting the picked candidate leaves the Tripo input intact and only clears the pick. `state.tasks[step]` holds the *current* handle only and is overwritten by the next run of that step, so it is not a record -- `state.taskLog` is, appending every task id the account was ever charged for whether or not a pick still points at it.
 
-**A Tripo task id is the only handle on work already paid for.** `charge()` in `workspace.mjs` writes it the moment the task is created, *before* the wait, so a dev-server restart mid-generation loses the poll and not the purchase. For the same reason every output is downloaded to disk in the request that observed success: Tripo's result URLs are CDN links that expire, and there is no task-history endpoint (see below) -- a lost id is 50 credits that cannot be re-fetched.
+**A Tripo task id is the only handle on work already paid for.** `charge()` in `workspace.mjs` writes it the moment the task is created, *before* the wait, so a dev-server restart mid-generation loses the poll and not the purchase. For the same reason every output is downloaded to disk in the request that observed success: Tripo's result URLs are CDN links that expire, and there is no task-history endpoint -- a lost id is 50 credits that cannot be re-fetched.
 
 Picking a mesh moves `tasks.mesh` with it. Rigging is driven by the task id rather than by the file, so a pick that left it behind would rig a different mesh than the one on screen.
 
@@ -407,7 +393,7 @@ Orchestration lives in `workspace.mjs` rather than in the Vite plugin so a batch
 
 **The id validator is a security boundary, not tidiness.** It arrives from a query string and is concatenated into a filesystem path, and the dev server binds to the LAN (`server.host`). `../` in that string is an arbitrary file write. The gate tests it against traversal directly.
 
-`TRIPO_API_KEY` and `OPENROUTER_API_KEY` live in `.env` (gitignored) and are read only by dev-server middleware. Neither ever reaches the browser.
+`OPENROUTER_API_KEY` lives in `.env` (gitignored) and is read only by dev-server middleware. It never reaches the browser.
 
 ## Baked puppets
 
@@ -418,29 +404,3 @@ Orchestration lives in `workspace.mjs` rather than in the Vite plugin so a batch
 **Swap.** `?puppets=skinned` or `?puppets=baked` at load (remembered in localStorage `v2.puppets`), or the menu's "creature bodies" row, which rebuilds the room where she stands (ignored indoors). The gates that read a skinned Puppet's internals pin `setPuppetMode('skinned')`; `node tmp/skinned-gate.mjs scripts/check-x.mjs` runs any other gate skinned.
 
 **Given up.** Foot IK (planted feet do not conform to a slope), clip crossfades (a `play` cuts), and the solvers above. In exchange each body wears its own colour for free on the instance colour: baked hobs, leafkin and dragons roll any light hue (`rollTint`), wildlife and striders one along their kind's natural coats (`tintRange`), each seeded by its key (`tintFor`), and all share a single plain material. A tier drawn short (a wild strider's bare body, its full one's buffers short of the tack) keeps its draw range in its batch.
-
-## Adding a second vendor
-
-The seam is `tools/creatures/tripo.mjs`. It exports a small surface -- `uploadImage`, `createMeshTask`, `createRigTask`, `createRetargetTask`, `waitForTask`, `estimateCredits` -- and `workspace.mjs` is the only caller. A Meshy client implementing the same surface would slot in behind a model selector, at the cost of losing non-biped rigging for creatures generated through it. Nothing else in the tree imports the vendor client.
-
-## What the live API actually answers
-
-Tripo's published docs are inconsistent about the base URL, showing both `api.tripo3d.ai/v2/openapi/...` and `openapi.tripo3d.ai/v3`, and the developer portal is a JS shell that a fetch tool cannot read. The paths below were settled by probing the live API instead. Every probe was free: upload costs nothing, and the existence checks POSTed an empty body, which fails argument validation before a chargeable task is created.
-
-| what | v3 path | notes |
-| --- | --- | --- |
-| upload | `POST /v3/files` | returns `data.file_token`, prefixed `file_` |
-| mesh | `POST /v3/generation/image-to-model` | |
-| rig check | `POST /v3/animations/rig-check` | |
-| rig | `POST /v3/animations/rig` | |
-| retarget | `POST /v3/animations/retarget` | |
-| task poll | `GET /v3/tasks/{id}` | |
-| balance | `GET /v3/account/balance` | free; `{ balance, frozen }` in credits |
-
-**The image goes in a nested `file` object** -- `{ file: { type: 'png', file_token } }`. A top-level `file_token` is not rejected, it is ignored, and the request fails as "file is required for image_to_model", which reads like the upload broke rather than like a wrong field name. The animation endpoints are the opposite shape: `input` is a bare task-id string, and nesting it there fails instead. No outer `type` field is needed anywhere; the path already names the operation.
-
-**v3 renamed both the upload route and its field.** v2 was `POST /v2/openapi/upload` returning `image_token`; anything written against v2 will 404 with code 4001 ("No endpoint found") and no HTML page to make the cause obvious. `/v3/upload`, `/v3/upload/sts`, `/v3/file/upload`, `/v3/files/upload`, `/v3/uploads`, `/v3/balance`, `/v3/user/balance` and bare `POST /v3/generation` all do not exist.
-
-Server-allowed mesh models are `P1-20260311, P2-20260801, v2.5-20250123, v3.0-20250812, v3.1-20260211`; rig models are `v1.0-20240301, v2.5-20260210`. **`P2-20260801` exists and this pipeline does not use it** -- P1 is still the default for the native low-poly reason above, and P2's pricing and topology are unmeasured.
-
-The wallet is the other thing a first run discovers. The bench reads `/v3/account/balance` at startup and says so in the panel, because an empty wallet and a broken pipeline are indistinguishable from inside a spend button.

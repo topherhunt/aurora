@@ -733,7 +733,7 @@ export class CaveRoom {
     mesh.computeBoundingSphere()
     mesh.frustumCulled = false
     this.group.add(mesh)
-    this.disposables.push(geometry)
+    this.disposables.push(geometry, mesh)
     return mesh
   }
 
@@ -747,7 +747,7 @@ export class CaveRoom {
       mesh.count = 0
       mesh.frustumCulled = false
       this.group.add(mesh)
-      this.disposables.push(g)
+      this.disposables.push(g, mesh)
       return mesh
     })
     const src = this._rows(rows, place), m = src.matrix, field = this.plan.field

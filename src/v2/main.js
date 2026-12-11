@@ -5186,6 +5186,8 @@ let caveJob = 0
 const caveKeep = new Set()
 const caveHidden = new Set()
 let caveLeadAt = 0
+// The parts of this cave's frame that threw (cavePart), done without until she next goes in.
+const caveBroken = new Set()
 // The clock at the last stepCave, for the cave probe's dt.
 let caveReflectAt = 0
 // When her sword last cut each cave spider, dreaper and Eyeless (singe.js recut), keyed system seed and its id.
@@ -5291,13 +5293,44 @@ function buildCave(sys, door, from = null) {
 function dropCaveBuild() {
   if (caveBuild === null) return
   if (cave !== null) throw new Error('v2: dropping the cave she is in')
+  const { room } = caveBuild
+  caveBuild = null
   caveJob++
   if (caveWorker !== null) caveWorker.postMessage({ id: caveJob, cancel: true })
-  chalkStones.setRoom(null)
-  dreapers.setCave(null)
-  eyeless.setCave(null)
-  caveBuild.room.dispose()
-  caveBuild = null
+  spared('chalk', () => chalkStones.setRoom(null))
+  spared('dreapers', () => dreapers.setCave(null))
+  spared('Eyeless', () => eyeless.setCave(null))
+  spared('rock', () => room.dispose())
+}
+
+/** `err` from underground, told as loudly as one that ends the game. */
+function tellCaveError(err, message) {
+  console.error(err)
+  reportFatal(err)
+  reportWarning(message)
+  try {
+    uploadCrashTrace(err)
+  } catch (traceErr) {
+    console.error('[v2] could not cut a crash trace', traceErr)
+  }
+}
+
+/** `step` run; if it throws, that is told and the game goes on without it. False if it threw. */
+function spared(what, step) {
+  try {
+    step()
+    return true
+  } catch (err) {
+    tellCaveError(err, `[v2] a cave went on without its ${what}: ${err && err.message}`)
+    return false
+  }
+}
+
+/** One part of the cave's frame that the rest can do without: after a throw it is left out, `quit` putting it away, until she next goes into a cave. */
+function cavePart(what, step, quit) {
+  if (caveBroken.has(what) || spared(what, step)) return
+  caveBroken.add(what)
+  spared(what, quit)
 }
 
 // The worker is done for: the next cave starts another. Her cave goes with it; with her above ground, only the system kept for her return.
@@ -5330,14 +5363,7 @@ caveRescue = (err) => {
   const now = performance.now()
   if (now - rescuedAt < RESCUE_GAP_MS) return false
   rescuedAt = now
-  console.error(err)
-  reportFatal(err)
-  reportWarning(`[v2] a cave failed and put her back outside: ${err && err.message}`)
-  try {
-    uploadCrashTrace(err)
-  } catch (traceErr) {
-    console.error('[v2] could not cut a crash trace', traceErr)
-  }
+  tellCaveError(err, `[v2] a cave failed and put her back outside: ${err && err.message}`)
   const { back } = cave ?? doorway
   // What an error mid-capture leaves set.
   renderer.setRenderTarget(null)
@@ -5347,8 +5373,8 @@ caveRescue = (err) => {
   dropCaveBuild()
   player.teleportTo(back.x, back.z, back.y)
   const yaw = player.headYaw()
-  if (wildlife) wildlife.goUp(back, Math.sin(yaw), Math.cos(yaw), clock.seconds)
-  if (frogs) frogs.goUp(back, Math.sin(yaw), Math.cos(yaw))
+  if (wildlife) spared('pets', () => wildlife.goUp(back, Math.sin(yaw), Math.cos(yaw), clock.seconds))
+  if (frogs) spared('frogs', () => frogs.goUp(back, Math.sin(yaw), Math.cos(yaw)))
   ready = true
   doorBusy = false
   if (blackout) fade(0)
@@ -5406,8 +5432,9 @@ async function openCave(sys, door, back, at = null) {
   if (doorway !== way) return false
   const inner = new CaveWalk(plan.field, plan.graph, plan.props.obstacles, CAVE_OY)
   scene.add(room.group)
-  dreapers.setCave(room)
-  eyeless.setCave(room)
+  caveBroken.clear()
+  cavePart('dreapers', () => dreapers.setCave(room), () => dreapers.setCave(null))
+  cavePart('Eyeless', () => eyeless.setCave(room), () => eyeless.setCave(null))
   await Promise.race([room.warm(renderer, scene, camera), way.gone])
   if (doorway !== way) { room.group.removeFromParent(); return false }
   cave = { sys, door, back, walk: inner, outside: walk, fishSeed: fish.seed }
@@ -5471,9 +5498,11 @@ async function leaveCave(i) {
 function closeCave() {
   endDoorway()
   if (cave === null) return
-  for (const pen of Object.values(chalkPens)) pen.lift()
+  spared('chalk', () => {
+    for (const pen of Object.values(chalkPens)) pen.lift()
+    caveBuild.room.drawLive([])
+  })
   for (const beam of chalkBeams.values()) beam.visible = false
-  caveBuild.room.drawLive([])
   chalkLive = 0
   for (const o of caveHidden) o.visible = true
   caveHidden.clear()
@@ -5538,6 +5567,13 @@ function stepCave(head, t) {
     const feet = player.originPosition()
     wildlife.leads = { treasure: routeFrom(caveBuild.room, feet, 'treasure', CAVE_LEAD.ahead), exit: routeFrom(caveBuild.room, feet, 'exit', CAVE_LEAD.ahead) }
   }
+  // A headset set down, or on a badly set floor, has her eye under her feet.
+  const feet = Math.min(head.y, player.originPosition().y), stalkDt = Math.min(0.1, Math.max(0, t - caveReflectAt))
+  cavePart('dreapers', () => stepStalkers(dreapers, 2, dreaperCuts, stalkDt, head, feet, t, 'a dreaper'), () => dreapers.setCave(null))
+  cavePart('Eyeless', () => {
+    stepStalkers(eyeless, EYELESS.heightM, eyelessCuts, stalkDt, head, feet, t, 'an Eyeless')
+    for (const g of eyeless.drainGems()) hands.toss(items.slot(g.kind, g.count), g.x, g.y, g.z, g.vx, g.vy, g.vz)
+  }, () => eyeless.setCave(null))
   // Her sword on a cave spider: on a wall or a roof it has no feet-up body for touches(), so any blade point within SINGE.reach of its half-span from its middle.
   if (blades.length > 0) {
     const spiders = caveBuild.room.spiders
@@ -5545,24 +5581,20 @@ function stepCave(head, t) {
       if (s.state !== 'dead' && blades.some((b) => Math.hypot(b.x - s.x, b.y - s.y, b.z - s.z) <= (SINGE.reach * s.size) / 2) && recut(spiderCuts, `${caveBuild.sys.seed}:${s.id}`, t)) spiders.hurt(s.id, SINGE.hp)
     }
   }
-  if (blades.length > 0) {
-    for (const d of dreapers.alive()) if (touches(blades, d.x, d.y, d.z, 2) && recut(dreaperCuts, `${caveBuild.sys.seed}:${d.id}`, t)) dreapers.hurt(d.id, SINGE.hp)
-    for (const d of eyeless.alive()) if (touches(blades, d.x, d.y, d.z, EYELESS.heightM) && recut(eyelessCuts, `${caveBuild.sys.seed}:${d.id}`, t)) eyeless.hurt(d.id, SINGE.hp)
-    for (const g of eyeless.drainGems()) hands.toss(items.slot(g.kind, g.count), g.x, g.y, g.z, g.vx, g.vy, g.vz)
-  }
-  // A headset set down, or on a badly set floor, has her eye under her feet.
-  const feet = Math.min(head.y, player.originPosition().y), stalkDt = Math.min(0.1, Math.max(0, t - caveReflectAt))
-  dreapers.update(stalkDt, head, feet)
-  eyeless.update(stalkDt, head, feet)
-  const blow = dreapers.drainBlows()
-  if (blow > 0) harm(blow, 'a dreaper')
-  const bite = eyeless.drainBlows()
-  if (bite > 0) harm(bite, 'an Eyeless')
   caveBuild.room.setDay(dayness)
   caveBuild.room.update(head, submerged, t, player.flying, player.originPosition().y)
-  if (questToggles.reflections && !submerged) caveBuild.room.reflect(renderer, scene, head, Math.min(0.1, Math.max(0, t - caveReflectAt)), camera.getWorldDirection(probeLook))
+  // A throw mid-capture leaves the eye's own target unset.
+  if (questToggles.reflections && !submerged) cavePart('reflections', () => caveBuild.room.reflect(renderer, scene, head, stalkDt, camera.getWorldDirection(probeLook)), () => { renderer.setRenderTarget(null); renderer.xr.enabled = true })
   caveReflectAt = t
-  stepChalk()
+  cavePart('chalk', stepChalk, () => { for (const beam of chalkBeams.values()) beam.visible = false })
+}
+
+/** A kind of stalkers' frame, each `size` m tall: her sword on them, their step, their blows on her. */
+function stepStalkers(stalkers, size, cuts, dt, head, feet, t, who) {
+  if (blades.length > 0) for (const d of stalkers.alive()) if (touches(blades, d.x, d.y, d.z, size) && recut(cuts, `${caveBuild.sys.seed}:${d.id}`, t)) stalkers.hurt(d.id, SINGE.hp)
+  stalkers.update(dt, head, feet)
+  const blow = stalkers.drainBlows()
+  if (blow > 0) harm(blow, who)
 }
 
 /** Underground each frame: a hand holding chalk to the rock draws on it -- the desk hand while the left button is down, where the cursor's ray meets the rock -- and the system's marks redrawn when they change. */

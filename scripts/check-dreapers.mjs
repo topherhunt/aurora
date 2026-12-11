@@ -2,7 +2,7 @@
 //
 //   node scripts/check-dreapers.mjs
 //
-// The drawing is not checked here.
+// The drawing is not checked here, only that its few bodies are dealt out safely.
 
 import THREE from '../src/three-instance.js'
 import { planCave } from '../src/v2/caves/build.js'
@@ -11,7 +11,7 @@ import { buildNet, shortest } from '../src/v2/caves/route.js'
 import { columnAt } from '../src/v2/caves/props.js'
 import { rayRock } from '../src/v2/caves/chalk.js'
 import { SINGE } from '../src/v2/singe.js'
-import { COATS, DREAPER, Dreapers, dreaperHomes } from '../src/v2/render/dreapers.js'
+import { CLIPS, COATS, DREAPER, Dreapers, MAX_DRAWN, dreaperHomes } from '../src/v2/render/dreapers.js'
 import { PATROL_S } from '../src/v2/render/stalkers.js'
 
 let failures = 0
@@ -286,6 +286,31 @@ for (const plan of plans) {
     const gap = Math.hypot(d.x - x, d.z - z)
     check(gap > gap0 + 3, 'she outruns it at 2.9 m/s', `gap ${gap0.toFixed(1)} -> ${gap.toFixed(1)} m, ${hits} HP taken, ${d.state}`)
   }
+}
+
+// Bodies: a dreaper fading out still holds its puppet while another comes near.
+{
+  const ds = fresh()
+  const puppet = () => ({ group: new THREE.Group(), mixer: {}, to: -1, left: 0, planted: false, show(to) { if (to !== this.to) { this.to = to; this.left = 0.3 } }, step(dt) { this.left -= dt }, get done() { return this.to === -1 && this.left <= 0 }, play() {}, release() {}, unplant() {} })
+  ds.asset = { height: DREAPER.heightM, gait: { walk: 1, run: 1 } }
+  ds.durations = Object.fromEntries(CLIPS.map((c) => [c, 1]))
+  ds.freePuppets = Array.from({ length: MAX_DRAWN }, puppet)
+  const one = ds.list[0]
+  ds.list = Array.from({ length: MAX_DRAWN + 1 }, (_, id) => ({ ...one, id, body: { ...one.body } }))
+  const put = (d, x) => { d.x = d.px = ds.her.x + x }
+  ds.list.forEach((d, i) => put(d, i < MAX_DRAWN ? 2 + i : 1e4))
+  ds._draw(DT)
+  const full = ds.list.filter((d) => d.puppet !== null).length
+  put(ds.list[0], 1e4)
+  put(ds.list[MAX_DRAWN], 2)
+  let threw = ''
+  try { for (let t = 0; t < 1; t += DT) ds._draw(DT) } catch (err) { threw = err.message }
+  check(full === MAX_DRAWN && threw === '' && ds.list[0].puppet === null && ds.list[MAX_DRAWN].puppet != null, 'one comes near as another fades out, and takes its body', threw || `${full} drawn at first`)
+  // A body that will not let go costs the next cave nothing.
+  ds.list[1].puppet = { release() { throw new Error('stuck') } }
+  try { ds.setCave(null) } catch { /* the throw is told by whoever asked */ }
+  ds.setCave(room(plan))
+  check(ds.list.length > 0 && ds.list.every((d) => d.puppet === null), 'after a body that would not let go, the next cave has its dreapers')
 }
 
 function nearOf(ds, p) {

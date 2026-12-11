@@ -28,7 +28,7 @@ const DEAD = new Set(['failed', 'cancelled', 'banned', 'expired', 'unknown'])
 
 function apiKey() {
   const key = process.env.TRIPO_API_KEY
-  if (!key) throw new Error('TRIPO_API_KEY is not set -- add it to .env (gitignored) before generating')
+  if (!key) throw new Error('Tripo is retired -- new meshes come from TRELLIS.2 (design/27-creature-pipeline.md)')
   return key
 }
 

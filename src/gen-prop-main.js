@@ -85,7 +85,7 @@ async function loadRoster() {
   $('imageModel').innerHTML = imageModels
     .map((m) => `<option value="${m.id}">${m.label} (~$${m.usd.toFixed(3)})</option>`).join('')
   updateImagePrice()
-  if (!j.hasTripoKey) setStatus('TRIPO_API_KEY is not set -- the mesh step will fail until it is in .env', 'warn')
+  if (!j.hasTripoKey) setStatus('Tripo is retired, so the mesh button fails -- new meshes come from TRELLIS.2 (design/27)', 'warn')
 
   $('category').innerHTML = categories.map((c) => `<option value="${c}">${c}</option>`).join('')
   $('texPx').innerHTML = [
@@ -114,7 +114,7 @@ async function loadBalance() {
   const usd = (j.balance / 100).toFixed(2)
   const enough = j.balance >= credits.meshTextured
   box.innerHTML = `${j.balance} credits ($${usd})${j.frozen ? ` &middot; ${j.frozen} frozen` : ''}` +
-    (enough ? '' : `<br><span class="warn">not enough for a mesh (${credits.meshTextured} credits) -- top up at tripo3d.ai before the orange buttons will work</span>`)
+    (enough ? '' : `<br><span class="warn">not enough for a mesh (${credits.meshTextured} credits)</span>`)
 }
 
 // --- the library: every prop, its prompt, and what has been made of it -------

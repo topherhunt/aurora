@@ -152,11 +152,12 @@ export class Stalkers {
   /** The cave she is in: `room` a CaveRoom (its group carries the bodies, so they go with it), or null. Its stalkers laid afresh when the plan is new. */
   setCave(room) {
     if (room !== null && room.plan === this.plan) return
-    for (const d of this.list) this._release(d)
+    const was = this.list
     this.batch.removeFromParent()
     this.list = []
     this.said.length = 0
     this.plan = null
+    for (const d of was) this._release(d)
     if (room === null) return
     this.plan = room.plan
     this.oy = room.oy

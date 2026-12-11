@@ -8,6 +8,8 @@ small graphics such as pixel art, generate them deterministically in code instea
 assets appropriate to their runtime use: small, stylized, and cheap to load when they are intended
 for the Quest client.
 
+For 3D meshes use TRELLIS.2 on Runware, then the sealed remesh (`design/27-creature-pipeline.md`, `design/43-remesh.md`). Never Tripo.
+
 ## Performance work
 
 The 80 FPS effort's status is `_notes/perf-ledger.md`. Its `NEXT` section at the top is the pending task; read the ledger before proposing any perf experiment and edit its facts in place after each trace.

@@ -1,6 +1,6 @@
 # §29 -- generated props: the creature pipeline with the rig cut off
 
-A stump, a log, a mushroom, a skeleton or a cave mouth, made from a sentence. One bench, `/gen-prop`, runs the chain: a candidate image, a mesh reconstructed from it, our own LOD ladder, a card cross for the far rung. It is §27's pipeline stopped at stage 3b -- nothing here has a skeleton, so there is no rig stage, no animation stage, no clip solver -- and it reuses §27's vendor client (`tools/creatures/tripo.mjs`), decimator (`src/mesh/decimate.js`), card bake (`src/props/impostor.js` helpers) and spend model wholesale. What it adds is a prompt for scenery, a roster of props, and a workspace that does not know what a rig is.
+A stump, a log, a mushroom, a skeleton or a cave mouth, made from a sentence. One bench, `/gen-prop`, runs the chain: a candidate image, a mesh reconstructed from it, our own LOD ladder, a card cross for the far rung. It is §27's pipeline stopped at stage 3b -- nothing here has a skeleton, so there is no rig stage, no animation stage, no clip solver -- and it reuses §27's decimator (`src/mesh/decimate.js`), card bake (`src/props/impostor.js` helpers) and spend model wholesale. What it adds is a prompt for scenery, a roster of props, and a workspace that does not know what a rig is.
 
 ## Why this exists: the procedural deadwood and mushrooms have no personality
 
@@ -21,10 +21,10 @@ A stump, a log, a mushroom, a skeleton or a cave mouth, made from a sentence. On
 | stage | who | cost | output |
 |---|---|---|---|
 | 1 | candidate image (OpenRouter, §27's image models) | ~$0.015 | `work/<id>/candidates/<n>.png` |
-| 2 | mesh (Tripo image-to-model, P1 by default, textured, quad) | 50 credits ($0.50) | `work/<id>/meshes/<n>.glb` or `.fbx` |
+| 2 | mesh (Runware, TRELLIS.2, then §43's remesh) | ~$0.03 | `<name>-<tris>.glb` |
 | 3 | LOD ladder + card cross | ours, in the browser | free | `work/<id>/meshes/<n>-lod<k>.glb` |
 
-Every mesh is asked for textured: unlike §28's trees, a prop's colour is in its atlas and there is nothing to paint it with afterwards. The bench prices the mesh button from the same `estimateCredits` table `check-creatures.mjs` pins, and `check-prop-gen.mjs` pins the textured-P1 figure it quotes.
+Every mesh is textured: unlike §28's trees, a prop's colour is in its atlas and there is nothing to paint it with afterwards. **The bench's mesh button calls Tripo, which has no key, so it fails**; new meshes come from TRELLIS.2 (§27). The meshes already shipped from the bench are Tripo's.
 
 **The roster carries a size and a category, not a rig type.** `tools/props/gen/prop-roster.mjs`: `sizeM` is the prop's longest dimension in metres (what the bench frames the viewer on -- Tripo's own output scale is a claim about nothing, so the viewer frames on the file's bounds, and the world never reads `sizeM`: each scatter carries its own metre band and rescales the ladder per instance); `category` is the world layer that will eventually scatter it (`deadwood`, `mushroom`, `bones`, `cave`, `other`) and nothing else keys on it. `texPx` and `shipTexPx()` are §27's, imported: mushrooms are designated `TEX_PX_SMALL` because they are a few pixels tall in the world, everything else ships at the cap.
 
