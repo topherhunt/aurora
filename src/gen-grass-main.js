@@ -204,7 +204,7 @@ function rebuildMaterial() {
   // fragment-rate shadow lookup is worth. Skipping the patch entirely is the
   // visible failure -- the grass would be the one surface the night lift never
   // reaches, and it would glow after sunset.
-  lighting.patch(bladeMat, { mode: 'vertex', cacheKey: `gen-grass-blade-${windOn ? 'wind' : 'still'}` })
+  lighting.patch(bladeMat, { mode: 'vertex', cacheKey: `gen-grass-blade-${windOn ? 'wind' : 'still'}`, torchFlat: true })
   if (bed) bed.material = bladeMat
   if (old) old.dispose()
 }

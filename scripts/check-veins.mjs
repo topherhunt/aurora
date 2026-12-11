@@ -9,7 +9,7 @@ import { planCave } from '../src/v2/caves/build.js'
 import { columnAt } from '../src/v2/caves/props.js'
 import { buildNet, shortest, nearestVertex } from '../src/v2/caves/route.js'
 import { veinsOf, routeFrom, veinList, VEINS, GEMS } from '../src/v2/caves/veins.js'
-import { VeinLayer, VEIN_SINK } from '../src/v2/render/veins.js'
+import { VeinLayer, VEIN_EMBED } from '../src/v2/render/veins.js'
 import { Surface } from '../src/v2/caves/surface.js'
 import { drawnSurface, CHUNK } from '../src/v2/caves/mesh.js'
 
@@ -176,12 +176,26 @@ for (const sys of SYSTEMS) {
   inv.fill(1 / 15)
   for (let k = 1; k < 4; k++) torches[k].set(0, 0, 0, 0)
   torches[0].set(v0.x + 2, v0.y + OY, v0.z, 1)
-  // The first vein is its kind's first drawn: its first piece's box (1 x 2 x 0.5) stands its 0.5 out of the rock, so its centre is 0.125 of its size out, less the sink.
+  // Each drawn piece sinks VEIN_EMBED of its depth along its normal into the rock: its box's corners, as drawn, either side of the plane through its foot.
   layer.update(torches, inv)
-  const p0 = layer.veins[0].pieces[0], m0 = new THREE.Matrix4(), drawnAt = new THREE.Vector3()
-  group.children.find((c) => c.name === `cave-vein-${v0.kind}`).getMatrixAt(0, m0)
-  drawnAt.setFromMatrixPosition(m0)
-  check(drawnAt.distanceTo(p0.at.clone().addScaledVector(p0.nrm, p0.size * (0.125 - VEIN_SINK))) < 1e-4, `${tag}: a piece is drawn standing its half-depth out of the rock, less the sink`)
+  const embeds = [], m0 = new THREE.Matrix4(), corner = new THREE.Vector3(), seen = new Map()
+  for (const v of layer.veins) {
+    if (layer.lit[layer.veins.indexOf(v)] === 0) continue
+    const mesh = group.children.find((c) => c.name === `cave-vein-${v.kind}`)
+    for (const p of v.pieces) {
+      const i = seen.get(mesh) ?? 0
+      seen.set(mesh, i + 1)
+      mesh.getMatrixAt(i, m0)
+      let lo = Infinity, hi = -Infinity
+      for (let c = 0; c < 8; c++) {
+        const d = corner.set(c & 1 ? 0.5 : -0.5, c & 2 ? 1 : -1, c & 4 ? 0.25 : -0.25).applyMatrix4(m0).sub(p.at).dot(p.nrm)
+        lo = Math.min(lo, d); hi = Math.max(hi, d)
+      }
+      embeds.push(-lo / (hi - lo))
+    }
+  }
+  const [e0, e1] = [Math.min(...embeds), Math.max(...embeds)]
+  check(embeds.length > 0 && e0 >= VEIN_EMBED[0] - 1e-4 && e1 <= VEIN_EMBED[1] + 1e-4, `${tag}: every piece is sunk ${VEIN_EMBED[0] * 100}-${VEIN_EMBED[1] * 100}% of its depth into the rock`, `${embeds.length} pieces, ${(e0 * 100).toFixed(0)}-${(e1 * 100).toFixed(0)}%`)
   layer.dispose()
   check(group.children.length === 0, `${tag}: dispose takes the meshes away`)
 }

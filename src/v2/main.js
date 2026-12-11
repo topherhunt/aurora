@@ -4437,7 +4437,7 @@ function buildGrass(style, cx, cz, opts = {}) {
   // The cache key carries the style: the two materials compile DIFFERENT
   // programs (one billboards, one tiles), and a shared key would hand the second
   // one the first one's.
-  lighting.patch(grass.material, { mode: 'vertex', cacheKey: `v2-grass-${style}` })
+  lighting.patch(grass.material, { mode: 'vertex', cacheKey: `v2-grass-${style}`, torchFlat: true })
   grass.syncSnowLine(layers)
   grass.buildBudgetMs = 0
   grass.place(cx, cz)
@@ -5929,7 +5929,7 @@ async function buildRoom(room, at) {
   await bootStep('rocks')
   rocks = new Rocks(scene, height, waterSurfaces, layers, propTextures, { seed, ground: terrain, hollows: room.hollows, bank, bounds, keepOut: townPlan ? (x, z, r) => townsOccupyAt(townPlan.towns, x, z, r) || layers.clefts.occupiesAt(x, z, r) : null })
   lighting.patch(rocks.material, { mode: 'vertex', cacheKey: 'v2-rock' })
-  lighting.patch(rocks.cardMaterial, { mode: 'vertex', cacheKey: 'v2-rock-card' })
+  lighting.patch(rocks.cardMaterial, { mode: 'vertex', cacheKey: 'v2-rock-card', torchFlat: true })
   rocks.syncBands(layers)
   rocks.place(spawn.x, spawn.z)
   const rs = rocks.stats
@@ -5974,7 +5974,7 @@ async function buildRoom(room, at) {
   window.v2cards = litterCards // console: `v2cards.stats`
   window.v2treeFacing = (k) => { cardFacing.value = k } // console: tree cards' sun-facing, 0 flat to 1 CARD_NORMAL
   window.v2treeMeshGain = (g) => { treeMeshGain.value = g } // console: LOD0/LOD1 tree albedo
-  lighting.patch(litterCards.material, { mode: 'vertex', cacheKey: 'v2-litter-card', liftAlbedo: { ...TREE_LIFT, weight: 'vCardCanopy' } })
+  lighting.patch(litterCards.material, { mode: 'vertex', cacheKey: 'v2-litter-card', torchFlat: true, liftAlbedo: { ...TREE_LIFT, weight: 'vCardCanopy' } })
   deadwood = new Deadwood(scene, height, waterSurfaces, layers, { seed, bank: await banks.deadwood, biome, bounds, cards: litterCards })
   // ONE KEY FOR EVERY GENERATED PROP, here and at the bones and roosts: their
   // materials differ by map alone (render/gen-props.js keys the program on its
@@ -6103,7 +6103,7 @@ async function buildRoom(room, at) {
   // on it, and these two materials compile DIFFERENT shader source -- the tree
   // material's uBillboardLayers is four long, the ferns' is one -- so sharing a
   // key would hand one of them the other's program.
-  lighting.patch(trees.material, { mode: 'vertex', cacheKey: 'v2-tree-bb', liftAlbedo: TREE_LIFT })
+  lighting.patch(trees.material, { mode: 'vertex', cacheKey: 'v2-tree-bb', torchFlat: true, liftAlbedo: TREE_LIFT })
   // So a tree and the ground it stands on cross the snow line together.
   trees.syncSnowLine(layers)
   trees.place(spawn.x, spawn.z)
@@ -6182,7 +6182,7 @@ async function buildRoom(room, at) {
   await bootStep('ferns')
   // The village's own ferns come in as plants: the ones leaning on a wall, and the ones seated on a roof, which carry their own y.
   ferns = new Ferns(scene, height, waterSurfaces, layers, propTextures, { seed, rocks, bounds, cards: litterCards, plants: room.village ? [...roomSpec.decor.ferns, ...roofPlants] : [], nests: roosts })
-  lighting.patch(ferns.material, { mode: 'vertex', cacheKey: 'v2-prop-bb' })
+  lighting.patch(ferns.material, { mode: 'vertex', cacheKey: 'v2-prop-bb', torchFlat: true })
   ferns.syncSnowLine(layers)
   ferns.place(spawn.x, spawn.z)
   const fs = ferns.stats
@@ -6276,7 +6276,7 @@ async function buildRoom(room, at) {
   // exist so a mushroom she carried in stays hers.
   mushrooms = new Mushrooms(scene, height, waterSurfaces, layers, propTextures, [trees, rocks], { seed, none: !!room.village, bounds, cards: litterCards })
   // Its own cacheKey: three keys its program cache on this string, and this material's flags differ from the ferns'.
-  lighting.patch(mushrooms.material, { mode: 'vertex', cacheKey: 'v2-mushroom-bb' })
+  lighting.patch(mushrooms.material, { mode: 'vertex', cacheKey: 'v2-mushroom-bb', torchFlat: true })
   // So a clump and the ground it stands on cross the snow line together, and so
   // that nothing sprouts above the line -- same contract as the trees and ferns.
   mushrooms.syncSnowLine(layers)
@@ -6401,7 +6401,7 @@ async function buildRoom(room, at) {
   // a scatter that lands on the trees, the rocks, the ferns and the deadwood, so after all of them.
   await bootStep('butterflies')
   butterflies = new Butterflies(scene, height, waterSurfaces, { seed, walk, clock, rocks, trees, ferns, deadwood })
-  lighting.patch(butterflies.material, { mode: 'vertex', cacheKey: 'v2-butterflies' })
+  lighting.patch(butterflies.material, { mode: 'vertex', cacheKey: 'v2-butterflies', torchFlat: true })
   butterflies.place(spawn.x, spawn.z, clock.seconds)
   console.log(`[v2] butterflies ${butterflies.stats.alive} on ${butterflies.stats.tiles} tiles at boot`)
   window.v2butterflies = butterflies

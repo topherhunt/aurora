@@ -492,7 +492,7 @@ const LAMP_GLSL = /* glsl */ `
   }
 `
 
-// TORCHES are the one dynamic light: up to TORCHES of them, each a point that moves, so they are uniforms and not the lamp map's bake. Like a lamp's the light multiplies the surface's own colour and ignores its normal; it fades to nothing at its slot's reach (TORCH_REACH for a torch), as the square of the distance left. A slot with no strength is skipped, so a world with none lit pays only the loop's test.
+// TORCHES are the one dynamic light: up to TORCHES of them, each a point that moves, so they are uniforms and not the lamp map's bake. The light multiplies the surface's own colour, by its facing unless patch() is told otherwise; it fades to nothing at its slot's reach (TORCH_REACH for a torch), as the square of the distance left. A slot with no strength is skipped, so a world with none lit pays only the loop's test.
 export const TORCHES = 4
 export const TORCH_REACH = 15
 const TORCH_GLSL = /* glsl */ `
@@ -511,6 +511,24 @@ const TORCH_GLSL = /* glsl */ `
       if ( s <= 0.0 ) continue;
       float k = clamp( 1.0 - length( p - uTorch[ i ].xyz ) * uTorchInvReach[ i ], 0.0, 1.0 );
       sum += uTorchTint[ i ].rgb * ( s * k * k );
+    }
+    return sum;
+  }
+
+  // wlTorch with 0.3 of each torch flat and the rest by how square the surface faces the flame, as TORCH_FACING_GLSL and the cave
+  // rock split it. v and n are view-space. A double-sided surface takes the facing of whichever side is turned to the flame:
+  // the vertex stage cannot know which side is drawn.
+  vec3 wlTorchFacing( vec3 p, vec3 v, vec3 n ) {
+    vec3 sum = vec3( 0.0 );
+    for ( int i = 0; i < ${TORCHES}; i++ ) {
+      float s = uTorch[ i ].w;
+      if ( s <= 0.0 ) continue;
+      float k = clamp( 1.0 - length( p - uTorch[ i ].xyz ) * uTorchInvReach[ i ], 0.0, 1.0 );
+      float d = dot( n, normalize( ( viewMatrix * vec4( uTorch[ i ].xyz, 1.0 ) ).xyz - v ) );
+      #ifdef DOUBLE_SIDED
+        d = abs( d );
+      #endif
+      sum += uTorchTint[ i ].rgb * ( s * k * k * ( 0.3 + 0.7 * max( d, 0.0 ) ) );
     }
     return sum;
   }
@@ -860,8 +878,9 @@ export class WorldLighting {
    * `mode` is 'fragment' for the terrain and 'vertex' for everything else --
    * see the header for why the two exist.
    *
-   * `torchFacing` shades the torches by the surface's facing, with a Phong's glint (TORCH_FACING_GLSL), per fragment: for a carried thing,
-   * small on screen, which by a flat torch reads as a cut-out.
+   * The torches light a surface by its facing (wlTorchFacing), per vertex in vertex mode. `torchFacing` does it per fragment instead,
+   * with a Phong's glint (TORCH_FACING_GLSL): for a carried thing, small on screen, whose few vertices would read as a cut-out.
+   * `torchFlat` lights by distance alone, for a card or a blade whose normal says nothing about the shape it stands for.
    *
    * `worldPosVarying` lets a material that ALREADY carries a world-position
    * varying reuse it instead of declaring a second one; terrain-material.js
@@ -895,9 +914,11 @@ export class WorldLighting {
    * to read "no difference" on a headset. variantKey() rides in the same key
    * for the same reason: this file's own two axes are three programs.
    */
-  patch(material, { mode, cacheKey, worldPosVarying = null, caustics = mode === 'fragment', liftAlbedo = null, hearths = false, torchFacing = false }) {
+  patch(material, { mode, cacheKey, worldPosVarying = null, caustics = mode === 'fragment', liftAlbedo = null, hearths = false, torchFacing = false, torchFlat = false }) {
     if (mode !== 'fragment' && mode !== 'vertex') throw new Error(`patch: bad mode ${mode}`)
-    if (torchFacing && hearths) throw new Error('patch: the hearth glow rides the flat torch varying torchFacing drops')
+    if (torchFacing && hearths) throw new Error('patch: the hearth glow rides the torch varying torchFacing drops')
+    if (torchFacing && torchFlat) throw new Error('patch: torchFacing and torchFlat both')
+    const torchKey = torchFacing ? 'facing' : torchFlat ? 'flat' : 'vertex-facing'
     // The baked glow rides a per-vertex `hearth` attribute only the terrain carries.
     if (hearths && mode !== 'vertex') throw new Error('patch: hearths needs vertex mode')
     // vec4-packed: a float[] may take a whole vector slot per element, and HEARTHS of those would crowd the vertex stage's uniform budget.
@@ -953,7 +974,7 @@ export class WorldLighting {
               liftMix
             )}
             ${lamps ? `reflectedLight.directDiffuse += diffuseColor.rgb * wlLamp( ${worldPosVarying}.xyz );` : ''}
-            ${torchFacing ? TORCH_FACING_GLSL : `reflectedLight.directDiffuse += diffuseColor.rgb * wlTorch( ${worldPosVarying}.xyz );`}`
+            ${torchFacing ? TORCH_FACING_GLSL : `reflectedLight.directDiffuse += diffuseColor.rgb * ${torchFlat ? `wlTorch( ${worldPosVarying}.xyz )` : `wlTorchFacing( ${worldPosVarying}.xyz, geometryPosition, geometryNormal )`};`}`
           )
           // Caustics ahead of the aerial mix, in the same slot, so the murk
           // gets the last word on a bed at range.
@@ -986,7 +1007,7 @@ export class WorldLighting {
               : `vWlNear = ${NEAR_GLSL('wlWorld')};`}
             ${caustics ? 'vWlBed = wlWorld;' : ''}
             ${lamps ? 'vWlLamp = wlLamp( wlWorld );' : ''}
-            ${torchFacing ? '' : 'vWlTorch = wlTorch( wlWorld );'}
+            ${torchFacing ? '' : torchFlat ? 'vWlTorch = wlTorch( wlWorld );' : 'vWlTorch = wlTorchFacing( wlWorld, mvPosition.xyz, normalize( transformedNormal ) );'}
             ${hearths ? HEARTH_GLSL : ''}`
           )
         shader.fragmentShader = shader.fragmentShader
@@ -1011,7 +1032,7 @@ export class WorldLighting {
     }
 
     const prevKey = material.customProgramCacheKey
-    material.customProgramCacheKey = () => `${cacheKey}|${torchFacing ? 'facing' : 'flat'}|${self.variantKey()}|${prevKey.call(material)}`
+    material.customProgramCacheKey = () => `${cacheKey}|${torchKey}|${self.variantKey()}|${prevKey.call(material)}`
     return material
   }
 
