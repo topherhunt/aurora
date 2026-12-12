@@ -10,7 +10,6 @@ import { routeFrom, veinsOf } from '../src/v2/caves/veins.js'
 import { CaveWalk } from '../src/v2/caves/walk.js'
 import { CaveRoom } from '../src/v2/render/cave-room.js'
 import { Dreapers } from '../src/v2/render/dreapers.js'
-import { Eyeless } from '../src/v2/render/eyeless.js'
 import { SEED, SPAWN } from '../src/v2/config.js'
 import { Heightmap } from '../src/v2/height/heightmap.js'
 import { V2Height } from '../src/v2/height/field.js'
@@ -72,9 +71,6 @@ function build(sys) {
     stage = 'dreapers'
     const dreapers = new Dreapers({ draw: false })
     dreapers.setCave(room)
-    stage = 'eyeless'
-    const eyeless = new Eyeless()
-    eyeless.setCave(room)
     stage = 'mesh'
     for (const [i, j, k] of chunkList(field)) {
       const c = { x: (i + 0.5) * CHUNK, y: (j + 0.5) * CHUNK, z: (k + 0.5) * CHUNK }
@@ -86,7 +82,6 @@ function build(sys) {
     let held = 0
     room.group.traverse((o) => { if (o.isInstancedMesh) { held++; o.addEventListener('dispose', () => held--) } })
     dreapers.setCave(null)
-    eyeless.setCave(null)
     room.dispose()
     if (held > 0) throw new Error(`${held} instanced meshes not freed`)
     return null

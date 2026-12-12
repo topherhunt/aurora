@@ -33,7 +33,7 @@ import { describeNordicCharacter } from './nordic-roster.mjs'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
 const VIEWS = ['front', 'side', 'back']
-const COST_PER_CALL = 0.015 // FLUX.2 Klein 4B @ 1MP, see openrouter.mjs header
+const COST_PER_CALL = 0.015 // FLUX 3.1 at 1K, see openrouter.mjs header
 
 function parseArgs(argv) {
   const [view, ...rest] = argv

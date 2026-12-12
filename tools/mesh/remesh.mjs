@@ -50,13 +50,20 @@ function main() {
     const i = args.indexOf(name)
     return i < 0 ? null : args.splice(i, 2)[1]
   }
+  // flag() consumes its argument, so read each one once.
+  const num = (name) => {
+    const v = flag(name)
+    if (v === null) return undefined
+    if (!Number.isFinite(Number(v)) || Number(v) <= 0) throw new Error(`${name} wants a positive number, got "${v}"`)
+    return Number(v)
+  }
   const opts = {
     tiers: flag('--tiers')?.split(',').map(Number),
-    tex: flag('--tex') ? Number(flag('--tex')) : undefined,
+    tex: num('--tex'),
     sealRes: flag('--seal-res')?.split(',').map(Number),
-    ray: flag('--ray') ? Number(flag('--ray')) : null,
-    rayFar: flag('--ray-far') ? Number(flag('--ray-far')) : null,
-    cage: flag('--cage') ? Number(flag('--cage')) : null,
+    ray: num('--ray'),
+    rayFar: num('--ray-far'),
+    cage: num('--cage'),
     focus: flag('--focus'),
     normals: flag('--normals'),
   }

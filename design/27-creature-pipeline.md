@@ -38,7 +38,7 @@ The bench is built around checking this and nothing else is as important: `#texR
 | # | stage | vendor | cost | writes |
 |---|---|---|---|---|
 | 1 | species | -- | free | (form state) |
-| 2 | candidate image | OpenRouter, FLUX.2 Klein 4B | ~$0.015 | `candidates/<n>.png` |
+| 2 | candidate image | OpenRouter, Nano Banana 2 or FLUX 3.1 (see Stage 2) | $0.015-$0.07 | `candidates/<n>.png` |
 | 3 | mesh + texture | Runware, TRELLIS.2 | ~$0.03 | a dense `.glb` |
 | 3b | closed LOD tiers | **ours** (`tools/mesh/remesh.mjs`, §43) | free | `<name>-<tris>.glb` |
 | 4 | skeleton | **ours** (Stage 4) | free | `rig-fixed.glb`, `rig-map.json` |
@@ -53,6 +53,8 @@ The bench is built around checking this and nothing else is as important: `#texR
 - **Three-quarter view, not orthographic front.** Reconstruction wants depth; the chromakey loft wanted a flat measurable profile.
 
 The pose clause is selected by rig type, because **a limb tucked against the torso is the documented cause of a bad auto-rig** -- the solver cannot find a leg it cannot see. Each clause asks for limbs held clear of the body; the serpentine clause, having no limbs to separate, forbids the body coiling across itself instead, which is the same failure in a different shape.
+
+**Image model: Nano Banana 2 (`google/gemini-3.1-flash-image`, ~$0.07) by default; FLUX 3.1 (`black-forest-labs/flux-3-1-image`, $0.015) when trying FLUX.** FLUX 3.1 is first in `IMAGE_MODELS` and so the bench's default; pick Nano Banana 2 in the menu before generating. FLUX.2 Klein 4B, the smallest and oldest FLUX, is off the list because it drops whatever it has no stock picture for: on the Rumpus (design/48) six of six came back as upright dinosaurs with duck bills where the brief asked for a sprawl, a paddle tail and a maw. Nano Banana 2 got all three on six of six. FLUX 3.1, on a stranger brief, drew most of the specific anatomy asked for (eyestalks, three eyes, human hands, a petal mouth) and missed the subtler asks (six legs, a mouth on top of the head). Every round used a different brief, so a fair FLUX-versus-Nano-Banana verdict needs FLUX 3.1 and Nano Banana 2 on one brief; that has not been run.
 
 ### Stage 3: quad topology in the Tripo meshes
 

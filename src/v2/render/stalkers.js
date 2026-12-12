@@ -1,4 +1,4 @@
-// What the caves' hunters share (design/39-caves.md §11, §12): dreapers.js and eyeless.js are this with a config, a body and a voice. One patrols the dry two-way passages about its home, chases her on sight, strikes her, and flees her sword. Local to each client, as the cave spiders are. The sim steps in cave-local metres, every PATROL_S on patrol and every TICK_S otherwise, and the draw lerps between steps.
+// A cave hunter (design/39-caves.md §11): dreapers.js is this with a config, a body and a voice. One patrols the dry two-way passages about its home, chases her on sight, strikes her, and flees her sword. Local to each client, as the cave spiders are. The sim steps in cave-local metres, every PATROL_S on patrol and every TICK_S otherwise, and the draw lerps between steps.
 
 import THREE from '../../three-instance.js'
 import { mulberry32 } from '../../sim/mathx.js'

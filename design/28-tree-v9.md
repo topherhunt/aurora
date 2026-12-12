@@ -45,7 +45,7 @@ A meta saved under the old three-field bench is folded into one prompt on read (
 
 ### The model matters less now
 
-Both offered models draw this brief well: FLUX.2 Klein 4B returns crisper facets, Nano Banana (`google/gemini-2.5-flash-image`) follows the stated proportions more closely -- a wide crown and a low fork where FLUX draws a narrower, more symmetrical tree. On the photographic brief the gap was decisive; on this one it is a preference, and FLUX is a third of the price. The bench defaults to Nano Banana and offers both.
+Both models tried draw this brief well: FLUX returned crisper facets, Nano Banana (`google/gemini-2.5-flash-image`) follows the stated proportions more closely -- a wide crown and a low fork where FLUX drew a narrower, more symmetrical tree. On the photographic brief the gap was decisive; on this one it is a preference, and FLUX is a third of the price. The bench defaults to Nano Banana and offers both.
 
 The list is `IMAGE_MODELS` in `tools/characters/openrouter.mjs`, cheapest first, and it is an **allow-list, not a menu**: the id arrives from the browser and decides what the account is billed for, on a dev server bound to the LAN, so `requireImageModel` refuses anything not on it. Nano Banana Pro is ten times FLUX per click, which is the reason that check exists. Prices there are estimates for printing on a button; what gets recorded is the `usage.cost` the response carries back.
 

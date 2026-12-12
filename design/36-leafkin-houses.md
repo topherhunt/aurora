@@ -43,7 +43,7 @@ Each subsystem draws from its own `rngFor(tag)` stream. Changing the window coun
 
 **Texture layers.** `ROOF_LEAF` and `IVY_LEAF` in `src/textures.js` come from `tools/buildings/leafkin-textures.mjs`:
 
-- `ROOF_LEAF` is a FLUX Klein photo, centre-cropped, made seamless with `tools/tileable.sh`, then shipped at 128 px.
+- `ROOF_LEAF` is a FLUX photo, centre-cropped, made seamless with `tools/tileable.sh`, then shipped at 128 px.
 - `IVY_LEAF` is a five-lobed leaf drawn in code on alpha. It is 128 px because the texture array needs that size.
 
 Everything else reuses existing layers: bark, timber, door, stone, iron, shingle, thatch, plaster, dirt, `ROCK_BUMP` for the fungi and the ironwork (the `IRON` decal sheet's alpha islands would break a band into dots), and the interior's `window.webp` for the glass.

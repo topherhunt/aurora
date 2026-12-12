@@ -4,17 +4,14 @@
 // fish, creatures, trees), so every call here is one explicit click -- never
 // invoke this in a loop or on a timer, per the project's spend-gate rule.
 //
-// Default model: FLUX.2 Klein 4B (black-forest-labs/flux.2-klein-4b), the
-// cheapest of the offered models. Pricing (openrouter.ai/black-forest-labs/
-// flux.2-klein-4b): $0.014 for the first megapixel, $0.001 per megapixel after
-// -- a "1K" (~1MP) generation is ~$0.014-0.015. A bench that wants a better
-// picture passes a `model` from IMAGE_MODELS below; /gen-tree-v9 does, because
-// FLUX draws a symmetrical specimen tree where Nano Banana photographs a real
-// one (§28).
+// Default model: FLUX 3.1 (black-forest-labs/flux-3-1-image), the cheapest of
+// the offered models, $0.015 a 1K image. It refuses a `seed` with a 400. Which
+// model new work should pick is design/27, Stage 2; a caller picks one by
+// passing a `model` from IMAGE_MODELS below, as /gen-tree-v9 does (§28).
 // ---------------------------------------------------------------------------
 
 const API_URL = 'https://openrouter.ai/api/v1/images'
-const DEFAULT_MODEL = 'black-forest-labs/flux.2-klein-4b'
+const DEFAULT_MODEL = 'black-forest-labs/flux-3-1-image'
 
 /**
  * The models a bench is allowed to offer, cheapest first. A model id arriving
@@ -28,7 +25,7 @@ const DEFAULT_MODEL = 'black-forest-labs/flux.2-klein-4b'
  * is that arithmetic, not a quoted price.
  */
 export const IMAGE_MODELS = [
-  { id: 'black-forest-labs/flux.2-klein-4b', label: 'FLUX.2 Klein 4B', usd: 0.015 },
+  { id: 'black-forest-labs/flux-3-1-image', label: 'FLUX 3.1', usd: 0.015 },
   { id: 'google/gemini-2.5-flash-image', label: 'Nano Banana', usd: 0.04 },
   { id: 'google/gemini-3.1-flash-image', label: 'Nano Banana 2', usd: 0.08 },
   { id: 'google/gemini-3-pro-image', label: 'Nano Banana Pro', usd: 0.15 },

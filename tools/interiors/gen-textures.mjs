@@ -1,5 +1,5 @@
 // The leafkin house interiors' textures (design/30-leafkin.md, Interiors): one
-// FLUX Klein image each, kept at full size in tmp/interiors/tex and shipped to
+// FLUX image each, kept at full size in tmp/interiors/tex and shipped to
 // public/interiors/<id>.webp at 128 px, run through tools/tileable.sh first
 // where the texture repeats. Each call costs about $0.015.
 //

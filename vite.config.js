@@ -898,7 +898,7 @@ function fishGen() {
 // --- creature pipeline: image -> Tripo mesh -> rig -> animation (dev only) --
 //
 // gen-creature.html's bench. Two vendors and two wallets behind these
-// endpoints: OpenRouter (one of IMAGE_MODELS, FLUX.2 Klein 4B at ~$0.015 by
+// endpoints: OpenRouter (one of IMAGE_MODELS, FLUX 3.1 at $0.015 by
 // default) for the candidate image, Tripo (credits at $0.01 each) for
 // everything 3D. The API keys stay here -- the page never sees either one.
 //

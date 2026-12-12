@@ -1,4 +1,4 @@
-// The castle's stonework tile and gate leaves (design/44-castles.md): FLUX Klein photographs (~$0.015 a call). The stone is made
+// The castle's stonework tile and gate leaves (design/44-castles.md): FLUX photographs ($0.015 a call). The stone is made
 // seamless by tools/tileable.sh and shipped at 256 px as webp; the gate is cropped to the doors and shipped at 128 px, opaque.
 //
 //   node --env-file=.env tools/buildings/castle-textures.mjs gen [n]    n stone candidates into tmp/castle-tex, each with a tiled 2x2 preview

@@ -1,7 +1,7 @@
 // ---------------------------------------------------------------------------
-// Prompt template for one creature candidate image -- the single picture Tripo
-// reconstructs a mesh from. Fed to tools/characters/openrouter.mjs (FLUX.2
-// Klein 4B), same generator the character sheets use.
+// Prompt template for one creature candidate image -- the single picture the
+// mesh is reconstructed from. Fed to tools/characters/openrouter.mjs; which
+// model to pick is design/27-creature-pipeline.md, Stage 2.
 //
 // This is NOT the character-sheet prompt and must not drift toward it. Those
 // images are chroma-keyed and measured (tools/characters/chromakey.mjs reads a

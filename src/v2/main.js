@@ -100,7 +100,6 @@ import { Sheets } from './render/sheets.js'
 import { TREAT, Treats, doorOnRay, nightOf } from './treats.js'
 import { Giants } from './render/giants.js'
 import { Dreapers } from './render/dreapers.js'
-import { EYELESS, Eyeless } from './render/eyeless.js'
 import { Leafkin } from './render/leafkin.js'
 import { LeafkinGround } from './render/leafkin-ground.js'
 import { Villagers } from './render/villagers.js'
@@ -3976,9 +3975,8 @@ let wildlife = null
 let snowmen = null
 // The bone friends (render/skeletons.js): its hideouts' shy ones and the ones she tamed, `boneFriends` the tamed ones' saved place keys.
 let skeletons = null
-// The dreapers (render/dreapers.js) and Eyeless (render/eyeless.js) of the cave she is in.
+// The dreapers (render/dreapers.js) of the cave she is in.
 let dreapers = null
-let eyeless = null
 let wisps = null
 let treats = null
 let castleGhost = null
@@ -4757,7 +4755,6 @@ function disposeRoom() {
   closeCave()
   dropCaveBuild()
   if (dreapers) { dreapers.dispose(); dreapers = null }
-  if (eyeless) { eyeless.dispose(); eyeless = null }
   if (caveMouths) { caveMouths.dispose(); caveMouths = null }
   items.clear()
   if (wildlife) petsIn.set(petRoom, wildlife.pets())
@@ -5190,10 +5187,9 @@ let caveLeadAt = 0
 const caveBroken = new Set()
 // The clock at the last stepCave, for the cave probe's dt.
 let caveReflectAt = 0
-// When her sword last cut each cave spider, dreaper and Eyeless (singe.js recut), keyed system seed and its id.
+// When her sword last cut each cave spider and dreaper (singe.js recut), keyed system seed and its id.
 const spiderCuts = new Map()
 const dreaperCuts = new Map()
-const eyelessCuts = new Map()
 let slashesRung = 0
 // In a house, the same hiding: everything but its view and residents, put back by closeHouse.
 const houseKeep = new Set()
@@ -5299,7 +5295,6 @@ function dropCaveBuild() {
   if (caveWorker !== null) caveWorker.postMessage({ id: caveJob, cancel: true })
   spared('chalk', () => chalkStones.setRoom(null))
   spared('dreapers', () => dreapers.setCave(null))
-  spared('Eyeless', () => eyeless.setCave(null))
   spared('rock', () => room.dispose())
 }
 
@@ -5434,7 +5429,6 @@ async function openCave(sys, door, back, at = null) {
   scene.add(room.group)
   caveBroken.clear()
   cavePart('dreapers', () => dreapers.setCave(room), () => dreapers.setCave(null))
-  cavePart('Eyeless', () => eyeless.setCave(room), () => eyeless.setCave(null))
   await Promise.race([room.warm(renderer, scene, camera), way.gone])
   if (doorway !== way) { room.group.removeFromParent(); return false }
   cave = { sys, door, back, walk: inner, outside: walk, fishSeed: fish.seed }
@@ -5570,10 +5564,6 @@ function stepCave(head, t) {
   // A headset set down, or on a badly set floor, has her eye under her feet.
   const feet = Math.min(head.y, player.originPosition().y), stalkDt = Math.min(0.1, Math.max(0, t - caveReflectAt))
   cavePart('dreapers', () => stepStalkers(dreapers, 2, dreaperCuts, stalkDt, head, feet, t, 'a dreaper'), () => dreapers.setCave(null))
-  cavePart('Eyeless', () => {
-    stepStalkers(eyeless, EYELESS.heightM, eyelessCuts, stalkDt, head, feet, t, 'an Eyeless')
-    for (const g of eyeless.drainGems()) hands.toss(items.slot(g.kind, g.count), g.x, g.y, g.z, g.vx, g.vy, g.vz)
-  }, () => eyeless.setCave(null))
   // Her sword on a cave spider: on a wall or a roof it has no feet-up body for touches(), so any blade point within SINGE.reach of its half-span from its middle.
   if (blades.length > 0) {
     const spiders = caveBuild.room.spiders
@@ -6593,8 +6583,6 @@ async function buildRoom(room, at) {
   lighting.patch(skeletons.boneMat, { mode: 'vertex', cacheKey: 'v2-skeleton-bones' })
   dreapers = new Dreapers()
   for (const m of dreapers.materials) lighting.patch(m, { mode: 'vertex', cacheKey: 'v2-dreapers', torchFacing: true })
-  eyeless = new Eyeless()
-  for (const m of eyeless.materials) lighting.patch(m, { mode: 'vertex', cacheKey: 'v2-eyeless', torchFacing: true })
   hands.addSource(skeletons, ['bone', 'ghostcap'])
   window.v2skeletons = skeletons
   wisps = new Wisps(scene)
@@ -6696,7 +6684,7 @@ async function buildRoom(room, at) {
       sense: new WorldSense({ field: height, water: waterSurfaces, rocks, frogs, biome: trees.biome }),
       // Whose feet are heard: each herd's walking bodies against the footfalls of its clip library, the fox's yip and the stag's grunt on top; the crabs together hold one loop and a startled spider fires it once; the dragons beat, roar and growl; the fish swoosh as they set off.
       herds: [{ layer: wildlife, clips: 'quadruped', calls: { fox: 'foxYip', stag: 'deerGrunt' }, steps: { stag: { sound: 'tread', rule: 'hoof' } } }, { layer: snowmen, clips: 'human', sound: 'tread', rule: 'thud' }, { layer: bonesWithHer(skeletons, true), clips: 'human', bus: 'near', sound: 'footstep', rule: 'villagerStep' }, { layer: bonesWithHer(skeletons, false), clips: 'human', sound: 'footstep', rule: 'villagerStep' }, giants && { layer: giants, clips: 'human', sound: 'tread', rule: 'giantThud' }, { layer: dreapers, clips: 'human', bus: 'near', cave: true, sound: 'tread', rule: 'dreaperThud' }, leafkin && { layer: leafkin, clips: 'human' }, villagers && { layer: villagers, clips: 'human', sound: 'footstep', rule: 'villagerStep' }, folk && { layer: { bodies: (into) => folk.walkers(into) }, clips: 'human', sound: 'footstep', rule: 'villagerStep' }, { layer: atHome, clips: 'human', bus: 'near', sound: 'footstep', rule: 'villagerStep' }, townsfolk && townsfolk.striders && { layer: townsfolk.striders, clips: 'bird', sound: 'tread', rule: 'stride' }, wildStriders && { layer: wildStriders, clips: 'bird', sound: 'tread', rule: 'stride' }].filter(Boolean),
-      voiced: [leafkin && { layer: leafkin, rule: 'voice' }, villagers && { layer: villagers, rule: 'villagerVoice' }, hobs && { layer: hobs, rule: 'hobCry' }, giants && { layer: giants, rule: 'giantScream' }, { layer: dreapers, rule: 'dreaperChatter', bus: 'near', cave: true }, { layer: eyeless, rule: 'eyelessGrowl', bus: 'near', cave: true }, snowmen && { layer: snowmen, rule: 'giantScream' }, { layer: bonesWithHer(skeletons, true), rule: 'villagerVoice', bus: 'near' }, { layer: bonesWithHer(skeletons, false), rule: 'villagerVoice' }, { layer: castleGhost, rule: 'villagerVoice', bus: 'near' }, townsfolk && { layer: { voices: (into) => townsfolk.screams(into) }, rule: 'humanScream' }, { layer: atHome, rule: 'villagerVoice', bus: 'near' }, townDoors && { layer: townDoors, rule: 'door' }, { layer: frogs, rule: 'frogHop' }, { layer: fishLeap, rule: 'splash' }, townsfolk && townsfolk.striders && { layer: townsfolk.striders, rule: 'striderCall' }, wildStriders && { layer: wildStriders, rule: 'striderCall' }, { layer: wildlife, rule: 'contented' }].filter(Boolean),
+      voiced: [leafkin && { layer: leafkin, rule: 'voice' }, villagers && { layer: villagers, rule: 'villagerVoice' }, hobs && { layer: hobs, rule: 'hobCry' }, giants && { layer: giants, rule: 'giantScream' }, { layer: dreapers, rule: 'dreaperChatter', bus: 'near', cave: true }, snowmen && { layer: snowmen, rule: 'giantScream' }, { layer: bonesWithHer(skeletons, true), rule: 'villagerVoice', bus: 'near' }, { layer: bonesWithHer(skeletons, false), rule: 'villagerVoice' }, { layer: castleGhost, rule: 'villagerVoice', bus: 'near' }, townsfolk && { layer: { voices: (into) => townsfolk.screams(into) }, rule: 'humanScream' }, { layer: atHome, rule: 'villagerVoice', bus: 'near' }, townDoors && { layer: townDoors, rule: 'door' }, { layer: frogs, rule: 'frogHop' }, { layer: fishLeap, rule: 'splash' }, townsfolk && townsfolk.striders && { layer: townsfolk.striders, rule: 'striderCall' }, wildStriders && { layer: wildStriders, rule: 'striderCall' }, { layer: wildlife, rule: 'contented' }].filter(Boolean),
       crawlers: [crabs],
       startlers: [spiders],
       dragons,

@@ -134,8 +134,6 @@ export const SOUNDS = {
   dreaperChatter2: 'sounds/dreaper-chatter-2.mp3',
   dreaperChatter3: 'sounds/dreaper-chatter-3.mp3',
   dreaperChatter4: 'sounds/dreaper-chatter-4.mp3',
-  eyelessGrowl: 'sounds/eyeless-growl.mp3',
-  eyelessShriek: 'sounds/eyeless-shriek.mp3',
   fiddle: 'sounds/ambience-violin-playing.mp3',
   drums: 'sounds/npc-yeti-drums.mp3',
   campfire1: 'sounds/ambience-campfire-1.mp3',
@@ -245,12 +243,10 @@ export const RULES = {
   villagerVoice: { reach: 10, near: 2, edge: 5, level: 0.8, gain: [0.8, 1.0], walled: true },
   // A green giant's scream as a flare sets it cowering: the leafkin's, slowed (giants.js SCREAM_RATE), heard across the labyrinth and its wood, `echo` of it into the valley echo.
   giantScream: { reach: 80, near: 8, edge: 20, level: 1.0, gain: [0.9, 1.0], echo: 0.5 },
-  // A dreaper's feet, chatter and scream and an Eyeless's growl and shriek (render/dreapers.js, eyeless.js), heard down the passages, `cave` of each into the cave's echo. All but the scream are mastered 5-10 dB hotter than it.
+  // A dreaper's feet, chatter and scream (render/dreapers.js), heard down the passages, `cave` of each into the cave's echo. All but the scream are mastered 5-10 dB hotter than it.
   dreaperThud: { reach: 30, near: 4, edge: 15, size: 1.2, level: 0.9, max: 1.2, deep: 0.95, jitter: 0.05, gain: [0.85, 1.0], cave: 0.5 },
   dreaperChatter: { reach: 30, near: 4, edge: 12, level: 0.5, gain: [0.8, 1.0], cave: 0.5 },
   dreaperScream: { reach: 60, near: 8, edge: 20, level: 1.0, gain: [0.9, 1.0], cave: 0.5 },
-  eyelessGrowl: { reach: 30, near: 4, edge: 12, level: 0.5, gain: [0.8, 1.0], cave: 0.5 },
-  eyelessCry: { reach: 60, near: 8, edge: 20, level: 0.7, gain: [0.9, 1.0], cave: 0.5 },
   // A townsperson's scream fleeing a dragon, heard across the town.
   humanScream: { reach: 50, near: 4, edge: 15, level: 0.9, gain: [0.85, 1.0] },
   // A hob weevil's cry: at half volume up close, carrying as far as a villager's voice.

@@ -1,4 +1,4 @@
-// The leafkin house exterior's two layers (design/36-leafkin-houses.md): ROOF_LEAF, a FLUX Klein photograph (~$0.015 a call) made seamless by tools/tileable.sh, and IVY_LEAF, one leaf drawn here in code. Both ship at the texture array's 128 px.
+// The leafkin house exterior's two layers (design/36-leafkin-houses.md): ROOF_LEAF, a FLUX photograph ($0.015 a call) made seamless by tools/tileable.sh, and IVY_LEAF, one leaf drawn here in code. Both ship at the texture array's 128 px.
 //
 //   node --env-file=.env tools/buildings/leafkin-textures.mjs gen [n]    n roof candidates into tmp/leafkin-tex (default 1)
 //   node tools/buildings/leafkin-textures.mjs ship <candidate.png>      tile, resize and ship the roof

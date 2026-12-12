@@ -1,0 +1,181 @@
+/**
+ * Author the chimeskink's skeleton by eye and bind its 2000-triangle tier to it.
+ *
+ *   node tools/creatures/rig-chimeskink.mjs            writes rig-fixed.glb and rig-map.json
+ *   node tools/creatures/rig-chimeskink.mjs --probe    prints what it found, writes nothing
+ *
+ * Every joint is STATED, read off orthographic renders of `meshes/0-lod1.glb` (the
+ * sealed 2000 tier, design/43-remesh.md) as rig-stag.mjs does. The mesh is one
+ * sealed island standing mid-stride, so no leg mirrors another and the skin
+ * cannot be split by island: a sprawler's legs leave the body SIDEWAYS, so a
+ * vertex is leg by how far it sits out from the midline, not by height.
+ */
+
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { loadMesh, skinWeights, writeRig } from './rig-spider.mjs'
+import { workDir } from './workspace.mjs'
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
+export const ID = 'chimeskink'
+const SOURCE = 'meshes/0-lod1.glb'
+
+// --- what is stated ---------------------------------------------------------
+
+/** Snout at -z, so +x is the creature's right. The trunk's midline sits at x = MID_X. */
+const MID_X = -0.04
+
+/** Body joints, root first. `tip` ends a bone whose joint has several children. */
+const BODY = [
+  { name: 'Hips', parent: null, at: [-0.035, 0.12, 0.03] },
+  { name: 'Spine', parent: 'Hips', at: [-0.04, 0.13, -0.07] },
+  { name: 'Chest', parent: 'Spine', at: [-0.04, 0.13, -0.2], tip: [-0.045, 0.135, -0.3] },
+  { name: 'Neck', parent: 'Chest', at: [-0.045, 0.135, -0.3] },
+  { name: 'Head', parent: 'Neck', at: [-0.06, 0.15, -0.38], tip: [-0.078, 0.15, -0.5] },
+  { name: 'Tail', parent: 'Hips', at: [-0.03, 0.1, 0.12] },
+  { name: 'Tail1', parent: 'Tail', at: [-0.03, 0.075, 0.22] },
+  { name: 'Tail2', parent: 'Tail1', at: [0, 0.055, 0.32] },
+  { name: 'Tail3', parent: 'Tail2', at: [0, 0.05, 0.42], tip: [-0.1, 0.04, 0.52] },
+]
+
+/** Each leg body to toes: shoulder at the flank, elbow/knee at the high bend, wrist/ankle at the ground, foot under the palm. */
+const LEGS = [
+  { id: 'frontLeft', tag: 'FL', attach: 'Chest', parts: ['Shoulder', 'Elbow', 'Wrist', 'Foot'], at: [[-0.1, 0.11, -0.215], [-0.195, 0.065, -0.165], [-0.255, 0.03, -0.225], [-0.29, 0.012, -0.255]] },
+  { id: 'frontRight', tag: 'FR', attach: 'Chest', parts: ['Shoulder', 'Elbow', 'Wrist', 'Foot'], at: [[0.02, 0.11, -0.21], [0.125, 0.07, -0.205], [0.13, 0.03, -0.31], [0.16, 0.025, -0.36]] },
+  { id: 'hindLeft', tag: 'HL', attach: 'Hips', parts: ['Hip', 'Knee', 'Ankle', 'Foot'], at: [[-0.1, 0.1, 0.02], [-0.175, 0.065, 0.045], [-0.235, 0.03, 0.04], [-0.285, 0.017, 0.07]] },
+  { id: 'hindRight', tag: 'HR', attach: 'Hips', parts: ['Hip', 'Knee', 'Ankle', 'Foot'], at: [[0.02, 0.1, 0], [0.115, 0.065, 0], [0.175, 0.03, 0.01], [0.225, 0.017, 0.015]] },
+]
+
+/** A vertex is fully leg once it is BODY_HALF + FADE out from the midline and within LEG_REACH of that leg's bones. */
+const BODY_HALF = 0.06, LEG_REACH = 0.05, FADE = 0.03
+
+// --- the skeleton -----------------------------------------------------------
+
+const mean = (pts) => [0, 1, 2].map((k) => pts.reduce((s, p) => s + p[k], 0) / pts.length)
+const r6 = (v) => Math.round(v * 1e6) / 1e6
+const legJoint = (leg, i) => `${leg.parts[i]}.${leg.tag}`
+
+function buildJoints() {
+  const joints = BODY.map((j) => ({ ...j, group: 'body' }))
+  for (const leg of LEGS) {
+    leg.parts.forEach((_, i) => joints.push({
+      name: legJoint(leg, i),
+      parent: i === 0 ? leg.attach : legJoint(leg, i - 1),
+      at: leg.at[i],
+      group: `leg.${leg.tag}`,
+    }))
+  }
+  for (const j of joints) {
+    j.children = joints.filter((c) => c.parent === j.name)
+    j.boneTo = j.tip ?? (j.children.length === 1 ? j.children[0].at : null)
+  }
+  return joints
+}
+
+// --- the skin ---------------------------------------------------------------
+
+const smooth = (u) => { const c = Math.min(1, Math.max(0, u)); return c * c * (3 - 2 * c) }
+const sub3 = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+const dot3 = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+
+function toSegment(p, a, b) {
+  const ab = sub3(b, a), t = Math.min(1, Math.max(0, dot3(sub3(p, a), ab) / dot3(ab, ab)))
+  return Math.hypot(...sub3(p, [a[0] + ab[0] * t, a[1] + ab[1] * t, a[2] + ab[2] * t]))
+}
+
+const toLeg = (p, leg) => Math.min(...[0, 1, 2].map((i) => toSegment(p, leg.at[i], leg.at[i + 1])))
+
+/** [limb group, share] for one vertex: the nearest leg, and how much of the vertex it moves. */
+function legShare(p) {
+  const [leg, d] = LEGS.map((l) => [l, toLeg(p, l)]).sort((a, b) => a[1] - b[1])[0]
+  const out = Math.abs(p[0] - MID_X)
+  return [`leg.${leg.tag}`, smooth((out - BODY_HALF) / FADE) * smooth((LEG_REACH + FADE - d) / FADE)]
+}
+
+function skin(V, joints) {
+  const shares = V.map(legShare)
+  const body = skinWeights(V, joints, () => 'body')
+  const limb = skinWeights(V, joints, (v) => (shares[v][1] > 0 ? shares[v][0] : 'body'))
+  const J = new Uint8Array(V.length * 4)
+  const Wt = new Float32Array(V.length * 4)
+  for (let v = 0; v < V.length; v++) {
+    const w = shares[v][1]
+    const mix = new Map()
+    for (let k = 0; k < 4; k++) {
+      mix.set(body.J[v * 4 + k], (mix.get(body.J[v * 4 + k]) ?? 0) + body.Wt[v * 4 + k] * (1 - w))
+      mix.set(limb.J[v * 4 + k], (mix.get(limb.J[v * 4 + k]) ?? 0) + limb.Wt[v * 4 + k] * w)
+    }
+    const top = [...mix].filter(([, x]) => x > 0.005).sort((a, b) => b[1] - a[1]).slice(0, 4)
+    const total = top.reduce((s, [, x]) => s + x, 0)
+    top.forEach(([j, x], k) => { J[v * 4 + k] = j; Wt[v * 4 + k] = x / total })
+  }
+  return { J, Wt, shares }
+}
+
+// --- the rig map ------------------------------------------------------------
+
+function buildMap(joints, existing) {
+  const ys = joints.map((j) => j.at[1])
+  const ground = Math.min(...ys), height = Math.max(...ys) - ground
+  const centre = mean(joints.map((j) => j.at))
+  const legs = LEGS.map((leg) => {
+    const foot = leg.at[3]
+    return {
+      id: leg.id,
+      foot: legJoint(leg, 3),
+      chain: leg.parts.map((_, i) => legJoint(leg, i)),
+      attach: leg.attach,
+      restFoot: foot.map(r6),
+      station: { fore: r6(-(foot[2] - centre[2])), lat: r6(-(foot[0] - centre[0])) },
+    }
+  })
+  const fore = legs.map((l) => l.station.fore)
+  return {
+    source: 'rig-fixed.glb',
+    note: `Authored by tools/creatures/rig-chimeskink.mjs from ${SOURCE}, not detected. Re-run that tool to rebuild the rig and this map together.`,
+    plan: 'lizard',
+    frame: { forward: [0, 0, -1], lateral: [-1, 0, 0], centre: centre.map(r6), yawDegrees: -90 },
+    ground: r6(ground),
+    height: r6(height),
+    wheelbase: r6(Math.max(...fore) - Math.min(...fore)),
+    spine: ['Hips', 'Spine', 'Chest'],
+    head: ['Neck', 'Head'],
+    tail: ['Tail', 'Tail1', 'Tail2', 'Tail3'],
+    legs,
+    unclaimed: [],
+    ...(existing?.tweakNote ? { tweakNote: existing.tweakNote } : {}),
+    ...(existing?.clipTweaks ? { clipTweaks: existing.clipTweaks } : {}),
+  }
+}
+
+// --- main -------------------------------------------------------------------
+
+export function rigChimeskink({ write = true } = {}) {
+  const dir = workDir(ID)
+  const mesh = loadMesh(path.join(dir, SOURCE))
+  const joints = buildJoints()
+  const weights = skin(mesh.V, joints)
+  const mapFile = path.join(dir, 'rig-map.json')
+  const existing = fs.existsSync(mapFile) ? JSON.parse(fs.readFileSync(mapFile, 'utf8')) : null
+  const map = buildMap(joints, existing)
+  if (write) {
+    writeRig(path.join(dir, 'rig-fixed.glb'), mesh, joints, weights, ID)
+    fs.writeFileSync(mapFile, JSON.stringify(map, null, 2))
+  }
+  return { joints, map, skin: weights, vertices: mesh.V.length, mesh }
+}
+
+function main() {
+  const probe = process.argv.includes('--probe')
+  const { joints, map, skin: { shares }, vertices } = rigChimeskink({ write: !probe })
+  const tally = new Map()
+  for (const [g, w] of shares) if (w > 0) tally.set(g, (tally.get(g) ?? 0) + 1)
+  console.log(`${ID}: ${vertices} vertices, ${joints.length} joints`)
+  console.log(`  leg-weighted vertices ${[...tally].map(([g, n]) => `${g}:${n}`).join(' ')}`)
+  console.log(`  ground ${map.ground}  height ${map.height}  wheelbase ${map.wheelbase}`)
+  if (probe) console.log('\n(nothing written; drop --probe to write rig-fixed.glb and rig-map.json)')
+  else console.log(`\nwrote ${path.relative(ROOT, path.join(workDir(ID), 'rig-fixed.glb'))} and rig-map.json`)
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) main()
