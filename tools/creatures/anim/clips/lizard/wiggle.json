@@ -1,0 +1,132 @@
+{
+  "kind": "pose",
+  "note": "The pounce wiggle: the body drops low, the hindquarters waggle side to side four times with the tail swinging against them while the head stays locked dead ahead, then a quick lunge forward and back to standing.",
+  "samples": 60,
+  "crouch": 0.03,
+  "keys": [
+    {
+      "t": 0,
+      "pose": {}
+    },
+    {
+      "t": 0.25,
+      "pose": {
+        "root": {
+          "lift": -0.18,
+          "pitch": 0.05
+        },
+        "head": {
+          "pitch": -0.1
+        }
+      }
+    },
+    {
+      "t": 0.37,
+      "pose": {
+        "root": {
+          "lift": -0.18,
+          "pitch": 0.05
+        },
+        "spine": {
+          "yaw": 0.3
+        },
+        "head": {
+          "pitch": -0.1,
+          "yaw": -0.3
+        },
+        "tail": {
+          "yaw": -0.5
+        }
+      }
+    },
+    {
+      "t": 0.49,
+      "pose": {
+        "root": {
+          "lift": -0.18,
+          "pitch": 0.05
+        },
+        "spine": {
+          "yaw": -0.3
+        },
+        "head": {
+          "pitch": -0.1,
+          "yaw": 0.3
+        },
+        "tail": {
+          "yaw": 0.5
+        }
+      }
+    },
+    {
+      "t": 0.61,
+      "pose": {
+        "root": {
+          "lift": -0.18,
+          "pitch": 0.05
+        },
+        "spine": {
+          "yaw": 0.3
+        },
+        "head": {
+          "pitch": -0.1,
+          "yaw": -0.3
+        },
+        "tail": {
+          "yaw": -0.5
+        }
+      }
+    },
+    {
+      "t": 0.73,
+      "pose": {
+        "root": {
+          "lift": -0.18,
+          "pitch": 0.05
+        },
+        "spine": {
+          "yaw": -0.3
+        },
+        "head": {
+          "pitch": -0.1,
+          "yaw": 0.3
+        },
+        "tail": {
+          "yaw": 0.5
+        }
+      }
+    },
+    {
+      "t": 0.85,
+      "pose": {
+        "root": {
+          "lift": -0.18,
+          "pitch": 0.05
+        },
+        "head": {
+          "pitch": -0.1
+        }
+      }
+    },
+    {
+      "t": 1,
+      "pose": {
+        "root": {
+          "lift": 0.05,
+          "fore": 0.05,
+          "pitch": -0.1
+        },
+        "head": {
+          "pitch": -0.15
+        },
+        "tail": {
+          "pitch": 0.2
+        }
+      }
+    },
+    {
+      "t": 1.4,
+      "pose": {}
+    }
+  ]
+}

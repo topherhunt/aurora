@@ -1,0 +1,232 @@
+{
+  "kind": "pose",
+  "crouch": 0.03,
+  "limits": {
+    "hipLimit": 1.7,
+    "fold": 2.9
+  },
+  "loops": false,
+  "chainsTo": "look",
+  "note": "From rest-slab to standing: a grinding shift that settles back as if nothing happened, then the snout and tail work free of the floor, the body heaves up and the head comes round to look. One way; the game turns the whole body toward the player over the last seconds.",
+  "samples": 64,
+  "keys": [
+    {
+      "t": 0,
+      "pose": {
+        "root": {
+          "lift": -0.58,
+          "roll": -0.2
+        },
+        "spine": {
+          "yaw": 0.3
+        },
+        "head": {
+          "pitch": 0.9,
+          "yaw": -0.3
+        },
+        "tail": {
+          "yaw": -2.8,
+          "pitch": -0.9
+        },
+        "legs": {
+          "frontLeft": {
+            "lat": 0.12
+          },
+          "frontRight": {
+            "lat": 0.06
+          },
+          "hindLeft": {
+            "lat": -0.02
+          },
+          "hindRight": {
+            "lat": 0.02
+          }
+        }
+      }
+    },
+    {
+      "t": 0.8,
+      "pose": {
+        "root": {
+          "lift": -0.54,
+          "roll": -0.16
+        },
+        "spine": {
+          "yaw": 0.3,
+          "roll": 0.05
+        },
+        "head": {
+          "pitch": 0.9,
+          "yaw": -0.3
+        },
+        "tail": {
+          "yaw": -2.8,
+          "pitch": -0.9
+        },
+        "legs": {
+          "frontLeft": {
+            "lat": 0.12
+          },
+          "frontRight": {
+            "lat": 0.06
+          },
+          "hindLeft": {
+            "lat": -0.02
+          },
+          "hindRight": {
+            "lat": 0.02
+          }
+        }
+      }
+    },
+    {
+      "t": 1.6,
+      "pose": {
+        "root": {
+          "lift": -0.58,
+          "roll": -0.2
+        },
+        "spine": {
+          "yaw": 0.3
+        },
+        "head": {
+          "pitch": 0.9,
+          "yaw": -0.3
+        },
+        "tail": {
+          "yaw": -2.8,
+          "pitch": -0.9
+        },
+        "legs": {
+          "frontLeft": {
+            "lat": 0.12
+          },
+          "frontRight": {
+            "lat": 0.06
+          },
+          "hindLeft": {
+            "lat": -0.02
+          },
+          "hindRight": {
+            "lat": 0.02
+          }
+        }
+      }
+    },
+    {
+      "t": 2.4,
+      "pose": {
+        "root": {
+          "lift": -0.493,
+          "roll": -0.17
+        },
+        "spine": {
+          "yaw": 0.255
+        },
+        "head": {
+          "pitch": 0.765,
+          "yaw": -0.255
+        },
+        "tail": {
+          "yaw": -2.38,
+          "pitch": -0.665
+        },
+        "legs": {
+          "frontLeft": {
+            "lat": 0.102
+          },
+          "frontRight": {
+            "lat": 0.051
+          },
+          "hindLeft": {
+            "lat": -0.017
+          },
+          "hindRight": {
+            "lat": 0.017
+          }
+        }
+      }
+    },
+    {
+      "t": 3.4,
+      "pose": {
+        "root": {
+          "lift": -0.29,
+          "roll": -0.1
+        },
+        "spine": {
+          "yaw": 0.15
+        },
+        "head": {
+          "pitch": 0.3,
+          "yaw": -0.15
+        },
+        "tail": {
+          "yaw": -1.4,
+          "pitch": -0.45
+        },
+        "legs": {
+          "frontLeft": {
+            "lat": 0.06
+          },
+          "frontRight": {
+            "lat": 0.03
+          },
+          "hindLeft": {
+            "lat": -0.01
+          },
+          "hindRight": {
+            "lat": 0.01
+          }
+        }
+      }
+    },
+    {
+      "t": 4.6,
+      "pose": {
+        "root": {
+          "lift": -0.087,
+          "roll": -0.03
+        },
+        "spine": {
+          "yaw": 0.045
+        },
+        "head": {
+          "pitch": -0.165,
+          "yaw": 0.355
+        },
+        "tail": {
+          "yaw": -0.42,
+          "pitch": -0.135
+        },
+        "legs": {
+          "frontLeft": {
+            "lat": 0.018
+          },
+          "frontRight": {
+            "lat": 0.009
+          },
+          "hindLeft": {
+            "lat": -0.003
+          },
+          "hindRight": {
+            "lat": 0.003
+          }
+        }
+      }
+    },
+    {
+      "t": 5.6,
+      "pose": {
+        "head": {
+          "pitch": -0.2,
+          "yaw": 0.6
+        }
+      }
+    },
+    {
+      "t": 6.4,
+      "pose": {}
+    }
+  ]
+}

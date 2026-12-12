@@ -1,0 +1,82 @@
+{
+  "kind": "pose",
+  "note": "A lizard's display: three quick push-ups on the forelegs, the chest bobbing up and the head nodding down at the top of each, the third the biggest. The hind feet and belly stay put; the whole body pitches about the hips.",
+  "samples": 48,
+  "crouch": 0.03,
+  "keys": [
+    {
+      "t": 0,
+      "pose": {}
+    },
+    {
+      "t": 0.18,
+      "pose": {
+        "root": {
+          "pitch": -0.14
+        },
+        "head": {
+          "pitch": 0.2
+        }
+      }
+    },
+    {
+      "t": 0.36,
+      "pose": {
+        "root": {
+          "pitch": -0.02
+        }
+      }
+    },
+    {
+      "t": 0.54,
+      "pose": {
+        "root": {
+          "pitch": -0.14
+        },
+        "head": {
+          "pitch": 0.2
+        }
+      }
+    },
+    {
+      "t": 0.72,
+      "pose": {
+        "root": {
+          "pitch": -0.02
+        }
+      }
+    },
+    {
+      "t": 0.95,
+      "pose": {
+        "root": {
+          "pitch": -0.2
+        },
+        "head": {
+          "pitch": 0.3
+        },
+        "tail": {
+          "pitch": 0.15
+        }
+      }
+    },
+    {
+      "t": 1.2,
+      "pose": {
+        "root": {
+          "pitch": -0.2
+        },
+        "head": {
+          "pitch": -0.1
+        },
+        "tail": {
+          "pitch": 0.15
+        }
+      }
+    },
+    {
+      "t": 1.5,
+      "pose": {}
+    }
+  ]
+}

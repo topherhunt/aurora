@@ -1,0 +1,112 @@
+{
+  "kind": "pose",
+  "note": "Copying her head tilt: a big gormless cock of the head one way, a hold, then the other way, then back.",
+  "samples": 48,
+  "crouch": 0.15,
+  "keys": [
+    {
+      "t": 0,
+      "pose": {
+        "joints": {
+          "Tail3": {
+            "roll": 0.3
+          }
+        }
+      }
+    },
+    {
+      "t": 0.25,
+      "pose": {
+        "head": {
+          "roll": 0.55,
+          "yaw": 0.15,
+          "pitch": -0.12
+        },
+        "spine": {
+          "roll": 0.05
+        },
+        "joints": {
+          "Tail3": {
+            "roll": 0.3
+          },
+          "Crest": {
+            "roll": -0.15
+          }
+        }
+      }
+    },
+    {
+      "t": 0.8,
+      "pose": {
+        "head": {
+          "roll": 0.55,
+          "yaw": 0.15,
+          "pitch": -0.12
+        },
+        "spine": {
+          "roll": 0.05
+        },
+        "joints": {
+          "Tail3": {
+            "roll": 0.3
+          },
+          "Crest": {
+            "roll": -0.15
+          }
+        }
+      }
+    },
+    {
+      "t": 1.05,
+      "pose": {
+        "head": {
+          "roll": -0.55,
+          "yaw": -0.15,
+          "pitch": -0.12
+        },
+        "spine": {
+          "roll": -0.05
+        },
+        "joints": {
+          "Tail3": {
+            "roll": 0.3
+          },
+          "Crest": {
+            "roll": -0.15
+          }
+        }
+      }
+    },
+    {
+      "t": 1.6,
+      "pose": {
+        "head": {
+          "roll": -0.55,
+          "yaw": -0.15,
+          "pitch": -0.12
+        },
+        "spine": {
+          "roll": -0.05
+        },
+        "joints": {
+          "Tail3": {
+            "roll": 0.3
+          },
+          "Crest": {
+            "roll": -0.15
+          }
+        }
+      }
+    },
+    {
+      "t": 1.9,
+      "pose": {
+        "joints": {
+          "Tail3": {
+            "roll": 0.3
+          }
+        }
+      }
+    }
+  ]
+}

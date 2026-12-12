@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Aurora -- Rumpus viewer</title>
+    <style>
+      html, body { height: 100%; }
+      body { margin: 0; overflow: hidden; background: #0a0e16; color: #cfe3ff; font: 13px/1.4 ui-monospace, monospace; }
+      canvas { display: block; }
+      .panel { position: fixed; top: 12px; z-index: 2; max-height: calc(100% - 24px); overflow-y: auto; padding: 9px 11px; background: rgba(8,14,26,.86); border: 1px solid #2b4a72; border-radius: 5px; width: 190px; }
+      .panel b { color: #7fd1ff; font-weight: normal; display: block; margin: 8px 0 4px; }
+      .panel b:first-child { margin-top: 0; }
+      .panel span { color: #7f96b8; }
+      .panel button { display: block; width: 100%; margin: 2px 0; padding: 4px 6px; text-align: left; font: inherit; color: inherit; background: #13213a; border: 1px solid #2b4a72; border-radius: 3px; cursor: pointer; }
+      .panel button:hover { background: #1c3156; }
+      .panel button.on { background: #2b4a72; color: #fff; }
+      .panel button.missing { color: #ff8a7a; border-color: #6a2b2b; cursor: not-allowed; }
+      .panel label { display: block; margin: 3px 0; }
+      #status.err { color: #ff8a7a; }
+    </style>
+  </head>
+  <body>
+    <div class="panel" style="left: 12px">
+      <b>RUMPUS</b>
+      <span>drag to orbit · wheel to zoom</span>
+      <b>CLIPS</b>
+      <div class="qa-clips"></div>
+      <label><input type="checkbox" class="qa-skeleton"> skeleton</label>
+      <label>speed <input type="range" class="qa-speed" min="0.1" max="2" step="0.05" value="1"></label>
+      <div id="status" class="qa-status"></div>
+    </div>
+    <div class="panel" style="right: 12px">
+      <b>SOUNDS</b>
+      <div class="qa-sounds"></div>
+    </div>
+    <script type="module" src="/src/rumpus-viewer-main.js"></script>
+  </body>
+</html>

@@ -1,4 +1,4 @@
-// The dreapers (design/39-caves.md §11): 2 m dark-furred yetis keeping half a cave's gems, stalkers (stalkers.js) that mutter in a guttural chatter.
+// The dreapers (design/39-caves.md §11): 2 m dark-furred yetis keeping a few of a cave's deeper gems, stalkers (stalkers.js) that mutter in a guttural chatter.
 
 import THREE from '../../three-instance.js'
 import { lazyLoad } from '../lazy-load.js'
@@ -14,8 +14,9 @@ import { Stalkers, dryWays, nearWay, within } from './stalkers.js'
 
 export const DREAPER = {
   heightM: 2,
-  // The share of a cave's gems that have one, and how far by path from its gem it patrols; a gem with no dry two-way passage within anchorM (one off a pool or a drop) never does.
-  share: 0.5,
+  // The share of a cave's gems that have one, and how far by path from its gem it patrols; a gem with no dry two-way passage within anchorM (one off a pool or a drop) never does. A gem's odds of being kept go as its path from a mouth to the power `deep`.
+  share: 0.22,
+  deep: 4,
   leashM: 50,
   anchorM: 20,
   // After her she outruns it only at a desk's 2.9 m/s, not at a headset's 1.45 walk.
@@ -68,7 +69,7 @@ export function dreaperHomes(plan, net = buildNet(plan.graph), ways = dryWays(pl
   const open = []
   for (const v of gems) {
     const anchor = nearWay(net, ways, v.x, v.floor, v.z)
-    if (Math.hypot(net.x[anchor] - v.x, net.y[anchor] - v.floor, net.z[anchor] - v.z) <= DREAPER.anchorM) open.push({ v, anchor, deal: rand() })
+    if (Math.hypot(net.x[anchor] - v.x, net.y[anchor] - v.floor, net.z[anchor] - v.z) <= DREAPER.anchorM) open.push({ v, anchor, deal: -Math.log(1 - rand()) / v.path ** DREAPER.deep })
   }
   open.sort((a, b) => a.deal - b.deal)
   return open.slice(0, Math.round(gems.length * DREAPER.share)).map(({ v, anchor }) => {

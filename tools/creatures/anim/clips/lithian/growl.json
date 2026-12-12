@@ -1,0 +1,99 @@
+{
+  "kind": "pose",
+  "crouch": 0.03,
+  "limits": {
+    "hipLimit": 1.7,
+    "fold": 2.9
+  },
+  "note": "The deep growl: rears back drawing breath, then drops the head low and forward with a slow shake while the sound plays. Starts and ends standing.",
+  "samples": 52,
+  "keys": [
+    {
+      "t": 0,
+      "pose": {}
+    },
+    {
+      "t": 0.6,
+      "pose": {
+        "root": {
+          "lift": 0.04,
+          "fore": -0.03
+        },
+        "spine": {
+          "pitch": -0.1
+        },
+        "head": {
+          "pitch": -0.35
+        }
+      }
+    },
+    {
+      "t": 1.2,
+      "pose": {
+        "root": {
+          "lift": -0.06,
+          "fore": 0.05
+        },
+        "spine": {
+          "pitch": 0.12
+        },
+        "head": {
+          "pitch": 0.3
+        }
+      }
+    },
+    {
+      "t": 1.65,
+      "pose": {
+        "root": {
+          "lift": -0.06,
+          "fore": 0.05
+        },
+        "spine": {
+          "pitch": 0.12
+        },
+        "head": {
+          "pitch": 0.3,
+          "yaw": 0.12,
+          "roll": 0.1
+        }
+      }
+    },
+    {
+      "t": 2.1,
+      "pose": {
+        "root": {
+          "lift": -0.06,
+          "fore": 0.05
+        },
+        "spine": {
+          "pitch": 0.12
+        },
+        "head": {
+          "pitch": 0.3,
+          "yaw": -0.12,
+          "roll": -0.1
+        }
+      }
+    },
+    {
+      "t": 2.6,
+      "pose": {
+        "root": {
+          "lift": -0.06,
+          "fore": 0.05
+        },
+        "spine": {
+          "pitch": 0.12
+        },
+        "head": {
+          "pitch": 0.3
+        }
+      }
+    },
+    {
+      "t": 3.4,
+      "pose": {}
+    }
+  ]
+}

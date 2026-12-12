@@ -1,0 +1,129 @@
+{
+  "kind": "pose",
+  "crouch": 0.03,
+  "limits": {
+    "hipLimit": 1.7,
+    "fold": 2.9
+  },
+  "loops": false,
+  "chainsTo": "rest-curl",
+  "note": "From standing back down into rest-curl: the body lowers, the tail and snout work back into the floor, and it goes still. One way.",
+  "samples": 48,
+  "keys": [
+    {
+      "t": 0,
+      "pose": {}
+    },
+    {
+      "t": 1.4,
+      "pose": {
+        "root": {
+          "lift": -0.192,
+          "roll": 0.017
+        },
+        "spine": {
+          "yaw": 0.49,
+          "pitch": 0.035
+        },
+        "head": {
+          "yaw": 0.525,
+          "pitch": 0.165
+        },
+        "tail": {
+          "yaw": -1.19,
+          "pitch": -0.315
+        },
+        "legs": {
+          "frontLeft": {
+            "fore": -0.087,
+            "lat": 0.175
+          },
+          "frontRight": {
+            "fore": -0.105,
+            "lat": 0.158
+          },
+          "hindLeft": {
+            "lat": -0.014
+          },
+          "hindRight": {
+            "lat": 0.014
+          }
+        }
+      }
+    },
+    {
+      "t": 3,
+      "pose": {
+        "root": {
+          "lift": -0.44,
+          "roll": 0.04
+        },
+        "spine": {
+          "yaw": 1.12,
+          "pitch": 0.08
+        },
+        "head": {
+          "yaw": 1.2,
+          "pitch": 0.72
+        },
+        "tail": {
+          "yaw": -2.72,
+          "pitch": -0.72
+        },
+        "legs": {
+          "frontLeft": {
+            "fore": -0.2,
+            "lat": 0.4
+          },
+          "frontRight": {
+            "fore": -0.24,
+            "lat": 0.36
+          },
+          "hindLeft": {
+            "lat": -0.032
+          },
+          "hindRight": {
+            "lat": 0.032
+          }
+        }
+      }
+    },
+    {
+      "t": 4.2,
+      "pose": {
+        "root": {
+          "lift": -0.55,
+          "roll": 0.05
+        },
+        "spine": {
+          "yaw": 1.4,
+          "pitch": 0.1
+        },
+        "head": {
+          "yaw": 1.5,
+          "pitch": 0.9
+        },
+        "tail": {
+          "yaw": -3.4,
+          "pitch": -0.9
+        },
+        "legs": {
+          "frontLeft": {
+            "fore": -0.25,
+            "lat": 0.5
+          },
+          "frontRight": {
+            "fore": -0.3,
+            "lat": 0.45
+          },
+          "hindLeft": {
+            "lat": -0.04
+          },
+          "hindRight": {
+            "lat": 0.04
+          }
+        }
+      }
+    }
+  ]
+}

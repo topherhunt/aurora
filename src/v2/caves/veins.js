@@ -173,7 +173,7 @@ export function placeVeins(plan) {
     const pts = nook.pts
     const t = pts[Math.min(pts.length - 1, Math.floor(pts.length * (0.55 + 0.3 * rand())))]
     const d = nook.edge === undefined ? lbNode(graph.nodes[nook.node], t.x, t.z) : lbEdge(graph.edges[nook.edge], graph.edges[nook.edge].pts[0].s + 0, t.x, t.z)
-    if (d < VEINS.minPath || rand() > 0.15 + 0.225 * Math.min(1, (d - VEINS.minPath) / (VEINS.fullPath - VEINS.minPath))) continue
+    if (d < VEINS.minPath || rand() > 0.075 + 0.1125 * Math.min(1, (d - VEINS.minPath) / (VEINS.fullPath - VEINS.minPath))) continue
     const i = pts.indexOf(t)
     const q = pts[Math.min(i + 1, pts.length - 1)], o = pts[Math.max(i - 1, 0)]
     const lift = Math.min(rr(...VEINS.height), Math.max(0.5, t.h - 0.5))

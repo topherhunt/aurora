@@ -1,0 +1,106 @@
+{
+  "kind": "pose",
+  "note": "Curling up: the body lowers to the ground and bends into a C, the tail wrapping round toward the head, which tucks in toward it. It breathes slowly in the hold and uncurls. The hold is a flat pair, so a game can cut it into down, sleep and up.",
+  "samples": 60,
+  "crouch": 0.03,
+  "limits": {
+    "fold": 2.4
+  },
+  "keys": [
+    {
+      "t": 0,
+      "pose": {}
+    },
+    {
+      "t": 0.6,
+      "pose": {
+        "root": {
+          "lift": -0.25
+        },
+        "spine": {
+          "yaw": 0.4
+        },
+        "head": {
+          "yaw": 0.5,
+          "pitch": 0.15
+        },
+        "tail": {
+          "yaw": -1.2,
+          "curl": -0.1
+        },
+        "legs": {
+          "frontLeft": {
+            "lat": 0.1,
+            "fore": -0.03
+          },
+          "frontRight": {
+            "lat": 0.1,
+            "fore": -0.03
+          }
+        }
+      }
+    },
+    {
+      "t": 1.6,
+      "pose": {
+        "root": {
+          "lift": -0.22
+        },
+        "spine": {
+          "yaw": 0.4
+        },
+        "head": {
+          "yaw": 0.5,
+          "pitch": 0.15
+        },
+        "tail": {
+          "yaw": -1.2,
+          "curl": -0.1
+        },
+        "legs": {
+          "frontLeft": {
+            "lat": 0.1,
+            "fore": -0.03
+          },
+          "frontRight": {
+            "lat": 0.1,
+            "fore": -0.03
+          }
+        }
+      }
+    },
+    {
+      "t": 2.6,
+      "pose": {
+        "root": {
+          "lift": -0.25
+        },
+        "spine": {
+          "yaw": 0.4
+        },
+        "head": {
+          "yaw": 0.5,
+          "pitch": 0.15
+        },
+        "tail": {
+          "yaw": -1.2,
+          "curl": -0.1
+        },
+        "legs": {
+          "frontLeft": {
+            "lat": 0.1,
+            "fore": -0.03
+          },
+          "frontRight": {
+            "lat": 0.1,
+            "fore": -0.03
+          }
+        }
+      }
+    },
+    {
+      "t": 3.2,
+      "pose": {}
+    }
+  ]
+}

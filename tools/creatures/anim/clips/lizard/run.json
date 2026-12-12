@@ -1,0 +1,34 @@
+{
+  "note": "The bolt: the same diagonal couplets at duty under half, so there is a flicker with no foot down, body held low and flat, a deep S through the spine and a whipping tail. In place, as every clip is; the world moves the ground.",
+  "duration": 0.34,
+  "samples": 24,
+  "stride": 0.42,
+  "stepHeight": 0.3,
+  "duty": 0.44,
+  "crouch": 0.03,
+  "toeOff": 0,
+  "phases": {
+    "frontLeft": 0,
+    "hindRight": 0.04,
+    "frontRight": 0.5,
+    "hindLeft": 0.54
+  },
+  "bodyBob": 0.025,
+  "bobFreq": 2,
+  "bodySway": 0.03,
+  "spineYaw": 0.45,
+  "tailSway": 0.7,
+  "headYaw": 0.2,
+  "headYawPhase": 3.14159,
+  "legHold": {
+    "hindLeft": {
+      "lat": -0.11
+    },
+    "hindRight": {
+      "lat": 0.11
+    },
+    "frontRight": {
+      "fore": -0.08
+    }
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "note": "The pattering walk: diagonal couplets like any sprawler, but a shade quick and bouncy for its length, with a big S through the spine, the head bobbing on every step and the paddle tail swinging wide against the hips.",
+  "duration": 0.6,
+  "samples": 24,
+  "stride": 0.3,
+  "stepHeight": 0.18,
+  "duty": 0.6,
+  "crouch": 0.15,
+  "toeOff": 0,
+  "joints": {
+    "Tail3": {
+      "roll": 0.3
+    }
+  },
+  "phases": {
+    "frontLeft": 0,
+    "hindRight": 0.08,
+    "frontRight": 0.5,
+    "hindLeft": 0.58
+  },
+  "bodyBob": 0.03,
+  "bobFreq": 2,
+  "bodySway": 0.03,
+  "spineYaw": 0.4,
+  "tailSway": 0.6,
+  "headYaw": 0.15,
+  "headYawPhase": 3.14159,
+  "headBob": 0.08
+}

@@ -1,0 +1,86 @@
+{
+  "kind": "pose",
+  "crouch": 0.03,
+  "limits": {
+    "hipLimit": 1.7,
+    "fold": 2.9
+  },
+  "note": "Dormant, perfectly still: belly down, legs folded under the shell, snout and tail sunk below the floor so what shows reads as a boulder. wake-curl starts from this pose; settle-curl ends on it.",
+  "samples": 2,
+  "keys": [
+    {
+      "t": 0,
+      "pose": {
+        "root": {
+          "lift": -0.55,
+          "roll": 0.05
+        },
+        "spine": {
+          "yaw": 1.4,
+          "pitch": 0.1
+        },
+        "head": {
+          "yaw": 1.5,
+          "pitch": 0.9
+        },
+        "tail": {
+          "yaw": -3.4,
+          "pitch": -0.9
+        },
+        "legs": {
+          "frontLeft": {
+            "fore": -0.25,
+            "lat": 0.5
+          },
+          "frontRight": {
+            "fore": -0.3,
+            "lat": 0.45
+          },
+          "hindLeft": {
+            "lat": -0.04
+          },
+          "hindRight": {
+            "lat": 0.04
+          }
+        }
+      }
+    },
+    {
+      "t": 2,
+      "pose": {
+        "root": {
+          "lift": -0.55,
+          "roll": 0.05
+        },
+        "spine": {
+          "yaw": 1.4,
+          "pitch": 0.1
+        },
+        "head": {
+          "yaw": 1.5,
+          "pitch": 0.9
+        },
+        "tail": {
+          "yaw": -3.4,
+          "pitch": -0.9
+        },
+        "legs": {
+          "frontLeft": {
+            "fore": -0.25,
+            "lat": 0.5
+          },
+          "frontRight": {
+            "fore": -0.3,
+            "lat": 0.45
+          },
+          "hindLeft": {
+            "lat": -0.04
+          },
+          "hindRight": {
+            "lat": 0.04
+          }
+        }
+      }
+    }
+  ]
+}

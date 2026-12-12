@@ -1,0 +1,76 @@
+{
+  "kind": "pose",
+  "note": "Pleased: the tail swishes in wide curling arcs, the hips swaying with it and the head tilting the opposite way each beat, a happy rhythm rather than an alarm.",
+  "samples": 48,
+  "crouch": 0.03,
+  "keys": [
+    {
+      "t": 0,
+      "pose": {}
+    },
+    {
+      "t": 0.25,
+      "pose": {
+        "tail": {
+          "yaw": 0.8,
+          "curl": 0.15
+        },
+        "spine": {
+          "yaw": -0.08
+        },
+        "head": {
+          "roll": -0.2
+        }
+      }
+    },
+    {
+      "t": 0.55,
+      "pose": {
+        "tail": {
+          "yaw": -0.8,
+          "curl": 0.15
+        },
+        "spine": {
+          "yaw": 0.08
+        },
+        "head": {
+          "roll": 0.2
+        }
+      }
+    },
+    {
+      "t": 0.85,
+      "pose": {
+        "tail": {
+          "yaw": 0.8,
+          "curl": 0.15
+        },
+        "spine": {
+          "yaw": -0.08
+        },
+        "head": {
+          "roll": -0.2
+        }
+      }
+    },
+    {
+      "t": 1.15,
+      "pose": {
+        "tail": {
+          "yaw": -0.8,
+          "curl": 0.15
+        },
+        "spine": {
+          "yaw": 0.08
+        },
+        "head": {
+          "roll": 0.2
+        }
+      }
+    },
+    {
+      "t": 1.4,
+      "pose": {}
+    }
+  ]
+}

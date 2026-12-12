@@ -1,0 +1,22 @@
+{
+  "note": "Geckos and skinks at rest: every foot planted, belly low, the body breathing over the legs while the head drifts and the tail tip curls lazily one way and back. One breath per loop.",
+  "duration": 3.2,
+  "samples": 32,
+  "stride": 0,
+  "duty": 1,
+  "stepHeight": 0,
+  "toeOff": 0,
+  "crouch": 0.03,
+  "phases": {
+    "frontLeft": 0,
+    "frontRight": 0,
+    "hindLeft": 0,
+    "hindRight": 0
+  },
+  "bodyBob": 0.03,
+  "bobFreq": 1,
+  "headYaw": 0.12,
+  "headBob": 0.04,
+  "tailSway": 0.25,
+  "tailLift": 0.08
+}

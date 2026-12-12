@@ -1,0 +1,27 @@
+{
+  "note": "At rest in a low sprawl, every foot planted: one slow breath per loop, the head drifting and bobbing like a bird's, the paddle tail sweeping lazily.",
+  "duration": 3,
+  "samples": 32,
+  "stride": 0,
+  "duty": 1,
+  "stepHeight": 0,
+  "toeOff": 0,
+  "crouch": 0.15,
+  "joints": {
+    "Tail3": {
+      "roll": 0.3
+    }
+  },
+  "phases": {
+    "frontLeft": 0,
+    "frontRight": 0,
+    "hindLeft": 0,
+    "hindRight": 0
+  },
+  "bodyBob": 0.03,
+  "bobFreq": 1,
+  "headYaw": 0.2,
+  "headBob": 0.06,
+  "tailSway": 0.3,
+  "tailLift": 0.06
+}

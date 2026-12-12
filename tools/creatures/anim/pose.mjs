@@ -34,6 +34,8 @@
  *          ground             0..1, unscaled: lowers that base to the rig's ground.
  *                             A no-op where the foot joint is a hoof; a hare's
  *                             hind foot joint is its ankle, 16cm up
+ *   joints <JointName>: { pitch, yaw, roll }  radians about the body axes, for a
+ *                             rig's own extras (a jaw, a crest) no group covers
  *
  * `crouch` drops the body by a fraction of height on every key, as a gait's
  * does, so a pose clip stands at the same height as the idle it cuts from.
@@ -53,7 +55,7 @@
  */
 
 import { add, dot, loadSkeleton, qAxisAngle, qMul, qRotate, scale, sub } from './skeleton.mjs'
-import { armsOf, bend, contactOf, limbSetup, pairsOf, poser, seed, solveLimb } from './gait.mjs'
+import { armsOf, bend, contactOf, limbSetup, namedJoints, pairsOf, poser, seed, solveLimb, turnJoints } from './gait.mjs'
 import { ARM_HANDLES, poseArm } from './arm.mjs'
 
 const ZERO = { lift: 0, fore: 0, lat: 0, pitch: 0, yaw: 0, roll: 0, curl: 0 }
@@ -100,7 +102,8 @@ export function poseClip(rigFile, map, rawSpec) {
   const tail = named(map.tail)
   const wings = pairsOf(map, 'wings', named)
   const arms = armsOf(map, skel, byName, named)
-  const driven = [...spine, ...head, ...tail, ...legs.flatMap((l) => l.chain),
+  const extras = [...new Set(keys.flatMap((k) => Object.keys(k.pose.joints ?? {})))]
+  const driven = [...namedJoints(byName, extras), ...spine, ...head, ...tail, ...legs.flatMap((l) => l.chain),
     ...wings.flatMap((w) => w.chain), ...arms.plain.flatMap((a) => a.chain),
     ...arms.jointed.flatMap((a) => a.chain)]
   // The whole body turns about the hips, not about the root joint: Tripo puts a
@@ -113,6 +116,7 @@ export function poseClip(rigFile, map, rawSpec) {
   const scaleOf = spec.scale ?? {}
   const at = (t, group, field) => sample(keys, t, (k) => (k.pose[group] ?? ZERO)[field] ?? 0) * (scaleOf[group] ?? 1)
   const legAt = (t, id, field) => sample(keys, t, (k) => ((k.pose.legs ?? {})[id] ?? ZERO)[field] ?? 0) * (scaleOf.legs ?? 1)
+  const jointAt = (t, name, field) => sample(keys, t, (k) => ((k.pose.joints ?? {})[name] ?? ZERO)[field] ?? 0) * (scaleOf.joints ?? 1)
   const armAt = (t, which, field) => sample(keys, t, (k) => ((k.pose.arms ?? {})[which] ?? ZERO)[field] ?? 0) * (scaleOf.arms ?? 1)
   // Feet this clip declares are not carrying the animal. A digging forepaw rakes
   // backwards through the dirt at its own rest height, so by geometry it is
@@ -161,6 +165,9 @@ export function poseClip(rigFile, map, rawSpec) {
     bend(pose, head, fwd, at(t, 'head', 'roll'))
     bend(pose, tail, lat, at(t, 'tail', 'pitch') + at(t, 'tail', 'curl'))
     bend(pose, tail, up, at(t, 'tail', 'yaw'))
+    const turns = {}
+    for (const name of extras) turns[name] = { pitch: jointAt(t, name, 'pitch'), yaw: jointAt(t, name, 'yaw'), roll: jointAt(t, name, 'roll') }
+    turnJoints(pose, byName, map.frame, turns)
     // Mirrored pairs: one number opens or sweeps both, the map's `side` negating
     // whichever has to turn the other way. See `pairsOf` in gait.mjs.
     for (const w of wings) {

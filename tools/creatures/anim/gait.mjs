@@ -364,6 +364,25 @@ export function bend(pose, chain, axis, total) {
 }
 
 /**
+ * A rig's own extras (a jaw, a crest) that no group covers, named in a clip as
+ * `joints: { <name>: { pitch, yaw, roll } }`, radians about the body axes. A
+ * name the rig lacks throws: looked up quietly, it would simply never move.
+ */
+export function namedJoints(byName, names) {
+  return names.map((name) => {
+    if (!byName.has(name)) throw new Error(`clip names joint ${name}, which the rig does not have`)
+    return byName.get(name)
+  })
+}
+
+export function turnJoints(pose, byName, frame, turns) {
+  const axes = { pitch: frame.lateral, yaw: [0, 1, 0], roll: frame.forward }
+  for (const [name, t] of Object.entries(turns)) {
+    for (const f of ['pitch', 'yaw', 'roll']) bend(pose, [byName.get(name)], axes[f], t[f] ?? 0)
+  }
+}
+
+/**
  * Give every joint a clip drives an entry for this frame, even one the frame
  * leaves at its rest rotation. Without it a keyframe that happens to be zero --
  * the first key of a sit, say -- writes no rotation, and the track comes out a
@@ -407,7 +426,7 @@ const DEFAULTS = {
   // Constant carriage, applied before the waves. A Tripo bind pose is whatever
   // the generator felt like -- the fox's tail lies on the ground, where it hides
   // the hind legs -- so a clip has to state the posture it wants.
-  spinePitch: 0, headPitch: 0, tailPitch: 0,
+  spinePitch: 0, headPitch: 0, tailPitch: 0, joints: {},
   // Overrides for the IK joint limits -- see `solveLimb`. A fast gait folds a
   // leg harder than a walk does.
   limits: {},
@@ -483,7 +502,7 @@ export function solveClip(rigFile, map, rawSpec) {
   const arms = armsOf(map, skel, byName, named)
   const driven = [...spine, ...head, ...tail, ...legs.flatMap((l) => l.chain),
     ...wings.flatMap((w) => w.chain), ...arms.plain.flatMap((a) => a.chain),
-    ...arms.jointed.flatMap((a) => a.chain)]
+    ...arms.jointed.flatMap((a) => a.chain), ...namedJoints(byName, Object.keys(spec.joints))]
   // A jointed arm swings in step with the opposite leg, which is the same as
   // saying it is half a cycle off the leg on its own side: at that leg's
   // touchdown the arm is furthest back.
@@ -523,6 +542,7 @@ export function solveClip(rigFile, map, rawSpec) {
     bend(pose, spine, lat, spec.spinePitch)
     bend(pose, head, lat, spec.headPitch)
     bend(pose, tail, lat, spec.tailPitch)
+    turnJoints(pose, byName, map.frame, spec.joints)
     wave(spine, spec.spineYaw, up, 1, 0.4)
     wave(spine, spec.spineRoll, fwd, 2, 0.3)
     // Back flexion: negligible at a walk, and the whole engine of a gallop.

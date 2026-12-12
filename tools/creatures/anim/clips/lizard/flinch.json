@@ -1,0 +1,88 @@
+{
+  "kind": "pose",
+  "note": "Struck: the body jerks up and back off its feet, legs splayed and head thrown up, then drops and settles low with a shiver. The coat shatters on this one in the game.",
+  "samples": 48,
+  "crouch": 0.03,
+  "unweighted": [
+    "frontLeft",
+    "frontRight",
+    "hindLeft",
+    "hindRight"
+  ],
+  "keys": [
+    {
+      "t": 0,
+      "pose": {}
+    },
+    {
+      "t": 0.1,
+      "pose": {
+        "root": {
+          "lift": 0.35,
+          "fore": -0.08,
+          "pitch": -0.15
+        },
+        "head": {
+          "pitch": -0.3
+        },
+        "tail": {
+          "pitch": 0.4
+        },
+        "legs": {
+          "frontLeft": {
+            "lift": 0.15
+          },
+          "frontRight": {
+            "lift": 0.15
+          },
+          "hindLeft": {
+            "lift": 0.1
+          },
+          "hindRight": {
+            "lift": 0.1
+          }
+        }
+      }
+    },
+    {
+      "t": 0.25,
+      "pose": {
+        "root": {
+          "lift": -0.12,
+          "fore": -0.08
+        },
+        "head": {
+          "pitch": 0.1
+        }
+      }
+    },
+    {
+      "t": 0.35,
+      "pose": {
+        "root": {
+          "lift": -0.1,
+          "fore": -0.08
+        },
+        "spine": {
+          "roll": 0.08
+        }
+      }
+    },
+    {
+      "t": 0.45,
+      "pose": {
+        "root": {
+          "lift": -0.1,
+          "fore": -0.08
+        },
+        "spine": {
+          "roll": -0.08
+        }
+      }
+    },
+    {
+      "t": 0.75,
+      "pose": {}
+    }
+  ]
+}

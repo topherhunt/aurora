@@ -1,0 +1,70 @@
+{
+  "kind": "pose",
+  "crouch": 0.03,
+  "limits": {
+    "hipLimit": 1.7,
+    "fold": 2.9
+  },
+  "note": "Standing, newly awake: the head lifts and swings round to stare, holds, tilts as if puzzled, and comes back. Starts and ends standing, so it loops and every wake hands off to it.",
+  "samples": 60,
+  "keys": [
+    {
+      "t": 0,
+      "pose": {}
+    },
+    {
+      "t": 0.9,
+      "pose": {
+        "head": {
+          "pitch": -0.3,
+          "yaw": 0.7
+        },
+        "spine": {
+          "yaw": 0.2
+        }
+      }
+    },
+    {
+      "t": 2.6,
+      "pose": {
+        "head": {
+          "pitch": -0.3,
+          "yaw": 0.7
+        },
+        "spine": {
+          "yaw": 0.2
+        }
+      }
+    },
+    {
+      "t": 3.4,
+      "pose": {
+        "head": {
+          "pitch": -0.15,
+          "yaw": 0.35,
+          "roll": 0.18
+        },
+        "spine": {
+          "yaw": 0.1
+        }
+      }
+    },
+    {
+      "t": 4.6,
+      "pose": {
+        "head": {
+          "pitch": -0.15,
+          "yaw": 0.35,
+          "roll": 0.18
+        },
+        "spine": {
+          "yaw": 0.1
+        }
+      }
+    },
+    {
+      "t": 6,
+      "pose": {}
+    }
+  ]
+}

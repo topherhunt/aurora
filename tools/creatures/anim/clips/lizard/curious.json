@@ -1,0 +1,83 @@
+{
+  "kind": "pose",
+  "note": "The cute head-tilt: the head cocks to one side as if listening, the tail tip flicks, the head cocks to the other side with a little lean of the chest, and it straightens up again.",
+  "samples": 48,
+  "crouch": 0.03,
+  "keys": [
+    {
+      "t": 0,
+      "pose": {}
+    },
+    {
+      "t": 0.3,
+      "pose": {
+        "head": {
+          "roll": 0.45,
+          "pitch": -0.15,
+          "yaw": 0.15
+        },
+        "spine": {
+          "roll": 0.06
+        },
+        "tail": {
+          "yaw": 0.3,
+          "curl": 0.2
+        }
+      }
+    },
+    {
+      "t": 0.8,
+      "pose": {
+        "head": {
+          "roll": 0.5,
+          "pitch": -0.18,
+          "yaw": 0.18
+        },
+        "spine": {
+          "roll": 0.06
+        },
+        "tail": {
+          "yaw": -0.15,
+          "curl": 0.2
+        }
+      }
+    },
+    {
+      "t": 1.15,
+      "pose": {
+        "head": {
+          "roll": -0.45,
+          "pitch": -0.15,
+          "yaw": -0.15
+        },
+        "spine": {
+          "roll": -0.06
+        },
+        "tail": {
+          "yaw": 0.3,
+          "curl": 0.2
+        }
+      }
+    },
+    {
+      "t": 1.65,
+      "pose": {
+        "head": {
+          "roll": -0.5,
+          "pitch": -0.18,
+          "yaw": -0.18
+        },
+        "spine": {
+          "roll": -0.06
+        },
+        "tail": {
+          "yaw": -0.15
+        }
+      }
+    },
+    {
+      "t": 2,
+      "pose": {}
+    }
+  ]
+}

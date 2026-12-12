@@ -39,12 +39,12 @@ const BODY = [
   { name: 'Tail3', parent: 'Tail2', at: [0, 0.05, 0.42], tip: [-0.1, 0.04, 0.52] },
 ]
 
-/** Each leg body to toes: shoulder at the flank, elbow/knee at the high bend, wrist/ankle at the ground, foot under the palm. */
+/** Each leg body to toes: shoulder at the flank, elbow/knee at the high bend, wrist/ankle at the ground, foot under the palm, `toes` the tips of the toe fan, middle toe first. */
 const LEGS = [
-  { id: 'frontLeft', tag: 'FL', attach: 'Chest', parts: ['Shoulder', 'Elbow', 'Wrist', 'Foot'], at: [[-0.1, 0.11, -0.215], [-0.195, 0.065, -0.165], [-0.255, 0.03, -0.225], [-0.29, 0.012, -0.255]] },
-  { id: 'frontRight', tag: 'FR', attach: 'Chest', parts: ['Shoulder', 'Elbow', 'Wrist', 'Foot'], at: [[0.02, 0.11, -0.21], [0.125, 0.07, -0.205], [0.13, 0.03, -0.31], [0.16, 0.025, -0.36]] },
-  { id: 'hindLeft', tag: 'HL', attach: 'Hips', parts: ['Hip', 'Knee', 'Ankle', 'Foot'], at: [[-0.1, 0.1, 0.02], [-0.175, 0.065, 0.045], [-0.235, 0.03, 0.04], [-0.285, 0.017, 0.07]] },
-  { id: 'hindRight', tag: 'HR', attach: 'Hips', parts: ['Hip', 'Knee', 'Ankle', 'Foot'], at: [[0.02, 0.1, 0], [0.115, 0.065, 0], [0.175, 0.03, 0.01], [0.225, 0.017, 0.015]] },
+  { id: 'frontLeft', tag: 'FL', attach: 'Chest', parts: ['Shoulder', 'Elbow', 'Wrist', 'Foot'], at: [[-0.1, 0.11, -0.215], [-0.195, 0.065, -0.165], [-0.255, 0.03, -0.225], [-0.29, 0.012, -0.255]], toes: [[-0.33, 0.012, -0.27], [-0.35, 0.012, -0.21], [-0.27, 0.012, -0.3]] },
+  { id: 'frontRight', tag: 'FR', attach: 'Chest', parts: ['Shoulder', 'Elbow', 'Wrist', 'Foot'], at: [[0.02, 0.11, -0.21], [0.125, 0.07, -0.205], [0.13, 0.03, -0.31], [0.16, 0.025, -0.36]], toes: [[0.17, 0.015, -0.41], [0.1, 0.025, -0.425], [0.21, 0.015, -0.33]] },
+  { id: 'hindLeft', tag: 'HL', attach: 'Hips', parts: ['Hip', 'Knee', 'Ankle', 'Foot'], at: [[-0.1, 0.1, 0.02], [-0.175, 0.065, 0.045], [-0.235, 0.03, 0.04], [-0.285, 0.017, 0.07]], toes: [[-0.34, 0.012, 0.09], [-0.31, 0.012, 0.11], [-0.35, 0.012, 0.06]] },
+  { id: 'hindRight', tag: 'HR', attach: 'Hips', parts: ['Hip', 'Knee', 'Ankle', 'Foot'], at: [[0.02, 0.1, 0], [0.115, 0.065, 0], [0.175, 0.03, 0.01], [0.225, 0.017, 0.015]], toes: [[0.26, 0.012, 0.02], [0.24, 0.012, 0.06], [0.25, 0.012, -0.01]] },
 ]
 
 /** A vertex is fully leg once it is BODY_HALF + FADE out from the midline and within LEG_REACH of that leg's bones. */
@@ -63,6 +63,7 @@ function buildJoints() {
       name: legJoint(leg, i),
       parent: i === 0 ? leg.attach : legJoint(leg, i - 1),
       at: leg.at[i],
+      ...(i === 3 ? { tip: leg.toes[0] } : {}),
       group: `leg.${leg.tag}`,
     }))
   }
@@ -84,7 +85,8 @@ function toSegment(p, a, b) {
   return Math.hypot(...sub3(p, [a[0] + ab[0] * t, a[1] + ab[1] * t, a[2] + ab[2] * t]))
 }
 
-const toLeg = (p, leg) => Math.min(...[0, 1, 2].map((i) => toSegment(p, leg.at[i], leg.at[i + 1])))
+const toLeg = (p, leg) => Math.min(...[0, 1, 2].map((i) => toSegment(p, leg.at[i], leg.at[i + 1])),
+  ...leg.toes.map((t) => toSegment(p, leg.at[3], t)))
 
 /** [limb group, share] for one vertex: the nearest leg, and how much of the vertex it moves. */
 function legShare(p) {

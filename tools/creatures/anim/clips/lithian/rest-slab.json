@@ -1,0 +1,80 @@
+{
+  "kind": "pose",
+  "crouch": 0.03,
+  "limits": {
+    "hipLimit": 1.7,
+    "fold": 2.9
+  },
+  "note": "Dormant, perfectly still: belly down, legs folded under the shell, snout and tail sunk below the floor so what shows reads as a boulder. wake-slab starts from this pose; settle-slab ends on it.",
+  "samples": 2,
+  "keys": [
+    {
+      "t": 0,
+      "pose": {
+        "root": {
+          "lift": -0.58,
+          "roll": -0.2
+        },
+        "spine": {
+          "yaw": 0.3
+        },
+        "head": {
+          "pitch": 0.9,
+          "yaw": -0.3
+        },
+        "tail": {
+          "yaw": -2.8,
+          "pitch": -0.9
+        },
+        "legs": {
+          "frontLeft": {
+            "lat": 0.12
+          },
+          "frontRight": {
+            "lat": 0.06
+          },
+          "hindLeft": {
+            "lat": -0.02
+          },
+          "hindRight": {
+            "lat": 0.02
+          }
+        }
+      }
+    },
+    {
+      "t": 2,
+      "pose": {
+        "root": {
+          "lift": -0.58,
+          "roll": -0.2
+        },
+        "spine": {
+          "yaw": 0.3
+        },
+        "head": {
+          "pitch": 0.9,
+          "yaw": -0.3
+        },
+        "tail": {
+          "yaw": -2.8,
+          "pitch": -0.9
+        },
+        "legs": {
+          "frontLeft": {
+            "lat": 0.12
+          },
+          "frontRight": {
+            "lat": 0.06
+          },
+          "hindLeft": {
+            "lat": -0.02
+          },
+          "hindRight": {
+            "lat": 0.02
+          }
+        }
+      }
+    }
+  ]
+}

@@ -1,4 +1,4 @@
-// The dreapers (render/dreapers.js): about half a cave's gems kept by one, each patrolling within its leash; it sees her only in front, within 10 m, with nothing between; it screams, comes on at 2 m/s and strikes 15 HP every 1.5-2.5 s; a sword cut sends it screaming off, and three kill it.
+// The dreapers (render/dreapers.js): about DREAPER.share of a cave's gems kept by one, the deeper ones likelier, each patrolling within its leash; it sees her only in front, within 10 m, with nothing between; it screams, comes on at 2 m/s and strikes 15 HP every 1.5-2.5 s; a sword cut sends it screaming off, and three kill it.
 //
 //   node scripts/check-dreapers.mjs
 //
@@ -45,24 +45,30 @@ function depthAt(plan, x, y, z) {
 }
 const room = (plan) => ({ plan, oy: OY, group: new THREE.Group() })
 
-// Placement: deterministic, about half the gems, each start within the leash of its gem by path.
-let gems = 0, kept = 0, worstStart = 0
+// Placement: deterministic, about DREAPER.share of the gems and the deeper ones likelier, each start within the leash of its gem by path.
+let gems = 0, kept = 0, worstStart = 0, gemPath = 0, keptPath = 0
 for (const plan of plans) {
   const net = buildNet(plan.graph)
   const homes = dreaperHomes(plan, net)
   check(JSON.stringify(homes.map((h) => [h.gem, h.at])) === JSON.stringify(dreaperHomes(plan, net).map((h) => [h.gem, h.at])), `seed ${plan.seed}: the same dreapers every time`)
-  gems += veinList(plan).filter((v) => GEMS.includes(v.kind)).length
+  const gl = veinList(plan).filter((v) => GEMS.includes(v.kind))
+  gems += gl.length
+  for (const v of gl) gemPath += v.path
   kept += homes.length
   for (const h of homes) {
     const v = veinList(plan).find((q) => q.id === h.gem)
+    keptPath += v.path
     const { cost } = shortest(net, h.at)
     let toGem = Infinity
     for (const u of h.leash) toGem = Math.min(toGem, cost[u] + Math.hypot(net.x[u] - v.x, net.y[u] - v.floor, net.z[u] - v.z))
     worstStart = Math.max(worstStart, toGem)
   }
 }
-check(gems > 0 && kept / gems > 0.4 && kept / gems < 0.6, 'about half the gems have a dreaper', `${kept} of ${gems}`)
+check(gems > 0 && Math.abs(kept / gems - DREAPER.share) < 0.08, `about ${DREAPER.share} of the gems have a dreaper`, `${kept} of ${gems}`)
+check(keptPath / kept > 1.15 * gemPath / gems, 'a kept gem lies deeper than the average gem', `${(keptPath / kept).toFixed(0)} m against ${(gemPath / gems).toFixed(0)} m from a mouth`)
 check(worstStart <= DREAPER.leashM + DREAPER.anchorM, 'each starts within its leash of its gem', `worst ${worstStart.toFixed(1)} m`)
+// What follows wants a crowd to pick its subjects from: every gem a dreaper can reach gets one.
+DREAPER.share = 1
 
 // Coats: each dark (its fur multiplier under 0.35 in every channel once on the shared base), and a cave's several unlike.
 {
@@ -168,7 +174,13 @@ const pick = (ds) => {
   for (const o of ds.list) if ((far = spotFor(ds, o, 11, 13)) !== null) { ds.her = { x: far.x, y: far.y + 1.6, z: far.z, feet: far.y }; check(!ds._sees(o), 'it does not see her past 10 m'); break }
   if (far === null) check(false, 'it does not see her past 10 m', 'no 11-13 m clear sightline to test it on')
   let hid = null
-  for (const o of ds.list) if ((hid = spotFor(ds, o, 3, 9, false)) !== null) { ds.her = { x: hid.x, y: hid.y + 1.6, z: hid.z, feet: hid.y }; check(!ds._sees(o), 'it does not see her through rock'); break }
+  for (const p of plans) {
+    const os = new Dreapers({ draw: false })
+    os.setCave(room(p))
+    for (const o of os.list) if ((hid = spotFor(os, o, 3, 9, false)) !== null) { os.her = { x: hid.x, y: hid.y + 1.6, z: hid.z, feet: hid.y }; check(!os._sees(o), 'it does not see her through rock'); break }
+    os.setCave(null)
+    if (hid !== null) break
+  }
   if (hid === null) check(false, 'it does not see her through rock', 'no blocked spot within 9 m to test it on')
 }
 

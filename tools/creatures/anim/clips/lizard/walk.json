@@ -1,0 +1,34 @@
+{
+  "note": "A sprawling lizard walks on diagonal couplets -- front left with hind right, then the other pair -- with the hind foot landing a beat after its partner, duty over half so a couplet is always down. The spine throws an S-curve once per stride that lengthens the step, and the tail swings against it so the hips do not yaw the head off line.",
+  "duration": 0.72,
+  "samples": 24,
+  "stride": 0.42,
+  "stepHeight": 0.28,
+  "duty": 0.62,
+  "crouch": 0.03,
+  "toeOff": 0,
+  "phases": {
+    "frontLeft": 0,
+    "hindRight": 0.08,
+    "frontRight": 0.5,
+    "hindLeft": 0.58
+  },
+  "bodyBob": 0.02,
+  "bobFreq": 2,
+  "bodySway": 0.03,
+  "spineYaw": 0.38,
+  "tailSway": 0.5,
+  "headYaw": 0.18,
+  "headYawPhase": 3.14159,
+  "legHold": {
+    "hindLeft": {
+      "lat": -0.11
+    },
+    "hindRight": {
+      "lat": 0.11
+    },
+    "frontRight": {
+      "fore": -0.08
+    }
+  }
+}

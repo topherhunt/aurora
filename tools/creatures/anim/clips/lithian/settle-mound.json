@@ -1,0 +1,120 @@
+{
+  "kind": "pose",
+  "crouch": 0.03,
+  "limits": {
+    "hipLimit": 1.7,
+    "fold": 2.9
+  },
+  "loops": false,
+  "chainsTo": "rest-mound",
+  "note": "From standing back down into rest-mound: the body lowers, the tail and snout work back into the floor, and it goes still. One way.",
+  "samples": 48,
+  "keys": [
+    {
+      "t": 0,
+      "pose": {}
+    },
+    {
+      "t": 1.4,
+      "pose": {
+        "root": {
+          "lift": -0.14
+        },
+        "spine": {
+          "pitch": 0.088,
+          "roll": 0.028
+        },
+        "head": {
+          "yaw": -0.087,
+          "pitch": 0.305
+        },
+        "tail": {
+          "yaw": 0.21,
+          "pitch": -0.56
+        },
+        "legs": {
+          "frontLeft": {
+            "fore": -0.021
+          },
+          "frontRight": {
+            "fore": -0.021
+          },
+          "hindLeft": {
+            "lat": -0.01
+          },
+          "hindRight": {
+            "lat": 0.01
+          }
+        }
+      }
+    },
+    {
+      "t": 3,
+      "pose": {
+        "root": {
+          "lift": -0.32
+        },
+        "spine": {
+          "pitch": 0.2,
+          "roll": 0.064
+        },
+        "head": {
+          "yaw": -0.2,
+          "pitch": 1.04
+        },
+        "tail": {
+          "yaw": 0.48,
+          "pitch": -1.28
+        },
+        "legs": {
+          "frontLeft": {
+            "fore": -0.048
+          },
+          "frontRight": {
+            "fore": -0.048
+          },
+          "hindLeft": {
+            "lat": -0.024
+          },
+          "hindRight": {
+            "lat": 0.024
+          }
+        }
+      }
+    },
+    {
+      "t": 4.2,
+      "pose": {
+        "root": {
+          "lift": -0.4
+        },
+        "spine": {
+          "pitch": 0.25,
+          "roll": 0.08
+        },
+        "head": {
+          "yaw": -0.25,
+          "pitch": 1.3
+        },
+        "tail": {
+          "yaw": 0.6,
+          "pitch": -1.6
+        },
+        "legs": {
+          "frontLeft": {
+            "fore": -0.06
+          },
+          "frontRight": {
+            "fore": -0.06
+          },
+          "hindLeft": {
+            "lat": -0.03
+          },
+          "hindRight": {
+            "lat": 0.03
+          }
+        }
+      }
+    }
+  ]
+}

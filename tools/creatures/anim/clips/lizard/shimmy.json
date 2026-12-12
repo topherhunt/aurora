@@ -1,0 +1,114 @@
+{
+  "kind": "pose",
+  "note": "A wet-dog shake that rattles the crystal coat: the body rolls side to side fast, the head and tail rolling against it, building up and dying away.",
+  "samples": 60,
+  "crouch": 0.03,
+  "keys": [
+    {
+      "t": 0,
+      "pose": {}
+    },
+    {
+      "t": 0.08,
+      "pose": {
+        "spine": {
+          "roll": 0.15
+        },
+        "head": {
+          "roll": -0.2
+        },
+        "tail": {
+          "yaw": -0.25
+        }
+      }
+    },
+    {
+      "t": 0.16,
+      "pose": {
+        "spine": {
+          "roll": -0.22
+        },
+        "head": {
+          "roll": 0.3
+        },
+        "tail": {
+          "yaw": 0.35
+        }
+      }
+    },
+    {
+      "t": 0.24,
+      "pose": {
+        "spine": {
+          "roll": 0.25
+        },
+        "head": {
+          "roll": -0.35
+        },
+        "tail": {
+          "yaw": -0.4
+        }
+      }
+    },
+    {
+      "t": 0.32,
+      "pose": {
+        "spine": {
+          "roll": -0.25
+        },
+        "head": {
+          "roll": 0.35
+        },
+        "tail": {
+          "yaw": 0.4
+        }
+      }
+    },
+    {
+      "t": 0.4,
+      "pose": {
+        "spine": {
+          "roll": 0.22
+        },
+        "head": {
+          "roll": -0.3
+        },
+        "tail": {
+          "yaw": -0.35
+        }
+      }
+    },
+    {
+      "t": 0.48,
+      "pose": {
+        "spine": {
+          "roll": -0.15
+        },
+        "head": {
+          "roll": 0.2
+        },
+        "tail": {
+          "yaw": 0.25
+        }
+      }
+    },
+    {
+      "t": 0.56,
+      "pose": {
+        "spine": {
+          "roll": 0.08
+        },
+        "head": {
+          "roll": -0.1
+        },
+        "tail": {
+          "yaw": -0.1
+        }
+      }
+    },
+    {
+      "t": 0.8,
+      "pose": {}
+    }
+  ]
+}

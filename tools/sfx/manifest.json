@@ -21,5 +21,9 @@
   {"id": "ghost-whisper", "prompt": "a raspy breathy wraith whisper, an old ghost murmuring unintelligible words in a dry airy voice, eerie but gentle and sad, not scary", "seconds": 2.5},
   {"id": "chest-open", "prompt": "the heavy domed wooden lid of an old iron-bound storage chest lifted open, an iron hasp clinking free then a short dry creak of old iron hinges", "seconds": 1.4},
   {"id": "chest-close", "prompt": "the heavy domed wooden lid of an old iron-bound storage chest swung shut, a brief hinge creak then a solid deep wooden thud and a small iron hasp rattle", "seconds": 1.2},
-  {"id": "dreaper-growl", "prompt": "deep guttural growl of a large alien beast, a low wet throaty rumble breaking into slow rattling clicks, otherworldly and menacing", "seconds": 3}
+  {"id": "dreaper-growl", "prompt": "deep guttural growl of a large alien beast, a low wet throaty rumble breaking into slow rattling clicks, otherworldly and menacing", "seconds": 3},
+  {"id": "rumpus-squawk", "prompt": "a strange alien creature's loud raucous squawk, a parrot-like screech crossed with a goofy honk, cheerful and startling", "seconds": 1.2},
+  {"id": "rumpus-mutter", "prompt": "a small alien creature muttering and burbling to itself in gibberish, nasal quacks and clicks like an indignant lecture, then a pause", "seconds": 2.5},
+  {"id": "rumpus-shriek", "prompt": "a sudden piercing outraged shriek from a strange creature, a shrill parrot-like scream with a rattling gargle at the end", "seconds": 1.5},
+  {"id": "rumpus-death", "prompt": "a strange creature's absurdly overacted dying wail, a long theatrical warbling cry that gurgles, sputters and fades into a final silly croak", "seconds": 3}
 ]

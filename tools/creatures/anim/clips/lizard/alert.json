@@ -1,0 +1,76 @@
+{
+  "kind": "pose",
+  "note": "Freeze and look: the chest pushes up on straightened forelegs and the head lifts and turns to one side, holds, sweeps to the other, holds, and settles. The tail stiffens straight out behind. Holds are flat pairs so a game can cut it.",
+  "samples": 48,
+  "crouch": 0.03,
+  "keys": [
+    {
+      "t": 0,
+      "pose": {}
+    },
+    {
+      "t": 0.25,
+      "pose": {
+        "root": {
+          "pitch": -0.12
+        },
+        "head": {
+          "pitch": -0.25,
+          "yaw": 0.45
+        },
+        "tail": {
+          "yaw": -0.1
+        }
+      }
+    },
+    {
+      "t": 0.9,
+      "pose": {
+        "root": {
+          "pitch": -0.12
+        },
+        "head": {
+          "pitch": -0.25,
+          "yaw": 0.45
+        },
+        "tail": {
+          "yaw": -0.1
+        }
+      }
+    },
+    {
+      "t": 1.15,
+      "pose": {
+        "root": {
+          "pitch": -0.12
+        },
+        "head": {
+          "pitch": -0.25,
+          "yaw": -0.45
+        },
+        "tail": {
+          "yaw": 0.1
+        }
+      }
+    },
+    {
+      "t": 1.8,
+      "pose": {
+        "root": {
+          "pitch": -0.12
+        },
+        "head": {
+          "pitch": -0.25,
+          "yaw": -0.45
+        },
+        "tail": {
+          "yaw": 0.1
+        }
+      }
+    },
+    {
+      "t": 2.2,
+      "pose": {}
+    }
+  ]
+}
