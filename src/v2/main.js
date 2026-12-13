@@ -9362,6 +9362,7 @@ function tick() {
   const dt = Math.min(0.1, raw / 1000)
   fadeStep(dt * 1000)
   if (vitalsHud) stepHud(dt)
+  spikes.lap('hud')
 
   acc += raw
   frames++
@@ -9406,6 +9407,7 @@ function tick() {
   if (!ready) return
 
   readInput(dt)
+  spikes.lap('input')
 
   // THE CURRENT, applied BEFORE the mover rather than after it. Everything that
   // keeps her out of the ground and inside the world runs in player.update, and

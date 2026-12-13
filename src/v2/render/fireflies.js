@@ -222,6 +222,7 @@ export class Fireflies {
     this.mesh = new THREE.InstancedMesh(geo, this.material, MAX)
     this.mesh.name = 'v2-fireflies'
     this.mesh.count = 0
+    this.mesh.visible = false
     this.mesh.frustumCulled = false
     this.batch = new THREE.Group()
     this.batch.name = 'v2-fireflies'

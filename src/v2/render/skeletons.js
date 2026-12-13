@@ -127,16 +127,19 @@ export class Skeletons {
     this.boneGeo = boneGeometry()
     this.stash = new THREE.InstancedMesh(this.boneGeo, this.boneMat, SKELETON.dugMax + SKELETON.stash)
     this.stash.count = 0
+    this.stash.visible = false
     this.stash.frustumCulled = false
     this.batch.add(this.stash)
     this.eyes = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 8, 6), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.7, 1, 0.55), toneMapped: false, fog: false }), PUPPETS * 2)
     this.eyes.count = 0
+    this.eyes.visible = false
     this.eyes.frustumCulled = false
     this.batch.add(this.eyes)
     this.capGeo = capGeometry()
     this.capMat = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false, fog: false })
     this.capMesh = new THREE.InstancedMesh(this.capGeo, this.capMat, SKELETON.caps)
     this.capMesh.count = 0
+    this.capMesh.visible = false
     this.capMesh.frustumCulled = false
     this.batch.add(this.capMesh)
 
@@ -269,6 +272,7 @@ export class Skeletons {
     if (!want) {
       while (this.list.length > 0) this._drop(this.list[0])
       this.eyes.count = 0
+      this.eyes.visible = false
       this._drawStash()
       return
     }
@@ -702,6 +706,7 @@ export class Skeletons {
       }
     }
     this.eyes.count = e
+    this.eyes.visible = e > 0
     this.eyes.instanceMatrix.needsUpdate = true
     this._drawStash()
   }
@@ -712,12 +717,14 @@ export class Skeletons {
       this.stash.setMatrixAt(i, _mat)
     })
     this.stash.count = this.lying.length
+    this.stash.visible = this.lying.length > 0
     this.stash.instanceMatrix.needsUpdate = true
     this.caps.forEach((c, i) => {
       _mat.compose(_pos.set(c.x, c.y, c.z), _quat.setFromAxisAngle(UP, c.yaw), _scl.setScalar(1))
       this.capMesh.setMatrixAt(i, _mat)
     })
     this.capMesh.count = this.caps.length
+    this.capMesh.visible = this.caps.length > 0
     this.capMesh.instanceMatrix.needsUpdate = true
   }
 

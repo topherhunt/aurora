@@ -285,7 +285,9 @@ export class Pumpkins {
     this.mesh = new THREE.InstancedMesh(this.geometry, this.material, n)
     this.mesh.name = 'v2-pumpkins'
     this.mesh.count = 0
+    this.mesh.visible = false
     this.mesh.frustumCulled = false
+    this.on = true
     this.mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(n * 3), 3)
     scene.add(this.mesh)
     this.shown = []
@@ -369,6 +371,7 @@ export class Pumpkins {
       this.shown.push(s)
     }
     this.mesh.count = this.shown.length
+    this.mesh.visible = this.on && this.shown.length > 0
     this.mesh.instanceMatrix.needsUpdate = true
     this.mesh.instanceColor.needsUpdate = true
   }
@@ -506,7 +509,8 @@ export class Pumpkins {
 
   /** Draw the fields' pumpkins or none; the far cards are shared instances, so the mesh's `visible` alone would leave them. */
   setShown(shown) {
-    this.mesh.visible = shown
+    this.on = shown
+    this.mesh.visible = shown && this.mesh.count > 0
     this.cards.setShown(shown)
     this.looseCards.setShown(shown)
   }

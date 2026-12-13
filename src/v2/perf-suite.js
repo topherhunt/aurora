@@ -30,23 +30,30 @@ export const ALWAYS_DRAWN = ['sky', 'rig']
 const ladder = (parts) => parts.slice(0, -1).map((_, k) => ({ name: parts.slice(0, k + 1).join('+'), off: parts.slice(0, k + 1) }))
 
 // Each group is measured twice (forward, then reverse) unless `once`; its `drill` states
-// once, and only when the group crossed DRILL_MIN_MS.
+// once, and only when the group crossed DRILL_MIN_MS or is `always` drilled.
 
 // The GPU cuts measured alone (_notes/perf-ledger.md), stacked one at a time: near trees as cards, the lake, the ground's stipple.
 const STACK = ['treeMeshes', 'water', 'reflections', 'terrainStipple']
 
-// The default battery (29 steps, just under two minutes): whether the frame is held by the GPU or by a floor a fixed distance above the main thread. A
-// GPU cut that stops paying once another is in, and an `animals` saving that appears only on top of a GPU cut, are the floor.
+// The animals row's parts. Their js and rend savings hold whatever is holding the frame; their frame-ms savings only once the main thread is.
+const ANIMALS = {
+  name: 'animals', off: ['animals'],
+  drill: [
+    { name: 'water critters', off: ['fish', 'frogs', 'crabs'] },
+    { name: 'insects', off: ['butterflies', 'grasshoppers', 'fireflies', 'spiders'] },
+    { name: 'fireflies', off: ['fireflies'] },
+    { name: 'wildlife', off: ['wildlife'] },
+    { name: 'snowmen+leafkin', off: ['snowmen', 'leafkin'] },
+    { name: 'dragons', off: ['dragons'] },
+  ],
+}
+
+// The default battery (27 steps, just under two minutes): where the main thread's time goes once the frame sits a fixed distance above it
+// (_notes/perf-ledger.md). `animals` is always drilled, since its frame-ms saving shows only on top of a GPU cut.
 const GPU_GROUPS = [
   { name: 'trees', off: ['trees'], drill: [] },
-  // Main thread only (about 1 to 2 ms of it, no fill): worth nothing while the GPU holds the frame.
-  { name: 'animals', off: ['animals'], drill: [] },
+  { ...ANIMALS, always: true },
   { name: 'trees+animals', off: ['trees', 'animals'], drill: [] },
-  // The shipped 2 MSAA samples against 4 (reads NEGATIVE) and against none; each sample's `xrSamples` is the GL readback.
-  { name: 'msaa 4x', off: ['msaa4'], drill: [] },
-  { name: 'msaa off', off: ['msaa0'], drill: [] },
-  { name: 'cards', off: STACK.slice(0, 1), drill: [] },
-  { name: 'cards+water', off: STACK.slice(0, 3), drill: [] },
   { name: 'gpu stack', off: STACK, drill: [] },
   { name: 'gpu stack+animals', off: [...STACK, 'animals'], drill: [] },
   { name: 'rows', off: ROWS, drill: [], once: true },
@@ -56,17 +63,7 @@ const GPU_GROUPS = [
 // `?suite=full`: every layer group and its drills.
 const FULL_GROUPS = [
   { name: 'scatter', off: ['litter', 'boulders', 'ferns', 'grass', 'trees'], drill: ladder(['litter', 'boulders', 'ferns', 'grass', 'trees']) },
-  {
-    name: 'animals', off: ['animals'],
-    drill: [
-      { name: 'water critters', off: ['fish', 'frogs', 'crabs'] },
-      { name: 'insects', off: ['butterflies', 'grasshoppers', 'fireflies', 'spiders'] },
-      { name: 'fireflies', off: ['fireflies'] },
-      { name: 'wildlife', off: ['wildlife'] },
-      { name: 'snowmen+leafkin', off: ['snowmen', 'leafkin'] },
-      { name: 'dragons', off: ['dragons'] },
-    ],
-  },
+  ANIMALS,
   {
     name: 'sky+fire', off: ['aurora', 'clouds', 'precip', 'fire'],
     drill: [

@@ -42,6 +42,7 @@ export class Sheets {
     this.mesh.name = 'v2-sheets'
     this.mesh.frustumCulled = false
     this.mesh.count = 0
+    this.mesh.visible = false
     scene.add(this.mesh)
     this.worn = 0
   }
@@ -62,6 +63,7 @@ export class Sheets {
       }
     }
     this.mesh.count = this.worn = n
+    this.mesh.visible = n > 0
     this.mesh.instanceMatrix.needsUpdate = true
   }
 

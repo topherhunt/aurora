@@ -23,6 +23,8 @@ const DONE_SHOWN_MS = 12000
 const MAX_FRAMES = 1024
 // A sample runs past MEASURE_MS until it has this many frames, so a slow desktop still yields a p95.
 const MIN_FRAMES = 30
+// A stage's mean lap under this many ms is left out of its sample.
+const STAGE_FLOOR = 0.1
 
 const _pos = new THREE.Vector3()
 const _quat = new THREE.Quaternion()
@@ -279,7 +281,7 @@ export class PerfTrace {
     const sorted = Array.from(this.frameMs.subarray(0, n)).sort((a, b) => a - b)
     const mean = sorted.reduce((s, v) => s + v, 0) / n
     const stages = {}
-    for (const [k, v] of Object.entries(this.stages)) if (v / n >= SPIKES.floor) stages[k] = r2(v / n)
+    for (const [k, v] of Object.entries(this.stages)) if (v / n >= STAGE_FLOOR) stages[k] = r2(v / n)
     this.trace.samples.push({
       census: this.censusOut,
       // One frame's draws by layer and name, taken after the measured frames (perf-audit.js).
@@ -336,7 +338,7 @@ export class PerfTrace {
     }
     const guilty = GROUPS
       .map((g) => ({ g, saved: meanSaved(g.name) }))
-      .filter(({ saved }) => saved >= DRILL_MIN_MS)
+      .filter(({ g, saved }) => g.always || saved >= DRILL_MIN_MS)
       .sort((a, b) => b.saved - a.saved)
       .map(({ g }) => g.drill
         .map((d) => ({ kind: 'drill', name: `${g.name}/${d.name}`, off: d.off }))
