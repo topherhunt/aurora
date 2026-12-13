@@ -41,6 +41,8 @@ export const CRITTER_GLB = {
   lithian: 'creatures/lithian.glb',
   // The crystal lizard (tools/creatures/ship-chimeskink.mjs), on the lizard clip library. See render/chimeskinks.js.
   chimeskink: 'creatures/chimeskink.glb',
+  // The cave's wild card (tools/creatures/ship-rumpus.mjs), on its own rumpus clip library. See render/rumpuses.js.
+  rumpus: 'creatures/rumpus.glb',
 }
 export const critterLodUrl = (url, level) => url.replace(/\.glb$/, `-lod${level}.glb`)
 

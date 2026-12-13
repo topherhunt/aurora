@@ -170,7 +170,7 @@ for (const sys of SYSTEMS) {
   }
   const walkMs = performance.now() - t1
   check(stuck.length === 0, `${tag}: every walk and sump passes both ways on the built surface (${swum} steps swum)`, stuck.slice(0, 3).join('; '))
-  check(unchoked.length === 0, `${tag}: every rockfall stops her both ways`, unchoked.join(' '))
+  check(unchoked.length === 0, `${tag}: every cave-in stops her both ways`, unchoked.join(' '))
   check(walkMs / queries < 0.05, `${tag}: a walk step costs under 50 us`, `${((walkMs / queries) * 1000).toFixed(1)} us`)
 
   // The doors: arrival on dry floor with room to stand, and the exit within reach of it.

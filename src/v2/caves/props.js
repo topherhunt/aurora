@@ -19,6 +19,9 @@ const PEBBLE_M2 = 3
 const PEBBLE_STEP = 2
 // A cave-in's obstacle rows: one at its crest, and one on each flank where it is this tall.
 const CAVEIN_KNEE = 0.5
+// Metres past its obstacle rows' reach a cave-in's stretch of passage keeps from any other passage's line, and the height apart that two are on different floors.
+const CAVEIN_CLEAR = 1.5
+const CAVEIN_FLOORS = 6
 
 // Metres from (x, y, z), in air, to the first rock along the vertical `dir` (+1 up, -1 down), or `limit` if none: sphere-traced on the field, then bisected to 0.1 m.
 function reach(field, x, y, z, dir, limit) {
@@ -454,18 +457,36 @@ export function placeProps(graph, field, seed) {
       if (y !== null) stone(hit[0] + p.dz * side * r, y - 0.3 * r, hit[2] - p.dx * side * r, r)
     }
     if (e.choke === null) continue
-    const p = alongPts(e.pts, e.choke)
-    const col = columnAt(field, p.x, p.z, p.y + 1)
-    if (col === null) throw new Error(`caves/props: choke on edge ${e.i} is in rock`)
-    const reach = 2 * e.pts.reduce((m, q) => (Math.abs(q.s - e.choke) < Math.abs(m.s - e.choke) ? q : m)).w + 1
-    const wide = [0, 0]
-    for (let y = col.floor + 0.3; y < col.roof; y += 0.65) {
-      const half = [-1, 1].map((sd) => (rayRock(field, p.x, y, p.z, -p.dz * sd, 0, p.dx * sd, reach, hit) ? Math.hypot(hit[0] - p.x, hit[2] - p.z) : reach))
-      wide[0] = Math.max(wide[0], half[0]); wide[1] = Math.max(wide[1], half[1])
+    // The passage's cross-section at `s` metres along it: the pile's tiles across it, floor to roof.
+    const measure = (s) => {
+      const p = alongPts(e.pts, s)
+      const col = columnAt(field, p.x, p.z, p.y + 1)
+      if (col === null) throw new Error(`caves/props: choke on edge ${e.i} is in rock`)
+      const reach = 2 * e.pts.reduce((m, q) => (Math.abs(q.s - s) < Math.abs(m.s - s) ? q : m)).w + 1
+      const wide = [0, 0]
+      for (let y = col.floor + 0.3; y < col.roof; y += 0.65) {
+        const half = [-1, 1].map((sd) => (rayRock(field, p.x, y, p.z, -p.dz * sd, 0, p.dx * sd, reach, hit) ? Math.hypot(hit[0] - p.x, hit[2] - p.z) : reach))
+        wide[0] = Math.max(wide[0], half[0]); wide[1] = Math.max(wide[1], half[1])
+      }
+      return { p, col, reach, wide, tiles: caveinTiles(wide[0] + wide[1], col.roof - col.floor) }
     }
+    // Slid along the passage until both toes are on the stretch round the choke that no other passage comes near (a tall one's knee rows would cross a junction's other passages), and shortened along it if the stretch is still too short.
+    const free = e.pts.map((q) => !graph.edges.some((f) => f !== e && f.pts.some((r) => Math.abs(r.y - q.y) < CAVEIN_FLOORS && Math.hypot(r.x - q.x, r.z - q.z) < 2 * q.w + 1 + CAVEIN_CLEAR)))
+    const ci = e.pts.findIndex((q) => q.s >= e.choke)
+    if (!free[ci]) throw new Error(`caves/props: the choke on edge ${e.i} is near another passage`)
+    let i0 = ci, i1 = ci
+    while (i0 > 0 && free[i0 - 1]) i0--
+    while (i1 < e.pts.length - 1 && free[i1 + 1]) i1++
+    const lo = e.pts[i0].s, hi = e.pts[i1].s
+    let toe = CAVEIN.along * measure(e.choke).tiles[0].sz
+    const at = toe * 2 > hi - lo ? (lo + hi) / 2 : Math.min(hi - toe, Math.max(lo + toe, e.choke))
+    const { p, col, reach, wide, tiles } = measure(at)
+    toe = Math.min(at - lo, hi - at)
+    for (const t of tiles) t.sz = Math.min(t.sz, toe / CAVEIN.along)
+    globalThis.__caveinFit?.push({ edge: e.i, slid: at - e.choke, sz: tiles[0].sz, sy: tiles[0].sy, stretch: hi - lo })
     // Pitched to the floor's fall along it; an odd tile is turned end for end.
-    const rise = col.roof - col.floor, tiles = caveinTiles(wide[0] + wide[1], rise), L = CAVEIN.along * tiles[0].sz
-    const fore = alongPts(e.pts, e.choke + L / 2), aft = alongPts(e.pts, e.choke - L / 2)
+    const rise = col.roof - col.floor, L = CAVEIN.along * tiles[0].sz
+    const fore = alongPts(e.pts, at + L / 2), aft = alongPts(e.pts, at - L / 2)
     const pitch = fore === null || aft === null ? 0 : Math.max(-0.35, Math.min(0.35, -Math.atan2(fore.y - aft.y, L)))
     tiles.forEach((t, i) => {
       const u = t.u - wide[0], x = p.x - p.dz * u, z = p.z + p.dx * u, c = columnAt(field, x, z, p.y + 1)
@@ -474,13 +495,13 @@ export function placeProps(graph, field, seed) {
     })
     const knee = (CAVEIN.core + (1 - CAVEIN_KNEE / tiles[0].sy) * (CAVEIN.along - CAVEIN.core)) * tiles[0].sz
     for (const v of [-knee, knee]) {
-      const q = alongPts(e.pts, e.choke + v)
+      const q = alongPts(e.pts, at + v)
       if (q !== null) for (let u = -wide[0]; u <= wide[1]; u += 0.5) block(q.x - q.dz * u, q.z + q.dx * u, 0.4, q.y - 1, q.y + rise)
     }
     // Spill past its toe.
     for (let k = 0; k < 10; k++) {
       const v = (k % 2 === 0 ? 1 : -1) * rr(L - 0.5, L + 1.5), u = rr(-0.8, 0.8) * reach / 2
-      const x = p.x + p.dx * v - p.dz * u, z = p.z + p.dz * v + p.dx * u, q = alongPts(e.pts, e.choke + v)
+      const x = p.x + p.dx * v - p.dz * u, z = p.z + p.dz * v + p.dx * u, q = alongPts(e.pts, at + v)
       const y = q === null ? null : surface(field, x, z, q.y + 1, -1, 3)
       if (y !== null) { stone(x, y - 0.1, z, rr(0.12, 0.4)); strew(x, y, z) }
     }

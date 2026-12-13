@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Aurora -- cave-in</title>
+    <style>
+      body { margin: 0; overflow: hidden; background: #05080f; color: #cfe3ff; font: 12px/1.5 monospace; }
+      canvas { display: block; }
+      #panel { position: absolute; left: 10px; top: 10px; width: 380px; padding: 8px 10px; background: rgba(8,14,26,.88); border: 1px solid #2b4a72; border-radius: 3px; }
+      #panel .t { color: #eaf3ff; letter-spacing: .06em; }
+      #panel .s { color: #7f96b8; font-size: 11px; margin-bottom: 6px; }
+      input, button { font: inherit; color: #cfe3ff; background: #0e1726; border: 1px solid #2b4a72; border-radius: 3px; padding: 3px 5px; }
+      input { width: 52px; }
+      button { cursor: pointer; }
+      button.on { background: #1d3a5f; border-color: #4a7fbf; }
+      table { border-collapse: collapse; margin-top: 6px; width: 100%; }
+      td, th { padding: 1px 6px 1px 0; text-align: right; font-weight: normal; }
+      th { color: #7f96b8; }
+      td.bar { text-align: left; width: 45%; }
+      .bar span { display: inline-block; height: 8px; background: #4a7fbf; }
+      #stats { margin-top: 6px; color: #9fb4d4; }
+      .note { color: #7f96b8; font-size: 11px; margin-top: 6px; }
+    </style>
+  </head>
+  <body>
+    <div id="panel">
+      <div class="t">CAVE-IN</div>
+      <div class="s">the one pile every choke draws (src/v2/render/cavein.js), tiled to the passage by src/v2/caves/cavein.js, lit by a torch at your eye</div>
+      <label>wide <input type="number" id="wide" class="qa-wide" value="6" min="1" max="30" step="0.5" /></label>
+      <label>rise <input type="number" id="rise" class="qa-rise" value="6" min="1" max="20" step="0.5" /></label>
+      <div style="margin-top: 4px">
+        LOD <button class="qa-lod on" data-lod="auto">auto</button><button class="qa-lod" data-lod="0">0</button><button class="qa-lod" data-lod="1">1</button><button class="qa-lod" data-lod="2">2</button>
+        <button id="wire" class="qa-wire">wireframe</button>
+        <button id="walls" class="qa-walls on">walls</button>
+      </div>
+      <div id="stats" class="qa-stats"></div>
+      <table class="qa-tiers"></table>
+      <table class="qa-distance"></table>
+      <div class="note qa-census"></div>
+    </div>
+    <script type="module" src="/src/gen-cavein-main.js"></script>
+  </body>
+</html>

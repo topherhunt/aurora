@@ -1,0 +1,230 @@
+// The Rumpus (render/rumpuses.js): one in about a third of caves, on dry floor by a vein; it patrols on the rock, greets and follows her, freezes under her gaze, lectures and nods back, glares at a gem taken then charges, headbutts and grabs one, fetches a gift for a gem given, and cut, dies, bolts, scales the wall and sulks dropping pebbles. Then two clients in one cave, A the host and B a peer, the anchors handed across: where it is agrees, B's cut and gift are counted on A, and a blow A's Rumpus strikes B lands on B.
+//
+//   node scripts/check-rumpuses.mjs
+//
+// The drawing is not checked here: the sim runs alone, its clip lengths read from the clip specs.
+
+import fs from 'node:fs'
+import THREE from '../src/three-instance.js'
+import { planCave } from '../src/v2/caves/build.js'
+import { RULES, SOUNDS } from '../src/v2/audio/ambience.js'
+import { CaveHost } from '../src/v2/cave-host.js'
+import { CLIPS, GIFTS, RUMPUS, Rumpuses, hasRumpus, rumpusHome } from '../src/v2/render/rumpuses.js'
+import { wet } from '../src/v2/render/cave-spiders.js'
+
+let failures = 0
+function check(ok, title, detail = '') {
+  if (!ok) failures++
+  console.log(`${ok ? ' ok  ' : ' FAIL'} ${title}${detail ? `   ${detail}` : ''}`)
+}
+
+const OY = -2000
+const DT = 1 / 20
+const spec = (c) => JSON.parse(fs.readFileSync(new URL(`../tools/creatures/anim/clips/rumpus/${c}.json`, import.meta.url), 'utf8'))
+const DURATIONS = Object.fromEntries(CLIPS.map((c) => { const s = spec(c); return [c, s.duration ?? s.keys[s.keys.length - 1].t] }))
+const room = (plan) => ({ plan, oy: OY, group: new THREE.Group() })
+
+// Which caves have one.
+{
+  let n = 0
+  for (let seed = 0; seed < 2000; seed++) if (hasRumpus(seed)) n++
+  check(Math.abs(n / 2000 - RUMPUS.chance) < 0.04, `about ${(RUMPUS.chance * 100).toFixed(0)}% of caves have a Rumpus`, `${((n / 2000) * 100).toFixed(1)}%`)
+}
+const seeds = []
+for (let seed = 1; seeds.length < 4; seed++) if (hasRumpus(seed)) seeds.push(seed)
+const plans = seeds.map((seed) => planCave({ seed, entries: [{ x: 0, z: 0, dx: 1, dz: 0 }] }))
+const bare = planCave({ seed: [...Array(50).keys()].find((s) => !hasRumpus(s)), entries: [{ x: 0, z: 0, dx: 1, dz: 0 }] })
+check(rumpusHome(bare).length === 0, `seed ${bare.seed}: no Rumpus where hasRumpus says none`)
+for (const plan of plans) {
+  const homes = rumpusHome(plan)
+  check(JSON.stringify(homes) === JSON.stringify(rumpusHome(plan)), `seed ${plan.seed}: the same home every time`)
+  check(homes.length === 1 && homes.every((h) => h.ny >= 0.6 && !wet(plan, [h.x, h.y, h.z]) && Math.abs(plan.field.at(h.x, h.y, h.z)) < 0.05), `seed ${plan.seed}: one, on dry floor`, JSON.stringify(homes.map((h) => [h.x, h.y, h.z].map((v) => +v.toFixed(1)))))
+}
+
+const make = (plan, cave = null) => {
+  const r = new Rumpuses({ draw: false, cave })
+  r.durations = DURATIONS
+  r.setCave(room(plan))
+  return r
+}
+const plan = plans[0]
+const home = rumpusHome(plan)[0]
+/** `seconds` of frames with her eye at `eye` (world) and `gaze(s, t)` her head's { fx, fy, fz, ux, uy, uz } or null for looking away; `each(s, t)` after every frame. */
+function run(r, seconds, eye, { gaze = null, lures = [], feed = () => null, each = null, until = null } = {}) {
+  const s = r.list[0]
+  for (let t = 0; t < seconds; t += DT) {
+    const fx = s.p[0] - eye.x, fz = s.p[2] - eye.z, n = Math.hypot(fx, fz) || 1
+    const g = gaze?.(s, t) ?? { fx: -fx / n, fy: 0, fz: -fz / n, ux: 0, uy: 1, uz: 0 }
+    r.update(DT, eye, eye.y - 1.6, { lures, feed, gazes: [{ by: null, x: eye.x, y: eye.y, z: eye.z, ...g }] })
+    each?.(s, t)
+    if (until?.(s, t)) return t
+  }
+  return Infinity
+}
+const at = (x, z, y = home.y) => ({ x, y: y + 1.6 + OY, z })
+const toward = (s, eye) => {
+  const fx = s.p[0] - eye.x, fy = s.p[1] + OY - eye.y, fz = s.p[2] - eye.z, n = Math.hypot(fx, fy, fz)
+  return { fx: fx / n, fy: fy / n, fz: fz / n, ux: 0, uy: 1, uz: 0 }
+}
+const states = (r, seconds, eye, opts = {}) => { const seen = new Set(); run(r, seconds, eye, { ...opts, each: (s, t) => { seen.add(s.state); opts.each?.(s, t) } }); return seen }
+
+// Alone, out of its sight: it patrols on the rock and out of the water.
+{
+  const r = make(plan)
+  let off = 0, wetN = 0, moved = 0
+  const from = [...r.list[0].p]
+  run(r, 120, at(home.x, home.z, home.y + 20), { each: (s) => {
+    off = Math.max(off, Math.abs(plan.field.at(s.p[0], s.p[1], s.p[2])))
+    if (wet(plan, s.p)) wetN++
+    moved = Math.max(moved, Math.hypot(s.p[0] - from[0], s.p[2] - from[2]))
+  } })
+  check(off < 0.15 && wetN === 0, 'patrolling, it keeps to the rock and out of the water', `${off.toFixed(3)} m off, ${wetN} wet ticks`)
+  check(moved > 1 && moved < RUMPUS.homeM + 2, `it wanders off its spot and within ${RUMPUS.homeM} m of home`, `${moved.toFixed(1)} m`)
+}
+
+// Met: a greeting, then it follows her, and freezes while she looks at it.
+{
+  const r = make(plan), eye = at(home.x + 3, home.z)
+  const seen = states(r, 12, eye, { gaze: () => ({ fx: 0, fy: 0, fz: 1, ux: 0, uy: 1, uz: 0 }) })
+  check(seen.has('greet') && r.list[0].met, 'she is met with a greeting', [...seen].join(' '))
+  const followed = run(r, 60, eye, { gaze: () => ({ fx: 0, fy: 0, fz: 1, ux: 0, uy: 1, uz: 0 }), until: (s) => s.state === 'follow' })
+  check(followed < 60, 'then it follows her')
+  let froze = false, thawed = false
+  run(r, 20, eye, { gaze: (s) => toward(s, eye), until: (s) => (froze ||= s.state === 'freeze') })
+  run(r, 10, eye, { gaze: () => ({ fx: 0, fy: 0, fz: 1, ux: 0, uy: 1, uz: 0 }), until: (s) => (thawed = froze && s.state !== 'freeze') })
+  check(froze && thawed, 'it freezes under her gaze and moves on once she looks away')
+}
+
+// A lecture, her reply a nod, and it nods back; all it says is a known sound with an edge.
+{
+  const r = make(plan), eye = at(home.x + 3, home.z)
+  const voices = []
+  let nodded = false, from = Infinity
+  run(r, 600, eye, {
+    gaze: (s, t) => {
+      if (s.state !== 'reply') return { fx: 0, fy: 0, fz: 1, ux: 0, uy: 1, uz: 0 }
+      if (from === Infinity) from = t
+      const p = (t - from < 0.3 ? -20 : 0) * Math.PI / 180
+      return { fx: Math.cos(p), fy: Math.sin(p), fz: 0, ux: -Math.sin(p), uy: Math.cos(p), uz: 0 }
+    },
+    each: () => r.voices(voices),
+    until: (s) => (nodded ||= s.state === 'nodback'),
+  })
+  check(from < Infinity, 'it lectures, and waits for her reply')
+  check(nodded, 'her nod is nodded back')
+  check(voices.length > 0 && voices.every((v) => SOUNDS[v.sound] && RULES[v.rule]?.edge > 0), 'every voice a known sound on a rule with an edge', `${voices.length} said`)
+}
+
+// A gem taken: a glare; a second: a charge, a headbutt of headbuttHp, a gem grabbed, then it flees.
+{
+  const r = make(plan), eye = at(home.x + 3, home.z)
+  run(r, 4, eye)
+  r.gemTaken(eye.x, eye.y - 1.6, eye.z)
+  check(r.list[0].state === 'glare', 'a gem taken near it gets a glare')
+  run(r, 6, eye)
+  r.gemTaken(eye.x, eye.y - 1.6, eye.z)
+  const blows = [], grabs = []
+  const seen = states(r, 12, eye, { each: () => { blows.push(...r.drainBlows()); grabs.push(...r.drainGrabs()) } })
+  check(seen.has('charge') && seen.has('headbutt'), 'a second gets a charge and a headbutt', [...seen].join(' '))
+  check(blows.length === 1 && blows[0].hp === RUMPUS.headbuttHp, `the headbutt costs her ${RUMPUS.headbuttHp} hp`, JSON.stringify(blows.map((b) => b.hp)))
+  check(grabs.length === 1 && seen.has('flee'), 'it grabs a gem back and flees', `${grabs.length} grabbed`)
+}
+
+// A gem given: it fetches a gift and drops it at her feet.
+{
+  const r = make(plan), eye = at(home.x + 3, home.z)
+  run(r, 4, eye)
+  const ruby = { kind: 'ruby', x: 0, y: 0, z: 0, by: null }
+  let fed = 0
+  const drops = []
+  const seen = states(r, 90, eye, {
+    lures: [ruby],
+    feed: (l) => { fed++; ruby.x = 1e4; return { kind: l.kind, count: 1 } },
+    each: (s) => {
+      if (fed === 0) { const h = r._head(s); ruby.x = h[0]; ruby.y = h[1] + OY + 0.1; ruby.z = h[2] }
+      drops.push(...r.drainDrops())
+    },
+  })
+  check(fed === 1 && seen.has('fetch') && seen.has('return'), 'a gem held to it is taken, and a gift fetched', [...seen].join(' '))
+  check(drops.length === 1 && GIFTS.includes(drops[0].kind), 'and dropped for her', JSON.stringify(drops.map((d) => d.kind)))
+}
+
+// Cut: it dies; leaned over, it bolts, scales the wall and sulks overhead, dropping pebbles.
+{
+  const r = make(plan), eye = at(home.x + 3, home.z)
+  run(r, 4, eye)
+  r.hurt(r.list[0].id)
+  check(r.list[0].state === 'dead' && r.list[0].clip === 'death', 'cut, it dies theatrically')
+  const s = r.list[0]
+  run(r, 3, eye)
+  const lean = at(s.p[0] + 0.5, s.p[2], s.p[1])
+  const drops = []
+  const seen = states(r, 60, lean, { each: () => drops.push(...r.drainDrops()) })
+  check(seen.has('bolt') && seen.has('scale') && seen.has('sulk'), 'leaned over, it bolts, scales the wall and sulks', [...seen].join(' '))
+  check(drops.length > 0 && drops.every((d) => d.kind === 'pebble'), 'sulking, it drops pebbles', `${drops.length}`)
+}
+
+// Two clients: A the host, B a peer.
+{
+  const ids = { a: 'aaaa', b: 'bbbb' }
+  const who = { a: new CaveHost().whoOf(ids.a), b: new CaveHost().whoOf(ids.b) }
+  const A = make(plan, new CaveHost()), B = make(plan, new CaveHost())
+  let t = 0, longest = 0, fields = 0
+  const lures = { a: [], b: [] }, fed = { a: 0, b: 0 }
+  const drained = { a: [], b: [] }
+  function frame(pa, pb) {
+    t += DT
+    const players = [{ x: pa.x, y: pa.y, z: pa.z, feet: pa.y - 1.6, who: who.a }, { x: pb.x, y: pb.y, z: pb.z, feet: pb.y - 1.6, who: who.b }]
+    A.cave.set(who.a, true, players, t)
+    B.cave.set(who.b, false, players, t)
+    const look = { fx: 0, fy: 0, fz: 1, ux: 0, uy: 1, uz: 0 }
+    const gazes = [{ by: null, ...pa, ...look }, { by: ids.b, ...pb, ...look }]
+    A.update(DT, pa, pa.y - 1.6, { lures: lures.a, feed: () => null, gazes })
+    B.update(DT, pb, pb.y - 1.6, { lures: lures.b, feed: (l) => { fed.b++; l.x = 1e4; return { kind: l.kind, count: 1 } }, gazes: [{ by: null, ...pb, ...look }] })
+    const sa = [], sb = []
+    A.pending(sa); B.pending(sb)
+    for (const a of [...sa, ...sb]) {
+      const stamped = [...a]
+      stamped[8] = 'c'.repeat(24)
+      longest = Math.max(longest, JSON.stringify(stamped).length)
+      fields = Math.max(fields, a.length)
+    }
+    for (const a of sa) B.apply(a)
+    for (const a of sb) A.apply(a)
+    drained.a.push(...A.drainBlows()); drained.b.push(...B.drainBlows())
+  }
+  const pa = at(home.x + 30, home.z), pb = at(home.x + 3, home.z)
+  let worst = 0
+  for (let i = 0; i < 20 * 60; i++) {
+    frame(pa, pb)
+    if (i > 40) worst = Math.max(worst, Math.hypot(A.list[0].p[0] - B.list[0].p[0], A.list[0].p[1] - B.list[0].p[1], A.list[0].p[2] - B.list[0].p[2]))
+  }
+  check(worst < 1, 'over a minute of following B, A and B see it within a metre of the same place', `${worst.toFixed(2)} m`)
+  check(A.list[0].who === who.b && B.list[0].who === who.b, 'both see it go for B, the one it met')
+  // A gem B takes, twice (A hears of the mining): the blow lands on B, none on A.
+  A.gemTaken(pb.x, pb.y - 1.6, pb.z)
+  for (let i = 0; i < 20 * 6; i++) frame(pa, pb)
+  A.gemTaken(pb.x, pb.y - 1.6, pb.z)
+  for (let i = 0; i < 20 * 12; i++) frame(pa, pb)
+  check(drained.b.length === 1 && drained.b[0].hp === RUMPUS.headbuttHp && drained.a.length === 0, 'its headbutt on B is a blow on B\'s client, not on A\'s', `B ${drained.b.length}, A ${drained.a.length}`)
+  // B's gift: B's client hands it over and A, told, sends it fetching.
+  for (let i = 0; i < 20 * 20; i++) frame(pa, pb)
+  const ruby = { kind: 'ruby', x: 0, y: 0, z: 0, by: null }
+  lures.b.push(ruby)
+  lures.a.push({ ...ruby, by: ids.b })
+  let fetched = false
+  for (let i = 0; i < 20 * 90 && !fetched; i++) {
+    if (fed.b === 0) { const h = B._head(B.list[0]); ruby.x = h[0]; ruby.y = h[1] + OY + 0.1; ruby.z = h[2]; Object.assign(lures.a[0], { x: ruby.x, y: ruby.y, z: ruby.z }) } else lures.a.length = 0
+    frame(pa, pb)
+    fetched = A.list[0].state === 'fetch' || A.list[0].state === 'return'
+  }
+  check(fed.b === 1 && fetched && (A.list[0].gifts & 15) === 1, 'B\'s gem given is counted on A, which sends it fetching', `fed ${fed.b}, gifts ${A.list[0].gifts}`)
+  // B's cut: counted on A, and both see it dead.
+  B.hurt(B.list[0].id)
+  for (let i = 0; i < 10; i++) frame(pa, pb)
+  check(A.list[0].state === 'dead' && B.list[0].state === 'dead' && A.list[0].hurts === 1, 'B\'s cut is counted on A, and both see it die', `${A.list[0].state} ${B.list[0].state}`)
+  check(fields <= 24 && longest <= 256, 'every anchor fits the relay', `${fields} fields, ${longest} bytes`)
+}
+
+console.log(failures === 0 ? '\nAll Rumpus checks pass.' : `\n${failures} Rumpus check(s) FAILED.`)
+process.exit(failures === 0 ? 0 : 1)

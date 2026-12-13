@@ -142,6 +142,10 @@ export const SOUNDS = {
   chimeskinkPurr: 'sounds/chimeskink-purr.mp3',
   chimeskinkShatter: 'sounds/chimeskink-shatter.mp3',
   chimeskinkSleep: 'sounds/chimeskink-sleep.mp3',
+  rumpusSquawk: 'sounds/rumpus-squawk.mp3',
+  rumpusMutter: 'sounds/rumpus-mutter.mp3',
+  rumpusShriek: 'sounds/rumpus-shriek.mp3',
+  rumpusDeath: 'sounds/rumpus-death.mp3',
   dreaperChatter1: 'sounds/dreaper-chatter-1.mp3',
   dreaperChatter2: 'sounds/dreaper-chatter-2.mp3',
   dreaperChatter3: 'sounds/dreaper-chatter-3.mp3',
@@ -204,6 +208,7 @@ export const FOOTFALLS = {
   wyvern: { walk: [0, 0.5], run: [0, 0.5] },
   bird: { walk: [0, 0.5], run: [0, 0.5] },
   lithian: { stomp: [0.25, 0.75] },
+  rumpus: { walk: [0, 0.06, 0.5, 0.56], run: [0, 0.04, 0.5, 0.54] },
 }
 // The legs a library's footfalls are heard from, where not all of them: a Lithian lands only its front feet, so its four-beat stomp sounds as slow as its bulk.
 export const HEARD_FEET = { lithian: ['frontLeft', 'frontRight'] }
@@ -269,6 +274,9 @@ export const RULES = {
   // A Chimeskink's (render/chimeskinks.js) chimes, carrying through a cave ahead of it, and its other voices.
   chimeskinkChime: { reach: 40, near: 2, edge: 20, level: 0.5, gain: [0.85, 1.0], cave: 0.5 },
   chimeskinkVoice: { reach: 30, near: 2, edge: 12, level: 0.8, gain: [0.85, 1.0], cave: 0.5 },
+  // The Rumpus's (render/rumpuses.js) voice, and its patter: the animals' footfall clip, pitched up as for a body twice its length.
+  rumpusVoice: { reach: 35, near: 2, edge: 12, level: 0.9, gain: [0.85, 1.0], cave: 0.5 },
+  rumpusPatter: { reach: 25, near: 1, edge: 10, size: 2.2, level: 0.4, max: 0.6, deep: 0.5, jitter: 0.1, gain: [0.7, 1.0] },
   dreaperScream: { reach: 60, near: 8, edge: 20, level: 1.0, gain: [0.9, 1.0], cave: 0.5 },
   // A townsperson's scream fleeing a dragon, heard across the town.
   humanScream: { reach: 50, near: 4, edge: 15, level: 0.9, gain: [0.85, 1.0] },

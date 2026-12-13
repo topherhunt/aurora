@@ -394,6 +394,17 @@ const ANIMALS = [
     description:
       'a cat-sized lizard of faceted ice-blue crystal, a back of crystal spines, a fat tail and tiny quick legs, glowing softly',
   },
+  {
+    id: 'rumpus',
+    label: 'Rumpus',
+    rigType: 'quadruped',
+    // Nose to tail fan: a dog-sized sprawl.
+    sizeM: 1.1,
+    texPx: TEX_PX_MAX,
+    // Meshed by TRELLIS.2 and rigged by hand (rig-rumpus.mjs); design/48-cave-creatures.md.
+    description:
+      'a dog-sized sprawling salamander in sunset red-orange with teal spots, a wide grinning maw, a huge tropical-bird crest and a feathered tail fan',
+  },
 ]
 
 // --- the village -------------------------------------------------------------
