@@ -102,6 +102,24 @@ console.log("a peer's ride")
   const U = room()
   U.apply(ridden(WILD.spawn + 10, 0), 100)
   check(!U.live.has(key), 'but not while their anchor has it out of her range')
+  const town = (x, z) => ['ws:town:3:1', 100, x, 0, z, 0, -1, 'ridden', 'peer', 1.5, 3, 1, 0, 90, 0, null, null]
+  const asleep = room()
+  const owed = []
+  Object.assign(asleep, { lend: () => null, returned: (k) => owed.push(k) })
+  asleep.apply(town(10, 5), 100)
+  const t = asleep.live.get('town:3:1')
+  check(t !== undefined && t.tack && !t.lent && t.by === 'peer' && t.state === 'ridden' && t.pose.x === 10 && t.pose.size === 1.5, "a town's strider a peer rides, its town asleep here: saddled, under them where their anchor has it", t ? `${t.state} by ${t.by} at ${t.pose.x}, ${t.pose.z}` : 'no body')
+  const rail = { key: 'town:3:1', pose: { x: 400, y: 0, z: 0, heading: 0 }, size: 1.5 }
+  asleep.lend = () => rail
+  asleep.apply(town(11, 5), 101)
+  check(asleep.live.get('town:3:1') === t && t.lent && t.pose.x !== rail.pose.x, 'its town waking here, the rail copy is lent to it and it stays under them')
+  asleep.inner = { release() {} }
+  asleep._drop(t, false)
+  check(owed.length === 1 && !asleep.away.has('town:3:1'), 'and only so is it owed back to the town when it goes', JSON.stringify(owed))
+  const far = room()
+  Object.assign(far, { lend: () => null })
+  far.apply(town(WILD.spawn + 10, 0), 100)
+  check(!far.live.has('town:3:1'), 'but none while their anchor has it out of her range')
   const V = room()
   V.apply([`ws:${key}`, 100, 300, 0, 0, 0, -1, 'shy', 'peer', 1.5, 0, 1, 0, 90, 0, 80, 99.5], 100)
   check(V.scars.get(key)?.hp === 80 && V.scars.get(key).at === 99.5, "a peer's singeing is kept, though the body is out of her range", JSON.stringify(V.scars.get(key)))

@@ -33,7 +33,7 @@ const TIN_MIN = 256
 const SUB = 16
 const N = CHUNK_RES * SUB + 1
 const GRID_TRIS = CHUNK_RES * CHUNK_RES * 2
-const BANDS = [0, 150, 1000, 3000, Infinity]
+const BANDS = [0, 10, 150, 1000, 3000, Infinity]
 const BUILD_CAM = { x: 0, y: 5000, z: 0 }
 
 const hm = await Heightmap.read({ path: new URL('../public/world/height.png', import.meta.url), metaPath: new URL('../public/world/height.json', import.meta.url) })

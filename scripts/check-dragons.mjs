@@ -1328,7 +1328,7 @@ const samePose = (a, b) => a.x === b.x && a.y === b.y && a.z === b.z && a.headin
   until(() => dr.live.phase !== 'growl', GROWL_S + 0.1)
   check(dr.live.phase === 'charge', 'and past BITE_M it charges again', dr.live.phase)
   const anchors = d.pending()
-  check(anchors.length > 0 && anchors.every((a) => a[7] === 'aggro' && a[8] === null && typeof a[10] === 'string') && anchors.every((a, i) => i === 0 || a[1] - anchors[i - 1][1] >= AGGRO_ANCHOR_S - 1e-9 || a[10] !== anchors[i - 1][10]), `it owes the room an aggro anchor every AGGRO_ANCHOR_S ${AGGRO_ANCHOR_S} s and on each phase, carrying the phase`, `${anchors.length} anchors`)
+  check(anchors.length > 0 && anchors.every((a) => a[7] === 'aggro' && a[8] === null && Number.isInteger(a[10])) && anchors.every((a, i) => i === 0 || a[1] - anchors[i - 1][1] >= AGGRO_ANCHOR_S - 1e-9 || a[10] !== anchors[i - 1][10]), `it owes the room an aggro anchor every AGGRO_ANCHOR_S ${AGGRO_ANCHOR_S} s and on each phase, carrying the phase`, `${anchors.length} anchors`)
   // She runs off at half again its charge: it pursues, losing ground, and past GIVE_UP_M gives her up and flies home.
   let gained = 0
   until(() => { her.x += 1.5 * CHARGE_MPS * DT; gained = Math.max(gained, dr.speed); return dr.live === null }, 60)
@@ -1516,16 +1516,21 @@ const samePose = (a, b) => a.x === b.x && a.y === b.y && a.z === b.z && a.headin
   A.update(her.x, her.y, her.z, now)
   B.update(her.x, her.y, her.z, now)
   const a = A.byKey.get(keyOf(site)), b = B.byKey.get(keyOf(site))
-  let worst = 0, sent = 0
+  let worst = 0, sent = 0, refused = 0
   for (let i = 0; i < 6 * 60; i++) {
     now += DT
     her.x += 0.5 * CHARGE_MPS * DT
     A.update(her.x, her.y, her.z, now, [], { her, striders: [] })
     B.update(her.x, her.y, her.z, now)
-    for (const an of A.pending()) { const s = an.slice(); s[8] = 'peerA'; B.apply(s, now); sent++ }
+    for (const an of A.pending()) {
+      // The relay (server/src/main.js validAnchor) drops an anchor with anything but a number or null past its ninth field.
+      if (an.slice(9).some((v) => v !== null && !Number.isFinite(v))) refused++
+      const s = JSON.parse(JSON.stringify(an)); s[8] = 'peerA'; B.apply(s, now); sent++
+    }
     if (i > 60) worst = Math.max(worst, Math.hypot(a.x - b.x, a.z - b.z))
   }
   check(b.state === 'aggro' && b.live.by === 'peerA' && b.live.phase === a.live.phase && b.clip === a.clip && B.pending().length === 0 && b.roarCue === 1, 'a peer\'s client puts its dragon on the chase from the anchors, in the same phase and clip, roaring once, owing nothing', `B ${b.state} ${b.live?.phase}, A ${a.live?.phase}`)
+  check(sent > 0 && refused === 0, 'every chase anchor is one the relay passes on', `${refused} of ${sent} refused`)
   check(worst < 1.5, 'and trails the steering client\'s dragon within a metre and a half', `${fmt(worst)} m at worst, ${sent} anchors`)
   const mine = born()
   mine.update(her.x, her.y, her.z, now - 0.5)

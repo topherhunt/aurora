@@ -58,7 +58,7 @@ export const WILD = {
     // Scared (WILD.shy) with her on its back, it bolts at a full run straight away from the crab or spider for `bolt` m, deaf to her stick.
     bolt: [6, 10],
     // Her eye `eye` m over the seat, the seat's height followed over `lift` s (shortening with speed), and a stride's bob of `bob` m at a walk, `gallop` as often at a run.
-    eye: 0.75, lift: 0.35, bob: 0.035, gallop: 0.25,
+    eye: 1.0, lift: 0.35, bob: 0.035, gallop: 0.25,
     // Water over `draft` m (times its size over the mean) floats it, `draft` under the surface (to its chest, the rider's toes wet): it swims at `stroke` of `speed` m/s across the stick past `push` (`back` backing), weaving `sway` rad each side of her course, a side every `weave` s, and dips deeper (never through the bed) once a stroke, each stroke rolling its depth from `duck` m (the deepest to its chin) and its length from `paddle` s, splashes every `splash` s and swooshes every `swoosh` s under way. Pushed at such water it stops at the edge and squawks every `squawk` s, at `odds` a squawk balking (backing off `balk` s, then a shake at `shake` odds), and goes in once pushed there `coax` s all told; out on dry ground again it shakes. Left afloat it drifts at `drift` m/s, turning up to `veer` rad every `wander` s, and makes for the shore after `adrift` s. Afloat, ridden or not, a river carries it at `current` m/s at full flow weight (WalkSurface.flowAt).
     swim: { draft: 1.3, speed: 2.8, stroke: [0.35, 1], back: -0.8, sway: [0.12, 0.3], weave: [2, 4], duck: [0.2, 0.5], paddle: [1.1, 1.9], splash: [1.5, 4], swoosh: [1.5, 3.5], squawk: [0.8, 1.6], odds: 0.4, balk: 0.6, shake: 0.6, coax: [3, 6], drift: 0.35, veer: 1.2, wander: [2, 5], adrift: [20, 40], current: 0.5 },
   },
@@ -299,7 +299,8 @@ export class WildStriders {
   _body(key, home, base, tack) {
     const h = keyHash(key)
     const m = Object.assign(mountFields(base * (this.bond.grown.get(key) ?? 1), key), {
-      id: this.ids++, key, tack, home: { x: home.x, z: home.z }, posts: null, hash: h, phase: (h % 1000) / 1000 * WILD.grid, seg: null,
+      // lent: a town's strider its town lent this layer (townsfolk.js lend), owed back when it goes.
+      id: this.ids++, key, tack, lent: false, home: { x: home.x, z: home.z }, posts: null, hash: h, phase: (h % 1000) / 1000 * WILD.grid, seg: null,
       state: 'calm', fell: null, t: 0, voice: 0, cue: 0, hit: false, lure: null, moving: false, by: null, anchor: null, sendAt: 0, way: headway(), err: { x: 0, z: 0, h: 0 }, v: 0, run: 0, singe: 0, red: false, aim: 0,
       // Room time this client took it live from calm (apply's tie-break), and (a peer's ridden copy) until its relayed shake ends.
       since: 0, shake: 0, trip: null,
@@ -339,7 +340,7 @@ export class WildStriders {
     this.inner.release(m)
     this.live.delete(m.key)
     if (m.fell !== null) return
-    if (m.tack) this.returned(m.key)
+    if (m.tack) { if (m.lent) this.returned(m.key) }
     else if (stillHome) this.away.add(m.key)
   }
 
@@ -352,6 +353,7 @@ export class WildStriders {
   _lent({ key, pose, size }) {
     if (this.live.has(key)) throw new Error(`WildStriders: ${key} is already out`)
     const m = this._body(key, pose, size / (this.bond.grown.get(key) ?? 1), true)
+    m.lent = true
     m.pose.y = pose.y
     m.pose.heading = pose.heading
     return m
@@ -1039,7 +1041,7 @@ export class WildStriders {
    * size, t, tamed, aim, since, shake, hp, hurtAt]` (hp and hurtAt null for one
    * never singed). A live one puts the body live on that
    * peer's player where the anchor has it (a town's strider a peer rides lent
-   * here first); a rejoin calms it where the anchor had it. One ridden by her
+   * here first where its town is awake, else saddled on its own); a rejoin calms it where the anchor had it. One ridden by her
    * keeps its own; so does one live on this client, unless the peer took it
    * live first (`since`, both clients having taken it at once) or rides it.
    */
@@ -1063,15 +1065,17 @@ export class WildStriders {
     let m = this.live.get(key)
     // Felled, the update loop lays it down.
     if (this._dead(key)) return
-    if (!m && mode !== 'rejoin' && key.startsWith('town:') && this.loaded) {
+    const near = this.booted && now - T < ANCHOR_STALE_S && Math.hypot(anchor[2] - this.feet.x, anchor[4] - this.feet.z) <= WILD.spawn
+    if (key.startsWith('town:') && mode !== 'rejoin' && this.loaded && !(m && m.lent)) {
       const lent = this.lend(key)
-      if (lent) {
-        m = this._body(key, lent.pose, lent.size / (this.bond.grown.get(key) ?? 1), true)
-        m.pose.y = lent.pose.y
-        m.pose.heading = lent.pose.heading
+      if (m && lent) m.lent = true
+      else if (lent) m = this._lent(lent)
+      else if (!m && near) {
+        // Its town asleep here, or the strider off its rail: its rail copy is lent on a later anchor once the town has it tied.
+        m = this._body(key, { x: anchor[2], z: anchor[4] }, anchor[9] / (this.bond.grown.get(key) ?? 1), true)
       }
     }
-    if (!m && mode !== 'rejoin' && !key.startsWith('town:') && this.booted && now - T < ANCHOR_STALE_S && Math.hypot(anchor[2] - this.feet.x, anchor[4] - this.feet.z) <= WILD.spawn) {
+    if (!m && mode !== 'rejoin' && !key.startsWith('town:') && near) {
       // Live on a peer near her yet let go here (_drop's away), or homed out of her range: _scan would never bring it back under them.
       const [ix, iz] = key.split(',').map(Number)
       const home = this._home(ix, iz)

@@ -45,6 +45,11 @@ const remember = (anchor, now) => {
   for (const [k, a] of heard) if (a[1] < now - CHAPTER_S) heard.delete(k)
 }
 
+// The relay drops, without a word to anyone, an anchor with anything but a number or null past its ninth field (server/src/main.js validAnchor).
+function checkFields(a) {
+  for (let i = 9; i < a.length; i++) if (a[i] !== null && !Number.isFinite(a[i])) throw new Error(`CreatureNet: ${a[0]} field ${i} is ${JSON.stringify(a[i])}, which the relay drops`)
+}
+
 export const DROP = 'drop'
 // A drop is named to the millimetre on both sides of the wire -- by the layer
 // before it makes the key, and by the anchor that carries it -- so the key two
@@ -104,6 +109,7 @@ export class CreatureNet {
     const now = this.clock.seconds
     const me = this.netplay.id
     for (const anchor of out) {
+      checkFields(anchor)
       if (me !== null && me !== undefined) { const own = anchor.slice(); own[8] = me; remember(own, now) }
       if (this.netplay.sendAnchor(anchor)) this.stats.sent++
       else this.stats.dropped++

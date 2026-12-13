@@ -275,6 +275,13 @@ export const DRAGON_HP = 150
 const HURT_SUFFIX = ':h'
 export const HER = 'her'
 const AGGRO_CLIP = { swoop: 'fly', land: 'fly', spot: 'alert', charge: 'walk', chomp: 'eat', growl: 'alert' }
+// An aggro anchor carries its phase as an index into this: the relay drops any anchor with a word past its ninth field.
+const AGGRO_PHASES = Object.keys(AGGRO_CLIP)
+const phaseOf = (a) => {
+  const phase = AGGRO_PHASES[a[10]]
+  if (phase === undefined) throw new Error(`Dragons: an aggro anchor with no phase: ${JSON.stringify(a)}`)
+  return phase
+}
 const NO_QUARRY = { her: null, striders: [] }
 
 const roll = (rand, [lo, hi]) => lerp(lo, hi, rand())
@@ -1526,7 +1533,8 @@ export class Dragons {
   _trail(d, now) {
     const a = d.live.anchor
     if (now - a[1] >= ANCHOR_STALE_S) { this._unlive(d, now); return }
-    const [, T, ax, ay, az, ah, , , , v, phase] = a
+    const [, T, ax, ay, az, ah, , , , v] = a
+    const phase = phaseOf(a)
     if (phase !== d.live.phase) this._phase(d, phase, now)
     const f = Math.min(1, TICK_S / CORRECT_S)
     const t = now - T
@@ -1550,7 +1558,7 @@ export class Dragons {
   /** This dragon's anchor at `now`: what any client needs to resume it, a chase's phase last. */
   _anchor(d, now, mode) {
     const a = [d.key, now, d.x, d.y, d.z, d.heading, -1, mode, null, d.speed]
-    if (mode === 'aggro') a.push(d.live.phase)
+    if (mode === 'aggro') a.push(AGGRO_PHASES.indexOf(d.live.phase))
     return a
   }
 
@@ -1592,7 +1600,7 @@ export class Dragons {
       d.live.anchor = anchor
     } else if (mode === 'aggro') {
       d.rec.tick = tickOf(now)
-      this._aggro(d, null, by, now, anchor[10])
+      this._aggro(d, null, by, now, phaseOf(anchor))
       d.live.anchor = anchor
     } else if (mode === 'rejoin') {
       d.rec.tick = tickOf(T)
@@ -1628,7 +1636,7 @@ export class Dragons {
     } else if (mode === 'aggro') {
       // A chase this client steers keeps its own quarry: two clients' chases of one dragon each play out at home.
       if (d.live && d.live.mode === 'aggro' && d.live.by === null) return
-      if (!d.live || d.live.mode !== 'aggro') this._aggro(d, null, by, now, anchor[10])
+      if (!d.live || d.live.mode !== 'aggro') this._aggro(d, null, by, now, phaseOf(anchor))
       d.live.anchor = anchor
       d.live.by = by
     } else if (mode === 'rejoin') {

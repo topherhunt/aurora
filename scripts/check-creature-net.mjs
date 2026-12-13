@@ -53,6 +53,10 @@ net.update()
 netplay.open = true
 net.update()
 check(netplay.anchors.length === 1 && netplay.lured.length === 1 && net.stats.dropped === 2, 'with the relay shut what is owed is dropped, not queued', `${net.stats.dropped} dropped`)
+animals.owed.push(['st:1,2:0', 500, 0, 0, 0, 0, 0, 0, null, 1, 'swoop'])
+let worded = null
+try { net.update() } catch (e) { worded = e.message }
+check(worded !== null && worded.includes('field 10') && netplay.anchors.length === 1, 'an anchor with a word past its ninth field, which the relay would drop, throws rather than going out', worded ?? 'sent')
 
 // In: routed by the key's first word, own echoes dropped, a strange prefix said once.
 const warns = []
