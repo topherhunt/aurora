@@ -3,7 +3,7 @@
 import THREE from '../../three-instance.js'
 import { lazyLoad } from '../lazy-load.js'
 import { mulberry32 } from '../../sim/mathx.js'
-import { buildNet } from '../caves/route.js'
+import { MOUTH_CLEAR_M, buildNet, fromDoors } from '../caves/route.js'
 import { GEMS, veinList } from '../caves/veins.js'
 import { FELL, SINGE, redAt, reddened } from '../singe.js'
 import { CRITTER_GLB, critterTier } from './critters.js'
@@ -60,19 +60,20 @@ const _pos = new THREE.Vector3()
 const _pose = { x: 0, y: 0, z: 0, h: 0 }
 const _scl = new THREE.Vector3()
 
-/** Where `plan` puts its dreapers: [{ gem, at, leash }], `gem` the guarded vein's id, `at` the net vertex it starts on, `leash` the Set of vertices it patrols. Share of all the gems, dealt to those a dreaper can reach; deterministic from the seed. */
+/** Where `plan` puts its dreapers: [{ gem, at, leash }], `gem` the guarded vein's id, `at` the net vertex past MOUTH_CLEAR_M in it starts on, `leash` the Set of vertices it patrols. Share of all the gems, dealt to those a dreaper can reach from past MOUTH_CLEAR_M; deterministic from the seed. */
 export function dreaperHomes(plan, net = buildNet(plan.graph), ways = dryWays(plan, net)) {
   const rand = mulberry32((plan.seed ^ 0xd4ea) >>> 0)
+  const walk = fromDoors(net, plan.doors), past = (v) => walk[v] >= MOUTH_CLEAR_M
   const gems = veinList(plan).filter((v) => GEMS.includes(v.kind))
   const open = []
   for (const v of gems) {
     const anchor = nearWay(net, ways, v.x, v.floor, v.z)
-    if (Math.hypot(net.x[anchor] - v.x, net.y[anchor] - v.floor, net.z[anchor] - v.z) <= DREAPER.anchorM) open.push({ v, anchor, deal: -Math.log(1 - rand()) / v.path ** DREAPER.deep })
+    if (past(anchor) && Math.hypot(net.x[anchor] - v.x, net.y[anchor] - v.floor, net.z[anchor] - v.z) <= DREAPER.anchorM) open.push({ v, anchor, deal: -Math.log(1 - rand()) / v.path ** DREAPER.deep })
   }
   open.sort((a, b) => a.deal - b.deal)
   return open.slice(0, Math.round(gems.length * DREAPER.share)).map(({ v, anchor }) => {
-    const leash = [...within(net, ways, anchor, DREAPER.leashM)]
-    return { gem: v.id, at: leash[Math.floor(rand() * leash.length)], leash: new Set(leash) }
+    const leash = [...within(net, ways, anchor, DREAPER.leashM)], starts = leash.filter(past)
+    return { gem: v.id, at: starts[Math.floor(rand() * starts.length)], leash: new Set(leash) }
   })
 }
 

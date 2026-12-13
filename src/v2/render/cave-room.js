@@ -58,6 +58,8 @@ export const CAVE_AIR = { density: 0.022, color: [0, 0, 0] }
 // While she flies (update's `flying`), the light every surface gets at least, with no fog and every chunk drawn, so she can see the whole layout she is crossing.
 const FLY_LIT = 0.1
 export const CAVE_MURK = { density: 0.32, color: [0.004, 0.012, 0.014] }
+// A mushroom under `pickM` tall is picked as taken.js kind `kind` (cave-caps.js).
+export const CAP = { kind: 'cavecap', pickM: 1 }
 
 // Metres the boulders' stone tile covers on the cave rock.
 const STONE_M = 2.2
@@ -400,7 +402,7 @@ function cellarDoor() {
 }
 
 // The forest's mushroom species at mesh tier `tier` (mushroom-bank.js), capped from the cave sheet, each with a `cap` attribute (1 on the cap) and its built height and spread.
-function mushroomGeometries(tier) {
+export function mushroomGeometries(tier) {
   return mushroomVariants().map((v, i) => {
     const g = buildMushroom({ ...mushroomParams(v, 0xca7e + i * 101, tier), capLayer: LAYER.MUSHROOM_CAP_CAVE })
     const layer = g.getAttribute('texLayer').array
@@ -755,7 +757,7 @@ export class CaveRoom {
   // The one way a placeProps kind is drawn (bar UNLADDERED): `rows` of props kinds `kinds` (place as _rows), each drawn by one of `rungs`, [geometry, material] pairs finest first, as `tier(i, size, d, prev)` says from the row's size (metres: `box`, the first rung's extents unless the overworld measures the kind by others, as placed), its distance and its last rung: a rung index, or rungs.length for none. _pick culls a row past CULL_M or outside the drawn regions before its tier is asked, as the rock round it is culled.
   _ladder(kinds, rungs, rows, place, tier, box = new THREE.Box3().setFromBufferAttribute(rungs[0][0].getAttribute('position')).getSize(new THREE.Vector3())) {
     this.ladderKinds.push(...kinds)
-    if (rows.length === 0) { for (const [g] of rungs) g.dispose(); return }
+    if (rows.length === 0) { for (const [g] of rungs) g.dispose(); return null }
     const meshes = rungs.map(([g, material]) => {
       const mesh = new THREE.InstancedMesh(g, material, rows.length)
       for (const k in ROW_ATTRS) g.setAttribute(k, new THREE.InstancedBufferAttribute(new Float32Array(rows.length * ROW_ATTRS[k]), ROW_ATTRS[k]))
@@ -777,7 +779,9 @@ export class CaveRoom {
       if (field.owner < 0) throw new Error(`CaveRoom: the ${kinds[0]} at (${x.toFixed(1)}, ${y.toFixed(1)}, ${z.toFixed(1)}) is in no prim's reach`)
       region[i] = field.prims[field.owner].region
     }
-    this.ladders.push({ src, n: rows.length, meshes, size, region, rung: new Int8Array(rows.length).fill(rungs.length), tier })
+    const ladder = { src, n: rows.length, meshes, size, region, rung: new Int8Array(rows.length).fill(rungs.length), tier, hidden: new Uint8Array(rows.length) }
+    this.ladders.push(ladder)
+    return ladder
   }
 
   // Every ladder's rows at cave-local eye (x, y, z) packed into the meshes of the rungs they are drawn at.
@@ -787,7 +791,7 @@ export class CaveRoom {
     for (const l of this.ladders) {
       const none = l.meshes.length, fill = l.meshes.map(() => 0), m = l.src.matrix
       for (let i = 0; i < l.n; i++) {
-        if (!on[l.region[i]]) { l.rung[i] = none; continue }
+        if (!on[l.region[i]] || l.hidden[i]) { l.rung[i] = none; continue }
         const d = Math.hypot(m[i * 16 + 12] - x, m[i * 16 + 13] - y, m[i * 16 + 14] - z)
         const r = (l.rung[i] = d > CULL_M ? none : l.tier(i, l.size[i], d, l.rung[i]))
         if (r >= none) continue
@@ -857,11 +861,13 @@ export class CaveRoom {
     }, (i, s, d) => (d < GRASS_TUNING.BLADE_DRAW_RADIUS ? 0 : 1))
 
     // Mushrooms: the forest's species grown large, a glowing cap lit from within. Each species is one ladder, the forest's (mushrooms.js): its two mesh tiers and then its card.
+    // One under CAP.pickM tall is hers to pick (`caps`, cave-caps.js); one picked this session (taken.js) grows nowhere.
     const tiers = [mushroomGeometries(0), mushroomGeometries(1)], variants = mushroomVariants()
+    this.caps = []
     tiers[0].forEach(({ geometry, height, spread }, species) => {
       const rows = props.mush.filter((m) => Math.floor(m.seed * variants.length) === species)
       const card = mushroomCard(impostorCardExtents({ width: spread, height }), variants[species].impostorLayer)
-      this._ladder(['mush'], [[geometry, this.mushMaterial], [tiers[1][species].geometry, this.mushMaterial], [card, this.mushCardMaterial]], rows, (m) => {
+      const ladder = this._ladder(['mush'], [[geometry, this.mushMaterial], [tiers[1][species].geometry, this.mushMaterial], [card, this.mushCardMaterial]], rows, (m) => {
         tmpS.set(...m.up).normalize()
         tmpQ.setFromUnitVectors(tmpP.set(0, 1, 0), tmpS).multiply(tmpQ2.setFromEuler(tmpE.set(m.lean, m.yaw, 0, 'YXZ')))
         tmpP.set(m.x, m.y, m.z).addScaledVector(tmpS, -0.04)
@@ -870,6 +876,11 @@ export class CaveRoom {
         const lit = this._rock(m.x, m.y, m.z)
         return m.glow ? { color: [0.35, 0.35, 0.35], emit: m.glow.map((c) => c * (m.giant ? 0.9 : 0.7)), lit } : { color: [0.7, 0.7, 0.7], lit }
       }, (i, s, d, prev) => ladderTier(distAt(s, LOD_DEG), MUSHROOM_STEPS, MUSHROOM_STEPS.length, d, prev), new THREE.Vector3(spread, height, spread))
+      rows.forEach((m, i) => {
+        if (m.h >= CAP.pickM) return
+        this.caps.push({ m, ladder, i, species })
+        if (taken.has(CAP.kind, m.x, m.z)) ladder.hidden[i] = 1
+      })
     })
 
     // Ruins: blocks, a lintel spanning its gap, each gone past an overworld prop's cull for its size.
@@ -965,6 +976,12 @@ export class CaveRoom {
   setMined(mined) {
     this.mined = mined
     this.veins.setMined(mined)
+  }
+
+  /** Cap `c` of `caps` picked: gone from the rock at the next pick. */
+  hideCap(c) {
+    c.ladder.hidden[c.i] = 1
+    this.pickEye = null
   }
 
   /** Chalk lump `i` picked up: gone from the floor. */

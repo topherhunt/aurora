@@ -1,4 +1,4 @@
-// The Rumpus (render/rumpuses.js): one in about a third of caves, on dry floor by a vein; it patrols on the rock, greets and follows her, freezes under her gaze, lectures and nods back, glares at a gem taken then charges, headbutts and grabs one, fetches a gift for a gem given, and cut, dies, bolts, scales the wall and sulks dropping pebbles. Then two clients in one cave, A the host and B a peer, the anchors handed across: where it is agrees, B's cut and gift are counted on A, and a blow A's Rumpus strikes B lands on B.
+// The Rumpus (render/rumpuses.js): about three a cave, on dry floor by a vein, apart and 100 m or more in from every mouth by path; it patrols on the rock, greets and follows her, freezes under her gaze, lectures and nods back, glares at a gem taken then charges, headbutts and grabs one, fetches a gift for a gem given, and cut, dies, bolts, scales the wall and sulks dropping pebbles. Then two clients in one cave, A the host and B a peer, the anchors handed across: where it is agrees, B's cut and gift are counted on A, and a blow A's Rumpus strikes B lands on B.
 //
 //   node scripts/check-rumpuses.mjs
 //
@@ -9,7 +9,9 @@ import THREE from '../src/three-instance.js'
 import { planCave } from '../src/v2/caves/build.js'
 import { RULES, SOUNDS } from '../src/v2/audio/ambience.js'
 import { CaveHost } from '../src/v2/cave-host.js'
-import { CLIPS, GIFTS, RUMPUS, Rumpuses, hasRumpus, rumpusHome } from '../src/v2/render/rumpuses.js'
+import { CLIPS, GIFTS, RUMPUS, Rumpuses, rumpusHomes } from '../src/v2/render/rumpuses.js'
+import { MOUTH_CLEAR_M, fromDoors, nearestVertex, shortest } from '../src/v2/caves/route.js'
+import { netsOf } from '../src/v2/render/stalkers.js'
 import { wet } from '../src/v2/render/cave-spiders.js'
 
 let failures = 0
@@ -24,22 +26,24 @@ const spec = (c) => JSON.parse(fs.readFileSync(new URL(`../tools/creatures/anim/
 const DURATIONS = Object.fromEntries(CLIPS.map((c) => { const s = spec(c); return [c, s.duration ?? s.keys[s.keys.length - 1].t] }))
 const room = (plan) => ({ plan, oy: OY, group: new THREE.Group() })
 
-// Which caves have one.
+// Where they live: a cave's walk in from its doors, then each home on dry floor, apart and that far in.
+const plans = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((seed) => planCave({ seed, entries: [{ x: 0, z: 0, dx: 1, dz: 0 }] }))
 {
-  let n = 0
-  for (let seed = 0; seed < 2000; seed++) if (hasRumpus(seed)) n++
-  check(Math.abs(n / 2000 - RUMPUS.chance) < 0.04, `about ${(RUMPUS.chance * 100).toFixed(0)}% of caves have a Rumpus`, `${((n / 2000) * 100).toFixed(1)}%`)
+  const { net } = netsOf(plans[0]), walk = fromDoors(net, plans[0].doors), cost = shortest(net, net.nodeV[plans[0].doors[0].node]).cost
+  let over = 0
+  for (let v = 0; v < walk.length; v++) if (walk[v] > cost[v] + 1e-6 || (walk[v] === Infinity) !== (cost[v] === Infinity)) over++
+  check(over === 0, 'the walk in from a lone door is never longer than its route, and reaches what the route reaches', `${over} of ${walk.length} vertices`)
 }
-const seeds = []
-for (let seed = 1; seeds.length < 4; seed++) if (hasRumpus(seed)) seeds.push(seed)
-const plans = seeds.map((seed) => planCave({ seed, entries: [{ x: 0, z: 0, dx: 1, dz: 0 }] }))
-const bare = planCave({ seed: [...Array(50).keys()].find((s) => !hasRumpus(s)), entries: [{ x: 0, z: 0, dx: 1, dz: 0 }] })
-check(rumpusHome(bare).length === 0, `seed ${bare.seed}: no Rumpus where hasRumpus says none`)
+let count = 0
 for (const plan of plans) {
-  const homes = rumpusHome(plan)
-  check(JSON.stringify(homes) === JSON.stringify(rumpusHome(plan)), `seed ${plan.seed}: the same home every time`)
-  check(homes.length === 1 && homes.every((h) => h.ny >= 0.6 && !wet(plan, [h.x, h.y, h.z]) && Math.abs(plan.field.at(h.x, h.y, h.z)) < 0.05), `seed ${plan.seed}: one, on dry floor`, JSON.stringify(homes.map((h) => [h.x, h.y, h.z].map((v) => +v.toFixed(1)))))
+  const homes = rumpusHomes(plan), { net } = netsOf(plan), walk = fromDoors(net, plan.doors)
+  count += homes.length
+  const inM = (h) => { const v = nearestVertex(net, h.x, h.y, h.z); return walk[v] - Math.hypot(net.x[v] - h.x, net.y[v] - h.y, net.z[v] - h.z) }
+  const apart = homes.every((h, i) => homes.every((o, k) => k === i || Math.hypot(o.x - h.x, o.y - h.y, o.z - h.z) >= RUMPUS.apartM))
+  check(JSON.stringify(homes) === JSON.stringify(rumpusHomes(plan)), `seed ${plan.seed}: the same homes every time`)
+  check(homes.length <= RUMPUS.perCave[1] && apart && homes.every((h) => h.ny >= 0.6 && !wet(plan, [h.x, h.y, h.z]) && Math.abs(plan.field.at(h.x, h.y, h.z)) < 0.05 && inM(h) >= MOUTH_CLEAR_M), `seed ${plan.seed}: ${homes.length}, on dry floor, apart, ${MOUTH_CLEAR_M} m or more in`, homes.map((h) => inM(h).toFixed(0)).join(' '))
 }
+check(count / plans.length > 2.4, 'about three a cave', (count / plans.length).toFixed(2))
 
 const make = (plan, cave = null) => {
   const r = new Rumpuses({ draw: false, cave })
@@ -47,8 +51,8 @@ const make = (plan, cave = null) => {
   r.setCave(room(plan))
   return r
 }
-const plan = plans[0]
-const home = rumpusHome(plan)[0]
+const plan = plans.find((p) => rumpusHomes(p).length > 0)
+const home = rumpusHomes(plan)[0]
 /** `seconds` of frames with her eye at `eye` (world) and `gaze(s, t)` her head's { fx, fy, fz, ux, uy, uz } or null for looking away; `each(s, t)` after every frame. */
 function run(r, seconds, eye, { gaze = null, lures = [], feed = () => null, each = null, until = null } = {}) {
   const s = r.list[0]

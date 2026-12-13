@@ -90,6 +90,33 @@ export function shortest(net, from) {
   return { cost, prev }
 }
 
+// No creature is seated nearer than this to a mouth, walking in.
+export const MOUTH_CLEAR_M = 100
+const doorMemo = new WeakMap()
+
+/** Walking metres in from the nearest of `doors` to each vertex of `net`, a flooded passage at its length; Infinity where none reaches. Memoized per net. */
+export function fromDoors(net, doors) {
+  if (doorMemo.has(net)) return doorMemo.get(net)
+  const cost = new Float64Array(net.x.length).fill(Infinity), heap = new Heap()
+  for (const d of doors) { cost[net.nodeV[d.node]] = 0; heap.push(0, net.nodeV[d.node]) }
+  while (heap.size > 0) {
+    const [c, v] = heap.pop()
+    if (c > cost[v]) continue
+    for (const [u] of net.adj[v]) {
+      const w = c + Math.hypot(net.x[u] - net.x[v], net.y[u] - net.y[v], net.z[u] - net.z[v])
+      if (w < cost[u]) { cost[u] = w; heap.push(w, u) }
+    }
+  }
+  doorMemo.set(net, cost)
+  return cost
+}
+
+/** Whether (x, y, z) is MOUTH_CLEAR_M or more in from every door of `plan`: its nearest vertex's walk, less how far off that vertex it lies. */
+export function pastMouths(plan, net, x, y, z) {
+  const v = nearestVertex(net, x, y, z)
+  return fromDoors(net, plan.doors)[v] - Math.hypot(net.x[v] - x, net.y[v] - y, net.z[v] - z) >= MOUTH_CLEAR_M
+}
+
 /** The vertices from `from` to `to` as { x, y, z } points, `from` first, in cave-local metres; `prev` from shortest(). */
 export function walkBack(net, prev, to) {
   const out = []

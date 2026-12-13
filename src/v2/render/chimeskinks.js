@@ -9,6 +9,7 @@ import { CaveAnchors, CaveHost, FRESH_S, GUESS_S, LAG_MAX_S, RESEND_S, SNAP_M, c
 import { rayRock } from '../caves/chalk.js'
 import { columnAt } from '../caves/props.js'
 import { GEMS } from '../caves/veins.js'
+import { MOUTH_CLEAR_M, fromDoors, pastMouths } from '../caves/route.js'
 import { WALK } from '../walk.js'
 import { CRITTER_GLB, critterTier } from './critters.js'
 import { loadSkinnedAsset, makePuppetMaterials, makeSettledMaterial } from './puppet.js'
@@ -117,17 +118,16 @@ const norm = (v) => { const l = Math.hypot(v[0], v[1], v[2]); return l < 1e-9 ? 
 const between = (rand, [lo, hi]) => lo + (hi - lo) * rand()
 const unit = (v) => norm(v) ?? [0, 1, 0]
 
-/** Where `plan` seats its Chimeskinks: [{ x, y, z, nx, ny, nz }] on dry floor, cave-local, the first in the room nearest a mouth so one is in earshot early. Deterministic from the seed. */
+/** Where `plan` seats its Chimeskinks: [{ x, y, z, nx, ny, nz }] on dry floor past MOUTH_CLEAR_M in, cave-local, the first in the room the shortest walk past that so one is in earshot early. Deterministic from the seed. */
 export function chimeskinkHomes(plan) {
   const C = CHIMESKINK, { graph, field, seed } = plan
   const rand = mulberry32((seed ^ 0xc41e) >>> 0)
   const { net, ways } = netsOf(plan)
   const dens = dreaperHomes(plan, net, ways).map((d) => [net.x[d.at], net.z[d.at]])
-  const mouths = graph.nodes.filter((n) => n.kind === 'mouth')
-  const rooms = graph.nodes.filter((n) => n.kind !== 'mouth')
+  const walk = fromDoors(net, plan.doors)
+  const rooms = graph.nodes.filter((n) => n.kind !== 'mouth' && walk[net.nodeV[n.i]] >= MOUTH_CLEAR_M)
   if (rooms.length === 0) return []
-  const off = (n) => Math.min(...mouths.map((m) => Math.hypot(m.x - n.x, m.z - n.z)))
-  const first = rooms.reduce((a, b) => (off(b) < off(a) ? b : a))
+  const first = rooms.reduce((a, b) => (walk[net.nodeV[b.i]] < walk[net.nodeV[a.i]] ? b : a))
   const want = C.perCave[0] + Math.floor(rand() * (C.perCave[1] - C.perCave[0] + 1))
   const out = [], at = [0, 0, 0], g = [0, 0, 0]
   const tryRoom = (n, clear) => {
@@ -135,7 +135,7 @@ export function chimeskinkHomes(plan) {
       const [x, z] = inNode(n, rand() * Math.PI * 2, Math.sqrt(rand()) * 0.7)
       const col = columnAt(field, x, z, n.y + 1)
       if (col === null || !seat(field, x, col.floor + 0.05, z, at, g, SEAT_M)) continue
-      if (-g[1] < FLOOR_NY || wet(plan, at)) continue
+      if (-g[1] < FLOOR_NY || wet(plan, at) || !pastMouths(plan, net, at[0], at[1], at[2])) continue
       if (dens.some(([dx, dz]) => Math.hypot(dx - at[0], dz - at[2]) < clear) || out.some((o) => Math.hypot(o.x - at[0], o.z - at[2]) < C.apartM)) continue
       out.push({ x: at[0], y: at[1], z: at[2], nx: -g[0], ny: -g[1], nz: -g[2] })
       return true

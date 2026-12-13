@@ -7,7 +7,7 @@
 import THREE from '../src/three-instance.js'
 import { planCave } from '../src/v2/caves/build.js'
 import { GEMS, veinList } from '../src/v2/caves/veins.js'
-import { buildNet, shortest } from '../src/v2/caves/route.js'
+import { MOUTH_CLEAR_M, buildNet, fromDoors, shortest } from '../src/v2/caves/route.js'
 import { columnAt } from '../src/v2/caves/props.js'
 import { rayRock } from '../src/v2/caves/chalk.js'
 import { SINGE } from '../src/v2/singe.js'
@@ -51,6 +51,7 @@ for (const plan of plans) {
   const net = buildNet(plan.graph)
   const homes = dreaperHomes(plan, net)
   check(JSON.stringify(homes.map((h) => [h.gem, h.at])) === JSON.stringify(dreaperHomes(plan, net).map((h) => [h.gem, h.at])), `seed ${plan.seed}: the same dreapers every time`)
+  check(homes.every((h) => fromDoors(net, plan.doors)[h.at] >= MOUTH_CLEAR_M), `seed ${plan.seed}: each starts ${MOUTH_CLEAR_M} m or more in from the mouths, walking`)
   const gl = veinList(plan).filter((v) => GEMS.includes(v.kind))
   gems += gl.length
   for (const v of gl) gemPath += v.path

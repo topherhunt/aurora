@@ -14,6 +14,8 @@ export const EAT = {
   chanterelle: { s: 300, inS: 3, outS: 3, m: 10, rgba: [0, 0, 0, 0.45] },
   // The ghost cap (skeletons.js grows it by the bone-folk): pale and floaty, falls free and her lob under `lift` of gravity.
   ghost: { s: 15, inS: 2, outS: 3, lift: 0.25, rgba: [0.78, 0.9, 1, 0.24] },
+  // A cave cap (cave-caps.js): its harm, and one of `effects` at random: her lit torches put out, blind under black, the cave lit as when she flies, or sparks over every creature, ore and gem.
+  cavecap: { effects: ['douse', 'blind', 'clear', 'sparks'], s: 60, inS: 3, outS: 3, rgba: [0, 0, 0, 1] },
   pulseHz: 0.6,
 }
 
@@ -29,7 +31,7 @@ export const MUSHROOMS = ['ink cap', 'parasol', 'fly agaric', 'porcini', 'chante
 export function edible(rec) {
   if (rec === null) return false
   if (rec.kind === 'mushroom' && !MUSHROOMS.includes(rec.name)) throw new Error(`edible: no mushroom named ${rec.name}`)
-  return rec.kind === 'carrot' || rec.kind === 'fish' || rec.kind === 'candy' || rec.kind === 'mushroom' || rec.kind === 'ghostcap'
+  return rec.kind === 'carrot' || rec.kind === 'fish' || rec.kind === 'candy' || rec.kind === 'mushroom' || rec.kind === 'ghostcap' || rec.kind === 'cavecap'
 }
 
 /** 0..1 for an effect `e` begun `t` s ago: in over e.inS, held to e.s, out over e.outS. */
@@ -68,15 +70,21 @@ export class Effects {
     this.agaric = -Infinity
     this.chanterelle = -Infinity
     this.ghost = -Infinity
+    this.cave = { blind: -Infinity, clear: -Infinity, sparks: -Infinity }
     this.porcini = []
     this._tint = [0, 0, 0, 0]
   }
 
-  /** What eating the thing `rec` does now: { heal, harm, sound } for main.js to carry out. */
-  eat(rec) {
+  /** What eating the thing `rec` does now: { heal, harm, sound, effect } for main.js to carry out, `effect` a cave cap's EAT.cavecap effect or null. `rand` draws that effect. */
+  eat(rec, rand = Math.random) {
     if (!edible(rec)) throw new Error(`Effects.eat: ${rec && rec.kind} is not food`)
-    if (rec.kind === 'ghostcap') { this.ghost = this.t; return { heal: 0, harm: 0, sound: 'zoomBack' } }
-    if (rec.kind !== 'mushroom') return { heal: EAT.heal, harm: 0, sound: null }
+    if (rec.kind === 'ghostcap') { this.ghost = this.t; return { heal: 0, harm: 0, sound: 'zoomBack', effect: null } }
+    if (rec.kind === 'cavecap') {
+      const effect = EAT.cavecap.effects[Math.floor(rand() * EAT.cavecap.effects.length)]
+      if (effect !== 'douse') this.cave[effect] = this.t
+      return { heal: 0, harm: EAT.harm, sound: null, effect }
+    }
+    if (rec.kind !== 'mushroom') return { heal: EAT.heal, harm: 0, sound: null, effect: null }
     let sound = null
     switch (rec.name) {
       case 'ink cap': this._resize(0.5); sound = 'zoom'; break
@@ -85,7 +93,7 @@ export class Effects {
       case 'porcini': this.porcini.push(this.t); break
       case 'chanterelle': this.chanterelle = this.t; break
     }
-    return { heal: 0, harm: EAT.harm, sound }
+    return { heal: 0, harm: EAT.harm, sound, effect: null }
   }
 
   _resize(k) {
@@ -123,6 +131,7 @@ export class Effects {
   /** Every timed effect gone, her size kept: a revival. */
   clear() {
     this.agaric = this.chanterelle = this.ghost = -Infinity
+    this.cave.blind = this.cave.clear = this.cave.sparks = -Infinity
     this.porcini.length = 0
   }
 
@@ -141,13 +150,22 @@ export class Effects {
   /** Whether the ghost cap holds her up: falls free, her lob lighter. */
   get floating() { return this.t - this.ghost < EAT.ghost.s + EAT.ghost.outS }
 
+  /** 0..1, a cave cap's blindness. */
+  get blind() { return level(EAT.cavecap, this.t - this.cave.blind) }
+
+  /** Whether a cave cap lights the cave for her as when she flies. */
+  get clearSight() { return this.t - this.cave.clear < EAT.cavecap.s }
+
+  /** 0..1, a cave cap's sparks over the cave's creatures, ores and gems. */
+  get sparking() { return level(EAT.cavecap, this.t - this.cave.sparks) }
+
   /** What a blow does to her: halved for every porcini she is under, from the frame after it was eaten, so its own harm lands whole. */
   get guard() {
     const P = EAT.porcini
     return Math.pow(P.guard, this.porcini.filter((t0) => this.t > t0 && this.t - t0 < P.s).length)
   }
 
-  /** The wash over her sight, [r, g, b, a], each effect laid over the last: the porcini's brown, the agaric's green, the chanterelle's black, the ghost cap's pale. */
+  /** The wash over her sight, [r, g, b, a], each effect laid over the last: the porcini's brown, the agaric's green, the chanterelle's black, the ghost cap's pale, a cave cap's blindness. */
   get tint() {
     const out = this._tint
     out[0] = out[1] = out[2] = out[3] = 0
@@ -158,6 +176,7 @@ export class Effects {
     over(out, EAT.agaric.rgba, this.seeing * EAT.agaric.rgba[3] * pulse)
     over(out, EAT.chanterelle.rgba, this.dread * EAT.chanterelle.rgba[3])
     over(out, EAT.ghost.rgba, this.ghostly * EAT.ghost.rgba[3] * pulse)
+    over(out, EAT.cavecap.rgba, this.blind * EAT.cavecap.rgba[3])
     if (out[3] > 0) for (let i = 0; i < 3; i++) out[i] /= out[3]
     return out
   }

@@ -2,8 +2,10 @@ import THREE from '../../three-instance.js'
 import { mulberry32 } from '../../sim/mathx.js'
 import { rayRock, gradient } from '../caves/chalk.js'
 import { columnAt } from '../caves/props.js'
+import { pastMouths } from '../caves/route.js'
 import { taken, TOLERANCE_M } from '../taken.js'
 import { WALK } from '../walk.js'
+import { netsOf } from './stalkers.js'
 import { MESH_TIER, STRIDE, GAIT, AMP_EASE_S, REAR_RAD, SINK, TINT_DARK, TINT_BROWN, FLEE_HASTE, STALL_S, bakeLegs } from './spiders.js'
 
 // The cave spiders (design/39-caves.md §10), three breeds of the one spider: giants a couple of metres across on the walls and ceilings of the caverns and chambers, and medium and small ones on the walls and floors of every room but a mouth. They never attack her. Her body within fleeM of one makes it flee, further off than the woods' spiders let her come; one on the move rustles (voices); a torch near a giant stops it, it rears and hisses, then backs away from the light, facing it, until the light is far. Each has HP for the fight (hurt, onDeath), and one under PICK_M across can be picked up (pickAt, take, release), held as the woods' 'spider' (main.js).
@@ -35,8 +37,6 @@ export const SPIDER = {
   giants: 40,
   // Room for this many she lets go besides the seated ones.
   spare: 16,
-  // No giant within this many metres of a mouth as the crow flies; nodes this big (rx) take 1 to 3, chambers 0 to 1.
-  mouthM: 50,
   // Crawlers seated per square metre of a room's plan: a cave seats about a thousand, a dozen of them awake about her.
   perM2: { medium: 0.002, small: 0.006 },
 }
@@ -144,15 +144,14 @@ export function inNode(n, a, u) {
   return [n.x + lx * c - lz * s, n.z + lx * s + lz * c]
 }
 
-/** Where the plan seats giants: [{ x, y, z, nx, ny, nz }] on walls and ceilings of its caverns and chambers, cave-local; deterministic from the seed. */
+/** Where the plan seats giants: [{ x, y, z, nx, ny, nz }] on walls and ceilings of its caverns (1 to 3) and chambers (0 to 1) past MOUTH_CLEAR_M in, cave-local; deterministic from the seed. */
 export function spiderHomes(plan) {
   const { graph, field, seed } = plan
   const rand = mulberry32((seed ^ 0x51d3) >>> 0)
-  const mouths = graph.nodes.filter((n) => n.kind === 'mouth')
+  const { net } = netsOf(plan)
   const out = []
   for (const n of graph.nodes) {
     if (n.kind !== 'cavern' && n.kind !== 'chamber') continue
-    if (mouths.some((m) => Math.hypot(m.x - n.x, m.z - n.z) < SPIDER.mouthM)) continue
     const count = n.kind === 'cavern' ? 1 + Math.floor(rand() * 3) : rand() < 0.4 ? 1 : 0
     for (let k = 0; k < count && out.length < SPIDER.giants; k++) {
       for (let tries = 0; tries < 30; tries++) {
@@ -167,7 +166,7 @@ export function spiderHomes(plan) {
         const g = [0, 0, 0]
         if (Math.abs(field.at(hit[0], hit[1], hit[2])) > 0.35 || gradient(field, hit[0], hit[1], hit[2], g) === 0) continue
         const nrm = [-g[0], -g[1], -g[2]]
-        if (nrm[1] > FLOOR_NY || field.at(hit[0] + nrm[0] * ROOM_M, hit[1] + nrm[1] * ROOM_M, hit[2] + nrm[2] * ROOM_M) >= 0) continue
+        if (nrm[1] > FLOOR_NY || field.at(hit[0] + nrm[0] * ROOM_M, hit[1] + nrm[1] * ROOM_M, hit[2] + nrm[2] * ROOM_M) >= 0 || !pastMouths(plan, net, hit[0], hit[1], hit[2])) continue
         out.push({ x: hit[0], y: hit[1], z: hit[2], nx: nrm[0], ny: nrm[1], nz: nrm[2] })
         break
       }
@@ -176,10 +175,11 @@ export function spiderHomes(plan) {
   return out
 }
 
-/** Where the plan seats the medium and small crawlers: [{ breed, x, y, z, nx, ny, nz }] on the floors (three in five) and walls of every room but a mouth, dry, cave-local; deterministic from the seed. */
+/** Where the plan seats the medium and small crawlers: [{ breed, x, y, z, nx, ny, nz }] on the floors (three in five) and walls of every room but a mouth, dry, past MOUTH_CLEAR_M in, cave-local; deterministic from the seed. */
 export function crawlerHomes(plan) {
   const { graph, field, seed } = plan
   const rand = mulberry32((seed ^ 0x7c19) >>> 0)
+  const { net } = netsOf(plan)
   const out = []
   const at = [0, 0, 0], g = [0, 0, 0], hit = [0, 0, 0]
   for (const n of graph.nodes) {
@@ -196,7 +196,7 @@ export function crawlerHomes(plan) {
           if (rand() < 0.6) {
             if (!seat(field, x, col.floor + 0.05, z, at, g, tol)) continue
           } else if (!rayRock(field, x, col.floor + 0.2 + rand() * 1.2, z, Math.cos(a), 0, Math.sin(a), 30, hit) || !seat(field, hit[0], hit[1], hit[2], at, g, tol)) continue
-          if (-g[1] < -0.3 || wet(plan, at) || field.at(at[0] - g[0] * 0.4, at[1] - g[1] * 0.4, at[2] - g[2] * 0.4) >= 0) continue
+          if (-g[1] < -0.3 || wet(plan, at) || field.at(at[0] - g[0] * 0.4, at[1] - g[1] * 0.4, at[2] - g[2] * 0.4) >= 0 || !pastMouths(plan, net, at[0], at[1], at[2])) continue
           out.push({ breed, x: at[0], y: at[1], z: at[2], nx: -g[0], ny: -g[1], nz: -g[2] })
           break
         }

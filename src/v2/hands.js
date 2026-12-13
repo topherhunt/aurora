@@ -369,8 +369,9 @@ export class Hands {
   /**
    * Every lit thing in the room -- hers in a hand, loose, a peer's -- as `{ rec, x, y, z, hand, id }`, the point `tipOf(rec)` (in the thing's
    * own frame, at unit scale) carried to the world; `hand` is the key of one she holds, `id` the netId of a loose one or the peer's id.
+   * `shines(rec)` says what counts as lit.
    */
-  litTips(tipOf, out) {
+  litTips(tipOf, out, shines = (rec) => rec.lit) {
     out.length = 0
     const at = (item, k, extra) => {
       _c.copy(item.off).multiplyScalar(k).applyQuaternion(item.q)
@@ -379,9 +380,9 @@ export class Hands {
       _v.copy(tipOf(item.rec)).multiply(_s).applyQuaternion(item.q).add(_p)
       out.push({ rec: item.rec, x: _v.x, y: _v.y, z: _v.z, hand: null, id: null, ...extra })
     }
-    for (const hand of this.hands.values()) if (hand.held?.rec.lit) at(hand.held, this._drawn(hand), { hand: hand.key })
-    for (const item of this.loose) if (item.rec.lit) at(item, 1, { id: item.netId })
-    for (const [peer, held] of this.peerHeld) for (const entry of held) if (entry?.item && entry.item.rec.lit && entry.item.y !== UNPLACED_Y) at(entry.item, 1, { id: peer })
+    for (const hand of this.hands.values()) if (hand.held && shines(hand.held.rec)) at(hand.held, this._drawn(hand), { hand: hand.key })
+    for (const item of this.loose) if (shines(item.rec)) at(item, 1, { id: item.netId })
+    for (const [peer, held] of this.peerHeld) for (const entry of held) if (entry?.item && shines(entry.item.rec) && entry.item.y !== UNPLACED_Y) at(entry.item, 1, { id: peer })
     return out
   }
 

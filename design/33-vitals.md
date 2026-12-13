@@ -34,7 +34,7 @@ Her pose carries `asleep` while she sleeps. When she and every peer in the room 
 
 ## Eating
 
-A carrot, a fish or one of the five mushrooms is food (`edible`). Held within 0.16 of her metres of her mouth (a point 7 cm under and 6 cm ahead of the eyes) for 2 s in the headset, or with the left button held 2 s on a desktop, it is eaten (`Bites`). On a desktop the held thing slides to the bottom middle of the view as the bite runs, and a press held over 300 ms on food is not a click when it lets go. Eating plays `action-eat.mp3`. A creature eating from her hand (`Hands.eatLure`) plays it where the lure was, at 0.7 rate for a strider or a stag.
+A carrot, a fish, one of the five mushrooms or a cave cap is food (`edible`). Held within 0.16 of her metres of her mouth (a point 7 cm under and 6 cm ahead of the eyes) for 2 s in the headset, or with the left button held 2 s on a desktop, it is eaten (`Bites`). On a desktop the held thing slides to the bottom middle of the view as the bite runs, and a press held over 300 ms on food is not a click when it lets go. Eating plays `action-eat.mp3`. A creature eating from her hand (`Hands.eatLure`) plays it where the lure was, at 0.7 rate for a strider or a stag.
 
 A carrot or a fish heals 10 HP. Every mushroom harms 10 HP, then (`Effects`, stepped each frame):
 
@@ -42,6 +42,7 @@ A carrot or a fish heals 10 HP. Every mushroom harms 10 HP, then (`Effects`, ste
 - **Fly agaric:** for 15 s (in over 3, out over 3) the view pulses green, a synthesized buzz plays on the `near` bus, and a green flare (render/flares.js) hangs 4 m over every town, leafkin mouth, cave mouth and roost within 500 m, drawn through the terrain and everything else (no depth test) like x-ray sight.
 - **Porcini:** for 60 s each halves every harm, so they stack (0.5 per porcini under its 60 s), and the view pulses brown, deeper with each, to an alpha of 0.75.
 - **Chanterelle:** for 5 minutes the view darkens and every wild animal and strider is drawn black. One within 10 m of her comes at her: wildlife goes live in a `mad` mode that follows and strikes for 5 HP, a wild strider charges, and a tied town strider turns and strikes from its rail. Leafkin and villagers are untouched. The birds, crickets, grasshoppers and leaf rustle fall silent (Ambience `hushed`; clips already sounding play out). The black fades over 3 s after.
+- **Cave cap:** any cave mushroom under `CAP.pickM` (1 m) can be picked, stowed and eaten (`render/cave-caps.js`, gate `check-cave-caps.mjs`; a take is in `taken` and relayed like chalk). Held, a glowing one lights 6 m round it in its own colour through a `uTorch` slot (main.js `CAP_LIGHT`); the cap itself is drawn unlit and the glow baked into the rock stays. Eaten, it is one of four at random (`EAT.cavecap`): it puts out every torch she holds; it blinds her under black for 60 s (in and out over 3); it lights the cave as flying does for 60 s; or for 60 s it hangs flares (red creatures, orange ores, cyan gems) over all within reach, refreshed every 0.25 s, as the fly agaric does over places.
 
 **Her size and the wild** (`atMost(size, k)`, a hair of slack so an eased 1/2 is half):
 
@@ -51,4 +52,4 @@ A carrot or a fish heals 10 HP. Every mushroom harms 10 HP, then (`Effects`, ste
 - At 1/8 a crab within 3 m (`crabs.js HUNT`) or a spider within 2 m (`spiders.js HUNT`) comes at her and bites for 10 a second, then goes back to its spell or its host when she grows or leaves. Both are this client's alone, not relayed.
 - A fish over twice her height (1.8 m times her size) notices her head within twice its length, keeps to her to four lengths, swims at her as at a lure and bites for 10 a second from half its length; one over four times her height swallows her (`fish.js PREY`): one `action-eat` and the death card at once.
 
-The tints are one premultiplied wash over the veil (`Effects.tint`), the porcini under the agaric under the chanterelle. Timed effects are not saved, and death clears them; a new game also gives her back her size.
+The tints are one premultiplied wash over the veil (`Effects.tint`), the porcini under the agaric under the chanterelle under a cave cap's black. Timed effects are not saved, and death clears them; a new game also gives her back her size.

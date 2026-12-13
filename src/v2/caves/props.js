@@ -483,7 +483,6 @@ export function placeProps(graph, field, seed) {
     const { p, col, reach, wide, tiles } = measure(at)
     toe = Math.min(at - lo, hi - at)
     for (const t of tiles) t.sz = Math.min(t.sz, toe / CAVEIN.along)
-    globalThis.__caveinFit?.push({ edge: e.i, slid: at - e.choke, sz: tiles[0].sz, sy: tiles[0].sy, stretch: hi - lo })
     // Pitched to the floor's fall along it; an odd tile is turned end for end.
     const rise = col.roof - col.floor, L = CAVEIN.along * tiles[0].sz
     const fore = alongPts(e.pts, at + L / 2), aft = alongPts(e.pts, at - L / 2)

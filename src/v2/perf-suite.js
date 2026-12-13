@@ -32,26 +32,22 @@ const ladder = (parts) => parts.slice(0, -1).map((_, k) => ({ name: parts.slice(
 // Each group is measured twice (forward, then reverse) unless `once`; its `drill` states
 // once, and only when the group crossed DRILL_MIN_MS.
 
-// The default battery (29 steps, just under two minutes): what the ground still costs now it draws last and sorted, where the trees' cost sits, and
-// MSAA. An A/B group turns OFF the toggle that names its experiment; one that changes no draw has an audit line reading NOTHING. `rows` and
-// `everything` keep the floor.
+// The GPU cuts measured alone (_notes/perf-ledger.md), stacked one at a time: 2x MSAA, near trees as cards, the lake, the ground's stipple.
+const STACK = ['msaa2', 'treeMeshes', 'water', 'reflections', 'terrainStipple']
+
+// The default battery (26 steps, about 1:45): whether the frame is held by the GPU or by a floor a fixed distance above the main thread. A GPU cut
+// that stops paying once another is in, and an `animals` saving that appears only on top of a GPU cut, are the floor.
 const GPU_GROUPS = [
-  { name: 'terrain', off: ['terrain'], drill: [] },
-  // The ground without its texture fetches: what the stipple costs on the fragments the draw order leaves.
-  { name: 'no stipple', off: ['terrainStipple'], drill: [] },
-  // The shipped draw order undone a half at a time, so each saving reads NEGATIVE: chunks in slot order, then the ground ahead of the props.
-  { name: 'ground unsorted', off: ['terrainSort'], drill: [] },
-  { name: 'ground first', off: ['terrainLast'], drill: [] },
   { name: 'trees', off: ['trees'], drill: [] },
-  // The two mesh tiers drawn as cards: the near meshes' share of `trees`.
-  { name: 'trees as cards', off: ['treeMeshes'], drill: [] },
-  // No discard in the tree program, so cards and leaves are solid rectangles that hide what is behind them: the ceiling on any discard-free tree.
-  // Clump cards keep their cutout (they draw from the litter card pool).
-  { name: 'solid trees', off: ['treeCutout'], drill: [] },
-  // Unchanged by the draw order (transparent pass): the control against the last run.
-  { name: 'water', off: ['water', 'reflections'], drill: [] },
+  // Main thread only (about 1 to 2 ms of it, no fill): worth nothing while the GPU holds the frame.
+  { name: 'animals', off: ['animals'], drill: [] },
+  { name: 'trees+animals', off: ['trees', 'animals'], drill: [] },
   // 2 MSAA samples for 4; each sample's `xrSamples` is the GL readback.
   { name: 'msaa 2x', off: ['msaa2'], drill: [] },
+  { name: 'msaa+cards', off: STACK.slice(0, 2), drill: [] },
+  { name: 'msaa+cards+water', off: STACK.slice(0, 4), drill: [] },
+  { name: 'gpu stack', off: STACK, drill: [] },
+  { name: 'gpu stack+animals', off: [...STACK, 'animals'], drill: [] },
   { name: 'rows', off: ROWS, drill: [], once: true },
   { name: 'everything', off: [...ROWS, 'world'], drill: [], once: true },
 ]

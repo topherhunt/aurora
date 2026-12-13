@@ -4,7 +4,7 @@ import THREE from '../../three-instance.js'
 import { lazyLoad } from '../lazy-load.js'
 import { mulberry32 } from '../../sim/mathx.js'
 import { swing } from '../../sim/score.js'
-import { buildNet } from '../caves/route.js'
+import { buildNet, pastMouths } from '../caves/route.js'
 import { columnAt } from '../caves/props.js'
 import { PALETTES } from '../caves/regions.js'
 import { ROCK_TILE_MEAN } from '../../textures.js'
@@ -20,9 +20,8 @@ export const LITHIAN = {
   perCave: [7, 13],
   // Body lengths, rolled evenly, then shrunk to what its room and the ways out of it take (so small ones end up commoner).
   sizeM: [3, 10],
-  // It is laid within this fraction of its room's radius, no nearer a mouth than mouthM, and keeps clear of the others.
+  // It is laid within this fraction of its room's radius, past MOUTH_CLEAR_M in (route.js), and keeps clear of the others.
   spread: 0.5,
-  mouthM: 20,
   // Its body's width and height per metre of length (the shipped extras), and the room a way needs over that to take it.
   widthK: 0.31,
   heightK: 0.27,
@@ -165,8 +164,7 @@ function clearances(graph, net) {
 export function lithianHomes(plan, net = buildNet(plan.graph), ways = dryWays(plan, net)) {
   const L = LITHIAN, rand = mulberry32((plan.seed ^ 0x117a) >>> 0)
   const { wide, high } = clearances(plan.graph, net)
-  const mouths = plan.graph.nodes.filter((n) => n.kind === 'mouth')
-  const rooms = plan.graph.nodes.filter((n) => (n.kind === 'chamber' || n.kind === 'cavern') && !mouths.some((m) => Math.hypot(m.x - n.x, m.z - n.z) < L.mouthM))
+  const rooms = plan.graph.nodes.filter((n) => n.kind === 'chamber' || n.kind === 'cavern')
   const want = Math.round(L.perCave[0] + (L.perCave[1] - L.perCave[0]) * rand())
   // Each room's turns, shuffled: a chamber one, a cavern three, so they spread before they gather.
   const turns = rooms.flatMap((n) => (n.kind === 'cavern' ? [n, n, n] : [n])).map((n) => [rand(), n]).sort((a, b) => a[0] - b[0]).map(([, n]) => n)
@@ -176,7 +174,7 @@ export function lithianHomes(plan, net = buildNet(plan.graph), ways = dryWays(pl
     const a = rand() * Math.PI * 2, r = Math.sqrt(rand()) * L.spread * Math.min(n.rx, n.rz)
     const x = n.x + Math.cos(a) * r, z = n.z + Math.sin(a) * r
     const col = columnAt(plan.field, x, z, n.y + 1.5)
-    if (col === null || wet(plan, x, col.floor, z)) continue
+    if (col === null || wet(plan, x, col.floor, z) || !pastMouths(plan, net, x, col.floor, z)) continue
     const nodeV = net.nodeV[n.i]
     const at = ways[nodeV].length > 0 ? nodeV : nearWay(net, ways, x, col.floor, z)
     // The biggest it may be here, down from its roll until its leash leaves it somewhere to go.

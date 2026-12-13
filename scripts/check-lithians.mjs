@@ -7,7 +7,7 @@
 import fs from 'node:fs'
 import THREE from '../src/three-instance.js'
 import { planCave } from '../src/v2/caves/build.js'
-import { buildNet } from '../src/v2/caves/route.js'
+import { MOUTH_CLEAR_M, buildNet, pastMouths } from '../src/v2/caves/route.js'
 import { swing } from '../src/sim/score.js'
 import { CLIPS, LITHIAN, Lithians, MAX_DRAWN, lithianHomes } from '../src/v2/render/lithians.js'
 import { dryWays, wet } from '../src/v2/render/stalkers.js'
@@ -48,6 +48,7 @@ for (const plan of plans) {
   check(rooms.size >= 0.6 * homes.length, `seed ${plan.seed}: spread over the rooms, not heaped in one`, `${rooms.size} rooms for ${homes.length}`)
   check(homes.every((h) => h.size >= LITHIAN.sizeM[0] && h.size <= LITHIAN.sizeM[1]), `seed ${plan.seed}: each ${LITHIAN.sizeM.join('-')} m long`, homes.map((h) => h.size.toFixed(1)).join(' '))
   check(homes.every((h) => !wet(plan, h.x, h.y, h.z)), `seed ${plan.seed}: each asleep on dry floor`)
+  check(homes.every((h) => pastMouths(plan, net, h.x, h.y, h.z)), `seed ${plan.seed}: each ${MOUTH_CLEAR_M} m or more in from the mouths, walking`)
   check(homes.every((h) => h.leash.size >= 3 && h.leash.has(h.at) && [...h.leash].every((v) => ways[v].length > 0)), `seed ${plan.seed}: each has a leash of dry ways to wander, its own start among them`)
   for (const h of homes) { smallest = Math.min(smallest, h.size); largest = Math.max(largest, h.size) }
 }

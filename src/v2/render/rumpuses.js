@@ -8,17 +8,20 @@ import { CaveAnchors, CaveHost, FRESH_S, GUESS_S, LAG_MAX_S, RESEND_S, SNAP_M, c
 import { rayRock } from '../caves/chalk.js'
 import { columnAt } from '../caves/props.js'
 import { GEMS, veinList } from '../caves/veins.js'
+import { pastMouths } from '../caves/route.js'
 import { WALK } from '../walk.js'
 import { CRITTER_GLB, critterTier } from './critters.js'
 import { loadSkinnedAsset, makePuppetMaterials, makeSettledMaterial } from './puppet.js'
 import { makePuppet } from './baked-puppet.js'
 import { LOD_TIERS } from './snowmen.js'
+import { netsOf } from './stalkers.js'
 import { seat, tangent, wet } from './cave-spiders.js'
 
 export const RUMPUS = {
   sizeM: 1.1,
-  // One in about this share of caves, seated within a few metres of a vein; patrolling, it turns back past homeM.
-  chance: 1 / 3,
+  // A cave's count, rolled evenly, each seated within a few metres of a vein and apartM from the rest; patrolling, it turns back past homeM.
+  perCave: [2, 4],
+  apartM: 25,
   homeM: 10,
   // Its walk and run per metre of its length: the shipped gait over its span (checked at load). It moves faster than either, the clip sped up to match.
   walkPerM: 0.1872,
@@ -75,7 +78,7 @@ export const RUMPUS = {
 }
 export const CLIPS = ['crest-fan', 'crest-flat', 'crest-up', 'death', 'freeze', 'grab', 'headbutt', 'hop', 'idle', 'lecture', 'nod', 'play', 'run', 'shriek', 'snap', 'squawk', 'stare', 'sulk', 'tilt', 'walk', 'wave']
 const ONE_SHOT = new Set(['crest-fan', 'death', 'grab', 'headbutt', 'hop', 'lecture', 'nod', 'play', 'shriek', 'snap', 'squawk', 'tilt', 'wave'])
-const MAX_DRAWN = 1
+const MAX_DRAWN = 3
 export const TICK_S = 0.1
 // What it says through a clip, [seconds in, sound, gain, rate].
 const CUES = {
@@ -116,26 +119,24 @@ const ahead = (a, b) => (a - b) & 15
 const past = (a, b) => { const d = ahead(a, b); return d > 0 && d < 8 }
 const DEG = 180 / Math.PI
 
-/** Whether the cave of `seed` has a Rumpus: its first roll. */
-export function hasRumpus(seed) {
-  return mulberry32((seed ^ 0x2b05) >>> 0)() < RUMPUS.chance
-}
-
-/** Where `plan` seats its Rumpus: [] or [{ x, y, z, nx, ny, nz }] on dry floor a few metres off a vein, cave-local. Deterministic from the seed. */
-export function rumpusHome(plan) {
-  const rand = mulberry32((plan.seed ^ 0x2b05) >>> 0)
-  if (rand() >= RUMPUS.chance) return []
+/** Where `plan` seats its Rumpuses: [{ x, y, z, nx, ny, nz }] on dry floor a few metres off a vein and past MOUTH_CLEAR_M in, cave-local. Deterministic from the seed. */
+export function rumpusHomes(plan) {
+  const R = RUMPUS, rand = mulberry32((plan.seed ^ 0x2b05) >>> 0)
+  const want = R.perCave[0] + Math.floor(rand() * (R.perCave[1] - R.perCave[0] + 1))
+  const { net } = netsOf(plan)
   const veins = veinList(plan)
-  const at = [0, 0, 0], g = [0, 0, 0]
-  for (let tries = 0; tries < 32 && veins.length > 0; tries++) {
+  const out = [], at = [0, 0, 0], g = [0, 0, 0]
+  for (let tries = 0; tries < 32 * want && veins.length > 0 && out.length < want; tries++) {
     const v = veins[Math.floor(rand() * veins.length)]
     const a = rand() * Math.PI * 2, r = 1 + rand() * 3
-    const col = columnAt(plan.field, v.x + v.nx * 0.5 + Math.cos(a) * r, v.z + v.nz * 0.5 + Math.sin(a) * r, v.y + v.ny * 0.5)
-    if (col === null || !seat(plan.field, v.x + v.nx * 0.5 + Math.cos(a) * r, col.floor + 0.05, v.z + v.nz * 0.5 + Math.sin(a) * r, at, g, SEAT_M)) continue
-    if (-g[1] < FLOOR_NY || wet(plan, at)) continue
-    return [{ x: at[0], y: at[1], z: at[2], nx: -g[0], ny: -g[1], nz: -g[2] }]
+    const x = v.x + v.nx * 0.5 + Math.cos(a) * r, z = v.z + v.nz * 0.5 + Math.sin(a) * r
+    const col = columnAt(plan.field, x, z, v.y + v.ny * 0.5)
+    if (col === null || !seat(plan.field, x, col.floor + 0.05, z, at, g, SEAT_M)) continue
+    if (-g[1] < FLOOR_NY || wet(plan, at) || out.some((o) => Math.hypot(o.x - at[0], o.y - at[1], o.z - at[2]) < R.apartM)) continue
+    if (!pastMouths(plan, net, at[0], at[1], at[2])) continue
+    out.push({ x: at[0], y: at[1], z: at[2], nx: -g[0], ny: -g[1], nz: -g[2] })
   }
-  return []
+  return out
 }
 
 class Rumpus {
@@ -292,7 +293,7 @@ export class Rumpuses {
     this.plan = room.plan
     this.oy = room.oy
     this.field = room.plan.field
-    this.list = rumpusHome(room.plan).map((h, i) => new Rumpus(i, h.x, h.y, h.z, [h.nx, h.ny, h.nz], room.plan.seed))
+    this.list = rumpusHomes(room.plan).map((h, i) => new Rumpus(i, h.x, h.y, h.z, [h.nx, h.ny, h.nz], room.plan.seed))
     room.group.add(this.batch)
     for (const a of this.anchors.of('rp', this.plan.seed, this.cave.seconds)) this._land(a, true)
     for (const a of this.anchors.of('rq', this.plan.seed, this.cave.seconds)) this._land(a, true)

@@ -153,7 +153,7 @@ import { Hands, REACH_M, sameThing } from './hands.js'
 import { HoverGlow } from './render/hover-glow.js'
 import { HandsNet } from './hands-net.js'
 import { FLAREGUN_GLB, FlareGuns, GunWindows, ShotFlash, KIND as FLAREGUN, CHARGES as FLARE_CHARGES, PALETTE, MUZZLE, RECALL_M, RECALL_DEG, aimTarget, strikeAt, pressSafety, roomKey } from './flaregun.js'
-import { FLARE, Flares, fromWire, toWire, recallFromWire, recallToWire, REST_M, GROUND_M, LIFT_M } from './render/flares.js'
+import { CAP as FLARE_CAP, FLARE, Flares, fromWire, toWire, recallFromWire, recallToWire, REST_M, GROUND_M, LIFT_M } from './render/flares.js'
 import { Flints, KIND as FLINT, SPARK, SPARK_CAP, SPARK_M, SPARK_S, STRIKE, clickBuffer, sparkColor, strikeCatches } from './flint.js'
 import { CreatureNet } from './creature-net.js'
 import { taken } from './taken.js'
@@ -193,6 +193,7 @@ import { PICK, Pick } from './pickaxe.js'
 import { CaveMouths } from './render/cave-mouths.js'
 import { CaveRoom, CAVE_AIR, CAVE_MURK, DOOR as CAVE_DOOR } from './render/cave-room.js'
 import { ChalkStones, KIND as CHALK } from './render/chalk.js'
+import { CaveCaps, KIND as CAVECAP } from './render/cave-caps.js'
 import { Chalk, ChalkPen, onRock, rayRock } from './caves/chalk.js'
 
 // The terrain's detail textures and the prop atlas's procedural layers, each on another core while the renderer and the room's first steps take the main thread. The atlas is awaited at its first use (propAtlas), the detail by the terrain step.
@@ -1417,6 +1418,8 @@ const VISION = { ...FLARE, sparks: 24, rate: 0.5, speed: 2.4, gravity: 0.1, gain
 const VISION_COLOR = 0x60ff70
 const VISION_UP = 4
 const VISION_EVERY_S = 1
+// A cave cap's sparks: a flare over each live creature, unmined ore vein and gem vein in her cave, coloured by which, the list re-found every SPARK_EVERY_S.
+const CAP_SPARK = { creature: 0xff4060, ore: 0xffa030, gem: 0x40d0ff, up: 0.6, rest: 0.6, everyS: 0.25 }
 let visions = null
 let visionsIn = 0
 // The fly agaric's buzz: a GainNode on a looping buzzBuffer, silent until she eats one (startBuzz).
@@ -1461,21 +1464,46 @@ function stepEating(dt) {
 
 function eatFrom(key) {
   const rec = hands.eat(key)
-  const what = rec.kind === 'mushroom' ? rec.name : rec.kind
-  const { heal, harm: hurt, sound: fx } = effects.eat(rec)
+  const what = rec.kind === 'mushroom' ? rec.name : rec.kind === CAVECAP ? `cave ${rec.name}` : rec.kind
+  const { heal, harm: hurt, sound: fx, effect } = effects.eat(rec)
   if (ambience) {
     sound.play('eat', { bus: 'near', gain: 0.9 })
     if (fx !== null) sound.play(fx, { bus: 'near', gain: 0.8 })
   }
+  if (effect === 'douse') {
+    for (const k of HAND_KEYS) {
+      const held = hands.holding(k)
+      if (held === null || !held.lit) continue
+      held.lit = false
+      hands.rehold(k)
+      if (ambience) sound.play('extinguish', { bus: 'near', rate: THREE.MathUtils.randFloat(RATE[0], RATE[1]), gain: 0.7 })
+    }
+  }
+  if (effect !== null) console.log(`[vitals] the ${what} ${effect === 'douse' ? 'put her torches out' : effect === 'blind' ? 'blinded her' : effect === 'clear' ? 'lit the cave' : 'showed her the cave\'s creatures, ores and gems'}`)
   if (heal > 0) { health.heal(heal); console.log(`[vitals] ate a ${what}: +${heal} HP, ${health.hp}`) }
   harm(hurt, `ate a ${what}`)
 }
 
 function stepVisions(dt) {
-  const seeing = effects.seeing
-  visions.material.uniforms.uGain.value = VISION.gain * seeing
+  const seeing = effects.seeing, sparking = cave === null ? 0 : effects.sparking
+  visions.material.uniforms.uGain.value = VISION.gain * Math.max(seeing, sparking)
   visionsIn -= dt
-  if (seeing > 0 && visionsIn <= 0) {
+  if (sparking > 0 && visionsIn <= 0) {
+    visionsIn = CAP_SPARK.everyS
+    const { room } = caveBuild
+    const feet = player.originPosition()
+    const marks = [
+      ...[dreapers, lithians, chimeskinks, rumpuses].flatMap((c) => c.alive()).map((c) => ({ ...c, color: CAP_SPARK.creature })),
+      ...room.spiders.list().filter((s) => s.state !== 'dead').map((s) => ({ ...s, color: CAP_SPARK.creature })),
+      ...caveBuild.veins.filter((v) => !room.mined.has(v.id)).map((v) => ({ x: v.x, y: v.y, z: v.z, color: GEMS.includes(v.kind) ? CAP_SPARK.gem : CAP_SPARK.ore })),
+    ]
+    marks.sort((a, b) => Math.hypot(a.x - feet.x, a.y - feet.y, a.z - feet.z) - Math.hypot(b.x - feet.x, b.y - feet.y, b.z - feet.z))
+    visions.clear()
+    for (const [i, m] of marks.slice(0, FLARE_CAP).entries()) {
+      const y = m.y + CAP_SPARK.up
+      visions.add({ id: `spark:${i}`, room: visions.room, ox: m.x, oy: y, oz: m.z, tx: m.x, ty: y, tz: m.z, color: m.color, seed: (i * 0.618) % 1, rest: CAP_SPARK.rest }, 10)
+    }
+  } else if (seeing > 0 && visionsIn <= 0) {
     visionsIn = VISION_EVERY_S
     const feet = player.originPosition()
     const near = (s) => Math.hypot(s.x - feet.x, s.z - feet.z) < EAT.agaric.m
@@ -1491,7 +1519,7 @@ function stepVisions(dt) {
       visions.add({ id: `vision:${i}`, room: visions.room, ox: s.x, oy: y, oz: s.z, tx: s.x, ty: y, tz: s.z, color: VISION_COLOR, seed: (i * 0.618) % 1 }, 10)
     }
   }
-  if (seeing === 0) visions.clear()
+  if (seeing === 0 && sparking === 0) visions.clear()
 }
 
 /** Every frame: her size (herScale) onto the rig, the walks, the hands and the wire, when it has changed. A cave's walk is fixed at unit scale. */
@@ -2760,6 +2788,12 @@ function lampNight() {
 }
 
 const litTipList = []
+// A glowing cave cap held or set down lights the dark round it from its foot, in its own cool colour: no flame, so nothing catches and no animal takes it for a torch.
+const CAP_LIGHT = { strength: 0.8, reach: 6 }
+const capFoot = new THREE.Vector3()
+const capShines = (rec) => rec.kind === CAVECAP && rec.glow !== null
+const capTipList = []
+const capTints = new Map()
 // Her own lit tips, last updateFire's: what the animals take for her torch (singe.js).
 const herTorches = []
 const torchSorted = []
@@ -2890,6 +2924,11 @@ function updateFire(dt) {
   for (const t of tips) {
     const [strength, reach] = t.torch ? [1, TORCH_REACH] : [LANTERN_LIGHT.strength, LANTERN_LIGHT.reach]
     torchSorted.push({ x: t.x, y: t.y, z: t.z, strength: strength * flameFlicker(now, t.phase), reach, d: Math.hypot(t.x - headTmp.x, t.y - headTmp.y, t.z - headTmp.z) })
+  }
+  for (const c of hands.litTips(() => capFoot, capTipList, capShines)) {
+    const key = c.rec.glow.join()
+    if (!capTints.has(key)) capTints.set(key, new THREE.Color(...c.rec.glow))
+    torchSorted.push({ x: c.x, y: c.y, z: c.z, strength: CAP_LIGHT.strength, reach: CAP_LIGHT.reach, tint: capTints.get(key), d: Math.hypot(c.x - headTmp.x, c.y - headTmp.y, c.z - headTmp.z) })
   }
   if (palisades) palisades.torchLights(headTmp, now, TORCH_REACH, torchSorted)
   if (castleFolk) castleFolk.torchLights(headTmp, now, torchSorted)
@@ -5238,6 +5277,8 @@ caveStone.colorSpace = THREE.SRGBColorSpace
 caveStone.wrapS = caveStone.wrapT = THREE.RepeatWrapping
 caveStone.anisotropy = 4
 chalkStones.setStone(caveStone)
+// The cave's small mushrooms, for her hands.
+const caveCaps = new CaveCaps()
 // The interiors' wood grain, worn by the cave's torch sticks and cellar doors.
 const caveGrain = (await loadInteriorTextures()).grain
 const chalkPens = Object.fromEntries(HAND_KEYS.map((key) => [key, new ChalkPen((pts) => chalk.draw(cave.sys.seed, pts, cave.sys.cx, cave.sys.cz))]))
@@ -5293,6 +5334,7 @@ function buildCave(sys, door, from = null) {
   if (itemsLanded === null) throw new Error('cave build before bootWorld loaded the items')
   itemsLanded.then(() => { if (caveBuild !== null && caveBuild.room === room) room.veins.setLooks(items.worn) }).catch(reportRuntimeError)
   chalkStones.setRoom(room)
+  caveCaps.setRoom(room)
   chalkShown = -1
   const id = ++caveJob
   if (caveWorker === null) {
@@ -5326,6 +5368,7 @@ function dropCaveBuild() {
   caveJob++
   if (caveWorker !== null) caveWorker.postMessage({ id: caveJob, cancel: true })
   spared('chalk', () => chalkStones.setRoom(null))
+  spared('cave caps', () => caveCaps.setRoom(null))
   spared('dreapers', () => dreapers.setCave(null))
   spared('lithians', () => lithians.setCave(null))
   spared('chimeskinks', () => chimeskinks.setCave(null))
@@ -5611,7 +5654,7 @@ function stepCave(head, t) {
     }
   }
   caveBuild.room.setDay(dayness)
-  caveBuild.room.update(head, submerged, t, player.flying, player.originPosition().y)
+  caveBuild.room.update(head, submerged, t, player.flying || effects.clearSight, player.originPosition().y)
   // A throw mid-capture leaves the eye's own target unset.
   if (questToggles.reflections && !submerged) cavePart('reflections', () => caveBuild.room.reflect(renderer, scene, head, stalkDt, camera.getWorldDirection(probeLook)), () => { renderer.setRenderTarget(null); renderer.xr.enabled = true })
   caveReflectAt = t
@@ -6693,6 +6736,8 @@ async function buildRoom(room, at) {
   hands.addSource(flints, FLINT)
   hands.addSource(sticks, STICK)
   hands.addSource(chalkStones, CHALK)
+  caveCaps.material = mushrooms.material
+  hands.addSource(caveCaps, CAVECAP)
   hands.addSource(items, Object.keys(ITEMS))
   skeletons = new Skeletons(scene, { walk, hands, pumpkins, townsfolk, conv: () => conversations, friends: boneFriends, bones: bones.kinds, fetches: [STICK] })
   for (const m of skeletons.materials) lighting.patch(m, { mode: 'vertex', cacheKey: 'v2-skeletons' })

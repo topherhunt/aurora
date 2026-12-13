@@ -8,6 +8,8 @@ import fs from 'node:fs'
 import THREE from '../src/three-instance.js'
 import { planCave } from '../src/v2/caves/build.js'
 import { GEMS } from '../src/v2/caves/veins.js'
+import { columnAt } from '../src/v2/caves/props.js'
+import { MOUTH_CLEAR_M, fromDoors, nearestVertex } from '../src/v2/caves/route.js'
 import { RULES, SOUNDS } from '../src/v2/audio/ambience.js'
 import { CHIMESKINK, CLIPS, Chimeskinks, chimeskinkHomes } from '../src/v2/render/chimeskinks.js'
 import { netsOf } from '../src/v2/render/stalkers.js'
@@ -45,10 +47,29 @@ for (const plan of plans) {
   const dens = dreaperHomes(plan, net, ways)
   const clear = Math.min(...homes.map((h) => Math.min(...dens.map((d) => Math.hypot(net.x[d.at] - h.x, net.z[d.at] - h.z)))))
   check(dens.length === 0 || clear >= CHIMESKINK.dreaperM[1], `seed ${plan.seed}: none within ${CHIMESKINK.dreaperM[1]} m of a dreaper's home`, `${clear.toFixed(0)} m`)
+  const walk = fromDoors(net, plan.doors)
+  const inM = homes.map((h) => { const v = nearestVertex(net, h.x, h.y, h.z); return walk[v] - Math.hypot(net.x[v] - h.x, net.y[v] - h.y, net.z[v] - h.z) })
+  check(inM.every((m) => m >= MOUTH_CLEAR_M), `seed ${plan.seed}: each ${MOUTH_CLEAR_M} m or more in from every mouth, walking`, inM.map((m) => m.toFixed(0)).join(' '))
 }
 
 // A fresh flock in plans[0], her far off; `her` sets where she is, her feet on the rock under her eye.
 const plan = plans[0]
+// The way from `p` with the longest run of dry floor, each half metre within a metre of the last, up to `m`: [dx, dz, run].
+const open = (p, m) => {
+  let best = [1, 0, 0]
+  for (let k = 0; k < 16; k++) {
+    const dx = Math.cos(k * Math.PI / 8), dz = Math.sin(k * Math.PI / 8)
+    let y = p[1], d = 0.5
+    for (; d < m + 0.5; d += 0.5) {
+      const col = columnAt(plan.field, p[0] + dx * d, p[2] + dz * d, y + 0.5)
+      if (col === null || Math.abs(col.floor - y) > 1 || wet(plan, [p[0] + dx * d, col.floor, p[2] + dz * d])) break
+      y = col.floor
+    }
+    if (Math.min(m, d - 0.5) > best[2]) best = [dx, dz, Math.min(m, d - 0.5)]
+  }
+  if (best[2] < Math.min(m, 4)) throw new Error(`no open floor ${m} m round ${p.map((v) => v.toFixed(1))}`)
+  return best
+}
 const make = () => {
   const c = new Chimeskinks({ draw: false })
   c.durations = DURATIONS
@@ -113,7 +134,8 @@ function run(c, seconds, eye = FAR, feet = eye.y - 1.6) {
   check(fed === 1 && s.tame, 'it eats the gem from her hand, and trusts her', `fed ${fed}, tame ${s.tame}`)
   run(c, DURATIONS.eat + DURATIONS.tailwag + 0.5, eye)
   check(s.state === 'follow', 'then it follows her', s.state)
-  const far = { x: s.p[0] + 8, y: s.p[1] + OY + 1.6, z: s.p[2] }
+  const [wx, wz, reach] = open(s.p, 8)
+  const far = { x: s.p[0] + wx * reach, y: s.p[1] + OY + 1.6, z: s.p[2] + wz * reach }
   const d0 = Math.hypot(s.p[0] - far.x, s.p[2] - far.z)
   run(c, 4, far)
   const d1 = Math.hypot(s.p[0] - far.x, s.p[2] - far.z)
@@ -171,7 +193,8 @@ function run(c, seconds, eye = FAR, feet = eye.y - 1.6) {
   const s = c.list[0]
   const n = c.list.length
   const rec = { kind: 'chimeskink', tame: true, bare: false, shaken: 0, escapeAt: 9, fed: 1, size: CHIMESKINK.sizeM }
-  check(c.release(rec, s.p[0] + 0.5, s.p[1] + OY + 1, s.p[2]) === true && c.list.length === n + 1, 'let go over its floor it lands')
+  const [ox, oz] = open(s.p, 0.5)
+  check(c.release(rec, s.p[0] + ox * 0.5, s.p[1] + OY + 1, s.p[2] + oz * 0.5) === true && c.list.length === n + 1, 'let go over its floor it lands')
   const it = c.list[n]
   check(Math.abs(plan.field.at(...it.p)) < 0.05 && it.n[1] > 0.6 && it.state === 'follow', 'on the floor under her hand, following her', `${it.state}`)
   check(c.release({ ...rec, tame: false }, s.p[0] - 0.5, s.p[1] + OY + 1, s.p[2]) && c.list[n + 1].state === 'flee', 'a distrustful one bolts')
@@ -198,7 +221,8 @@ function run(c, seconds, eye = FAR, feet = eye.y - 1.6) {
 {
   const c = make()
   const s = c.list[0]
-  const item = { state: 'still', rec: { kind: 'jade' }, x: s.p[0] + s.h[0] * 1.2, y: s.p[1] + OY + 0.05, z: s.p[2] + s.h[2] * 1.2 }
+  const [gx, gz] = open(s.p, 1.2)
+  const item = { state: 'still', rec: { kind: 'jade' }, x: s.p[0] + gx * 1.2, y: s.p[1] + OY + 0.05, z: s.p[2] + gz * 1.2 }
   world.loose = [item]
   const eye = { x: s.p[0] + 12, y: s.p[1] + OY + 1.6, z: s.p[2] }
   let eaten = []

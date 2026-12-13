@@ -10,6 +10,8 @@ import { CaveSpiders, BREEDS, SPIDER, PICK_M, TAKEN, TINT, TICK_S } from '../src
 import { TINT_DARK, MESH_TIER } from '../src/v2/render/spiders.js'
 import { taken } from '../src/v2/taken.js'
 import { WALK } from '../src/v2/walk.js'
+import { MOUTH_CLEAR_M, pastMouths } from '../src/v2/caves/route.js'
+import { netsOf } from '../src/v2/render/stalkers.js'
 
 let failures = 0
 function check(ok, title, detail = '') {
@@ -82,6 +84,7 @@ for (const sys of SYSTEMS) {
   const crawlers = cs.spiders.filter((s) => s.breed !== 'giant')
   giantsAll += giants.length
   check(giants.length >= 2 && giants.length <= SPIDER.giants, `${tag}: giants are seated`, `${giants.length}`)
+  check(cs.spiders.every((s) => pastMouths(plan, netsOf(plan).net, ...s.p)), `${tag}: every spider is seated ${MOUTH_CLEAR_M} m or more in from the mouths, walking`)
   check(giants.every((s) => Math.abs(f.at(...s.p)) < 0.35 && s.n[1] <= 0.6 && s.size >= PICK_M), `${tag}: each giant starts on a wall or ceiling, not a floor`)
   const mouths = plan.graph.nodes.filter((q) => q.kind === 'mouth')
   check(giants.every((s) => mouths.every((m) => Math.hypot(m.x - s.p[0], m.z - s.p[2]) > 20)), `${tag}: no giant at a mouth`)
