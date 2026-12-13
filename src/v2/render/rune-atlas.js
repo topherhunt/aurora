@@ -4,7 +4,6 @@ import THREE from '../../three-instance.js'
 import { LAYER, TEX_SIZE } from '../../textures.js'
 import { ROCK_IMPOSTOR_LAYERS } from '../../props/rock-bank.js'
 import { RUNES } from '../castles/wards.js'
-import { CASTLE_CARD } from './castles.js'
 
 export const RUNE_CELL = 128
 const MARGIN = 8
@@ -36,7 +35,7 @@ function sources({ litterCards, propTextures, frogs, crabs, wildlife, wildStride
     dragon: () => { const { pictures } = need(dragons, 'dragons'); return pictures === null ? null : pooled('dragon', litterCards, pictures[0]) },
     pine: () => layer('pine', LAYER.IMPOSTOR_PINE),
     rock: () => layer('rock', ROCK_IMPOSTOR_LAYERS.boulder),
-    castle: () => ({ name: 'castle', size: CASTLE_CARD.size, px: need(castles, 'castles').cardTexture.image.data }),
+    castle: () => pooled('castle', litterCards, need(castles, 'castles').cardPicture),
   }
   return RUNES.map((r) => byRune[r]())
 }

@@ -389,6 +389,14 @@ const build = (wet = water) => {
   const a = w.hands.aimed('right', origin, dir, 2)
   check(a !== null && a.hit.t === along && a.hit.x === 1.5 && w.src.taken.length === 0 && w.hands.holding('right') === null, 'out of reach of everything, the hand aims at the first thing down its ray, its middle given, and takes nothing', `${a?.hit.t?.x}`)
   check(sameThing(a, w.hands.aimed('right', { x: 0.3, y: 1.6, z: 0 }, dir, 2)), 'asked again from further along, it is the same thing')
+  const over = w.hands.aimedOver('right', origin, dir, 2)
+  let waits = 0, found
+  while ((found = over(1)) === undefined) waits++
+  check(waits >= 5 && waits < 15 && sameThing(a, found), 'asked a point at a time, the same ray answers nothing until it reaches the thing, then aimed()\'s answer', `${waits} points before it`)
+  const miss = w.hands.aimedOver('right', origin, { x: -1, y: 0, z: 0 }, 2)
+  let asked = 1
+  while ((found = miss(2)) === undefined) asked++
+  check(found === null && asked === 8, 'a ray with nothing down it is spent in eight asks of two points, and answers null', `${asked} asks`)
   w.at(0, 1.1, 0)
   const b = w.hands.aimed('right', origin, dir, 2)
   check(b !== null && b.hit.t === near && !sameThing(a, b), 'a thing in the hand\'s reach is aimed at before one down the ray, and is another thing', `${b?.hit.t?.x}`)
@@ -735,6 +743,15 @@ const build = (wet = water) => {
   w.at(4, 0.7, 0)
   w.hands.press('right', w.head)
   check(w.hands.put('right') === null && w.hands.holding('right')?.kind === 'crab', 'and null for a thing its source calls unstowable, still held')
+  // empty: a load's hands are the save's, and what she held before it is gone, not dropped where the load stands her.
+  const events = []
+  w.hands.sync = (e) => events.push(e)
+  const looseBefore = w.hands.loose.length
+  w.hands.empty('right')
+  check(w.hands.holding('right') === null && w.hands.loose.length === looseBefore && w.hands.stats.dropped === 1 && events.length === 1 && events[0].type === 'hold' && events[0].slot === null, 'empty takes even an unstowable thing out of the hand, nothing dropped, the room told the hand is empty')
+  w.hands.empty('right')
+  check(events.length === 1, 'and an empty hand emptied tells the room nothing')
+  w.hands.sync = null
 }
 
 // --- the photograph -------------------------------------------------------------------

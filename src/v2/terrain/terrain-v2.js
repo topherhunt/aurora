@@ -28,6 +28,7 @@ import {
 } from './stream-policy.js'
 import { createTerrainMaterial } from '../../terrain/terrain-material.js'
 import { restippleChunk } from './chunk-mesh-v2.js'
+import { FAR_MIN_SIZE, TinSurface, farNodes, farTilesKey, unpackFarTiles } from './tin.js'
 import { RELIEF_DEFAULTS, normalizeRelief, sameRelief } from '../height/relief.js'
 import { GroundTint } from '../layers/ground.js'
 import { HEARTHS } from '../hearth-light.js'
@@ -386,14 +387,14 @@ export class TerrainV2 {
       triDeg: LOD.triDeg,
     }
 
-    // What the mesher has taught us about the world, key -> {minY, maxY, err}. Input
-    // to the range and roughness terms in the split rule, and LEARNED rather than
-    // precomputed: the worker samples the field to build the chunk anyway, so the
-    // vertical extent and geometric error ride back on a reply already being sent. The bootstrapping question answers
+    // What the mesher has taught us about the world, key -> {minY, maxY}. Input to
+    // the range term in the split rule, and LEARNED rather than precomputed: the
+    // worker samples the field to build the chunk anyway, so the vertical extent
+    // rides back on a reply already being sent. The bootstrapping question answers
     // itself -- a node is built BEFORE the decision to split it is made, and the
     // pinned base layer seeds the top of the tree.
     //
-    // Deliberately NOT the chunk cache and never evicted with it: three numbers per
+    // Deliberately NOT the chunk cache and never evicted with it: two floats per
     // node is nothing, and walking back into a valley you left ten minutes ago has
     // the right vertical extent immediately. Dropped only for the keys an edit
     // invalidates, because a carve genuinely moves a node's floor and a stale minY
@@ -409,6 +410,12 @@ export class TerrainV2 {
     // Keys whose geometry an edit freed and which have not come back yet. This is
     // what the panel reads to say a remesh is in flight.
     this._editPending = new Set()
+
+    // The baked far tiles (tin.js), once loadFarTiles has found a file baked against this world. `_farStale` holds the far nodes an edit has moved since, which mesh as grid until a rebake matches again; `farStatus` is the panel's account of it.
+    this.far = null
+    this._farStale = new Set()
+    this._doc = doc
+    this.farStatus = 'off'
 
     this.workers = []
     for (let i = 0; i < workers; i++) {
@@ -486,6 +493,8 @@ export class TerrainV2 {
 
     this.epoch++
     for (const w of this.workers) w.postMessage({ type: 'layers', doc, epoch: this.epoch })
+    this._doc = doc
+    this._farMoved(dirtyRect)
 
     if (dirtyRect === null) this._invalidateAll()
     else this._invalidateRect(dirtyRect)
@@ -524,6 +533,7 @@ export class TerrainV2 {
 
     this.epoch++
     for (const w of this.workers) w.postMessage({ type: 'relief', relief: this.relief, epoch: this.epoch })
+    this._farMoved(null)
 
     this._invalidateAll()
 
@@ -566,6 +576,7 @@ export class TerrainV2 {
       const copy = data.slice()
       w.postMessage({ type: 'height', rect, data: copy, epoch: this.epoch }, [copy.buffer])
     }
+    this._farMoved(worldRect)
     this._invalidateRect(worldRect)
     this._dirty = true
   }
@@ -706,7 +717,10 @@ export class TerrainV2 {
   // wants it. Except when pinned: the base layer is the floor under every other
   // fallback and must not thin out because an edit crossed it.
   _invalidateRect(rect) {
-    const keys = invalidatedKeys(this.cache.keys(), rect)
+    this._invalidateKeys(invalidatedKeys(this.cache.keys(), rect))
+  }
+
+  _invalidateKeys(keys) {
     invalidateKeys(this._floors, keys, this.epoch)
     this.stats.invalidated = keys.length
 
@@ -739,6 +753,45 @@ export class TerrainV2 {
     this._editQueue.push(...requeue)
     const near = this._nearness()
     this._editQueue.sort((a, b) => near(a) - near(b))
+  }
+
+  /**
+   * Fetch the baked far tiles and draw from them if they were baked against this world: the document the workers hold now, the relief, and `heightmapRaw`, the main thread's heightmap as it stands. Called at boot and again after a save, when the dev server answers only once its rebake is done. Far nodes mesh as grid until then, and for good if the file is missing or baked against another world.
+   */
+  async loadFarTiles(url, heightmapRaw) {
+    if (this.tiles !== null) throw new Error('TerrainV2.loadFarTiles: a world that pages fine tiles has no baked far tiles')
+    this.farStatus = this.far === null ? 'loading' : 'rebaking'
+    const res = await fetch(url, { cache: 'no-cache' })
+    if (!res.ok) throw new Error(`load ${url} failed: HTTP ${res.status}`)
+    const type = res.headers.get('content-type')
+    if (type !== null && type.startsWith('text/html')) {
+      console.warn(`[v2] no ${url}; far terrain drawn as grid`)
+      this.farStatus = 'none'
+      return
+    }
+    const file = unpackFarTiles(await res.arrayBuffer())
+    const key = farTilesKey(this._doc, this.relief, heightmapRaw)
+    if (file.key !== key) {
+      if (this.far === null) console.warn(`[v2] ${url} was baked against another document, relief or heightmap; far terrain drawn as grid`)
+      this.farStatus = this.far === null ? 'mismatch' : `${this._farStale.size} stale, reload`
+      return
+    }
+    const remesh = this.far === null ? null : this._farStale
+    this.far = file
+    this._farStale = new Set()
+    this.farStatus = 'baked'
+    this.epoch++
+    this._invalidateKeys([...this.cache.keys()].filter((k) => this.cache.get(k).node.size >= FAR_MIN_SIZE && (remesh === null || remesh.has(k))))
+    this._dirty = true
+  }
+
+  // An edit moved the ground under `rect` (null: everywhere), so the far tiles over it no longer describe it.
+  _farMoved(rect) {
+    if (this.far === null) return
+    for (const n of farNodes()) {
+      if (rect === null || (n.x < rect.maxX && n.x + n.size > rect.minX && n.z < rect.maxZ && n.z + n.size > rect.minZ)) this._farStale.add(n.key)
+    }
+    this.farStatus = `${this._farStale.size} stale, save to rebake`
   }
 
   _nearness() {
@@ -826,7 +879,7 @@ export class TerrainV2 {
     // vertical extent whether or not its geometry survived the trip -- the two are
     // cached on completely different terms, and discarding a measurement because a
     // GPU slot got recycled would make LOD depend on streaming luck.
-    this.info.set(msg.key, { minY: msg.minY, maxY: msg.maxY, err: msg.err })
+    this.info.set(msg.key, { minY: msg.minY, maxY: msg.maxY })
     this._editPending.delete(msg.key)
 
     const entry = this.cache.get(msg.key)
@@ -903,7 +956,21 @@ export class TerrainV2 {
     // moment the drawn surface is legible to the CPU. 289 strided reads per
     // chunk load, against the ~360 the worker already spent building it.
     const heights = slot.heights
-    for (let i = 0; i < GRID_VERTS; i++) heights[i] = msg.positions[i * 3 + 1]
+    let surface = null
+    if (msg.tin === null) for (let i = 0; i < GRID_VERTS; i++) heights[i] = msg.positions[i * 3 + 1]
+    else {
+      const V = msg.tin.verts
+      const xs = new Float32Array(V), zs = new Float32Array(V), hs = new Float32Array(V)
+      for (let i = 0; i < V; i++) {
+        xs[i] = msg.positions[i * 3]
+        hs[i] = msg.positions[i * 3 + 1]
+        zs[i] = msg.positions[i * 3 + 2]
+      }
+      surface = new TinSurface(xs, zs, hs, msg.indices.slice(0, msg.tin.surfTris * 3), msg.tin.surfTris, entry.node.size)
+      // The wireframe overlay's grid, read off the drawn triangles.
+      const step = entry.node.size / CHUNK_RES
+      for (let j = 0; j <= CHUNK_RES; j++) for (let i = 0; i <= CHUNK_RES; i++) heights[j * (CHUNK_RES + 1) + i] = surface.at(i * step, j * step)
+    }
     this.heightsVersion++
     slot.stipFloor.set(msg.stipFloor)
 
@@ -935,7 +1002,8 @@ export class TerrainV2 {
     entry.state = 'ready'
     entry.stipCam = entry.sentCam
     this._restipDirty = true
-    entry.tris = CHUNK_INDICES / 3
+    entry.tris = msg.tin === null ? CHUNK_INDICES / 3 : msg.tin.tris
+    entry.tin = surface
 
     if (this.inFlight === 0) pruneFloors(this._floors)
 
@@ -947,7 +1015,7 @@ export class TerrainV2 {
   _request(node) {
     let entry = this.cache.get(node.key)
     if (!entry) {
-      entry = { node, slot: null, state: 'queued', lastUsed: this.frame, tris: 0, visible: false, pinned: false, sentCam: null, stipCam: null }
+      entry = { node, slot: null, state: 'queued', lastUsed: this.frame, tris: 0, tin: null, visible: false, pinned: false, sentCam: null, stipCam: null }
       this.cache.set(node.key, entry)
     }
     entry.lastUsed = this.frame
@@ -996,7 +1064,9 @@ export class TerrainV2 {
     // re-sizes it from a nearer one.
     const cam = { x: this._cam.x, y: this._cam.y, z: this._cam.z }
     entry.sentCam = cam
-    w.postMessage({ type: 'chunk', key: node.key, epoch: this.epoch, ox: node.x, oz: node.z, size: node.size, res: CHUNK_RES, cam })
+    // A fresh baked tile is sliced out of the file's buffer: a view would clone all of it.
+    const tin = this.far !== null && node.size >= FAR_MIN_SIZE && !this._farStale.has(node.key) ? this.far.tiles.get(node.key).slice() : null
+    w.postMessage({ type: 'chunk', key: node.key, epoch: this.epoch, ox: node.x, oz: node.z, size: node.size, res: CHUNK_RES, cam, tin }, tin === null ? [] : [tin.buffer])
     this.inFlight++
   }
 
@@ -1223,6 +1293,7 @@ export class TerrainV2 {
     const entry = this.cache.get(key)
     if (!entry || !entry.slot) return null
     const n = entry.node
+    if (entry.tin !== null) return entry.tin.at(x - n.x, z - n.z)
     const step = n.size / CHUNK_RES
     let fi = (x - n.x) / step
     let fj = (z - n.z) / step
@@ -1346,6 +1417,8 @@ export class TerrainV2 {
     const stale = []
     for (const key of this._render) {
       const entry = this.cache.get(key)
+      // A far tile's vertices are not the grid restippleChunk walks; one this near is a stand-in about to be replaced.
+      if (entry.tin !== null) continue
       const n = entry.node
       const range = Math.hypot(Math.max(n.x - cam.x, 0, cam.x - n.x - n.size), Math.max(n.z - cam.z, 0, cam.z - n.z - n.size))
       if (range > RESTIP_RADIUS) continue

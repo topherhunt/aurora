@@ -1,9 +1,9 @@
 import { clamp01, lerp, smoothstep } from '../../sim/mathx.js'
 import { Noise } from '../../sim/noise.js'
 import { CHUNK_VERTS, CHUNK_INDICES, CHUNK_RES, WORLD_SIZE, MAX_DEPTH } from '../config.js'
-import { ERR_MIN_CELL } from './quadtree-v2.js'
 import { forestKeepAt } from '../layers/forest.js'
 import { hearthGlowAt, hearthsReach, labyrinthGlowAt, labyrinthTorchesNear } from '../hearth-light.js'
+import { FAR_N, replayTile } from './tin.js'
 
 // ---- THE STIPPLE FRAME, one per vertex, read per FACE.
 //
@@ -627,9 +627,10 @@ function shade(h, ny, snowLine, snowBand, dirt01, shore01, altLo, altSpan, wx, w
  *   the gates measure against. The shipped worker passes the real field.
  * @param ground GroundTint, or null for a world whose ground is grass everywhere; see layers/ground.js.
  * @param hearths town hearth flames `{x, y, z}` whose glow is baked per vertex, with `biome`'s labyrinth torches'; see v2/hearth-light.js.
- * @returns {{positions:Float32Array, normals:Float32Array, colors:Float32Array, stipple:Float32Array, stipFloor:Float32Array, forest:Float32Array, hearth:Float32Array, grain:Float32Array, road:Float32Array, indices:Uint16Array, minY:number, maxY:number, err:number|null, skirtDepth:number, culled:boolean}}
+ * @returns {{positions:Float32Array, normals:Float32Array, colors:Float32Array, stipple:Float32Array, stipFloor:Float32Array, forest:Float32Array, hearth:Float32Array, grain:Float32Array, road:Float32Array, indices:Uint16Array, minY:number, maxY:number, skirtDepth:number, culled:boolean, tin:{verts:number, surfTris:number, tris:number}|null}}
+ *   `spec.tin` is a far tile's baked inserts (tin.js), drawn in place of the grid; `tin` in the result is then its surface vertex count, surface and drawn triangle counts, null for a grid chunk.
  */
-export function buildChunkV2(field, layers, { ox, oz, size, res, cam }, biome = null, ground = null, hearths = []) {
+export function buildChunkV2(field, layers, { ox, oz, size, res, cam, tin = null }, biome = null, ground = null, hearths = []) {
   if (!cam || !Number.isFinite(cam.x) || !Number.isFinite(cam.y) || !Number.isFinite(cam.z)) {
     throw new Error(`buildChunkV2: spec.cam must be a finite {x, y, z}, got ${JSON.stringify(cam)}`)
   }
@@ -745,19 +746,6 @@ export function buildChunkV2(field, layers, { ox, oz, size, res, cam }, biome = 
       }
     : heightAtCell
 
-  // One extra ring on every side, sampled at THE SAME cell as the interior. Two
-  // different band limits either side of a chunk edge would put back exactly the
-  // seam the ring exists to remove, with the added insult that it would only
-  // appear on chunk boundaries where the LOD changes.
-  const epr = res + 3
-  const H = new Float32Array(epr * epr)
-  for (let j = 0; j < epr; j++) {
-    const wz = oz + (j - 1) * step
-    for (let i = 0; i < epr; i++) {
-      H[j * epr + i] = sampleHeight(ox + (i - 1) * step, wz)
-    }
-  }
-
   const positions = new Float32Array(total * 3)
   const normals = new Float32Array(total * 3)
   const colors = new Float32Array(total * 3)
@@ -798,159 +786,208 @@ export function buildChunkV2(field, layers, { ox, oz, size, res, cam }, biome = 
   // the innermost loop of the only function whose ms/chunk anyone measures.
   const { altLo, altSpan } = field.bands
 
-  for (let j = 0; j <= res; j++) {
-    for (let i = 0; i <= res; i++) {
-      const vi = j * vpr + i
-      const e = (j + 1) * epr + (i + 1)
-      const h = H[e]
-      if (h < minY) minY = h
-      if (h > maxY) maxY = h
+  // Every surface vertex of either path: (lx, lz) chunk-local, `dx`/`dz` the slope at this chunk's cell.
+  const vertex = (vi, lx, lz, h, dx, dz) => {
+    if (h < minY) minY = h
+    if (h > maxY) maxY = h
 
-      const o = vi * 3
-      // Chunk-local coordinates; the mesh is positioned at the chunk origin.
-      // Keeping vertex values small is what preserves float precision two
-      // kilometres from the world centre.
-      positions[o] = i * step
-      positions[o + 1] = h
-      positions[o + 2] = j * step
+    const o = vi * 3
+    // Chunk-local coordinates; the mesh is positioned at the chunk origin.
+    // Keeping vertex values small is what preserves float precision two
+    // kilometres from the world centre.
+    positions[o] = lx
+    positions[o + 1] = h
+    positions[o + 2] = lz
 
-      const dx = (H[e + 1] - H[e - 1]) / (2 * step)
-      const dz = (H[e + epr] - H[e - epr]) / (2 * step)
-      const len = Math.hypot(dx, 1, dz)
-      const ny = 1 / len
+    const len = Math.hypot(dx, 1, dz)
+    const ny = 1 / len
 
-      const wx = ox + i * step
-      const wz = oz + j * step
+    const wx = ox + lx
+    const wz = oz + lz
 
-      // The shading bump. See the BUMP constants. Two decorrelated taps of the
-      // noise per octave give an XZ slope vector directly -- this is not the
-      // gradient of a height field, so the two octaves can be mixed by weight
-      // without the fine one's slope compounding as its wavelength shrinks.
-      //
-      // ADDED TO dx/dz BEFORE NORMALISING, not to the finished unit normal --
-      // adding to a normalised vector and renormalising bends a cliff face and a
-      // flat meadow by different amounts for the same bump, because the two start
-      // at different lengths. In slope space the perturbation means the same
-      // thing everywhere: this much extra rise per metre.
-      //
-      // Snow OVERRIDES rather than joining the max: it is the quietest of the
-      // three, so taking the larger of it and the rock weight would hand a snowy
-      // cliff the rock number and lose the reason snow is lower at all. `ny` is
-      // the mesh normal here rather than nyClass, deliberately -- this is about
-      // how the surface catches light, which is a question about the surface that
-      // was actually built.
-      const snowLine = field.snowLineAt(wx, wz)
-      const snowHalf = snowBandAt(snowBand, wx, wz) / 2
-      const snowHere = smoothstep(snowLine - snowHalf, snowLine + snowHalf, h)
-      const bumpGround = BUMP_GRASS + (BUMP_ROCK - BUMP_GRASS) * smoothstep(0.86, 0.62, ny)
-      const bumpK = lerp(bumpGround, BUMP_SNOW, snowHere)
-      const bx = (1 - BUMP_FINE_MIX) * MOTTLE.simplex2(wx / BUMP_SCALE + 7.13, wz / BUMP_SCALE - 2.61)
-        + BUMP_FINE_MIX * MOTTLE.simplex2(wx / BUMP_FINE + 128.7, wz / BUMP_FINE - 74.2)
-      const bz = (1 - BUMP_FINE_MIX) * MOTTLE.simplex2(wx / BUMP_SCALE - 55.9, wz / BUMP_SCALE + 31.4)
-        + BUMP_FINE_MIX * MOTTLE.simplex2(wx / BUMP_FINE - 301.4, wz / BUMP_FINE + 212.8)
-      const bdx = dx + bx * bumpK
-      const bdz = dz + bz * bumpK
-      const blen = Math.hypot(bdx, 1, bdz)
-      normals[o] = -bdx / blen
-      normals[o + 1] = 1 / blen
-      normals[o + 2] = -bdz / blen
+    // The shading bump. See the BUMP constants. Two decorrelated taps of the
+    // noise per octave give an XZ slope vector directly -- this is not the
+    // gradient of a height field, so the two octaves can be mixed by weight
+    // without the fine one's slope compounding as its wavelength shrinks.
+    //
+    // ADDED TO dx/dz BEFORE NORMALISING, not to the finished unit normal --
+    // adding to a normalised vector and renormalising bends a cliff face and a
+    // flat meadow by different amounts for the same bump, because the two start
+    // at different lengths. In slope space the perturbation means the same
+    // thing everywhere: this much extra rise per metre.
+    //
+    // Snow OVERRIDES rather than joining the max: it is the quietest of the
+    // three, so taking the larger of it and the rock weight would hand a snowy
+    // cliff the rock number and lose the reason snow is lower at all. `ny` is
+    // the mesh normal here rather than nyClass, deliberately -- this is about
+    // how the surface catches light, which is a question about the surface that
+    // was actually built.
+    const snowLine = field.snowLineAt(wx, wz)
+    const snowHalf = snowBandAt(snowBand, wx, wz) / 2
+    const snowHere = smoothstep(snowLine - snowHalf, snowLine + snowHalf, h)
+    const bumpGround = BUMP_GRASS + (BUMP_ROCK - BUMP_GRASS) * smoothstep(0.86, 0.62, ny)
+    const bumpK = lerp(bumpGround, BUMP_SNOW, snowHere)
+    const bx = (1 - BUMP_FINE_MIX) * MOTTLE.simplex2(wx / BUMP_SCALE + 7.13, wz / BUMP_SCALE - 2.61)
+      + BUMP_FINE_MIX * MOTTLE.simplex2(wx / BUMP_FINE + 128.7, wz / BUMP_FINE - 74.2)
+    const bz = (1 - BUMP_FINE_MIX) * MOTTLE.simplex2(wx / BUMP_SCALE - 55.9, wz / BUMP_SCALE + 31.4)
+      + BUMP_FINE_MIX * MOTTLE.simplex2(wx / BUMP_FINE - 301.4, wz / BUMP_FINE + 212.8)
+    const bdx = dx + bx * bumpK
+    const bdz = dz + bz * bumpK
+    const blen = Math.hypot(bdx, 1, bdz)
+    normals[o] = -bdx / blen
+    normals[o + 1] = 1 / blen
+    normals[o + 2] = -bdz / blen
 
-      // DELIBERATELY NOT CREST-BIASED, and it is the same argument the CLASS_EPS
-      // banner makes: the classification slope is measured over a fixed world
-      // distance so that the colour of a piece of ground is a function of
-      // position alone and does not repaint when a chunk coarsens. crestW is a
-      // function of the CELL, so biasing these four taps would make the snow
-      // line move as chunks split and the world would flash white in
-      // chunk-shaped squares again -- the exact bug that stencil was written to
-      // fix. The mesh may lean toward the crest; what the crest is made of does
-      // not change with the viewer's distance.
-      let nyClass = ny
-      if (!reuseMeshNormal) {
-        const gx = (heightAtClass(wx + CLASS_EPS, wz) - heightAtClass(wx - CLASS_EPS, wz)) / (2 * CLASS_EPS)
-        const gz = (heightAtClass(wx, wz + CLASS_EPS) - heightAtClass(wx, wz - CLASS_EPS)) / (2 * CLASS_EPS)
-        nyClass = 1 / Math.hypot(gx, 1, gz)
-      }
-
-      if (ground) ground.tintAt(wx, wz, tint)
-      shade(h, nyClass, snowLine, snowBand, touched ? layers.dirtAt(wx, wz) : 0, touched ? layers.shoreAt(wx, wz, h) : 0, altLo, altSpan, wx, wz, colors, o, tint)
-      forest[vi] = forestKeepAt(h, Math.sqrt(1 - nyClass * nyClass) / nyClass, h - snowLine, biome, wx, wz)
-      if (touched && layers.roadFrameAt(wx, wz, FRAME)) {
-        road[o] = FRAME.along
-        road[o + 1] = FRAME.across
-        road[o + 2] = Math.abs(FRAME.across) / FRAME.halfWidth
-      } else road[o + 2] = ROAD_NONE
-      if (glows || torches.length > 0) {
-        const town = glows ? hearthGlowAt(hearths, wx, h, wz, step) : 0
-        const maze = torches.length > 0 ? labyrinthGlowAt(torches, wx, wz, step) : 0
-        hearth[vi] = maze > town % 1 ? -maze : town
-      }
-      // shade()'s snow cover, slide-off included, so a bare cliff above the line keeps its grain.
-      grain[vi] = grainAt(wx, wz) * (1 - snowHere * (1 - smoothstep(0.86, 0.62, nyClass) * 0.85))
-
-      // See the STIPPLE FRAME block. The plane is the one the GEOMETRIC normal
-      // (-dx, 1, -dz) most faces -- not the bumped shading normal above, whose
-      // noise would flip the plane vertex by vertex along a 45 degree
-      // contour. Its offset is the chunk origin's phase along that plane's
-      // two axes, and the chunk sits at y = 0 in the batch so y has no phase.
-      const k = stippleTilesPerM(Math.hypot(wx - cam.x, h - cam.y, wz - cam.z))
-      const adx = Math.abs(dx)
-      const adz = Math.abs(dz)
-      const plane = adx > 1 && adx >= adz ? 1 : adz > 1 ? 2 : 0
-      stipple[vi * 4 + 3] = plane
-      stipFloor[vi] = stippleFloor(field.slope01At(wx, wz))
-      writeStippleFrame(stipple, vi * 4, k, stipFloor[vi], wx, Math.fround(h), wz)
+    // DELIBERATELY NOT CREST-BIASED, and it is the same argument the CLASS_EPS
+    // banner makes: the classification slope is measured over a fixed world
+    // distance so that the colour of a piece of ground is a function of
+    // position alone and does not repaint when a chunk coarsens. crestW is a
+    // function of the CELL, so biasing these four taps would make the snow
+    // line move as chunks split and the world would flash white in
+    // chunk-shaped squares again -- the exact bug that stencil was written to
+    // fix. The mesh may lean toward the crest; what the crest is made of does
+    // not change with the viewer's distance.
+    let nyClass = ny
+    if (!reuseMeshNormal) {
+      const gx = (heightAtClass(wx + CLASS_EPS, wz) - heightAtClass(wx - CLASS_EPS, wz)) / (2 * CLASS_EPS)
+      const gz = (heightAtClass(wx, wz + CLASS_EPS) - heightAtClass(wx, wz - CLASS_EPS)) / (2 * CLASS_EPS)
+      nyClass = 1 / Math.hypot(gx, 1, gz)
     }
-  }
 
-  const idx = (i, j) => j * vpr + i
+    if (ground) ground.tintAt(wx, wz, tint)
+    shade(h, nyClass, snowLine, snowBand, touched ? layers.dirtAt(wx, wz) : 0, touched ? layers.shoreAt(wx, wz, h) : 0, altLo, altSpan, wx, wz, colors, o, tint)
+    forest[vi] = forestKeepAt(h, Math.sqrt(1 - nyClass * nyClass) / nyClass, h - snowLine, biome, wx, wz)
+    if (touched && layers.roadFrameAt(wx, wz, FRAME)) {
+      road[o] = FRAME.along
+      road[o + 1] = FRAME.across
+      road[o + 2] = Math.abs(FRAME.across) / FRAME.halfWidth
+    } else road[o + 2] = ROAD_NONE
+    if (glows || torches.length > 0) {
+      const town = glows ? hearthGlowAt(hearths, wx, h, wz, step) : 0
+      const maze = torches.length > 0 ? labyrinthGlowAt(torches, wx, wz, step) : 0
+      hearth[vi] = maze > town % 1 ? -maze : town
+    }
+    // shade()'s snow cover, slide-off included, so a bare cliff above the line keeps its grain.
+    grain[vi] = grainAt(wx, wz) * (1 - snowHere * (1 - smoothstep(0.86, 0.62, nyClass) * 0.85))
+
+    // See the STIPPLE FRAME block. The plane is the one the GEOMETRIC normal
+    // (-dx, 1, -dz) most faces -- not the bumped shading normal above, whose
+    // noise would flip the plane vertex by vertex along a 45 degree
+    // contour. Its offset is the chunk origin's phase along that plane's
+    // two axes, and the chunk sits at y = 0 in the batch so y has no phase.
+    const k = stippleTilesPerM(Math.hypot(wx - cam.x, h - cam.y, wz - cam.z))
+    const adx = Math.abs(dx)
+    const adz = Math.abs(dz)
+    const plane = adx > 1 && adx >= adz ? 1 : adz > 1 ? 2 : 0
+    stipple[vi * 4 + 3] = plane
+    const floor = stippleFloor(field.slope01At(wx, wz))
+    if (tin === null) stipFloor[vi] = floor
+    writeStippleFrame(stipple, vi * 4, k, floor, wx, Math.fround(h), wz)
+  }
 
   // Skirt depth scales with cell size -- coarse chunks have bigger vertical gaps
   // to hide -- with a 2 m floor so a leaf's 50 cm cell does not produce a 1.5 m
   // flange that a one-level LOD difference can see straight past.
   const skirtDepth = Math.max(2, step * 3)
 
+  const copyVertex = (sv, vi, drop) => {
+    const o = sv * 3
+    positions[o] = positions[vi * 3]
+    positions[o + 1] = positions[vi * 3 + 1] - drop
+    positions[o + 2] = positions[vi * 3 + 2]
+    normals[o] = normals[vi * 3]
+    normals[o + 1] = normals[vi * 3 + 1]
+    normals[o + 2] = normals[vi * 3 + 2]
+    colors[o] = colors[vi * 3]
+    colors[o + 1] = colors[vi * 3 + 1]
+    colors[o + 2] = colors[vi * 3 + 2]
+    for (let c = 0; c < 4; c++) stipple[sv * 4 + c] = stipple[vi * 4 + c]
+    forest[sv] = forest[vi]
+    hearth[sv] = hearth[vi]
+    grain[sv] = grain[vi]
+    for (let c = 0; c < 3; c++) road[o + c] = road[vi * 3 + c]
+  }
+
   // Each edge is traversed in the direction that makes its triangles face
   // outward. With e1 = travel direction and e2 = (0, -depth, 0) the face normal
   // is (dz, 0, -dx), so north needs dx = +1, south dx = -1, west dz = -1, east
   // dz = +1. Getting this wrong makes the skirts invisible from outside, which
   // is the only place they are ever seen.
-  const edges = skirtEdges(res)
-
-  let sv = innerCount
-  const skirtIndex = []
-  for (const edge of edges) {
-    const row = []
-    for (const vi of edge) {
-      const o = sv * 3
-      positions[o] = positions[vi * 3]
-      positions[o + 1] = positions[vi * 3 + 1] - skirtDepth
-      positions[o + 2] = positions[vi * 3 + 2]
-      normals[o] = normals[vi * 3]
-      normals[o + 1] = normals[vi * 3 + 1]
-      normals[o + 2] = normals[vi * 3 + 2]
-      colors[o] = colors[vi * 3]
-      colors[o + 1] = colors[vi * 3 + 1]
-      colors[o + 2] = colors[vi * 3 + 2]
-      for (let c = 0; c < 4; c++) stipple[sv * 4 + c] = stipple[vi * 4 + c]
-      forest[sv] = forest[vi]
-      hearth[sv] = hearth[vi]
-      grain[sv] = grain[vi]
-      for (let c = 0; c < 3; c++) road[o + c] = road[vi * 3 + c]
-      row.push(sv)
-      sv++
-    }
-    skirtIndex.push(row)
-  }
-
   const indices = new Uint16Array(triCount * 3)
   let k = 0
+  const skirt = (edges, first) => {
+    let sv = first
+    for (const edge of edges) {
+      for (let n = 0; n < edge.length; n++) copyVertex(sv + n, edge[n], skirtDepth)
+      for (let n = 0; n < edge.length - 1; n++) {
+        indices[k++] = edge[n]
+        indices[k++] = edge[n + 1]
+        indices[k++] = sv + n
+        indices[k++] = edge[n + 1]
+        indices[k++] = sv + n + 1
+        indices[k++] = sv + n
+      }
+      sv += edge.length
+    }
+    return sv
+  }
 
-  // The node's geometric error, which the split rule reads (quadtree-v2.js, ROUGH): the most the surface moves at a
-  // quad centre when this node splits, i.e. the child's vertex there against this mesh's diagonal. Null below
-  // ERR_MIN_CELL, where the rule never reads it.
-  let err = null
-  const finer = step < ERR_MIN_CELL ? null : touched ? (x, z) => field.heightAt(x, z, step / 2) : (x, z) => field.baseAt(x, z, step / 2)
-  if (finer !== null) err = 0
+  if (tin !== null) {
+    // A baked far tile (tin.js): the replayed triangulation, heights at its lattice pitch, slopes at the grid's cell so it shades like the grid beside it. The slot is padded with copies of vertex 0 and (0, 0, 0) triangles.
+    const t = replayTile(tin)
+    const pitch = size / (FAR_N - 1)
+    const heightAtTin = touched ? (x, z) => field.heightAt(x, z, pitch) : (x, z) => field.baseAt(x, z, pitch)
+    const V = t.px.length
+    const north = [], south = [], west = [], east = []
+    for (let vi = 0; vi < V; vi++) {
+      const px = t.px[vi], py = t.py[vi]
+      const lx = px * pitch, lz = py * pitch
+      const wx = ox + lx, wz = oz + lz
+      const dx = (heightAtCell(wx + step, wz) - heightAtCell(wx - step, wz)) / (2 * step)
+      const dz = (heightAtCell(wx, wz + step) - heightAtCell(wx, wz - step)) / (2 * step)
+      vertex(vi, lx, lz, heightAtTin(wx, wz), dx, dz)
+      if (py === 0) north.push(vi)
+      if (py === FAR_N - 1) south.push(vi)
+      if (px === 0) west.push(vi)
+      if (px === FAR_N - 1) east.push(vi)
+    }
+    north.sort((a, b) => t.px[a] - t.px[b])
+    south.sort((a, b) => t.px[b] - t.px[a])
+    west.sort((a, b) => t.py[b] - t.py[a])
+    east.sort((a, b) => t.py[a] - t.py[b])
+    // CCW in (x, z) faces down; emitted reversed.
+    for (let e = 0; e < t.V.length; e += 3) {
+      indices[k++] = t.V[e]
+      indices[k++] = t.V[e + 2]
+      indices[k++] = t.V[e + 1]
+    }
+    const surfTris = k / 3
+    const used = skirt([north, south, west, east], V)
+    if (used > CHUNK_VERTS || k > CHUNK_INDICES) throw new Error(`buildChunkV2: a far tile of ${V} vertices needs ${used} vertices and ${k / 3} triangles, the slot holds ${CHUNK_VERTS} and ${CHUNK_INDICES / 3}`)
+    for (let vi = used; vi < CHUNK_VERTS; vi++) copyVertex(vi, 0, 0)
+    return { positions, normals, colors, stipple, stipFloor, forest, hearth, grain, road, indices, minY, maxY, skirtDepth, culled: !touched, tin: { verts: V, surfTris, tris: k / 3 } }
+  }
+
+  // One extra ring on every side, sampled at THE SAME cell as the interior. Two
+  // different band limits either side of a chunk edge would put back exactly the
+  // seam the ring exists to remove, with the added insult that it would only
+  // appear on chunk boundaries where the LOD changes.
+  const epr = res + 3
+  const H = new Float32Array(epr * epr)
+  for (let j = 0; j < epr; j++) {
+    const wz = oz + (j - 1) * step
+    for (let i = 0; i < epr; i++) {
+      H[j * epr + i] = sampleHeight(ox + (i - 1) * step, wz)
+    }
+  }
+  for (let j = 0; j <= res; j++) {
+    for (let i = 0; i <= res; i++) {
+      const e = (j + 1) * epr + (i + 1)
+      vertex(j * vpr + i, i * step, j * step, H[e], (H[e + 1] - H[e - 1]) / (2 * step), (H[e + epr] - H[e - epr]) / (2 * step))
+    }
+  }
+
+  const idx = (i, j) => j * vpr + i
 
   // Shorter diagonal per quad -- see the banner. Data-dependent, so the pattern
   // is irregular and a colour boundary wanders instead of stepping.
@@ -960,13 +997,8 @@ export function buildChunkV2(field, layers, { ox, oz, size, res, cam }, biome = 
       const b = idx(i + 1, j)
       const c = idx(i, j + 1)
       const d = idx(i + 1, j + 1)
-      const ad = Math.abs(positions[a * 3 + 1] - positions[d * 3 + 1]) < Math.abs(positions[b * 3 + 1] - positions[c * 3 + 1])
-      if (finer !== null) {
-        const mid = ad ? (positions[a * 3 + 1] + positions[d * 3 + 1]) / 2 : (positions[b * 3 + 1] + positions[c * 3 + 1]) / 2
-        const e = Math.abs(finer(ox + (i + 0.5) * step, oz + (j + 0.5) * step) - mid)
-        if (e > err) err = e
-      }
-      if (ad) {
+      if (Math.abs(positions[a * 3 + 1] - positions[d * 3 + 1]) <
+          Math.abs(positions[b * 3 + 1] - positions[c * 3 + 1])) {
         indices[k++] = a
         indices[k++] = d
         indices[k++] = b
@@ -984,25 +1016,14 @@ export function buildChunkV2(field, layers, { ox, oz, size, res, cam }, biome = 
     }
   }
 
-  for (let e = 0; e < 4; e++) {
-    const edge = edges[e]
-    const skirt = skirtIndex[e]
-    for (let n = 0; n < edge.length - 1; n++) {
-      indices[k++] = edge[n]
-      indices[k++] = edge[n + 1]
-      indices[k++] = skirt[n]
-      indices[k++] = edge[n + 1]
-      indices[k++] = skirt[n + 1]
-      indices[k++] = skirt[n]
-    }
-  }
+  skirt(skirtEdges(res), innerCount)
 
   if (k !== indices.length) throw new Error(`buildChunkV2: index count mismatch, wrote ${k} of ${indices.length}`)
 
   // `culled` travels with the mesh so the panel and the gate can report the
   // fraction of chunks that took the cheap path -- §18 puts a number on that
   // claim rather than asserting it.
-  return { positions, normals, colors, stipple, stipFloor, forest, hearth, grain, road, indices, minY, maxY, err, skirtDepth, culled: !touched }
+  return { positions, normals, colors, stipple, stipFloor, forest, hearth, grain, road, indices, minY, maxY, skirtDepth, culled: !touched, tin: null }
 }
 
 // C_GRASS is exported because the quest flat-ground card has to paint itself the

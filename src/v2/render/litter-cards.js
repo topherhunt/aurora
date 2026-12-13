@@ -14,7 +14,7 @@ import { PropMeshes } from './prop-arena.js'
 // Pictures are stored top row first (the prop atlas's order); critter bakes arrive bottom row first and `setCritterPixels` flips them.
 // ---------------------------------------------------------------------------
 
-export const MAX_PICTURES = 32
+export const MAX_PICTURES = 40
 
 const SPUN = 0
 const AXIAL = 1

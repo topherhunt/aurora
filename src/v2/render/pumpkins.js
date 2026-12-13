@@ -27,6 +27,9 @@ export const LANTERN = 'jack-o-lantern'
 export const SIZE_M = 0.36
 const R = SIZE_M / 2
 const SQUASH = 0.8
+const PICK_CELL_M = 4
+/** One number for the map cell (cx, cz), each within +-32768. */
+const pickCell = (cx, cz) => (cx + 32768) * 65536 + cz + 32768
 const RIBS = 8
 // The flame's base, in the pumpkin's frame: on the floor inside. Where a spark lights it and its light sits.
 export const FLAME = new THREE.Vector3(0, -0.3 * R, 0)
@@ -281,6 +284,15 @@ export class Pumpkins {
         this.spots.push({ id: this.spots.length, x, z, y: ground(x, z) + R * SQUASH * scale * 0.85, scale, yaw: u * Math.PI * 2, tint: 0.85 + 0.3 * u, gone: taken.has(KIND, x, z) })
       }
     }
+    // For pickAt, asked many times a frame: the spots by PICK_CELL_M square of the map, and the widest belly among them.
+    this.cells = new Map()
+    this.maxR = 0
+    for (const s of this.spots) {
+      const k = pickCell(Math.floor(s.x / PICK_CELL_M), Math.floor(s.z / PICK_CELL_M))
+      if (!this.cells.has(k)) this.cells.set(k, [])
+      this.cells.get(k).push(s)
+      this.maxR = Math.max(this.maxR, R * s.scale)
+    }
     const n = Math.max(1, this.spots.length)
     this.mesh = new THREE.InstancedMesh(this.geometry, this.material, n)
     this.mesh.name = 'v2-pumpkins'
@@ -379,10 +391,18 @@ export class Pumpkins {
   /** The field pumpkin nearest (x, y, z) within `reach` of its belly: `{ dist, spot, size }`, or null. For hands.js. */
   pickAt(x, y, z, reach) {
     let best = null
-    for (const spot of this.spots) {
-      if (spot.gone) continue
-      const dist = Math.max(0, Math.hypot(spot.x - x, spot.y - y, spot.z - z) - R * spot.scale)
-      if (dist < reach && (best === null || dist < best.dist)) best = { dist, spot, size: SIZE_M * spot.scale, x: spot.x, y: spot.y, z: spot.z }
+    const far = reach + this.maxR
+    const cx1 = Math.floor((x + far) / PICK_CELL_M), cz1 = Math.floor((z + far) / PICK_CELL_M)
+    for (let cx = Math.floor((x - far) / PICK_CELL_M); cx <= cx1; cx++) {
+      for (let cz = Math.floor((z - far) / PICK_CELL_M); cz <= cz1; cz++) {
+        const cell = this.cells.get(pickCell(cx, cz))
+        if (cell === undefined) continue
+        for (const spot of cell) {
+          if (spot.gone) continue
+          const dist = Math.max(0, Math.hypot(spot.x - x, spot.y - y, spot.z - z) - R * spot.scale)
+          if (dist < reach && (best === null || dist < best.dist)) best = { dist, spot, size: SIZE_M * spot.scale, x: spot.x, y: spot.y, z: spot.z }
+        }
+      }
     }
     return best
   }

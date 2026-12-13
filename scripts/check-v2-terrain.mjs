@@ -732,7 +732,7 @@ export async function run() {
               if (h > maxY) maxY = h
             }
           }
-          b = { minY, maxY, err: null }
+          b = { minY, maxY }
           boundsCache.set(key, b)
         }
         return b

@@ -67,7 +67,7 @@ import {
   DEADWOOD_SEEDS, buildDeadwoodBank, deadwoodImpostorLayers, deadwoodImpostorLayer, cardAzimuth,
 } from '../src/props/deadwood-bank.js'
 import { impostorCardExtents } from '../src/props/impostor.js'
-import { Deadwood, RUNGS, SNAG_HEIGHT, LOG_LENGTH, deadwoodBankFrom } from '../src/v2/render/deadwood.js'
+import { Deadwood, RUNGS, SNAG_HEIGHT, LOG_LENGTH, PLACED_LOGS, deadwoodBankFrom } from '../src/v2/render/deadwood.js'
 import { LitterCards } from '../src/v2/render/litter-cards.js'
 import { GEN_PROP_LODS, PROP_MESH_TIERS, PROP_STEPS, propCull, propReach } from '../src/v2/render/gen-props.js'
 import { LOD_DEG, LOD_HYSTERESIS, distAt, ladderTier } from '../src/v2/render/critters.js'
@@ -1281,6 +1281,18 @@ const MOCK_LAYERS = {
     MOCK_WATER, MOCK_LAYERS, { seed: 11, bank: shippedBank(), cards: new LitterCards(4096) })
   const meshKeys = new Set(dw.meshMaterials.map((m) => m.customProgramCacheKey()))
   check(meshKeys.size === 1 && dw.meshMaterials.length === 2, 'one program key across the mesh variants', [...meshKeys].join(', '))
+
+  // Placed logs (the roosts' nests) are instances of those same meshes, out of a room of their own.
+  const draws = dw.batch.shared.meshes.length
+  const placed = dw.placedLogs(PLACED_LOGS - 1, 'gate-logs')
+  const id = placed.arena.addInstance(placed.ids[0])
+  check(dw.batch.shared.meshes.length === draws && placed.arena.geoAt[id] === placed.ids[0] && placed.ids.length === placed.tris.length && placed.tris.every((t, i) => t > 0 && (i === 0 || t < placed.tris[i - 1])),
+    'placedLogs hands a view of the log in the scatter\'s own meshes, a geometry id and falling triangles per mesh tier', `${placed.tris.join(' > ')} tris, ${draws} meshes`)
+  check(placed.long > 0 && placed.radius > 0 && placed.radius < placed.long / 2 && Number.isFinite(placed.core.x + placed.core.y),
+    'with the shipped log\'s length, girth and axis', `${placed.long.toFixed(2)} m long, ${placed.radius.toFixed(2)} m radius, core ${placed.core.x.toFixed(2)}, ${placed.core.y.toFixed(2)}`)
+  let over = null
+  try { dw.placedLogs(2, 'gate-over') } catch (e) { over = e.message }
+  check(over !== null && over.includes('PLACED_LOGS'), 'and throws past PLACED_LOGS', over ?? 'no throw')
 }
 
 // A log is not rolled about its length: the shipped mesh's map is shadowed on

@@ -612,10 +612,35 @@ export class Hands {
 
   /** What an empty hand's press, and failing that its pressRay down the ray, would take: a _nearestAt answer, taking nothing; null for nothing or a full hand. */
   aimed(key, origin, dir, maxDist) {
+    return this.aimedOver(key, origin, dir, maxDist)(Infinity)
+  }
+
+  /**
+   * aimed() a few points at a time, so no one frame pays for a whole ray: returns `step(n)`, which asks the next `n`
+   * points (the hand's own, then the ray's a RAY_STEP apart) and answers undefined until one is found or the ray is
+   * spent, then aimed()'s answer. The ray is the one given here, however the hand moves meanwhile.
+   */
+  aimedOver(key, origin, dir, maxDist) {
+    if (!(maxDist > 0)) throw new Error(`Hands: a ray's maxDist must be positive, got ${maxDist}`)
     const hand = this._hand(key)
-    if (hand.held) return null
-    const p = this._point(hand)
-    return this._nearestAt(p.x, p.y, p.z, hand.reach * this.scale) || this._alongRay(origin, dir, maxDist)
+    const ox = origin.x, oy = origin.y, oz = origin.z, dx = dir.x, dy = dir.y, dz = dir.z
+    let t = -1
+    return (n) => {
+      if (hand.held) return null
+      for (; n > 0 && t <= maxDist; n--) {
+        let best
+        if (t < 0) {
+          const p = this._point(hand)
+          best = this._nearestAt(p.x, p.y, p.z, hand.reach * this.scale)
+          t = 0
+        } else {
+          best = this._nearestAt(ox + dx * t, oy + dy * t, oz + dz * t, RAY_STEP)
+          t += RAY_STEP
+        }
+        if (best) return best
+      }
+      return t > maxDist ? null : undefined
+    }
   }
 
   _alongRay(origin, dir, maxDist) {
@@ -792,6 +817,12 @@ export class Hands {
     this._unhold(hand)
     this.stowed++
     return slot
+  }
+
+  /** The hand emptied, what it held gone rather than dropped, stowable or not: a load giving her the save's hands. */
+  empty(key) {
+    const hand = this._hand(key)
+    if (hand.held) this._unhold(hand)
   }
 
   /** The desktop's stow key: no shoulder to reach over, so the held thing goes straight to the backpack when it fits. Returns 'stow', 'full', or null with nothing held or a thing too big. */

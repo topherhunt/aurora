@@ -34,13 +34,19 @@ A held stick whose tip is within 15 cm of a spark is `rec.lit = true`, re-announ
 
 ## Flames drawn
 
-`src/v2/render/fire-tris.js` (`TriFlames`) draws every flame in the world: the hearth's campfire (`TRI_CAMPFIRE`), the lamps (`TRI_LAMP`), wildfire's tree fires (`TRI_WILDFIRE`), the torches (`TRI_TORCH`, a draw of their own) and the house candles (`TRI_CANDLE`; `InteriorView` places one per candle at the room anchor plus the candle's local position and keeps the additive halo sprites behind them). The card shader in `fire.js` is now only the `/test-fire` bench's.
+`src/v2/render/fire-tris.js` (`TriFlames`) draws every flame in the world: the hearth's campfire (`TRI_CAMPFIRE`), the lamps (`TRI_LAMP`), wildfire's tree fires (`TRI_WILDFIRE`), the torches (`TRI_TORCH`, a draw of their own) and the house candles (`TRI_CANDLE`; `InteriorView` places one per candle at the room anchor plus the candle's local position and keeps the additive halo sprites behind them). The card shader in `fire.js` is drawn only on the `/test-fire` and `/test-fire-looks` benches; its noise tile and `flicker` also serve the scroll card below.
 
 A flame is three nested flat cel silhouettes (red, orange, yellow; 16 outline points each, the inner ones stepped toward the head) whose tongues run up their edges while the tip jumps and the top sways, plus 24 two-triangle sparks rising off it: 96 triangles in two instanced draws sharing matrices and the per-instance `aFlame` (phase, flicker group). Opaque, one varying, no texture, no discard, so the cost is covered pixels plus the vertex shader and early depth rejection stays on. All motion is a pure function of the clock; the CPU writes a flame's matrix only in `place`. There is no LOD.
 
 Both turn about Y toward the head (`HEAD_EYE_GLSL`, so the eyes agree) and pitch toward an eye above by `tilt` (0.5) of its elevation, about the flame's foot, as the tree and fern cards do; a candle looked down on shows its face, not a slice. The presets differ only in size, gain and `sparkSize` (2 for the torch, lamp and candle, 1 for the campfire and wildfire).
 
-The bench is `/test-fire-looks.html` (`?view=tris&scale=campfire|lamp|candle`): the shipped flame beside the candidates it was chosen from (`src/fire-looks.js`, bench-only). Gate: `check-fire-tris`. Nothing is measured on a Quest yet.
+Gate: `check-fire-tris`. Nothing is measured on a Quest yet.
+
+## Scroll card (candidate)
+
+`src/v2/render/fire-scroll.js` (`ScrollFlames`, the same `place` / `update` API as `TriFlames`) is a candidate replacement, not yet in the world: the N64 Zeldas' torch technique (their `En_Light` actor). One alpha-blended quad per flame (2 triangles), a still analytic teardrop mask eroded from inside by `fire.js`'s noise tile scrolling up through it, more at the tip than the foot, and the colour a two-stop lerp (`edgeColor` red to `hotColor` yellow) on the same eroded value. The outline never moves; the motion is the noise flowing through it. It turns and pitches exactly as `TriFlames` does (head-centred, `tilt` 0.5). Costs to weigh against the shipped flame: blended, so no early depth rejection on its pixels and no sort between two of its flames that overlap; one texture fetch a fragment.
+
+The bench is `/test-fire-looks.html` (`?scale=campfire|torch|lamp|glade|candle`, `?show=scroll,card,shards,cel`): the scroll card on its knobs beside every flame the world has drawn, each at the knob set the world gave it at that size: the additive noise card of the glade lamps and hearths (`fire.js`; `glade` is the lamps' wick, FIRE at 0.35), the triangle-shard cloud (`src/fire-shards.js`, bench-only, `fire-tris.js` as of a12d5ab, with its distance LOD) and the shipped cel flame. The noise card has its own knobs (sliders over its FIRE set, or CAMPFIRE at campfire scale, with `height` and `radius` in that set's metres, and a copy that emits the set); the scroll card's fold away below them. `jumpy light` re-rolls the point light to 50-100% every 50 ms as the N64 torch does; `flame flicker` feeds that level to every flame's glow, as the lamps did. Gate: `check-fire-scroll`.
 
 ## Night
 

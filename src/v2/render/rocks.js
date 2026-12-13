@@ -4656,8 +4656,8 @@ class RockBed {
 const LOOSE_BEDS = new Set(['boulders', 'scree', 'giants'])
 // The beds a hand can lift from: the scree and the shore stones, whose small end is a stone. A boulder is a boulder at any size it comes in, and the sunken, the embedded and the giants are the hill's.
 export const LIFT_BEDS = new Set(['scree', 'shore'])
-// The placed stones a world holds at most: two Entrances' SCREEN_POOL (the world's mouths and CaveMouths') and a village's decor boulders. Rocks.stones throws past it.
-export const FIXED_STONES = 320
+// The placed stones a world holds at most: two Entrances' SCREEN_POOL (the world's mouths and CaveMouths'), a village's decor boulders and the near roost's fortress (roosts.js STONE_POOL). Rocks.stones throws past it.
+export const FIXED_STONES = 512
 const LOOSE_COUNT_CAP = 256
 const looseScratch = new Float32Array(LOOSE_COUNT_CAP * 4)
 
@@ -4680,7 +4680,7 @@ export class Rocks {
    * @param opts.ground   TerrainV2, or null for headless probes. See Trees.
    * @param opts.bank     buildRockBank()'s answer when the caller built it already (a room's shell shares it); built here otherwise.
    * @param opts.keepOut  (x, z, r) => whether a rock of radius r there would stand in something (the towns' buildings), or null.
-   * @param opts.fixed    room on every tier for the placed stones `stones()` hands out (boulders.js, entrances.js); see FIXED_STONES.
+   * @param opts.fixed    room on every tier for the placed stones `stones()` hands out (boulders.js, entrances.js, roosts.js); see FIXED_STONES.
    */
   constructor(scene, field, water, layers, textureArray, { seed = 1, ground = null, hollows = true, bank = null, bounds = null, keepOut = null, fixed = FIXED_STONES } = {}) {
     if (!field || typeof field.scatterAt !== 'function') throw new Error('Rocks: needs a V2Height with scatterAt')

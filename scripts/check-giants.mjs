@@ -7,7 +7,7 @@
 // at CHASE_SPEED; struck for BLOW once in reach; forgotten past FORGET_M, a rejoin owed, and the round taken up
 // again. A flare within SCARE_M: it cowers COWER_S, screaming, then takes up her chase or its round. The room: an anchor a
 // second while live, a peer put live on its player by one, and cowering by a cower anchor. Her holding a spider: it bellows
-// and flees FLEE_S, a flee anchor owed and heard.
+// and flees FLEE_S, a flee anchor owed and heard. Her sword in it: it cries out and flees, a wound anchor owed and heard.
 
 import * as THREE from 'three'
 import { Labyrinths, POST_HEIGHT } from '../src/v2/layers/labyrinths.js'
@@ -287,6 +287,47 @@ console.log('\nher spider')
   const pc = giantOf(peer)
   peer.apply([pc.key, 1001, m.cells[0][0], 0, m.cells[0][1], 0, -1, 'flee', 'client-7', 1001 + FLEE_S, 0], 1001.05)
   check(pc.state === 'flee' && pc.live.by === 'client-7', "a peer's giant flees on a flee anchor", pc.state)
+}
+
+console.log('\nher sword')
+{
+  // Chasing her, her blade lands: it cries out, owes a wound anchor, and runs from her for FLEE_S, landing no blow.
+  const g = make()
+  step(g, 1000, 1001, 30)
+  const c = giantOf(g)
+  const her = herAt(c, 1, REACH_M + 1)
+  step(g, 1001, 1001.2, 30, her)
+  g.voices([])
+  g.pending()
+  g.cut([{ x: c.x + HEIGHT_M, y: c.y + 1, z: c.z }], 1001.2)
+  check(c.state === 'chase' && g.voices([]).length === 0, 'a swing that misses it is nothing', c.state)
+  const d0 = Math.hypot(c.sx - her[0], c.sz - her[2])
+  g.cut([{ x: c.x + 0.3, y: c.y + 1.5, z: c.z }], 1001.2)
+  const said = g.voices([])
+  const owed = g.pending().find((x) => x[0] === c.key && x[7] === 'wound')
+  check(c.state === 'flee' && said.length === 1 && said[0].sound === 'humanScreamMan2' && said[0].rule === 'giantScream', 'her blade in its body sets it crying out in pain and fleeing', `${c.state} ${JSON.stringify(said)}`)
+  check(owed !== undefined && Math.abs(owed[9] - (owed[1] + FLEE_S)) < 0.1, 'a wound anchor owed, carrying its end', JSON.stringify(owed))
+  g.cut([{ x: c.x + 0.3, y: c.y + 1.5, z: c.z }], 1003)
+  check(g.voices([]).length === 0, 'a fleeing giant cut again does not cry out again')
+  let blows = 0
+  step(g, 1001.23, 1001 + FLEE_S - 1, 30, her, () => { blows += g.drainBlows() })
+  check(c.state === 'flee' && blows === 0 && Math.hypot(c.sx - her[0], c.sz - her[2]) > d0 + 2, `for ${FLEE_S} s it runs from her, harmless`, `${c.state}, ${blows} HP`)
+
+  // A giant on its round, cut, flees too.
+  const g2 = make()
+  step(g2, 1000, 1001, 30)
+  const c2 = giantOf(g2)
+  g2.cut([{ x: c2.x, y: c2.y + 1, z: c2.z }], 1001)
+  check(c2.state === 'flee' && c2.live.by === null, 'a giant on its round, cut, flees, this client its authority', c2.state)
+
+  // A peer hears the wound anchor: its giant cries out and flees too.
+  const peer = make()
+  step(peer, 1000, 1001, 30)
+  const pc = giantOf(peer)
+  peer.voices([])
+  peer.apply([pc.key, 1001, m.cells[0][0], 0, m.cells[0][1], 0, -1, 'wound', 'client-7', 1001 + FLEE_S, 0], 1001.05)
+  const peerSaid = peer.voices([])
+  check(pc.state === 'flee' && pc.live.by === 'client-7' && peerSaid.length === 1 && peerSaid[0].sound === 'humanScreamMan2', "a peer's giant cries out and flees on a wound anchor", pc.state)
 }
 
 console.log(failures === 0 ? '\nall giant checks passed' : `\n${failures} giant check(s) FAILED`)

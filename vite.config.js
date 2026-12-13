@@ -1,4 +1,4 @@
-import { dirname, join, relative, resolve } from 'node:path'
+import { dirname, extname, join, relative, resolve } from 'node:path'
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { execFile } from 'node:child_process'
 import { defineConfig, loadEnv } from 'vite'
@@ -206,15 +206,14 @@ function worldDoc() {
   }
 }
 
-// --- the overworld's towns and roads, baked (src/v2/layers/world-plan.js) ---
+// --- files baked from the overworld: its towns and roads (src/v2/layers/world-plan.js), its far terrain tiles (src/v2/terrain/tin.js) ---
 //
-// `npm run build` writes world/plan.json into dist/ from scripts/bake-world-plan.mjs. The dev server answers the same path from tmp/world-plan/, re-baking (a few seconds, in a child process so the planner code is read fresh) whenever world/layers.json, the heightmap or any file the bake script imports has changed since.
-const BAKE_SCRIPT = 'scripts/bake-world-plan.mjs'
-function worldPlan() {
+// `npm run build` writes world/<file> into dist/ from its bake script. The dev server answers the same path from tmp/<name>/, re-baking (seconds, in a child process so the code is read fresh) whenever world/layers.json, the heightmap or any file the bake script imports has changed since, and holds the request until the bake is done.
+function worldBake(name, script, file, contentType) {
   // The bake's inputs: the world files plus the bake script's relative-import closure.
   const inputs = (root) => {
     const files = ['public/world/layers.json', 'public/world/height.png', 'public/world/height.json'].map((f) => resolve(root, f))
-    const todo = [resolve(root, BAKE_SCRIPT)]
+    const todo = [resolve(root, script)]
     const seen = new Set()
     while (todo.length) {
       const f = todo.pop()
@@ -227,27 +226,27 @@ function worldPlan() {
   const bake = (root, out) =>
     new Promise((ok, fail) => {
       mkdirSync(dirname(out), { recursive: true })
-      execFile(process.execPath, [resolve(root, BAKE_SCRIPT), out], { cwd: root }, (err, stdout, stderr) => {
-        if (err) fail(new Error(`${BAKE_SCRIPT} failed: ${stderr || err.message}`))
+      execFile(process.execPath, [resolve(root, script), out], { cwd: root }, (err, stdout, stderr) => {
+        if (err) fail(new Error(`${script} failed: ${stderr || err.message}`))
         else ok(console.log(stdout.trim()))
       })
     })
   return {
-    name: 'aurora:world-plan',
+    name: `aurora:${name}`,
     configureServer(server) {
       const root = server.config.root
       const pending = new Map()
-      server.middlewares.use('/world/plan.json', async (req, res) => {
+      server.middlewares.use(`/world/${file}`, async (req, res) => {
         try {
           const stamp = inputs(root).map((f) => `${f}:${statSync(f).mtimeMs}:${statSync(f).size}`).join('|')
           let h = 0
           for (let i = 0; i < stamp.length; i++) h = (Math.imul(h, 31) + stamp.charCodeAt(i)) | 0
-          const out = resolve(root, `tmp/world-plan/${(h >>> 0).toString(16)}.json`)
+          const out = resolve(root, `tmp/${name}/${(h >>> 0).toString(16)}${extname(file)}`)
           if (!existsSync(out)) {
             if (!pending.has(out)) pending.set(out, bake(root, out).finally(() => pending.delete(out)))
             await pending.get(out)
           }
-          res.setHeader('content-type', 'application/json')
+          res.setHeader('content-type', contentType)
           res.end(readFileSync(out))
         } catch (e) {
           res.statusCode = 500
@@ -256,9 +255,9 @@ function worldPlan() {
       })
     },
     async generateBundle() {
-      const out = resolve(__dirname, 'tmp/world-plan/build.json')
+      const out = resolve(__dirname, `tmp/${name}/build${extname(file)}`)
       await bake(__dirname, out)
-      this.emitFile({ type: 'asset', fileName: 'world/plan.json', source: readFileSync(out) })
+      this.emitFile({ type: 'asset', fileName: `world/${file}`, source: readFileSync(out) })
     },
   }
 }
@@ -1686,7 +1685,7 @@ const useHttps = process.env.AURORA_HTTP !== '1'
 // catalogue of what each one answers is DESIGN.md §17.
 export default defineConfig({
   base: './',
-  plugins: [...(useHttps ? [basicSsl()] : []), propOriginals(), worldDoc(), worldPlan(), clientLog(), perfTraces(), worldHeight(), charactersSave(), sheetGen(), fishGen(), creatureGen(), treeGen(), propGen(), bareRoutes(), unknownRouteGuard(), appBanner()],
+  plugins: [...(useHttps ? [basicSsl()] : []), propOriginals(), worldDoc(), worldBake('world-plan', 'scripts/bake-world-plan.mjs', 'plan.json', 'application/json'), worldBake('far-tiles', 'scripts/bake-far-tiles.mjs', 'far-tiles.bin', 'application/octet-stream'), clientLog(), perfTraces(), worldHeight(), charactersSave(), sheetGen(), fishGen(), creatureGen(), treeGen(), propGen(), bareRoutes(), unknownRouteGuard(), appBanner()],
   // HMR IS OFF ON PURPOSE, and the refresh is yours: Cmd-R.
   //
   // None of these pages accepts a hot update -- there is no `import.meta.hot`

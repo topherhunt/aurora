@@ -1,7 +1,7 @@
 import THREE from '../three-instance.js'
 import { setHeadEye } from '../head-eye.js'
 
-import { HEIGHTMAP_URL, HEIGHTMAP_META_URL, SEED, SPAWN, WORLD_HALF, WORLD_PLAN_URL } from './config.js'
+import { FAR_TILES_URL, HEIGHTMAP_URL, HEIGHTMAP_META_URL, SEED, SPAWN, WORLD_HALF, WORLD_PLAN_URL } from './config.js'
 import { Heightmap } from './height/heightmap.js'
 import { V2Height } from './height/field.js'
 import { RELIEF_SHIPPED, normalizeRelief, sameRelief } from './height/relief.js'
@@ -2608,6 +2608,7 @@ function fireFlare(key, aim = null) {
   }
   flares.add(f, 0)
   if (giants) giants.scare(gunMuzzle.x, gunMuzzle.z)
+  dreapers.scare(gunMuzzle.x, gunMuzzle.y, gunMuzzle.z)
   shotFlash.fire(f.color)
   netplay.sendFlare(toWire(f))
   if (ambience) sound.play('flaregun', { bus: 'near', rate: FLARE_RATE * THREE.MathUtils.randFloat(RATE[0], RATE[1]), gain: 0.9 })
@@ -2974,13 +2975,15 @@ function cycleFlareColor(key) {
   if (ambience) sound.play('uiPop', { bus: 'near', rate: 1.4, gain: 0.3 })
 }
 
-/** The flares peers shot or recalled since last frame, into the sky or back out of it; a shot or recall just made in her room is heard, as far off as it is. */
+/** The flares peers shot or recalled since last frame, into the sky or back out of it; a shot or recall just made in her room is heard, as far off as it is, and a shot scares her cave's dreapers (the host's to decide). */
 function drainFlares() {
   player.headPosition(headTmp)
   for (const a of netplay.flares) {
     const age = a[11] / 1000
     const f = fromWire(a.slice(0, 11))
-    if (!flares.add(f, age) || age > 0.5 || f.room !== flares.room || !ambience) continue
+    if (!flares.add(f, age) || age > 0.5 || f.room !== flares.room) continue
+    dreapers.scare(f.ox, f.oy, f.oz)
+    if (!ambience) continue
     const d = Math.hypot(f.ox - headTmp.x, f.oy - headTmp.y, f.oz - headTmp.z)
     if (d < FLARE_HEARD_M) sound.play('flaregun', { rate: FLARE_RATE * THREE.MathUtils.randFloat(RATE[0], RATE[1]), gain: 0.9 * (1 - d / FLARE_HEARD_M) ** 2, at: { x: f.ox, y: f.oy, z: f.oz }, distance: d })
   }
@@ -3538,37 +3541,47 @@ function rayReach(key, origin, dir) {
   return { aim, reach: aim === null ? reach : Math.min(reach, aim.t) }
 }
 
-// What each empty headset hand's trigger would take glows (render/hover-glow.js), and the hand ticks as that changes from one thing to another. Each hand
-// asks HOVER_EVERY_S, the two out of step, since a ray's probe asks every source a dozen times.
-const HOVER_EVERY_S = 0.1
+// What each empty headset hand's trigger would take glows (render/hover-glow.js), and the hand ticks as that changes from one thing to another. A ray's
+// probe asks every source at each of a dozen points, so the hands take turns and a frame asks only HOVER_STEPS points of the one whose turn it is
+// (Hands.aimedOver): a hand's answer is up to sixteen frames old.
+const HOVER_STEPS = 2
 // The tick: intensity and milliseconds, as short as the actuator will still feel.
 const HOVER_PULSE = [0.5, 5]
 const hoverGlow = new HoverGlow(xrHands.map((h) => h.key))
 scene.add(...hoverGlow.objects)
 worldProbe.exclude(...hoverGlow.objects)
-const hovers = new Map(xrHands.map((h, i) => [h.key, { next: (i * HOVER_EVERY_S) / xrHands.length, at: null }]))
+const hovers = new Map(xrHands.map((h) => [h.key, { at: null }]))
+// The probe under way, `{ xrHand, step }`, and whose turn is next.
+let hoverProbe = null
+let hoverTurn = 0
 const _hoverEye = new THREE.Vector3()
 
 /** Each frame: the hover glow and its tick, headset hands only, and none while a menu, a talk or the runes take the pointer. */
-function stepHover(dt) {
+function stepHover() {
   const open = !renderer.xr.isPresenting || hands === null || health.dead || vitalsHold() || (questPanelGroup !== null && questPanelGroup.visible) || (conversations !== null && conversations.open) || (runePanel !== null && runePanel.open) || (chestPanel !== null && chestPanel.open)
   camera.getWorldPosition(_hoverEye)
   hoverGlow.update(performance.now() / 1000)
+  const idle = (xrHand) => open || !xrHand.connected || hands.holding(xrHand.key) !== null
+  if (hoverProbe !== null && idle(hoverProbe.xrHand)) hoverProbe = null
+  for (let i = 0; i < xrHands.length && hoverProbe === null; i++) {
+    const xrHand = xrHands[hoverTurn]
+    hoverTurn = (hoverTurn + 1) % xrHands.length
+    if (idle(xrHand)) continue
+    const { ray } = xrHand.aim()
+    hoverProbe = { xrHand, step: hands.aimedOver(xrHand.key, ray.origin, ray.direction, rayReach(xrHand.key, ray.origin, ray.direction).reach) }
+  }
+  if (hoverProbe !== null) {
+    const at = hoverProbe.step(HOVER_STEPS)
+    if (at !== undefined) {
+      const h = hovers.get(hoverProbe.xrHand.key)
+      if (at !== null && (h.at === null || !sameThing(h.at, at))) hoverProbe.xrHand.pulse(...HOVER_PULSE)
+      h.at = at
+      hoverProbe = null
+    }
+  }
   for (const xrHand of xrHands) {
     const h = hovers.get(xrHand.key)
-    if (open || !xrHand.connected || hands.holding(xrHand.key) !== null) {
-      h.at = null
-      hoverGlow.hide(xrHand.key)
-      continue
-    }
-    h.next -= dt
-    if (h.next <= 0) {
-      h.next += HOVER_EVERY_S
-      const { ray } = xrHand.aim()
-      const at = hands.aimed(xrHand.key, ray.origin, ray.direction, rayReach(xrHand.key, ray.origin, ray.direction).reach)
-      if (at !== null && (h.at === null || !sameThing(h.at, at))) xrHand.pulse(...HOVER_PULSE)
-      h.at = at
-    }
+    if (idle(xrHand)) h.at = null
     if (h.at === null) hoverGlow.hide(xrHand.key)
     else hoverGlow.show(xrHand.key, h.at.hit.x, h.at.hit.y, h.at.hit.z, h.at.hit.size, _hoverEye)
   }
@@ -4414,7 +4427,7 @@ function applyAnimalVisibility() {
   if (hobs) hobs.batch.visible = animalOn('leafkin')
   // The roosts go with their dragons: a nest is where a dragon lives, not litter. Neither in a village.
   if (dragons) dragons.setShown(animalOn('dragons'))
-  if (roosts) roosts.group.visible = animalOn('dragons')
+  if (roosts) roosts.setShown(animalOn('dragons'))
 }
 
 /** Every animal layer put down around (cx, cz), skipping any the panel has frozen. */
@@ -4764,6 +4777,7 @@ function bakeImpostors() {
   // bake is per-hearth and not per-atlas; the bridges' picture lives in this room's card pool.
   if (bridges) bridges.bakeCard(renderer)
   if (palisades) palisades.bakeCard(renderer)
+  if (roosts) roosts.bakeCard(renderer)
   if (castles) castles.bakeCard(renderer).catch(reportRuntimeError)
   if (hearth) {
     const h = hearth.bakeCard(renderer)
@@ -6011,6 +6025,7 @@ async function buildRoom(room, at) {
     hearths: townPlan ? townPlan.towns.map((t) => ({ x: t.x, y: t.y, z: t.z })) : [],
   })
   terrainWire = new TerrainWire(scene, terrain)
+  if (room.id === 'overworld') terrain.loadFarTiles(FAR_TILES_URL, heightmap.toRaw())
   window.v2terrainWire = terrainWire // console: `v2terrainWire.visible = true`
 
   lighting.patch(terrain.material, {
@@ -6105,15 +6120,6 @@ async function buildRoom(room, at) {
   window.v2rocks = rocks
   // The shell wears the tint a boulder placed in a wood would (render/shell.js).
   if (shell) shell.setTint(rocks.tintAt(0, 0, 'forest'))
-  // The dragons' roosts (render/roosts.js), fortresses of the rocks' own boulder
-  // set into the peaks with the shipped egg in half of them. Ahead of the trees,
-  // which keep out of them, and the ferns, which grow thick in them.
-  if (!room.village) {
-    roosts = new Roosts(scene, height, waterSurfaces, layers, { seed, rocks, egg: await loadEggBank(), textures: propTextures, patch: (m, cacheKey) => lighting.patch(m, { mode: 'vertex', cacheKey }), ground: terrain })
-    roosts.place(spawn.x, spawn.z)
-    console.log(`[v2] roosts ${roosts.stats.placed} with ${roosts.stats.eggs} eggs in ${roosts.placeMs.toFixed(1)} ms`)
-    window.v2roosts = roosts
-  }
 
   // Fallen logs and rotten stumps. BEFORE THE TREES, on purpose: a piece is
   // metres long and claims its ground first, and the forest keeps off it
@@ -6142,6 +6148,16 @@ async function buildRoom(room, at) {
   // material switch, not a program switch.
   for (const m of deadwood.materials) lighting.patch(m, { mode: 'vertex', cacheKey: 'v2-gen-prop' })
   deadwood.place(spawn.x, spawn.z)
+  // The dragons' roosts (render/roosts.js), fortresses of the rocks' own boulder
+  // set into the peaks with the shipped egg in half of them, drawn in the rocks',
+  // the dead wood's and the card pool's meshes. Ahead of the trees, which keep
+  // out of them, and the ferns, which grow thick in them.
+  if (!room.village) {
+    roosts = new Roosts(scene, height, waterSurfaces, layers, { seed, rocks, deadwood, cards: litterCards, egg: await loadEggBank(), textures: propTextures, patch: (m, cacheKey) => lighting.patch(m, { mode: 'vertex', cacheKey }), ground: terrain })
+    roosts.place(spawn.x, spawn.z)
+    console.log(`[v2] roosts ${roosts.stats.placed} with ${roosts.stats.eggs} eggs in ${roosts.placeMs.toFixed(1)} ms`)
+    window.v2roosts = roosts
+  }
   wildfire = new Wildfire(scene, flammablesNear)
   window.v2wildfire = wildfire
   wildfire.onLight = (f, life) => netplay.sendFlame([Math.random().toString(36).slice(2, 12), flares.room, f.x, f.y, f.z, life])
@@ -6214,7 +6230,7 @@ async function buildRoom(room, at) {
     window.v2palisades = palisades // console: `v2palisades.stats`
   }
   if (layers.castles.list.length) {
-    castles = new Castles(scene, layers.castles.list, { patch: (m, cacheKey) => lighting.patch(m, { mode: 'vertex', cacheKey }), uTorch: lighting.uniforms.uTorch, probeHidden: worldProbe.hidden, runes: bakedRunes, spentOf: (site) => wardMasks(site).spent })
+    castles = new Castles(scene, layers.castles.list, { patch: (m, cacheKey) => lighting.patch(m, { mode: 'vertex', cacheKey }), uTorch: lighting.uniforms.uTorch, probeHidden: worldProbe.hidden, runes: bakedRunes, spentOf: (site) => wardMasks(site).spent, cards: litterCards })
     castles.update(spawn, fireNow(), lampNight(), dayness)
     window.v2castles = castles // console: `v2castles.stats`
     runePanel = new RunePanel(scene, runeAtlas, uploadQuestTexture)
@@ -6528,7 +6544,7 @@ async function buildRoom(room, at) {
   water.uniforms.uClarity.value.set(WATER.clarity, Math.sin((WATER.clarityAngle * Math.PI) / 180))
   for (const sp of fish.species) lighting.patch(sp.material, { mode: 'vertex', cacheKey: `v2-fish-${sp.id}` })
   fish.place(spawn.x, spawn.z)
-  seaweed = new SeaweedScatter(scene, height, waterSurfaces, { seed, patch: (m, cacheKey) => lighting.patch(m, { mode: 'vertex', cacheKey }) })
+  seaweed = new SeaweedScatter(scene, height, waterSurfaces, { seed, patch: (m, cacheKey) => lighting.patch(m, { mode: 'vertex', cacheKey }), cards: litterCards })
   seaweed.bakeCard(renderer)
   seaweed.place(spawn.x, spawn.z, performance.now() / 1000)
   fish.ready.then(() => { if (build === roomBuild) fish.place(fish.head.x, fish.head.z) })
@@ -7000,9 +7016,13 @@ function villageBiome(seed, clearing, paths) {
   }
 }
 
-/** What each hand held goes back into that hand, or, while its source has not landed the asset it is dressed with, into a free backpack slot. */
+/**
+ * What each hand held goes back into that hand, or, while its source has not landed the asset it is dressed with, into a free backpack slot.
+ * Each hand is emptied first, not given over: give drops what a hand holds, which would leave a second copy of the saved thing where the load stood her.
+ */
 function restoreHeld(held) {
   for (const key of HAND_KEYS) {
+    hands.empty(key)
     if (!(key in held)) continue
     const slot = held[key]
     if (hands.dressed(slot) !== null) { hands.give(key, slot, handsHead()); continue }
@@ -7331,6 +7351,8 @@ async function onAction(name) {
       }
       const r = await persist.saveServer(layers)
       panel.setError(`saved ${r.bytes} B to ${r.path}${sculpt}`)
+      // The dev server rebakes the far tiles from what was just written and answers when it is done.
+      if (room.id === 'overworld') terrain.loadFarTiles(FAR_TILES_URL, heightmap.toRaw())
     } else if (name === 'load') {
       const doc = await persist.loadServer()
       if (!doc) throw new Error('no committed world/layers.json to load')
@@ -8334,9 +8356,11 @@ function peerHeadsNow() {
   peerHeads.length = 0
   for (const peer of netplay.peers.values()) {
     if (!(peer.alpha > 0)) continue
-    const h = peerHeadPool[peerHeads.length] ?? (peerHeadPool[peerHeads.length] = { x: 0, y: 0, z: 0, foot: NaN, by: null })
+    const h = peerHeadPool[peerHeads.length] ?? (peerHeadPool[peerHeads.length] = { x: 0, y: 0, z: 0, foot: NaN, by: null, sword: false })
     h.x = peer.pose[0]; h.y = peer.pose[1]; h.z = peer.pose[2]; h.by = peer.id
     h.foot = Number.isFinite(peer.foot) ? peer.foot : NaN
+    const held = hands.peerHeld.get(peer.id)
+    h.sword = held !== undefined && held.some((entry) => entry !== null && entry.slot.kind === 'sword')
     peerHeads.push(h)
   }
   return peerHeads
@@ -8974,7 +8998,7 @@ function desktopTeleportAim() {
 }
 
 function readInput(dt) {
-  stepHover(dt)
+  stepHover()
   const st = input.update()
   questInputSource = st.connected > 0 ? 'xr' : 'none'
   if (st.connected > 0) {
@@ -9290,6 +9314,7 @@ function panelStats() {
     resident: st.slots,
     drawn: st.rendered,
     terrainTris: st.drawnTris,
+    farTiles: terrain.farStatus,
     queued: st.queued,
     triDeg: st.triDeg,
     // `tris` above is the whole frame as the GPU sees it; these three say how
@@ -9517,7 +9542,7 @@ function tick() {
   // After the layers, so a creature let go of this frame is stepped by its own layer next frame from where the hand left it.
   placeDeskHand()
   const hostEye = handsHead()
-  caveHost.update(cave !== null && caveBuild ? caveBuild.plan : null, hostEye, Math.min(hostEye.y, player.originPosition().y), netplay.id, peerHeadsNow(), CAVE_OY, clock.seconds)
+  caveHost.update(cave !== null && caveBuild ? caveBuild.plan : null, hostEye, Math.min(hostEye.y, player.originPosition().y), netplay.id, peerHeadsNow(), CAVE_OY, clock.seconds, HAND_KEYS.some((key) => hands.holding(key) !== null && hands.holding(key).kind === 'sword'))
   if (cave === null) stepChimeskinks(dt, now / 1000)
   else cavePart('chimeskinks', () => stepChimeskinks(dt, now / 1000), () => chimeskinks.setCave(null))
   if (cave !== null) cavePart('rumpuses', () => stepRumpuses(dt, now / 1000), () => rumpuses.setCave(null))
@@ -9806,6 +9831,7 @@ function stepOverworld(dt, now) {
     giants.dread = HAND_KEYS.some((key) => hands.holding(key)?.kind === 'spider') || herLantern
     giants.glow = herLantern
     stepAnimal('snowmen', () => giants.update(headTmp.x, headTmp.y, headTmp.z, clock.seconds, peerHeadsNow(), dt))
+    if (blades.length > 0) giants.cut(blades, clock.seconds)
     const blow = giants.drainBlows()
     if (blow > 0) harm(blow, 'the green giant')
   }

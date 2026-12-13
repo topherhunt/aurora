@@ -42,7 +42,7 @@ import { RELIEF_KNOBS, RELIEF_DEFAULTS, normalizeRelief } from '../height/relief
 //
 // `setStats` takes a flat object; the host fills what it can and anything
 // missing prints as `??` in the warn colour rather than as a plausible zero:
-//   { fps, ms, tris, calls, resident, drawn, terrainTris, queued,
+//   { fps, ms, tris, calls, resident, drawn, terrainTris, farTiles, queued,
 //     triDeg, treeCount,
 //     treeTris, grassCount, grassHidden, grassTris, fernCount, fernTris,
 //     mushroomCount, mushroomTris, deadwoodCount, deadwoodTris, bonesCount, bonesTris, carrotCount, carrotTris,
@@ -592,6 +592,8 @@ export class Panel {
     // subtraction. It is drawnTris, not tris -- the eye-cone subset, matching
     // what the prop rows count and what the budget is actually spent on.
     kv('terrain', Number.isFinite(s.resident) && Number.isFinite(s.terrainTris) ? `${s.resident}/${s.drawn} ${(s.terrainTris / 1000).toFixed(0)}k` : null)
+    // The baked far tiles: baked, N stale since an edit, rebaking after a save, or why they are not in use.
+    kv('far', typeof s.farTiles === 'string' ? s.farTiles : null, s.farTiles === 'baked' || s.farTiles === 'off' ? '' : 'c-bad')
     kv('queued', Number.isFinite(s.queued) ? String(s.queued) : null, s.queued > 64 ? 'c-bad' : '')
     // The one LOD target: the largest a triangle is ever allowed to look, in
     // degrees. [ and ] move it, so this is the readout the keys are aimed at.

@@ -40,12 +40,12 @@ function pair(make) {
   A.setCave(room()); B.setCave(room())
   return { A, B, t: 0, aHost: true }
 }
-/** One frame: `pa` and `pb` the players' cave-local { x, y, z } feet (null for one gone), `step(layer, eye, feet)` each, then the anchors across. */
+/** One frame: `pa` and `pb` the players' cave-local { x, y, z, sword? } feet (null for one gone), `step(layer, eye, feet)` each, then the anchors across. */
 function frame(p, pa, pb, step) {
   p.t += DT
   const players = []
-  if (pa !== null) players.push({ x: pa.x, y: pa.y + 1.6 + OY, z: pa.z, feet: pa.y + OY, who: who.a })
-  if (pb !== null) players.push({ x: pb.x, y: pb.y + 1.6 + OY, z: pb.z, feet: pb.y + OY, who: who.b })
+  if (pa !== null) players.push({ x: pa.x, y: pa.y + 1.6 + OY, z: pa.z, feet: pa.y + OY, who: who.a, sword: pa.sword === true })
+  if (pb !== null) players.push({ x: pb.x, y: pb.y + 1.6 + OY, z: pb.z, feet: pb.y + OY, who: who.b, sword: pb.sword === true })
   p.A.cave.set(who.a, p.aHost, players, p.t)
   p.B.cave.set(who.b, !p.aHost || pa === null, players, p.t)
   const sent = { a: [], b: [] }
@@ -74,8 +74,8 @@ const eyeOf = (pl) => ({ x: pl.x, y: pl.y, z: pl.z })
   check(same, 'mulberry32s rolls as mulberry32 does, and from its state as itself')
 }
 
-// Dreapers: A far in the cave, B before one. A's dreaper follows B, and B's goes the same way; B's cut counts on A.
-{
+/** A pair of dreaper layers with one dreaper left, `d` on A and `e` on B, facing `at`, a spot 5-6 m before it with clear air between. */
+function facingDreaper() {
   const p = pair((cave) => new Dreapers({ draw: false, cave }))
   const { A, B } = p
   let d = null, at = null
@@ -95,9 +95,13 @@ const eyeOf = (pl) => ({ x: pl.x, y: pl.y, z: pl.z })
   }
   if (d === null) throw new Error('check-cave-host: no dreaper with 5-6 m of clear passage in front of it')
   for (const c of [A, B]) for (const o of c.list) if (o.id !== d.id) o.state = 'dead'
-  const e = B.list[d.id]
-  const farA = { x: d.x + 40, y: -500, z: d.z }
-  const step = (c, pl) => c.simulate(DT, eyeOf(pl), pl.feet)
+  return { p, A, B, d, e: B.list[d.id], at, farA: { x: d.x + 40, y: -500, z: d.z } }
+}
+const step = (c, pl) => c.simulate(DT, eyeOf(pl), pl.feet)
+
+// Dreapers: A far in the cave, B before one. A's dreaper follows B, and B's goes the same way; B's cut counts on A.
+{
+  const { p, A, B, d, e, at, farA } = facingDreaper()
   let gap = 0
   for (let t = 0; t < 12; t += DT) {
     frame(p, farA, at, step)
@@ -116,6 +120,28 @@ const eyeOf = (pl) => ({ x: pl.x, y: pl.y, z: pl.z })
   check(d.hp === hp - SINGE.hp && (d.state === 'recoil' || d.state === 'flee'), 'the host counts the peer\'s cut', `hp ${d.hp}, ${d.state}`)
   for (let t = 0; t < 3; t += DT) frame(p, farA, at, step)
   check(e.hp === d.hp && e.state === d.state, 'and the peer holds to the host after', `${e.hp} ${e.state} / ${d.hp} ${d.state}`)
+}
+
+// Dreapers and a flare or a sword: the host decides, and the peer sees the same cower and moan, and the same flight from the sword in B's hand.
+{
+  const { p, A, B, d, e, at, farA } = facingDreaper()
+  frame(p, farA, at, step)
+  check(B.scare(at.x, at.y + 1.6 + OY, at.z) === 0 && e.state !== 'cower', 'the peer\'s flare is the host\'s to answer')
+  B.voices([])
+  check(A.scare(at.x, at.y + 1.6 + OY, at.z) === 1 && d.state === 'cower', 'heard on the host, it cowers')
+  frame(p, farA, at, step)
+  check(e.state === 'cower' && e.clip === 'cower' && B.voices([]).some((v) => v.sound === 'leafkinScream'), 'the peer sees it cower and hears it moan', `${e.state} ${e.clip}`)
+  for (let t = 0; t < DREAPER.cowerS + 2 && d.state === 'cower'; t += DT) frame(p, farA, at, step)
+  const armed = { ...at, sword: true }
+  B.voices([])
+  let t = 0
+  for (; t < 3 && d.state !== 'dread'; t += DT) frame(p, farA, armed, step)
+  frame(p, farA, armed, step)
+  check(d.state === 'dread' && e.state === 'dread' && d.prey === who.b && e.prey === who.b, 'a sword in the peer\'s hand sends it off on both', `${d.state} / ${e.state} after ${t.toFixed(1)} s`)
+  check(B.voices([]).some((v) => v.sound === 'leafkinScream'), 'and the peer hears it cry out')
+  let gap = 0
+  for (let s = 0; s < 10; s += DT) { frame(p, farA, armed, step); gap = Math.max(gap, Math.hypot(d.x - e.x, d.z - e.z)) }
+  check(gap < 0.6 && Math.hypot(e.x - at.x, e.z - at.z) > 15, 'and it runs the same way on both', `${gap.toFixed(2)} m apart at worst, ${Math.hypot(e.x - at.x, e.z - at.z).toFixed(1)} m off the sword`)
 }
 
 // A cave cap's ambush eaten by the peer: its dreapers are on the host at once where she called them, the host brings them to her alike on both, and a client coming in after lays them from the anchors kept.

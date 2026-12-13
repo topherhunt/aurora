@@ -1,4 +1,4 @@
-// A cave hunter (design/39-caves.md §11): dreapers.js is this with a config, a body and a voice. One patrols the dry two-way passages about its home, follows whoever it sees, never striking, rails at one it sees take a gem, and flees a sword. The sim steps in cave-local metres, every PATROL_S on patrol and every TICK_S otherwise, and the draw lerps between steps. The cave's host (cave-host.js) makes every choice that turns on a player and sends each one's state; a peer steps the rest between anchors and eases onto each.
+// A cave hunter (design/39-caves.md §11): dreapers.js is this with a config, a body and a voice. One patrols the dry two-way passages about its home, follows whoever it sees, never striking, rails at one it sees take a gem, flees a sword's cut or the sight of one, and cowers from a flare shot. The sim steps in cave-local metres, every PATROL_S on patrol and every TICK_S otherwise, and the draw lerps between steps. The cave's host (cave-host.js) makes every choice that turns on a player and sends each one's state; a peer steps the rest between anchors and eases onto each.
 
 import THREE from '../../three-instance.js'
 import { mulberry32, mulberry32s } from '../../sim/mathx.js'
@@ -18,6 +18,12 @@ export const PATROL_S = 1
 const PATROLLING = new Set(['wander', 'pause', 'return'])
 // States after one player, d.prey: with that player gone from the cave the host sends it back to patrol. 'home' is a summoned one's silent way to her by path, seen or not, until it sees her or homeS runs out.
 const HUNTING = new Set(['alarm', 'yell', 'chase', 'home'])
+// States in which a sword it sees sends it off.
+const SWORD_SHY = new Set([...PATROLLING, ...HUNTING, 'cower'])
+// Its flights: 'flee' from a cut, 'dread' from a sword seen.
+const FLEES = new Set(['flee', 'dread'])
+// What it cries on coming into a state, here or landed from the host's anchor.
+const CRY_ON = { alarm: 'seen', yell: 'yell', recoil: 'cut', dead: 'dead', cower: 'cower', dread: 'dread' }
 // A summoned one's id is this or more; one laid from the plan's homes is its index.
 export const SUMMONED = 1000
 const tickOf = (d) => (PATROLLING.has(d.state) ? PATROL_S : TICK_S)
@@ -179,8 +185,8 @@ export function spreadAround(net, wayNet, from, n, pathM) {
 }
 
 /**
- * One kind's stalkers in the cave she is in. A kind says `_homes(plan, net, ways)` -> [{ at, leash, ... }], the vertex each starts on and the Set it patrols; `_dress(home, rand)`, its own fields for each; `_cry(d, what)` and `_utter(d)`, its voice on 'seen', 'yell', 'cut' and 'dead' and now and then, through _say; and `_draw(dt)`.
- * `c` its numbers: heightM; leashM; walkMps, chaseMps and fleeMps; seeM and eyeM, how far it sees and from what height; hp; followM, how near it comes to the one it follows; yellS, how long it rails at one it saw take a gem; homeS, how long a summoned one makes for her unseen; alarmS, recoilS and fleeS; loseS and forgetM, the chase given up once it has not seen her that long or she is that far; turnBack and pause, the odds at each post that it turns round or stands pauseS; mutterS and angryS, the seconds between its utterances on patrol and after her; awakeM.
+ * One kind's stalkers in the cave she is in. A kind says `_homes(plan, net, ways)` -> [{ at, leash, ... }], the vertex each starts on and the Set it patrols; `_dress(home, rand)`, its own fields for each; `_cry(d, what)` and `_utter(d)`, its voice on 'seen', 'yell', 'cut', 'dead', 'cower' and 'dread' and now and then, through _say; and `_draw(dt)`.
+ * `c` its numbers: heightM; leashM; walkMps, chaseMps and fleeMps; seeM and eyeM, how far it sees and from what height; hp; followM, how near it comes to the one it follows; yellS, how long it rails at one it saw take a gem; homeS, how long a summoned one makes for her unseen; alarmS, recoilS and fleeS; cowerM and cowerS, how near a flare shot makes it cower and for how long; dreadM, the least it runs by path from a sword it sees; loseS and forgetM, the chase given up once it has not seen her that long or she is that far; turnBack and pause, the odds at each post that it turns round or stands pauseS; mutterS and angryS, the seconds between its utterances on patrol and after her; awakeM.
  */
 export class Stalkers {
   /** `prefix` its anchors' key prefix and `tallyPrefix` its peers' cut tallies' (null: it cannot be cut); `clips` its clip names, an anchor's phrase indexing them; `cave` the shared CaveHost, or null to be the host alone. */
@@ -317,11 +323,7 @@ export class Stalkers {
     d.hp = Math.max(0, d.hp - amount)
     d.hurtAt = this.now
     d.prey = who
-    d.path = []
-    const at = this._at(d, _pose)
-    d.x = d.px = at.x; d.y = d.py = at.y; d.z = d.pz = at.z; d.h = d.ph = d.aim = at.h
-    d.errAt = -Infinity
-    d.clock = 0
+    this._halt(d)
     if (d.hp === 0) {
       d.state = 'dead'
       d.deadAt = this.now
@@ -334,6 +336,31 @@ export class Stalkers {
     this._play(d, 'recoil', 0)
     this._cry(d, 'cut')
     return { hp: d.hp, dead: false }
+  }
+
+  /** A flare shot from (x, y, z) world, hers or a peer's: as the host, each awake one on its feet within cowerM of it moans and cowers cowerS, then goes back to its patrol. How many did. */
+  scare(x, y, z) {
+    if (this.plan === null || !this.host) return 0
+    let n = 0
+    for (const d of this.list) {
+      if (!d.awake || d.state === 'dead' || d.state === 'cower' || Math.hypot(d.x - x, d.y + this.c.heightM / 2 - (y - this.oy), d.z - z) > this.c.cowerM) continue
+      this._halt(d)
+      d.state = 'cower'
+      d.until = this.now + this.c.cowerS
+      this._play(d, 'cower', 0)
+      this._cry(d, 'cower')
+      n++
+    }
+    return n
+  }
+
+  /** Stopped where it is drawn, between steps, for a state set from outside its step. */
+  _halt(d) {
+    d.path = []
+    const at = this._at(d, _pose)
+    d.x = d.px = at.x; d.y = d.py = at.y; d.z = d.pz = at.z; d.h = d.ph = d.aim = at.h
+    d.errAt = -Infinity
+    d.clock = 0
   }
 
   /** The sim alone, `dt` seconds on: `eye` her eye and `feet` the height of her feet, world metres. */
@@ -546,11 +573,12 @@ export class Stalkers {
     }
   }
 
-  /** One step. Off the host it never starts on anyone, gives up on them, flees or turns back from a flight: it waits for the host's anchor. */
+  /** One step. Off the host it never starts on anyone, gives up on them, flees, cowers or turns back from a flight: it waits for the host's anchor. */
   _step(d) {
     d.px = d.x; d.py = d.y; d.pz = d.z; d.ph = d.h
     d.held = false
     const now = this.now, host = this.host
+    if (host && SWORD_SHY.has(d.state)) for (const p of this.players) if (p.sword && this._sees(d, p)) { this._dread(d, p); return }
     if (host && PATROLLING.has(d.state)) for (const p of this.players) if (this._sees(d, p)) { this._alarm(d, p.who); return }
     const her = this._prey(d)
     if (her === null && HUNTING.has(d.state)) { if (host) this._toPatrol(d); return }
@@ -565,7 +593,11 @@ export class Stalkers {
         if (host && now >= d.until) this._flee(d, her ?? this.players[0])
         return
       case 'flee':
+      case 'dread':
         if ((now >= d.until || !this._follow(d, this.c.fleeMps)) && host) this._toPatrol(d)
+        return
+      case 'cower':
+        if (host && now >= d.until) this._toPatrol(d)
         return
       case 'home':
         if (host && now >= d.until) { this._toPatrol(d); return }
@@ -646,26 +678,40 @@ export class Stalkers {
     this._face(d, her.x, her.z)
   }
 
-  /** Off from `her` (a point with feet) by the net to the point it can reach in fleeS farthest from them, by a way that does not pass them if there is one. */
-  _flee(d, her) {
-    const { net } = this, reach = this.c.fleeMps * this.c.fleeS
+  /** Player `her`, holding a sword, seen: it cries out and runs from them at least dreadM by path where the passages go that far. */
+  _dread(d, her) {
+    d.prey = her.who
+    this._flee(d, her, 1.25 * this.c.dreadM, this.c.dreadM)
+    d.state = 'dread'
+    this._cry(d, 'dread')
+  }
+
+  /** Off from `her` (a point with feet) by the net to the point `least` to `reach` metres by path farthest from them, by a way that does not pass them if there is one; nearer than `least` where nothing that far is, or only by passing them. */
+  _flee(d, her, reach = this.c.fleeMps * this.c.fleeS, least = 0) {
+    const { net } = this
     const off = (p) => Math.hypot(p.x - her.x, p.y - her.feet, p.z - her.z)
     const gap = 0.8 * off(d)
     const r = this._route(d, (cost, prev) => {
-      let best = -1, far = -1, clear = false
-      for (let v = 0; v < cost.length; v++) {
-        if (cost[v] > reach) continue
-        const f = off(point(net, v))
-        if (f <= far && clear) continue
-        let passes = false
-        for (let u = v; u !== -1 && !passes; u = prev[u]) passes = off(point(net, u)) < gap
-        if (passes ? clear || f <= far : clear && f <= far) continue
-        far = f; best = v; clear = !passes
+      const pick = (lo) => {
+        let best = -1, far = -1, clear = false
+        for (let v = 0; v < cost.length; v++) {
+          if (cost[v] > reach || cost[v] < lo) continue
+          const f = off(point(net, v))
+          if (f <= far && clear) continue
+          let passes = false
+          for (let u = v; u !== -1 && !passes; u = prev[u]) passes = off(point(net, u)) < gap
+          if (passes ? clear || f <= far : clear && f <= far) continue
+          far = f; best = v; clear = !passes
+        }
+        return { best, clear }
       }
-      return best
+      const far = pick(least)
+      if (least === 0 || far.clear) return far.best
+      const near = pick(0)
+      return near.clear || far.best === -1 ? near.best : far.best
     })
     d.state = 'flee'
-    d.until = this.now + this.c.fleeS
+    d.until = this.now + reach / this.c.fleeMps
     d.to = r === null ? -1 : r.end
     d.path = r === null ? [] : r.path
     this._play(d, 'run', this.c.fleeMps)
@@ -787,17 +833,12 @@ export class Stalkers {
     if (d.state === 'wander') d.path = [this._post(d.to)]
     // Making for her it keeps its own route, the host's too while she keeps to one vertex.
     else if (d.state === 'home' && was === 'home' && !born) { d.path = route; this._ahead(d) }
-    else if ((d.state === 'return' || d.state === 'flee') && d.to !== -1) {
+    else if ((d.state === 'return' || FLEES.has(d.state)) && d.to !== -1) {
       const r = this._route(d, (cost) => (cost[d.to] === Infinity ? -1 : d.to))
-      if (r !== null) d.path = r.path
+      if (r !== null) { d.path = r.path; this._ahead(d) }
     }
     this._landKind(d, a, restart)
-    if (fresh && d.state !== was) {
-      if (d.state === 'alarm') this._cry(d, 'seen')
-      else if (d.state === 'yell') this._cry(d, 'yell')
-      else if (d.state === 'recoil') this._cry(d, 'cut')
-      else if (d.state === 'dead') this._cry(d, 'dead')
-    }
+    if (fresh && d.state !== was && d.state in CRY_ON) this._cry(d, CRY_ON[d.state])
     d.errAt = -Infinity
     this._at(d, _pose)
     d.ex = _was.x - _pose.x; d.ey = _was.y - _pose.y; d.ez = _was.z - _pose.z; d.eh = swing(_pose.h, _was.h)

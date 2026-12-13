@@ -2,11 +2,12 @@ import THREE from '../../three-instance.js'
 import { mulberry32, smoothstep } from '../../sim/mathx.js'
 import { CURRENT } from '../../water.js'
 import { FADE_FRAGMENT, FADE_VERTEX, IGN_GLSL, PROP_FADE_SECONDS, dissolvesOn, getPropClock, propClockUniform, setPropFadeTimerAt, setPropSolidAt } from '../../material.js'
-import { HEAD_EYE_DECL, HEAD_EYE_GLSL, bindHeadEye } from '../../head-eye.js'
-import { SPUN_VIEWS, bakeCritterCard, billboardVertex, setCritterCard, spunBounds, tileSeed, walkTiles } from './critters.js'
+import { tileSeed, walkTiles } from './critters.js'
+import { cardPicture } from './litter-cards.js'
+import { PropArena } from './prop-arena.js'
 import { seaweedGeometry, seaweedMaterial } from './seaweed.js'
 
-// Seaweed on lake and river beds: clump SEED of render/seaweed.js, instanced, near her as its mesh and farther as a baked card (two draw calls).
+// Seaweed on lake and river beds: clump SEED of render/seaweed.js, instanced, near her as its mesh (one draw call) and farther as a picture of the shared litter cards.
 //
 // The water within RADIUS of her is cut into TILE-metre tiles, each rolling its sites from its tile seed (critters.js
 // tileSeed), so a bed is a pure function of position like the fish beds. A clump stands only where the water over its
@@ -20,10 +21,9 @@ export const SEAWEED_SCATTER = {
   // Within NEAR_M of her (level) a clump is its mesh, past it its card, re-sorted each SPLIT_M she moves.
   nearM: 15,
   splitM: 1,
-  // The card's normal tips up from level by this rise per unit across, as the clump's blades mostly stand.
-  cardRise: 0.35,
-  // CULL_M past her eye the vertex stage drops a card (UNDERWATER.visibility is 20 m). Tiles are walked from the middle of her own, so RADIUS is CULL_M plus two half-diagonals (hers off that middle, a clump's off its tile's) plus a patch's widest spread.
+  // A clump more than CULL_M from her (level) has no card (UNDERWATER.visibility is 20 m), and at most `cards` stand at once. Tiles are walked from the middle of her own, so RADIUS is CULL_M plus two half-diagonals (hers off that middle, a clump's off its tile's) plus a patch's widest spread.
   cullM: 30,
+  cards: 1024,
   radius: 52,
   // Noise cells of the density field in metres, coarse and fine, and the fine octave's weight.
   field: [48, 17],
@@ -146,7 +146,7 @@ export function cardYaw(geo, reach, steps = 36, grid = 48) {
 
 const TAU = (Math.PI * 2).toFixed(6)
 
-/** material.js's per-instance dissolve, for the clump and its card alike: `aPropFade` stamps, the prop clock, and the screen-space stipple. */
+/** material.js's per-instance dissolve for the clump: `aPropFade` stamps, the prop clock, and the screen-space stipple. */
 function withFade(shader) {
   shader.uniforms.uPropClock = propClockUniform()
   shader.vertexShader = shader.vertexShader
@@ -168,7 +168,7 @@ const SWAY_VARS = /* glsl */ `
 const RIPPLE_GLSL = /* glsl */ `
     float swRip = ${TAU} * ( transformed.y * swK / ${SEAWEED_SCATTER.ripple.wave.toFixed(4)} - uSwayT / ${SEAWEED_SCATTER.ripple.period.toFixed(4)} + swHash ) + blade.z;
     transformed.xz += ( blade.xy * sin( swRip ) + vec2( -blade.y, blade.x ) * ( ${SEAWEED_SCATTER.ripple.across.toFixed(4)} * cos( swRip ) ) ) * ( ${SEAWEED_SCATTER.ripple.amp.toFixed(4)} * swFrac / swK );`
-// The current's along-and-across of water.js currentDrift, leaning the whole clump (or its card) by its height squared.
+// The current's along-and-across of water.js currentDrift, leaning the whole clump by its height squared.
 const LEAN_GLSL = /* glsl */ `
     float swT = uSwayT + dot( swRoot.xz, uSwayDir ) * ${SEAWEED_SCATTER.lag.toFixed(4)} + swHash * 2.0;
     float swAlong = ${CURRENT.slowShare.toFixed(4)} * sin( ${TAU} * swT / ${CURRENT.slow.toFixed(4)} ) + ${(1 - CURRENT.slowShare).toFixed(4)} * sin( ${TAU} * swT / ${CURRENT.fast.toFixed(4)} + 1.7 );
@@ -180,9 +180,10 @@ const LEAN_GLSL = /* glsl */ `
 export class SeaweedScatter {
   /**
    * @param height V2Height: heightAt(x, z); @param water WaterSurfaces: levelAt(x, z)
-   * @param patch (material, cacheKey) => lights it; called for the clump and for its card
+   * @param patch (material, cacheKey) => lights the clump's material
+   * @param cards the LitterCards that draw the far clumps
    */
-  constructor(scene, height, water, { seed, patch }) {
+  constructor(scene, height, water, { seed, patch, cards }) {
     if (typeof height.heightAt !== 'function') throw new Error('SeaweedScatter needs a height field with heightAt')
     if (typeof water.levelAt !== 'function') throw new Error('SeaweedScatter needs WaterSurfaces, for levelAt')
     const C = SEAWEED_SCATTER
@@ -217,25 +218,13 @@ export class SeaweedScatter {
     this.mesh = this._layer(geo, this.material, 'v2-seaweed')
     scene.add(this.mesh)
 
-    // The far rung: the clump's side view on one quad spun to her about its own Y (critters.js billboardVertex), lit as the clump is and leaning with it. Its picture arrives with bakeCard; until then it draws nothing.
-    this.cardMaterial = new THREE.MeshStandardMaterial({ alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.8, metalness: 0 })
-    this.cardMaterial.onBeforeCompile = (shader) => {
-      Object.assign(shader.uniforms, this.uniforms)
-      bindHeadEye(shader.uniforms)
-      shader.vertexShader = shader.vertexShader
-        .replace('#include <common>', `#include <common>\n${HEAD_EYE_DECL}\n${SWAY_DECL}`)
-        // Lit facing her and near level: the quad's own up normal takes the whole sky and reads pale beside the mesh.
-        .replace('#include <beginnormal_vertex>', `vec3 objectNormal = transpose( mat3( instanceMatrix ) ) * normalize( vec3( normalize( ${HEAD_EYE_GLSL}.xz - instanceMatrix[3].xz + vec2( 1e-4, 0.0 ) ), ${C.cardRise.toFixed(2)} ).xzy );`)
-        .replace('#include <begin_vertex>', `#include <begin_vertex>\n  {${SWAY_VARS}\n${billboardVertex(false)}${LEAN_GLSL}\n  }`)
-        // Behind the far plane with w positive, so the clipper drops the whole card.
-        .replace('#include <project_vertex>', `#include <project_vertex>
-          if ( distance( ( modelMatrix * instanceMatrix[3] ).xyz, cameraPosition ) > ${C.cullM.toFixed(1)} ) gl_Position = vec4( 0.0, 0.0, 2.0, 1.0 );`)
-      withFade(shader)
-    }
-    patch(this.cardMaterial, 'v2-seaweed-card')
-    this.cards = this._layer(new THREE.BufferGeometry(), this.cardMaterial, 'v2-seaweed-card')
-    setCritterCard(this.cards, spunBounds(this.bounds), SPUN_VIEWS)
-    scene.add(this.cards)
+    // The far rung: the clump's side view as one spun picture of the shared litter cards, standing still. Its picture arrives with bakeCard; until then no card stands.
+    this.litterCards = cards
+    this.cardPicture = cards.addPicture(cardPicture('spun', this.bounds))
+    this.cards = PropArena.over(cards.meshes, C.cards, 'v2-seaweed-card', { budget: cards.claim('seaweed', C.cards) })
+    // The card each far clump stands on, and the cards free to stand another.
+    this.cardOf = new Map()
+    this.cardFree = []
     this.cardReady = false
     // Each clump's rung at the last split, and the clumps crossing NEAR_M: drawn on both rungs for PROP_FADE_SECONDS, the one dithering in as the other dithers out.
     this.rungs = new Map()
@@ -261,16 +250,15 @@ export class SeaweedScatter {
     return mesh
   }
 
-  /** Photograph the clump onto its card and start drawing the far clumps as cards. Once. */
+  /** Photograph the clump into its picture and start standing the far clumps as cards. Once. */
   bakeCard(renderer) {
     if (this.cardReady) throw new Error('SeaweedScatter.bakeCard: already baked')
     // Double-sided like the clump, or every blade whose back faces the camera drops out of the picture.
     const material = new THREE.MeshBasicMaterial({ map: this.material.map, toneMapped: false, alphaTest: 0.5, side: THREE.DoubleSide })
     const subject = new THREE.Mesh(this.mesh.geometry, material)
     subject.rotation.y = cardYaw(this.mesh.geometry, this.bounds.halfX)
-    this.cardMaterial.map = bakeCritterCard(renderer, subject, null, spunBounds(this.bounds), SPUN_VIEWS)
+    this.litterCards.bake(renderer, this.cardPicture, subject, null, this.bounds, 'spun')
     material.dispose()
-    this.cardMaterial.needsUpdate = true
     this.cardReady = true
     this.splitAt = null
   }
@@ -311,26 +299,43 @@ export class SeaweedScatter {
     return { tx, tz, sites, mats }
   }
 
-  /** Clumps within NEAR_M of (x, z) into the mesh, the rest into the card (or nowhere, before the card is baked). */
+  /** Clumps within NEAR_M of (x, z) into the mesh, the rest within CULL_M onto cards (or nowhere, before the card is baked). */
   _split(x, z) {
     const C = SEAWEED_SCATTER
-    const near2 = C.nearM * C.nearM
+    const near2 = C.nearM * C.nearM, cull2 = C.cullM * C.cullM
     const now = getPropClock()
     const fade = this.cardReady && dissolvesOn()
     const rungs = new Map()
-    let n = 0, c = 0
-    const put = (near, mats, i, t0, arriving) => {
-      const mesh = near ? this.mesh : this.cards
-      const k = near ? n++ : c++
-      if (k === C.capacity) throw new Error(`SeaweedScatter: more than ${C.capacity} clumps ${near ? 'near her' : 'on cards'}`)
-      mesh.instanceMatrix.array.set(mats.subarray(i * 16, i * 16 + 16), 16 * k)
-      if (t0 === null) setPropSolidAt(mesh, k)
-      else setPropFadeTimerAt(mesh, k, t0, arriving)
+    const carded = new Set()
+    // The cards she has left behind are freed before any is stood, so a long step never needs both places' cards at once.
+    for (const [s, id] of this.cardOf) {
+      if ((s.x - x) ** 2 + (s.z - z) ** 2 > cull2) this._drop(s, id)
+    }
+    let n = 0
+    const put = (near, s, mats, i, t0, arriving) => {
+      if (near) {
+        const k = n++
+        if (k === C.capacity) throw new Error(`SeaweedScatter: more than ${C.capacity} clumps near her`)
+        this.mesh.instanceMatrix.array.set(mats.subarray(i * 16, i * 16 + 16), 16 * k)
+        if (t0 === null) setPropSolidAt(this.mesh, k)
+        else setPropFadeTimerAt(this.mesh, k, t0, arriving)
+        return
+      }
+      carded.add(s)
+      let id = this.cardOf.get(s)
+      if (id === undefined) {
+        id = this.cardFree.length > 0 ? this.cardFree.pop() : this._card()
+        this.cardOf.set(s, id)
+        this.cards.setMatrixAt(id, this._m.fromArray(mats, i * 16))
+      }
+      if (t0 === null) setPropSolidAt(this.cards, id)
+      else setPropFadeTimerAt(this.cards, id, t0, arriving)
+      this.cards.setVisibleAt(id, true)
     }
     for (const t of this.tiles.values()) {
       t.sites.forEach((s, i) => {
-        const dx = s.x - x, dz = s.z - z
-        const near = dx * dx + dz * dz <= near2
+        const dx = s.x - x, dz = s.z - z, d2 = dx * dx + dz * dz
+        const near = d2 <= near2
         rungs.set(s, near)
         const was = this.rungs.get(s)
         // A clump turning back mid-dissolve restarts from now; the stipple jumps once, as the surface LODs' do.
@@ -340,27 +345,37 @@ export class SeaweedScatter {
           this.fading.delete(s)
           t0 = null
         }
-        if (near || this.cardReady) put(near, t.mats, i, t0, true)
-        if (t0 !== null) put(!near, t.mats, i, t0, false)
+        if (near || (this.cardReady && d2 <= cull2)) put(near, s, t.mats, i, t0, true)
+        if (t0 !== null) put(!near, s, t.mats, i, t0, false)
       })
     }
     for (const s of this.fading.keys()) if (!rungs.has(s)) this.fading.delete(s)
+    for (const [s, id] of this.cardOf) if (!carded.has(s)) this._drop(s, id)
     this.rungs = rungs
     this.mesh.count = n
     this.mesh.visible = n > 0
     this.mesh.instanceMatrix.needsUpdate = true
-    this.cards.count = c
-    this.cards.visible = c > 0
-    this.cards.instanceMatrix.needsUpdate = true
+  }
+
+  _card() {
+    if (this.cardOf.size === SEAWEED_SCATTER.cards) throw new Error(`SeaweedScatter: more than ${SEAWEED_SCATTER.cards} clumps on cards`)
+    const id = this.cards.addInstance(0)
+    this.cards.setLayerShiftAt(id, this.cardPicture)
+    return id
+  }
+
+  _drop(site, id) {
+    this.cards.setVisibleAt(id, false)
+    this.cardOf.delete(site)
+    this.cardFree.push(id)
   }
 
   dispose() {
-    for (const mesh of [this.mesh, this.cards]) {
-      mesh.removeFromParent()
-      mesh.geometry.dispose()
-      if (mesh.material.map) mesh.material.map.dispose()
-      mesh.material.dispose()
-      mesh.dispose()
-    }
+    this.cards.dispose()
+    this.mesh.removeFromParent()
+    this.mesh.geometry.dispose()
+    this.mesh.material.map.dispose()
+    this.mesh.material.dispose()
+    this.mesh.dispose()
   }
 }

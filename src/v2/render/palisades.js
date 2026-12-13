@@ -1,6 +1,7 @@
 // The labyrinths' palisades (DESIGN.md §41): posts stood along each labyrinth's wall lines (layers/labyrinths.js) only while the eye is within PALISADE_BANDS.card of its centre, swapped LOD0 / LOD1 / the shared post card by distance, with the torches at each gate and, in the tower labyrinths, the scaffold's ladders, decks and nets (render/scaffold-parts.js); past that, out to PALISADE_BANDS.far, one card of the whole labyrinth. Stone to the walker along the lines themselves, placed posts or none.
 import THREE from '../../three-instance.js'
 import { createPropMaterial } from '../../material.js'
+import { TEX_SIZE } from '../../textures.js'
 import { bakeImpostor, bakeImpostorView, impostorCardExtents } from '../../props/impostor.js'
 import { POST, POST_CARD_FRAME, RUNG, TORCH_POLE, buildLadder, buildPalisadePost, buildPlinth, buildRopeCoil, buildRopeHang, buildTorchPole, buildTowerDeck, tonePostCard } from '../../props/palisade.js'
 import { ALTAR, BEACON, POST_HEIGHT, POST_R, POST_STRIDE, TOWER, altarY } from '../layers/labyrinths.js'
@@ -14,8 +15,8 @@ import { LABYRINTH_GLOW, LABYRINTHS_LIVE } from '../hearth-light.js'
 
 // Metres from the eye: a post is LOD0 inside lod0, LOD1 inside lod1, else the post card, while its labyrinth's centre is inside `card`; the labyrinth's card stands for it from there to `far`.
 export const PALISADE_BANDS = { lod0: 10, lod1: 28, card: 80, far: 1500 }
-// The labyrinth's card: one typical labyrinth (Labyrinths.typicalSite) photographed `size` px square from `elevation` above the horizon, the gate `gate` radians round from the camera. `count` cards at most stand at once.
-const FAR_CARD = { elevation: (35 * Math.PI) / 180, gate: 0.7, size: 256, count: 40 }
+// The labyrinth's card: one typical labyrinth (Labyrinths.typicalSite) photographed into the shared litter cards from `elevation` above the horizon, the gate `gate` radians round from the camera. `count` cards at most stand at once.
+const FAR_CARD = { elevation: (35 * Math.PI) / 180, gate: 0.7, count: 40 }
 // Pool ids: three of the largest labyrinths (~2750 posts each, scaffold posts included) at once. The card claim: about one largest labyrinth on its cards.
 const POOL = 9000
 export const PALISADE_CARDS = 3000
@@ -185,7 +186,7 @@ function typicalModel(labyrinths, posts, meshes) {
 }
 
 export class Palisades {
-  /** `labyrinths` is the biome's Labyrinths, `field` the ground the posts stand on, `cards` the LitterCards that draw the posts' far band, `light` lighting.js's uniforms, whose labyrinth glow this keeps. */
+  /** `labyrinths` is the biome's Labyrinths, `field` the ground the posts stand on, `cards` the LitterCards that draw the posts' far band and the labyrinths' cards, `light` lighting.js's uniforms, whose labyrinth glow this keeps. */
   constructor(scene, { labyrinths, field, textures, patch, cards, light }) {
     if (POST.radius !== POST_R) throw new Error(`Palisades: the post's radius ${POST.radius} is not the labyrinths' wall half width ${POST_R}`)
     if (POST.height !== POST_HEIGHT) throw new Error(`Palisades: the post's height ${POST.height} is not the labyrinths' ${POST_HEIGHT}`)
@@ -247,22 +248,15 @@ export class Palisades {
 
     this.light = light
     light.uLabyrinthGlow.value = LABYRINTH_GLOW.gain * FLICKER.mean
-    this.farTexture = new THREE.DataTexture(new Uint8Array(FAR_CARD.size * FAR_CARD.size * 4), FAR_CARD.size, FAR_CARD.size, THREE.RGBAFormat, THREE.UnsignedByteType)
-    this.farTexture.colorSpace = THREE.SRGBColorSpace
-    this.farTexture.minFilter = THREE.LinearMipmapLinearFilter
-    this.farTexture.magFilter = THREE.LinearFilter
-    this.farTexture.generateMipmaps = true
-    this.farMaterial = patch(new THREE.MeshLambertMaterial({ map: this.farTexture, alphaTest: 0.5, side: THREE.DoubleSide }), 'v2-palisade-far')
-    // A unit picture standing on its bottom edge's middle; v runs down it, as the bake's rows do.
-    const plane = new THREE.PlaneGeometry(1, 1).translate(0, 0.5, 0)
-    const uv = plane.getAttribute('uv')
-    for (let i = 0; i < uv.count; i++) uv.setY(i, 1 - uv.getY(i))
-    this.far = new THREE.InstancedMesh(plane, this.farMaterial, FAR_CARD.count)
-    this.far.name = 'palisade-far'
-    this.far.count = 0
-    this.far.visible = false
-    this.far.frustumCulled = false
-    scene.add(this.far)
+    // A unit picture standing on its bottom edge's middle, which _standFar's matrix sizes and faces.
+    this.farPicture = cards.addPicture({ kind: 'fixed', cx: 0, cy: 0.5, hw: 0.5, hh: 0.5 })
+    this.far = PropArena.over(cards.meshes, FAR_CARD.count, 'v2-labyrinth-card', { budget: cards.claim('labyrinths', FAR_CARD.count) })
+    this.farIds = Array.from({ length: FAR_CARD.count }, () => {
+      const id = this.far.addInstance(0)
+      this.far.setLayerShiftAt(id, this.farPicture)
+      this.far.setVisibleAt(id, false)
+      return id
+    })
     this.farFrame = null
     this.stats = { labyrinths: 0, posts: 0, tiers: [0, 0, 0], far: 0 }
   }
@@ -412,12 +406,11 @@ export class Palisades {
         _u.set(-fx * Math.sin(up), Math.cos(up), -fz * Math.sin(up))
         _r.crossVectors(_u, _n)
         _m.makeBasis(_r.multiplyScalar(2 * F.half * k), _u.multiplyScalar(tall), _n).setPosition(rx, rim, rz)
-        this.far.setMatrixAt(n++, _m)
+        this.far.setMatrixAt(this.farIds[n], _m)
+        this.far.setVisibleAt(this.farIds[n++], true)
       }
     }
-    this.far.count = n
-    this.far.visible = n > 0
-    this.far.instanceMatrix.needsUpdate = true
+    for (let i = n; i < FAR_CARD.count; i++) this.far.setVisibleAt(this.farIds[i], false)
     this.stats.far = n
   }
 
@@ -525,10 +518,9 @@ export class Palisades {
     F.bottom = -F.reach * Math.sin(E)
     F.top = F.reach * Math.sin(E) + F.height * Math.cos(E)
     const azimuth = Math.atan2(model.mouth[0], model.mouth[1]) + FAR_CARD.gate
-    const far = bakeImpostorView(renderer, model.geometry, this.textures, { half: F.half, bottom: F.bottom, top: F.top, elevation: E, azimuth, size: FAR_CARD.size, vertexColors: true })
+    const far = bakeImpostorView(renderer, model.geometry, this.textures, { half: F.half, bottom: F.bottom, top: F.top, elevation: E, azimuth, size: TEX_SIZE, vertexColors: true })
     model.geometry.dispose()
-    this.farTexture.image.data.set(tonePostCard(far))
-    this.farTexture.needsUpdate = true
+    this.litterCards.setPixels(this.farPicture, tonePostCard(far))
     this.farFrame = F
     this._eye.set(Infinity, 0, Infinity)
   }
@@ -619,10 +611,7 @@ export class Palisades {
   dispose() {
     this.light.uLabyrinthGlow.value = 0
     for (const v of this.light.uLabyrinthLive.value) v.set(0, 0, 0, 0)
-    this.far.removeFromParent()
-    this.far.geometry.dispose()
-    this.farMaterial.dispose()
-    this.farTexture.dispose()
+    this.far.dispose()
     this.posts.removeFromParent()
     this.flames.group.removeFromParent()
     this.net.removeFromParent()

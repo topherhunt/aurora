@@ -1,4 +1,4 @@
-// Seaweed on the lake and river beds (render/seaweed-scatter.js): clump 42 of render/seaweed.js, one instanced draw, a tip never nearer the surface than 1 m, and beds that run from bare to patchy.
+// Seaweed on the lake and river beds (render/seaweed-scatter.js): clump 42 of render/seaweed.js, its mesh near her and a shared litter card past that, a tip never nearer the surface than 1 m, and beds that run from bare to patchy.
 //
 //   node scripts/check-seaweed.mjs
 //
@@ -7,6 +7,7 @@
 import THREE from '../src/three-instance.js'
 import { weedSites, densityAt, SeaweedScatter, SEAWEED_SCATTER as C } from '../src/v2/render/seaweed-scatter.js'
 import { seaweedGeometry } from '../src/v2/render/seaweed.js'
+import { LitterCards } from '../src/v2/render/litter-cards.js'
 import { PROP_FADE_SECONDS, setDissolves, setPropClock } from '../src/material.js'
 
 let failures = 0
@@ -82,17 +83,18 @@ check(crowded > 100, 'patches crowd ten or more clumps within 5 m', `${crowded} 
 const total = bands.reduce((a, b) => a + b, 0)
 check(total > 3000 && bands.every((b) => b / total > 0.17 && b / total < 0.23), 'heights spread evenly over 1 to 6 m, with no peak of short or tall', `${total} clumps, ${bands.map((b) => ((100 * b) / total).toFixed(0) + '%').join(' ')} per metre`)
 
-// The instanced layers: the clump's mesh within NEAR_M of her and its card past that, each instance standing on its bed and as tall as its clump. No renderer here to bake the card's picture, so the gate flips `cardReady` itself.
+// The two rungs: the clump's mesh within NEAR_M of her and a card of the shared litter cards from there to CULL_M, each instance standing on its bed and as tall as its clump. No renderer here to bake the card's picture, so the gate flips `cardReady` itself.
 const scene = new THREE.Scene()
 const field = { heightAt: bedAt }
 const water = { levelAt }
 const keys = []
-const sw = new SeaweedScatter(scene, field, water, { seed: 5, patch: (_, key) => keys.push(key) })
+const pool = new LitterCards(4096)
+const sw = new SeaweedScatter(scene, field, water, { seed: 5, patch: (_, key) => keys.push(key), cards: pool })
 sw.place(0, 0, 0)
 const meshes = []
 scene.traverse((o) => { if (o.isMesh) meshes.push(o) })
-check(meshes.length === 2 && meshes.every((o) => o.isInstancedMesh) && new Set(keys).size === 2 && keys.length === 2, 'the layer is two instanced meshes, each material patched once under its own key', `${meshes.length} meshes, keys ${keys.join(' ')}`)
-check(sw.mesh.count > 0 && sw.cards.count === 0 && !sw.cards.visible, 'before the card is baked only the near clumps are drawn', `${sw.mesh.count} near, ${sw.cards.count} cards`)
+check(meshes.length === 1 && meshes[0] === sw.mesh && sw.mesh.isInstancedMesh && keys.join() === 'v2-seaweed' && sw.cards.shared === pool.meshes && pool.stats.pictures === 1, 'the layer is one instanced mesh of its own, patched once, and a view over the shared litter cards with one picture', `${meshes.length} meshes, keys ${keys.join(' ')}, ${pool.stats.pictures} pictures`)
+check(sw.mesh.count > 0 && sw.cardOf.size === 0 && pool.stats.used === 0, 'before the card is baked only the near clumps are drawn', `${sw.mesh.count} near, ${pool.stats.used} cards`)
 sw.cardReady = true
 sw.splitAt = null
 // The rungs first as hard cuts; the dissolve between them is checked on its own below.
@@ -104,31 +106,36 @@ const drawn = (mesh) => {
   for (let i = 0; i < mesh.count; i++) { mesh.getMatrixAt(i, m0); out.push(m0.clone()) }
   return out
 }
-let reach = 0, missed = 0, wrongRung = 0
+const carded = () => [...sw.cardOf.values()].map((id) => sw.cards.getMatrixAt(id, new THREE.Matrix4()))
+let reach = 0, missed = 0, wrongRung = 0, beyond = 0, hidden = 0
 for (let tx = -8; tx <= 8; tx++) for (let tz = -8; tz <= 8; tz++) for (const s of weedSites(tx, tz, 5, levelAt, bedAt)) if (Math.hypot(s.x - 1, s.z - 1) <= C.cullM) reach++
 for (const [px, pz] of [[1, 1], [11.9, 11.9], [0.1, 11.9]]) {
   sw.place(px, pz, 0)
   const have = new Set()
-  for (const [mesh, near] of [[sw.mesh, true], [sw.cards, false]]) {
-    for (const mm of drawn(mesh)) {
+  for (const [mats, near] of [[drawn(sw.mesh), true], [carded(), false]]) {
+    for (const mm of mats) {
       const d = Math.hypot(mm.elements[12] - px, mm.elements[14] - pz)
       if ((d <= C.nearM) !== near) wrongRung++
+      if (d > C.cullM) beyond++
       have.add(`${mm.elements[12].toFixed(3)},${mm.elements[14].toFixed(3)}`)
     }
   }
+  for (const id of sw.cardOf.values()) if (!sw.cards.getVisibleAt(id)) hidden++
+  if (pool.stats.used !== sw.cardOf.size) hidden++
   for (let tx = -8; tx <= 8; tx++) for (let tz = -8; tz <= 8; tz++) for (const s of weedSites(tx, tz, 5, levelAt, bedAt)) if (Math.hypot(s.x - px, s.z - pz) <= C.cullM && !have.has(`${s.x.toFixed(3)},${s.z.toFixed(3)}`)) missed++
 }
-check(reach > 0 && missed === 0, `every clump within ${C.cullM} m is uploaded, wherever she stands in her tile`, `${missed} missing of ~${reach}`)
+check(reach > 0 && missed === 0, `every clump within ${C.cullM} m is drawn, wherever she stands in her tile`, `${missed} missing of ~${reach}`)
 check(wrongRung === 0, `clumps within ${C.nearM} m are meshes and the rest cards`, `${wrongRung} on the wrong rung`)
+check(beyond === 0 && hidden === 0, `no clump past ${C.cullM} m stands a card, and every card standing is one the pool draws`, `${beyond} beyond, ${hidden} not drawn`)
 sw.place(0, 0, 0)
-check(sw.mesh.count > 20 && sw.cards.count > 3 * sw.mesh.count, 'most clumps in reach are cards', `${sw.mesh.count} meshes, ${sw.cards.count} cards`)
+check(sw.mesh.count > 20 && sw.cardOf.size > sw.mesh.count, 'most clumps in reach are cards', `${sw.mesh.count} meshes, ${sw.cardOf.size} cards`)
 
 const geo = seaweedGeometry(C.seed)
 geo.computeBoundingBox()
 const gh = geo.boundingBox.max.y
 let bad = 0, worst = Infinity
 const p = new THREE.Vector3(), q = new THREE.Quaternion(), sc = new THREE.Vector3()
-for (const mm of [...drawn(sw.mesh), ...drawn(sw.cards)]) {
+for (const mm of [...drawn(sw.mesh), ...carded()]) {
   mm.decompose(p, q, sc)
   const top = p.y + sc.y * gh
   if (Math.abs(p.y - bedAt(p.x, p.z)) > 1e-4 || LEVEL - top < 1 - 1e-4 || sc.y * gh < 1 - 1e-4 || sc.y * gh > 6 + 1e-4) bad++
@@ -148,14 +155,15 @@ const before = sw.rungs
 sw.place(-2, 0, 0)
 const after = sw.rungs
 const crossers = [...after].filter(([s, near]) => before.has(s) && before.get(s) !== near).length
-const slots = (mesh) => [...mesh.geometry.getAttribute('aPropFade').array.subarray(0, mesh.count)]
-const stamped = [...slots(sw.mesh), ...slots(sw.cards)].filter((v) => v < 0).length
-check(crossers > 0 && sw.mesh.count + sw.cards.count === after.size + crossers && stamped === 2 * crossers, 'a clump crossing the near line dithers out of one rung as it dithers into the other', `${crossers} crossing, ${stamped} stamped of ${sw.mesh.count + sw.cards.count} drawn`)
+const inReach = [...after.keys()].filter((s) => Math.hypot(s.x + 2, s.z) <= C.cullM).length
+const slots = () => [...sw.mesh.geometry.getAttribute('aPropFade').array.subarray(0, sw.mesh.count), ...[...sw.cardOf.values()].map((id) => sw.cards.fade[id])]
+const stamped = slots().filter((v) => v < 0).length
+check(crossers > 0 && sw.mesh.count + sw.cardOf.size === inReach + crossers && stamped === 2 * crossers, 'a clump crossing the near line dithers out of one rung as it dithers into the other', `${crossers} crossing, ${stamped} stamped of ${sw.mesh.count + sw.cardOf.size} drawn`)
 setPropClock(100 + PROP_FADE_SECONDS + 0.01)
 sw.place(-2, 0, 0)
-check(sw.mesh.count + sw.cards.count === after.size && [...slots(sw.mesh), ...slots(sw.cards)].every((v) => v === 1), 'once the dissolve is done each clump is on one rung, solid', `${sw.mesh.count + sw.cards.count} drawn of ${after.size}`)
+check(sw.mesh.count + sw.cardOf.size === inReach && slots().every((v) => v === 1), 'once the dissolve is done each clump is on one rung, solid', `${sw.mesh.count + sw.cardOf.size} drawn of ${inReach}`)
 sw.place(800, 800, 0)
-check(sw.mesh.count === 0 && sw.cards.count === 0 && !sw.mesh.visible && !sw.cards.visible, 'far from any water both layers are empty and hidden', `${sw.mesh.count} + ${sw.cards.count} instances`)
+check(sw.mesh.count === 0 && sw.cardOf.size === 0 && !sw.mesh.visible && pool.stats.used === 0, 'far from any water the mesh is empty and hidden and no card stands', `${sw.mesh.count} + ${pool.stats.used} instances`)
 sw.dispose()
 
 if (failures > 0) { console.log(`\n${failures} failures`); process.exit(1) }

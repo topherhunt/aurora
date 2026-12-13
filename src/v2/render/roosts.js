@@ -1,14 +1,14 @@
 import THREE from '../../three-instance.js'
 
-import { createGenPropMaterial, ladderBounds, ladderGeometries, propCull } from './gen-props.js'
+import { createGenPropMaterial, ladderBounds, ladderGeometries, ladderTris, propCull } from './gen-props.js'
 import { mulberry32 } from '../../sim/mathx.js'
 import { loadCritterGlb, tileKey, tileSeed } from './critters.js'
-import { createPropMaterial } from '../../material.js'
 import { PropArena } from './prop-arena.js'
 import { RimFade } from './rim.js'
 import { taken, TOLERANCE_M } from '../taken.js'
-import { ROCK_LOD_AT, ROCK_LOD_HYSTERESIS, ROCK_TIERS, rockLodSize } from '../../props/rock.js'
-import { LAYER } from '../../textures.js'
+import { ROCK_LOD_AT, ROCK_LOD_HYSTERESIS } from '../../props/rock.js'
+import { bakeImpostorView } from '../../props/impostor.js'
+import { TEX_SIZE } from '../../textures.js'
 
 // ---------------------------------------------------------------------------
 // THE DRAGON ROOST (design/27-creature-pipeline.md): a fortress on a summit,
@@ -22,17 +22,20 @@ import { LAYER } from '../../textures.js'
 //
 // THE FORTRESS IS THE ROCKS' OWN BOULDER, set into the ground: a closed WALL
 // of house-sized stones, then SCREE heaped inside it, smaller towards a clear
-// floor, with logs thrown among it. Each roost is built on its own ground, so it is
-// its own geometry, one Mesh a roost re-rung on the rocks' ladder, and its own
-// walk grid (columnAt), which is what keeps her and the dragons out of the
-// stone. It stands in until the prop roster's 'roost-dragon' pick ships (§29).
-// Past FAR_AT the whole fortress is one boulder squashed over its footprint,
-// stepping the rocks' ladder at its own size as any boulder that big does.
+// floor, with fallen logs thrown among it. Each roost is laid on its own
+// ground and keeps its own walk grid (columnAt), which is what keeps her and
+// the dragons out of the stone.
 //
-// THE EGG: half the nests hold one, the shipped Tripo pick (§29) lying at an
-// angle at the floor's centre, tinted from EGG_TINTS through the instance
-// colour over its near-white shell, on a gloss material (EGG_ROUGHNESS),
-// culled at the props' range for its size.
+// IT COSTS NO DRAW CALL OF ITS OWN. Inside FAR_AT, which sites' spacing lets
+// one roost at a time be, its stones are instances in the rocks' meshes
+// (Rocks.stones) and its logs in the deadwood's (Deadwood.placedLogs). Past it every
+// roost is one spun card in the shared pool (litter-cards.js), all of them the
+// one photograph of CARD's fortress, tinted the peak's stone.
+//
+// THE EGG: half the nests hold one, the shipped pick (§29) lying at an angle
+// at the floor's centre, tinted from EGG_TINTS through the instance colour
+// over its near-white shell, on a gloss material (EGG_ROUGHNESS), culled at
+// the props' range for its size.
 // ---------------------------------------------------------------------------
 
 // One roost a territory at most, and no two summits nearer than SPACING.
@@ -84,17 +87,25 @@ const WARM = [-0.08, 0.14]
 export const NEST_FERNS = { tries: 640, clear: 1.1, out: 6.6, lift: 0.3, offLog: 0.1, scale: [0.6, 1.4] }
 // A trunk this near a roost's centre stands in its wall.
 export const REACH = WALL.at + WALL.wander / 2 + (WALL.across[1] * WALL.depth[1]) / 2
-const LOGS = { n: 7, r: [0.14, 0.26], len: [1.4, 3.2], at: [3.4, 5.2], reach: 6.4, tilt: 0.4, barkM: 1.2 }
-const LOG_SIDES = [10, 6]
-export const LODS = LOG_SIDES.length
-// The rock size the fortress's tiers are stepped at; the far boulder steps at its own (rockLodSize).
+const LOGS = { n: 7, r: [0.14, 0.26], len: [1.4, 3.2], at: [3.4, 5.2], reach: 6.4, tilt: 0.4 }
+// A laid log rests with this much of its radius over what is under its ends, and the deadwood's log lies along Z where a laid one lies along X.
+const LOG_PROUD = 0.6
+const LOG_TURN = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI / 2)
+// The near fortress's tiers: SIZE_TIERS' columns.
+export const LODS = 2
+// The rock size the fortress's tiers are stepped at.
 const FORTRESS_SIZE = 9
 const LOD_SQ = Float32Array.from(ROCK_LOD_AT, (k) => k * k)
 const LOD_SQ_OUT = Float32Array.from(ROCK_LOD_AT, (k) => (k * (1 + ROCK_LOD_HYSTERESIS)) ** 2)
-// Past FAR_AT metres the fortress is its far boulder, and back inside it less the hysteresis, as rocks.js leaves its far ceiling.
+// Past FAR_AT metres the roost is its card, and back inside it less the hysteresis, as rocks.js leaves its far ceiling.
 export const FAR_AT = 150
 const FAR_SQ = FAR_AT ** 2
 const FAR_IN_SQ = (FAR_AT / (1 + ROCK_LOD_HYSTERESIS)) ** 2
+// The most stones one fortress lays (147 at the most over 400 seeds, tmp/roost-count.mjs): the near roost's view of the rocks' meshes.
+export const STONE_POOL = 192
+// The far card: `seed`'s fortress on flat ground, photographed from `elevation` over the horizon. Its stones' bedded feet are in the picture, so a card on a falling summit does not float.
+export const CARD = { seed: 0x5eed, elevation: (8 * Math.PI) / 180 }
+const CARD_TRIS = 2
 // The walk grid: CELL-metre cells, GRID_N to a side, centred on the fortress.
 export const CELL = 0.5
 export const GRID_N = 40
@@ -170,23 +181,6 @@ function tinted(g, [r, gr, b]) {
   return g
 }
 
-/** A log of `sides` lying along X about its middle, in bark, with end caps. */
-function logGeometry(radius, len, sides) {
-  const g = new THREE.CylinderGeometry(radius, radius, len, sides, 1, false).rotateZ(Math.PI / 2)
-  const uv = g.getAttribute('uv')
-  const n = uv.count
-  const proj = new Float32Array(n * 2)
-  const around = Math.max(1, Math.round((2 * Math.PI * radius) / LOGS.barkM))
-  for (let i = 0; i < n; i++) {
-    proj[i * 2] = uv.getX(i) * around
-    proj[i * 2 + 1] = (uv.getY(i) * len) / LOGS.barkM
-  }
-  g.deleteAttribute('uv')
-  g.setAttribute('uvProj', new THREE.BufferAttribute(proj, 2))
-  g.setAttribute('texLayer', new THREE.BufferAttribute(new Float32Array(n).fill(LAYER.BARK), 1))
-  return tinted(g, [1, 1, 1])
-}
-
 /** `parts` into one indexed geometry on the prop material's five attributes. */
 function mergeParts(parts) {
   const names = { position: 3, normal: 3, uvProj: 2, texLayer: 1, color: 3 }
@@ -217,14 +211,13 @@ function mergeParts(parts) {
 
 /**
  * One roost's fortress off the rocks' boulder (`shape.tiers`, origin on its
- * base; `shape.measured`), laid out from `seed` and set into the ground
- * `groundAt(x, z)`, both in a frame whose origin is the floor's centre on the
- * ground. `tint` is the peak's stone colour, [r, g, b]. Returns its LODS
- * geometries and their triangles, the far boulder's (`far`, farBoulder), the
- * walk grid (`top`/`bottom` per cell, -Infinity/Infinity where it is clear)
- * and every stone and log as laid.
+ * base), laid out from `seed` and set into the ground `groundAt(x, z)`, both
+ * in a frame whose origin is the floor's centre on the ground. `tint` is the
+ * peak's stone colour, [r, g, b]. Where every stone, log and fern lies,
+ * without its geometry: `{ stones, logs, ferns }`, a stone's `m` the boulder's
+ * matrix and `tiers` its boulder tier per fortress tier, a log's `m` its
+ * middle with +X along it.
  */
-/** Where every stone, log and fern of the fortress lies, without its geometry: `{ stones, logs, ferns }`. */
 export function layFortress(shape, seed, groundAt, tint) {
   const rand = mulberry32(seed ^ 0x51ed)
   const t0 = shape.tiers[0]
@@ -329,7 +322,7 @@ export function layFortress(shape, seed, groundAt, tint) {
     } while ((Math.abs(x * uz - z * ux) < FLOOR_R + radius && Math.abs(x * ux + z * uz) < len / 2 + FLOOR_R) || Math.hypot(Math.abs(x) + (Math.abs(ux) * len) / 2, Math.abs(z) + (Math.abs(uz) * len) / 2) > LOGS.reach)
     const y0 = restAt(x - (ux * len) / 2, z - (uz * len) / 2), y1 = restAt(x + (ux * len) / 2, z + (uz * len) / 2)
     q.setFromEuler(e.set(0, yaw, Math.max(-LOGS.tilt, Math.min(LOGS.tilt, Math.atan2(y1 - y0, len))), 'YXZ'))
-    logs.push({ x, z, yaw, radius, len, m: new THREE.Matrix4().compose(new THREE.Vector3(x, (y0 + y1) / 2 + radius * 0.6, z), q.clone(), new THREE.Vector3(1, 1, 1)) })
+    logs.push({ x, z, yaw, radius, len, m: new THREE.Matrix4().compose(new THREE.Vector3(x, (y0 + y1) / 2 + radius * LOG_PROUD, z), q.clone(), new THREE.Vector3(1, 1, 1)) })
   }
 
   // The ferns: rolled by area off the egg, kept where they stand on the ground or a stone's foot and off every log.
@@ -349,46 +342,43 @@ export function layFortress(shape, seed, groundAt, tint) {
   return { stones, logs, ferns }
 }
 
-export function buildFortress(shape, seed, groundAt, tint) {
-  const { stones, logs, ferns } = layFortress(shape, seed, groundAt, tint)
-  const w = shape.tiers[0].boundingBox.max.x - shape.tiers[0].boundingBox.min.x
-
+/** The walk grid of `stones` as laid on `groundAt`: `{ top, bottom }` per cell, -Infinity/Infinity where it is clear. Cobbles under SOLID_ACROSS and the logs stay out of it. */
+export function fortressGrid(shape, stones, groundAt) {
   const top = new Float32Array(GRID_N * GRID_N).fill(-Infinity)
   const bottom = new Float32Array(GRID_N * GRID_N).fill(Infinity)
-  const geometries = LOG_SIDES.map((sides, tier) => {
-    const parts = []
-    for (const st of stones) {
-      const bt = st.tiers[tier]
-      if (bt < 0) continue
-      const g = placedRock(shape.tiers[bt], st.m, Math.sqrt(st.across / w), st.color)
-      if (tier === 0 && st.across >= SOLID_ACROSS) rasterise(g, top, bottom, st.wall ? groundAt : null)
-      parts.push(g)
-    }
-    for (const l of logs) parts.push(logGeometry(l.radius, l.len, sides).applyMatrix4(l.m))
-    return mergeParts(parts)
-  })
-  const far = farBoulder(shape, geometries[0].boundingBox, stones, tint)
-  return { geometries, tris: geometries.map((g) => g.index.count / 3), far, grid: { top, bottom }, stones, logs, ferns }
+  for (const st of stones) {
+    if (st.across < SOLID_ACROSS) continue
+    const tier = shape.tiers[st.tiers[0]]
+    const g = new THREE.BufferGeometry()
+    g.setAttribute('position', tier.getAttribute('position').clone())
+    g.setIndex(tier.index)
+    rasterise(g.applyMatrix4(st.m), top, bottom, st.wall ? groundAt : null)
+  }
+  return { top, bottom }
 }
 
 /**
- * The fortress past FAR_AT: the rocks' boulder squashed to the fortress's
- * footprint `box`, from its deepest-bedded stone up to the wall's mean crest,
- * in the peak's `tint`. `{ geometries, tris, size }`, one per mesh rung of the
- * rocks' ladder (ROCK_TIERS; it never takes the card), and the rockLodSize it steps them at.
+ * What the far card photographs and the frame it is taken in: CARD.seed's
+ * fortress on flat ground, every stone at its nearest tier with its own
+ * lightness over a white tint (the card's instance colour is the peak's), and
+ * `{ half, bottom, top }` metres about the floor's centre for bakeImpostorView.
+ * The logs are left out: they are the deadwood's, off this atlas, and a few pixels thick in it.
  */
-function farBoulder(shape, box, stones, tint) {
-  const b = shape.tiers[0].boundingBox
-  const w = b.max.x - b.min.x, h = b.max.y - b.min.y, d = b.max.z - b.min.z
-  const wall = stones.filter((st) => st.wall)
-  const crest = wall.reduce((sum, st) => sum + st.top, 0) / wall.length
-  const across = box.max.x - box.min.x, deep = box.max.z - box.min.z, tall = crest - box.min.y
-  const m = new THREE.Matrix4().makeTranslation((box.min.x + box.max.x) / 2, box.min.y, (box.min.z + box.max.z) / 2)
-    .multiply(new THREE.Matrix4().makeScale(across / w, tall / h, deep / d))
-    .multiply(new THREE.Matrix4().makeTranslation(-(b.min.x + b.max.x) / 2, -b.min.y, -(b.min.z + b.max.z) / 2))
-  const grain = Math.sqrt(Math.max(across, deep) / w)
-  const geometries = shape.tiers.slice(0, ROCK_TIERS.length).map((tier) => mergeParts([placedRock(tier, m, grain, tint)]))
-  return { geometries, tris: geometries.map((g) => g.index.count / 3), size: rockLodSize({ width: across, height: tall, depth: deep }) }
+export function cardFortress(shape) {
+  const { stones } = layFortress(shape, CARD.seed, () => 0, [1, 1, 1])
+  const w = shape.tiers[0].boundingBox.max.x - shape.tiers[0].boundingBox.min.x
+  const geometry = mergeParts(stones.map((st) => placedRock(shape.tiers[st.tiers[0]], st.m, Math.sqrt(st.across / w), st.color)))
+  const p = geometry.getAttribute('position').array
+  const sin = Math.sin(CARD.elevation), cos = Math.cos(CARD.elevation)
+  let r2 = 0, bottom = Infinity, top = -Infinity
+  for (let i = 0; i < p.length; i += 3) {
+    r2 = Math.max(r2, p[i] * p[i] + p[i + 2] * p[i + 2])
+    // The picture's up at azimuth 0: world up leant back by the elevation.
+    const v = p[i + 1] * cos - p[i + 2] * sin
+    bottom = Math.min(bottom, v)
+    top = Math.max(top, v)
+  }
+  return { geometry, stones: stones.length, frame: { half: Math.sqrt(r2), bottom, top } }
 }
 
 /** The rocks' rung, 0 to ROCK_LOD_AT.length, of a rock `sizeSq` metres squared at `d2`, holding the rung `cur` (-1 for none) to its hysteresis as rocks.js does. */
@@ -451,19 +441,23 @@ export class Roosts {
    * @param field   V2Height: heightAt, snowLineAt
    * @param water   WaterSurfaces: isSubmerged
    * @param layers  Layers: paths
-   * @param opts.rocks     Rocks: boulder() and tintAt(), whose stone the fortress is
+   * @param opts.rocks     Rocks: boulder(), tintAt() and stones(), whose stone the fortress is and whose meshes draw it
+   * @param opts.deadwood  Deadwood: placedLogs(), whose fallen log the nest's are
+   * @param opts.cards     LitterCards, the pool the far card is drawn in
    * @param opts.egg       the bank from loadEggBank, or null for a world with no eggs in its nests
-   * @param opts.textures  the prop atlas
+   * @param opts.textures  the prop atlas, which the far card is photographed in
    * @param opts.patch     (material, cacheKey) => material, the lighting patch
    * @param opts.ground    TerrainV2, whose DRAWN surface a far roost sits on (see Trees._groundFor), or null for the field's
    */
-  constructor(scene, field, water, layers, { seed = 1, radius = null, rocks, egg = null, textures, patch, ground = null } = {}) {
+  constructor(scene, field, water, layers, { seed = 1, radius = null, rocks, deadwood, cards, egg = null, textures, patch, ground = null } = {}) {
     if (!field || typeof field.heightAt !== 'function' || typeof field.snowLineAt !== 'function') {
       throw new Error('Roosts: needs a V2Height with heightAt and snowLineAt')
     }
     if (!water || typeof water.isSubmerged !== 'function') throw new Error('Roosts: needs WaterSurfaces with isSubmerged')
     if (!layers || !layers.paths || typeof layers.paths.nearest !== 'function') throw new Error('Roosts: needs Layers with a PathSet')
-    if (!rocks || typeof rocks.boulder !== 'function' || typeof rocks.tintAt !== 'function') throw new Error('Roosts: needs the Rocks, for boulder() and tintAt()')
+    if (!rocks || typeof rocks.boulder !== 'function' || typeof rocks.tintAt !== 'function' || typeof rocks.stones !== 'function') throw new Error('Roosts: needs the Rocks, for boulder(), tintAt() and stones()')
+    if (!deadwood || typeof deadwood.placedLogs !== 'function') throw new Error('Roosts: needs the Deadwood, for placedLogs()')
+    if (!cards || typeof cards.addPicture !== 'function' || typeof cards.claim !== 'function') throw new Error('Roosts: needs the LitterCards pool')
     if (!textures || !textures.image) throw new Error('Roosts: needs the prop atlas')
     if (typeof patch !== 'function') throw new Error('Roosts: needs the lighting patch')
     if (ground && (typeof ground.groundVersion !== 'number' || typeof ground.groundChangedSince !== 'function')) throw new Error('Roosts: `ground` has no groundVersion/groundChangedSince -- pass the TerrainV2 or nothing')
@@ -473,21 +467,48 @@ export class Roosts {
     this.water = water
     this.paths = layers.paths
     this.rocks = rocks
+    this.cards = cards
+    this.textures = textures
     this.seed = (seed | 0) ^ SEED_SALT
     this.radius = radius ?? RADIUS_M
     this.evictSq = (this.radius + EVICT_PAD) ** 2
     // One site a territory, so the territories the eviction disc touches bound the residents.
     const across = Math.ceil((2 * (this.radius + EVICT_PAD)) / TILE) + 1
+    this.maxRoosts = across * across
     this.egg = egg
-    this.maxInstances = egg ? across * across : 0
+    this.maxInstances = egg ? this.maxRoosts : 0
 
     const t0 = performance.now()
     this.shape = rocks.boulder()
-    this.material = patch(createPropMaterial(textures, { side: THREE.FrontSide, bump: true, vertexColors: true }), 'v2-roost-stone')
+    this.stoneTris = ladderTris(this.shape.tiers)
     this.eggMaterial = egg ? patch(createGenPropMaterial({ gloss: EGG_ROUGHNESS }), 'v2-gen-prop') : null
     if (egg) this.eggMaterial.map = egg.map
 
-    // Every roost's fortress and the eggs' arena, so the dragons' toggle is one switch.
+    // The near roost's stones and logs, every id taken here and shown as that roost wants.
+    const stones = rocks.stones(STONE_POOL, 'v2-roost-stones')
+    this.stoneView = stones.arena
+    this.stoneGeo = stones.ids
+    this.stoneIds = Int32Array.from({ length: STONE_POOL }, () => this.stoneView.addInstance(stones.ids[0]))
+    this.logs = deadwood.placedLogs(LOGS.n, 'v2-roost-logs')
+    if (this.logs.ids.length < LODS) throw new Error(`Roosts: the deadwood's log has ${this.logs.ids.length} mesh tiers, and the fortress steps ${LODS}`)
+    this.logIds = Int32Array.from({ length: LOGS.n }, () => this.logs.arena.addInstance(this.logs.ids[0]))
+    // The resident roost inside FAR_AT, or null: SPACING less two seats' reach is more than two FAR_ATs, so there is never a second.
+    this.near = null
+
+    // Every other roost's card: one picture, photographed by bakeCard and blank until then.
+    const card = cardFortress(this.shape)
+    card.geometry.dispose()
+    this.frame = card.frame
+    this.picture = cards.addPicture({ kind: 'spun', cx: 0, cy: 0.5, hw: 0.5, hh: 0.5 })
+    this.cardView = PropArena.over(cards.meshes, this.maxRoosts, 'v2-roost-card', { budget: cards.claim('roosts', this.maxRoosts) })
+    this.cardFree = Int32Array.from({ length: this.maxRoosts }, () => {
+      const id = this.cardView.addInstance(0)
+      this.cardView.setLayerShiftAt(id, this.picture)
+      return id
+    })
+    this.cardFreeCount = this.maxRoosts
+
+    // The eggs' arena.
     this.group = new THREE.Group()
     this.group.name = 'v2-roosts'
     this.batch = null
@@ -511,7 +532,7 @@ export class Roosts {
       this.group.add(this.batch)
     }
 
-    // tileKey -> { tx, tz, site, mesh, geometries, tris, tier, farSizeSq, grid, ids, n }: `geometries` the fortress's LODS then the far boulder's; `ids[0]` its egg while `n` is 1.
+    // tileKey -> { tx, tz, site, stones, logs, tris, tier, card, grid, ferns, ids, n, gver, dy }: `tier` its fortress tier while it is the near roost and -1 while it is its `card`; `ids[0]` its egg while `n` is 1.
     this.tiles = new Map()
     // tileKey -> the territory's summit or null, and its roll, for the ones asked of past the radius.
     this.summits = new Map()
@@ -520,6 +541,7 @@ export class Roosts {
     this.camZ = null
 
     this._m = new THREE.Matrix4()
+    this._seat = new THREE.Matrix4()
     this._p = new THREE.Vector3()
     this._q = new THREE.Quaternion()
     this._tilt = new THREE.Quaternion()
@@ -566,7 +588,22 @@ export class Roosts {
     return into
   }
 
-  /** Follow the camera, sweep the eggs' rim and re-rung every roost: its fortress tiers inside FAR_AT, its far boulder's past it, both on the rocks' ladder. */
+  /** Photograph the far card. Once per room, after the atlas' images are in. */
+  bakeCard(renderer) {
+    const { geometry } = cardFortress(this.shape)
+    this.cards.setPixels(this.picture, bakeImpostorView(renderer, geometry, this.textures, { ...this.frame, elevation: CARD.elevation, size: TEX_SIZE, vertexColors: true }))
+    geometry.dispose()
+  }
+
+  /** Draw the roosts or none of them: the dragons' toggle. A group's `visible` cannot hide what is drawn in other layers' meshes. */
+  setShown(shown) {
+    this.group.visible = shown
+    this.stoneView.setShown(shown)
+    this.logs.arena.setShown(shown)
+    this.cardView.setShown(shown)
+  }
+
+  /** Follow the camera, sweep the eggs' rim and re-tier every roost: its stones and logs at a fortress tier inside FAR_AT, on the rocks' ladder, and its card past it. */
   update(camX, camY, camZ) {
     this._reseat(camX, camZ)
     let tris = 0
@@ -578,20 +615,84 @@ export class Roosts {
       const { site } = tile
       const d2 = (site.x - camX) ** 2 + (site.y - camY) ** 2 + (site.z - camZ) ** 2
       const cur = tile.tier
-      const tier = d2 >= (cur < LODS ? FAR_SQ : FAR_IN_SQ)
-        ? LODS + Math.min(ROCK_TIERS.length - 1, rockRung(d2, tile.farSizeSq, cur - LODS))
-        : Math.min(LODS - 1, rockRung(d2, FORTRESS_SIZE ** 2, cur < LODS ? cur : -1))
-      if (tier !== cur) {
-        tile.tier = tier
-        tile.mesh.geometry = tile.geometries[tier]
-      }
-      tris += tile.tris[tier]
+      const tier = d2 >= (cur < 0 ? FAR_IN_SQ : FAR_SQ) ? -1 : Math.min(LODS - 1, rockRung(d2, FORTRESS_SIZE ** 2, cur))
+      if (tier !== cur) this._tier(tile, tier)
+      tris += tier < 0 ? CARD_TRIS : tile.tris[tier]
       if (tile.n && !this.rim.isHidden(tile.ids[0])) tris += this.egg.tris
     }
     this.tris = tris
   }
 
-  // The fortress and its egg drop by however far the drawn chunk under the centre stands below the field there: a summit's chord at a distance is metres under it. `site.y` stays the field's.
+  /** Put `tile` on fortress tier `tier`, or on its card at -1. */
+  _tier(tile, tier) {
+    tile.tier = tier
+    this.cardView.setVisibleAt(tile.card, tier < 0)
+    if (tier < 0) {
+      this._undress(tile)
+      return
+    }
+    if (this.near !== tile) {
+      // A camera that jumped from one roost to another meets the new one before the sweep has sent the old one out.
+      if (this.near) this._tier(this.near, -1)
+      this.near = tile
+      this._pose(tile)
+    }
+    for (let i = 0; i < tile.stones.length; i++) {
+      const id = this.stoneIds[i], bt = tile.stones[i].tiers[tier]
+      // Hidden across the change, so a stone never asks room of the tier it is leaving.
+      this.stoneView.setVisibleAt(id, false)
+      if (bt < 0) continue
+      this.stoneView.setGeometryIdAt(id, this.stoneGeo[bt])
+      this.stoneView.setVisibleAt(id, true)
+    }
+    for (let i = 0; i < tile.logs.length; i++) {
+      const id = this.logIds[i]
+      this.logs.arena.setVisibleAt(id, false)
+      this.logs.arena.setGeometryIdAt(id, this.logs.ids[tier])
+      this.logs.arena.setVisibleAt(id, true)
+    }
+  }
+
+  /** The near roost's stones and logs to where `tile` stands, each stone its own colour. */
+  _pose(tile) {
+    const { site } = tile
+    const y = site.y + tile.dy
+    this._seat.makeTranslation(site.x, y, site.z)
+    for (let i = 0; i < tile.stones.length; i++) {
+      const st = tile.stones[i], id = this.stoneIds[i]
+      this.stoneView.setMatrixAt(id, this._m.multiplyMatrices(this._seat, st.m))
+      this.stoneView.setColorAt(id, this._c.setRGB(st.color[0], st.color[1], st.color[2]))
+    }
+    // The deadwood's log at the laid one's length, turned to lie along it, hung off its core and bedded as deep for its own girth.
+    const { long, radius, core } = this.logs
+    for (let i = 0; i < tile.logs.length; i++) {
+      const l = tile.logs[i]
+      const k = l.len / long
+      l.m.decompose(this._p, this._q, this._s)
+      this._q.multiply(LOG_TURN)
+      this._p.y += (radius * k - l.radius) * LOG_PROUD
+      this._p.sub(this._axis.set(core.x * k, core.y * k, 0).applyQuaternion(this._q))
+      this._p.x += site.x
+      this._p.y += y
+      this._p.z += site.z
+      this.logs.arena.setMatrixAt(this.logIds[i], this._m.compose(this._p, this._q, this._s.setScalar(k)))
+    }
+  }
+
+  _undress(tile) {
+    if (this.near !== tile) return
+    this.near = null
+    for (let i = 0; i < tile.stones.length; i++) this.stoneView.setVisibleAt(this.stoneIds[i], false)
+    for (let i = 0; i < tile.logs.length; i++) this.logs.arena.setVisibleAt(this.logIds[i], false)
+  }
+
+  _poseCard(tile) {
+    const { site } = tile, F = this.frame
+    this._m.makeScale(2 * F.half, F.top - F.bottom, 2 * F.half).setPosition(site.x, site.y + tile.dy + F.bottom, site.z)
+    this.cardView.setMatrixAt(tile.card, this._m)
+  }
+
+  // The roost and its egg drop by however far the drawn chunk under the centre stands below the field there: a summit's chord at a distance is metres under it. `site.y` stays the field's.
   _reground(tile, gver) {
     const { site } = tile
     const changed = this.ground.groundChangedSince(site.x, site.z, tile.gver)
@@ -600,8 +701,6 @@ export class Roosts {
     const g = this.ground.groundAt(site.x, site.z)
     const dy = g === null ? 0 : g - site.y
     if (dy === tile.dy) return
-    tile.mesh.position.y = site.y + dy
-    tile.mesh.updateMatrixWorld()
     if (tile.n) {
       const id = tile.ids[0]
       this.instY[id] += dy - tile.dy
@@ -610,6 +709,8 @@ export class Roosts {
       this.batch.setMatrixAt(id, this._m)
     }
     tile.dy = dy
+    this._poseCard(tile)
+    if (this.near === tile) this._pose(tile)
   }
 
   _reseat(cx, cz) {
@@ -732,25 +833,25 @@ export class Roosts {
     return out
   }
 
-  /** Grow the territory's roost: its fortress built on its own ground, tinted the peak's stone, with its egg unless one was taken. */
+  /** Grow the territory's roost: its fortress laid on its own ground, tinted the peak's stone, on its card, with its egg unless one was taken. */
   _growTile(key, tx, tz) {
     const roll = this._rollOf(key, tx, tz)
     this.rolled.delete(key)
     const site = roll.site
     const { x, y, z, gx, gz } = site
     const f = this.field
+    const groundAt = (u, v) => f.heightAt(x + u, z + v) - y
     this.rocks.tintAt(x, z, 'peak', this._c)
-    const built = buildFortress(this.shape, roll.fortress, (u, v) => f.heightAt(x + u, z + v) - y, [this._c.r, this._c.g, this._c.b])
-    // The fortress's tiers then the far boulder's, coarsest last, which the roost starts on.
-    const geometries = [...built.geometries, ...built.far.geometries]
-    const mesh = new THREE.Mesh(geometries[geometries.length - 1], this.material)
-    mesh.name = 'v2-roost'
-    mesh.position.set(x, y, z)
-    mesh.updateMatrixWorld()
-    mesh.matrixAutoUpdate = false
-    this.group.add(mesh)
-    const tile = { tx, tz, site, mesh, geometries, tris: [...built.tris, ...built.far.tris], tier: geometries.length - 1, farSizeSq: built.far.size ** 2, grid: built.grid, ferns: built.ferns, ids: new Int32Array(1), n: 0, gver: -1, dy: 0 }
+    const { stones, logs, ferns } = layFortress(this.shape, roll.fortress, groundAt, [this._c.r, this._c.g, this._c.b])
+    if (stones.length > STONE_POOL) throw new Error(`Roosts: the fortress at ${key} lays ${stones.length} stones, over STONE_POOL ${STONE_POOL}`)
+    if (this.cardFreeCount === 0) throw new Error(`Roosts: card pool exhausted at ${this.maxRoosts} (${this.tiles.size} roosts resident)`)
+    const card = this.cardFree[--this.cardFreeCount]
+    const tris = Array.from({ length: LODS }, (_, tier) => stones.reduce((sum, st) => sum + (st.tiers[tier] < 0 ? 0 : this.stoneTris[st.tiers[tier]]), logs.length * this.logs.tris[tier]))
+    const tile = { tx, tz, site, stones, logs, tris, tier: -1, card, grid: fortressGrid(this.shape, stones, groundAt), ferns, ids: new Int32Array(1), n: 0, gver: -1, dy: 0 }
     this.tiles.set(key, tile)
+    this._poseCard(tile)
+    this.cardView.setColorAt(card, this._c)
+    this.cardView.setVisibleAt(card, true)
     // A nest whose egg was taken from it (hands.js) lays no other.
     const { egg } = roll
     if (this.egg && !taken.has('egg', x, z)) {
@@ -946,8 +1047,9 @@ export class Roosts {
   _release(tile) {
     if (tile.n) this._dropEgg(tile)
     if (this.rim) this.rim.releaseTile(tile)
-    this.group.remove(tile.mesh)
-    for (const g of tile.geometries) g.dispose()
+    this._undress(tile)
+    this.cardView.setVisibleAt(tile.card, false)
+    this.cardFree[this.cardFreeCount++] = tile.card
   }
 
   get stats() {
@@ -969,7 +1071,9 @@ export class Roosts {
     for (const tile of this.tiles.values()) this._release(tile)
     this.tiles.clear()
     this.group.removeFromParent()
-    this.material.dispose()
+    this.stoneView.dispose()
+    this.logs.arena.dispose()
+    this.cardView.dispose()
     if (this.batch) this.batch.dispose()
     if (this.eggMaterial) {
       if (this.eggMaterial.map) this.eggMaterial.map.dispose()

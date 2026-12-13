@@ -63,15 +63,15 @@ export class CaveAnchors {
 export function localPlayers(cave, oy, into) {
   into.length = cave.players.length
   for (let i = 0; i < into.length; i++) {
-    const p = cave.players[i], q = into[i] ?? (into[i] = { x: 0, y: 0, z: 0, feet: 0, who: 0 })
-    q.x = p.x; q.y = p.y - oy; q.z = p.z; q.feet = p.feet - oy; q.who = p.who
+    const p = cave.players[i], q = into[i] ?? (into[i] = { x: 0, y: 0, z: 0, feet: 0, who: 0, sword: false })
+    q.x = p.x; q.y = p.y - oy; q.z = p.z; q.feet = p.feet - oy; q.who = p.who; q.sword = p.sword
   }
   return into
 }
 
 export class CaveHost {
   constructor() {
-    // Everyone in her cave, her first: { x, y, z, feet, who } in world metres, `who` a 32-bit hash of the netplay id.
+    // Everyone in her cave, her first: { x, y, z, feet, who, sword } in world metres, `who` a 32-bit hash of the netplay id, `sword` whether they hold one.
     this.players = []
     this.pool = []
     this.host = true
@@ -87,30 +87,30 @@ export class CaveHost {
     this.me = 0
     this.seconds = seconds
     this.players.length = 0
-    this._push(eye.x, eye.y, eye.z, feet, 0)
+    this._push(eye.x, eye.y, eye.z, feet, 0, false)
   }
 
-  /** A gate's room: `players` [{ x, y, z, feet, who }] world, hers among them. */
+  /** A gate's room: `players` [{ x, y, z, feet, who, sword? }] world, hers among them. */
   set(me, host, players, seconds) {
     this.me = me
     this.host = host
     this.seconds = seconds
     this.players.length = 0
-    for (const p of players) this._push(p.x, p.y, p.z, p.feet, p.who)
+    for (const p of players) this._push(p.x, p.y, p.z, p.feet, p.who, p.sword === true)
   }
 
-  /** Each frame before the cave's creatures step: `plan` the cave she is in or null; her `eye` and `feet`, world; `id` her netplay id, null offline; `peers` their heads [{ x, y, z, foot, by }]; `oy` the caves' y offset; `seconds` the room's clock. */
-  update(plan, eye, feet, id, peers, oy, seconds) {
+  /** Each frame before the cave's creatures step: `plan` the cave she is in or null; her `eye` and `feet`, world; `id` her netplay id, null offline; `peers` their heads [{ x, y, z, foot, by, sword }]; `oy` the caves' y offset; `seconds` the room's clock; `sword` whether she holds one. */
+  update(plan, eye, feet, id, peers, oy, seconds, sword) {
     this.seconds = seconds
     this.me = id === null ? 0 : this.whoOf(id)
     this.players.length = 0
     this.host = true
-    this._push(eye.x, eye.y, eye.z, feet, this.me)
+    this._push(eye.x, eye.y, eye.z, feet, this.me, sword)
     if (plan === null || id === null) return
     const b = boundsOf(plan)
     for (const p of peers) {
       if (p.y > oy / 2 || p.x < b.x0 || p.x > b.x1 || p.z < b.z0 || p.z > b.z1 || plan.field.at(p.x, p.y - oy, p.z) > 0) continue
-      this._push(p.x, p.y, p.z, Number.isFinite(p.foot) ? Math.min(p.foot, p.y) : p.y - 1.6, this.whoOf(p.by))
+      this._push(p.x, p.y, p.z, Number.isFinite(p.foot) ? Math.min(p.foot, p.y) : p.y - 1.6, this.whoOf(p.by), p.sword)
       if (p.by < id) this.host = false
     }
   }
@@ -128,9 +128,10 @@ export class CaveHost {
     return w
   }
 
-  _push(x, y, z, feet, who) {
-    const p = this.pool[this.players.length] ?? (this.pool[this.players.length] = { x: 0, y: 0, z: 0, feet: 0, who: 0 })
-    p.x = x; p.y = y; p.z = z; p.feet = feet; p.who = who
+  _push(x, y, z, feet, who, sword) {
+    if (typeof sword !== 'boolean') throw new Error(`CaveHost: player ${who}'s sword is ${sword}, not a boolean`)
+    const p = this.pool[this.players.length] ?? (this.pool[this.players.length] = { x: 0, y: 0, z: 0, feet: 0, who: 0, sword: false })
+    p.x = x; p.y = y; p.z = z; p.feet = feet; p.who = who; p.sword = sword
     this.players.push(p)
   }
 }

@@ -35,6 +35,10 @@ export const DREAPER = {
   alarmS: 1.3,
   recoilS: 0.6,
   fleeS: 8,
+  // A flare shot within cowerM has it moan and cower cowerS; a sword it sees, in anyone's hand, sends it dreadM or more off by path.
+  cowerM: 15,
+  cowerS: 15,
+  dreadM: 50,
   loseS: 6,
   forgetM: 30,
   turnBack: 0.03,
@@ -50,9 +54,9 @@ const COAT_BASE = COATS[0]
 const COAT_JITTER = 0.2
 // Puppets drawn at once: the nearest this many.
 export const MAX_DRAWN = 6
-export const CLIPS = ['idle', 'walk', 'run', 'threaten', 'recoil', 'lie']
+export const CLIPS = ['idle', 'walk', 'run', 'threaten', 'recoil', 'lie', 'cower']
 const ONE_SHOT = new Set(['recoil', 'lie'])
-const PLANTED = new Set(['idle'])
+const PLANTED = new Set(['idle', 'cower'])
 const FADE_S = 0.25
 const REPLANT_EVERY = 6
 const CHATTERS = 4
@@ -138,10 +142,10 @@ export class Dreapers extends Stalkers {
     }
   }
 
-  /** Catching sight of her it mutters; a gem taken, a cut and its death it screams. */
+  /** Catching sight of her it mutters; a gem taken, a cut, a sword seen and its death it screams; a flare it moans at, the scream slowed. */
   _cry(d, what) {
     if (what === 'seen') this._utter(d)
-    else this._say(d, 'leafkinScream', 'dreaperScream', { yell: 0.6, cut: 0.75, dead: 0.5 }[what])
+    else this._say(d, 'leafkinScream', 'dreaperScream', { yell: 0.6, cut: 0.75, dread: 0.9, cower: 0.4, dead: 0.5 }[what])
   }
 
   _utter(d) {

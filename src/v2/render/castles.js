@@ -1,4 +1,4 @@
-// The sited castles (design/44-castles.md, Tiers): a crossed far card per site, then the worker's full or mid-distance exterior and
+// The sited castles (design/44-castles.md, Tiers): a far card per site spun to her, then the worker's full or mid-distance exterior and
 // its court near by, and the exterior as stone. A castle's interior is set down CASTLE_RISE over it while she is inside, as its own
 // stone (CastleInteriorStone) under her own walk; main.js swaps walks. Portals: `portalAt`.
 import THREE from '../../three-instance.js'
@@ -10,6 +10,8 @@ import { exteriorSpans, interiorSpans, ladderFoot, ladderRung, onFlight, spiralT
 import { castleExtents, toLocal } from '../layers/castles.js'
 import { TriFlames, TRI_TORCH } from './fire-tris.js'
 import { downsample, flipY, dilate, SUPERSAMPLE } from '../../props/impostor.js'
+import { TEX_SIZE } from '../../textures.js'
+import { PropArena } from './prop-arena.js'
 import { HELD_TORCH, HELD_TORCH_GLSL, skyThroughGlass } from './interior.js'
 import { leadedTexture } from './town-interior.js'
 import { GLASS } from '../castles/light.js'
@@ -21,8 +23,8 @@ import { WardSet } from './castle-wards.js'
 // Metres from the site: built within `build`, dropped past `drop`; its meshes drawn within `mesh` (the card past it), the full
 // exterior within `full` and the mid-distance one past `low`.
 export const CASTLE_BANDS = { build: 220, drop: 260, mesh: 200, full: 50, low: 55 }
-// The far card: baked off seed `seed`'s castle from the front (its gate's side), scaled to each site's size.
-export const CASTLE_CARD = { seed: 3, size: 512, bottom: -3 }
+// The far card, one picture of the shared litter cards: baked off seed `seed`'s castle from the front (its gate's side), scaled to each site's size.
+export const CASTLE_CARD = { seed: 3, bottom: -3 }
 // How far over its site a castle's interior is set down.
 export const CASTLE_RISE = 320
 // The texture of each shell.js material slot.
@@ -193,7 +195,7 @@ export class Castles {
    * held torches, shared by reference; `probeHidden` what the dungeon water's probe must not capture (main.js's world probe's);
    * `runes()` the rune atlas texture (render/rune-atlas.js), null until the far cards are baked; `spentOf(site)` a built
    * castle's spent runebooks as a bitmask (main.js wardMasks), read while its tower tops' books are drawn. */
-  constructor(scene, sites, { patch, uTorch, probeHidden, runes, spentOf }) {
+  constructor(scene, sites, { patch, uTorch, probeHidden, runes, spentOf, cards }) {
     if (!uTorch || uTorch.value.length !== TORCHES) throw new Error('Castles: needs lighting.uniforms.uTorch')
     if (!Array.isArray(probeHidden)) throw new Error('Castles: needs the world probe\'s hidden list')
     this.scene = scene
@@ -213,22 +215,15 @@ export class Castles {
     // Sites whose summit rope she has let down, for the session.
     this.ropesDown = new Set()
 
-    this.cardTexture = new THREE.DataTexture(new Uint8Array(CASTLE_CARD.size * CASTLE_CARD.size * 4), CASTLE_CARD.size, CASTLE_CARD.size, THREE.RGBAFormat, THREE.UnsignedByteType)
-    this.cardTexture.colorSpace = THREE.SRGBColorSpace
-    this.cardTexture.minFilter = THREE.LinearMipmapLinearFilter
-    this.cardTexture.magFilter = THREE.LinearFilter
-    this.cardTexture.generateMipmaps = true
-    this.cardMaterial = patch(new THREE.MeshLambertMaterial({ map: this.cardTexture, alphaTest: 0.5, side: THREE.DoubleSide }), 'v2-castle-card')
-    // A unit picture standing on its bottom edge's middle, v running down it as the bake's rows do, its normal leant up so the
-    // card takes the sky's light as a roofline does rather than going dark edge-on to the sun.
-    const plane = new THREE.PlaneGeometry(1, 1).translate(0, 0.5, 0)
-    const uv = plane.getAttribute('uv'), nrm = plane.getAttribute('normal')
-    for (let i = 0; i < uv.count; i++) { uv.setY(i, 1 - uv.getY(i)); nrm.setXYZ(i, 0, 0.6, 0.8) }
-    this.cards = new THREE.InstancedMesh(plane, this.cardMaterial, Math.max(1, sites.length * 2))
-    this.cards.name = 'castle-cards'
-    this.cards.frustumCulled = false
-    this.cards.visible = false
-    scene.add(this.cards)
+    // A unit picture standing on its bottom edge's middle and spun to her, which _placeCards' matrix sizes: X and Z alike, or the spin would squash it.
+    this.litterCards = cards
+    this.cardPicture = cards.addPicture({ kind: 'spun', cx: 0, cy: 0.5, hw: 0.5, hh: 0.5 })
+    this.cards = PropArena.over(cards.meshes, sites.length, 'v2-castle-card', { budget: cards.claim('castles', sites.length) })
+    this.cardIds = sites.map(() => {
+      const id = this.cards.addInstance(0)
+      this.cards.setLayerShiftAt(id, this.cardPicture)
+      return id
+    })
     this.cardFrame = null
     this._baking = false
     // Site id -> { site, state 'building' | 'ready' | 'failed', group, full, low, solids, shown }.
@@ -263,7 +258,7 @@ export class Castles {
     cam.position.set(0, 0, half * 3)
     cam.lookAt(0, 0, 0)
     cam.updateMatrixWorld()
-    const big = CASTLE_CARD.size * SUPERSAMPLE
+    const big = TEX_SIZE * SUPERSAMPLE
     const target = new THREE.WebGLRenderTarget(big, big, { format: THREE.RGBAFormat, type: THREE.UnsignedByteType, colorSpace: THREE.SRGBColorSpace, depthBuffer: true })
     const prev = { target: renderer.getRenderTarget(), clear: renderer.getClearColor(new THREE.Color()), alpha: renderer.getClearAlpha(), xr: renderer.xr.enabled }
     // XR off: presenting, three swaps the camera passed to render() for the headset's (impostor.js renderLayer).
@@ -281,33 +276,27 @@ export class Castles {
     for (const m of [...mats, courtMat]) m.dispose()
     shell.dispose()
     court.dispose()
-    const px = downsample(raw, big, CASTLE_CARD.size)
-    flipY(px, CASTLE_CARD.size)
-    dilate(px, CASTLE_CARD.size)
-    this.cardTexture.image.data.set(px)
-    this.cardTexture.needsUpdate = true
+    const px = downsample(raw, big, TEX_SIZE)
+    flipY(px, TEX_SIZE)
+    dilate(px, TEX_SIZE)
+    this.litterCards.setPixels(this.cardPicture, px)
     this.cardFrame = F
     this._placeCards()
   }
 
-  /** Every site's two crossed cards, a site with its meshes drawn scaled to nothing. */
+  /** Every site's card, shown while the site's meshes are not. */
   _placeCards() {
     if (this.cardFrame === null) return
-    const F = this.cardFrame, m = new THREE.Matrix4(), q = new THREE.Quaternion(), p = new THREE.Vector3(), sc = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0)
+    const F = this.cardFrame, m = new THREE.Matrix4(), q = new THREE.Quaternion(), p = new THREE.Vector3(), sc = new THREE.Vector3()
     let n = 0
     this.sites.forEach((s, i) => {
       const c = this.live.get(s.id), f = Math.max(s.hx, s.hz) / F.size, hide = c !== undefined && c.shown
-      for (let k = 0; k < 2; k++) {
-        q.setFromAxisAngle(up, s.yaw + k * Math.PI / 2)
-        p.set(s.x, s.y + F.bottom * f, s.z)
-        sc.set(hide ? 0 : 2 * F.half * f, hide ? 0 : (F.top - F.bottom) * f, 1)
-        this.cards.setMatrixAt(i * 2 + k, m.compose(p, q, sc))
-      }
+      p.set(s.x, s.y + F.bottom * f, s.z)
+      sc.set(2 * F.half * f, (F.top - F.bottom) * f, 2 * F.half * f)
+      this.cards.setMatrixAt(this.cardIds[i], m.compose(p, q, sc))
+      this.cards.setVisibleAt(this.cardIds[i], !hide)
       if (!hide) n++
     })
-    this.cards.count = this.sites.length * 2
-    this.cards.instanceMatrix.needsUpdate = true
-    this.cards.visible = n > 0
     this.stats.cards = n
   }
 
@@ -775,11 +764,9 @@ export class Castles {
     for (const c of [...this.live.values()]) this._drop(c)
     this.closeInterior()
     if (this.worker !== null) this.worker.terminate()
-    this.cards.removeFromParent()
-    this.cards.geometry.dispose()
     this.cards.dispose()
-    for (const m of [...this.material, ...this.innerMaterial, this.waterMaterial, this.courtMaterial, this.cardMaterial, this.ropeMaterial]) m.dispose()
-    for (const t of [...Object.values(this.maps), this.cardTexture, this.ropeMaterial.map]) t.dispose()
+    for (const m of [...this.material, ...this.innerMaterial, this.waterMaterial, this.courtMaterial, this.ropeMaterial]) m.dispose()
+    for (const t of [...Object.values(this.maps), this.ropeMaterial.map]) t.dispose()
   }
 }
 

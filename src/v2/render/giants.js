@@ -1,6 +1,6 @@
 // The green giants (design/41-palisade-labyrinths.md): one per labyrinth, a green yeti a metre over its posts. Its round
 // is closed-form in the room's clock along the maze's graph; noticing her makes this client its authority, owing anchors,
-// as the snowmen's (render/snowmen.js). Round, chase, swing, forget, back.
+// as the snowmen's (render/snowmen.js). Round, chase, swing, forget, back; cut by her sword, it cries out and flees (cut).
 
 import THREE from '../../three-instance.js'
 import { lazyLoad } from '../lazy-load.js'
@@ -11,6 +11,7 @@ import { groundFeet, loadSkinnedAsset, makePuppetMaterials, makeSettledMaterial 
 import { makePuppet } from './baked-puppet.js'
 import { LOD_TIERS } from './snowmen.js'
 import { POST_HEIGHT } from '../layers/labyrinths.js'
+import { recut, touches } from '../singe.js'
 
 export const HEIGHT_M = POST_HEIGHT + 1
 // A linear multiplier on the yeti's white fur.
@@ -44,6 +45,8 @@ export const DREAD_M = 5
 export const FLEE_S = 12
 // The leafkin's scream slowed to a giant's.
 const SCREAM_RATE = 0.4
+// A man's scream slowed to a giant's, its cry when cut.
+const PAIN_RATE = 0.6
 // Seconds it stands in each dead end of its round, and in the middle at the round's turn.
 const PAUSE_S = [2, 5]
 const MIDDLE_S = 8
@@ -57,7 +60,9 @@ const REPLANT_EVERY = 6
 const FADE_S = 0.25
 export const CLIPS = ['idle', 'walk', 'threaten', 'cower']
 const PLANTED = new Set(['idle', 'cower'])
-const MODES = new Set(['chase', 'swing', 'cower', 'flee', 'rejoin'])
+// 'wound' is a flee its anchor says began with her blade, for the cry.
+const MODES = new Set(['chase', 'swing', 'cower', 'flee', 'wound', 'rejoin'])
+const FLEES = new Set(['flee', 'wound'])
 
 const ticksOf = (s) => Math.max(1, Math.round(s * TICK_HZ))
 const UP = new THREE.Vector3(0, 1, 0)
@@ -186,6 +191,8 @@ export class Giants {
     this.glow = false
     this.anchored = new Map()
     this.outbox = []
+    // The world second her sword last cut each giant, by key (singe.js recut).
+    this.cuts = new Map()
     // HP of the blows landed on her since the last drain.
     this.owed = 0
     // Its scream as it cowers, for the ear: { sound, rule, rate, x, y, z } (voices).
@@ -248,6 +255,17 @@ export class Giants {
     return n
   }
 
+  /** Her sword's points (main.js blades) at world time `now`: a giant one is in, not already fleeing, cries out in pain and flees her, this client its authority. */
+  cut(blades, now) {
+    for (const c of this.slots) {
+      if (!c.laid || c.state === 'flee' || !touches(blades, c.x, c.y, c.z, HEIGHT_M) || !recut(this.cuts, c.key, now)) continue
+      const k = c.rec.tick
+      c.live = { by: null, anchor: null, sendTick: k + ticksOf(ANCHOR_S), ex: 0, ez: 0, eh: 0 }
+      this._flee(c, k, k + ticksOf(FLEE_S), true)
+      this._owe(c, k, 'wound')
+    }
+  }
+
   /** Every giant drawn this frame, for the ear (audio/ambience.js): x, y, z, size, clip, cycle and speed on each. */
   bodies(into) {
     if (!this.batch.visible) return into
@@ -284,7 +302,7 @@ export class Giants {
     c.live.anchor = anchor
     c.live.by = by
     if (mode === 'cower' && c.state !== 'cower') this._cower(c, tickOf(T), tickOf(anchor[9]), anchor[10] === 1)
-    if (mode === 'flee' && c.state !== 'flee') this._flee(c, tickOf(T), tickOf(anchor[9]))
+    if (FLEES.has(mode) && c.state !== 'flee') this._flee(c, tickOf(T), tickOf(anchor[9]), mode === 'wound')
     c.live.ex = anchor[2] - c.sx
     c.live.ez = anchor[4] - c.sz
     c.live.eh = swing(c.sh, anchor[5])
@@ -297,7 +315,7 @@ export class Giants {
   }
 
   _owe(c, k, mode) {
-    const anchor = mode === 'cower' || mode === 'flee' ? [c.key, k * TICK_S, c.sx, c.sy, c.sz, c.sh, -1, mode, null, c.cowerEnd * TICK_S, c.cowerChase ? 1 : 0] : [c.key, k * TICK_S, c.sx, c.sy, c.sz, c.sh, -1, mode, null, 0]
+    const anchor = mode === 'cower' || FLEES.has(mode) ? [c.key, k * TICK_S, c.sx, c.sy, c.sz, c.sh, -1, mode, null, c.cowerEnd * TICK_S, c.cowerChase ? 1 : 0] : [c.key, k * TICK_S, c.sx, c.sy, c.sz, c.sh, -1, mode, null, 0]
     this.outbox.push(anchor)
     this.anchored.set(c.key, anchor)
   }
@@ -375,7 +393,7 @@ export class Giants {
       this._golive(c, by, c.rec.tick)
       c.live.anchor = anchor
       if (mode === 'cower') this._cower(c, c.rec.tick, tickOf(anchor[9]), anchor[10] === 1)
-      if (mode === 'flee') this._flee(c, c.rec.tick, tickOf(anchor[9]))
+      if (FLEES.has(mode)) this._flee(c, c.rec.tick, tickOf(anchor[9]), mode === 'wound')
       return
     }
     const from = mode === 'rejoin' ? tickOf(T) : tickOf(T + ANCHOR_STALE_S)
@@ -420,8 +438,8 @@ export class Giants {
     this.said.push({ sound: 'leafkinScream', rule: 'giantScream', rate: SCREAM_RATE, x: c.sx, y: c.sy + HEIGHT_M * 0.8, z: c.sz })
   }
 
-  /** Fleeing from tick `k` to `end` the player it is live on, bellowing as it starts. */
-  _flee(c, k, end) {
+  /** Fleeing from tick `k` to `end` the player it is live on, bellowing as it starts, or, `wounded`, crying out in pain. */
+  _flee(c, k, end, wounded = false) {
     const p = this._player(c.live.by)
     let best = -1
     for (const cell of c.m.cells) {
@@ -432,7 +450,8 @@ export class Giants {
     c.cowerEnd = end
     c.cowerChase = false
     this._play(c, 'walk', k, CHASE_SPEED)
-    this.said.push({ sound: 'leafkinScream', rule: 'giantScream', rate: SCREAM_RATE * 0.75, x: c.sx, y: c.sy + HEIGHT_M * 0.8, z: c.sz })
+    const cry = wounded ? { sound: 'humanScreamMan2', rate: PAIN_RATE } : { sound: 'leafkinScream', rate: SCREAM_RATE * 0.75 }
+    this.said.push({ ...cry, rule: 'giantScream', x: c.sx, y: c.sy + HEIGHT_M * 0.8, z: c.sz })
   }
 
   /** Put to flight by her spider at tick `k`, this client its authority. */

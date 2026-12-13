@@ -1,31 +1,39 @@
 import THREE from './three-instance.js'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
-import { TriFlames, TRI_FIRE, FLAME_TRIS } from './v2/render/fire-tris.js'
-import { LOOKS, LookFlames, lookUniforms } from './fire-looks.js'
+import { TriFlames, TRI_FIRE } from './v2/render/fire-tris.js'
+import { ScrollFlames, SCROLL_FIRE } from './v2/render/fire-scroll.js'
+import { Flames, FIRE, CAMPFIRE, flicker } from './v2/render/fire.js'
+import { ShardFlames, SHARD_CAMPFIRE, SHARD_TORCH, SHARD_LAMP, SHARD_CANDLE } from './fire-shards.js'
 
 // ---------------------------------------------------------------------------
-// /test-fire-looks: the shipped triangle flame and the candidates of fire-looks.js in a row, or one of them as a grid of `copies` to weigh its cost. `?view=` picks the start (all, tris, or a LOOKS key), `?scale=` campfire|lamp|candle.
+// /test-fire-looks: the scroll-card flame (fire-scroll.js) on its knobs, beside the flames the world has drawn: the additive noise card of the glade lamps and hearths (fire.js), the triangle-shard cloud (fire-shards.js) and the shipped cel flame (fire-tris.js). `?scale=` campfire|torch|lamp|glade|candle, `?show=` a comma list of scroll,card,shards,cel.
 // ---------------------------------------------------------------------------
 
-const CAPACITY = 64
+// `card` is the knob set the world gave the card flame at that size; its `radius` is the card's half-width, so it keeps that set's ratio to the height.
 const SCALES = {
-  campfire: { height: 0.9, radius: 0.35, y: 0.15, spacing: 1.8, prop: 'logs', sparkSize: 1 },
-  lamp: { height: 0.32, radius: 0.1, y: 1.2, spacing: 0.8, prop: 'post', sparkSize: 2 },
-  candle: { height: 0.06, radius: 0.012, y: 0.2, spacing: 0.25, prop: 'stick', sparkSize: 2 },
+  campfire: { height: 0.9, radius: 0.35, y: 0.15, spacing: 1.6, prop: 'logs', sparkSize: 1, card: CAMPFIRE, shards: SHARD_CAMPFIRE },
+  torch: { height: 0.24, radius: 0.07, y: 1.1, spacing: 0.6, prop: 'stick', sparkSize: 2, card: FIRE, shards: SHARD_TORCH },
+  lamp: { height: 0.32, radius: 0.1, y: 1.2, spacing: 0.8, prop: 'post', sparkSize: 2, card: FIRE, shards: SHARD_LAMP },
+  // The leafkin glade lamps' wick: FIRE at their LAMP.flame of 0.35.
+  glade: { height: 0.112, radius: 0.035, y: 1.0, spacing: 0.35, prop: 'post', sparkSize: 2, card: FIRE, shards: SHARD_LAMP },
+  candle: { height: 0.06, radius: 0.012, y: 0.2, spacing: 0.25, prop: 'candle', sparkSize: 2, card: FIRE, shards: SHARD_CANDLE },
 }
-const KEYS = ['tris', 'tongues', 'lives', 'tear', 'lathe', 'fans', 'diamonds', 'core', 'cel']
-const NAMES = { tris: '0. shipped flame', ...Object.fromEntries(Object.entries(LOOKS).map(([k, l]) => [k, l.name])) }
-const BLURBS = { tris: 'the world\'s flame (fire-tris.js): E with its own sparks, pitched toward an eye above', ...Object.fromEntries(Object.entries(LOOKS).map(([k, l]) => [k, l.blurb])) }
+const SYSTEMS = { scroll: 'scroll card (new)', card: 'noise card (glade)', shards: 'shards (pre-cel)', cel: 'cel (shipped)' }
 
 const url = new URL(location.href)
+const showParam = url.searchParams.get('show')
 const state = {
-  view: KEYS.includes(url.searchParams.get('view')) ? url.searchParams.get('view') : 'all',
   scale: SCALES[url.searchParams.get('scale')] ? url.searchParams.get('scale') : 'campfire',
-  sparks: url.searchParams.get('sparks') !== '0',
-  speed: 1, gain: 1.3, copies: 1, bg: 0,
+  show: new Set(showParam ? showParam.split(',').filter((k) => SYSTEMS[k]) : Object.keys(SYSTEMS)),
+  jumpy: false, flicker: false, speed: 1, bg: 0,
 }
+const knobs = { ...SCROLL_FIRE }
+// The noise card's editable knob sets, one per preset; a scale draws its own at s.height / preset.height of the set's size.
+const cardSets = new Map([[CAMPFIRE, { ...CAMPFIRE }], [FIRE, { ...FIRE }]])
+const cardKnobs = () => cardSets.get(SCALES[state.scale].card)
+let cardX = null
 
-// --- renderer ---------------------------------------------------------------
+// --- scene ------------------------------------------------------------------
 
 const stage = document.getElementById('stage')
 const renderer = new THREE.WebGLRenderer({ antialias: true })
@@ -42,176 +50,207 @@ const ground = new THREE.Mesh(new THREE.CircleGeometry(40, 48), new THREE.MeshLa
 ground.rotation.x = -Math.PI / 2
 scene.add(ground)
 
-function glowTexture() {
-  const c = document.createElement('canvas')
-  c.width = c.height = 128
-  const g = c.getContext('2d')
-  const grad = g.createRadialGradient(64, 64, 0, 64, 64, 64)
-  for (let k = 0; k <= 8; k++) grad.addColorStop(k / 8, `rgba(255,255,255,${(1 - k / 8) ** 2})`)
-  g.fillStyle = grad
-  g.fillRect(0, 0, 128, 128)
-  const t = new THREE.CanvasTexture(c)
-  t.colorSpace = THREE.NoColorSpace
-  return t
-}
-const poolMaterial = new THREE.MeshBasicMaterial({ map: glowTexture(), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, color: new THREE.Color(1, 0.4, 0.04).multiplyScalar(0.25) })
-const poolGeo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2)
 const props = new THREE.Group()
 scene.add(props)
 const WOOD = new THREE.MeshLambertMaterial({ color: 0x2a1c10 })
 const STONE = new THREE.MeshLambertMaterial({ color: 0x3a3a3c })
 const WAX = new THREE.MeshLambertMaterial({ color: 0xf0e4c4, emissive: 0xa89a78 })
+const lights = []
 
-// Warm lights stand in for the world's lamp map so the logs read; capped at eight for the copies grid.
-let lights = 0
-function addProp(kind, x, z, s) {
+function addProp(kind, x, s) {
   if (kind === 'logs') {
     for (let k = 0; k < 3; k++) {
       const a = (k / 3) * Math.PI * 2 + 0.3
       const log = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.07, 0.8, 6), WOOD)
-      log.position.set(x + Math.cos(a) * 0.12, 0.2, z + Math.sin(a) * 0.12)
+      log.position.set(x + Math.cos(a) * 0.12, 0.2, Math.sin(a) * 0.12)
       log.rotation.set(Math.PI / 2 - 0.55, a, 0, 'YXZ')
       props.add(log)
     }
     for (let k = 0; k < 8; k++) {
       const a = (k / 8) * Math.PI * 2
       const stone = new THREE.Mesh(new THREE.DodecahedronGeometry(0.11, 0), STONE)
-      stone.position.set(x + Math.cos(a) * 0.62, 0.06, z + Math.sin(a) * 0.62)
+      stone.position.set(x + Math.cos(a) * 0.62, 0.06, Math.sin(a) * 0.62)
       props.add(stone)
     }
-  } else if (kind === 'post') {
-    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.06, s.y, 6), WOOD)
-    post.position.set(x, s.y / 2, z)
-    props.add(post)
   } else {
-    const stick = new THREE.Mesh(new THREE.CylinderGeometry(0.013, 0.013, s.y, 5), WAX)
-    stick.position.set(x, s.y / 2, z)
-    props.add(stick)
+    const r = { post: [0.04, 0.06], stick: [0.025, 0.03], candle: [0.013, 0.013] }[kind]
+    const m = new THREE.Mesh(new THREE.CylinderGeometry(r[0], r[1], s.y, 6), kind === 'candle' ? WAX : WOOD)
+    m.position.set(x, s.y / 2, 0)
+    props.add(m)
   }
-  if (lights < 8) {
-    const light = new THREE.PointLight(0xff8a30, 1.5, s.height * 6, 1.5)
-    light.position.set(x, s.y + s.height * 0.35, z)
-    props.add(light)
-    lights++
-  }
-  const pool = new THREE.Mesh(poolGeo, poolMaterial)
-  pool.position.set(x, 0.005, z)
-  pool.scale.setScalar(s.height * 5)
-  props.add(pool)
+  const light = new THREE.PointLight(0xff8a30, 1.5, s.height * 6, 1.5)
+  light.position.set(x, s.y + s.height * 0.35, 0)
+  props.add(light)
+  lights.push(light)
 }
 
-// --- the flames -------------------------------------------------------------
-
-const uniforms = lookUniforms({ hot: TRI_FIRE.birthColor, mid: TRI_FIRE.midColor, cool: TRI_FIRE.deathColor, gain: TRI_FIRE.gain })
-const looks = Object.fromEntries(Object.keys(LOOKS).map((k) => [k, new LookFlames(k, CAPACITY, uniforms)]))
-for (const l of Object.values(looks)) scene.add(l.mesh)
-const tris = new TriFlames(CAPACITY, { ...TRI_FIRE })
-scene.add(tris.group)
+const scroll = new ScrollFlames(1, knobs)
+const card = new Flames(1, FIRE)
+const shards = new ShardFlames(1, SHARD_CAMPFIRE)
+const cel = new TriFlames(1, { ...TRI_FIRE })
+scene.add(scroll.mesh, card.group, shards.group, cel.group)
 
 const tags = []
+function tag(text, x, s) {
+  const el = document.createElement('div')
+  el.className = 'tag'
+  el.textContent = text
+  stage.appendChild(el)
+  tags.push({ el, at: new THREE.Vector3(x, 0, s.radius * 2) })
+}
+
 function layout() {
   const s = SCALES[state.scale]
-  uniforms.uSparkSize.value = tris.shared.uSparkSize.value = s.sparkSize
-  for (const l of Object.values(looks)) l.clear()
-  tris.count = 0
+  cel.shared.uSparkSize.value = s.sparkSize
+  card.set(cardKnobs())
+  shards.set(s.shards)
   props.clear()
-  lights = 0
+  lights.length = 0
   for (const t of tags) t.el.remove()
   tags.length = 0
-
-  const spots = []
-  if (state.view === 'all') {
-    KEYS.forEach((key, i) => spots.push({ key, x: (i - (KEYS.length - 1) / 2) * s.spacing, z: 0 }))
-  } else {
-    const n = state.copies, side = Math.ceil(Math.sqrt(n))
-    for (let i = 0; i < n; i++) spots.push({ key: state.view, x: ((i % side) - (side - 1) / 2) * s.spacing, z: -Math.floor(i / side) * s.spacing })
-  }
-  const slot = {}
-  let sparks = 0
-  for (const { key, x, z } of spots) {
-    const i = (slot[key] = (slot[key] ?? -1) + 1)
-    if (key === 'tris') tris.place(i, x, s.y, z, { height: s.height, radius: s.radius, phase: x * 3.1 + z, group: i % 3 })
-    else looks[key].place(i, x, s.y, z, s.height, s.radius)
-    if (state.sparks && key !== 'tris') looks.sparks.place(sparks++, x, s.y, z, s.height, s.radius)
-    addProp(s.prop, x, z, s)
-  }
-  if (state.view === 'all') {
-    for (const { key, x, z } of spots) {
-      const el = document.createElement('div')
-      el.className = `tag qa-tag-${key}`
-      el.textContent = NAMES[key]
-      stage.appendChild(el)
-      tags.push({ el, at: new THREE.Vector3(x, 0, z + s.radius * 2) })
-    }
-  }
-  document.getElementById('blurb').textContent = state.view === 'all' ? 'all of them in a row, left to right' : BLURBS[state.view]
-  const width = state.view === 'all' ? KEYS.length * s.spacing : Math.ceil(Math.sqrt(state.copies)) * s.spacing
-  controls.target.set(0, s.y + s.height * 0.5, state.view === 'all' ? 0 : -(Math.ceil(state.copies / Math.ceil(Math.sqrt(state.copies))) - 1) * s.spacing / 2)
-  const hfov = 2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2) * camera.aspect)
-  const d = Math.max(s.height * 3, (width * 0.55) / Math.tan(hfov / 2))
-  camera.position.set(0, controls.target.y + d * 0.2, controls.target.z + d)
-  for (const [k, v] of [['view', state.view], ['scale', state.scale], ['sparks', state.sparks ? 1 : 0]]) url.searchParams.set(k, v)
+  scroll.count = cel.count = shards.count = card.mesh.count = 0
+  cardX = null
+  const shown = Object.keys(SYSTEMS).filter((k) => state.show.has(k))
+  shown.forEach((k, i) => {
+    const x = (i - (shown.length - 1) / 2) * s.spacing
+    const at = { height: s.height, radius: s.radius, phase: 1.3 }
+    if (k === 'scroll') scroll.place(0, x, s.y, 0, at)
+    if (k === 'card') cardX = x
+    if (k === 'shards') shards.place(0, x, s.y, 0, at)
+    if (k === 'cel') cel.place(0, x, s.y, 0, at)
+    addProp(s.prop, x, s)
+    if (shown.length > 1) tag(SYSTEMS[k], x, s)
+  })
+  placeCard()
+  cardShows.forEach((f) => f())
+  controls.target.set(0, s.y + s.height * 0.5, 0)
+  const d = Math.max(s.height * 3.5, s.spacing * Math.max(2, shown.length) * 0.8)
+  camera.position.set(0, controls.target.y + d * 0.2, d)
+  url.searchParams.set('scale', state.scale)
+  url.searchParams.set('show', shown.join(','))
   history.replaceState(null, '', url)
-  showButtons()
+  for (const b of scalesEl.children) b.classList.toggle('on', b.dataset.key === state.scale)
+  for (const b of systemsEl.children) b.classList.toggle('on', state.show.has(b.dataset.key))
+}
+
+function placeCard() {
+  if (cardX === null) return
+  const s = SCALES[state.scale], k = cardKnobs(), size = s.height / s.card.height
+  card.place(0, cardX, s.y, 0, { height: k.height * size, radius: k.radius * size, phase: 1.3 })
 }
 
 // --- controls ---------------------------------------------------------------
 
-const viewsEl = document.getElementById('views')
-const scalesEl = document.getElementById('scales')
-function buttons(el, keys, label, pick) {
+function buttons(el, keys, label, onClick) {
   for (const k of keys) {
     const b = document.createElement('button')
     b.textContent = label(k)
     b.dataset.key = k
-    b.className = `qa-btn-${k}`
-    b.addEventListener('click', () => { pick(k); layout() })
+    b.className = `qa-${el.id}-${k}`
+    b.addEventListener('click', () => { onClick(k); layout() })
     el.appendChild(b)
   }
 }
-buttons(viewsEl, ['all', ...KEYS], (k) => (k === 'all' ? 'all' : NAMES[k].split(' ')[0] + ' ' + NAMES[k].split(' ').slice(-1)), (k) => { state.view = k })
+const scalesEl = document.getElementById('scales')
 buttons(scalesEl, Object.keys(SCALES), (k) => k, (k) => { state.scale = k })
-function showButtons() {
-  for (const b of viewsEl.children) b.classList.toggle('on', b.dataset.key === state.view)
-  for (const b of scalesEl.children) b.classList.toggle('on', b.dataset.key === state.scale)
-  document.getElementById('sparks').classList.toggle('on', state.sparks)
-}
+const systemsEl = document.getElementById('systems')
+buttons(systemsEl, Object.keys(SYSTEMS), (k) => SYSTEMS[k], (k) => { if (!state.show.delete(k)) state.show.add(k) })
 
-// [key, min, max, step, help, relayout]
-const SLIDERS = [
-  ['speed', 0, 3, 0.05, 'the clock rate every look runs at'],
-  ['gain', 0.2, 3, 0.05, 'brightness'],
-  ['copies', 1, CAPACITY, 1, 'flames of the shown look, in a grid (not in "all")', true],
-  ['bg', 0, 1, 0.01, 'the sky behind, black to noon'],
-]
-const slidersEl = document.getElementById('sliders')
-for (const [key, min, max, step, help, relayout] of SLIDERS) {
+// `obj` is the object edited, or a function returning it when that changes with the scale.
+function slider(parent, obj, key, min, max, step, help, onChange) {
+  const get = typeof obj === 'function' ? obj : () => obj
   const row = document.createElement('div')
   row.className = 'row'
-  row.innerHTML = `<label title="${help}">${key}</label><input type="range" class="qa-${key}" min="${min}" max="${max}" step="${step}" value="${state[key]}" /><span class="v">${state[key]}</span>`
+  row.innerHTML = `<label title="${help}">${key}</label><input type="range" class="qa-${parent.id}-${key}" min="${min}" max="${max}" step="${step}" /><span class="v"></span>`
   const input = row.querySelector('input'), out = row.querySelector('.v')
-  input.addEventListener('input', () => {
-    state[key] = Number(input.value)
-    out.textContent = step >= 1 ? state[key] : state[key].toFixed(2)
-    if (relayout) layout()
-  })
-  slidersEl.appendChild(row)
+  const show = () => { input.value = get()[key]; out.textContent = get()[key].toFixed(2) }
+  input.addEventListener('input', () => { get()[key] = Number(input.value); out.textContent = get()[key].toFixed(2); onChange?.() })
+  show()
+  parent.appendChild(row)
+  return show
 }
 
+const _c = new THREE.Color()
+function colorRow(parent, obj, key, help, onChange) {
+  const get = typeof obj === 'function' ? obj : () => obj
+  const row = document.createElement('div')
+  row.className = 'row'
+  row.innerHTML = `<label title="${help}">${key.replace('Color', '')}</label><input type="color" class="qa-${parent.id}-${key}" /><span class="v"></span>`
+  const input = row.querySelector('input')
+  input.addEventListener('input', () => { _c.set(input.value); get()[key] = [_c.r, _c.g, _c.b].map((v) => +v.toFixed(3)); onChange() })
+  parent.appendChild(row)
+  const show = () => { input.value = '#' + _c.setRGB(...get()[key]).getHexString() }
+  show()
+  return show
+}
+
+const apply = () => scroll.set(knobs)
+// [key, min, max, step, help]
+const KNOB_ROWS = [
+  ['tilt', 0, 1, 0.05, 'how far the card pitches toward an eye above, as a fraction of its elevation'],
+  ['width', 0.3, 1, 0.01, 'the teardrop at its widest, as a fraction of the card'],
+  ['speed', 0, 4, 0.05, 'flame heights a second the noise rises'],
+  ['stretch', 0.1, 2, 0.01, 'noise tiles per flame height: lower is taller streaks'],
+  ['grain', 0.1, 3, 0.01, 'noise tiles per card width: higher is more, thinner tongues'],
+  ['erode', 0, 2.5, 0.01, 'how much the noise eats the teardrop at the tip (a third of it at the foot)'],
+  ['soft', 0.01, 0.6, 0.01, 'the edge\'s fade: low is a hard cel edge, high a glow'],
+  ['core', 0.05, 1, 0.01, 'how deep into the flame the colour reaches hot'],
+  ['gain', 0.2, 3, 0.05, 'brightness'],
+]
+const slidersEl = document.getElementById('sliders')
+const shows = KNOB_ROWS.map(([k, min, max, step, help]) => slider(slidersEl, knobs, k, min, max, step, help, apply))
+
+const colorsEl = document.getElementById('colors')
+const colorShows = [['hotColor', 'the hot end, at the core'], ['edgeColor', 'the cool end, at the frayed edge']].map(([key, help]) => colorRow(colorsEl, knobs, key, help, apply))
+
+const applyCard = () => { card.set(cardKnobs()); placeCard() }
+// [key, min, max, step, help]; height and radius are the set's metres, which the bench scales to the scale shown.
+const CARD_ROWS = [
+  ['height', 0.1, 1.6, 0.01, 'the flame\'s height in metres at the set\'s own size (lamp 0.32, campfire 0.78): raise it to stretch the flame taller'],
+  ['radius', 0.03, 1.2, 0.01, 'the card\'s half-width in metres at the set\'s own size: the room the outline has to blow about in'],
+  ['width', 0.2, 1, 0.01, 'the still teardrop at its widest, as a fraction of the card\'s half-width'],
+  ['speed', 0, 5, 0.05, 'noise scroll, cycles a second'],
+  ['stretch', 0.2, 4, 0.01, 'noise cycles per flame height: lower is longer, taller licks'],
+  ['turb', 0, 1.5, 0.01, 'how far the noise blows the outline about at the tip, in half-widths (a sixth of it at the foot)'],
+  ['cut', 0, 2, 0.01, 'how hard the noise tears tongues off the tip'],
+  ['sway', 0, 0.5, 0.01, 'how far the whole flame leans at the tip, in half-widths'],
+  ['edge', 0.02, 1, 0.01, 'the feathered rim\'s width: low is a crisp outline'],
+  ['core', 0.35, 1, 0.01, 'where the body turns to the near-white core: lower is more core'],
+  ['gain', 0.2, 4, 0.05, 'brightness (additive, so it also brightens what is behind)'],
+  ['sheets', 1, 3, 1, '1 is a billboard; 2 or 3 are fixed crossed cards, for a fire seen from above'],
+]
+const cardSlidersEl = document.getElementById('card-sliders')
+const cardColorsEl = document.getElementById('card-colors')
+const cardShows = [
+  ...CARD_ROWS.map(([k, min, max, step, help]) => slider(cardSlidersEl, cardKnobs, k, min, max, step, help, applyCard)),
+  ...[['edgeColor', 'the translucent rim'], ['tipColor', 'the tongues and the upper half'], ['hotColor', 'the body'], ['coreColor', 'the near-white core, lower half only']]
+    .map(([key, help]) => colorRow(cardColorsEl, cardKnobs, key, help, applyCard)),
+]
+document.getElementById('card-reset').addEventListener('click', () => {
+  const preset = SCALES[state.scale].card
+  Object.assign(cardKnobs(), preset)
+  cardShows.forEach((f) => f())
+  applyCard()
+})
+document.getElementById('card-copy').addEventListener('click', () => navigator.clipboard.writeText(JSON.stringify(cardKnobs())))
+
+const benchEl = document.getElementById('bench')
+slider(benchEl, state, 'speed', 0, 3, 0.05, 'the clock rate')
+slider(benchEl, state, 'bg', 0, 1, 0.01, 'the sky behind, black to noon')
+
 let paused = false, spinning = false
-document.getElementById('sparks').addEventListener('click', () => { state.sparks = !state.sparks; layout() })
-document.getElementById('pause').addEventListener('click', (e) => { paused = !paused; e.target.classList.toggle('on', paused) })
-document.getElementById('spin').addEventListener('click', (e) => { spinning = !spinning; e.target.classList.toggle('on', spinning) })
-
-// --- the cost panel ---------------------------------------------------------
-
-const frameEl = document.getElementById('frame')
-const looksEl = document.getElementById('looks')
-const rows = (el, pairs) => { el.innerHTML = pairs.map(([k, v]) => `<tr><td class="k">${k}</td><td class="n">${v}</td></tr>`).join('') }
-rows(looksEl, [
-  [NAMES.tris, `${FLAME_TRIS} tris`],
-  ...Object.values(looks).map((l) => [NAMES[l.key], `${l.trianglesPer} tris${LOOKS[l.key].additive ? ', additive' : ''}`]),
-])
+const toggle = (id, fn) => document.getElementById(id).addEventListener('click', (e) => e.target.classList.toggle('on', fn()))
+toggle('jumpy', () => (state.jumpy = !state.jumpy))
+toggle('flicker', () => (state.flicker = !state.flicker))
+toggle('pause', () => (paused = !paused))
+toggle('spin', () => (spinning = !spinning))
+document.getElementById('reset').addEventListener('click', () => {
+  Object.assign(knobs, SCROLL_FIRE)
+  shows.forEach((f) => f())
+  colorShows.forEach((f) => f())
+  apply()
+})
+document.getElementById('copy').addEventListener('click', () => navigator.clipboard.writeText(JSON.stringify(knobs)))
 
 // --- the loop ---------------------------------------------------------------
 
@@ -226,8 +265,9 @@ function resize() {
 addEventListener('resize', resize)
 
 const glow = [1, 1, 1]
+const statsEl = document.getElementById('stats')
 const _v = new THREE.Vector3()
-let t = 0, last = performance.now(), frames = 0, msAcc = 0, lastPanel = 0
+let t = 0, last = performance.now(), frames = 0, msAcc = 0, lastPanel = 0, roll = 1, lastRoll = 0, shardLod = 0
 function frame() {
   const now = performance.now()
   const dt = Math.max(0, Math.min(0.1, (now - last) / 1000))
@@ -240,28 +280,32 @@ function frame() {
     camera.position.z = controls.target.z + Math.sin(a) * r
   }
   controls.update()
-  uniforms.uTime.value = t
-  uniforms.uHead.value.copy(camera.position)
-  uniforms.uGain.value = state.gain
-  tris.shared.uGain.value = state.gain
-  tris.update(t, glow, camera.position)
+  if (now - lastRoll > 50) { roll = 0.5 + 0.5 * Math.random(); lastRoll = now }
+  const level = state.jumpy ? roll : flicker(t, 0)
+  for (const l of lights) l.intensity = 1.5 * level
+  glow.fill(state.flicker ? level : 1)
+  scroll.update(t, glow)
+  card.update(t, glow)
+  const lods = shards.update(t, glow, camera.position)
+  shardLod = shards.count ? lods[0] : '-'
+  cel.update(t, glow)
   const bg = state.bg
   renderer.setClearColor(new THREE.Color(0.02 + bg * 0.4, 0.03 + bg * 0.55, 0.06 + bg * 0.9))
   renderer.render(scene, camera)
 
   const w = stage.clientWidth, h = stage.clientHeight
-  for (const tag of tags) {
-    _v.copy(tag.at).project(camera)
-    tag.el.style.display = _v.z < 1 ? '' : 'none'
-    tag.el.style.left = ((_v.x + 1) / 2) * w + 'px'
-    tag.el.style.top = ((1 - _v.y) / 2) * h + 6 + 'px'
+  for (const tg of tags) {
+    _v.copy(tg.at).project(camera)
+    tg.el.style.display = _v.z < 1 ? '' : 'none'
+    tg.el.style.left = ((_v.x + 1) / 2) * w + 'px'
+    tg.el.style.top = ((1 - _v.y) / 2) * h + 6 + 'px'
   }
 
   frames++
   msAcc += dt * 1000
   if (now - lastPanel > 500) {
     const info = renderer.info.render
-    rows(frameEl, [['ms', (msAcc / frames).toFixed(2)], ['fps', (1000 / Math.max(1e-3, msAcc / frames)).toFixed(0)], ['draw calls', info.calls], ['triangles (all)', info.triangles]])
+    statsEl.textContent = `${(msAcc / frames).toFixed(1)} ms · ${info.calls} draws · tris: scroll ${scroll.triangles()}, card ${card.mesh.count * 6 * card.sheets}, shards ${shards.triangles()} (lod ${shardLod}), cel ${cel.triangles()}`
     frames = 0
     msAcc = 0
     lastPanel = now

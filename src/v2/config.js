@@ -109,8 +109,9 @@ export const PINNED_CHUNKS = 21
 export const HEIGHTMAP_URL = 'world/height.png'
 export const HEIGHTMAP_META_URL = 'world/height.json'
 export const LAYERS_URL = 'world/layers.json'
-// The overworld's towns and roads, baked from the three above at build time (scripts/bake-world-plan.mjs).
+// The overworld's towns and roads, and its far terrain tiles, baked from the three above at build time (scripts/bake-world-plan.mjs, bake-far-tiles.mjs).
 export const WORLD_PLAN_URL = 'world/plan.json'
+export const FAR_TILES_URL = 'world/far-tiles.bin'
 
 // Where the overworld starts. A fixed point rather than a search, so every boot
 // and every headset opens on the same view. Chosen by hand; the boot throws if

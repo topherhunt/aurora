@@ -13,6 +13,7 @@ import { rayRock } from '../src/v2/caves/chalk.js'
 import { SINGE } from '../src/v2/singe.js'
 import { CLIPS, COATS, DREAPER, Dreapers, MAX_DRAWN, dreaperHomes } from '../src/v2/render/dreapers.js'
 import { PATROL_S, SUMMONED, spreadAround } from '../src/v2/render/stalkers.js'
+import { CaveHost } from '../src/v2/cave-host.js'
 
 let failures = 0
 function check(ok, title, detail = '') {
@@ -237,6 +238,57 @@ const pick = (ds) => {
   check(ds.list.filter((o) => o !== d).every((o) => o.state === 'walk'), 'one that cannot see it does not')
   run(ds, DREAPER.yellS + 0.2, w)
   check(d.state === 'chase', 'then it follows her', d.state)
+}
+
+// A flare shot: one within cowerM moans and cowers where it stands for cowerS, then goes on; one farther off, or a peer's copy, does not.
+{
+  const ds = fresh()
+  const { d, at } = pick(ds)
+  const w = her(at.x, at.y + OY, at.z)
+  ds.simulate(DT, w.eye, w.feet)
+  check(ds.scare(d.x + DREAPER.cowerM + 5, d.y + OY + 1, d.z) === 0 && d.state !== 'cower', `a flare shot past ${DREAPER.cowerM} m off is nothing to it`)
+  ds.voices([])
+  const n = ds.scare(w.eye.x, w.eye.y, w.eye.z)
+  const said = ds.voices([])
+  check(n === 1 && d.state === 'cower' && d.clip === 'cower' && said.length === 1 && said[0].sound === 'leafkinScream' && said[0].rate < 0.5, 'her flare shot near it, it moans and cowers', `${n}, ${d.state} ${d.clip}, ${said.map((v) => `${v.sound} ${v.rate}`).join(' ')}`)
+  ds.scare(w.eye.x, w.eye.y, w.eye.z)
+  check(ds.voices([]).length === 0, 'another shot as it cowers does not set it off again')
+  const x0 = d.x, z0 = d.z
+  run(ds, DREAPER.cowerS - 0.5, w)
+  check(d.state === 'cower' && Math.hypot(d.x - x0, d.z - z0) < 1e-6, `it cowers in place ${DREAPER.cowerS} s`, `${d.state}, moved ${Math.hypot(d.x - x0, d.z - z0).toFixed(2)} m`)
+  run(ds, 1, w)
+  check(d.state !== 'cower', 'then it goes on', d.state)
+  const peer = new Dreapers({ draw: false, cave: new CaveHost() })
+  peer.setCave(room(plan))
+  peer.cave.set(1, false, [{ x: w.eye.x, y: w.eye.y, z: w.eye.z, feet: w.feet, who: 1 }], 0)
+  peer.simulate(DT, w.eye, w.feet)
+  check(peer.scare(w.eye.x, w.eye.y, w.eye.z) === 0 && peer.list.every((o) => o.state !== 'cower'), 'off the host a flare is the host\'s to answer')
+}
+
+// A sword seen in her hand or a peer's: it screams and runs dreadM or more by path from whoever holds it, and keeps away while it runs.
+for (const [title, sword] of [['her', 0], ['a peer\'s', 7]]) {
+  const ds = new Dreapers({ draw: false, cave: new CaveHost() })
+  ds.setCave(room(plan))
+  const { d, at } = pick(ds)
+  // She stands before it, or far over it in the rock while the peer stands before it.
+  const w = sword === 0 ? her(at.x, at.y + OY, at.z) : her(d.x, d.y + OY + 50, d.z)
+  const players = [{ x: w.eye.x, y: w.eye.y, z: w.eye.z, feet: w.feet, who: 0, sword: sword === 0 }]
+  if (sword !== 0) players.push({ x: at.x, y: at.y + OY + 1.6, z: at.z, feet: at.y + OY, who: sword, sword: true })
+  const go = (s) => { for (let t = 0; t < s; t += DT) { ds.cave.set(0, true, players, ds.now); ds.simulate(DT, w.eye, w.feet) } }
+  ds.voices([])
+  go(PATROL_S + DT)
+  const said = ds.voices([])
+  check(d.state === 'dread' && d.prey === sword && d.clip === 'run' && said.some((v) => v.sound === 'leafkinScream'), `seeing a sword in ${title} hand, it screams and runs`, `${d.state} after ${d.prey}, ${d.clip}, ${said.map((v) => v.sound).join(' ')}`)
+  let ran = 0, nearest = Infinity, t = 0
+  for (; t < 40 && d.state === 'dread'; t += DT) {
+    const x = d.x, y = d.y, z = d.z
+    go(DT)
+    ran += Math.hypot(d.x - x, d.y - y, d.z - z)
+    nearest = Math.min(nearest, Math.hypot(d.x - at.x, d.z - at.z))
+  }
+  check(ran >= DREAPER.dreadM, `it runs ${DREAPER.dreadM} m or more from ${title} sword`, `${ran.toFixed(1)} m in ${t.toFixed(1)} s, ${Math.hypot(d.x - at.x, d.z - at.z).toFixed(1)} m off at the end`)
+  check(nearest > 2, 'it does not run past the sword', `${nearest.toFixed(1)} m at nearest`)
+  check(d.state === 'return', 'then it makes back for its patrol', d.state)
 }
 
 // A cave cap's ambush, on a made net: four 80 m arms from her, one forking at 40 m. Called 50 m out they come by three arms, not two by the forked one; on a 30 m corridor with her in the middle, three spots apart, two at its ends.

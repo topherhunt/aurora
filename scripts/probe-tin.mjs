@@ -17,7 +17,7 @@ import { RELIEF_SHIPPED } from '../src/v2/height/relief.js'
 import { Layers } from '../src/v2/layers/layers.js'
 import { buildChunkV2 } from '../src/v2/terrain/chunk-mesh-v2.js'
 import { WORLD_SIZE, WORLD_HALF, CHUNK_RES } from '../src/v2/config.js'
-import { Tin, orient } from './lib/tin.mjs'
+import { Tin, orient } from '../src/v2/terrain/tin.js'
 
 const SUB = 16
 const N = CHUNK_RES * SUB + 1

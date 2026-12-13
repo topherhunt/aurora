@@ -126,6 +126,8 @@ const MESH_REACH = propReach(1, RUNGS - 2) * (1 + LOD_HYSTERESIS)
 // stepping at once. Every mesh's cap is the whole pool (`_tierCaps`), so there
 // is no per-mesh ceiling to ask about.
 const FADE_MAX_INFLIGHT = 64
+// Room on every mesh for the logs another layer places by hand (`logs`): the near roost's nest.
+export const PLACED_LOGS = 16
 
 // Metres per tile. Twice the forest's 25, because at this density a 25 m tile
 // holds under half a candidate, which `perTile` would round up to one and
@@ -595,6 +597,7 @@ export class Deadwood {
     }
 
     this.maxInstances = this._poolBound() + FADE_MAX_INFLIGHT
+    this._placedLeft = PLACED_LOGS
 
     // A material per variant, each wearing its own shipped map (gen-props.js). The far tier is the shared card quad, which draws nothing until `bakeCards` has photographed its picture.
     this.cards = cards
@@ -735,10 +738,27 @@ export class Deadwood {
    * InstancedMesh per (tier, variant) and exceeding a cap throws. The whole
    * pool on every one: a run of luck cannot exceed it, and pricing the mesh
    * tiers by their own rungs would save a few hundred kilobytes and risk a
-   * throw in the middle of a walk.
+   * throw in the middle of a walk. PLACED_LOGS over that for `placedLogs`.
    */
   _tierCaps() {
-    return new Array(this.cardTier).fill(this.maxInstances)
+    return new Array(this.cardTier).fill(this.maxInstances + PLACED_LOGS)
+  }
+
+  /**
+   * A view of `pool` placed logs drawn in the scatter's own meshes, as Rocks.stones: `{ arena, ids, tris, long, radius, core }`, `ids[t]` the log's geometry id at mesh tier t and `tris[t]` its triangles, `long` and `radius` its metres as shipped (it lies along Z) and `core` where its axis runs in that frame. Out of PLACED_LOGS.
+   */
+  placedLogs(pool, name) {
+    if (pool > this._placedLeft) throw new Error(`Deadwood.placedLogs: ${name} wants ${pool}, and ${this._placedLeft} of PLACED_LOGS are left`)
+    this._placedLeft -= pool
+    const v = this.isLog.indexOf(1)
+    return {
+      arena: PropArena.over(this.batch.shared, pool, name),
+      ids: this.tierIds.slice(0, this.cardTier).map((row) => row[v]),
+      tris: this.tierTris.slice(0, this.cardTier).map((row) => row[v]),
+      long: this.vLong[v],
+      radius: this.vRadius[v],
+      core: { x: this.vCoreX[v], y: this.vCoreY[v] },
+    }
   }
 
   /** The quantised thinning level for a tile whose nearest point is at d2. */

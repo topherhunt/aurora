@@ -4,10 +4,9 @@
 //
 // Each camera (half at eye height, half 50-400 m up, random heading) traces the skyline every COL_DEG across the eye
 // cone: the highest elevation angle along that bearing out to MAX_R or the world edge. Truth is field.heightAt
-// band-limited to one Quest pixel at each range. Drawn, three ways:
-//   cell    the split rule with roughness off
-//   rough   the shipped rule (quadtree-v2.js ROUGH)
-//   tin     the cell rule's selection with every leaf of TIN_MIN m and up drawn as a 512-triangle greedy TIN
+// band-limited to one Quest pixel at each range. Drawn, two ways, on the same selection:
+//   cell    every leaf as its 17x17 grid
+//   tin     every leaf of TIN_MIN m and up drawn as a 512-triangle greedy TIN
 // Error is drawn minus true in pixels at PX_PER_DEG; negative is a skyline drawn too low (a shaved peak). Rows are
 // split by the true skyline point's distance. Only the outer skyline: a near ridge against a far one is not measured.
 // Field: height.png + layers.json under RELIEF_SHIPPED; the generated towns and roads are not laid.
@@ -20,7 +19,7 @@ import { Layers } from '../src/v2/layers/layers.js'
 import { buildChunkV2 } from '../src/v2/terrain/chunk-mesh-v2.js'
 import { selectNodes, nodeKey, unpackKey, inCone, EYE_HALF_ANGLE } from '../src/v2/terrain/quadtree-v2.js'
 import { WORLD_SIZE, WORLD_HALF, CHUNK_RES, MAX_DEPTH } from '../src/v2/config.js'
-import { Tin, orient } from './lib/tin.mjs'
+import { Tin, orient } from '../src/v2/terrain/tin.js'
 
 const CAMERAS = Number(process.argv[2] ?? 40)
 const TRI_DEG = Number(process.argv[3] ?? 5.72)
@@ -49,7 +48,7 @@ const info = {
       const { depth, ix, iz } = unpackKey(key)
       const size = WORLD_SIZE / (1 << depth)
       const r = buildChunkV2(field, layers, { ox: -WORLD_HALF + ix * size, oz: -WORLD_HALF + iz * size, size, res: CHUNK_RES, cam: BUILD_CAM })
-      b = { minY: r.minY, maxY: r.maxY, err: r.err, positions: r.positions }
+      b = { minY: r.minY, maxY: r.maxY, positions: r.positions }
       chunks.set(key, b)
     }
     return b
@@ -155,9 +154,8 @@ for (let c = 0; c < CAMERAS; c++) {
 }
 
 const VARIANTS = [
-  { name: 'cell', rough: false, far: null },
-  { name: 'rough', rough: true, far: null },
-  { name: 'tin', rough: false, far: (leaf) => leaf.size >= TIN_MIN },
+  { name: 'cell', far: null },
+  { name: 'tin', far: (leaf) => leaf.size >= TIN_MIN },
 ]
 const errs = VARIANTS.map(() => BANDS.slice(1).map(() => []))
 const tris = VARIANTS.map(() => 0)
@@ -165,7 +163,7 @@ const t0 = performance.now()
 for (const cam of cams) {
   const truth = skyline(cam, (x, z, r) => field.heightAt(x, z, r * PX_RAD))
   VARIANTS.forEach((v, k) => {
-    const sel = selectNodes(cam, { triDeg: TRI_DEG, info, rough: v.rough })
+    const sel = selectNodes(cam, { triDeg: TRI_DEG, info })
     for (const n of sel) if (inCone(cam, n.x, n.z, n.size, EYE_HALF_ANGLE)) tris[k] += CHUNK_RES * CHUNK_RES * 2
     const h = drawn(sel, v.far)
     const sky = skyline(cam, (x, z) => h(x, z))

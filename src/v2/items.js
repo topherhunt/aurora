@@ -35,11 +35,20 @@ export const TOOL_PITCH_DEG = 25
 const toolPitch = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), THREE.MathUtils.degToRad(-TOOL_PITCH_DEG))
 // The shipped pickaxe lies with its haft along +X to the head and its points along Z: the haft up the grip's -Z, the points fore and aft.
 const pickFrame = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3(0, 0, -1), new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, -1, 0)))
+// The shipped sword lies with its blade along -Z, its flat in XZ: the edges turned to the grip's Y, as the knife's are.
+const swordFrame = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), Math.PI / 2)
+// The shipped shield's face (its boss) is +Y and its bar runs along Z: the face turned down the pointing line (xr-hands.js RAY), out from her.
+const SHIELD_FACE = new THREE.Vector3(0, -0.6, -0.8)
+const shieldFrame = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3(1, 0, 0), SHIELD_FACE, new THREE.Vector3(1, 0, 0).cross(SHIELD_FACE)))
 export const HOLDS = {
   // A hand's width up from the butt of the 0.6 m haft.
   pickaxe: { at: new THREE.Vector3(-0.2, 0, 0), q: toolPitch.clone().multiply(pickFrame) },
   // Built blade along -Z with the edge down, as the grip wants it.
   knife: { at: KNIFE_GRIP, q: toolPitch.clone() },
+  // The middle of the hilt, between the crossguard (0.19) and the pommel (0.37).
+  sword: { at: new THREE.Vector3(0, 0, 0.29), q: toolPitch.clone().multiply(swordFrame) },
+  // The fist behind the boss, clear of the bar (-0.05) and the board.
+  shield: { at: new THREE.Vector3(0, -0.1, 0), q: shieldFrame },
 }
 export const itemUrl = (kind) => `gen-props/items/${kind}.glb`
 

@@ -111,6 +111,8 @@ One per labyrinth: the yeti, 5 m tall (a metre over the posts), its fur tinted [
 
 **Her spider.** Holding a spider, she puts any giant that notices her, or is after her within 5 m, to flight: it bellows (the scream at 0.3 rate) and runs 12 s to the cell of its maze farthest from her, owing a `flee` anchor that carries its end, then walks back to its round. Town tales hint at it (talk/).
 
+**Her sword.** Her swung blade in a giant (singe.js `touches`, one cut a second) has it cry out in pain (a man's scream at 0.6 rate) and flee her as from a spider, owing a `wound` anchor, a `flee` whose peers cry out too. One already fleeing is not cut again.
+
 It shares the snowmen's visibility toggle and trace row, and treads through ambience's herd as `human`/`tread`/`giantThud`: the snowmen's thud louder, deeper and sent into the valley echo.
 
 ## Dragons in a labyrinth
@@ -130,7 +132,7 @@ A dragon on foot keeps to the paths (render/dragons.js `_wayTo`). On the charge 
 - **check-labyrinth-walls** `[every]`, ~75 s at 1. No invisible walls: over the drawn posts, poles, plinths, decks, nets and walls (the data Palisades instances), a plan grid, rings round every solid and walks toward them assert that wherever she is blocked a drawn solid stands there, that every floor she stands on is a drawn top, that she cannot stand inside a drawn solid, and that no column holds more spans than the walker reads (a truncated column blocks every height).
 - **check-labyrinth-clock**: the clock constants; limits positive, finite and priced as above; longer for bigger mazes and for towers; `entranceOf` on the ground facing in, outside the footprint with a step in inside; the route's ground leg walked through the walker.
 - **check-rope-net**: the net texture is deterministic, tiles seamlessly, and has its holes, knots and strands.
-- **check-giants**: on flat ground with a stand-in skinned yeti: the round's coverage and pace, the closed-form pose across two frame rates, noticing, chase, swing and blows, forgetting and the walk back, a peer going live on an anchor; a flare's cower, its scream, its anchor and what follows; a held spider's flight and its anchor.
+- **check-giants**: on flat ground with a stand-in skinned yeti: the round's coverage and pace, the closed-form pose across two frame rates, noticing, chase, swing and blows, forgetting and the walk back, a peer going live on an anchor; a flare's cower, its scream, its anchor and what follows; a held spider's flight and its anchor; a sword cut's cry, flight and `wound` anchor.
 - **check-world-plan**: the boot reads the plan's footprints, and the gate trails reach the roads through no labyrinth.
 - **check-v2-field**: a chunk's baked labyrinth glow is negative and under 1 at a gate torch and gone past its reach, a stronger town hearth keeps its index, and the glow's reach is a live gate torch's.
 
