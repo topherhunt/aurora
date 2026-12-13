@@ -47,8 +47,11 @@ const LEGS = [
   { id: 'hindRight', tag: 'HR', attach: 'Hips', parts: ['Hip', 'Knee', 'Ankle', 'Foot'], at: [[0.02, 0.1, 0], [0.115, 0.065, 0], [0.175, 0.03, 0.01], [0.225, 0.017, 0.015]], toes: [[0.26, 0.012, 0.02], [0.24, 0.012, 0.06], [0.25, 0.012, -0.01]] },
 ]
 
-/** A vertex is fully leg once it is BODY_HALF + FADE out from the midline and within LEG_REACH of that leg's bones. */
-const BODY_HALF = 0.06, LEG_REACH = 0.05, FADE = 0.03
+/**
+ * A vertex is fully leg once it is BODY_HALF + FADE out from the midline and within LEG_REACH of that leg's bones.
+ * LEG_REACH has to cover the thick heels and the right forepaw's inner edge, or those fall to the nearest body bone (tail, head).
+ */
+const BODY_HALF = 0.06, LEG_REACH = 0.07, FADE = 0.03, SMOOTH_PASSES = 3
 
 // --- the skeleton -----------------------------------------------------------
 
@@ -88,25 +91,53 @@ function toSegment(p, a, b) {
 const toLeg = (p, leg) => Math.min(...[0, 1, 2].map((i) => toSegment(p, leg.at[i], leg.at[i + 1])),
   ...leg.toes.map((t) => toSegment(p, leg.at[3], t)))
 
-/** [limb group, share] for one vertex: the nearest leg, and how much of the vertex it moves. */
-function legShare(p) {
-  const [leg, d] = LEGS.map((l) => [l, toLeg(p, l)]).sort((a, b) => a[1] - b[1])[0]
-  const out = Math.abs(p[0] - MID_X)
-  return [`leg.${leg.tag}`, smooth((out - BODY_HALF) / FADE) * smooth((LEG_REACH + FADE - d) / FADE)]
+/** How much of one vertex each leg moves, in LEGS order: out from the midline and within reach of that leg's bones. */
+function legShares(p) {
+  const out = smooth((Math.abs(p[0] - MID_X) - BODY_HALF) / FADE)
+  const w = LEGS.map((l) => out * smooth((LEG_REACH + FADE - toLeg(p, l)) / FADE))
+  const sum = w.reduce((s, x) => s + x, 0)
+  return sum > 1 ? w.map((x) => x / sum) : w
 }
 
-function skin(V, joints) {
-  const shares = V.map(legShare)
+/**
+ * Blur each leg's share across the surface, so the hand-off from flank to leg spans
+ * a few triangles instead of one edge that tears when the shoulder swings, and a
+ * flank vertex between two legs fades through the body rather than flipping from
+ * one leg to the other. UV seams split vertices, so neighbours are found on the
+ * position-welded surface.
+ */
+function smoothShares(V, I, shares, passes = SMOOTH_PASSES) {
+  const weld = new Map(), id = V.map((p) => {
+    const k = p.map((x) => Math.round(x * 1e5)).join()
+    if (!weld.has(k)) weld.set(k, weld.size)
+    return weld.get(k)
+  })
+  const near = Array.from({ length: weld.size }, () => new Set())
+  for (let t = 0; t < I.length; t += 3) {
+    for (const [a, b] of [[0, 1], [1, 2], [2, 0]]) { near[id[I[t + a]]].add(id[I[t + b]]); near[id[I[t + b]]].add(id[I[t + a]]) }
+  }
+  let at = new Array(weld.size)
+  V.forEach((_, v) => { at[id[v]] = shares[v] })
+  for (let pass = 0; pass < passes; pass++) {
+    at = at.map((w, u) => {
+      const ns = [...near[u]]
+      return w.map((x, i) => (x + ns.reduce((s, n) => s + at[n][i], 0) / ns.length) / 2)
+    })
+  }
+  return V.map((_, v) => at[id[v]])
+}
+
+function skin(V, I, joints) {
+  const shares = smoothShares(V, I, V.map(legShares))
   const body = skinWeights(V, joints, () => 'body')
-  const limb = skinWeights(V, joints, (v) => (shares[v][1] > 0 ? shares[v][0] : 'body'))
+  const limbs = LEGS.map((l) => skinWeights(V, joints, () => `leg.${l.tag}`))
   const J = new Uint8Array(V.length * 4)
   const Wt = new Float32Array(V.length * 4)
   for (let v = 0; v < V.length; v++) {
-    const w = shares[v][1]
+    const parts = [[body, 1 - shares[v].reduce((s, x) => s + x, 0)], ...limbs.map((l, i) => [l, shares[v][i]])]
     const mix = new Map()
-    for (let k = 0; k < 4; k++) {
-      mix.set(body.J[v * 4 + k], (mix.get(body.J[v * 4 + k]) ?? 0) + body.Wt[v * 4 + k] * (1 - w))
-      mix.set(limb.J[v * 4 + k], (mix.get(limb.J[v * 4 + k]) ?? 0) + limb.Wt[v * 4 + k] * w)
+    for (const [src, w] of parts) {
+      for (let k = 0; k < 4; k++) mix.set(src.J[v * 4 + k], (mix.get(src.J[v * 4 + k]) ?? 0) + src.Wt[v * 4 + k] * w)
     }
     const top = [...mix].filter(([, x]) => x > 0.005).sort((a, b) => b[1] - a[1]).slice(0, 4)
     const total = top.reduce((s, [, x]) => s + x, 0)
@@ -157,7 +188,7 @@ export function rigChimeskink({ write = true } = {}) {
   const dir = workDir(ID)
   const mesh = loadMesh(path.join(dir, SOURCE))
   const joints = buildJoints()
-  const weights = skin(mesh.V, joints)
+  const weights = skin(mesh.V, mesh.I, joints)
   const mapFile = path.join(dir, 'rig-map.json')
   const existing = fs.existsSync(mapFile) ? JSON.parse(fs.readFileSync(mapFile, 'utf8')) : null
   const map = buildMap(joints, existing)
@@ -172,7 +203,7 @@ function main() {
   const probe = process.argv.includes('--probe')
   const { joints, map, skin: { shares }, vertices } = rigChimeskink({ write: !probe })
   const tally = new Map()
-  for (const [g, w] of shares) if (w > 0) tally.set(g, (tally.get(g) ?? 0) + 1)
+  for (const w of shares) w.forEach((x, i) => { if (x > 0) tally.set(`leg.${LEGS[i].tag}`, (tally.get(`leg.${LEGS[i].tag}`) ?? 0) + 1) })
   console.log(`${ID}: ${vertices} vertices, ${joints.length} joints`)
   console.log(`  leg-weighted vertices ${[...tally].map(([g, n]) => `${g}:${n}`).join(' ')}`)
   console.log(`  ground ${map.ground}  height ${map.height}  wheelbase ${map.wheelbase}`)

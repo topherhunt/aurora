@@ -88,7 +88,7 @@ function wayNet(net, ways) {
 }
 
 /** `plan`'s { net, ways, wayNet }, memoized: the dry ways cost ~30 ms on a desktop. */
-function netsOf(plan) {
+export function netsOf(plan) {
   if (!memo.has(plan)) {
     const net = buildNet(plan.graph), ways = dryWays(plan, net)
     memo.set(plan, { net, ways, wayNet: wayNet(net, ways) })
@@ -534,10 +534,10 @@ export class Stalkers {
     this._play(d, 'run', this.c.fleeMps)
   }
 
-  /** One patrol step: PATROL_S at a walk along d.path, a wanderer finding its way on from each post it reaches. */
-  _stroll(d) {
-    this._play(d, 'walk', this.c.walkMps)
-    let left = this.c.walkMps * PATROL_S
+  /** One patrol step: PATROL_S at `speed` on `clip` along d.path, a wanderer finding its way on from each post it reaches. */
+  _stroll(d, speed = this.c.walkMps, clip = 'walk') {
+    this._play(d, clip, speed)
+    let left = speed * PATROL_S
     for (let n = 0; n < POSTS && left > 0; n++) {
       if (d.path.length === 0 && !(d.state === 'wander' && this._onward(d))) return
       const p = d.path[0], dx = p.x - d.x, dz = p.z - d.z, dist = Math.hypot(dx, dz)

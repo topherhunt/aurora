@@ -37,6 +37,10 @@ export const CRITTER_GLB = {
   boneFriend: 'creatures/bone-friend.glb',
   // The wyvern (tools/creatures/ship-wyvern.mjs): the same shape, with the wyvern clip library. See render/dragons.js.
   dragon: 'creatures/fen-dragon.glb',
+  // The cave's sleeping boulder (tools/creatures/ship-lithian.mjs), on its own lithian clip library. See render/lithians.js.
+  lithian: 'creatures/lithian.glb',
+  // The crystal lizard (tools/creatures/ship-chimeskink.mjs), on the lizard clip library. See render/chimeskinks.js.
+  chimeskink: 'creatures/chimeskink.glb',
 }
 export const critterLodUrl = (url, level) => url.replace(/\.glb$/, `-lod${level}.glb`)
 

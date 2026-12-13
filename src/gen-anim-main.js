@@ -1,6 +1,7 @@
 import THREE from './three-instance.js'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import { showMeshStats } from './mesh-stats.js'
 import { CLIP_NAMES, DEFAULT_PARAMS, evaluateClip } from '../tools/characters/animations.mjs'
 
 // ---------------------------------------------------------------------------
@@ -70,6 +71,7 @@ async function loadCharacter(id) {
   if (root) scene.remove(root)
   root = gltf.scene
   scene.add(root)
+  showMeshStats(document.querySelector('.qa-mesh-stats'), root)
 
   bones = new Map()
   rest = new Map()

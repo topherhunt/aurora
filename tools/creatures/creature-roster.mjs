@@ -359,6 +359,28 @@ const ANIMALS = [
       'arm and forearm bones, mitten-like bony hands with stubby fingers, thick thigh and shin bones and big flat ' +
       'rounded feet. Matte ivory bone with faint warm grey in the joints, no clothes, no hair, no flesh, no blood, no cracks',
   },
+  {
+    id: 'lithian',
+    label: 'Lithian',
+    rigType: 'quadruped',
+    // The mid size: the world draws each one at 3 to 10 m (render/lithians.js).
+    sizeM: 6,
+    // Meshed by TRELLIS.2 and rigged by hand (rig-lithian.mjs); design/48-cave-creatures.md.
+    description:
+      'a low-slung sprawling monitor-like dinosaur on splayed legs with a long heavy tail, its craggy hide built from ' +
+      'chunky angular blocks and jagged shards of granite, reading as rock first and animal second, with one small sleepy eye',
+  },
+  {
+    id: 'chimeskink',
+    label: 'Chimeskink',
+    rigType: 'quadruped',
+    // Nose to tail tip: a cat-sized body on a fat tail.
+    sizeM: 0.6,
+    texPx: 512,
+    // Meshed by TRELLIS.2 and rigged by hand (rig-chimeskink.mjs); design/48-cave-creatures.md.
+    description:
+      'a cat-sized lizard of faceted ice-blue crystal, a back of crystal spines, a fat tail and tiny quick legs, glowing softly',
+  },
 ]
 
 // --- the village -------------------------------------------------------------

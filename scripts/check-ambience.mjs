@@ -33,7 +33,7 @@ import {
 } from '../src/v2/audio/sound-engine.js'
 import { Voices } from '../src/v2/audio/voices.js'
 import { WorldSense, SENSE_HZ, SHORE_REACH, FROG_REACH } from '../src/v2/audio/sense.js'
-import { Ambience, SOUNDS, RULES, RATE, FOOTFALLS } from '../src/v2/audio/ambience.js'
+import { Ambience, SOUNDS, RULES, RATE, FOOTFALLS, HEARD_FEET } from '../src/v2/audio/ambience.js'
 import { SLEET_BAND_M } from '../src/v2/render/precip.js'
 import { mulberry32 } from '../src/sim/mathx.js'
 
@@ -910,8 +910,9 @@ const SONGBIRDS = ['songbird1', 'songbird2', 'songbird3', 'songbird4', 'songbird
   for (const [lib, gaits] of Object.entries(FOOTFALLS)) {
     for (const [gait, beats] of Object.entries(gaits)) {
       const spec = JSON.parse(fs.readFileSync(new URL(`../tools/creatures/anim/clips/${lib}/${gait}.json`, import.meta.url), 'utf8'))
-      const phases = [...new Set(Object.values(spec.phases))].sort((a, b) => a - b)
-      check(beats.join(',') === phases.join(','), `${lib} ${gait} footfalls are the clip's distinct phases in order`, `${beats.join(' ')} vs ${phases.join(' ')}`)
+      const heard = HEARD_FEET[lib] ?? Object.keys(spec.phases)
+      const phases = [...new Set(heard.map((leg) => spec.phases[leg]))].sort((a, b) => a - b)
+      check(beats.join(',') === phases.join(','), `${lib} ${gait} footfalls are the heard feet's distinct phases in order`, `${beats.join(' ')} vs ${phases.join(' ')}`)
     }
   }
 }
@@ -1631,6 +1632,19 @@ for (const rule of ['voice', 'villagerVoice']) {
   check(wet.steps.length === 0 && wet.chatter.length === 0 && said === 0, 'under the cave\'s water neither is heard, and what it said is not kept for later')
   const open = heard(5, {})
   check(open.steps.length === 0 && open.chatter.length === 0 && open.feet > 0, 'above ground neither is heard')
+}
+{
+  // A Lithian as main.js herds it: two steps a stomp cycle (its front feet), deeper and louder the bigger it is.
+  const S = RULES.lithianStep
+  const small = { x: HEAD.x + 6, y: HEAD.y, z: HEAD.z, size: 3, clip: 'stomp', cycle: 2, speed: 0.15 }
+  const big = { x: HEAD.x - 6, y: HEAD.y, z: HEAD.z, size: 10, clip: 'stomp', cycle: 2, speed: 0.5 }
+  const engine = fakeEngine(), sense = scripted()
+  const amb = new Ambience({ engine, sense, rand: mulberry32(29), herds: [{ layer: { bodies: (into) => { into.push(small, big); return into } }, clips: 'lithian', bus: 'near', cave: true, sound: 'lithianStep', rule: 'lithianStep' }] })
+  run(amb, 20, { cave: { river: null, pool: null } })
+  const steps = engine.plays.filter((p) => p.name === 'lithianStep'), of = (x) => steps.filter((p) => p.at.x === x)
+  check([small, big].every((b) => Math.abs(of(b.x).length - 20) <= 1), `a Lithian lands ${FOOTFALLS.lithian.stomp.length} steps a ${small.cycle} s stomp, not four`, `${of(small.x).length} and ${of(big.x).length} in 20 s`)
+  check(of(small.x).every((p) => within(p.rate, RATE[0] * 1.227, RATE[1] * 1.227)) && of(big.x).every((p) => within(p.rate, RATE[0] * 0.758, RATE[1] * 0.758)), `a 3 m one steps at 1.23 the one-shot rate, a 10 m one at 0.76 of it, over half an octave apart`, `${Math.min(...of(small.x).map((p) => p.rate)).toFixed(2)} at least and ${Math.max(...of(big.x).map((p) => p.rate)).toFixed(2)} at most`)
+  check(Math.min(...of(big.x).map((p) => p.gain)) > Math.max(...of(small.x).map((p) => p.gain)), 'the bigger one is louder')
 }
 {
   // A fiddle inside a house: its own muffled loop, off out of reach, quiet and dull at the edge, loud and clearer at the wall, never clear.

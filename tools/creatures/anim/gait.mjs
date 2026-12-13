@@ -334,12 +334,13 @@ export function footAt(p, { stride, duty, stepHeight, toeOff = 0 }) {
     // The paw stays flat for most of the stance and the heel only comes up at
     // the end. Rolling it from the moment the foot lands instead puts the animal
     // on tiptoe for the whole step.
-    return { fore: stride * (0.5 - u), lift: 0, planted: true, pitch: toeOff * smooth(clamp01((u - 0.55) / 0.45)) }
+    return { fore: stride * (0.5 - u), lift: 0, out: 0, planted: true, pitch: toeOff * smooth(clamp01((u - 0.55) / 0.45)) }
   }
   const u = (p - duty) / (1 - duty)
   return {
     fore: stride * (u - 0.5),
     lift: stepHeight * Math.sin(Math.PI * u),
+    out: Math.sin(Math.PI * u),
     planted: false,
     // Level early in the swing, so the paw is flat well before it lands.
     pitch: toeOff * (1 - smooth(clamp01(u / 0.35))),
@@ -410,6 +411,11 @@ const DEFAULTS = {
   // the gather, a bound's at the hinds' landing, and where that falls in the
   // cycle is the spec's footfall order, not the solver's.
   spineYaw: 0, spineRoll: 0, spineFlex: 0, spineFlexPhase: 0,
+  // A sprawling walker's trunk is a standing wave, not a yaw from the hips:
+  // `spineWave` turns the pelvis and the shoulders opposite ways, each bringing
+  // its leading leg's side forward (at phase 0 the pelvis faces left), with the
+  // head held on line. `swingOut` arcs each swinging foot outward, in wheelbases.
+  spineWave: 0, spineWavePhase: 0, swingOut: 0,
   tailSway: 0, tailLift: 0, headBob: 0, headYaw: 0, headYawPhase: 0,
   // Wings and forelimbs, on a rig whose map names them. Each is a MIRRORED PAIR
   // taking one amplitude, because an animator thinks "beat the wings", not
@@ -470,16 +476,6 @@ export function armsOf(map, skel, byName, named) {
   }
 }
 
-/**
- * The leg on an arm's side of the body, for swinging the arm against it. Sides
- * are read off the rest feet rather than the map's ids, so a map that calls its
- * legs whatever it likes still pairs them up.
- */
-function sameSideLeg(legs, side, lat) {
-  const mid = legs.reduce((s, l) => s + dot(l.restFoot, lat), 0) / legs.length
-  return legs.find((l) => Math.sign(dot(l.restFoot, lat) - mid) === side)
-}
-
 export function solveClip(rigFile, map, rawSpec) {
   const spec = { ...DEFAULTS, ...rawSpec }
   const skel = loadSkeleton(rigFile)
@@ -495,6 +491,9 @@ export function solveClip(rigFile, map, rawSpec) {
     ...limbSetup(skel, l, byName),
     phase: spec.phases?.[l.id] ?? 0,
   }))
+  // +1 on the creature's left, read off the rest feet so a map may name its legs anything.
+  const midLat = legs.reduce((s, l) => s + dot(l.restFoot, lat), 0) / legs.length
+  for (const l of legs) l.side = Math.sign(dot(l.restFoot, lat) - midLat)
   const spine = named(map.spine)
   const head = named(map.head)
   const tail = named(map.tail)
@@ -506,7 +505,7 @@ export function solveClip(rigFile, map, rawSpec) {
   // A jointed arm swings in step with the opposite leg, which is the same as
   // saying it is half a cycle off the leg on its own side: at that leg's
   // touchdown the arm is furthest back.
-  const armPhase = arms.jointed.map((a) => sameSideLeg(legs, a.side, lat)?.phase ?? 0)
+  const armPhase = arms.jointed.map((a) => legs.find((l) => l.side === a.side)?.phase ?? 0)
 
   const n = spec.samples
   const times = []
@@ -544,6 +543,13 @@ export function solveClip(rigFile, map, rawSpec) {
     bend(pose, tail, lat, spec.tailPitch)
     turnJoints(pose, byName, map.frame, spec.joints)
     wave(spine, spec.spineYaw, up, 1, 0.4)
+    if (spec.spineWave) {
+      if (spine.length < 2) throw new Error('spineWave needs a spine of at least two joints')
+      const turn = Math.cos(TAU * u + spec.spineWavePhase) * spec.spineWave
+      pose.rotateWorld(spine[0], qAxisAngle(up, turn))
+      for (const j of spine.slice(1)) pose.rotateWorld(j, qAxisAngle(up, (-2 * turn) / (spine.length - 1)))
+      bend(pose, head, up, turn)
+    }
     wave(spine, spec.spineRoll, fwd, 2, 0.3)
     // Back flexion: negligible at a walk, and the whole engine of a gallop.
     wave(spine, spec.spineFlex, lat, 1, 0.25, spec.spineFlexPhase)
@@ -588,7 +594,7 @@ export function solveClip(rigFile, map, rawSpec) {
       const target = pivotOnToe(leg, add(add(add(
         spec.airborne ? add(leg.restFoot, body) : leg.restFoot,
         scale(fwd, f.fore + (hold.fore ?? 0) * map.wheelbase)),
-        scale(lat, (hold.lat ?? 0) * map.wheelbase)),
+        scale(lat, ((hold.lat ?? 0) + f.out * spec.swingOut * leg.side) * map.wheelbase)),
         scale(up, f.lift + (hold.lift ?? 0) * map.height)), f.pitch, lat)
       solveLimb(pose, leg, target, { ...spec.limits, pitch: f.pitch + (hold.pitch ?? 0), pitchAxis: lat })
       feet.push({ id: leg.id, target, planted: f.planted && !spec.airborne, actual: pose.pos(leg.foot), contact: contactOf(pose, leg) })

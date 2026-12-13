@@ -1,0 +1,206 @@
+{
+  "kind": "pose",
+  "note": "Eating a gem: dips its nose to the floor and nibbles, nine quick bites with the head working side to side and the tail drifting, then lifts back up.",
+  "samples": 72,
+  "crouch": 0.03,
+  "keys": [
+    {
+      "t": 0,
+      "pose": {}
+    },
+    {
+      "t": 0.3,
+      "pose": {
+        "root": {
+          "lift": -0.1,
+          "pitch": 0.08
+        },
+        "spine": {
+          "pitch": 0.1
+        },
+        "head": {
+          "pitch": 0.5,
+          "yaw": 0
+        },
+        "tail": {
+          "yaw": 0
+        }
+      }
+    },
+    {
+      "t": 0.4,
+      "pose": {
+        "root": {
+          "lift": -0.1,
+          "pitch": 0.08
+        },
+        "spine": {
+          "pitch": 0.1
+        },
+        "head": {
+          "pitch": 0.58,
+          "yaw": 0
+        },
+        "tail": {
+          "yaw": 0
+        }
+      }
+    },
+    {
+      "t": 0.58,
+      "pose": {
+        "root": {
+          "lift": -0.1,
+          "pitch": 0.08
+        },
+        "spine": {
+          "pitch": 0.1
+        },
+        "head": {
+          "pitch": 0.38,
+          "yaw": 0.08
+        },
+        "tail": {
+          "yaw": 0
+        }
+      }
+    },
+    {
+      "t": 0.76,
+      "pose": {
+        "root": {
+          "lift": -0.1,
+          "pitch": 0.08
+        },
+        "spine": {
+          "pitch": 0.1
+        },
+        "head": {
+          "pitch": 0.58,
+          "yaw": 0
+        },
+        "tail": {
+          "yaw": 0
+        }
+      }
+    },
+    {
+      "t": 0.94,
+      "pose": {
+        "root": {
+          "lift": -0.1,
+          "pitch": 0.08
+        },
+        "spine": {
+          "pitch": 0.1
+        },
+        "head": {
+          "pitch": 0.38,
+          "yaw": -0.08
+        },
+        "tail": {
+          "yaw": 0
+        }
+      }
+    },
+    {
+      "t": 1.12,
+      "pose": {
+        "root": {
+          "lift": -0.1,
+          "pitch": 0.08
+        },
+        "spine": {
+          "pitch": 0.1
+        },
+        "head": {
+          "pitch": 0.58,
+          "yaw": 0
+        },
+        "tail": {
+          "yaw": 0.25
+        }
+      }
+    },
+    {
+      "t": 1.3,
+      "pose": {
+        "root": {
+          "lift": -0.1,
+          "pitch": 0.08
+        },
+        "spine": {
+          "pitch": 0.1
+        },
+        "head": {
+          "pitch": 0.38,
+          "yaw": 0.08
+        },
+        "tail": {
+          "yaw": 0
+        }
+      }
+    },
+    {
+      "t": 1.48,
+      "pose": {
+        "root": {
+          "lift": -0.1,
+          "pitch": 0.08
+        },
+        "spine": {
+          "pitch": 0.1
+        },
+        "head": {
+          "pitch": 0.58,
+          "yaw": 0
+        },
+        "tail": {
+          "yaw": 0
+        }
+      }
+    },
+    {
+      "t": 1.66,
+      "pose": {
+        "root": {
+          "lift": -0.1,
+          "pitch": 0.08
+        },
+        "spine": {
+          "pitch": 0.1
+        },
+        "head": {
+          "pitch": 0.38,
+          "yaw": -0.08
+        },
+        "tail": {
+          "yaw": 0
+        }
+      }
+    },
+    {
+      "t": 1.84,
+      "pose": {
+        "root": {
+          "lift": -0.1,
+          "pitch": 0.08
+        },
+        "spine": {
+          "pitch": 0.1
+        },
+        "head": {
+          "pitch": 0.58,
+          "yaw": 0
+        },
+        "tail": {
+          "yaw": -0.2
+        }
+      }
+    },
+    {
+      "t": 2.4,
+      "pose": {}
+    }
+  ]
+}

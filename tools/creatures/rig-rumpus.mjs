@@ -4,12 +4,10 @@
  *   node tools/creatures/rig-rumpus.mjs            writes rig-fixed.glb and rig-map.json
  *   node tools/creatures/rig-rumpus.mjs --probe    prints what it found, writes nothing
  *
- * Every joint is STATED, read off height maps and orthographic renders of `meshes/0-lod1.glb`
- * (the sealed TRELLIS.2 tier, design/43-remesh.md) as rig-chimeskink.mjs does for its sprawler.
- * The mesh is one sealed island and lopsided: the trunk's midline sits near x = 0.15, the
- * crest is a fan off the head's right side, and the tail curls left into a feather tuft on the
- * floor. Beyond a lizard's joints it has a Jaw and a two-bone Crest, driven by pose clips'
- * `joints` handle (anim/pose.mjs).
+ * Every joint is STATED, read off cross-sections of `meshes/1-lod1.glb`: the sealed TRELLIS.2 tier
+ * (design/43-remesh.md) with its texture snapped to the concept's flat palette by
+ * tools/mesh/palette-snap.mjs. The trunk's midline sits at x = 0.09. The tail curves left from
+ * z 0.18 and its feather fan hooks further left at the base; `unbend` straightens both before binding.
  */
 
 import fs from 'node:fs'
@@ -20,48 +18,51 @@ import { workDir } from './workspace.mjs'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 export const ID = 'rumpus'
-const SOURCE = 'meshes/0-lod1.glb'
+const SOURCE = 'meshes/1-lod1.glb'
 
 // --- what is stated ---------------------------------------------------------
 
 /** TRELLIS faced the snout +z; turned 180 degrees so it points -z and +x is the creature's right. */
 const YAW_DEGREES = 180
 
+/**
+ * The tail's midline (x, z) from the rump to the fan's centroid, read off section midpoints. `unbend`
+ * undoes each turn at the point where the mesh makes it, so the tail comes out straight with no kink;
+ * a turn spread over a stretch it was not made in bends the tube to make up for it.
+ */
+const TAIL_LINE = [[0.09, 0.14], [0.088, 0.18], [0.081, 0.2], [0.0725, 0.22], [0.066, 0.24], [0.0545, 0.26], [-0.11, 0.39]]
+const TAIL_BLEND = 0.015
+
 /** Body joints, root first. `tip` ends a bone whose joint has several children. */
 const BODY = [
-  { name: 'Hips', parent: null, at: [0.16, 0.24, 0.08] },
-  { name: 'Spine', parent: 'Hips', at: [0.15, 0.25, -0.05] },
-  { name: 'Chest', parent: 'Spine', at: [0.13, 0.25, -0.19], tip: [0.11, 0.28, -0.26] },
-  { name: 'Neck', parent: 'Chest', at: [0.1, 0.3, -0.26] },
-  { name: 'Head', parent: 'Neck', at: [0.06, 0.38, -0.33], tip: [0.03, 0.41, -0.5] },
-  { name: 'Tail', parent: 'Hips', at: [0.17, 0.22, 0.18] },
-  { name: 'Tail1', parent: 'Tail', at: [0.13, 0.18, 0.3] },
-  { name: 'Tail2', parent: 'Tail1', at: [0.09, 0.13, 0.4] },
-  { name: 'Tail3', parent: 'Tail2', at: [-0.03, 0.09, 0.44] },
-  { name: 'Tail4', parent: 'Tail3', at: [-0.16, 0.07, 0.42], tip: [-0.45, 0.06, 0.34] },
+  { name: 'Hips', parent: null, at: [0.09, 0.17, -0.04] },
+  { name: 'Spine', parent: 'Hips', at: [0.09, 0.18, -0.14] },
+  { name: 'Chest', parent: 'Spine', at: [0.09, 0.19, -0.25], tip: [0.09, 0.21, -0.3] },
+  { name: 'Neck', parent: 'Chest', at: [0.09, 0.22, -0.3] },
+  { name: 'Head', parent: 'Neck', at: [0.09, 0.28, -0.36], tip: [0.07, 0.28, -0.55] },
+  { name: 'Tail', parent: 'Hips', at: [0.09, 0.15, 0.03] },
+  { name: 'Tail1', parent: 'Tail', at: [0.09, 0.12, 0.1] },
+  { name: 'Tail2', parent: 'Tail1', at: [0.09, 0.09, 0.16] },
+  { name: 'Tail3', parent: 'Tail2', at: [0.09, 0.065, 0.21] },
+  { name: 'Tail4', parent: 'Tail3', at: [0.09, 0.05, 0.26], tip: [0.09, 0.04, 0.47] },
 ]
 
-/** Bones with a vertex set of their own, cut geometrically rather than by nearest bone. */
-const JAW = { name: 'Jaw', parent: 'Head', at: [0.06, 0.33, -0.36], tip: [0.03, 0.29, -0.49] }
-const CREST = [
-  { name: 'Crest', parent: 'Head', at: [0.13, 0.45, -0.36] },
-  { name: 'Crest1', parent: 'Crest', at: [0.25, 0.52, -0.37], tip: [0.32, 0.65, -0.38] },
-]
-
-/** Each leg body to toes: shoulder at the flank, elbow/knee out at the high bend, wrist/ankle near the floor, foot under the palm. */
+/** Each leg body to toes: shoulder/hip inside the flank, elbow/knee, wrist/ankle near the floor, foot under the palm, `toe` the front of the paw. The legs stand as near-vertical columns. */
 const LEGS = [
-  { id: 'frontLeft', tag: 'FL', attach: 'Chest', parts: ['Shoulder', 'Elbow', 'Wrist', 'Foot'], at: [[0.05, 0.22, -0.21], [-0.05, 0.15, -0.26], [-0.05, 0.04, -0.31], [-0.04, 0.015, -0.35]] },
-  { id: 'frontRight', tag: 'FR', attach: 'Chest', parts: ['Shoulder', 'Elbow', 'Wrist', 'Foot'], at: [[0.21, 0.22, -0.21], [0.32, 0.15, -0.28], [0.34, 0.04, -0.36], [0.35, 0.015, -0.41]] },
-  { id: 'hindLeft', tag: 'HL', attach: 'Hips', parts: ['Hip', 'Knee', 'Ankle', 'Foot'], at: [[0.06, 0.21, 0.08], [-0.05, 0.19, 0.07], [-0.12, 0.04, 0.07], [-0.16, 0.015, 0.07]] },
-  { id: 'hindRight', tag: 'HR', attach: 'Hips', parts: ['Hip', 'Knee', 'Ankle', 'Foot'], at: [[0.26, 0.21, 0.08], [0.34, 0.17, 0.07], [0.4, 0.04, 0.08], [0.43, 0.015, 0.08]] },
+  { id: 'frontLeft', tag: 'FL', attach: 'Chest', parts: ['Shoulder', 'Elbow', 'Wrist', 'Foot'], at: [[0.03, 0.18, -0.28], [-0.005, 0.115, -0.26], [-0.005, 0.045, -0.275], [-0.02, 0.015, -0.33]], toe: [-0.03, 0.01, -0.385] },
+  { id: 'frontRight', tag: 'FR', attach: 'Chest', parts: ['Shoulder', 'Elbow', 'Wrist', 'Foot'], at: [[0.15, 0.18, -0.28], [0.185, 0.115, -0.26], [0.185, 0.045, -0.275], [0.2, 0.015, -0.33]], toe: [0.21, 0.01, -0.385] },
+  { id: 'hindLeft', tag: 'HL', attach: 'Hips', parts: ['Hip', 'Knee', 'Ankle', 'Foot'], at: [[0.03, 0.17, -0.04], [-0.01, 0.11, -0.04], [-0.015, 0.045, 0.0], [-0.035, 0.015, -0.03]], toe: [-0.05, 0.01, -0.085] },
+  { id: 'hindRight', tag: 'HR', attach: 'Hips', parts: ['Hip', 'Knee', 'Ankle', 'Foot'], at: [[0.15, 0.17, -0.04], [0.19, 0.11, -0.04], [0.195, 0.045, 0.0], [0.215, 0.015, -0.03]], toe: [0.23, 0.01, -0.083] },
 ]
 
 /** A vertex is fully leg once it is LEG_INSET + FADE out past its shoulder/hip (along that leg's outward heading) and within LEG_REACH of the leg's bones. */
-const LEG_INSET = -0.01, LEG_REACH = 0.06, FADE = 0.03
-/** The crest: right of CREST_X forward of CREST_Z, or anything above CREST_TOP (the ruff overhangs the neck; the back peaks at 0.37). */
-const CREST_Z = -0.24, CREST_X = 0.14, CREST_TOP = 0.46, CREST_FADE = 0.02
-/** The lower jaw: forward of JAW_Z and below JAW_Y, left of the crest. */
-const JAW_Z = -0.37, JAW_Y = 0.335, JAW_FADE = 0.015
+const LEG_INSET = -0.01, LEG_REACH = 0.05, FADE = 0.03
+/**
+ * The paws spread wider than their bones reach and under the body, whose belly never dips below
+ * y 0.087: anything under PAW_Y within PAW_R of a foot is that leg's. Below SOLE_Y it is rigidly the
+ * Foot's, so the planted sole cannot shear between wrist and elbow.
+ */
+const PAW_Y = 0.06, PAW_R = 0.1, SOLE_Y = 0.025
 
 // --- the skeleton -----------------------------------------------------------
 
@@ -70,16 +71,13 @@ const r6 = (v) => Math.round(v * 1e6) / 1e6
 const legJoint = (leg, i) => `${leg.parts[i]}.${leg.tag}`
 
 function buildJoints() {
-  const joints = [
-    ...BODY.map((j) => ({ ...j, group: 'body' })),
-    { ...JAW, group: 'jaw' },
-    ...CREST.map((j) => ({ ...j, group: 'crest' })),
-  ]
+  const joints = BODY.map((j) => ({ ...j, group: 'body' }))
   for (const leg of LEGS) {
     leg.parts.forEach((_, i) => joints.push({
       name: legJoint(leg, i),
       parent: i === 0 ? leg.attach : legJoint(leg, i - 1),
       at: leg.at[i],
+      ...(i === 3 ? { tip: leg.toe } : {}),
       group: `leg.${leg.tag}`,
     }))
   }
@@ -101,43 +99,64 @@ function toSegment(p, a, b) {
   return Math.hypot(...sub3(p, [a[0] + ab[0] * t, a[1] + ab[1] * t, a[2] + ab[2] * t]))
 }
 
-const toLeg = (p, leg) => Math.min(...[0, 1, 2].map((i) => toSegment(p, leg.at[i], leg.at[i + 1])))
+const toLeg = (p, leg) => Math.min(...[...leg.at, leg.toe].slice(1).map((b, i) => toSegment(p, leg.at[i], b)))
 /** The horizontal unit heading from a leg's top joint out to its elbow or knee. */
 const outward = (leg) => { const d = sub3(leg.at[1], leg.at[0]); d[1] = 0; const n = Math.hypot(...d); return d.map((x) => x / n) }
+
+const pawOf = (p) => LEGS.find((l) => Math.hypot(p[0] - l.at[3][0], p[2] - l.at[3][2]) < PAW_R)
 
 function legShare(p) {
   const [leg, d] = LEGS.map((l) => [l, toLeg(p, l)]).sort((a, b) => a[1] - b[1])[0]
   const out = dot3(sub3(p, leg.at[0]), outward(leg))
-  return [`leg.${leg.tag}`, smooth((out - LEG_INSET) / FADE) * smooth((LEG_REACH + FADE - d) / FADE)]
+  const share = smooth((out - LEG_INSET) / FADE) * smooth((LEG_REACH + FADE - d) / FADE)
+  const paw = pawOf(p)
+  const pawShare = paw ? smooth((PAW_Y + 0.01 - p[1]) / 0.02) : 0
+  return pawShare > share ? [`leg.${paw.tag}`, pawShare] : [`leg.${leg.tag}`, share]
 }
-
-const fwdOf = (p, z, fade) => smooth((z - p[2]) / fade + 0.5)
-const crestShare = (p) => Math.max(fwdOf(p, CREST_Z, CREST_FADE) * smooth((p[0] - CREST_X) / CREST_FADE + 0.5), smooth((p[1] - CREST_TOP) / CREST_FADE + 0.5))
-const jawShare = (p) => fwdOf(p, JAW_Z, JAW_FADE) * smooth((JAW_Y - p[1]) / JAW_FADE + 0.5) * smooth((p[1] - 0.15) / 0.04)
 
 function skin(V, joints) {
   const shares = V.map(legShare)
   const body = skinWeights(V, joints, () => 'body')
   const limb = skinWeights(V, joints, (v) => (shares[v][1] > 0 ? shares[v][0] : 'body'))
-  const crest = skinWeights(V, joints, () => 'crest')
-  const jaw = joints.findIndex((j) => j.name === 'Jaw')
   const J = new Uint8Array(V.length * 4)
   const Wt = new Float32Array(V.length * 4)
   for (let v = 0; v < V.length; v++) {
     const w = shares[v][1]
-    const c = w > 0 ? 0 : crestShare(V[v])
-    const m = w > 0 ? 0 : jawShare(V[v]) * (1 - c)
-    const rest = (1 - w) * (1 - c) * (1 - m)
-    const mix = new Map([[jaw, m]])
+    const mix = new Map()
     const add = (src, x) => { for (let k = 0; k < 4; k++) mix.set(src.J[v * 4 + k], (mix.get(src.J[v * 4 + k]) ?? 0) + src.Wt[v * 4 + k] * x) }
-    add(body, rest)
-    add(limb, w)
-    add(crest, c * (1 - m))
+    const paw = pawOf(V[v]), sole = paw ? smooth((SOLE_Y + 0.02 - V[v][1]) / 0.02) : 0
+    add(body, (1 - w) * (1 - sole))
+    add(limb, w * (1 - sole))
+    if (sole) { const f = joints.findIndex((j) => j.name === legJoint(paw, 3)); mix.set(f, (mix.get(f) ?? 0) + sole) }
     const top = [...mix].filter(([, x]) => x > 0.005).sort((a, b) => b[1] - a[1]).slice(0, 4)
     const total = top.reduce((s, [, x]) => s + x, 0)
     top.forEach(([j, x], k) => { J[v * 4 + k] = j; Wt[v * 4 + k] = x / total })
   }
-  return { J, Wt, shares, crest: V.filter((p) => crestShare(p) > 0.5).length, jaw: V.filter((p) => jawShare(p) > 0.5).length }
+  return { J, Wt, shares }
+}
+
+/** Straightens the tail along TAIL_LINE, positions and normals; each turn blends over TAIL_BLEND either side of its point. */
+function unbend(V, N) {
+  const line = TAIL_LINE.map((p) => [...p])
+  const heading = (a, b) => Math.atan2(b[0] - a[0], b[1] - a[1])
+  const turn = (p, a, about) => {
+    const c = Math.cos(a), s = Math.sin(a), x = p[0] - about[0], z = p[2] - about[1]
+    p[0] = about[0] + x * c + z * s
+    p[2] = about[1] - x * s + z * c
+  }
+  for (let k = 1; k < line.length - 1; k++) {
+    const undo = heading(line[k - 1], line[k]) - heading(line[k], line[k + 1])
+    const [cx, cz] = line[k]
+    const h = heading(line[k - 1], line[k]), dir = [Math.sin(h), Math.cos(h)]
+    const past = (x, z) => smooth(((x - cx) * dir[0] + (z - cz) * dir[1] + TAIL_BLEND) / (2 * TAIL_BLEND))
+    V.forEach((p, i) => {
+      const a = p[2] > 0.1 ? undo * past(p[0], p[2]) : 0
+      if (!a) return
+      turn(p, a, line[k])
+      turn(N[i], a, [0, 0])
+    })
+    for (const q of line.slice(k + 1)) { const p = [q[0], 0, q[1]]; turn(p, undo, line[k]); q[0] = p[0]; q[1] = p[2] }
+  }
 }
 
 // --- the rig map ------------------------------------------------------------
@@ -170,7 +189,7 @@ function buildMap(joints, existing) {
     head: ['Neck', 'Head'],
     tail: ['Tail', 'Tail1', 'Tail2', 'Tail3', 'Tail4'],
     legs,
-    unclaimed: ['Jaw', 'Crest', 'Crest1'],
+    unclaimed: [],
     ...(existing?.clipTweaks ? { clipTweaks: existing.clipTweaks } : {}),
   }
 }
@@ -184,6 +203,7 @@ export function rigRumpus({ write = true } = {}) {
   for (const arr of [mesh.V, mesh.N]) {
     for (const p of arr) [p[0], p[2]] = [p[0] * c + p[2] * s, -p[0] * s + p[2] * c]
   }
+  unbend(mesh.V, mesh.N)
   const joints = buildJoints()
   const weights = skin(mesh.V, joints)
   const mapFile = path.join(dir, 'rig-map.json')
@@ -198,11 +218,11 @@ export function rigRumpus({ write = true } = {}) {
 
 function main() {
   const probe = process.argv.includes('--probe')
-  const { joints, map, skin: { shares, crest, jaw }, vertices } = rigRumpus({ write: !probe })
+  const { joints, map, skin: { shares }, vertices } = rigRumpus({ write: !probe })
   const tally = new Map()
   for (const [g, w] of shares) if (w > 0.5) tally.set(g, (tally.get(g) ?? 0) + 1)
   console.log(`${ID}: ${vertices} vertices, ${joints.length} joints`)
-  console.log(`  mostly-leg vertices ${[...tally].map(([g, n]) => `${g}:${n}`).join(' ')}  crest ${crest}  jaw ${jaw}`)
+  console.log(`  mostly-leg vertices ${[...tally].map(([g, n]) => `${g}:${n}`).join(' ')}`)
   console.log(`  ground ${map.ground}  height ${map.height}  wheelbase ${map.wheelbase}`)
   if (probe) console.log('\n(nothing written; drop --probe to write rig-fixed.glb and rig-map.json)')
   else console.log(`\nwrote ${path.relative(ROOT, path.join(workDir(ID), 'rig-fixed.glb'))} and rig-map.json`)

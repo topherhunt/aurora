@@ -37,12 +37,13 @@ export function viewOf(json, bin, i) {
   return bin.subarray(v.byteOffset ?? 0, (v.byteOffset ?? 0) + v.byteLength)
 }
 
-/** The base colour JPEG of material `m`. */
+/** The base colour image of material `m`: Tripo's JPEG, or the WebP a sealed remesh bakes (design/43-remesh.md). */
 export function tripoColourJpeg(file, json, bin, m) {
   const slot = json.materials[m].pbrMetallicRoughness?.baseColorTexture
   if (!slot) throw new Error(`${file}: no base colour map -- the pick was generated without a texture`)
-  const image = json.images[json.textures[slot.index].source]
-  if (image.mimeType !== 'image/jpeg') throw new Error(`${file}: base colour is ${image.mimeType}, expected JPEG`)
+  const tex = json.textures[slot.index]
+  const image = json.images[tex.source ?? tex.extensions.EXT_texture_webp.source]
+  if (image.mimeType !== 'image/jpeg' && image.mimeType !== 'image/webp') throw new Error(`${file}: base colour is ${image.mimeType}, expected JPEG or WebP`)
   return viewOf(json, bin, image.bufferView)
 }
 
@@ -81,8 +82,9 @@ export function packTexture(image, out, texPx) {
   if (!(texPx > 0 && texPx <= TEX_PX_MAX)) throw new Error(`packTexture: ${texPx}px is not within the ${TEX_PX_MAX}px cap`)
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ship-pack-'))
   try {
-    // Tripo's JPEG, or the PNG a delight pass (tools/props/gen/delight.mjs) hands back.
-    const colour = path.join(dir, image[0] === 0x89 ? 'colour.png' : 'colour.jpg')
+    // Tripo's JPEG, the PNG a delight pass (tools/props/gen/delight.mjs) hands back, or a remesh's WebP.
+    const ext = image[0] === 0x89 ? 'png' : image.toString('latin1', 0, 4) === 'RIFF' ? 'webp' : 'jpg'
+    const colour = path.join(dir, `colour.${ext}`)
     fs.writeFileSync(colour, image)
     magick([colour, '-resize', `${texPx}x${texPx}`, '-alpha', 'off', '-quality', '90', out])
   } finally {

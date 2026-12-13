@@ -130,6 +130,18 @@ export const SOUNDS = {
   wingbeat: 'sounds/dragon-wings-flapping.mp3',
   roar: 'sounds/dragon-roar.mp3',
   growl: 'sounds/dragon-growl.mp3',
+  lithianStep: 'sounds/lithian-step.mp3',
+  lithianGrowl: 'sounds/lithian-growl.mp3',
+  chimeskinkChimeLow: 'sounds/chimeskink-chime-low.mp3',
+  chimeskinkChimeHigh: 'sounds/chimeskink-chime-high.mp3',
+  chimeskinkAlert: 'sounds/chimeskink-alert.mp3',
+  chimeskinkTrill: 'sounds/chimeskink-trill.mp3',
+  chimeskinkRattle: 'sounds/chimeskink-rattle.mp3',
+  chimeskinkGem: 'sounds/chimeskink-gem.mp3',
+  chimeskinkBurp: 'sounds/chimeskink-burp.mp3',
+  chimeskinkPurr: 'sounds/chimeskink-purr.mp3',
+  chimeskinkShatter: 'sounds/chimeskink-shatter.mp3',
+  chimeskinkSleep: 'sounds/chimeskink-sleep.mp3',
   dreaperChatter1: 'sounds/dreaper-chatter-1.mp3',
   dreaperChatter2: 'sounds/dreaper-chatter-2.mp3',
   dreaperChatter3: 'sounds/dreaper-chatter-3.mp3',
@@ -191,7 +203,10 @@ export const FOOTFALLS = {
   human: { walk: [0, 0.5], run: [0, 0.5], 'run-carry': [0, 0.5] },
   wyvern: { walk: [0, 0.5], run: [0, 0.5] },
   bird: { walk: [0, 0.5], run: [0, 0.5] },
+  lithian: { stomp: [0.25, 0.75] },
 }
+// The legs a library's footfalls are heard from, where not all of them: a Lithian lands only its front feet, so its four-beat stomp sounds as slow as its bulk.
+export const HEARD_FEET = { lithian: ['frontLeft', 'frontRight'] }
 
 /**
  * The numbers the rules run on. Intervals and gains are [lo, hi] ranges rolled
@@ -246,6 +261,12 @@ export const RULES = {
   // A dreaper's feet, chatter and scream (render/dreapers.js), heard down the passages, `cave` of each into the cave's echo. All but the scream are mastered 5-10 dB hotter than it.
   dreaperThud: { reach: 30, near: 4, edge: 15, size: 1.2, level: 0.9, max: 1.2, deep: 0.95, jitter: 0.05, gain: [0.85, 1.0], cave: 0.5 },
   dreaperChatter: { reach: 30, near: 4, edge: 12, level: 0.5, gain: [0.8, 1.0], cave: 0.5 },
+  // A Lithian's (render/lithians.js) stomp (tools/sfx/stomp.mjs), mastered for a 5 m body: a 3 m one plays it a fifth faster, a 10 m one a quarter slower. Slowing it further would sink its 25 Hz boom below hearing. And its growl.
+  lithianStep: { reach: 45, near: 4, edge: 20, size: 5, level: 0.35, max: 1.4, deep: 0.4, jitter: 0.04, gain: [0.85, 1.0], cave: 0.6 },
+  lithianGrowl: { reach: 40, near: 5, edge: 15, level: 0.9, gain: [0.85, 1.0], cave: 0.6 },
+  // A Chimeskink's (render/chimeskinks.js) chimes, carrying through a cave ahead of it, and its other voices.
+  chimeskinkChime: { reach: 40, near: 2, edge: 20, level: 0.5, gain: [0.85, 1.0], cave: 0.5 },
+  chimeskinkVoice: { reach: 30, near: 2, edge: 12, level: 0.8, gain: [0.85, 1.0], cave: 0.5 },
   dreaperScream: { reach: 60, near: 8, edge: 20, level: 1.0, gain: [0.9, 1.0], cave: 0.5 },
   // A townsperson's scream fleeing a dragon, heard across the town.
   humanScream: { reach: 50, near: 4, edge: 15, level: 0.9, gain: [0.85, 1.0] },
@@ -353,7 +374,7 @@ export class Ambience {
       if (!h.layer || typeof h.layer.bodies !== 'function') throw new Error('Ambience: a herd needs a layer with bodies()')
       if (!FOOTFALLS[h.clips]) throw new Error(`Ambience: no footfalls for a ${h.clips} clip library`)
       for (const s of [h, ...Object.values(h.steps || {})]) {
-        if (s.sound !== undefined && (!SOUNDS[s.sound] || !RULES[s.rule]?.deep)) throw new Error(`Ambience: a herd's step ${s.sound} needs a sound and a footfall rule, not ${s.rule}`)
+        if (s.sound !== undefined && (!SOUNDS[s.sound] || !(RULES[s.rule]?.deep >= 0))) throw new Error(`Ambience: a herd's step ${s.sound} needs a sound and a footfall rule, not ${s.rule}`)
       }
       for (const rule of Object.values(h.calls ?? {})) if (!RULES[rule]?.every) throw new Error(`Ambience: no call rule named ${rule}`)
     }
@@ -792,7 +813,7 @@ export class Ambience {
             f.clip = c.clip
             f.phase = 0
             f.beat = 0
-            f.at = this.between(-F.jitter, F.jitter)
+            f.at = table[c.clip][0] + this.between(-F.jitter, F.jitter)
           }
           f.phase += dt / c.cycle
           const level = Math.min(F.max, F.level * (c.size / F.size)) * (F.near / Math.max(F.near, d)) * (F.edge === undefined ? 1 : clamp((F.reach - d) / F.edge, 0, 1))

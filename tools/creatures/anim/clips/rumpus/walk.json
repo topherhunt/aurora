@@ -1,29 +1,22 @@
 {
-  "note": "The pattering walk: diagonal couplets like any sprawler, but a shade quick and bouncy for its length, with a big S through the spine, the head bobbing on every step and the paddle tail swinging wide against the hips.",
-  "duration": 0.6,
+  "note": "A salamander's walk: diagonal couplets, the hind foot a beat behind its partner, duty two-thirds so a couplet is always down. The trunk is a standing wave -- pelvis and shoulders counter-rotate, the shoulder of the reaching forefoot coming forward -- while the head holds its line and the tail carries the wave on behind. Each foot arcs a little outward as it swings, lands flat, and peels heel-first.",
+  "duration": 0.8,
   "samples": 24,
-  "stride": 0.3,
-  "stepHeight": 0.18,
-  "duty": 0.6,
+  "stride": 0.38,
+  "stepHeight": 0.14,
+  "duty": 0.66,
   "crouch": 0.15,
-  "toeOff": 0,
-  "joints": {
-    "Tail3": {
-      "roll": 0.3
-    }
-  },
+  "toeOff": 0.35,
   "phases": {
     "frontLeft": 0,
-    "hindRight": 0.08,
+    "hindRight": 0.06,
     "frontRight": 0.5,
-    "hindLeft": 0.58
+    "hindLeft": 0.56
   },
-  "bodyBob": 0.03,
+  "bodyBob": 0.015,
   "bobFreq": 2,
-  "bodySway": 0.03,
-  "spineYaw": 0.4,
-  "tailSway": 0.6,
-  "headYaw": 0.15,
-  "headYawPhase": 3.14159,
-  "headBob": 0.08
+  "spineWave": 0.32,
+  "swingOut": 0.06,
+  "tailSway": -0.35,
+  "headBob": 0.03
 }

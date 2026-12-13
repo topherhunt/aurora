@@ -2,6 +2,7 @@ import THREE from './three-instance.js'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { TransformControls } from 'three/addons/controls/TransformControls.js'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import { showMeshStats } from './mesh-stats.js'
 
 // ---------------------------------------------------------------------------
 // gen-character.html: the bone-adjustment bench. Loads one character's LOD0
@@ -188,6 +189,7 @@ async function loadCharacter(id) {
     if (skeletonHelper) scene.remove(skeletonHelper)
     root = gltf.scene
     scene.add(root)
+    showMeshStats(document.querySelector('.qa-mesh-stats'), root)
     skeletonHelper = new THREE.SkeletonHelper(root)
     skeletonHelper.material.linewidth = 2
     scene.add(skeletonHelper)

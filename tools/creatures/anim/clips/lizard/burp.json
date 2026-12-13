@@ -1,0 +1,97 @@
+{
+  "kind": "pose",
+  "note": "Burping up a gem: rears and puffs up with the head thrown back, shudders, then heaves forward with the nose down and the tail kicking up as the gem comes out, and settles.",
+  "samples": 48,
+  "crouch": 0.03,
+  "keys": [
+    {
+      "t": 0,
+      "pose": {}
+    },
+    {
+      "t": 0.25,
+      "pose": {
+        "root": {
+          "lift": 0.12,
+          "pitch": -0.08
+        },
+        "spine": {
+          "pitch": -0.12
+        },
+        "head": {
+          "pitch": -0.35
+        }
+      }
+    },
+    {
+      "t": 0.38,
+      "pose": {
+        "root": {
+          "lift": 0.12,
+          "pitch": -0.08
+        },
+        "spine": {
+          "pitch": -0.12,
+          "roll": 0.06
+        },
+        "head": {
+          "pitch": -0.35
+        }
+      }
+    },
+    {
+      "t": 0.48,
+      "pose": {
+        "root": {
+          "lift": 0.12,
+          "pitch": -0.08
+        },
+        "spine": {
+          "pitch": -0.12,
+          "roll": -0.06
+        },
+        "head": {
+          "pitch": -0.35
+        }
+      }
+    },
+    {
+      "t": 0.6,
+      "pose": {
+        "root": {
+          "lift": -0.05,
+          "fore": 0.05,
+          "pitch": 0.06
+        },
+        "spine": {
+          "pitch": 0.15
+        },
+        "head": {
+          "pitch": 0.35
+        },
+        "tail": {
+          "pitch": -0.25
+        }
+      }
+    },
+    {
+      "t": 0.8,
+      "pose": {
+        "root": {
+          "lift": -0.03,
+          "fore": 0.03
+        },
+        "spine": {
+          "pitch": 0.08
+        },
+        "head": {
+          "pitch": 0.2
+        }
+      }
+    },
+    {
+      "t": 1.4,
+      "pose": {}
+    }
+  ]
+}

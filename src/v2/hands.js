@@ -243,6 +243,9 @@ export class Hands {
     // The sources that draw their far loose things themselves, and those things this frame (addSource drawFar).
     this.farSources = new Set()
     this.far = new Set()
+    // The sources that draw her held things themselves (addSource drawHeld), and the list each is handed.
+    this.heldSources = new Set()
+    this._heldList = []
     // Scratch for _write: her held items and their hands' draw scale.
     this._mine = new Map()
     // The photographs' scene, lights and camera, and a subject per source geometry; built at the first photograph.
@@ -289,7 +292,9 @@ export class Hands {
    * release(record, x, y, z, head) -> boolean. One with drawn(name, record) gives its
    * instanced values each frame, for a record that changes in place (a lantern lit or carved). One with drawFar(loose, head,
    * far) draws loose things of its kinds that are far from her head its own way each frame, adding them to the Set `far`,
-   * which is then left out of the pools. `keep`, { kind: n }, holds
+   * which is then left out of the pools. One with drawHeld(list, dt) is handed each frame every hand of hers holding one of its
+   * kinds, `{ key, rec, frame, drawn }` (frame as heldFrame), and draws it its own way (a puppet in motion), setting `drawn`
+   * to leave it out of the pools. `keep`, { kind: n }, holds
    * up to n of that kind loose apart from LOOSE_MAX (the relay keeps the same split, server/src/main.js ROOM_KEEPS).
    * `holds`, { kind: { at, q } }, seats a tool in a controller's grip (gripHold) instead of at HOLD_OFFSET.
    */
@@ -305,6 +310,7 @@ export class Hands {
       if (src.sits === true) this.sitting.add(kind)
     }
     if (typeof src.drawFar === 'function') this.farSources.add(src)
+    if (typeof src.drawHeld === 'function') this.heldSources.add(src)
     for (const [kind, n] of Object.entries(src.keep ?? {})) {
       // A pool holds LOOSE_MAX of its kind loose (POOL_CAP).
       if (!list.includes(kind) || !Number.isInteger(n) || n < 1 || n > LOOSE_MAX) throw new Error(`Hands.addSource: keep ${n} of ${kind}`)
@@ -333,7 +339,7 @@ export class Hands {
     if (!node || !node.isObject3D) throw new Error(`Hands.addHand: ${key} needs an Object3D`)
     // `trail`: a ring of the hand's last positions in its parent's frame, newest at `trailAt`, `trailN` of them since it last took something, timed by `clock`.
     const trail = Array.from({ length: TRAIL_N }, () => ({ x: 0, y: 0, z: 0, t: 0 }))
-    this.hands.set(key, { key, node, reach, grip, held: null, inZone: false, draw: 1, kick: Infinity, lure: { kind: null, x: 0, y: 0, z: 0, by: null }, trail, trailAt: 0, trailN: 0, clock: 0 })
+    this.hands.set(key, { key, node, reach, grip, held: null, inZone: false, draw: 1, kick: Infinity, lure: { kind: null, x: 0, y: 0, z: 0, by: null }, trail, trailAt: 0, trailN: 0, clock: 0, self: { key, rec: null, frame: new THREE.Matrix4(), drawn: false } })
   }
 
   /** The record the hand holds, or null. */
@@ -1093,6 +1099,20 @@ export class Hands {
     for (const held of this.peerHeld.values()) for (const entry of held) if (entry && !entry.item) this._dressPeer(entry)
     this.far.clear()
     for (const src of this.farSources) src.drawFar(this.loose, head, this.far)
+    for (const src of this.heldSources) {
+      const list = this._heldList
+      list.length = 0
+      for (const hand of this.hands.values()) {
+        if (hand.held?.src !== src) continue
+        const e = hand.self
+        e.rec = hand.held.rec
+        e.drawn = false
+        this.heldFrame(hand.key, e.frame)
+        list.push(e)
+      }
+      src.drawHeld(list, dt)
+      for (const e of list) if (e.drawn) this.far.add(this.hands.get(e.key).held)
+    }
     for (const pool of this.pools.values()) this._write(pool)
   }
 
@@ -1434,7 +1454,7 @@ export class Hands {
   _write(pool) {
     const mine = this._mine
     mine.clear()
-    for (const hand of this.hands.values()) if (hand.held) mine.set(hand.held, this._drawn(hand))
+    for (const hand of this.hands.values()) if (hand.held && !this.far.has(hand.held)) mine.set(hand.held, this._drawn(hand))
     this._fill(pool, pool.over, (item) => (item.pool === pool ? mine.get(item) : undefined))
     this._fill(pool, pool, (item) => (mine.has(item) || this.far.has(item) || pool !== (item.ground ?? item.pool) ? undefined : 1))
   }

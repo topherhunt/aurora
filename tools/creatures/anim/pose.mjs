@@ -26,6 +26,8 @@
  *          left, right, both  per-arm handles for a jointed arm, see arm.mjs;
  *                             `both` is added to each side
  *   legs   <legId>: { fore, lat, lift, pitch }  foot target offset, paw tilt
+ *          twist              radians, the whole leg turned about its hip-to-foot
+ *                             line: the foot stays put, the knee and paw swing round
  *          under              0..1, unscaled: slides the base the offsets are
  *                             measured from, fore-aft, from the rest foot to
  *                             under the leg's top joint. A fold-down places the
@@ -196,6 +198,8 @@ export function poseClip(rigFile, map, rawSpec) {
         scale(lat, legAt(t, leg.id, 'lat') * map.wheelbase)),
         scale(up, legAt(t, leg.id, 'lift') * map.height))
       solveLimb(pose, leg, target, { ...limits, pitch: legAt(t, leg.id, 'pitch'), pitchAxis: lat })
+      const twist = legAt(t, leg.id, 'twist')
+      if (twist) pose.rotateWorld(leg.chain[0], qAxisAngle(sub(pose.pos(leg.foot), pose.pos(leg.chain[0])), twist))
       // A pose clip has no swing, so every foot is load-bearing unless the spec
       // deliberately lifted it. Measured against the leg's OWN rest foot, lowered
       // only by the spec's `ground`, not a single ground plane: `map.ground` is

@@ -1,6 +1,7 @@
 import THREE from './three-instance.js'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import { showMeshStats } from './mesh-stats.js'
 
 // ---------------------------------------------------------------------------
 // quaternius.html: a reader for the CC0 animal pack sitting in tmp/. It exists
@@ -117,6 +118,7 @@ async function load(index) {
 
   root = gltf.scene
   scene.add(root)
+  showMeshStats(document.querySelector('.qa-mesh-stats'), root)
 
   // Sit the animal on the grid and frame it, whatever scale it shipped at.
   const box = new THREE.Box3().setFromObject(root)

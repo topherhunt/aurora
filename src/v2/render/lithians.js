@@ -1,0 +1,466 @@
+// The Lithians (design/48-cave-creatures.md): rock-skinned giants 3-10 m long asleep as boulders about a cave's rooms. One wakes when she comes within a couple of metres, looks her over and growls, then wanders the passages wide enough for it, never after her. Stalkers (stalkers.js) gives the walking; a cave keeps its wakers between visits (`woken`).
+
+import THREE from '../../three-instance.js'
+import { lazyLoad } from '../lazy-load.js'
+import { mulberry32 } from '../../sim/mathx.js'
+import { swing } from '../../sim/score.js'
+import { buildNet } from '../caves/route.js'
+import { columnAt } from '../caves/props.js'
+import { PALETTES } from '../caves/regions.js'
+import { ROCK_TILE_MEAN } from '../../textures.js'
+import { CRITTER_GLB, critterTier } from './critters.js'
+import { loadSkinnedAsset, makePuppetMaterials, makeSettledMaterial } from './puppet.js'
+import { makePuppet } from './baked-puppet.js'
+import { LOD_TIERS } from './snowmen.js'
+import { Stalkers, TICK_S, dryWays, nearWay, wet, within } from './stalkers.js'
+
+export const LITHIAN = {
+  // A cave's count, rolled evenly; at most one to a chamber and three to a cavern.
+  perCave: [7, 13],
+  // Body lengths, rolled evenly, then shrunk to what its room and the ways out of it take (so small ones end up commoner).
+  sizeM: [3, 10],
+  // It is laid within this fraction of its room's radius, no nearer a mouth than mouthM, and keeps clear of the others.
+  spread: 0.5,
+  mouthM: 20,
+  // Its body's width and height per metre of length (the shipped extras), and the room a way needs over that to take it.
+  widthK: 0.31,
+  heightK: 0.27,
+  roomK: 1.3,
+  leashM: 80,
+  // Her eye within wakeM of its hide wakes it; within stirM of it keeps a waker up; sleepS of neither and it lies down again (a wall clock, so time out of the cave counts).
+  wakeM: 2,
+  stirM: 12,
+  sleepS: 15 * 60,
+  // Its stomp's pace per metre of body (the shipped gait over its span), so the clip plays at rate 1 at any size.
+  stompPerM: 0.0506,
+  // Radians a second its body swings round to her as it wakes and looks.
+  heaveRate: 0.7,
+  turnBack: 0.05,
+  pause: 0.04,
+  pauseS: [4, 12],
+  mutterS: [30, 90],
+  // Past this it is frozen where it is, and not drawn.
+  awakeM: 70,
+  // For Stalkers' voice placement: the head height of a 6 m body.
+  heightM: 1.6,
+  // Asleep it wears its room's rock in the boulders' stone tile (cave-room.js STONE_M metres a tile); its own skin comes through over [from, to] seconds of the wake and goes over those of the settle.
+  stoneM: 2.2,
+  skinWake: [1.6, 5.2],
+  skinSettle: [0.4, 3.6],
+}
+export const RESTS = ['curl', 'mound', 'slab']
+export const MAX_DRAWN = 6
+export const CLIPS = ['idle', 'look', 'growl', 'stomp', ...RESTS.flatMap((r) => [`rest-${r}`, `wake-${r}`, `settle-${r}`])]
+const ONE_SHOT = new Set(['look', 'growl', ...RESTS.flatMap((r) => [`wake-${r}`, `settle-${r}`])])
+// What it says through a clip, [seconds in, sound, gain, rate], under ambience.js's lithianGrowl rule. Played on the wake: a grind as it shifts, the heave of stone as it stands, a growl as it turns its head.
+const WAKE_CUES = [[0.1, 'rockslide2', 0.55, 0.6], [2.35, 'rockslide1', 0.7, 0.5], [4.7, 'lithianGrowl', 0.35, 0.75]]
+const CUES = {
+  ...Object.fromEntries(RESTS.map((r) => [`wake-${r}`, WAKE_CUES])),
+  ...Object.fromEntries(RESTS.map((r) => [`settle-${r}`, [[1.2, 'rockslide1', 0.45, 0.55]]])),
+  growl: [[0.85, 'lithianGrowl', 1, 1]],
+}
+// The wake's last seconds, in which its body comes round to her.
+const TURN_S = 2.2
+const SHADE = [0.85, 1.12]
+
+const UP = new THREE.Vector3(0, 1, 0)
+const _quat = new THREE.Quaternion()
+const _pos = new THREE.Vector3()
+const _pose = { x: 0, y: 0, z: 0, h: 0 }
+const _scl = new THREE.Vector3()
+
+const wallS = () => performance.now() / 1000
+const ease = ([a, b], t) => { const f = Math.min(1, Math.max(0, (t - a) / (b - a))); return f * f * (3 - 2 * f) }
+
+/**
+ * The stone a sleeper wears: rock `rock` in the tile triplanar over its rest pose (so it holds still on the body as it moves), its own map mixed in by the instance colour's GREEN, its shade in RED.
+ * That colour is a baked puppet's tint, so this material is worn only by a baked one, and never multiplies the colour in.
+ */
+function stoneMaterial(stone, rock) {
+  const m = makeSettledMaterial('lithians-stone')
+  const uRock = { value: new THREE.Color().setRGB(...rock) }
+  const chunk = (src, at, by) => {
+    if (!src.includes(at)) throw new Error(`Lithians: the stone shader has no ${at}`)
+    return src.replace(at, by)
+  }
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.uStone = { value: stone }
+    sh.uniforms.uRock = uRock
+    sh.vertexShader = chunk(sh.vertexShader, '#include <common>', '#include <common>\nvarying vec3 vStoneP;\nvarying vec3 vStoneN;')
+    sh.vertexShader = chunk(sh.vertexShader, '#include <project_vertex>', `#include <project_vertex>
+{
+  mat4 m = modelMatrix;
+#ifdef USE_INSTANCING
+  m = m * instanceMatrix;
+#endif
+  vStoneP = position * length(m[0].xyz);
+  vStoneN = normal;
+}`)
+    sh.fragmentShader = chunk(sh.fragmentShader, '#include <common>', '#include <common>\nuniform sampler2D uStone;\nuniform vec3 uRock;\nvarying vec3 vStoneP;\nvarying vec3 vStoneN;')
+    sh.fragmentShader = chunk(sh.fragmentShader, '#include <color_fragment>', `{
+#ifdef USE_COLOR
+  float skin = vColor.g, shade = vColor.r;
+#else
+  float skin = 0.0, shade = 1.0;
+#endif
+  vec3 w = pow(abs(normalize(vStoneN)), vec3(4.0));
+  w /= w.x + w.y + w.z;
+  vec3 p = vStoneP * ${(1 / LITHIAN.stoneM).toFixed(4)};
+  vec3 t = texture2D(uStone, p.zy).rgb * w.x + texture2D(uStone, p.xz).rgb * w.y + texture2D(uStone, p.xy).rgb * w.z;
+  diffuseColor.rgb = mix(uRock * mix(vec3(1.0), t / vec3(${ROCK_TILE_MEAN.map((v) => v.toFixed(4)).join(', ')}), 0.85), diffuseColor.rgb * shade, skin);
+}`)
+  }
+  return m
+}
+
+/** The breadth and height of each vertex of `net` (buildNet's order: the graph's nodes, then each open passage's points). */
+function clearances(graph, net) {
+  const wide = new Float32Array(net.x.length), high = new Float32Array(net.x.length)
+  let v = 0
+  for (const n of graph.nodes) { wide[v] = 2 * Math.min(n.rx, n.rz); high[v] = n.h; v++ }
+  for (const e of graph.edges) {
+    if (e.choke !== null) continue
+    for (const p of e.pts) { wide[v] = 2 * p.w; high[v] = p.h; v++ }
+  }
+  if (v !== net.x.length) throw new Error(`lithianHomes: the net has ${net.x.length} vertices, the graph ${v}`)
+  return { wide, high }
+}
+
+/** Where `plan` lays its Lithians: [{ at, leash, x, y, z, h, size, rest }], asleep at (x, y, z) facing h, `at` the vertex it walks on from and `leash` the Set of those wide and tall enough for a `size`-metre body within leashM. Deterministic from the seed. */
+export function lithianHomes(plan, net = buildNet(plan.graph), ways = dryWays(plan, net)) {
+  const L = LITHIAN, rand = mulberry32((plan.seed ^ 0x117a) >>> 0)
+  const { wide, high } = clearances(plan.graph, net)
+  const mouths = plan.graph.nodes.filter((n) => n.kind === 'mouth')
+  const rooms = plan.graph.nodes.filter((n) => (n.kind === 'chamber' || n.kind === 'cavern') && !mouths.some((m) => Math.hypot(m.x - n.x, m.z - n.z) < L.mouthM))
+  const want = Math.round(L.perCave[0] + (L.perCave[1] - L.perCave[0]) * rand())
+  // Each room's turns, shuffled: a chamber one, a cavern three, so they spread before they gather.
+  const turns = rooms.flatMap((n) => (n.kind === 'cavern' ? [n, n, n] : [n])).map((n) => [rand(), n]).sort((a, b) => a[0] - b[0]).map(([, n]) => n)
+  const homes = []
+  for (const n of turns) {
+    if (homes.length === want) break
+    const a = rand() * Math.PI * 2, r = Math.sqrt(rand()) * L.spread * Math.min(n.rx, n.rz)
+    const x = n.x + Math.cos(a) * r, z = n.z + Math.sin(a) * r
+    const col = columnAt(plan.field, x, z, n.y + 1.5)
+    if (col === null || wet(plan, x, col.floor, z)) continue
+    const nodeV = net.nodeV[n.i]
+    const at = ways[nodeV].length > 0 ? nodeV : nearWay(net, ways, x, col.floor, z)
+    // The biggest it may be here, down from its roll until its leash leaves it somewhere to go.
+    let size = L.sizeM[0] + (L.sizeM[1] - L.sizeM[0]) * rand(), leash = null
+    for (; size >= L.sizeM[0]; size -= 1) {
+      if (col.roof - col.floor < L.heightK * size * L.roomK * 2) continue
+      const fits = (v) => wide[v] >= L.widthK * size * L.roomK && high[v] >= L.heightK * size * L.roomK
+      if (!fits(at)) continue
+      leash = within(net, ways.map((list, v) => (fits(v) ? list.filter(fits) : [])), at, L.leashM)
+      if (leash.size >= 3) break
+    }
+    if (size < L.sizeM[0] || homes.some((o) => Math.hypot(o.x - x, o.z - z) < 0.6 * (o.size + size))) continue
+    homes.push({ at, leash, x, y: col.floor, z, h: rand() * Math.PI * 2, size, rest: RESTS[Math.floor(rand() * RESTS.length)], palette: plan.graph.regions[n.region].palette })
+  }
+  return homes
+}
+
+export class Lithians extends Stalkers {
+  /** `opts.draw` false keeps it a sim alone (the gate), with no asset ever loaded; `opts.wall` the wall clock in seconds; `opts.stone` the boulders' stone tile, which a drawn one needs. */
+  constructor({ draw = true, wall = wallS, stone = null } = {}) {
+    if (draw && stone === null) throw new Error('Lithians: drawn, it needs the stone tile')
+    super('lithians', LITHIAN)
+    this.wall = wall
+    // Each cave's wakers by plan seed: id -> where it was and how, as _keep has it.
+    this.woken = new Map()
+    this.plain = makeSettledMaterial('lithians')
+    this.materials.push(this.plain)
+    this.puppetMats = []
+    for (let i = 0; i < MAX_DRAWN; i++) {
+      const mats = makePuppetMaterials('lithians', this.plain)
+      this.puppetMats.push(mats)
+      this.materials.push(mats.in, mats.out)
+    }
+    // A sleeper's look, one a palette; a puppet's own look by the puppet.
+    this.stoneMats = PALETTES.map((pal) => ({ plain: stoneMaterial(stone, pal.rock) }))
+    for (const s of this.stoneMats) this.materials.push(s.plain)
+    this.ownMats = new Map()
+    this.freePuppets = []
+    this.asset = null
+    this.durations = null
+    this.loaded = false
+    this.draw = draw
+    if (draw) this.lazy = lazyLoad(() => this.load())
+  }
+
+  async load() {
+    const asset = await loadSkinnedAsset(CRITTER_GLB.lithian, { tiers: LOD_TIERS, clips: CLIPS, extras: 'lithian' })
+    const perM = asset.extras.gait.stomp / asset.extras.span
+    if (!(Math.abs(perM / LITHIAN.stompPerM - 1) < 0.01)) throw new Error(`${CRITTER_GLB.lithian}: its stomp makes ${perM} m/s per metre, LITHIAN.stompPerM says ${LITHIAN.stompPerM}`)
+    this.setAsset({ ...asset, ...asset.extras })
+    return true
+  }
+
+  setAsset(asset) {
+    this.asset = asset
+    this.durations = Object.fromEntries(asset.clips.map((c) => [c.name, c.duration]))
+    for (const name of CLIPS) if (!(this.durations[name] > 0)) throw new Error(`Lithians: the asset carries no ${name} clip`)
+    for (const m of this.materials) { m.map = asset.map; m.needsUpdate = true }
+    for (const mats of this.puppetMats) {
+      const p = makePuppet(asset, mats, { oneShot: ONE_SHOT })
+      this.ownMats.set(p, mats)
+      this.freePuppets.push(p)
+    }
+    this.loaded = true
+  }
+
+  /** Clip `clip`'s seconds: the asset's, or, a sim alone, those the gate sets in `durations` from the clip specs. */
+  _len(clip) {
+    if (this.durations === null) throw new Error('Lithians: no clip lengths yet -- load the asset, or set durations')
+    const s = this.durations[clip]
+    if (!(s > 0)) throw new Error(`Lithians: no length for clip ${clip}`)
+    return s
+  }
+
+  setCave(room) {
+    if (room !== null && room.plan === this.plan) return
+    if (this.plan !== null) this._keep()
+    super.setCave(room)
+    if (room !== null) this._restore()
+  }
+
+  _homes(plan, net, ways) {
+    return lithianHomes(plan, net, ways)
+  }
+
+  _dress(home, rand) {
+    const L = LITHIAN, x = home.x, y = home.y, z = home.z, h = home.h
+    return {
+      x, y, z, h, px: x, py: y, pz: z, ph: h, aim: h,
+      size: home.size, rest: home.rest, palette: home.palette, state: 'rest', clip: `rest-${home.rest}`, clipAt: 0,
+      from: -1, to: home.at, path: [this._post(home.at)],
+      mps: 0, woke: false, stirredAt: 0, cues: null, cued: 0,
+      mutter: L.mutterS[0] + (L.mutterS[1] - L.mutterS[0]) * rand(),
+      shade: SHADE[0] + (SHADE[1] - SHADE[0]) * rand(),
+      lod: LOD_TIERS, puppet: null, body: { x, y, z, size: home.size, clip: 'stomp', cycle: 1, speed: 0 },
+    }
+  }
+
+  /** This cave's wakers, as they stand, into `woken`. */
+  _keep() {
+    const kept = new Map()
+    for (const d of this.list) {
+      if (!d.woke) continue
+      const { x, y, z, h } = this._at(d, _pose)
+      kept.set(d.id, { x, y, z, h, way: d.way, from: d.from, to: d.to, stirredAt: d.stirredAt, asleep: d.state === 'rest' || d.state === 'settle' })
+    }
+    this.woken.set(this.plan.seed, kept)
+  }
+
+  /** The wakers this cave kept: up and wandering where they were, or, left alone sleepS, asleep there. */
+  _restore() {
+    const kept = this.woken.get(this.plan.seed)
+    if (kept === undefined) return
+    const now = this.wall()
+    for (const [id, k] of kept) {
+      const d = this.list[id]
+      d.x = d.px = k.x; d.y = d.py = k.y; d.z = d.pz = k.z; d.h = d.ph = d.aim = k.h
+      d.way = k.way; d.from = k.from; d.to = k.to; d.path = [this._post(k.to)]
+      d.woke = true
+      d.stirredAt = k.stirredAt
+      if (k.asleep || now - k.stirredAt >= LITHIAN.sleepS) this._play(d, `rest-${d.rest}`, 0)
+      else this._wander(d)
+    }
+  }
+
+  /** Every drawn Lithian, for the ear: x, y, z (world), size, clip, cycle and speed. */
+  bodies(into) {
+    for (const d of this.list) if (d.puppet !== null) into.push(d.body)
+    return into
+  }
+
+  update(dt, eye, feet) {
+    if (this.draw && !this.loaded) this.lazy.want()
+    this.simulate(dt, eye, feet)
+    if (this.loaded && this.plan !== null) this._draw(dt)
+  }
+
+  // -------------------------------------------------------------------------
+
+  _release(d) {
+    const p = d.puppet
+    if (p === null) return
+    p.release()
+    this.batch.remove(p.group)
+    this.freePuppets.push(p)
+    d.puppet = null
+  }
+
+  /** Its clip's rate: the stomp at its pace, a timed clip over its seconds. */
+  _rate(d) {
+    if (d.clip === 'stomp') return d.speed / (LITHIAN.stompPerM * d.size)
+    return d.clipS > 0 ? this.durations[d.clip] / d.clipS : 1
+  }
+
+  _draw(dt) {
+    const her = this.her
+    const near = []
+    for (const d of this.list) {
+      const dist = Math.hypot(d.x - her.x, d.y - her.y, d.z - her.z)
+      d.lod = dist > LITHIAN.awakeM ? LOD_TIERS : critterTier(d.size, dist, d.lod, LOD_TIERS)
+      if (d.lod < LOD_TIERS) near.push([dist, d])
+      else if (d.puppet !== null) {
+        d.puppet.show(-1)
+        d.puppet.step(dt)
+        if (d.puppet.done) this._release(d)
+      }
+    }
+    near.sort((a, b) => a[0] - b[0])
+    for (let i = MAX_DRAWN; i < near.length; i++) if (near[i][1].puppet !== null) this._release(near[i][1])
+    for (let i = 0; i < Math.min(MAX_DRAWN, near.length); i++) {
+      const d = near[i][1]
+      if (d.puppet === null && this.freePuppets.length === 0) continue
+      const k = d.size / this.asset.span
+      const { x, y, z, h } = this._at(d, _pose)
+      const rate = this._rate(d)
+      const fresh = d.puppet === null
+      if (fresh) {
+        d.puppet = this.freePuppets.pop()
+        this.batch.add(d.puppet.group)
+      }
+      const p = d.puppet
+      this._wear(d, p)
+      p.show(d.lod)
+      // One taken up mid-clip starts where the clip is, not at its top.
+      p.play(d.clip, d.cue, fresh ? (this.now - d.clipAt) * rate : -1)
+      p.mixer.timeScale = rate
+      p.step(dt)
+      _pos.set(x, y, z)
+      _quat.setFromAxisAngle(UP, h)
+      _scl.setScalar(k)
+      p.group.matrix.compose(_pos, _quat, _scl)
+      p.group.matrixWorldNeedsUpdate = true
+      const b = d.body
+      b.x = x; b.y = y + this.oy; b.z = z; b.clip = d.clip; b.speed = d.speed; b.cycle = this.durations[d.clip] / rate
+    }
+  }
+
+  /** How much of its own skin shows: none asleep, coming through as it wakes, going as it settles. */
+  _skin(d) {
+    if (d.state === 'rest') return 0
+    if (d.state === 'wake') return ease(LITHIAN.skinWake, this.now - d.clipAt)
+    if (d.state === 'settle') return 1 - ease(LITHIAN.skinSettle, this.now - d.clipAt)
+    return 1
+  }
+
+  /** Its look: wholly its own skin through its own material, otherwise its room's stone with the skin mixed in. A skinned puppet (the debug mode) carries no per-body colour, so it wears its own skin, unshaded, throughout. */
+  _wear(d, p) {
+    if (!p.baked) return
+    const skin = this._skin(d)
+    if (skin >= 1) {
+      p.mats = this.ownMats.get(p)
+      p.tint.setScalar(d.shade)
+    } else {
+      p.mats = this.stoneMats[d.palette]
+      p.tint.setRGB(d.shade, skin, 0)
+    }
+  }
+
+  _play(d, clip, speed, seconds = 0) {
+    if (d.clip === clip && d.speed === speed && seconds === 0) return
+    super._play(d, clip, speed, seconds)
+    d.clipAt = this.now
+    d.cues = CUES[clip] === undefined ? null : CUES[clip]
+    d.cued = 0
+  }
+
+  _say(d, sound, rule, rate, gain = 1) {
+    this.said.push({ sound, rule, rate, gain, x: d.x, y: d.y + this.oy + 0.25 * d.size, z: d.z })
+  }
+
+  /** The cues of its clip now due. */
+  _cue(d) {
+    if (d.cues === null) return
+    while (d.cued < d.cues.length && this.now - d.clipAt >= d.cues[d.cued][0]) {
+      const [, sound, gain, rate] = d.cues[d.cued++]
+      this._say(d, sound, 'lithianGrowl', rate, gain)
+    }
+  }
+
+  /** Its own walk: the stomp at the pace its length gives it, the clip at rate 1. */
+  _wander(d) {
+    d.state = 'wander'
+    d.mps = LITHIAN.stompPerM * d.size
+    this._play(d, 'stomp', d.mps)
+  }
+
+
+  /** Swung `rate` radians a second toward her. */
+  _heave(d, rate, dt) {
+    const s = swing(d.h, Math.atan2(-(this.her.z - d.z), this.her.x - d.x))
+    d.h += Math.sign(s) * Math.min(Math.abs(s), rate * dt)
+  }
+
+  /** Now and then on its wanderings it stands and growls. */
+  _utter(d) {
+    if (d.state === 'wander' || d.state === 'pause') this._growl(d)
+  }
+
+  _growl(d) {
+    d.state = 'growl'
+    d.until = this.now + this._len('growl')
+    this._play(d, 'growl', 0, this._len('growl'))
+  }
+
+  _step(d) {
+    d.px = d.x; d.py = d.y; d.pz = d.z; d.ph = d.h
+    const L = LITHIAN, her = this.her, now = this.now
+    const hd = Math.hypot(her.x - d.x, her.z - d.z), level = Math.abs(her.feet - d.y) < 2 + L.heightK * d.size
+    this._cue(d)
+    if (d.state !== 'rest' && d.state !== 'settle') {
+      if (hd < L.stirM + 0.5 * d.size && level) d.stirredAt = this.wall()
+      else if (this.wall() - d.stirredAt >= L.sleepS && (d.state === 'wander' || d.state === 'pause')) {
+        d.state = 'settle'
+        d.until = now + this._len(`settle-${d.rest}`)
+        this._play(d, `settle-${d.rest}`, 0, this._len(`settle-${d.rest}`))
+        return
+      }
+    }
+    switch (d.state) {
+      case 'rest':
+        if (hd < L.wakeM + 0.3 * d.size && level) {
+          d.state = 'wake'
+          d.woke = true
+          d.stirredAt = this.wall()
+          d.until = now + this._len(`wake-${d.rest}`)
+          this._play(d, `wake-${d.rest}`, 0, this._len(`wake-${d.rest}`))
+        }
+        return
+      case 'wake':
+        if (d.until - now < TURN_S) this._heave(d, L.heaveRate, TICK_S)
+        if (now >= d.until) {
+          d.state = 'look'
+          d.until = now + this._len('look')
+          this._play(d, 'look', 0, this._len('look'))
+        }
+        return
+      case 'look':
+        this._heave(d, L.heaveRate, TICK_S)
+        if (now >= d.until) this._growl(d)
+        return
+      case 'growl':
+        if (now >= d.until) this._wander(d)
+        return
+      case 'settle':
+        if (now >= d.until) {
+          d.state = 'rest'
+          this._play(d, `rest-${d.rest}`, 0)
+        }
+        return
+      case 'pause':
+        if (now < d.until) { this._play(d, 'idle', 0); return }
+        this._wander(d)
+        this._stroll(d, d.mps, 'stomp')
+        return
+      case 'wander':
+        this._stroll(d, d.mps, 'stomp')
+        return
+      default:
+        throw new Error(`${this.name}: no state ${d.state}`)
+    }
+  }
+}

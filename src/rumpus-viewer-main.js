@@ -1,6 +1,7 @@
 import THREE from './three-instance.js'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import { showMeshStats } from './mesh-stats.js'
 
 // Dev-server only: the clips are read from tools/creatures/work (gitignored) through /__creature-assets.
 // Each anim-<clip>.glb carries the whole skinned mesh, so a clip is shown by swapping in its own scene.
@@ -73,6 +74,7 @@ async function play(name, button) {
   if (model) scene.remove(model, skeleton)
   model = gltf.scene
   framed ??= frame(model)
+  showMeshStats($('.qa-mesh-stats'), model)
   skeleton = new THREE.SkeletonHelper(model)
   skeleton.visible = $('.qa-skeleton').checked
   scene.add(model, skeleton)

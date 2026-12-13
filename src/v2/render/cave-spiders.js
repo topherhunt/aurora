@@ -99,7 +99,7 @@ const norm = (v) => { const l = Math.hypot(v[0], v[1], v[2]); return l < 1e-9 ? 
 const scaleOf = (size) => Math.min(1, size)
 
 /** `want` projected into the plane normal to `n`, unit; `fallback` projected the same way if `want` lies along n. */
-function tangent(n, want, fallback) {
+export function tangent(n, want, fallback) {
   for (const w of [want, fallback, [0, 0, 1], [1, 0, 0]]) {
     const k = dot(w, n)
     const t = norm([w[0] - n[0] * k, w[1] - n[1] * k, w[2] - n[2] * k])
@@ -109,7 +109,7 @@ function tangent(n, want, fallback) {
 }
 
 /** (x, y, z) walked down the field's gradient onto the surface to within `tol`, up to 8 Newton steps (the field is no true distance, so a step lands short): into `out`, the unit gradient into `g`; false if it meets no surface within REACH_M. */
-function seat(f, x, y, z, out, g, tol) {
+export function seat(f, x, y, z, out, g, tol) {
   if (f.at(x, y, z) < -REACH_M * 2) return false
   for (let i = 0; i < 8; i++) {
     const v = f.at(x, y, z)
@@ -123,7 +123,7 @@ function seat(f, x, y, z, out, g, tol) {
 }
 
 /** Whether cave-local `p` is under a pool's surface or within 0.2 m over it. */
-function wet(plan, p) {
+export function wet(plan, p) {
   for (const b of plan.waters) {
     if (p[0] < b.x0 || p[0] > b.x1 || p[2] < b.z0 || p[2] > b.z1) continue
     const level = b.levelAt(p[0], p[2])
@@ -133,7 +133,7 @@ function wet(plan, p) {
 }
 
 /** The point a share `u` of the way out from node `n`'s middle at angle `a`, in its own ellipse: [x, z]. */
-function inNode(n, a, u) {
+export function inNode(n, a, u) {
   const lx = Math.cos(a) * u * n.rx, lz = Math.sin(a) * u * n.rz, c = Math.cos(n.rot), s = Math.sin(n.rot)
   return [n.x + lx * c - lz * s, n.z + lx * s + lz * c]
 }

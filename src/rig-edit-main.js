@@ -1,6 +1,7 @@
 import THREE from './three-instance.js'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import { showMeshStats } from './mesh-stats.js'
 import { cullTripoBackfaces } from './tripo-culling.js'
 import { BONES, HIERARCHY, QUATERNIUS_TO_MIXAMO, REQUIRED, expectedParent } from '../tools/creatures/mixamo-rig.mjs'
 
@@ -203,6 +204,7 @@ async function loadRig(id) {
   stopPreview()
   root = cullTripoBackfaces(gltf.scene)
   scene.add(root)
+  showMeshStats(document.querySelector('.qa-mesh-stats'), root)
 
   // The rig stays exactly where the glb puts it, so a joint's world position is
   // the number the sidecar wants. The ground moves to the model instead.

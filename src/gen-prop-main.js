@@ -17,6 +17,7 @@
 import THREE from './three-instance.js'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import { meshStats } from './mesh-stats.js'
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js'
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js'
 import { analyzeMesh, decimate, decimateLadder } from './mesh/decimate.js'
@@ -903,7 +904,7 @@ async function showModel(which) {
   const requested = Number($('faceLimit').value)
   const over = tris > requested * 1.25
   $('meshStats').innerHTML =
-    `${Math.round(tris)} tris (asked for ${requested}) &middot; ${span.toFixed(2)}m longest side` +
+    `${Math.round(tris)} tris (asked for ${requested}) &middot; ${span.toFixed(2)}m longest side &middot; texture ${meshStats(model).textures.join(', ') || 'none'} in the file` +
     (over ? ' <span class="warn">-- over the requested limit; face_limit is a target, not a contract</span>' : '')
 
   drawTexture(found)
