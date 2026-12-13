@@ -1048,6 +1048,10 @@ spiders.place(0, 0)
   check(hit !== null && hit.c === c && hit.size === c.size, 'a drawn one is, from a hand just off the bark', hit ? `${hit.dist.toFixed(3)} m` : 'null')
   const rec = k.take(hit)
   check(rec.kind === 'spider' && rec.size === c.size && rec.geometry === k.asset.tiers[MESH_TIER] && rec.material === k.material && rec.attrs.aGait[1] === 0 && rec.color[0] === c.tr && rec.scale[0] === rec.scale[1] && rec.stowable === true, 'take hands back the record', JSON.stringify({ size: rec.size, scale: rec.scale[0] }))
+  const g0 = k.drawn('aGait', rec)
+  await new Promise((r) => setTimeout(r, 50))
+  const g1 = k.drawn('aGait', rec)
+  check(g0[1] < 0 && g1[1] < 0 && g1[0] > g0[0], 'held, its legs squirm: a negative swing whose phase runs on', `${g0.map((v) => v.toFixed(2))} then ${g1.map((v) => v.toFixed(2))}`)
   const { geometry: _g, material: _m, ...slot } = rec
   check(k.dress(slot).geometry === rec.geometry && k.dress(slot).material === rec.material, 'dress puts the packed record back on the mesh tier and material')
   k.loaded = false

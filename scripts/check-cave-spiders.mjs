@@ -7,7 +7,7 @@
 import THREE from '../src/three-instance.js'
 import { planCave } from '../src/v2/caves/build.js'
 import { CaveSpiders, BREEDS, SPIDER, PICK_M, TAKEN, TINT, TICK_S } from '../src/v2/render/cave-spiders.js'
-import { TINT_DARK, MESH_TIER, FLEE_M } from '../src/v2/render/spiders.js'
+import { TINT_DARK, MESH_TIER } from '../src/v2/render/spiders.js'
 import { taken } from '../src/v2/taken.js'
 import { WALK } from '../src/v2/walk.js'
 
@@ -142,21 +142,24 @@ for (const sys of SYSTEMS) {
   for (let i = 0; i < 72 * 4; i++) cs.update(DT, far, noLights, far.y - 1.6)
   check(s0.state === 'wander' || s0.state === 'pause', `${tag}: with the light gone it goes back to crawling`, s0.state)
 
-  // Her body: a crawler on the floor her side brushes runs from her, and calms once she is far or it is cornered.
+  // Her body: a crawler on the floor she comes within a metre of runs from her, rustling, and calms once she is far or it is cornered.
   const runner = sample.find((s) => s.n[1] > 0.6 && s.state !== 'dead')
-  const off0 = WALK.radius + 0.2
+  const off0 = WALK.radius + 1
   const her = { x: runner.p[0] + off0, y: runner.p[1] + OY + 1.6, z: runner.p[2] }
   const herD = () => Math.hypot(runner.p[0] - her.x, runner.p[2] - her.z) - WALK.radius
+  cs.voices([])
   cs.update(TICK_S, her, noLights, her.y - 1.6)
-  check(runner.state === 'flee' && runner.clip === 'run' && 0.2 < FLEE_M + runner.size / 2, `${tag}: a crawler 0.2 m off her body flees`, `state ${runner.state}, clip ${runner.clip}`)
+  check(runner.state === 'flee' && runner.clip === 'run' && 1 < SPIDER.fleeM + runner.size / 2, `${tag}: a crawler 1 m off her body flees`, `state ${runner.state}, clip ${runner.clip}`)
+  const fright = cs.voices([]).filter((v) => Math.abs(v.x - runner.p[0]) < 1 && Math.abs(v.z - runner.p[2]) < 1)
+  check(fright.length >= 1 && fright.every((v) => v.sound === 'crawl' && v.rate > 0 && v.gain > 0), `${tag}: it rustles as it takes fright`, `${fright.length} rustles`)
   let calmAt = -1
   for (let i = 0; i < 72 * 20 && calmAt < 0; i++) {
     cs.update(DT, her, noLights, her.y - 1.6)
     if (runner.state !== 'flee') calmAt = i / 72
   }
-  check(herD() > 0.2 + 0.1 && calmAt > 0, `${tag}: it gets away from her and calms`, `${herD().toFixed(2)} m off her body, calm after ${calmAt.toFixed(1)} s`)
+  check(herD() > 1 + 0.1 && calmAt > 0, `${tag}: it gets away from her and calms`, `${herD().toFixed(2)} m off her body, calm after ${calmAt.toFixed(1)} s`)
   for (let i = 0; i < 72; i++) cs.update(DT, her, noLights, her.y - 1.6)
-  check(runner.state !== 'flee' || herD() >= FLEE_M + runner.size / 2, `${tag}: calmed, it does not run again until she has left and come back`, `state ${runner.state}`)
+  check(runner.state !== 'flee' || herD() >= SPIDER.fleeM + runner.size / 2, `${tag}: calmed, it does not run again until she has left and come back`, `state ${runner.state}`)
 
   // HP and death.
   const s1 = cs.spiders[1]

@@ -4,9 +4,9 @@ import { rayRock, gradient } from '../caves/chalk.js'
 import { columnAt } from '../caves/props.js'
 import { taken, TOLERANCE_M } from '../taken.js'
 import { WALK } from '../walk.js'
-import { MESH_TIER, STRIDE, GAIT, AMP_EASE_S, REAR_RAD, SINK, TINT_DARK, TINT_BROWN, FLEE_M, FLEE_TO_M, FLEE_HASTE, STALL_S, bakeLegs } from './spiders.js'
+import { MESH_TIER, STRIDE, GAIT, AMP_EASE_S, REAR_RAD, SINK, TINT_DARK, TINT_BROWN, FLEE_HASTE, STALL_S, bakeLegs } from './spiders.js'
 
-// The cave spiders (design/39-caves.md §10), three breeds of the one spider: giants a couple of metres across on the walls and ceilings of the caverns and chambers, and medium and small ones on the walls and floors of every room but a mouth. They never attack her. Her body near one makes it flee, as the woods' spiders do; a torch near a giant stops it, it rears and hisses, then backs away from the light, facing it, until the light is far. Each has HP for the fight (hurt, onDeath), and one under PICK_M across can be picked up (pickAt, take, release), held as the woods' 'spider' (main.js).
+// The cave spiders (design/39-caves.md §10), three breeds of the one spider: giants a couple of metres across on the walls and ceilings of the caverns and chambers, and medium and small ones on the walls and floors of every room but a mouth. They never attack her. Her body within fleeM of one makes it flee, further off than the woods' spiders let her come; one on the move rustles (voices); a torch near a giant stops it, it rears and hisses, then backs away from the light, facing it, until the light is far. Each has HP for the fight (hurt, onDeath), and one under PICK_M across can be picked up (pickAt, take, release), held as the woods' 'spider' (main.js).
 //
 // The sim steps each spider every TICK_S on the field's own surface (one projection per step) and the draw lerps between steps; a spider further than its breed's awakeM from her eye neither steps nor draws. They are the woods' shipped spider (render/spiders.js), its drawn tier in one InstancedMesh under the cave's torchlight: its legs swing in the vertex shader as the woods' do, it rears by pitching nose-up as theirs do, and a dead one draws its legs in. Nothing is drawn until setAsset.
 
@@ -21,6 +21,11 @@ export const SPIDER = {
   walkPerM: 0.23,
   retreatMps: 1.5,
   fleeMps: 1.5,
+  // Her body this near its legs (metres, plus half its span) sets it running, until it is fleeToM off.
+  fleeM: 1.5,
+  fleeToM: 5,
+  // A moving spider rustles (the woods' crawl) once every rustleS at a walk, twice as often in flight, and once as it takes fright.
+  rustleS: 1.6,
   // A torch this near (metres, world) makes a giant hiss; it stops retreating once every torch is calmM away.
   hissM: 6,
   calmM: 9,
@@ -91,6 +96,7 @@ class Spider {
     // [x, z] it was seated at, which TAKEN records it by; null for one she let go.
     this.home = home
     this.deadFor = 0
+    this.rustle = ((id * 0.618) % 1) * SPIDER.rustleS
   }
 }
 
@@ -278,6 +284,21 @@ export class CaveSpiders {
     this.mesh.count = 0
     group.add(this.mesh)
     this.now = 0
+    // Rustles since voices() last drained them: { x, y, z } world and the spider's size.
+    this.said = []
+  }
+
+  /** The rustles since the last call, for the ear (audio/ambience.js, a voiced layer under RULES.caveSpider): bigger spiders deeper and louder. */
+  voices(into) {
+    for (const r of this.said) into.push({ sound: 'crawl', x: r.x, y: r.y, z: r.z, rate: Math.min(1.8, Math.max(0.6, (0.5 / r.size) ** 0.25)), gain: Math.min(2.5, Math.sqrt(r.size / 0.5)) })
+    this.said.length = 0
+    return into
+  }
+
+  _rustle(s) {
+    this.said.push({ x: s.p[0], y: s.p[1] + this.oy, z: s.p[2], size: s.size })
+    // Jittered off its id and the clock, not s.rand(), whose draws steer its crawl.
+    s.rustle = SPIDER.rustleS * (0.8 + 0.4 * ((s.id * 0.618 + this.now * 0.37) % 1))
   }
 
   /** The shipped spider (render/spiders.js shippedSpider): its drawn tier copied, legs baked, onto the mesh. The woods hold the tier itself, with their own per-instance attributes on it. */
@@ -418,6 +439,7 @@ export class CaveSpiders {
 
   /** Off in flight from her body, `from` metres off it. */
   _flee(s, from) {
+    this._rustle(s)
     s.state = 'flee'
     s.near = true
     s.from = from
@@ -428,14 +450,15 @@ export class CaveSpiders {
   _step(s, dt, lights) {
     s.prev = [...s.p]
     s.prevN = [...s.n]
-    // Her body within FLEE_M of its legs sets it running, as in the woods; calmed, it does not run again until she has been out of that and come back.
+    if (s.clip !== null && (s.rustle -= s.clip === 'run' ? 2 * dt : dt) <= 0) this._rustle(s)
+    // Her body within fleeM of its legs sets it running; calmed, it does not run again until she has been out of that and come back.
     const bd = this._bodyDist(s), r = s.size / 2
-    const close = bd < FLEE_M + r
+    const close = bd < SPIDER.fleeM + r
     if (close && !s.near && (s.state === 'wander' || s.state === 'pause')) this._flee(s, bd)
     s.near = close
     if (s.state === 'flee') {
       if (bd - s.from > STALL_FRAC * s.mps * dt) { s.from = bd; s.stall = 0 } else s.stall += dt
-      if (bd >= FLEE_TO_M + r || s.stall >= STALL_S) { s.state = 'wander'; s.clip = null; return }
+      if (bd >= SPIDER.fleeToM + r || s.stall >= STALL_S) { s.state = 'wander'; s.clip = null; return }
       const b = this.body
       s.h = tangent(s.n, [s.p[0] - b.x, s.p[1] - Math.min(b.hi, Math.max(b.lo, s.p[1])), s.p[2] - b.z], s.h)
       s.face = s.h

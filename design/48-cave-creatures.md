@@ -9,7 +9,7 @@ They join what the caves already hold (design/39-caves.md): the tame fox already
 - **A tell before every harm.** Anything that can hurt her shows it first (a crest, a rumble, a shift) at least a second ahead. Unpredictable must never mean unfair.
 - **Harm is small.** A dreaper's blow is 15 HP; nothing here does more than about 5, except a Lithian she stands under (see below).
 - **Sound is the tracking skill.** Each creature's mood is audible: she should be able to stand still in the dark and tell where it is and what it's feeling.
-- **Local per client.** Like `Stalkers` subclasses, each client runs its own, laid afresh from the cave's seed on every visit; nothing is relayed, so a peer sees one she holds only as still geometry.
+- **Shared by everyone in the cave.** Laid from the cave's seed, then run by the cave's host, the lowest netplay id among the players in it (`src/v2/cave-host.js`, `_notes/creature-sync.md` point 12): the host decides whatever turns on a player or a gem and sends each awake creature's state; a peer steps the rest between anchors and tells the host of her own cuts and feeds. Only an animation's exact phase may differ between clients.
 
 ## Chimeskink (crystal lizard)
 

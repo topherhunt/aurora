@@ -252,6 +252,8 @@ export const RULES = {
   deerGrunt: { reach: 25, near: 4, level: 0.25, every: [20, 60], gain: [0.7, 1.0] },
   // The crawlers' feet: one quiet loop while any crab within `reach` is moving, at the nearest, its level the sum of each one's near/distance, capped at 1. A crawler or startler that takes fright (a layer's startled()) plays the clip once, from where it is, at `startle` times the level.
   crawl: { reach: 6, near: 1, level: 0.075, startle: 1, gain: [0.6, 1.0] },
+  // A cave spider's rustle on the move and as it takes fright (render/cave-spiders.js voices()), the crawl clip again: a one-shot's own rate and gain carry its size.
+  caveSpider: { reach: 14, near: 1.5, edge: 6, level: 0.15, cave: 0.4, gain: [0.7, 1.0] },
   // A voiced layer's one-shots (a leafkin's chatter, panting, squeal, scream, whimper), each from where the body is, within `reach`: `level` up to `near` metres off, falling as near/distance and fading out over the last `edge` metres to nothing at the reach. The wild forager is heard across its wood before it is seen, so its reach runs past its cull...
   voice: { reach: 60, near: 5, edge: 10, level: 0.8, gain: [0.8, 1.0], walled: true },
   // ...and a glade's villagers, a dozen within earshot of each other, are heard across its pond, not across its wood.
@@ -261,9 +263,9 @@ export const RULES = {
   // A dreaper's feet, chatter and scream (render/dreapers.js), heard down the passages, `cave` of each into the cave's echo. All but the scream are mastered 5-10 dB hotter than it.
   dreaperThud: { reach: 30, near: 4, edge: 15, size: 1.2, level: 0.9, max: 1.2, deep: 0.95, jitter: 0.05, gain: [0.85, 1.0], cave: 0.5 },
   dreaperChatter: { reach: 30, near: 4, edge: 12, level: 0.5, gain: [0.8, 1.0], cave: 0.5 },
-  // A Lithian's (render/lithians.js) dinosaur stomp, mastered for a 5 m body: a 3 m one plays it a fifth faster, a 10 m one a quarter slower. And its growl.
-  lithianStep: { reach: 45, near: 4, edge: 20, size: 5, level: 0.35, max: 1.4, deep: 0.4, jitter: 0.04, gain: [0.85, 1.0], cave: 0.6 },
-  lithianGrowl: { reach: 40, near: 5, edge: 15, level: 0.9, gain: [0.85, 1.0], cave: 0.6 },
+  // A Lithian's (render/lithians.js) dinosaur stomp, mastered for a 5 m body: a 3 m one plays it a fifth faster, a 10 m one a quarter slower. And its growl, which also carries its wake and settle grinds. Both dry: no `cave`, since the takes were picked by ear without the cave's echo and smear under it.
+  lithianStep: { reach: 45, near: 4, edge: 20, size: 5, level: 0.35, max: 1.4, deep: 0.4, jitter: 0.04, gain: [0.85, 1.0] },
+  lithianGrowl: { reach: 40, near: 5, edge: 15, level: 0.9, gain: [0.85, 1.0] },
   // A Chimeskink's (render/chimeskinks.js) chimes, carrying through a cave ahead of it, and its other voices.
   chimeskinkChime: { reach: 40, near: 2, edge: 20, level: 0.5, gain: [0.85, 1.0], cave: 0.5 },
   chimeskinkVoice: { reach: 30, near: 2, edge: 12, level: 0.8, gain: [0.85, 1.0], cave: 0.5 },

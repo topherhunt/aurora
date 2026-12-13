@@ -203,6 +203,9 @@ export const GAIT = { walk: STRIDE.walk / CYCLE_S.walk, run: STRIDE.run / CYCLE_
 const RUN_CHANCE = 0.12
 // The legs' swing eases in and out over this long at either end of a scoot; a fleeing spider's eases at GAIT_EASE a second instead, its flight not being planned, and a rear-up eases up and down at REAR_EASE.
 export const AMP_EASE_S = 0.12
+// A spider in a hand flails its legs at this many radians a second, swinging up to this far (the unit frame).
+const SQUIRM_RAD_S = 16
+const SQUIRM_SWING = 0.09
 const GAIT_EASE = 12
 const REAR_EASE = 6
 // A reared spider's pitch, nose up about its seat.
@@ -366,14 +369,34 @@ export class Spiders {
     this.material.onBeforeCompile = (shader) => {
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', '#include <common>\nattribute vec2 aLeg;\nattribute vec2 aGait;')
+        // A negative swing is a spider in a hand (drawn): its body twists about its up axis and rolls, normals with it.
+        .replace(
+          '#include <beginnormal_vertex>',
+          '#include <beginnormal_vertex>\n' +
+            'float squirmTw = aGait.y < 0.0 ? 0.35 * sin( 0.25 * aGait.x ) : 0.0;\n' +
+            'float squirmRl = aGait.y < 0.0 ? 0.25 * sin( 0.18 * aGait.x + 1.0 ) : 0.0;\n' +
+            'mat2 squirmT = mat2( cos( squirmTw ), sin( squirmTw ), -sin( squirmTw ), cos( squirmTw ) );\n' +
+            'mat2 squirmR = mat2( cos( squirmRl ), sin( squirmRl ), -sin( squirmRl ), cos( squirmRl ) );\n' +
+            'objectNormal.xz = squirmT * objectNormal.xz;\n' +
+            'objectNormal.xy = squirmR * objectNormal.xy;'
+        )
         .replace(
           '#include <begin_vertex>',
           '#include <begin_vertex>\n' +
-            // Forward is -Z: a positive swing carries the leg ahead of the body, and it lifts while it is swinging forward.
-            'float legAt = aGait.x + aLeg.x;\n' +
-            'float legSwing = aLeg.y * aGait.y;\n' +
-            'transformed.z -= legSwing * sin( legAt );\n' +
-            'transformed.y += 0.5 * legSwing * max( 0.0, cos( legAt ) );'
+            // Forward is -Z: a positive swing carries the leg ahead of the body, and it lifts while it is swinging forward. Squirming, each leg kicks on its own beat (phased by its bearing off the body) up and down as well as back and forth, and curls in and out.
+            'float legSwing = aLeg.y * abs( aGait.y );\n' +
+            'if ( aGait.y >= 0.0 ) {\n' +
+            '  float legAt = aGait.x + aLeg.x;\n' +
+            '  transformed.z -= legSwing * sin( legAt );\n' +
+            '  transformed.y += 0.5 * legSwing * max( 0.0, cos( legAt ) );\n' +
+            '} else {\n' +
+            '  float legAt = aGait.x + 3.0 * atan( transformed.z, transformed.x );\n' +
+            '  transformed.z -= legSwing * sin( legAt );\n' +
+            '  transformed.y += legSwing * sin( 1.7 * legAt );\n' +
+            '  transformed.xz -= transformed.xz * ( 0.35 * aLeg.y * ( 0.5 + 0.5 * sin( 1.3 * legAt ) ) );\n' +
+            '  transformed.xz = squirmT * transformed.xz;\n' +
+            '  transformed.xy = squirmR * transformed.xy;\n' +
+            '}'
         )
       tierTintSplice(shader, MESH_TIER)
     }
@@ -669,6 +692,13 @@ export class Spiders {
     c.host = null
     this.free.push(c)
     return this.record(c.size, [c.tr, c.tg, c.tb], c.gait)
+  }
+
+  /** A spider record's legs this frame, for hands.js: squirming (a negative swing, the material's), each its own phase off its gait, in bursts. */
+  drawn(name, rec) {
+    if (name !== 'aGait') throw new Error(`Spiders.drawn: no ${name}`)
+    const t = performance.now() / 1000 + rec.attrs.aGait[0]
+    return [SQUIRM_RAD_S * t, -SQUIRM_SWING * (0.65 + 0.35 * Math.sin(1.1 * t))]
   }
 
   /** What a hand holds of a spider `size` across in tint `color`, legs at `gait`: the drawn tier, the shared material, its size's scale. A cave spider taken (render/cave-spiders.js) is held as one too. */

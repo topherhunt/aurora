@@ -1645,6 +1645,7 @@ for (const rule of ['voice', 'villagerVoice']) {
   check([small, big].every((b) => Math.abs(of(b.x).length - 20) <= 1), `a Lithian lands ${FOOTFALLS.lithian.stomp.length} steps a ${small.cycle} s stomp, not four`, `${of(small.x).length} and ${of(big.x).length} in 20 s`)
   check(of(small.x).every((p) => within(p.rate, RATE[0] * 1.227, RATE[1] * 1.227)) && of(big.x).every((p) => within(p.rate, RATE[0] * 0.758, RATE[1] * 0.758)), `a 3 m one steps at 1.23 the one-shot rate, a 10 m one at 0.76 of it, over half an octave apart`, `${Math.min(...of(small.x).map((p) => p.rate)).toFixed(2)} at least and ${Math.max(...of(big.x).map((p) => p.rate)).toFixed(2)} at most`)
   check(Math.min(...of(big.x).map((p) => p.gain)) > Math.max(...of(small.x).map((p) => p.gain)), 'the bigger one is louder')
+  check(steps.every((p) => !p.cave) && RULES.lithianGrowl.cave === undefined, 'a Lithian\'s steps, growls and grinds send nothing into the cave\'s echo')
 }
 {
   // A fiddle inside a house: its own muffled loop, off out of reach, quiet and dull at the edge, loud and clearer at the wall, never clear.
