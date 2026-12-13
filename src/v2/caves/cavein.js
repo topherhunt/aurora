@@ -1,7 +1,9 @@
-// A cave-in: one fixed pile of stones (render/cavein.js builds it) fitted to every choke as tiles across the passage. Pure.
+// A cave-in: one baked pile of stones (cavein-pile.js; render/cavein.js builds it) fitted to every choke as tiles across the passage. Pure.
 //
-// The pile is in unit space: x across [-0.5, 0.5], y from the floor at 0 to the roof at 1, z along the passage, roof-high over z in [-CORE, CORE] and falling to the floor at z = +-ALONG.
-export const CAVEIN = { core: 0.15, along: 1.15 }
+// The pile is in unit space: x across [-0.5, 0.5] wall to wall, y from the floor at 0 to its top at 1, which is the roof, and z along the passage over [-along, along] in y's unit.
+import { PILE } from './cavein-pile.js'
+
+export const CAVEIN = { along: -PILE.z0 / PILE.top }
 // A tile's x, y and z scales stay within ASPECT of each other, so no stone reads as stretched; what that leaves past the passage is buried in its walls or roof. A tile is at most FLANK_MAX metres along per unit, so a tall chamber's pile does not run the length of the passage.
 const ASPECT = 1.6
 const FLANK_MAX = 6
@@ -9,10 +11,11 @@ const FLANK_MAX = 6
 const OVERLAP = 1.08
 const SINK = 0.04
 
-/** The pile's unit height at unit z along the passage. */
-export function caveinHeight(z) {
-  const a = Math.abs(z)
-  return a <= CAVEIN.core ? 1 : Math.max(0, 1 - (a - CAVEIN.core) / (CAVEIN.along - CAVEIN.core))
+/** The farthest unit z, either way along the passage, at which the pile stands at least unit height h. */
+export function caveinReach(h) {
+  let far = 0
+  PILE.profile.forEach((y, i) => { if (y >= h * PILE.top) far = Math.max(far, Math.abs(PILE.z0 + i * PILE.dz)) })
+  return far / PILE.top
 }
 
 /** The tiles that fill a passage `wide` metres wall to wall and `rise` floor to roof: each { u, sx, sy, sz, sink }, u its centre across from the left wall. */

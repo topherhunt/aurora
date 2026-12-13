@@ -1,6 +1,7 @@
 import THREE from './three-instance.js'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
-import { caveinTiers, caveinStones, CAVEIN_LOD_AT } from './v2/render/cavein.js'
+import { caveinTiers, CAVEIN_LOD_AT } from './v2/render/cavein.js'
+import { PILE } from './v2/caves/cavein-pile.js'
 import { CAVEIN, caveinTiles } from './v2/caves/cavein.js'
 import { CULL_M } from './v2/caves/mesh.js'
 import { ROCK_TILE_MEAN } from './textures.js'
@@ -104,8 +105,7 @@ function rebuild() {
   controls.target.set(0, rise / 2, 0)
   camera.position.set(0.15 * wide, 0.45 * rise, 2.2 * CAVEIN.along * tiles[0].sz)
 
-  const stones = caveinStones()
-  stats.textContent = `${tiles.length} tile${tiles.length > 1 ? 's' : ''} of ${tiles[0].sx.toFixed(1)} x ${tiles[0].sy.toFixed(1)} x ${tiles[0].sz.toFixed(1)} m (across, up, along per unit); ${stones.length} stones in the pile (${stones.filter((st) => st.core).length} of them its hidden core); one draw call per tier in use`
+  stats.textContent = `${tiles.length} tile${tiles.length > 1 ? 's' : ''} of ${tiles[0].sx.toFixed(1)} x ${tiles[0].sy.toFixed(1)} x ${tiles[0].sz.toFixed(1)} m (across, up, along per unit); ${PILE.stones.length} stones settled in a ${PILE.wide} m passage to ${PILE.top.toFixed(2)} m high (each stone here ${(tiles[0].sx / PILE.wide).toFixed(2)} x ${(tiles[0].sy / PILE.top).toFixed(2)} its baked size), behind a black sheet through the crest; one draw call per tier in use`
   tierTable.innerHTML = '<tr><th>tier</th><th>stones</th><th>tris / tile</th><th>tris here</th><th>drawn from</th></tr>' + tiers.map((t, i) => `<tr><td>LOD${i}</td><td>${t.stones}</td><td>${t.tris}</td><td>${t.tris * tiles.length}</td><td>${i === 0 ? 0 : (CAVEIN_LOD_AT[i - 1] * size).toFixed(0)} m</td></tr>`).join('')
   const ds = [2, 5, 8, 10, 15, 20, 25, 30, 40, 50, 60, 80, 90]
   const max = tiers[0].tris * tiles.length

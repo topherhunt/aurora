@@ -502,7 +502,7 @@ function relieve(n, edges, nooks, lobes, pools, rand) {
   const nx = Math.ceil((x1 - x0) / cell) + pad + 1, nz = Math.ceil((z1 - z0) / cell) + pad + 1
   const ta = rand() * Math.PI * 2, tilt = big ? rr(0.02, 0.08) : rr(0.04, 0.15)
   // A cavern's mounds and broadest noise scale with its long radius, grow 1 at 70 m.
-  const grow = big ? Math.min(1.2, r / 70) : 1
+  const grow = big ? Math.max(0.7, Math.min(1.2, r / 70)) : 1
   const mounds = Array.from({ length: big ? 10 + Math.floor((n.rx * n.rz) / 120) : 2 + Math.floor(rand() * 4) }, () => {
     const a = rand() * Math.PI * 2, at = Math.sqrt(rand()) * 0.9
     return { x: n.x + Math.cos(a) * at * n.rx, z: n.z + Math.sin(a) * at * n.rz, A: big ? rr(-6, 8) * grow : rr(-1.5, 2), s: big ? rr(6, 20) * grow : rr(1.5, 3.5) }

@@ -8,7 +8,7 @@ import { onRock, rayRock } from './chalk.js'
 import { reliefAt } from './graph.js'
 import { mouthFlare, FLARE_M } from './field.js'
 import { waterBodies } from './walk.js'
-import { CAVEIN, caveinTiles } from './cavein.js'
+import { CAVEIN, caveinReach, caveinTiles } from './cavein.js'
 
 // A stalagmite this tall is a trunk to her.
 export const MITE_BLOCKS = 1.0
@@ -492,7 +492,7 @@ export function placeProps(graph, field, seed) {
       const y = Math.min(col.floor, c === null ? col.floor : c.floor) - t.sink
       out.caveins.push({ x, y, z, yaw: Math.atan2(p.dx, p.dz) + (i % 2) * Math.PI, pitch: i % 2 ? -pitch : pitch, sx: t.sx, sy: t.sy, sz: t.sz })
     })
-    const knee = (CAVEIN.core + (1 - CAVEIN_KNEE / tiles[0].sy) * (CAVEIN.along - CAVEIN.core)) * tiles[0].sz
+    const knee = caveinReach(CAVEIN_KNEE / tiles[0].sy) * tiles[0].sz
     for (const v of [-knee, knee]) {
       const q = alongPts(e.pts, at + v)
       if (q !== null) for (let u = -wide[0]; u <= wide[1]; u += 0.5) block(q.x - q.dz * u, q.z + q.dx * u, 0.4, q.y - 1, q.y + rise)
