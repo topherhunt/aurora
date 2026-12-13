@@ -34,11 +34,11 @@ export const SPIDER = {
   hissS: 0.8,
   pauseS: [1.5, 5],
   deathS: 2.5,
-  giants: 40,
+  giants: 20,
   // Room for this many she lets go besides the seated ones.
   spare: 16,
-  // Crawlers seated per square metre of a room's plan: a cave seats about a thousand, a dozen of them awake about her.
-  perM2: { medium: 0.002, small: 0.006 },
+  // Crawlers seated per square metre of a room's plan: a cave seats about 400.
+  perM2: { medium: 0.001, small: 0.003 },
 }
 // A spider under this span (metres) is small enough to pick up.
 export const PICK_M = 1
@@ -144,7 +144,7 @@ export function inNode(n, a, u) {
   return [n.x + lx * c - lz * s, n.z + lx * s + lz * c]
 }
 
-/** Where the plan seats giants: [{ x, y, z, nx, ny, nz }] on walls and ceilings of its caverns (1 to 3) and chambers (0 to 1) past MOUTH_CLEAR_M in, cave-local; deterministic from the seed. */
+/** Where the plan seats giants: [{ x, y, z, nx, ny, nz }] on walls and ceilings of its caverns (0 to 2) and one in five chambers, past MOUTH_CLEAR_M in, cave-local; deterministic from the seed. */
 export function spiderHomes(plan) {
   const { graph, field, seed } = plan
   const rand = mulberry32((seed ^ 0x51d3) >>> 0)
@@ -152,7 +152,7 @@ export function spiderHomes(plan) {
   const out = []
   for (const n of graph.nodes) {
     if (n.kind !== 'cavern' && n.kind !== 'chamber') continue
-    const count = n.kind === 'cavern' ? 1 + Math.floor(rand() * 3) : rand() < 0.4 ? 1 : 0
+    const count = n.kind === 'cavern' ? Math.floor(rand() * 3) : rand() < 0.2 ? 1 : 0
     for (let k = 0; k < count && out.length < SPIDER.giants; k++) {
       for (let tries = 0; tries < 30; tries++) {
         const a = rand() * Math.PI * 2, u = Math.sqrt(rand()) * 0.7

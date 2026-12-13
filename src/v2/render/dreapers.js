@@ -29,6 +29,9 @@ export const DREAPER = {
   hp: 3 * SINGE.hp,
   followM: 3,
   yellS: 1.5,
+  // A cave cap's ambush (eating.js): `n` summoned pathM by path from her, on their way to her by path without a sound for up to homeS.
+  ambush: { n: 3, pathM: 50 },
+  homeS: 60,
   alarmS: 1.3,
   recoilS: 0.6,
   fleeS: 8,

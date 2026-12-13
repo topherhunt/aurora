@@ -32,20 +32,21 @@ const ladder = (parts) => parts.slice(0, -1).map((_, k) => ({ name: parts.slice(
 // Each group is measured twice (forward, then reverse) unless `once`; its `drill` states
 // once, and only when the group crossed DRILL_MIN_MS.
 
-// The GPU cuts measured alone (_notes/perf-ledger.md), stacked one at a time: 2x MSAA, near trees as cards, the lake, the ground's stipple.
-const STACK = ['msaa2', 'treeMeshes', 'water', 'reflections', 'terrainStipple']
+// The GPU cuts measured alone (_notes/perf-ledger.md), stacked one at a time: near trees as cards, the lake, the ground's stipple.
+const STACK = ['treeMeshes', 'water', 'reflections', 'terrainStipple']
 
-// The default battery (26 steps, about 1:45): whether the frame is held by the GPU or by a floor a fixed distance above the main thread. A GPU cut
-// that stops paying once another is in, and an `animals` saving that appears only on top of a GPU cut, are the floor.
+// The default battery (29 steps, just under two minutes): whether the frame is held by the GPU or by a floor a fixed distance above the main thread. A
+// GPU cut that stops paying once another is in, and an `animals` saving that appears only on top of a GPU cut, are the floor.
 const GPU_GROUPS = [
   { name: 'trees', off: ['trees'], drill: [] },
   // Main thread only (about 1 to 2 ms of it, no fill): worth nothing while the GPU holds the frame.
   { name: 'animals', off: ['animals'], drill: [] },
   { name: 'trees+animals', off: ['trees', 'animals'], drill: [] },
-  // 2 MSAA samples for 4; each sample's `xrSamples` is the GL readback.
-  { name: 'msaa 2x', off: ['msaa2'], drill: [] },
-  { name: 'msaa+cards', off: STACK.slice(0, 2), drill: [] },
-  { name: 'msaa+cards+water', off: STACK.slice(0, 4), drill: [] },
+  // The shipped 2 MSAA samples against 4 (reads NEGATIVE) and against none; each sample's `xrSamples` is the GL readback.
+  { name: 'msaa 4x', off: ['msaa4'], drill: [] },
+  { name: 'msaa off', off: ['msaa0'], drill: [] },
+  { name: 'cards', off: STACK.slice(0, 1), drill: [] },
+  { name: 'cards+water', off: STACK.slice(0, 3), drill: [] },
   { name: 'gpu stack', off: STACK, drill: [] },
   { name: 'gpu stack+animals', off: [...STACK, 'animals'], drill: [] },
   { name: 'rows', off: ROWS, drill: [], once: true },

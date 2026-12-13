@@ -99,7 +99,7 @@ import { WardHum } from './audio/ward-hum.js'
 import { Sheets } from './render/sheets.js'
 import { TREAT, Treats, doorOnRay, nightOf } from './treats.js'
 import { Giants } from './render/giants.js'
-import { Dreapers } from './render/dreapers.js'
+import { DREAPER, Dreapers } from './render/dreapers.js'
 import { Lithians } from './render/lithians.js'
 import { Chimeskinks } from './render/chimeskinks.js'
 import { Rumpuses } from './render/rumpuses.js'
@@ -628,9 +628,13 @@ camera.rotation.order = 'YXZ'
 // Desktop only. In XR three overwrites the camera's local transform with the headset pose (local-floor, under the rig) at every render; the session
 // handlers at the end of the file put the desktop pose back on exit.
 camera.position.y = LOCOMOTION.eyeHeight
-// The `msaa2` row: the sample count it asked for, set at the top of the next XR frame (the one place the XR target is current), and what GL reads back at the
-// top of the frame after that. Read in the rebuild's own frame, GL reports the old count on an incomplete framebuffer.
+// MSAA samples in the headset. three builds every session's target at 4 (`antialias: true`) with no option for less, so each session start asks for a
+// rebuild: 4 over 2 costs 1.4 to 1.6 ms of GPU on a Quest 2 for no difference the user could see (_notes/perf-ledger.md).
+const XR_SAMPLES = 2
+// A sample count asked for (session start, the `msaa4` and `msaa0` rows), set at the top of the next XR frame (the one place the XR target is current),
+// and what GL reads back at the top of the frame after that. Read in the rebuild's own frame, GL reports the old count on an incomplete framebuffer.
 const xrMsaa = { ask: null, set: null, read: null }
+renderer.xr.addEventListener('sessionstart', () => { xrMsaa.ask = XR_SAMPLES })
 // Drawn from the first frame, so the boot's steps show; the world's tick joins once it exists (frameBody).
 renderer.setAnimationLoop((t, frame) => {
   // Each step is tried again on the next frame when this one has no pose, since three leaves the XR target unbound then.
@@ -1412,6 +1416,7 @@ function reviveFrom(load) {
 // Her mouth, in the camera's frame: a little under and ahead of the eyes.
 const MOUTH = new THREE.Vector3(0, -0.07, -0.06)
 const mouthAt = new THREE.Vector3()
+const ambushAt = new THREE.Vector3()
 const biteHand = new THREE.Vector3()
 // The fly agaric's sight: a green flare over each town, mouth and roost within EAT.agaric.m, VISION_UP m above it, the list re-found every VISION_EVERY_S.
 const VISION = { ...FLARE, sparks: 24, rate: 0.5, speed: 2.4, gravity: 0.1, gain: 2.4 }
@@ -1479,7 +1484,12 @@ function eatFrom(key) {
       if (ambience) sound.play('extinguish', { bus: 'near', rate: THREE.MathUtils.randFloat(RATE[0], RATE[1]), gain: 0.7 })
     }
   }
-  if (effect !== null) console.log(`[vitals] the ${what} ${effect === 'douse' ? 'put her torches out' : effect === 'blind' ? 'blinded her' : effect === 'clear' ? 'lit the cave' : 'showed her the cave\'s creatures, ores and gems'}`)
+  if (effect === 'ambush' && dreapers.plan !== null) {
+    const { n, pathM } = DREAPER.ambush
+    camera.getWorldPosition(ambushAt)
+    dreapers.summon(ambushAt.x, player.originPosition().y, ambushAt.z, n, pathM)
+  }
+  if (effect !== null) console.log(`[vitals] the ${what} ${effect === 'douse' ? 'put her torches out' : effect === 'blind' ? 'blinded her' : effect === 'clear' ? 'lit the cave' : effect === 'ambush' ? `called ${DREAPER.ambush.n} dreapers to her${dreapers.plan === null ? ', but she is outside' : ''}` : 'showed her the cave\'s creatures, ores and gems'}`)
   if (heal > 0) { health.heal(heal); console.log(`[vitals] ate a ${what}: +${heal} HP, ${health.hp}`) }
   harm(hurt, `ate a ${what}`)
 }
@@ -1701,7 +1711,7 @@ const QUEST_TOGGLE_ROWS = [
 ]
 
 // Toggles the perf-trace battery drives (perf-suite.js) that have no cell on the panel: one per animal species under the `animals` row, the parts of `townsfolk` and `litter`, the A/B rows (off applies the experiment the key names), and `world` (the scene's render hooks beside `questToggles`).
-const TRACE_ONLY_ROWS = ['world', 'terrainStipple', 'terrainFlat', 'terrainSort', 'terrainLast', 'treeClumps', 'treeMeshes', 'treeCutout', 'msaa2','fish', 'frogs', 'crabs', 'butterflies', 'grasshoppers', 'fireflies', 'spiders', 'wildlife', 'snowmen', 'leafkin', 'dragons', 'townsPeople', 'townsStriders', 'townsFires', 'cardsHalf', 'litterHalf', 'litterDiscard', 'grassHalf', 'grassDiscard', 'litterPebbles', 'litterSticks', 'litterMushrooms', 'litterDeadwood', 'litterBones'].map((key) => ({ key, text: key }))
+const TRACE_ONLY_ROWS = ['world', 'terrainStipple', 'terrainFlat', 'terrainSort', 'terrainLast', 'treeClumps', 'treeMeshes', 'treeCutout', 'msaa4', 'msaa0','fish', 'frogs', 'crabs', 'butterflies', 'grasshoppers', 'fireflies', 'spiders', 'wildlife', 'snowmen', 'leafkin', 'dragons', 'townsPeople', 'townsStriders', 'townsFires', 'cardsHalf', 'litterHalf', 'litterDiscard', 'grassHalf', 'grassDiscard', 'litterPebbles', 'litterSticks', 'litterMushrooms', 'litterDeadwood', 'litterBones'].map((key) => ({ key, text: key }))
 
 // The ground's renderOrder: after every opaque layer at 0, before the boat lids' depth mask (900, boats.js), which must follow all it masks, and the sky (950).
 const GROUND_ORDER = 800
@@ -1741,7 +1751,9 @@ function applyQuestToggle(key) {
     case 'treeMeshes': trees.setCardsOnly(!enabled); break
     // Off, every tree card and leaf is a solid rectangle with no discard in its program: the most any discard-free tree could save.
     case 'treeCutout': trees.setCutout(enabled); break
-    case 'msaa2': xrMsaa.ask = renderer.xr.isPresenting ? (enabled ? 4 : 2) : null; break
+    // Off, the XR target is rebuilt at 4 samples (three's own count) or at none. Read from both rows, since the battery flips one off and the other
+    // back on in the same frame, in either order.
+    case 'msaa4': case 'msaa0': xrMsaa.ask = !renderer.xr.isPresenting ? null : !questToggles.msaa0 ? 0 : !questToggles.msaa4 ? 4 : XR_SAMPLES; break
     case 'terrainWire': terrainWire.visible = enabled; break
     case 'roadLines': if (roadLines) roadLines.visible = enabled; break
     case 'obstacleWire': (obstacleWire ??= new ObstacleWire(scene)).visible = enabled; break
@@ -4249,7 +4261,7 @@ const questToggles = {
   teleport: true, standHeight: true,
   world: true,
   // Trace-only A/B rows: true is the world as it ships.
-  terrainStipple: true, terrainFlat: true, terrainSort: true, terrainLast: true, treeClumps: true, treeMeshes: true, treeCutout: true, msaa2: true,
+  terrainStipple: true, terrainFlat: true, terrainSort: true, terrainLast: true, treeClumps: true, treeMeshes: true, treeCutout: true, msaa4: true, msaa0: true,
 }
 // `world` off draws the dome and what rides on her rig and nothing else, whichever layer added it and whatever its update
 // sets: every other top-level object is hidden for the length of each render of the scene. A row's own switch can miss

@@ -294,7 +294,7 @@ export class PerfTrace {
       // The frame interval no js or render lap explains: compositor, GPU and vsync wait.
       gpuMs: this.gpuMs(),
       waitMs: r2(Math.max(0, mean - this.js / n - this.render / n)),
-      // Proof the `msaa2` row took: `got` is 2 on its steps and 4 on every step after the first of them.
+      // Proof of the MSAA count each step drew at: `got` is 2 as shipped, 4 on the `msaa4` steps and 0 on the `msaa0` steps, `complete` true throughout.
       xrSamples: this.host.xrSamples(),
       stages,
       // The slowest frame of the sample and where its laps went: what a stall was, without a record trace.

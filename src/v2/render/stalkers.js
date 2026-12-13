@@ -2,7 +2,7 @@
 
 import THREE from '../../three-instance.js'
 import { mulberry32, mulberry32s } from '../../sim/mathx.js'
-import { swing } from '../../sim/score.js'
+import { hash32, swing } from '../../sim/score.js'
 import { snap } from '../creature-net.js'
 import { CaveAnchors, CaveHost, FRESH_S, GUESS_S, LAG_MAX_S, RESEND_S, SNAP_M, caveKey, checkAnchor, easing, localPlayers, parseCaveKey } from '../cave-host.js'
 import { buildNet, shortest } from '../caves/route.js'
@@ -16,8 +16,10 @@ export const TICK_S = 0.1
 // On patrol it looks for her and takes its ground no oftener than this.
 export const PATROL_S = 1
 const PATROLLING = new Set(['wander', 'pause', 'return'])
-// States after one player, d.prey: with that player gone from the cave the host sends it back to patrol.
-const HUNTING = new Set(['alarm', 'yell', 'chase'])
+// States after one player, d.prey: with that player gone from the cave the host sends it back to patrol. 'home' is a summoned one's silent way to her by path, seen or not, until it sees her or homeS runs out.
+const HUNTING = new Set(['alarm', 'yell', 'chase', 'home'])
+// A summoned one's id is this or more; one laid from the plan's homes is its index.
+export const SUMMONED = 1000
 const tickOf = (d) => (PATROLLING.has(d.state) ? PATROL_S : TICK_S)
 // The most posts one patrol step may pass.
 const POSTS = 8
@@ -134,9 +136,51 @@ export function within(net, ways, from, limit) {
   return new Set(cost.keys())
 }
 
+/** `n` vertices `pathM` metres by path from `from` over `wayNet`, as far apart as the passages allow: where each way out first passes pathM; short of n of those, the farthest apart of the rest within pathM, half way out or more first; and short of n vertices reached at all, some twice. Two are apart by their paths out from where their ways part, plus the straight line between. */
+export function spreadAround(net, wayNet, from, n, pathM) {
+  const { cost, prev } = shortest(wayNet, from)
+  const tiers = [[], [], []]
+  for (let v = 0; v < cost.length; v++) {
+    if (v === from || cost[v] === Infinity) continue
+    if (cost[v] >= pathM) { if (cost[prev[v]] < pathM) tiers[0].push(v) } else tiers[cost[v] >= pathM / 2 ? 1 : 2].push(v)
+  }
+  const fork = (a, b) => {
+    const up = new Set()
+    for (let v = a; v !== -1; v = prev[v]) up.add(v)
+    let v = b
+    while (!up.has(v)) v = prev[v]
+    return cost[v]
+  }
+  const apart = (a, b) => cost[a] + cost[b] - 2 * fork(a, b) + Math.hypot(net.x[a] - net.x[b], net.y[a] - net.y[b], net.z[a] - net.z[b])
+  const picked = []
+  for (const tier of tiers) {
+    // The tier's pair farthest apart to start, then each the farthest from its nearest already picked.
+    if (picked.length === 0 && tier.length >= 2 && n >= 2) {
+      let best = -1
+      for (let i = 0; i < tier.length; i++) for (let j = i + 1; j < tier.length; j++) {
+        const s = apart(tier[i], tier[j])
+        if (s > best) { best = s; picked[0] = tier[i]; picked[1] = tier[j] }
+      }
+    }
+    while (picked.length < n) {
+      let far = -1, at = -1
+      for (const v of tier) {
+        if (picked.includes(v)) continue
+        const s = picked.length === 0 ? cost[v] : Math.min(...picked.map((u) => apart(u, v)))
+        if (s > far) { far = s; at = v }
+      }
+      if (at === -1) break
+      picked.push(at)
+    }
+  }
+  if (picked.length === 0) throw new Error(`Stalkers: no way out of vertex ${from}`)
+  for (let i = 0; picked.length < n; i++) picked.push(picked[i])
+  return picked
+}
+
 /**
  * One kind's stalkers in the cave she is in. A kind says `_homes(plan, net, ways)` -> [{ at, leash, ... }], the vertex each starts on and the Set it patrols; `_dress(home, rand)`, its own fields for each; `_cry(d, what)` and `_utter(d)`, its voice on 'seen', 'yell', 'cut' and 'dead' and now and then, through _say; and `_draw(dt)`.
- * `c` its numbers: heightM; leashM; walkMps, chaseMps and fleeMps; seeM and eyeM, how far it sees and from what height; hp; followM, how near it comes to the one it follows; yellS, how long it rails at one it saw take a gem; alarmS, recoilS and fleeS; loseS and forgetM, the chase given up once it has not seen her that long or she is that far; turnBack and pause, the odds at each post that it turns round or stands pauseS; mutterS and angryS, the seconds between its utterances on patrol and after her; awakeM.
+ * `c` its numbers: heightM; leashM; walkMps, chaseMps and fleeMps; seeM and eyeM, how far it sees and from what height; hp; followM, how near it comes to the one it follows; yellS, how long it rails at one it saw take a gem; homeS, how long a summoned one makes for her unseen; alarmS, recoilS and fleeS; loseS and forgetM, the chase given up once it has not seen her that long or she is that far; turnBack and pause, the odds at each post that it turns round or stands pauseS; mutterS and angryS, the seconds between its utterances on patrol and after her; awakeM.
  */
 export class Stalkers {
   /** `prefix` its anchors' key prefix and `tallyPrefix` its peers' cut tallies' (null: it cannot be cut); `clips` its clip names, an anchor's phrase indexing them; `cave` the shared CaveHost, or null to be the host alone. */
@@ -156,6 +200,9 @@ export class Stalkers {
     this.tallies = new Map()
     this.mine = new Map()
     this.owedTally = new Set()
+    // Those she summoned, sent before any host has heard of them; how many she has.
+    this.announce = new Set()
+    this.summoned = 0
     // Its mutters' timing and choice, which no peer compares.
     this.voice = mulberry32(0x57a1)
     this.batch = new THREE.Group()
@@ -183,35 +230,58 @@ export class Stalkers {
     this.oy = room.oy
     this.field = room.plan.field
     Object.assign(this, netsOf(room.plan))
-    const net = this.net
-    this.list = this._homes(room.plan, net, this.ways).map((h, i) => {
-      const x = net.x[h.at], z = net.z[h.at], y = this._floor(x, z, net.y[h.at])
-      const rand = mulberry32s((room.plan.seed * 31 + i * 7919) >>> 0)
-      const way = this.ways[h.at][Math.floor(rand() * this.ways[h.at].length)]
-      const heading = Math.atan2(-(net.z[way] - z), net.x[way] - x)
-      const own = this._dress(h, rand)
-      return {
-        id: i, leash: h.leash, rand,
-        // A net vertex it can walk straight to dry; where she stood when the water stopped it, or null; whether the water stopped this step.
-        way: h.at, shore: null, held: false,
-        x, y, z, h: heading, px: x, py: y, pz: z, ph: heading, aim: heading,
-        state: 'wander', until: 0, from: h.at, to: way, path: [this._post(way)], repath: 0, direct: false,
-        hp: this.c.hp, seenAt: -Infinity, hurtAt: -Infinity, deadAt: 0,
-        // Who it is after (a CaveHost `who`, null for none).
-        prey: null,
-        speed: 0, clip: 'walk', cue: 0, clipS: 0, clipAt: 0, clock: rand() * PATROL_S,
-        // Within awakeM of a player this step; its last anchor's signature and when; a local cut's guess against older anchors until; the eased gap to the last anchor landed.
-        awake: false, sentSig: null, sentAt: -Infinity, guessUntil: -Infinity, ex: 0, ey: 0, ez: 0, eh: 0, errAt: -Infinity,
-        // Seconds to its next utterance, and the pitch of its voice.
-        mutter: rand() * this.c.mutterS[1], pitch: 0.8 + 0.35 * rand(),
-        // Fallen, and its body done with.
-        gone: false,
-        ...own,
-      }
-    })
+    this.announce.clear()
+    this.list = this._homes(room.plan, this.net, this.ways).map((h, i) => this._lay(i, h, -1))
     room.group.add(this.batch)
     this._restore()
     for (const a of this.anchors.of(this.prefix, this.plan.seed, this.cave.seconds)) this._land(a, true)
+  }
+
+  /** Stalker `id` from home `h` ({ at, leash, ... }); `home` the vertex a summoned one was called to, -1 for one of the plan's. */
+  _lay(id, h, home) {
+    const net = this.net
+    const x = net.x[h.at], z = net.z[h.at], y = this._floor(x, z, net.y[h.at])
+    const rand = mulberry32s((this.plan.seed * 31 + id * 7919) >>> 0)
+    const way = this.ways[h.at][Math.floor(rand() * this.ways[h.at].length)]
+    const heading = Math.atan2(-(net.z[way] - z), net.x[way] - x)
+    const own = this._dress(h, rand)
+    return {
+      id, home, leash: h.leash, rand,
+      // A net vertex it can walk straight to dry; where she stood when the water stopped it, or null; whether the water stopped this step.
+      way: h.at, shore: null, held: false,
+      x, y, z, h: heading, px: x, py: y, pz: z, ph: heading, aim: heading,
+      state: 'wander', until: 0, from: h.at, to: way, path: [this._post(way)], repath: 0, goal: -1, direct: false,
+      hp: this.c.hp, seenAt: -Infinity, hurtAt: -Infinity, deadAt: 0,
+      // Who it is after (a CaveHost `who`, null for none).
+      prey: null,
+      speed: 0, clip: 'walk', cue: 0, clipS: 0, clipAt: 0, clock: rand() * PATROL_S,
+      // Within awakeM of a player this step; its last anchor's signature and when; a local cut's guess against older anchors until; the eased gap to the last anchor landed.
+      awake: false, sentSig: null, sentAt: -Infinity, guessUntil: -Infinity, ex: 0, ey: 0, ez: 0, eh: 0, errAt: -Infinity,
+      // Seconds to its next utterance, and the pitch of its voice.
+      mutter: rand() * this.c.mutterS[1], pitch: 0.8 + 0.35 * rand(),
+      // Fallen, and its body done with.
+      gone: false,
+      ...own,
+    }
+  }
+
+  /** `n` more of them pathM metres by path from player feet (x, feet, z) world, as far apart as the passages allow, each silently on its way to her (state 'home') and patrolling about where it came to once it gives up. Her own act, sent to the room at once whether or not she is the host. */
+  summon(x, feet, z, n, pathM) {
+    if (this.plan === null) throw new Error(`${this.name}: summoned outside a cave`)
+    const from = nearWay(this.net, this.ways, x, feet - this.oy, z)
+    for (const at of spreadAround(this.net, this.wayNet, from, n, pathM)) {
+      const id = SUMMONED + (hash32(this.cave.me, this.summoned++, Math.floor(this.cave.seconds * 1000)) % 0x3fffffff)
+      const d = this._lay(id, { at, leash: within(this.net, this.ways, at, this.c.leashM) }, at)
+      d.prey = this.cave.me
+      d.state = 'home'
+      d.until = this.now + this.c.homeS
+      d.seenAt = this.now
+      d.path = []
+      d.clock = 0
+      d.awake = true
+      this.list.push(d)
+      this.announce.add(d)
+    }
   }
 
   /** A kind's own state kept between visits, put back as the cave is laid. */
@@ -400,6 +470,12 @@ export class Stalkers {
     return false
   }
 
+  /** Each first point of d.path it is already past on the way to the next behind it. */
+  _ahead(d) {
+    const p = d.path
+    while (p.length >= 2 && Math.hypot(p[1].x - d.x, p[1].z - d.z) < Math.hypot(p[1].x - p[0].x, p[1].z - p[0].z)) this._passed(d)
+  }
+
   /** d.path's first point behind it. */
   _passed(d) {
     const { v } = d.path.shift()
@@ -491,6 +567,10 @@ export class Stalkers {
       case 'flee':
         if ((now >= d.until || !this._follow(d, this.c.fleeMps)) && host) this._toPatrol(d)
         return
+      case 'home':
+        if (host && now >= d.until) { this._toPatrol(d); return }
+        this._chase(d, her, hd, level)
+        return
       case 'chase':
         this._chase(d, her, hd, level)
         return
@@ -514,8 +594,8 @@ export class Stalkers {
   _chase(d, her, hd, level) {
     const now = this.now
     const sees = this._sees(d, her) || (hd < this.c.followM && level)
-    if (sees) d.seenAt = now
-    if (this.host && (now - d.seenAt > this.c.loseS || Math.hypot(hd, her.feet - d.y) > this.c.forgetM)) { this._toPatrol(d); return }
+    if (sees) { d.seenAt = now; if (d.state === 'home') d.state = 'chase' }
+    if (this.host && d.state === 'chase' && (now - d.seenAt > this.c.loseS || Math.hypot(hd, her.feet - d.y) > this.c.forgetM)) { this._toPatrol(d); return }
     if (hd <= this.c.followM && level) {
       this._play(d, 'idle', 0)
       this._face(d, her.x, her.z)
@@ -537,12 +617,14 @@ export class Stalkers {
       d.direct = false
       d.repath = 0
     }
-    if ((now >= d.repath || d.path.length === 0) && this.routes > 0) {
+    // Making for her from afar it keeps its route while she keeps to one vertex: a fresh one each REPATH_S would turn it back to its own vertex each time.
+    const homing = d.state === 'home', at = homing || now >= d.repath || d.path.length === 0 ? nearWay(this.net, this.ways, her.x, her.feet, her.z) : -1
+    if ((homing ? at !== d.goal || d.path.length === 0 : at !== -1) && this.routes > 0) {
       this.routes--
       d.repath = now + REPATH_S
+      d.goal = at
       // With water between it goes round by the net, and on from there as near her as the shore lets it.
       d.direct = sees && dryLine(this.plan, d, feet)
-      const at = nearWay(this.net, this.ways, her.x, her.feet, her.z)
       const r = this._route(d, (cost) => (cost[at] === Infinity ? -1 : at))
       if (r === null) {
         if (sees) this._ashore(d, her)
@@ -550,6 +632,7 @@ export class Stalkers {
         return
       }
       d.path = sees && d.way === at ? [] : r.path
+      this._ahead(d)
       d.path.push(feet)
     }
     this._follow(d, this.c.chaseMps)
@@ -629,27 +712,28 @@ export class Stalkers {
     if (this.plan === null) return
     const seconds = this.cave.seconds
     for (const key of this.owedTally) {
-      const d = this.list[parseCaveKey(key)[1]]
+      const id = parseCaveKey(key)[1], d = this.list.find((q) => q.id === id)
       const a = checkAnchor([key, seconds, snap(d.x), snap(d.y), snap(d.z), 0, 0, 'cut', null, this.mine.get(key)], this.name)
       this.anchors.put(a)
       into.push(a)
     }
     this.owedTally.clear()
-    if (!this.host) return
     for (const d of this.list) {
-      if (!d.awake || (d.sentSig === null && this._quiet(d))) continue
+      const told = this.announce.has(d)
+      if (!told && (!this.host || !d.awake || (d.sentSig === null && this._quiet(d)))) continue
       const sig = `${d.state} ${d.clip} ${d.clipAt} ${d.hp} ${d.to} ${d.prey}${this._sig(d)}`
-      if (sig === d.sentSig && (d.state === 'dead' || d.state === 'rest' || seconds - d.sentAt < RESEND_S)) continue
+      if (!told && sig === d.sentSig && (d.state === 'dead' || d.state === 'rest' || seconds - d.sentAt < RESEND_S)) continue
       d.sentSig = sig
       d.sentAt = seconds
       const a = checkAnchor([
         caveKey(this.prefix, this.plan.seed, d.id), seconds, snap(d.x), snap(d.y), snap(d.z), snap(d.h), this.clips.indexOf(d.clip), d.state, null,
-        d.rand.s, snap(d.clock), snap(d.until - this.now), d.hp, d.prey ?? -1, d.from, d.to, d.way, snap(d.speed), snap(d.clipS), snap(this.now - d.clipAt),
+        d.rand.s, snap(d.clock), snap(d.until - this.now), d.hp, d.prey ?? -1, d.from, d.to, d.way, snap(d.speed), snap(d.clipS), snap(this.now - d.clipAt), d.home,
         ...this._fields(d),
       ], this.name)
       this.anchors.put(a)
       into.push(a)
     }
+    this.announce.clear()
   }
 
   /** For CreatureNet: a peer's anchor or tally, kept for when she enters its cave and landed now if she is in it. */
@@ -658,11 +742,16 @@ export class Stalkers {
     if (this.plan !== null) this._land(a, false)
   }
 
-  /** Anchor `a` on its stalker, or a cut tally counted; `replay` one kept from before she came in. Only the host acts on a tally, and only a fresh one; a host's own sim is the truth, so it takes an anchor only on a replay. */
+  /** Anchor `a` on its stalker, a summoned one laid, or a cut tally counted; `replay` one kept from before she came in. Only the host acts on a tally, and only a fresh one; a host's own sim is the truth, so it takes an anchor only on a replay or for one summoned it has not met. */
   _land(a, replay) {
     const [seed, id, who] = parseCaveKey(a[0])
     if (seed !== this.plan.seed.toString(36)) return
-    const d = this.list[id]
+    let d = this.list.find((q) => q.id === id)
+    const born = d === undefined && who === null && id >= SUMMONED
+    if (born) {
+      const at = a[20]
+      this.list.push((d = this._lay(id, { at, leash: within(this.net, this.ways, at, this.c.leashM) }, at)))
+    }
     if (d === undefined) throw new Error(`${this.name}: an anchor for ${id}, of ${this.list.length}`)
     const age = Math.max(0, this.cave.seconds - a[1])
     if (who !== null) {
@@ -671,10 +760,10 @@ export class Stalkers {
       if (delta > 0 && this.host && !replay && age <= FRESH_S) this.hurt(id, delta, who)
       return
     }
-    if (this.host && !replay) return
+    if (this.host && !replay && !born) return
     if (this.now < d.guessUntil && a[12] > d.hp) return
     this._at(d, _was)
-    const was = d.state, hp = d.hp, fresh = !replay && age <= FRESH_S
+    const was = d.state, hp = d.hp, fresh = !replay && age <= FRESH_S, route = d.path
     d.x = d.px = a[2]; d.y = d.py = a[3]; d.z = d.pz = a[4]; d.h = d.ph = d.aim = a[5]
     d.state = a[7]
     d.rand.s = a[9]
@@ -696,6 +785,8 @@ export class Stalkers {
     d.repath = 0
     d.path = []
     if (d.state === 'wander') d.path = [this._post(d.to)]
+    // Making for her it keeps its own route, the host's too while she keeps to one vertex.
+    else if (d.state === 'home' && was === 'home' && !born) { d.path = route; this._ahead(d) }
     else if ((d.state === 'return' || d.state === 'flee') && d.to !== -1) {
       const r = this._route(d, (cost) => (cost[d.to] === Infinity ? -1 : d.to))
       if (r !== null) d.path = r.path

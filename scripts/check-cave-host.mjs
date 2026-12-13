@@ -11,6 +11,7 @@ import { rayRock } from '../src/v2/caves/chalk.js'
 import { SINGE } from '../src/v2/singe.js'
 import { CaveHost } from '../src/v2/cave-host.js'
 import { DREAPER, Dreapers } from '../src/v2/render/dreapers.js'
+import { SUMMONED } from '../src/v2/render/stalkers.js'
 import { CLIPS as LITHIAN_CLIPS, LITHIAN, Lithians } from '../src/v2/render/lithians.js'
 import { CLIPS as SKINK_CLIPS, CHIMESKINK, Chimeskinks } from '../src/v2/render/chimeskinks.js'
 
@@ -115,6 +116,35 @@ const eyeOf = (pl) => ({ x: pl.x, y: pl.y, z: pl.z })
   check(d.hp === hp - SINGE.hp && (d.state === 'recoil' || d.state === 'flee'), 'the host counts the peer\'s cut', `hp ${d.hp}, ${d.state}`)
   for (let t = 0; t < 3; t += DT) frame(p, farA, at, step)
   check(e.hp === d.hp && e.state === d.state, 'and the peer holds to the host after', `${e.hp} ${e.state} / ${d.hp} ${d.state}`)
+}
+
+// A cave cap's ambush eaten by the peer: its dreapers are on the host at once where she called them, the host brings them to her alike on both, and a client coming in after lays them from the anchors kept.
+{
+  const p = pair((cave) => new Dreapers({ draw: false, cave }))
+  const { A, B } = p
+  for (const c of [A, B]) for (const o of c.list) o.state = 'dead'
+  const v = B.list[0].way, at = { x: B.net.x[v], y: B._floor(B.net.x[v], B.net.z[v], B.net.y[v]), z: B.net.z[v] }
+  const farA = { x: at.x + 40, y: -500, z: at.z }
+  const step = (c, pl) => c.simulate(DT, eyeOf(pl), pl.feet)
+  frame(p, farA, at, step)
+  B.summon(at.x, at.y + OY, at.z, DREAPER.ambush.n, DREAPER.ambush.pathM)
+  const mine = B.list.filter((d) => d.id >= SUMMONED)
+  frame(p, farA, at, step)
+  const theirs = mine.map((e) => A.list.find((d) => d.id === e.id))
+  check(mine.length === DREAPER.ambush.n && theirs.every((d, i) => d !== undefined && d.state === 'home' && d.prey === who.b && Math.hypot(d.x - mine[i].x, d.z - mine[i].z) < 0.6), 'the peer\'s ambush is on the host at once, where she called it')
+  let gap = 0
+  for (let t = 0; t < 40; t += DT) {
+    frame(p, farA, at, step)
+    if (t > 1) for (let i = 0; i < mine.length; i++) gap = Math.max(gap, Math.hypot(theirs[i].x - mine[i].x, theirs[i].z - mine[i].z))
+  }
+  check(theirs.every((d, i) => d.state === 'chase' && d.clip === 'idle' && mine[i].state === 'chase' && Math.hypot(d.x - at.x, d.z - at.z) <= DREAPER.followM + 0.5), 'the host brings them to her, and both see them stand about her', theirs.map((d, i) => `${d.state} ${d.clip} / ${mine[i].state}`).join(', '))
+  check(gap < 0.6, 'the peer\'s ambush keeps within a step of the host\'s', `${gap.toFixed(2)} m at worst`)
+  const C = new Dreapers({ draw: false, cave: new CaveHost() })
+  C.cave.set(C.cave.whoOf('cccc'), false, [], p.t)
+  for (const a of A.anchors.map.values()) C.apply(a)
+  C.setCave(room())
+  const late = theirs.map((d) => C.list.find((q) => q.id === d.id))
+  check(late.every((q, i) => q !== undefined && q.state === theirs[i].state && Math.hypot(q.x - theirs[i].x, q.z - theirs[i].z) < 0.6), 'a client coming in after finds them where they stand')
 }
 
 // Lithians: B by a sleeper wakes it on A, and both see it wake and wander alike.

@@ -14,8 +14,8 @@ export const EAT = {
   chanterelle: { s: 300, inS: 3, outS: 3, m: 10, rgba: [0, 0, 0, 0.45] },
   // The ghost cap (skeletons.js grows it by the bone-folk): pale and floaty, falls free and her lob under `lift` of gravity.
   ghost: { s: 15, inS: 2, outS: 3, lift: 0.25, rgba: [0.78, 0.9, 1, 0.24] },
-  // A cave cap (cave-caps.js): its harm, and one of `effects` at random: her lit torches put out, blind under black, the cave lit as when she flies, or sparks over every creature, ore and gem.
-  cavecap: { effects: ['douse', 'blind', 'clear', 'sparks'], s: 60, inS: 3, outS: 3, rgba: [0, 0, 0, 1] },
+  // A cave cap (cave-caps.js): its harm, and one of `effects` at random: her lit torches put out, blind under black, the cave lit as when she flies, sparks over every creature, ore and gem, or dreapers summoned about her (DREAPER.ambush).
+  cavecap: { effects: ['douse', 'blind', 'clear', 'sparks', 'ambush'], s: 60, inS: 3, outS: 3, rgba: [0, 0, 0, 1] },
   pulseHz: 0.6,
 }
 
@@ -81,7 +81,7 @@ export class Effects {
     if (rec.kind === 'ghostcap') { this.ghost = this.t; return { heal: 0, harm: 0, sound: 'zoomBack', effect: null } }
     if (rec.kind === 'cavecap') {
       const effect = EAT.cavecap.effects[Math.floor(rand() * EAT.cavecap.effects.length)]
-      if (effect !== 'douse') this.cave[effect] = this.t
+      if (effect !== 'douse' && effect !== 'ambush') this.cave[effect] = this.t
       return { heal: 0, harm: EAT.harm, sound: null, effect }
     }
     if (rec.kind !== 'mushroom') return { heal: EAT.heal, harm: 0, sound: null, effect: null }

@@ -12,7 +12,7 @@ import { columnAt } from '../src/v2/caves/props.js'
 import { rayRock } from '../src/v2/caves/chalk.js'
 import { SINGE } from '../src/v2/singe.js'
 import { CLIPS, COATS, DREAPER, Dreapers, MAX_DRAWN, dreaperHomes } from '../src/v2/render/dreapers.js'
-import { PATROL_S } from '../src/v2/render/stalkers.js'
+import { PATROL_S, SUMMONED, spreadAround } from '../src/v2/render/stalkers.js'
 
 let failures = 0
 function check(ok, title, detail = '') {
@@ -239,6 +239,50 @@ const pick = (ds) => {
   check(d.state === 'chase', 'then it follows her', d.state)
 }
 
+// A cave cap's ambush, on a made net: four 80 m arms from her, one forking at 40 m. Called 50 m out they come by three arms, not two by the forked one; on a 30 m corridor with her in the middle, three spots apart, two at its ends.
+{
+  const xs = [0], zs = [0], adj = [[]]
+  const link = (a, b) => { const w = Math.hypot(xs[a] - xs[b], zs[a] - zs[b]); adj[a].push([b, w]); adj[b].push([a, w]) }
+  const arm = (from, dx, dz, m) => {
+    let last = from
+    for (let r = 5; r <= m; r += 5) { xs.push(xs[from] + dx * r); zs.push(zs[from] + dz * r); adj.push([]); link(last, xs.length - 1); last = xs.length - 1 }
+  }
+  arm(0, 1, 0, 80); arm(0, 0, 1, 80); arm(0, -1, 0, 80); arm(0, 0, -1, 80)
+  arm(8, 0.6, 0.8, 40)
+  const star = { x: xs, y: xs.map(() => 0), z: zs, adj }
+  const { cost, prev } = shortest(star, 0)
+  const armOf = (v) => { while (prev[v] !== 0) v = prev[v]; return v }
+  const got = spreadAround(star, star, 0, 3, 50)
+  check(got.every((v) => cost[v] === 50) && new Set(got.map(armOf)).size === 3, 'an ambush comes by three ways out, each 50 m off by path', got.map((v) => `${cost[v]} m by ${armOf(v)}`).join(', '))
+  const line = { x: [0, 5, 10, 15, 20, 25, 30], y: [0, 0, 0, 0, 0, 0, 0], z: [0, 0, 0, 0, 0, 0, 0], adj: [0, 1, 2, 3, 4, 5, 6].map((v) => [v - 1, v + 1].filter((u) => u >= 0 && u <= 6).map((u) => [u, 5])) }
+  const short = spreadAround(line, line, 3, 3, 50)
+  check(new Set(short).size === 3 && short.includes(0) && short.includes(6), 'where no way runs 50 m, it comes as far apart as the passages go', short.join(' '))
+}
+
+// A cave cap's ambush in each cave: they make for her without a sound, unseen, and stand about her.
+for (const plan of plans) {
+  const ds = new Dreapers({ draw: false })
+  ds.setCave(room(plan))
+  for (const d of ds.list) d.state = 'dead'
+  const v = ds.list[0].way, at = { x: ds.net.x[v], y: ds._floor(ds.net.x[v], ds.net.z[v], ds.net.y[v]), z: ds.net.z[v] }
+  const w = her(at.x, at.y + OY, at.z)
+  ds.simulate(DT, w.eye, w.feet)
+  const before = ds.list.length
+  ds.summon(at.x, at.y + OY, at.z, DREAPER.ambush.n, DREAPER.ambush.pathM)
+  const come = ds.list.slice(before)
+  check(come.length === DREAPER.ambush.n && come.every((d) => d.id >= SUMMONED && d.state === 'home' && d.prey === ds.cave.me) && new Set(come.map((d) => d.id)).size === come.length, `seed ${plan.seed}: an ambush calls ${DREAPER.ambush.n} dreapers, each after her`, come.map((d) => d.id).join(' '))
+  ds.voices([])
+  let t = 0, quiet = 0
+  for (; t < 45 && !come.every((d) => d.state === 'chase' && d.clip === 'idle'); t += DT) {
+    ds.simulate(DT, w.eye, w.feet)
+    const said = ds.voices([]).length
+    if (come.every((d) => d.state === 'home')) quiet += said
+  }
+  const off = come.map((d) => Math.hypot(d.x - at.x, d.z - at.z))
+  check(quiet === 0, `seed ${plan.seed}: they come without a sound`)
+  check(off.every((m) => m <= DREAPER.followM + 0.5), `seed ${plan.seed}: and stand about her`, `${t.toFixed(1)} s, ${off.map((m) => m.toFixed(1)).join(' ')} m off`)
+}
+
 // Water: lured with her in a pool or river within its sight, or cut so it flees past one, it never steps in; it waits at the shore while she stays, and it does not take fright at her over and over.
 for (const plan of plans) {
   const net = buildNet(plan.graph)
@@ -323,7 +367,7 @@ for (const plan of plans) {
   ds.freePuppets = Array.from({ length: MAX_DRAWN }, puppet)
   const one = ds.list[0]
   ds.list = Array.from({ length: MAX_DRAWN + 1 }, (_, id) => ({ ...one, id, body: { ...one.body } }))
-  const put = (d, x) => { d.x = d.px = ds.her.x + x }
+  const put = (d, x) => { d.x = d.px = ds.her.x + x; d.y = d.py = ds.her.y; d.z = d.pz = ds.her.z }
   ds.list.forEach((d, i) => put(d, i < MAX_DRAWN ? 2 + i : 1e4))
   ds._draw(DT)
   const full = ds.list.filter((d) => d.puppet !== null).length

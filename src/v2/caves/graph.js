@@ -85,25 +85,25 @@ export function buildGraph({ seed, entries }) {
   const fromMouth = (n) => Math.min(...nodes.filter((m) => m.kind === 'mouth').map((m) => Math.hypot(m.x - n.x, m.z - n.z)))
   const body = nodes.filter((n) => n.kind === 'junction' && !throats.includes(n))
   const byFar = [...body].sort((a, b) => fromMouth(b) - fromMouth(a))
-  // The first, where there is room, is a great cavern (§3): 60 to 400 m long, its roof out of a torch's sight, kept 70 m clear of every mouth.
+  // The first, where there is room, is a great cavern (§3): 60 to 200 m long, its roof out of a torch's sight, kept 70 m clear of every mouth.
   const caverns = []
   for (const n of byFar) {
     if (caverns.length >= 1 + Math.floor(want / 40)) break
     if (fromMouth(n) < 110 || caverns.some((c) => Math.hypot(c.x - n.x, c.z - n.z) < 160 + Math.max(c.rx, c.rz))) continue
     n.kind = 'cavern'
     n.rot = rand() * Math.PI
-    const len = 30 + 170 * rand() ** 1.3
+    const len = 30 + 70 * rand() ** 1.3
     if (caverns.length === 0 && fromMouth(n) - 70 >= 30) {
       n.great = true
-      n.rx = Math.min(len, fromMouth(n) - 70); n.rz = Math.max(24, n.rx * rr(0.35, 0.7)); n.h = rr(55, 90)
+      n.rx = Math.min(len, fromMouth(n) - 70); n.rz = Math.max(24, n.rx * rr(0.4, 0.75)); n.h = rr(40, 65)
     } else {
       n.rx = rr(34, 50); n.rz = rr(28, 42); n.h = rr(45, 70)
-      // A pool's cavern is two to four times the size, as far as the mouths and the caverns before it leave room.
+      // A pool's cavern is up to twice the size, as far as the mouths and the caverns before it leave room.
       n.pool = rand() < 0.65
       if (n.pool) {
         const room = Math.min(fromMouth(n) - 70, ...caverns.map((c) => Math.hypot(c.x - n.x, c.z - n.z) - Math.max(c.rx, c.rz) - 40))
-        const k = Math.max(1, Math.min(rr(2, 4), room / Math.max(n.rx, n.rz)))
-        n.rx *= k; n.rz *= k; n.h = Math.min(100, n.h * Math.sqrt(k))
+        const k = Math.max(1, Math.min(rr(1.25, 2), room / Math.max(n.rx, n.rz)))
+        n.rx *= k; n.rz *= k; n.h = Math.min(80, n.h * Math.sqrt(k))
       }
     }
     caverns.push(n)
@@ -487,47 +487,54 @@ const RELIEF_SLOPE = 0.6
 
 /**
  * Rolls node n's floor relief, `n.relief = { x0, z0, nx, nz, cell, v, lo }`, v the metres over the nominal floor per grid corner over the node and its lobes, lo its least.
- * A tilt and mounds, held to zero where passages meet the rim (and under a drop's lip, so the fall stays over her reach), and out of a dish. A great cavern's is rolled bigger and rough, with a channel down its length, its hills free to run on up into its wall (its grid reaches past its shape octaves' carve, field.js); each hollow in it deep enough is pushed to `pools`.
+ * A tilt and mounds, held to zero where passages meet the rim (and under a drop's lip, so the fall stays over her reach), and out of a dish. A cavern's is a chamber's grown with its size, with noise octaves over it, its hills free to run on up into its wall (its grid reaches past its shape octaves' carve, field.js): a cap faded toward the rim would leave a lip and a ditch round it. A cavern's dish is carved here, not in field.js, its rim warped off the ellipse and its shore lifted, so the bank is not floor at the water's level with hills stood on it. A great cavern's adds a channel down its length, and each hollow in it deep enough is pushed to `pools`.
  */
 function relieve(n, edges, nooks, lobes, pools, rand) {
   const rr = (a, b) => a + (b - a) * rand()
-  const great = n.great === true
+  const great = n.great === true, big = n.kind === 'cavern'
   const mine = lobes.filter((l) => l.node === n.i)
   const r = Math.max(n.rx, n.rz)
   let x0 = n.x - r, x1 = n.x + r, z0 = n.z - r, z1 = n.z + r
   for (const l of mine) { const lr = Math.max(l.rx, l.rz); x0 = Math.min(x0, l.x - lr); x1 = Math.max(x1, l.x + lr); z0 = Math.min(z0, l.z - lr); z1 = Math.max(z1, l.z + lr) }
   const cell = RELIEF_CELL
-  const pad = great ? 18 : 2
+  const pad = big ? 18 : 2
   x0 = Math.floor(x0) - pad; z0 = Math.floor(z0) - pad
   const nx = Math.ceil((x1 - x0) / cell) + pad + 1, nz = Math.ceil((z1 - z0) / cell) + pad + 1
-  const ta = rand() * Math.PI * 2, tilt = great ? rr(0.02, 0.08) : rr(0.04, 0.15)
-  const mounds = Array.from({ length: great ? 10 + Math.floor((n.rx * n.rz) / 120) : 2 + Math.floor(rand() * 4) }, () => {
+  const ta = rand() * Math.PI * 2, tilt = big ? rr(0.02, 0.08) : rr(0.04, 0.15)
+  // A cavern's mounds and broadest noise scale with its long radius, grow 1 at 70 m.
+  const grow = big ? Math.min(1.2, r / 70) : 1
+  const mounds = Array.from({ length: big ? 10 + Math.floor((n.rx * n.rz) / 120) : 2 + Math.floor(rand() * 4) }, () => {
     const a = rand() * Math.PI * 2, at = Math.sqrt(rand()) * 0.9
-    return { x: n.x + Math.cos(a) * at * n.rx, z: n.z + Math.sin(a) * at * n.rz, A: great ? rr(-6, 8) : rr(-1.5, 2), s: great ? rr(6, 20) : rr(1.5, 3.5) }
+    return { x: n.x + Math.cos(a) * at * n.rx, z: n.z + Math.sin(a) * at * n.rz, A: big ? rr(-6, 8) * grow : rr(-1.5, 2), s: big ? rr(6, 20) * grow : rr(1.5, 3.5) }
   })
   const chan = great ? channel(n, rand) : null
-  const capOf = (x, z) => 0.25 * n.h * (great ? 1 : Math.min(1, 1.6 * Math.max(0, 1 - rhoOf(n, { x, z }) ** 2)))
+  const capOf = (x, z) => 0.25 * n.h * (big ? 1 : Math.min(1, 1.6 * Math.max(0, 1 - rhoOf(n, { x, z }) ** 2)))
+  const bowl = big && n.dish > 0 ? new Float32Array(nx * nz) : null
+  const lift = bowl === null ? 0 : 3 * grow
   // Not from `rand`: this stream feeds every node after this one.
-  const rough = great ? new Noise3(Math.imul(Math.floor(n.x * 131 + n.z * 71), 0x9e3779b1) ^ 0x6c1e) : null
+  const rough = big ? new Noise3(Math.imul(Math.floor(n.x * 131 + n.z * 71), 0x9e3779b1) ^ 0x6c1e) : null
   const floored = (x, z) => rhoOf(n, { x, z }) < 0.95 || mine.some((l) => rhoOf(l, { x, z }) < 0.95)
   const P = new Float32Array(nx * nz), N = new Float32Array(nx * nz)
   for (let k = 0; k < nz; k++) for (let i = 0; i < nx; i++) {
     const x = x0 + i * cell, z = z0 + k * cell
-    let v = tilt * ((x - n.x) * Math.cos(ta) + (z - n.z) * Math.sin(ta))
+    let v = lift + tilt * ((x - n.x) * Math.cos(ta) + (z - n.z) * Math.sin(ta))
     for (const m of mounds) v += m.A * Math.exp(-((x - m.x) ** 2 + (z - m.z) ** 2) / (2 * m.s * m.s))
-    if (rough !== null) v += 2.4 * rough.at2(x * 0.035, z * 0.035) + 1.4 * (1 - 2 * Math.abs(rough.at2(x * 0.1 + 13, z * 0.1))) + 0.6 * rough.at2(x * 0.28 + 5, z * 0.28)
+    if (rough !== null) v += 5 * grow * rough.at2((x * 1.5) / r + 31, (z * 1.5) / r) + 2.4 * rough.at2(x * 0.035, z * 0.035) + 1.4 * (1 - 2 * Math.abs(rough.at2(x * 0.1 + 13, z * 0.1))) + 0.6 * rough.at2(x * 0.28 + 5, z * 0.28)
     if (chan !== null) { const d = lineDist(chan.pts, x, z); if (d < chan.w) v = Math.min(v, -chan.depth) }
     const c = k * nx + i
+    const rho = rhoOf(n, { x, z })
+    const rw = bowl === null ? rho : rho * Math.max(0.85, 1 + 0.2 * rough.at2((x * 1.2) / r + 7, (z * 1.2) / r - 3) + 0.08 * rough.at2((x * 4) / r - 9, (z * 4) / r))
+    if (bowl !== null) bowl[c] = n.dish * Math.max(0, 1 - (rw * rw) / 0.4356)
     P[c] = Math.min(Math.max(v, 0), capOf(x, z))
     // Hollows only where there is floor, so every basin holds its water in air.
     N[c] = n.dish > 0 || !floored(x, z) ? 0 : Math.max(-v, 0)
-    if (n.dish > 0 && rhoOf(n, { x, z }) < 0.7) P[c] = 0
+    if (n.dish > 0 && rw < 0.7) P[c] = 0
     if (i === 0 || k === 0 || i === nx - 1 || k === nz - 1) P[c] = N[c] = 0
   }
   // Level where a passage or nook crosses the rim band, and under a drop's whole line in. Hollows keep out from under a passage's whole line in any room: its floor runs level to the centre, and over a hollow it is a ledge (in a great cavern, wherever the wall's octaves stand a pillar beside it).
   const lines = [...edges.filter((e) => e.a === n.i || e.b === n.i).map((e) => ({ pts: e.pts, drop: e.kind === 'drop' })), ...nooks.filter((o) => o.node === n.i).map((o) => ({ pts: o.pts, drop: false }))]
   for (const { pts, drop } of lines) for (const q of pts) {
-    const rho = rhoOf(n, q), rim = drop || rho >= (great ? 0.8 : 0.55)
+    const rho = rhoOf(n, q), rim = drop || rho >= (big ? 0.8 : 0.55)
     if (rho > 1.6) continue
     const reach = q.w + (drop ? 2.5 : 1)
     for (let k = Math.max(0, Math.floor((q.z - reach - z0) / cell)); k <= Math.min(nz - 1, Math.ceil((q.z + reach - z0) / cell)); k++) {
@@ -542,7 +549,7 @@ function relieve(n, edges, nooks, lobes, pools, rand) {
   slopeLimit(N, nx, nz, RELIEF_SLOPE * cell)
   const v = new Float32Array(nx * nz)
   let lo = 0
-  for (let c = 0; c < v.length; c++) { v[c] = P[c] - N[c]; lo = Math.min(lo, v[c]) }
+  for (let c = 0; c < v.length; c++) { v[c] = P[c] - N[c] - (bowl === null ? 0 : bowl[c]); lo = Math.min(lo, v[c]) }
   n.relief = { x0, z0, nx, nz, cell, v, lo }
   if (great) hollows(n, pools, floored)
 }

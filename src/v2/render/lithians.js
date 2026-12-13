@@ -453,8 +453,8 @@ export class Lithians extends Stalkers {
   _sig(d) { return d.woke ? ' w' : '' }
   _fields(d) { return [snap(this.wall() - d.stirredAt), d.woke ? 1 : 0] }
   _landKind(d, a, restart) {
-    d.stirredAt = this.wall() - a[20]
-    d.woke = a[21] === 1
+    d.stirredAt = this.wall() - a[21]
+    d.woke = a[22] === 1
     d.mps = LITHIAN.stompPerM * d.size
     if (!restart) return
     d.cues = CUES[d.clip] === undefined ? null : CUES[d.clip]
