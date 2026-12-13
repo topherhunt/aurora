@@ -909,9 +909,9 @@ export class CaveRoom {
     }, (i, s, d, prev) => bandTier(ROCK_LOD_AT, ROCK_LOD_HYSTERESIS, d / s, prev), new THREE.Vector3(mm.width, mm.height, mm.depth))
     // A cave-in (render/cavein.js) wears the rock at the middle of its passage; its geometries are shared by every room, so cloned for the ladder's own row attributes.
     this._ladder(['caveins'], caveinTiers().map((t) => [t.geometry.clone(), this.pileMaterial]), props.caveins, (c) => {
-      set(c.x, c.y, c.z, c.yaw, c.pitch, 0, c.sx, c.sy, c.sz)
+      set(c.x, c.y, c.z, c.yaw, c.tiltX, c.tiltZ, c.sx, c.sy, c.sz)
       return stoneLit(c.x, c.y + c.sy / 2, c.z, 0.5)
-    }, (i, s, d, prev) => bandTier(CAVEIN_LOD_AT, CAVEIN_LOD_HYSTERESIS, d / s, prev), new THREE.Vector3(1, 1, 2 * CAVEIN.along))
+    }, (i, s, d, prev) => bandTier(CAVEIN_LOD_AT, CAVEIN_LOD_HYSTERESIS, d / s, prev), new THREE.Vector3(2 * CAVEIN.radius, 1, 2 * CAVEIN.radius))
     const pebble = buildPebble(), ph = pebble.userData.rock.measured.height
     const small = [...props.pebbles, ...props.boulders.filter((b) => 2 * b.r < BOULDER_FROM).map((b) => ({ ...b, y: b.y + 0.3 * b.r, s: 2 * b.r }))]
     const pebbleReach = Float32Array.from(small, (p) => Math.min(PEBBLE_REACH, REACH_SIZES * p.s))

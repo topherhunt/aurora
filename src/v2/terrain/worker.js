@@ -29,7 +29,7 @@ import { TileStore } from '../../v3/tiles.js'
 //   worker -> main   { type: 'ready' }
 //                    { type: 'layered',  epoch, bakeMs }
 //                    { type: 'relieved', epoch, ms }
-//                    { type: 'chunk',    key, epoch, positions, normals, colors, indices, minY, maxY, skirtDepth, ms }
+//                    { type: 'chunk',    key, epoch, positions, normals, colors, indices, minY, maxY, err, skirtDepth, ms }
 //
 // `height`, `tile` and `untile` have no reply. Messages from one port arrive in
 // order, so a chunk request posted after a patch, or after a tile, is meshed against
@@ -264,6 +264,7 @@ self.onmessage = (e) => {
         indices: r.indices,
         minY: r.minY,
         maxY: r.maxY,
+        err: r.err,
         skirtDepth: r.skirtDepth,
         ms: performance.now() - t0,
       },

@@ -14,6 +14,8 @@
 
 import {
   LOD,
+  ROUGH,
+  ERR_MIN_CELL,
   MIN_TRI_DEG,
   MAX_TRI_DEG,
   VIEW_HALF_ANGLE,
@@ -66,7 +68,7 @@ function nodeBounds(key) {
       if (h > maxY) maxY = h
     }
   }
-  return { minY, maxY }
+  return { minY, maxY, err: null }
 }
 
 // Lazily-populated bounds table, shaped like the Map terrain-v2.js will hold.
@@ -345,6 +347,52 @@ export async function run() {
     )
     check(below > 10, 'at MAX_TRI_DEG the tree still subdivides', `${below} leaves`)
     check(above === 1, 'one step past the cliff the whole world is a single chunk', `${above} leaf`)
+  }
+
+  // --- 3b. roughness ---------------------------------------------------------
+  //
+  // quadtree-v2.js ROUGH. The stand-in's err is null everywhere, which is the plain cell rule; here every measurable node is given the same err/cell ratio, scaled to land r at its clamps, and the selection must move the right way, only beyond farM, and never past the MIN_TRI_DEG pool floor.
+
+  console.log('\nroughness (ROUGH)')
+  {
+    const withErr = (f) => ({
+      get(key) {
+        const b = info.get(key)
+        const cell = WORLD_SIZE / (1 << unpackKey(key).depth) / CHUNK_RES
+        return { ...b, err: cell < ERR_MIN_CELL ? null : f * ROUGH.rho * cell }
+      },
+    })
+    const rough = withErr(4)
+    const flat = withErr(0.1)
+    const cx = 0.299 * WORLD_HALF
+    const cz = -0.163 * WORLD_HALF
+    const cam = { x: cx, y: groundAt(cx, cz) + 1.65, z: cz, yaw: 0.7 }
+    const keys = (sel) => new Set(sel.map((n) => n.key))
+    const plain = selectNodes(cam, { info, rough: false })
+    const nulls = selectNodes(cam, { info })
+    const hi = selectNodes(cam, { info: rough })
+    const lo = selectNodes(cam, { info: flat })
+    console.log(`        leaves  cell rule ${plain.length}   rough ground ${hi.length}   flat ground ${lo.length}`)
+    check(
+      nulls.length === plain.length && nulls.every((n, i) => n.key === plain[i].key),
+      'err null everywhere selects exactly what the cell rule does'
+    )
+    check(hi.length > plain.length && lo.length < plain.length, 'rough ground splits farther out, flat ground nearer')
+    const near = plain.filter((n) => nodeRange(cam, n.x, n.z, n.size, info.get(n.key)) < ROUGH.farM)
+    const hk = keys(hi)
+    const lk = keys(lo)
+    const moved = near.filter((n) => !hk.has(n.key) || !lk.has(n.key)).length
+    check(near.length > 0 && moved === 0, `every leaf inside farM (${ROUGH.farM} m) is unchanged`, `${moved} of ${near.length} moved`)
+    const floorPlain = selectNodes(cam, { triDeg: MIN_TRI_DEG, info, rough: false }).length
+    const floorHi = selectNodes(cam, { triDeg: MIN_TRI_DEG, info: rough }).length
+    check(floorHi <= floorPlain, 'at MIN_TRI_DEG roughness never refines past the pool floor', `${floorHi} vs ${floorPlain} leaves`)
+    let threw = false
+    try {
+      selectNodes(cam, { info: { get: (key) => ({ minY: info.get(key).minY, maxY: info.get(key).maxY }) } })
+    } catch {
+      threw = true
+    }
+    check(threw, 'a bounds entry with no err field throws')
   }
 
   // --- 4. the MIN_TRI_DEG floor, and the slot pool ------------------------

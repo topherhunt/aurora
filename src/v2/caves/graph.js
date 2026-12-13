@@ -40,6 +40,7 @@ const DROWN_RISE = 0.6
 // A room holds water only if every neighbour stands SINK_RISE over it; a flooded one stands FLOOD metres deep over its nominal floor.
 const SINK_RISE = 0.3
 const FLOOD = [0.4, 1.6]
+const SWALLOW = 0.35
 // Odds a plain braid is choked by a rockfall.
 const CHOKE_ODDS = 0.4
 const drownedFloor = (A) => A.y - 0.25 - DROWN_ROOF - DROWN_H
@@ -108,8 +109,9 @@ export function buildGraph({ seed, entries }) {
     }
     caverns.push(n)
   }
+  // A cavern swallows the junctions out to SWALLOW of its radius past its wall too, so the rock round it is as sparse in passages as the rest of the body and no spot draws more than its share (check-caves' triangle budget).
   const swallowed = new Set()
-  for (const c of caverns) for (const n of nodes) if (n !== c && n.kind === 'junction' && !throats.includes(n) && rhoOf(c, n, 8) < 1) swallowed.add(n)
+  for (const c of caverns) for (const n of nodes) if (n !== c && n.kind === 'junction' && !throats.includes(n) && rhoOf(c, n, 8 + SWALLOW * Math.max(c.rx, c.rz)) < 1) swallowed.add(n)
   for (const n of body) {
     if (swallowed.has(n) || n.kind !== 'junction') continue
     n.rx = n.rz = rr(3.4, 5); n.h = rr(4, 5.6)
@@ -326,7 +328,8 @@ export function buildGraph({ seed, entries }) {
   }
   // Drowned passages: now and then a deep pool's bowl opens under its surface onto a braid that swims out under the rim and climbs to a higher node, its floor walkable once it is out of the water.
   for (const A of nodes) {
-    if (!A.pool || A.dish < DROWN_DISH || degree[A.i] >= cap(A) || wet() > 0.5) continue
+    // Only out of a pool at its rim's level: the swim up is laid from that surface (`profile`).
+    if (!A.pool || A.dish < DROWN_DISH || degree[A.i] >= cap(A) || wet() > 0.5 || pools.find((p) => p.node === A.i).level !== A.y - 0.25) continue
     const yd = drownedFloor(A)
     for (const c of extra) {
       if (c.a !== A.i && c.b !== A.i) continue

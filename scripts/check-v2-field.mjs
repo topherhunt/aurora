@@ -64,6 +64,7 @@ import THREE from '../src/three-instance.js'
 import { createPlainTerrainMaterial, createTerrainMaterial } from '../src/terrain/terrain-material.js'
 import { TerrainTint } from '../src/terrain/terrain-tint.js'
 import { buildChunkV2, restippleChunk, shade, stippleTilesPerM, CLASS_EPS, CREST_CELL_LO, STIPPLE_TILE_MIN, STIPPLE_WALL_SCALE, stippleTilesForPlane, stippleFloor } from '../src/v2/terrain/chunk-mesh-v2.js'
+import { ERR_MIN_CELL } from '../src/v2/terrain/quadtree-v2.js'
 import { HEARTH_LIGHT, HEARTHS, LABYRINTH_GLOW } from '../src/v2/hearth-light.js'
 import { TORCH_REACH } from '../src/lighting.js'
 import { GATE_LIGHT } from '../src/v2/render/palisades.js'
@@ -658,6 +659,12 @@ export async function run({ heightmap } = {}) {
     check(r.positions.length === CHUNK_VERTS * 3, 'vertex count matches config exactly', `${r.positions.length / 3} of ${CHUNK_VERTS}`)
     check(r.indices.length === CHUNK_INDICES, 'index count matches config exactly', `${r.indices.length} of ${CHUNK_INDICES}`)
     check(r.hearth.length === CHUNK_VERTS && r.hearth.every((v) => v === 0), 'with no hearths every vertex bakes no glow', `${r.hearth.filter((v) => v !== 0).length} lit`)
+    {
+      const big = WORLD_SIZE / (1 << 6)
+      const f = buildChunkV2(field, layers, { ox: 512, oz: -1024, size: big, res: CHUNK_RES, cam: CAM })
+      check(size / CHUNK_RES < ERR_MIN_CELL && r.err === null, `geometric error is null below ERR_MIN_CELL (${ERR_MIN_CELL.toFixed(2)} m)`, `${r.err}`)
+      check(Number.isFinite(f.err) && f.err > 0 && f.err <= f.maxY - f.minY, `and measured, within the node's own relief, at a ${big / CHUNK_RES} m cell`, `${f.err?.toFixed(2)} m of ${(f.maxY - f.minY).toFixed(1)} m`)
+    }
 
     // The last hearth the cap allows at the chunk's centre, the rest far off: the top index has to survive the pack.
     {

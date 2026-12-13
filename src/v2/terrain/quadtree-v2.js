@@ -10,9 +10,7 @@ import { WORLD_SIZE, WORLD_HALF, CHUNK_RES, MAX_DEPTH, SLOT_COUNT, PINNED_CHUNKS
 //   cell   the node's grid spacing, size / CHUNK_RES, in metres
 //   range  distance from the eye to the node's bounding box, in 3D, floored at the node's own half-size, in metres
 //
-// A length over a range is an angle, so the knob reads straight off the screen: REFINE UNTIL NO TRIANGLE LOOKS BIGGER THAN TRI_DEG DEGREES. src/terrain/quadtree.js carries the full argument for why this rule and not another -- a per-node GEOMETRIC ERROR term was built, measured and removed because fbm roughness is scale-invariant and a cell-size cap therefore already is an error cap; an ELEVATION BIAS on splitK before that was removed because it was a hierarchical gate keyed on a quantity whose correlation with actual error was 0.16 at the depths it acted on. Neither conclusion is re-litigated here and neither becomes wrong three levels deeper. Read that file before touching this one.
-//
-// ONE THING TO WATCH, and it is the one place the v1 argument could flip. The error term was rejected because THIS terrain is fractal at every scale. v2's field is not: it is an authored coarse image plus band-limited detail plus authored river/road carves, and a carved channel is exactly the "rough at one scale, smooth at another" feature v1's comment named as the case that flips the conclusion. It has not flipped yet -- src/v2/height/detail.js runs a broadband octave stack from LAMBDA0 = 512 m down to 25 cm, so error per cell is still roughly proportional to cell size over the range that matters -- but its amplitude law has a knee rather than being pure fbm, and that is exactly the shape that could break the proportionality. The measurement to re-run once the carve layers land is probe-lod.mjs's section 1, adapted to the v2 field. This file has NOT re-measured it: the claim above is read off detail.js's stated octave range, not off an error probe.
+// A length over a range is an angle, so the knob reads straight off the screen: REFINE UNTIL NO TRIANGLE LOOKS BIGGER THAN TRI_DEG DEGREES. src/terrain/quadtree.js carries v1's argument: a per-node GEOMETRIC ERROR term was removed there because v1's fbm is scale-invariant, so a cell-size cap already was an error cap. v2's field is not: slope-modulated detail, crags and carves make err/cell vary about 10x between nodes of one size, so beyond ROUGH.farM the rule is weighted by each node's measured error -- see ROUGH below.
 //
 // WHAT IS DIFFERENT FROM v1, and it is three things, none of them the rule:
 //
@@ -57,7 +55,21 @@ export const LOD = {
   periphDeg: 5.0,
 
   cull: true,
+
+  // Weight the far-field split by each node's measured error. See ROUGH.
+  rough: true,
 }
+
+
+// ---------------------------------------------------------------------------
+// ROUGHNESS. Beyond farM the rule splits while  cell * r > range * tan,  where r = err / (rho * cell), clamped to [min, max].
+//
+//   err   the node's own geometric error in metres, measured by buildChunkV2 (the most the surface moves at a quad centre when the node splits) and learned into `info`; null below ERR_MIN_CELL
+//   rho   the world's typical err / cell, so r is 1 on typical ground, which is what keeps the triangle total where the cell rule put it
+//
+// So a ridge splits up to `max` times farther out than the cell rule says and a plain up to 1/min times nearer: at most one level either way. r is also capped so roughness never refines past the angles the slot pool is sized at: MIN_TRI_DEG in the view cone, periphDeg outside it. Inside farM the cell rule is untouched, because per-vertex shading and road paint want the near grid dense whatever the relief. design/18-v2-world.md "Roughness weights the far field" has the measurements; rho is calibrated by scripts/probe-rough.mjs.
+// ---------------------------------------------------------------------------
+export const ROUGH = { rho: 0.8, min: 0.5, max: 2, farM: 150 }
 
 
 // The usable band. BOTH ends are hard walls rather than taste, and both were re-measured for this tree rather than inherited.
@@ -109,6 +121,9 @@ export const LOD = {
 // v1's file reports "59 drawn leaves at 7.0, 1 at 7.2" for depth 10 on its own field; the counts here are the same measurement on a different height field, and the 7.2 column is exactly 1 on both, which is the part that matters -- the cliff is a property of CHUNK_RES and the range floor, not of the terrain. The twenty-four leaves between depths 10 and 13 are the staircase running three levels further down beside the one node that contains the camera, confirming that at the ceiling depth buys a handful of leaves and nothing else. This ceiling moves only if CHUNK_RES does.
 export const MIN_TRI_DEG = 1.2
 export const MAX_TRI_DEG = 7.0
+
+// buildChunkV2 measures err only for cells at least this coarse. With r capped at tan(triDeg) / tan(MIN_TRI_DEG), a node splits past farM only if cell > farM * tan(MIN_TRI_DEG), so a finer node's error is never read.
+export const ERR_MIN_CELL = ROUGH.farM * Math.tan((MIN_TRI_DEG * Math.PI) / 180)
 
 
 // Half-angle of the cone treated as "she can see this", in radians.
@@ -228,6 +243,7 @@ export function selectNodes(
     periphDeg = LOD.periphDeg,
     info = null,
     cull = LOD.cull,
+    rough = LOD.rough,
   } = {}
 ) {
   const out = []
@@ -236,6 +252,9 @@ export function selectNodes(
   // The periphery is a COARSER target, never a finer one. Without this clamp the pair inverts as soon as triDeg passes periphDeg -- ground behind the player refined harder than ground in front of her. Unlike v1's shipped default the clamp does not bind at 3.0, so this is live grading rather than a no-op.
   const tanPeriph = Math.tan((Math.max(periphDeg, triDeg) * Math.PI) / 180)
   const culling = cull && cam.yaw !== undefined
+  const tanMin = Math.tan((MIN_TRI_DEG * Math.PI) / 180)
+  const rMaxTri = Math.min(ROUGH.max, tanTri / tanMin)
+  const rMaxPeriph = Math.min(ROUGH.max, tanPeriph / Math.tan((Math.max(periphDeg, MIN_TRI_DEG) * Math.PI) / 180))
 
   const visit = (depth, ix, iz) => {
     const size = WORLD_SIZE / (1 << depth)
@@ -249,9 +268,17 @@ export function selectNodes(
     if (depth < maxDepth) {
       // Range is floored at the node's own half-size: inside the box the distance is zero and every node would split to maxDepth regardless of how flat it is. At v1's depth 10 that was a spike of triangles under her feet; here the leaf is 8 m rather than v1's 16 m, so the spike would be 4x larger in leaf count, and it is the one place those leaves buy nothing. This `Math.max` is the invariant the gate was verified against by deliberately deleting it: check-v2-quadtree.mjs's "one step past the cliff the whole world is a single chunk" goes from 1 leaf to 124 and fails. Worth knowing that it is the ONLY check that fails -- the pool ladder and the tiling invariants do not notice, because the staircase under the camera is only about three leaves per level. The ceiling section is load-bearing for this specific bug precisely because atan(2/CHUNK_RES) is derived FROM the floor.
       const bounds = info ? info.get(nodeKey(depth, ix, iz)) : null
-      const range = Math.max(nodeRange(cam, x, z, size, bounds), size * 0.5)
+      const raw = nodeRange(cam, x, z, size, bounds)
+      const range = Math.max(raw, size * 0.5)
 
-      if (size / CHUNK_RES > range * tan) {
+      // Roughness only where the range is a real distance: under the floor, cell/range is the fixed 1/8 the ceiling is derived from, and a node with r < 1 there stops descending -- at triDeg 5.72 the whole world drew as one chunk.
+      let cell = size / CHUNK_RES
+      if (rough && bounds && raw >= ROUGH.farM && raw >= size * 0.5) {
+        if (bounds.err === undefined) throw new Error(`selectNodes: info for node ${nodeKey(depth, ix, iz)} has no err (null when unmeasured)`)
+        if (bounds.err !== null) cell *= Math.min(Math.max(bounds.err / (ROUGH.rho * cell), ROUGH.min), seen ? rMaxTri : rMaxPeriph)
+      }
+
+      if (cell > range * tan) {
         const cd = depth + 1
         visit(cd, ix * 2, iz * 2)
         visit(cd, ix * 2 + 1, iz * 2)

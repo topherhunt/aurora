@@ -83,19 +83,20 @@ function signed(s, c, R, x, y, z, stopAbove) {
   return d
 }
 
-/** Whether the line along z through (x, y) passes through placed stone `b`. */
-export function inside(b, x, y) {
-  const R = b.R, dx = x - b.c[0], dy = y - b.c[1], dz = -b.c[2]
-  const o = [R[0] * dx + R[3] * dy + R[6] * dz, R[1] * dx + R[4] * dy + R[7] * dz, R[2] * dx + R[5] * dy + R[8] * dz], d = [R[6], R[7], R[8]]
+/** Where the line through world point o along unit direction d passes through placed stone `b`: [t0, t1] along it, or null if it misses. */
+export function chord(b, o, d) {
+  const R = b.R, dx = o[0] - b.c[0], dy = o[1] - b.c[1], dz = o[2] - b.c[2]
+  const lo = [R[0] * dx + R[3] * dy + R[6] * dz, R[1] * dx + R[4] * dy + R[7] * dz, R[2] * dx + R[5] * dy + R[8] * dz]
+  const ld = [R[0] * d[0] + R[3] * d[1] + R[6] * d[2], R[1] * d[0] + R[4] * d[1] + R[7] * d[2], R[2] * d[0] + R[5] * d[1] + R[8] * d[2]]
   const p = b.solid.planes
   let t0 = -Infinity, t1 = Infinity
   for (let k = 0; k < p.length; k += 4) {
-    const a = p[k] * o[0] + p[k + 1] * o[1] + p[k + 2] * o[2] - p[k + 3], v = p[k] * d[0] + p[k + 1] * d[1] + p[k + 2] * d[2]
-    if (Math.abs(v) < 1e-12) { if (a > 0) return false; continue }
+    const a = p[k] * lo[0] + p[k + 1] * lo[1] + p[k + 2] * lo[2] - p[k + 3], v = p[k] * ld[0] + p[k + 1] * ld[1] + p[k + 2] * ld[2]
+    if (Math.abs(v) < 1e-12) { if (a > 0) return null; continue }
     if (v > 0) t1 = Math.min(t1, -a / v); else t0 = Math.max(t0, -a / v)
-    if (t0 > t1) return false
+    if (t0 > t1) return null
   }
-  return true
+  return [t0, t1]
 }
 
 /** How deep `a` (posed c, R, world points w) and placed stone `b` sit in each other, the deeper way. */

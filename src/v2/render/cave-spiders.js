@@ -57,6 +57,8 @@ const GONE_M = 0.35
 const REACH_M = 1.5
 const FLOOR_NY = 0.6
 const STUCK_TURNS = 6
+// A stepping spider reads the rock's normal across this share of its span: the 2 cm gradient follows roughness a giant straddles, and on a knob flips it about in place.
+const NORMAL_F = 0.15
 // A giant is seated only where there is this much open air off the wall, along its normal.
 const ROOM_M = 1.2
 // A flight that gains less than this share of its pace on her for STALL_S is cornered, and calms.
@@ -128,6 +130,17 @@ export function seat(f, x, y, z, out, g, tol) {
   return false
 }
 
+/** The field's unit gradient at `p` by central differences `e` apart, into `g`; false where it is flat. */
+function normalAt(f, p, e, g) {
+  g[0] = f.at(p[0] + e, p[1], p[2]) - f.at(p[0] - e, p[1], p[2])
+  g[1] = f.at(p[0], p[1] + e, p[2]) - f.at(p[0], p[1] - e, p[2])
+  g[2] = f.at(p[0], p[1], p[2] + e) - f.at(p[0], p[1], p[2] - e)
+  const l = Math.hypot(g[0], g[1], g[2])
+  if (l < 1e-9) return false
+  g[0] /= l; g[1] /= l; g[2] /= l
+  return true
+}
+
 /** Whether cave-local `p` is under a pool's surface or within 0.2 m over it. */
 export function wet(plan, p) {
   for (const b of plan.waters) {
@@ -144,7 +157,7 @@ export function inNode(n, a, u) {
   return [n.x + lx * c - lz * s, n.z + lx * s + lz * c]
 }
 
-/** Where the plan seats giants: [{ x, y, z, nx, ny, nz }] on walls and ceilings of its caverns (0 to 2) and one in five chambers, past MOUTH_CLEAR_M in, cave-local; deterministic from the seed. */
+/** Where the plan seats giants: [{ x, y, z, nx, ny, nz }] on dry walls and ceilings of its caverns (0 to 2) and one in five chambers, past MOUTH_CLEAR_M in, cave-local; deterministic from the seed. */
 export function spiderHomes(plan) {
   const { graph, field, seed } = plan
   const rand = mulberry32((seed ^ 0x51d3) >>> 0)
@@ -166,7 +179,7 @@ export function spiderHomes(plan) {
         const g = [0, 0, 0]
         if (Math.abs(field.at(hit[0], hit[1], hit[2])) > 0.35 || gradient(field, hit[0], hit[1], hit[2], g) === 0) continue
         const nrm = [-g[0], -g[1], -g[2]]
-        if (nrm[1] > FLOOR_NY || field.at(hit[0] + nrm[0] * ROOM_M, hit[1] + nrm[1] * ROOM_M, hit[2] + nrm[2] * ROOM_M) >= 0 || !pastMouths(plan, net, hit[0], hit[1], hit[2])) continue
+        if (nrm[1] > FLOOR_NY || wet(plan, hit) || field.at(hit[0] + nrm[0] * ROOM_M, hit[1] + nrm[1] * ROOM_M, hit[2] + nrm[2] * ROOM_M) >= 0 || !pastMouths(plan, net, hit[0], hit[1], hit[2])) continue
         out.push({ x: hit[0], y: hit[1], z: hit[2], nx: nrm[0], ny: nrm[1], nz: nrm[2] })
         break
       }
@@ -517,7 +530,7 @@ export class CaveSpiders {
     const r = scaleOf(s.size), lift = LIFT_M * r, floor = BREEDS[s.breed].floor
     for (let attempt = 0; attempt < 5; attempt++) {
       const cx = s.p[0] + s.h[0] * dist + s.n[0] * lift, cy = s.p[1] + s.h[1] * dist + s.n[1] * lift, cz = s.p[2] + s.h[2] * dist + s.n[2] * lift
-      if (seat(f, cx, cy, cz, out, g, SEAT_F * r)) {
+      if (seat(f, cx, cy, cz, out, g, SEAT_F * r) && normalAt(f, out, NORMAL_F * s.size, g)) {
         const nn = [-g[0], -g[1], -g[2]]
         const gone = Math.hypot(out[0] - s.p[0], out[1] - s.p[1], out[2] - s.p[2])
         if ((floor || nn[1] <= FLOOR_NY) && dot(nn, s.n) > -0.3 && gone > dist * 0.3 && gone < dist + GONE_M * r && !wet(this.plan, out)) {

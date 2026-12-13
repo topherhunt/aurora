@@ -156,7 +156,8 @@ for (const sys of SYSTEMS) {
   const fright = cs.voices([]).filter((v) => Math.abs(v.x - runner.p[0]) < 1 && Math.abs(v.z - runner.p[2]) < 1)
   check(fright.length >= 1 && fright.every((v) => v.sound === 'crawl' && v.rate > 0 && v.gain > 0), `${tag}: it rustles as it takes fright`, `${fright.length} rustles`)
   let calmAt = -1
-  for (let i = 0; i < 72 * 20 && calmAt < 0; i++) {
+  // A small one runs its fleeToM at under 0.2 m/s.
+  for (let i = 0; i < 72 * 60 && calmAt < 0; i++) {
     cs.update(DT, her, noLights, her.y - 1.6)
     if (runner.state !== 'flee') calmAt = i / 72
   }
@@ -211,8 +212,8 @@ for (const sys of SYSTEMS) {
   const again = new CaveSpiders(new THREE.Group(), {}, '', plan, OY)
   check(!again.spiders.some((s) => s.home !== null && s.home[0] === prey.home[0] && s.home[1] === prey.home[1]) && again.spiders.length === giants.length + crawlers.length - 1, `${tag}: the cave built again does not seat the one she took`, `${again.spiders.length} seated`)
 
-  // Letting go: seated on the floor under the hand, in flight from her; not when the room is full, and never a giant.
-  const spot = again.spiders.find((s) => s.breed !== 'giant' && s.n[1] > 0.8)
+  // Letting go, a metre over a floor spider with open air there: seated on the floor under the hand, in flight from her; not when the room is full, and never a giant.
+  const spot = again.spiders.find((s) => s.breed !== 'giant' && s.n[1] > 0.8 && f.at(s.p[0], s.p[1] + 1.1, s.p[2]) < 0)
   const n0 = again.spiders.length
   const ok = again.release({ kind: 'spider', size: prey.size }, spot.p[0], spot.p[1] + OY + 1, spot.p[2])
   const back = again.spiders.at(-1)

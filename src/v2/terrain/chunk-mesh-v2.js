@@ -1,6 +1,7 @@
 import { clamp01, lerp, smoothstep } from '../../sim/mathx.js'
 import { Noise } from '../../sim/noise.js'
 import { CHUNK_VERTS, CHUNK_INDICES, CHUNK_RES, WORLD_SIZE, MAX_DEPTH } from '../config.js'
+import { ERR_MIN_CELL } from './quadtree-v2.js'
 import { forestKeepAt } from '../layers/forest.js'
 import { hearthGlowAt, hearthsReach, labyrinthGlowAt, labyrinthTorchesNear } from '../hearth-light.js'
 
@@ -626,7 +627,7 @@ function shade(h, ny, snowLine, snowBand, dirt01, shore01, altLo, altSpan, wx, w
  *   the gates measure against. The shipped worker passes the real field.
  * @param ground GroundTint, or null for a world whose ground is grass everywhere; see layers/ground.js.
  * @param hearths town hearth flames `{x, y, z}` whose glow is baked per vertex, with `biome`'s labyrinth torches'; see v2/hearth-light.js.
- * @returns {{positions:Float32Array, normals:Float32Array, colors:Float32Array, stipple:Float32Array, stipFloor:Float32Array, forest:Float32Array, hearth:Float32Array, grain:Float32Array, road:Float32Array, indices:Uint16Array, minY:number, maxY:number, skirtDepth:number, culled:boolean}}
+ * @returns {{positions:Float32Array, normals:Float32Array, colors:Float32Array, stipple:Float32Array, stipFloor:Float32Array, forest:Float32Array, hearth:Float32Array, grain:Float32Array, road:Float32Array, indices:Uint16Array, minY:number, maxY:number, err:number|null, skirtDepth:number, culled:boolean}}
  */
 export function buildChunkV2(field, layers, { ox, oz, size, res, cam }, biome = null, ground = null, hearths = []) {
   if (!cam || !Number.isFinite(cam.x) || !Number.isFinite(cam.y) || !Number.isFinite(cam.z)) {
@@ -944,6 +945,13 @@ export function buildChunkV2(field, layers, { ox, oz, size, res, cam }, biome = 
   const indices = new Uint16Array(triCount * 3)
   let k = 0
 
+  // The node's geometric error, which the split rule reads (quadtree-v2.js, ROUGH): the most the surface moves at a
+  // quad centre when this node splits, i.e. the child's vertex there against this mesh's diagonal. Null below
+  // ERR_MIN_CELL, where the rule never reads it.
+  let err = null
+  const finer = step < ERR_MIN_CELL ? null : touched ? (x, z) => field.heightAt(x, z, step / 2) : (x, z) => field.baseAt(x, z, step / 2)
+  if (finer !== null) err = 0
+
   // Shorter diagonal per quad -- see the banner. Data-dependent, so the pattern
   // is irregular and a colour boundary wanders instead of stepping.
   for (let j = 0; j < res; j++) {
@@ -952,8 +960,13 @@ export function buildChunkV2(field, layers, { ox, oz, size, res, cam }, biome = 
       const b = idx(i + 1, j)
       const c = idx(i, j + 1)
       const d = idx(i + 1, j + 1)
-      if (Math.abs(positions[a * 3 + 1] - positions[d * 3 + 1]) <
-          Math.abs(positions[b * 3 + 1] - positions[c * 3 + 1])) {
+      const ad = Math.abs(positions[a * 3 + 1] - positions[d * 3 + 1]) < Math.abs(positions[b * 3 + 1] - positions[c * 3 + 1])
+      if (finer !== null) {
+        const mid = ad ? (positions[a * 3 + 1] + positions[d * 3 + 1]) / 2 : (positions[b * 3 + 1] + positions[c * 3 + 1]) / 2
+        const e = Math.abs(finer(ox + (i + 0.5) * step, oz + (j + 0.5) * step) - mid)
+        if (e > err) err = e
+      }
+      if (ad) {
         indices[k++] = a
         indices[k++] = d
         indices[k++] = b
@@ -989,7 +1002,7 @@ export function buildChunkV2(field, layers, { ox, oz, size, res, cam }, biome = 
   // `culled` travels with the mesh so the panel and the gate can report the
   // fraction of chunks that took the cheap path -- §18 puts a number on that
   // claim rather than asserting it.
-  return { positions, normals, colors, stipple, stipFloor, forest, hearth, grain, road, indices, minY, maxY, skirtDepth, culled: !touched }
+  return { positions, normals, colors, stipple, stipFloor, forest, hearth, grain, road, indices, minY, maxY, err, skirtDepth, culled: !touched }
 }
 
 // C_GRASS is exported because the quest flat-ground card has to paint itself the

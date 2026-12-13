@@ -386,14 +386,14 @@ export class TerrainV2 {
       triDeg: LOD.triDeg,
     }
 
-    // What the mesher has taught us about the world, key -> {minY, maxY}. Input to
-    // the range term in the split rule, and LEARNED rather than precomputed: the
-    // worker samples the field to build the chunk anyway, so the vertical extent
-    // rides back on a reply already being sent. The bootstrapping question answers
+    // What the mesher has taught us about the world, key -> {minY, maxY, err}. Input
+    // to the range and roughness terms in the split rule, and LEARNED rather than
+    // precomputed: the worker samples the field to build the chunk anyway, so the
+    // vertical extent and geometric error ride back on a reply already being sent. The bootstrapping question answers
     // itself -- a node is built BEFORE the decision to split it is made, and the
     // pinned base layer seeds the top of the tree.
     //
-    // Deliberately NOT the chunk cache and never evicted with it: two floats per
+    // Deliberately NOT the chunk cache and never evicted with it: three numbers per
     // node is nothing, and walking back into a valley you left ten minutes ago has
     // the right vertical extent immediately. Dropped only for the keys an edit
     // invalidates, because a carve genuinely moves a node's floor and a stale minY
@@ -826,7 +826,7 @@ export class TerrainV2 {
     // vertical extent whether or not its geometry survived the trip -- the two are
     // cached on completely different terms, and discarding a measurement because a
     // GPU slot got recycled would make LOD depend on streaming luck.
-    this.info.set(msg.key, { minY: msg.minY, maxY: msg.maxY })
+    this.info.set(msg.key, { minY: msg.minY, maxY: msg.maxY, err: msg.err })
     this._editPending.delete(msg.key)
 
     const entry = this.cache.get(msg.key)

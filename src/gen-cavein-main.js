@@ -2,7 +2,7 @@ import THREE from './three-instance.js'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { caveinTiers, CAVEIN_LOD_AT } from './v2/render/cavein.js'
 import { PILE } from './v2/caves/cavein-pile.js'
-import { CAVEIN, caveinTiles } from './v2/caves/cavein.js'
+import { CAVEIN, caveinTiles, caveinSpan } from './v2/caves/cavein.js'
 import { CULL_M } from './v2/caves/mesh.js'
 import { ROCK_TILE_MEAN } from './textures.js'
 
@@ -75,24 +75,25 @@ let meshes = []
 let walls = null
 let size = 1
 
-// The ladder's size (cave-room.js _ladder): the tile's largest extent over the unit box 1 x 1 x 2 ALONG; the eye's distance is to the tile's foot, as _pick measures it.
+// The ladder's size (cave-room.js _ladder): the tile's largest extent over the unit box 2 radius x 1 x 2 radius; the eye's distance is to the tile's foot, as _pick measures it.
 const tierAt = (d) => (d > CULL_M ? tiers.length : CAVEIN_LOD_AT.filter((b) => d / size >= b).length)
 
 function rebuild() {
   if (group !== null) scene.remove(group)
   group = new THREE.Group()
   const wide = Number(document.getElementById('wide').value), rise = Number(document.getElementById('rise').value)
-  const tiles = caveinTiles(wide, rise)
-  size = Math.max(tiles[0].sx, tiles[0].sy, 2 * CAVEIN.along * tiles[0].sz)
+  const tiles = caveinTiles(wide, rise, Number(document.getElementById('seed').value))
+  size = Math.max(2 * CAVEIN.radius * tiles[0].sx, tiles[0].sy)
+  const along = Math.max(...tiles.map((t) => caveinSpan(t.turn, t.sx, t.sz, 0).along))
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), p = new THREE.Vector3(), s = new THREE.Vector3()
   meshes = tiers.map((t) => {
     const mesh = new THREE.InstancedMesh(t.geometry, material, tiles.length)
-    tiles.forEach((tile, i) => mesh.setMatrixAt(i, m.compose(p.set(tile.u - wide / 2, -tile.sink, 0), q.setFromEuler(new THREE.Euler(0, (i % 2) * Math.PI, 0)), s.set(tile.sx, tile.sy, tile.sz))))
+    tiles.forEach((tile, i) => mesh.setMatrixAt(i, m.compose(p.set(tile.u - wide / 2, -tile.sink, 0), q.setFromEuler(new THREE.Euler(0, tile.turn, 0)), s.set(tile.sx, tile.sy, tile.sz))))
     group.add(mesh)
     return mesh
   })
   // The passage: floor, walls and roof, a box open at both ends, so what the tiles bury shows as buried.
-  const len = 2 * CAVEIN.along * tiles[0].sz + 8
+  const len = 2 * along + 8
   walls = new THREE.Group()
   const slab = (w, x, y, rz) => { const g = new THREE.Mesh(new THREE.PlaneGeometry(w, len).rotateX(-Math.PI / 2).rotateZ(rz), wallMaterial); g.position.set(x, y, 0); walls.add(g) }
   slab(wide, 0, 0, 0)
@@ -103,9 +104,9 @@ function rebuild() {
   group.add(walls)
   scene.add(group)
   controls.target.set(0, rise / 2, 0)
-  camera.position.set(0.15 * wide, 0.45 * rise, 2.2 * CAVEIN.along * tiles[0].sz)
+  camera.position.set(0.15 * wide, 0.45 * rise, 2.2 * along)
 
-  stats.textContent = `${tiles.length} tile${tiles.length > 1 ? 's' : ''} of ${tiles[0].sx.toFixed(1)} x ${tiles[0].sy.toFixed(1)} x ${tiles[0].sz.toFixed(1)} m (across, up, along per unit); ${PILE.stones.length} stones settled in a ${PILE.wide} m passage to ${PILE.top.toFixed(2)} m high (each stone here ${(tiles[0].sx / PILE.wide).toFixed(2)} x ${(tiles[0].sy / PILE.top).toFixed(2)} its baked size), behind a black sheet through the crest; one draw call per tier in use`
+  stats.textContent = `${tiles.length} tile${tiles.length > 1 ? 's' : ''} of ${tiles[0].sx.toFixed(1)} x ${tiles[0].sy.toFixed(1)} x ${tiles[0].sz.toFixed(1)} m (per unit of the pile's top), turned ${tiles.map((t) => `${Math.round((t.turn * 180) / Math.PI)}°`).join(', ')}; ${PILE.stones.length} stones settled in a ${PILE.wide} m passage to ${PILE.top.toFixed(2)} m high (each stone here ${(tiles[0].sx / PILE.top).toFixed(2)} x ${(tiles[0].sy / PILE.top).toFixed(2)} its baked size), around two black sheets through its middle; one draw call per tier in use`
   tierTable.innerHTML = '<tr><th>tier</th><th>stones</th><th>tris / tile</th><th>tris here</th><th>drawn from</th></tr>' + tiers.map((t, i) => `<tr><td>LOD${i}</td><td>${t.stones}</td><td>${t.tris}</td><td>${t.tris * tiles.length}</td><td>${i === 0 ? 0 : (CAVEIN_LOD_AT[i - 1] * size).toFixed(0)} m</td></tr>`).join('')
   const ds = [2, 5, 8, 10, 15, 20, 25, 30, 40, 50, 60, 80, 90]
   const max = tiers[0].tris * tiles.length
@@ -115,7 +116,7 @@ function rebuild() {
   }).join('')
 }
 
-for (const id of ['wide', 'rise']) document.getElementById(id).addEventListener('input', rebuild)
+for (const id of ['wide', 'rise', 'seed']) document.getElementById(id).addEventListener('input', rebuild)
 for (const b of document.querySelectorAll('.qa-lod')) {
   b.addEventListener('click', () => {
     lod = b.dataset.lod
