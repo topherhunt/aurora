@@ -416,7 +416,9 @@ const DEFAULTS = {
   // its leading leg's side forward (at phase 0 the pelvis faces left), with the
   // head held on line. `swingOut` arcs each swinging foot outward, in wheelbases.
   spineWave: 0, spineWavePhase: 0, swingOut: 0,
-  tailSway: 0, tailLift: 0, headBob: 0, headYaw: 0, headYawPhase: 0,
+  // `tailLag` is the sway's phase lag per tail joint: the default spreads an S
+  // along the tail; a small one bends the whole tail into a C that swaps sides.
+  tailSway: 0, tailLag: 0.8, tailLift: 0, headBob: 0, headYaw: 0, headYawPhase: 0,
   // Wings and forelimbs, on a rig whose map names them. Each is a MIRRORED PAIR
   // taking one amplitude, because an animator thinks "beat the wings", not
   // "roll the left one +0.6 and the right one -0.6". The map's `side` carries
@@ -553,7 +555,7 @@ export function solveClip(rigFile, map, rawSpec) {
     wave(spine, spec.spineRoll, fwd, 2, 0.3)
     // Back flexion: negligible at a walk, and the whole engine of a gallop.
     wave(spine, spec.spineFlex, lat, 1, 0.25, spec.spineFlexPhase)
-    wave(tail, spec.tailSway, up, 1, 0.8, Math.PI)
+    wave(tail, spec.tailSway, up, 1, spec.tailLag, Math.PI)
     wave(tail, spec.tailLift, lat, 2, 0.6)
     wave(head, spec.headBob, lat, 2, 0.5)
     wave(head, spec.headYaw, up, 1, 0.5, spec.headYawPhase)

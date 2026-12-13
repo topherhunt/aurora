@@ -17,6 +17,7 @@
   "bobFreq": 2,
   "spineWave": 0.32,
   "swingOut": 0.06,
-  "tailSway": -0.35,
-  "headBob": 0.03
+  "tailSway": -1.1,
+  "headBob": 0.03,
+  "tailLag": 0.35
 }

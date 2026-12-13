@@ -10,6 +10,10 @@ for the Quest client.
 
 For 3D meshes use TRELLIS.2 on Runware, then the sealed remesh (`design/27-creature-pipeline.md`, `design/43-remesh.md`). Never Tripo.
 
+## Netplay: everything that moves is synced
+
+Every creature, creature behaviour, and anything else that moves or changes in the world must look the same to every player in the room, by default and from the first commit. A new creature or behaviour that runs only on one client is a bug, not a first step. Only cosmetic detail no player can compare may stay local, such as the exact phase of an animation clip. How: `_notes/creature-sync.md` (the score, anchors, releases, and the cave host for creatures in caves). If a design seems to need an exception, ask before building it.
+
 ## Performance work
 
 The 80 FPS effort's status is `_notes/perf-ledger.md`. Its `NEXT` section at the top is the pending task; read the ledger before proposing any perf experiment and edit its facts in place after each trace.

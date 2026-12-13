@@ -47,6 +47,20 @@ const BODY = [
   { name: 'Tail4', parent: 'Tail3', at: [0.09, 0.05, 0.26], tip: [0.09, 0.04, 0.47] },
 ]
 
+/**
+ * Extras that pose clips drive by name. The jaw hinges at the mouth corners and the cut follows the
+ * painted tooth band, JAW_LINE (z, y), which smiles upward to the snout. The crest is the feather
+ * ruff above CREST_Y; its left and right thirds hang off CrestL and CrestR so a clip can fan them.
+ */
+const EXTRAS = [
+  { name: 'Jaw', parent: 'Head', at: [0.08, 0.22, -0.33], tip: [0.06, 0.21, -0.5], group: 'jaw' },
+  { name: 'Crest', parent: 'Head', at: [0.08, 0.34, -0.31], tip: [0.08, 0.48, -0.33], group: 'crest' },
+  { name: 'CrestL', parent: 'Crest', at: [0.03, 0.37, -0.31], tip: [-0.08, 0.44, -0.31], group: 'crest' },
+  { name: 'CrestR', parent: 'Crest', at: [0.13, 0.37, -0.31], tip: [0.24, 0.44, -0.31], group: 'crest' },
+]
+const JAW_LINE = [[-0.34, 0.2], [-0.38, 0.225], [-0.46, 0.245], [-0.5, 0.27]], JAW_BACK = -0.33
+const CREST_Y = 0.35
+
 /** Each leg body to toes: shoulder/hip inside the flank, elbow/knee, wrist/ankle near the floor, foot under the palm, `toe` the front of the paw. The legs stand as near-vertical columns. */
 const LEGS = [
   { id: 'frontLeft', tag: 'FL', attach: 'Chest', parts: ['Shoulder', 'Elbow', 'Wrist', 'Foot'], at: [[0.03, 0.18, -0.28], [-0.005, 0.115, -0.26], [-0.005, 0.045, -0.275], [-0.02, 0.015, -0.33]], toe: [-0.03, 0.01, -0.385] },
@@ -71,7 +85,7 @@ const r6 = (v) => Math.round(v * 1e6) / 1e6
 const legJoint = (leg, i) => `${leg.parts[i]}.${leg.tag}`
 
 function buildJoints() {
-  const joints = BODY.map((j) => ({ ...j, group: 'body' }))
+  const joints = [...BODY.map((j) => ({ ...j, group: 'body' })), ...EXTRAS]
   for (const leg of LEGS) {
     leg.parts.forEach((_, i) => joints.push({
       name: legJoint(leg, i),
@@ -114,25 +128,43 @@ function legShare(p) {
   return pawShare > share ? [`leg.${paw.tag}`, pawShare] : [`leg.${leg.tag}`, share]
 }
 
+function jawLineAt(z) {
+  const k = JAW_LINE.findIndex(([lz]) => lz <= z)
+  if (k <= 0) return JAW_LINE[k < 0 ? JAW_LINE.length - 1 : 0][1]
+  const [[z0, y0], [z1, y1]] = [JAW_LINE[k - 1], JAW_LINE[k]]
+  return y0 + ((z - z0) / (z1 - z0)) * (y1 - y0)
+}
+const jawShare = ([, y, z]) => smooth((JAW_BACK - z) / 0.03) * smooth((jawLineAt(z) - y) / 0.012 + 0.5) * smooth((y - 0.12) / 0.03)
+/** [Crest, CrestL, CrestR] shares, summing to how much of the vertex is crest. */
+function crestShares([x, y]) {
+  const c = smooth((y - CREST_Y) / 0.03), l = smooth((0.04 - x) / 0.06), r = smooth((x - 0.12) / 0.06)
+  return [c * (1 - l - r), c * l, c * r]
+}
+
 function skin(V, joints) {
   const shares = V.map(legShare)
   const body = skinWeights(V, joints, () => 'body')
   const limb = skinWeights(V, joints, (v) => (shares[v][1] > 0 ? shares[v][0] : 'body'))
   const J = new Uint8Array(V.length * 4)
   const Wt = new Float32Array(V.length * 4)
+  const at = (name) => joints.findIndex((j) => j.name === name)
+  const jaw = at('Jaw'), crest = ['Crest', 'CrestL', 'CrestR'].map(at)
   for (let v = 0; v < V.length; v++) {
     const w = shares[v][1]
     const mix = new Map()
     const add = (src, x) => { for (let k = 0; k < 4; k++) mix.set(src.J[v * 4 + k], (mix.get(src.J[v * 4 + k]) ?? 0) + src.Wt[v * 4 + k] * x) }
     const paw = pawOf(V[v]), sole = paw ? smooth((SOLE_Y + 0.02 - V[v][1]) / 0.02) : 0
-    add(body, (1 - w) * (1 - sole))
+    const extra = w > 0 ? [0, 0, 0, 0] : [jawShare(V[v]), ...crestShares(V[v])]
+    const rest = 1 - extra.reduce((s, x) => s + x, 0)
+    add(body, (1 - w) * (1 - sole) * rest)
     add(limb, w * (1 - sole))
-    if (sole) { const f = joints.findIndex((j) => j.name === legJoint(paw, 3)); mix.set(f, (mix.get(f) ?? 0) + sole) }
+    if (sole) { const f = at(legJoint(paw, 3)); mix.set(f, (mix.get(f) ?? 0) + sole) }
+    ;[jaw, ...crest].forEach((j, k) => { if (extra[k]) mix.set(j, (mix.get(j) ?? 0) + extra[k]) })
     const top = [...mix].filter(([, x]) => x > 0.005).sort((a, b) => b[1] - a[1]).slice(0, 4)
     const total = top.reduce((s, [, x]) => s + x, 0)
     top.forEach(([j, x], k) => { J[v * 4 + k] = j; Wt[v * 4 + k] = x / total })
   }
-  return { J, Wt, shares }
+  return { J, Wt, shares, jaw: V.filter((p) => jawShare(p) > 0.5).length, crest: V.filter((p) => crestShares(p).reduce((s, x) => s + x) > 0.5).length }
 }
 
 /** Straightens the tail along TAIL_LINE, positions and normals; each turn blends over TAIL_BLEND either side of its point. */
@@ -189,7 +221,7 @@ function buildMap(joints, existing) {
     head: ['Neck', 'Head'],
     tail: ['Tail', 'Tail1', 'Tail2', 'Tail3', 'Tail4'],
     legs,
-    unclaimed: [],
+    unclaimed: EXTRAS.map((j) => j.name),
     ...(existing?.clipTweaks ? { clipTweaks: existing.clipTweaks } : {}),
   }
 }
@@ -218,11 +250,11 @@ export function rigRumpus({ write = true } = {}) {
 
 function main() {
   const probe = process.argv.includes('--probe')
-  const { joints, map, skin: { shares }, vertices } = rigRumpus({ write: !probe })
+  const { joints, map, skin: { shares, jaw, crest }, vertices } = rigRumpus({ write: !probe })
   const tally = new Map()
   for (const [g, w] of shares) if (w > 0.5) tally.set(g, (tally.get(g) ?? 0) + 1)
   console.log(`${ID}: ${vertices} vertices, ${joints.length} joints`)
-  console.log(`  mostly-leg vertices ${[...tally].map(([g, n]) => `${g}:${n}`).join(' ')}`)
+  console.log(`  mostly-leg vertices ${[...tally].map(([g, n]) => `${g}:${n}`).join(' ')}  jaw ${jaw}  crest ${crest}`)
   console.log(`  ground ${map.ground}  height ${map.height}  wheelbase ${map.wheelbase}`)
   if (probe) console.log('\n(nothing written; drop --probe to write rig-fixed.glb and rig-map.json)')
   else console.log(`\nwrote ${path.relative(ROOT, path.join(workDir(ID), 'rig-fixed.glb'))} and rig-map.json`)

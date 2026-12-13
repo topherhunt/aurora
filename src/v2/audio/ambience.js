@@ -261,7 +261,7 @@ export const RULES = {
   // A dreaper's feet, chatter and scream (render/dreapers.js), heard down the passages, `cave` of each into the cave's echo. All but the scream are mastered 5-10 dB hotter than it.
   dreaperThud: { reach: 30, near: 4, edge: 15, size: 1.2, level: 0.9, max: 1.2, deep: 0.95, jitter: 0.05, gain: [0.85, 1.0], cave: 0.5 },
   dreaperChatter: { reach: 30, near: 4, edge: 12, level: 0.5, gain: [0.8, 1.0], cave: 0.5 },
-  // A Lithian's (render/lithians.js) stomp (tools/sfx/stomp.mjs), mastered for a 5 m body: a 3 m one plays it a fifth faster, a 10 m one a quarter slower. Slowing it further would sink its 25 Hz boom below hearing. And its growl.
+  // A Lithian's (render/lithians.js) dinosaur stomp, mastered for a 5 m body: a 3 m one plays it a fifth faster, a 10 m one a quarter slower. And its growl.
   lithianStep: { reach: 45, near: 4, edge: 20, size: 5, level: 0.35, max: 1.4, deep: 0.4, jitter: 0.04, gain: [0.85, 1.0], cave: 0.6 },
   lithianGrowl: { reach: 40, near: 5, edge: 15, level: 0.9, gain: [0.85, 1.0], cave: 0.6 },
   // A Chimeskink's (render/chimeskinks.js) chimes, carrying through a cave ahead of it, and its other voices.
