@@ -77,7 +77,7 @@ const JOINTS = {
   Neck: [0, 0.66, 0.32],
   Head: [0, 0.70, 0.40],
   // A jaw and a crest for the rumpus's `joints` handle; to every other map they hang inert.
-  Jaw: [0, 0.66, 0.42], Crest: [0, 0.76, 0.38],
+  Jaw: [0, 0.66, 0.42], Crest: [0, 0.76, 0.38], 'CrestL': [0.04, 0.78, 0.38], 'CrestR': [-0.04, 0.78, 0.38],
   Tail1: [0, 0.58, -0.06],
   Tail2: [0, 0.55, -0.16],
   Tail3: [0, 0.52, -0.26],
@@ -108,7 +108,7 @@ const CHILDREN = {
   Torso: ['Chest'],
   Chest: ['Neck', 'FrontUpper.L', 'FrontUpper.R', 'WingUpper.L', 'WingUpper.R', 'MidAUpper.L', 'MidAUpper.R'],
   Neck: ['Head'],
-  Head: ['Jaw', 'Crest'],
+  Head: ['Jaw', 'Crest'], Crest: ['CrestL', 'CrestR'],
   Tail1: ['Tail2'], Tail2: ['Tail3'],
   'FrontUpper.L': ['FrontLower.L'], 'FrontLower.L': ['FrontFoot.L'],
   'FrontUpper.R': ['FrontLower.R'], 'FrontLower.R': ['FrontFoot.R'],

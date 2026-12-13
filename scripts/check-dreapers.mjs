@@ -167,17 +167,17 @@ const pick = (ds) => {
   const { d, at } = pick(ds)
   const w = her(at.x, at.y + OY, at.z)
   ds.her = { x: w.eye.x, y: w.eye.y - OY, z: w.eye.z, feet: at.y }
-  check(ds._sees(d), 'it sees her 5-6 m in front with nothing between')
+  check(ds._sees(d, ds.her), 'it sees her 5-6 m in front with nothing between')
   d.h += Math.PI
-  check(!ds._sees(d), 'it does not see her behind it')
+  check(!ds._sees(d, ds.her), 'it does not see her behind it')
   let far = null
-  for (const o of ds.list) if ((far = spotFor(ds, o, 11, 13)) !== null) { ds.her = { x: far.x, y: far.y + 1.6, z: far.z, feet: far.y }; check(!ds._sees(o), 'it does not see her past 10 m'); break }
+  for (const o of ds.list) if ((far = spotFor(ds, o, 11, 13)) !== null) { ds.her = { x: far.x, y: far.y + 1.6, z: far.z, feet: far.y }; check(!ds._sees(o, ds.her), 'it does not see her past 10 m'); break }
   if (far === null) check(false, 'it does not see her past 10 m', 'no 11-13 m clear sightline to test it on')
   let hid = null
   for (const p of plans) {
     const os = new Dreapers({ draw: false })
     os.setCave(room(p))
-    for (const o of os.list) if ((hid = spotFor(os, o, 3, 9, false)) !== null) { os.her = { x: hid.x, y: hid.y + 1.6, z: hid.z, feet: hid.y }; check(!os._sees(o), 'it does not see her through rock'); break }
+    for (const o of os.list) if ((hid = spotFor(os, o, 3, 9, false)) !== null) { os.her = { x: hid.x, y: hid.y + 1.6, z: hid.z, feet: hid.y }; check(!os._sees(o, os.her), 'it does not see her through rock'); break }
     os.setCave(null)
     if (hid !== null) break
   }
@@ -243,7 +243,7 @@ for (const plan of plans) {
     for (const o of ds.list) if (o !== d) o.state = 'dead'
     d.x = d.px = net.x[post]; d.z = d.pz = net.z[post]; d.y = d.py = ds._floor(d.x, d.z, net.y[post])
     d.from = -1; d.to = post; d.path = []; d.way = post
-    ds._alarm(d)
+    ds._alarm(d, 0)
     ds.voices([])
     trials++
     const look = () => { const at = ds._at(d, {}); const deep = depthAt(plan, at.x, at.y, at.z); if (deep > 0) wet++; deepest = Math.max(deepest, deep) }

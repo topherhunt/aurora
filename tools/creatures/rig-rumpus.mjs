@@ -33,13 +33,22 @@ const YAW_DEGREES = 180
 const TAIL_LINE = [[0.09, 0.14], [0.088, 0.18], [0.081, 0.2], [0.0725, 0.22], [0.066, 0.24], [0.0545, 0.26], [-0.11, 0.39]]
 const TAIL_BLEND = 0.015
 
+/**
+ * The concept turns its face to the camera, so the mesh's head looks 43 degrees to its left and
+ * rolls 4 degrees onto its left cheek, measured off the painted eyes. `unturn` turns the head and
+ * its frill back about the neck (NECK, x and z) and slides it HEAD_SHIFT onto the trunk's midline, so
+ * the rest pose looks straight ahead; left in, every clip inherits the turn and the jaw and crest cuts
+ * fall across the face unevenly.
+ */
+const NECK = [0.09, -0.29], HEAD_YAW = (43.4 * Math.PI) / 180, HEAD_ROLL = (3.7 * Math.PI) / 180, ROLL_Y = 0.25, HEAD_SHIFT = -0.018
+
 /** Body joints, root first. `tip` ends a bone whose joint has several children. */
 const BODY = [
   { name: 'Hips', parent: null, at: [0.09, 0.17, -0.04] },
   { name: 'Spine', parent: 'Hips', at: [0.09, 0.18, -0.14] },
   { name: 'Chest', parent: 'Spine', at: [0.09, 0.19, -0.25], tip: [0.09, 0.21, -0.3] },
   { name: 'Neck', parent: 'Chest', at: [0.09, 0.22, -0.3] },
-  { name: 'Head', parent: 'Neck', at: [0.09, 0.28, -0.36], tip: [0.07, 0.28, -0.55] },
+  { name: 'Head', parent: 'Neck', at: [0.09, 0.28, -0.36], tip: [0.09, 0.28, -0.53] },
   { name: 'Tail', parent: 'Hips', at: [0.09, 0.15, 0.03] },
   { name: 'Tail1', parent: 'Tail', at: [0.09, 0.12, 0.1] },
   { name: 'Tail2', parent: 'Tail1', at: [0.09, 0.09, 0.16] },
@@ -49,16 +58,16 @@ const BODY = [
 
 /**
  * Extras that pose clips drive by name. The jaw hinges at the mouth corners and the cut follows the
- * painted tooth band, JAW_LINE (z, y), which smiles upward to the snout. The crest is the feather
+ * painted tooth band, JAW_LINE (z, y), which dips to the snout and drops behind the corners. The crest is the feather
  * ruff above CREST_Y; its left and right thirds hang off CrestL and CrestR so a clip can fan them.
  */
 const EXTRAS = [
-  { name: 'Jaw', parent: 'Head', at: [0.08, 0.22, -0.33], tip: [0.06, 0.21, -0.5], group: 'jaw' },
-  { name: 'Crest', parent: 'Head', at: [0.08, 0.34, -0.31], tip: [0.08, 0.48, -0.33], group: 'crest' },
-  { name: 'CrestL', parent: 'Crest', at: [0.03, 0.37, -0.31], tip: [-0.08, 0.44, -0.31], group: 'crest' },
-  { name: 'CrestR', parent: 'Crest', at: [0.13, 0.37, -0.31], tip: [0.24, 0.44, -0.31], group: 'crest' },
+  { name: 'Jaw', parent: 'Head', at: [0.09, 0.245, -0.37], tip: [0.09, 0.235, -0.53], group: 'jaw' },
+  { name: 'Crest', parent: 'Head', at: [0.09, 0.34, -0.31], tip: [0.09, 0.48, -0.31], group: 'crest' },
+  { name: 'CrestL', parent: 'Crest', at: [0.04, 0.37, -0.31], tip: [-0.07, 0.44, -0.31], group: 'crest' },
+  { name: 'CrestR', parent: 'Crest', at: [0.14, 0.37, -0.31], tip: [0.25, 0.44, -0.31], group: 'crest' },
 ]
-const JAW_LINE = [[-0.34, 0.2], [-0.38, 0.225], [-0.46, 0.245], [-0.5, 0.27]], JAW_BACK = -0.33
+const JAW_LINE = [[-0.34, 0.215], [-0.38, 0.27], [-0.44, 0.272], [-0.5, 0.26], [-0.53, 0.252]], JAW_BACK = -0.33
 const CREST_Y = 0.35
 
 /** Each leg body to toes: shoulder/hip inside the flank, elbow/knee, wrist/ankle near the floor, foot under the palm, `toe` the front of the paw. The legs stand as near-vertical columns. */
@@ -137,7 +146,7 @@ function jawLineAt(z) {
 const jawShare = ([, y, z]) => smooth((JAW_BACK - z) / 0.03) * smooth((jawLineAt(z) - y) / 0.012 + 0.5) * smooth((y - 0.12) / 0.03)
 /** [Crest, CrestL, CrestR] shares, summing to how much of the vertex is crest. */
 function crestShares([x, y]) {
-  const c = smooth((y - CREST_Y) / 0.03), l = smooth((0.04 - x) / 0.06), r = smooth((x - 0.12) / 0.06)
+  const c = smooth((y - CREST_Y) / 0.03), l = smooth((0.05 - x) / 0.06), r = smooth((x - 0.13) / 0.06)
   return [c * (1 - l - r), c * l, c * r]
 }
 
@@ -191,6 +200,29 @@ function unbend(V, N) {
   }
 }
 
+/** How much of a vertex turns with the head: past the neck above the throat, or the frill above the back behind it. The frill's blend is tall because its rear swings ~6 cm. */
+const headShare = ([, y, z]) => Math.max(
+  smooth((NECK[1] + 0.03 - z) / 0.06) * smooth((y - 0.13) / 0.03),
+  smooth((y - 0.24) / 0.1) * smooth((-0.06 - z) / 0.08),
+)
+
+/** Turns the head and frill back to face -z and levels the eyes, positions and normals. */
+function unturn(V, N) {
+  const cy = Math.cos(-HEAD_YAW), sy = Math.sin(-HEAD_YAW), cr = Math.cos(HEAD_ROLL), sr = Math.sin(HEAD_ROLL)
+  V.forEach((p, i) => {
+    const w = headShare(p)
+    if (!w) return
+    for (const [v, o] of [[p, [NECK[0], ROLL_Y, NECK[1]]], [N[i], [0, 0, 0]]]) {
+      const [x, y, z] = [v[0] - o[0], v[1] - o[1], v[2] - o[2]]
+      const tx = x * cy + z * sy, tz = -x * sy + z * cy
+      const t = [o[0] + tx * cr + y * sr + (v === p ? HEAD_SHIFT : 0), o[1] - tx * sr + y * cr, o[2] + tz]
+      for (let k = 0; k < 3; k++) v[k] += (t[k] - v[k]) * w
+    }
+    const n = Math.hypot(...N[i])
+    for (let k = 0; k < 3; k++) N[i][k] /= n
+  })
+}
+
 // --- the rig map ------------------------------------------------------------
 
 function buildMap(joints, existing) {
@@ -228,14 +260,21 @@ function buildMap(joints, existing) {
 
 // --- main -------------------------------------------------------------------
 
-export function rigRumpus({ write = true } = {}) {
-  const dir = workDir(ID)
-  const mesh = loadMesh(path.join(dir, SOURCE))
+/** The source tier in the rig's frame, tail straightened and head turned to the front: what binds. */
+export function restMesh() {
+  const mesh = loadMesh(path.join(workDir(ID), SOURCE))
   const c = Math.cos((YAW_DEGREES * Math.PI) / 180), s = Math.sin((YAW_DEGREES * Math.PI) / 180)
   for (const arr of [mesh.V, mesh.N]) {
     for (const p of arr) [p[0], p[2]] = [p[0] * c + p[2] * s, -p[0] * s + p[2] * c]
   }
   unbend(mesh.V, mesh.N)
+  unturn(mesh.V, mesh.N)
+  return mesh
+}
+
+export function rigRumpus({ write = true } = {}) {
+  const dir = workDir(ID)
+  const mesh = restMesh()
   const joints = buildJoints()
   const weights = skin(mesh.V, joints)
   const mapFile = path.join(dir, 'rig-map.json')

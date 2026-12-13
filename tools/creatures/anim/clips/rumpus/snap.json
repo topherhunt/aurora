@@ -1,0 +1,91 @@
+{
+  "kind": "pose",
+  "note": "The rare attack: the crest fans as the tell, the body draws back, then a lunge with the maw open that snaps shut, and back off.",
+  "samples": 36,
+  "crouch": 0.15,
+  "keys": [
+    {
+      "t": 0,
+      "pose": {}
+    },
+    {
+      "t": 0.3,
+      "pose": {
+        "root": {
+          "fore": -0.08,
+          "lift": -0.04
+        },
+        "head": {
+          "pitch": -0.1
+        },
+        "joints": {
+          "Crest": {
+            "pitch": 0.1
+          },
+          "CrestL": {
+            "roll": -0.65
+          },
+          "CrestR": {
+            "roll": 0.65
+          }
+        }
+      }
+    },
+    {
+      "t": 0.42,
+      "pose": {
+        "root": {
+          "fore": 0.16,
+          "pitch": 0.05
+        },
+        "head": {
+          "pitch": -0.15
+        },
+        "joints": {
+          "Jaw": {
+            "pitch": 0.7
+          },
+          "Crest": {
+            "pitch": 0.1
+          },
+          "CrestL": {
+            "roll": -0.65
+          },
+          "CrestR": {
+            "roll": 0.65
+          }
+        }
+      }
+    },
+    {
+      "t": 0.5,
+      "pose": {
+        "root": {
+          "fore": 0.16,
+          "pitch": 0.05
+        },
+        "head": {
+          "pitch": 0.1
+        },
+        "joints": {
+          "Jaw": {
+            "pitch": 0
+          },
+          "Crest": {
+            "pitch": 0.1
+          },
+          "CrestL": {
+            "roll": -0.65
+          },
+          "CrestR": {
+            "roll": 0.65
+          }
+        }
+      }
+    },
+    {
+      "t": 0.9,
+      "pose": {}
+    }
+  ]
+}

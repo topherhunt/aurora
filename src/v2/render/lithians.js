@@ -1,4 +1,4 @@
-// The Lithians (design/48-cave-creatures.md): rock-skinned giants 3-10 m long asleep as boulders about a cave's rooms. One wakes when she comes within a couple of metres, looks her over and growls, then wanders the passages wide enough for it, never after her. Stalkers (stalkers.js) gives the walking; a cave keeps its wakers between visits (`woken`).
+// The Lithians (design/48-cave-creatures.md): rock-skinned giants 3-10 m long asleep as boulders about a cave's rooms. One wakes when a player comes within a couple of metres, looks them over and growls, then wanders the passages wide enough for it, never after anyone. Stalkers (stalkers.js) gives the walking and the room's sync; a cave keeps its wakers between visits (`woken`).
 
 import THREE from '../../three-instance.js'
 import { lazyLoad } from '../lazy-load.js'
@@ -12,6 +12,7 @@ import { CRITTER_GLB, critterTier } from './critters.js'
 import { loadSkinnedAsset, makePuppetMaterials, makeSettledMaterial } from './puppet.js'
 import { makePuppet } from './baked-puppet.js'
 import { LOD_TIERS } from './snowmen.js'
+import { snap } from '../creature-net.js'
 import { Stalkers, TICK_S, dryWays, nearWay, wet, within } from './stalkers.js'
 
 export const LITHIAN = {
@@ -27,6 +28,8 @@ export const LITHIAN = {
   heightK: 0.27,
   roomK: 1.3,
   leashM: 80,
+  // No sword is turned on one (main.js), so its hp is never spent; the base and its anchor want one.
+  hp: 1,
   // Her eye within wakeM of its hide wakes it; within stirM of it keeps a waker up; sleepS of neither and it lies down again (a wall clock, so time out of the cave counts).
   wakeM: 2,
   stirM: 12,
@@ -160,10 +163,10 @@ export function lithianHomes(plan, net = buildNet(plan.graph), ways = dryWays(pl
 }
 
 export class Lithians extends Stalkers {
-  /** `opts.draw` false keeps it a sim alone (the gate), with no asset ever loaded; `opts.wall` the wall clock in seconds; `opts.stone` the boulders' stone tile, which a drawn one needs. */
-  constructor({ draw = true, wall = wallS, stone = null } = {}) {
+  /** `opts.draw` false keeps it a sim alone (the gate), with no asset ever loaded; `opts.wall` the wall clock in seconds; `opts.stone` the boulders' stone tile, which a drawn one needs; `opts.cave` the shared CaveHost. */
+  constructor({ draw = true, wall = wallS, stone = null, cave = null } = {}) {
     if (draw && stone === null) throw new Error('Lithians: drawn, it needs the stone tile')
-    super('lithians', LITHIAN)
+    super('lithians', LITHIAN, { prefix: 'lt', tallyPrefix: null, clips: CLIPS, cave })
     this.wall = wall
     // Each cave's wakers by plan seed: id -> where it was and how, as _keep has it.
     this.woken = new Map()
@@ -220,7 +223,6 @@ export class Lithians extends Stalkers {
     if (room !== null && room.plan === this.plan) return
     if (this.plan !== null) this._keep()
     super.setCave(room)
-    if (room !== null) this._restore()
   }
 
   _homes(plan, net, ways) {
@@ -389,15 +391,31 @@ export class Lithians extends Stalkers {
   }
 
 
-  /** Swung `rate` radians a second toward her. */
+  /** Swung `rate` radians a second toward the one who woke it, while they are in the cave. */
   _heave(d, rate, dt) {
-    const s = swing(d.h, Math.atan2(-(this.her.z - d.z), this.her.x - d.x))
+    const her = this._prey(d)
+    if (her === null) return
+    const s = swing(d.h, Math.atan2(-(her.z - d.z), her.x - d.x))
     d.h += Math.sign(s) * Math.min(Math.abs(s), rate * dt)
   }
 
-  /** Now and then on its wanderings it stands and growls. */
+  /** Now and then on its wanderings the host has it stand and growl. */
   _utter(d) {
-    if (d.state === 'wander' || d.state === 'pause') this._growl(d)
+    if (this.host && (d.state === 'wander' || d.state === 'pause')) this._growl(d)
+  }
+
+  _quiet(d) { return d.state === 'rest' && !d.woke }
+  _sig(d) { return d.woke ? ' w' : '' }
+  _fields(d) { return [snap(this.wall() - d.stirredAt), d.woke ? 1 : 0] }
+  _landKind(d, a, restart) {
+    d.stirredAt = this.wall() - a[21]
+    d.woke = a[22] === 1
+    d.mps = LITHIAN.stompPerM * d.size
+    if (!restart) return
+    d.cues = CUES[d.clip] === undefined ? null : CUES[d.clip]
+    d.cued = 0
+    // A cue the anchor came in too late for is not said.
+    while (d.cues !== null && d.cued < d.cues.length && this.now - d.clipAt > d.cues[d.cued][0] + 0.3) d.cued++
   }
 
   _growl(d) {
@@ -406,13 +424,18 @@ export class Lithians extends Stalkers {
     this._play(d, 'growl', 0, this._len('growl'))
   }
 
+  /** Whether player `p` is within `m` metres of it and on its level. */
+  _by(d, p, m) {
+    return Math.hypot(p.x - d.x, p.z - d.z) < m && Math.abs(p.feet - d.y) < 2 + LITHIAN.heightK * d.size
+  }
+
+  /** One step. Its stirring, settling, waking and growls are the host's to say; the rest every client steps. */
   _step(d) {
     d.px = d.x; d.py = d.y; d.pz = d.z; d.ph = d.h
-    const L = LITHIAN, her = this.her, now = this.now
-    const hd = Math.hypot(her.x - d.x, her.z - d.z), level = Math.abs(her.feet - d.y) < 2 + L.heightK * d.size
+    const L = LITHIAN, now = this.now
     this._cue(d)
-    if (d.state !== 'rest' && d.state !== 'settle') {
-      if (hd < L.stirM + 0.5 * d.size && level) d.stirredAt = this.wall()
+    if (this.host && d.state !== 'rest' && d.state !== 'settle') {
+      if (this.players.some((p) => this._by(d, p, L.stirM + 0.5 * d.size))) d.stirredAt = this.wall()
       else if (this.wall() - d.stirredAt >= L.sleepS && (d.state === 'wander' || d.state === 'pause')) {
         d.state = 'settle'
         d.until = now + this._len(`settle-${d.rest}`)
@@ -421,8 +444,10 @@ export class Lithians extends Stalkers {
       }
     }
     switch (d.state) {
-      case 'rest':
-        if (hd < L.wakeM + 0.3 * d.size && level) {
+      case 'rest': {
+        const waker = this.host ? this.players.find((p) => this._by(d, p, L.wakeM + 0.3 * d.size)) : undefined
+        if (waker !== undefined) {
+          d.prey = waker.who
           d.state = 'wake'
           d.woke = true
           d.stirredAt = this.wall()
@@ -430,6 +455,7 @@ export class Lithians extends Stalkers {
           this._play(d, `wake-${d.rest}`, 0, this._len(`wake-${d.rest}`))
         }
         return
+      }
       case 'wake':
         if (d.until - now < TURN_S) this._heave(d, L.heaveRate, TICK_S)
         if (now >= d.until) {

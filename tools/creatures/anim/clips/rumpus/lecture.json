@@ -1,0 +1,203 @@
+{
+  "kind": "pose",
+  "note": "Lecturing her: the jaw yammers in an uneven rhythm with emphatic head bobs, then a pause with the head cocked, waiting for her reply, and one more burst.",
+  "samples": 67,
+  "crouch": 0.15,
+  "keys": [
+    {
+      "t": 0,
+      "pose": {}
+    },
+    {
+      "t": 0.1,
+      "pose": {
+        "head": {
+          "pitch": 0.1,
+          "roll": 0
+        },
+        "joints": {
+          "Jaw": {
+            "pitch": 0.35
+          },
+          "Crest": {
+            "pitch": 0.15
+          }
+        }
+      }
+    },
+    {
+      "t": 0.2,
+      "pose": {
+        "head": {
+          "pitch": -0.05,
+          "roll": 0
+        },
+        "joints": {
+          "Jaw": {
+            "pitch": 0.05
+          },
+          "Crest": {
+            "pitch": 0.15
+          }
+        }
+      }
+    },
+    {
+      "t": 0.3,
+      "pose": {
+        "head": {
+          "pitch": 0.15,
+          "roll": 0.1
+        },
+        "joints": {
+          "Jaw": {
+            "pitch": 0.4
+          },
+          "Crest": {
+            "pitch": 0.15
+          }
+        }
+      }
+    },
+    {
+      "t": 0.38,
+      "pose": {
+        "head": {
+          "pitch": 0,
+          "roll": 0.1
+        },
+        "joints": {
+          "Jaw": {
+            "pitch": 0.05
+          },
+          "Crest": {
+            "pitch": 0.15
+          }
+        }
+      }
+    },
+    {
+      "t": 0.5,
+      "pose": {
+        "head": {
+          "pitch": 0.12,
+          "roll": -0.1
+        },
+        "joints": {
+          "Jaw": {
+            "pitch": 0.3
+          },
+          "Crest": {
+            "pitch": 0.15
+          }
+        }
+      }
+    },
+    {
+      "t": 0.6,
+      "pose": {
+        "head": {
+          "pitch": -0.05,
+          "roll": -0.1
+        },
+        "joints": {
+          "Jaw": {
+            "pitch": 0
+          },
+          "Crest": {
+            "pitch": 0.15
+          }
+        }
+      }
+    },
+    {
+      "t": 0.85,
+      "pose": {
+        "head": {
+          "pitch": -0.15,
+          "roll": 0.45
+        },
+        "joints": {
+          "Jaw": {
+            "pitch": 0
+          },
+          "Crest": {
+            "pitch": 0.15
+          }
+        }
+      }
+    },
+    {
+      "t": 1.4,
+      "pose": {
+        "head": {
+          "pitch": -0.15,
+          "roll": 0.45
+        },
+        "joints": {
+          "Jaw": {
+            "pitch": 0
+          },
+          "Crest": {
+            "pitch": 0.15
+          }
+        }
+      }
+    },
+    {
+      "t": 1.55,
+      "pose": {
+        "head": {
+          "pitch": 0.15,
+          "roll": 0
+        },
+        "joints": {
+          "Jaw": {
+            "pitch": 0.45
+          },
+          "Crest": {
+            "pitch": 0.15
+          }
+        }
+      }
+    },
+    {
+      "t": 1.65,
+      "pose": {
+        "head": {
+          "pitch": 0,
+          "roll": 0
+        },
+        "joints": {
+          "Jaw": {
+            "pitch": 0.05
+          },
+          "Crest": {
+            "pitch": 0.15
+          }
+        }
+      }
+    },
+    {
+      "t": 1.75,
+      "pose": {
+        "head": {
+          "pitch": 0.1,
+          "roll": 0
+        },
+        "joints": {
+          "Jaw": {
+            "pitch": 0.35
+          },
+          "Crest": {
+            "pitch": 0.15
+          }
+        }
+      }
+    },
+    {
+      "t": 2.1,
+      "pose": {}
+    }
+  ]
+}

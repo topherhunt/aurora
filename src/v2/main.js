@@ -102,6 +102,7 @@ import { Giants } from './render/giants.js'
 import { Dreapers } from './render/dreapers.js'
 import { Lithians } from './render/lithians.js'
 import { Chimeskinks } from './render/chimeskinks.js'
+import { CaveHost } from './cave-host.js'
 import { Leafkin } from './render/leafkin.js'
 import { LeafkinGround } from './render/leafkin-ground.js'
 import { Villagers } from './render/villagers.js'
@@ -3983,6 +3984,8 @@ let dreapers = null
 let lithians = null
 // The Chimeskinks (render/chimeskinks.js) of the cave she is in, and any in her hands or backpack wherever she is.
 let chimeskinks = null
+// Who in her cave decides for its creatures, and who is there (cave-host.js): the dreapers', Lithians' and Chimeskinks' one view of the cave's players.
+const caveHost = new CaveHost()
 let wisps = null
 let treats = null
 let castleGhost = null
@@ -6624,11 +6627,14 @@ async function buildRoom(room, at) {
   skeletons = new Skeletons(scene, { walk, hands, pumpkins, townsfolk, conv: () => conversations, friends: boneFriends, bones: bones.kinds, fetches: [STICK] })
   for (const m of skeletons.materials) lighting.patch(m, { mode: 'vertex', cacheKey: 'v2-skeletons' })
   lighting.patch(skeletons.boneMat, { mode: 'vertex', cacheKey: 'v2-skeleton-bones' })
-  dreapers = new Dreapers()
+  dreapers = new Dreapers({ cave: caveHost })
+  creatureNet.add(dreapers, ['dp', 'dq'])
   for (const m of dreapers.materials) lighting.patch(m, { mode: 'vertex', cacheKey: 'v2-dreapers', torchFacing: true })
-  lithians = new Lithians({ stone: caveStone })
+  lithians = new Lithians({ stone: caveStone, cave: caveHost })
+  creatureNet.add(lithians, ['lt'])
   for (const m of lithians.materials) lighting.patch(m, { mode: 'vertex', cacheKey: 'v2-lithians', torchFacing: true })
-  chimeskinks = new Chimeskinks()
+  chimeskinks = new Chimeskinks({ cave: caveHost })
+  creatureNet.add(chimeskinks, ['ck', 'cq'])
   for (const m of chimeskinks.materials) lighting.patch(m, { mode: 'vertex', cacheKey: 'v2-chimeskinks', torchFacing: true })
   hands.addSource(chimeskinks, 'chimeskink')
   hands.addSource(skeletons, ['bone', 'ghostcap'])
@@ -9383,6 +9389,8 @@ function tick() {
   stepSize()
   // After the layers, so a creature let go of this frame is stepped by its own layer next frame from where the hand left it.
   placeDeskHand()
+  const hostEye = handsHead()
+  caveHost.update(cave !== null && caveBuild ? caveBuild.plan : null, hostEye, Math.min(hostEye.y, player.originPosition().y), netplay.id, peerHeadsNow(), CAVE_OY, clock.seconds)
   if (cave === null) stepChimeskinks(dt, now / 1000)
   else cavePart('chimeskinks', () => stepChimeskinks(dt, now / 1000), () => chimeskinks.setCave(null))
   hands.update(dt, handsHead())

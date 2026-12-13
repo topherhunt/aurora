@@ -1,0 +1,126 @@
+{
+  "kind": "pose",
+  "note": "The headbutt: it rocks back low on its haunches with the head down and the crest flat, lunges forward driving the head out, recoils and shakes it off.",
+  "samples": 36,
+  "crouch": 0.15,
+  "keys": [
+    {
+      "t": 0,
+      "pose": {}
+    },
+    {
+      "t": 0.3,
+      "pose": {
+        "root": {
+          "lift": -0.1,
+          "fore": -0.12,
+          "pitch": 0.05
+        },
+        "head": {
+          "pitch": 0.35
+        },
+        "joints": {
+          "Crest": {
+            "pitch": -0.75
+          },
+          "CrestL": {
+            "roll": 0.25
+          },
+          "CrestR": {
+            "roll": -0.25
+          }
+        }
+      }
+    },
+    {
+      "t": 0.45,
+      "pose": {
+        "root": {
+          "lift": 0.04,
+          "fore": 0.18,
+          "pitch": 0.12
+        },
+        "head": {
+          "pitch": 0.45
+        },
+        "spine": {
+          "pitch": 0.1
+        },
+        "joints": {
+          "Crest": {
+            "pitch": -0.75
+          },
+          "CrestL": {
+            "roll": 0.25
+          },
+          "CrestR": {
+            "roll": -0.25
+          }
+        }
+      }
+    },
+    {
+      "t": 0.6,
+      "pose": {
+        "root": {
+          "fore": 0.05
+        },
+        "head": {
+          "pitch": -0.2,
+          "roll": 0.25
+        },
+        "joints": {
+          "Crest": {
+            "pitch": 0.15
+          }
+        }
+      }
+    },
+    {
+      "t": 0.7,
+      "pose": {
+        "head": {
+          "roll": -0.25
+        },
+        "joints": {
+          "Crest": {
+            "pitch": 0.1,
+            "roll": 0.18,
+            "yaw": -0.1
+          },
+          "CrestL": {
+            "roll": -0.55
+          },
+          "CrestR": {
+            "roll": 0.75
+          }
+        }
+      }
+    },
+    {
+      "t": 0.8,
+      "pose": {
+        "head": {
+          "roll": 0.15
+        },
+        "joints": {
+          "Crest": {
+            "pitch": 0.1,
+            "roll": -0.18,
+            "yaw": 0.1
+          },
+          "CrestL": {
+            "roll": -0.75
+          },
+          "CrestR": {
+            "roll": 0.55
+          }
+        }
+      }
+    },
+    {
+      "t": 1.05,
+      "pose": {}
+    }
+  ]
+}

@@ -1,0 +1,256 @@
+{
+  "kind": "pose",
+  "note": "Sulking: crest flat, body low, head turned pointedly away with a huffy shrug, the tail curled round; it peeks back once and turns away harder.",
+  "samples": 102,
+  "crouch": 0.15,
+  "keys": [
+    {
+      "t": 0,
+      "pose": {}
+    },
+    {
+      "t": 0.4,
+      "pose": {
+        "root": {
+          "lift": -0.1
+        },
+        "head": {
+          "yaw": -0.7,
+          "pitch": 0.25
+        },
+        "spine": {
+          "yaw": 0.21
+        },
+        "tail": {
+          "yaw": -0.84,
+          "curl": 0.2
+        },
+        "joints": {
+          "Crest": {
+            "pitch": -0.75
+          },
+          "CrestL": {
+            "roll": 0.25
+          },
+          "CrestR": {
+            "roll": -0.25
+          }
+        }
+      }
+    },
+    {
+      "t": 0.6,
+      "pose": {
+        "root": {
+          "lift": -0.04
+        },
+        "head": {
+          "yaw": -0.7,
+          "pitch": 0.25
+        },
+        "spine": {
+          "yaw": 0.21
+        },
+        "tail": {
+          "yaw": -0.84,
+          "curl": 0.2
+        },
+        "joints": {
+          "Crest": {
+            "pitch": -0.75
+          },
+          "CrestL": {
+            "roll": 0.25
+          },
+          "CrestR": {
+            "roll": -0.25
+          }
+        }
+      }
+    },
+    {
+      "t": 0.8,
+      "pose": {
+        "root": {
+          "lift": -0.1
+        },
+        "head": {
+          "yaw": -0.7,
+          "pitch": 0.25
+        },
+        "spine": {
+          "yaw": 0.21
+        },
+        "tail": {
+          "yaw": -0.84,
+          "curl": 0.2
+        },
+        "joints": {
+          "Crest": {
+            "pitch": -0.75
+          },
+          "CrestL": {
+            "roll": 0.25
+          },
+          "CrestR": {
+            "roll": -0.25
+          }
+        }
+      }
+    },
+    {
+      "t": 1.4,
+      "pose": {
+        "root": {
+          "lift": -0.1
+        },
+        "head": {
+          "yaw": -0.7,
+          "pitch": 0.25
+        },
+        "spine": {
+          "yaw": 0.21
+        },
+        "tail": {
+          "yaw": -0.84,
+          "curl": 0.2
+        },
+        "joints": {
+          "Crest": {
+            "pitch": -0.75
+          },
+          "CrestL": {
+            "roll": 0.25
+          },
+          "CrestR": {
+            "roll": -0.25
+          }
+        }
+      }
+    },
+    {
+      "t": 1.7,
+      "pose": {
+        "root": {
+          "lift": -0.1
+        },
+        "head": {
+          "yaw": -0.105,
+          "pitch": 0.25
+        },
+        "spine": {
+          "yaw": 0.0315
+        },
+        "tail": {
+          "yaw": -0.126,
+          "curl": 0.2
+        },
+        "joints": {
+          "Crest": {
+            "pitch": -0.75
+          },
+          "CrestL": {
+            "roll": 0.25
+          },
+          "CrestR": {
+            "roll": -0.25
+          }
+        }
+      }
+    },
+    {
+      "t": 1.9,
+      "pose": {
+        "root": {
+          "lift": -0.1
+        },
+        "head": {
+          "yaw": -0.105,
+          "pitch": 0.25
+        },
+        "spine": {
+          "yaw": 0.0315
+        },
+        "tail": {
+          "yaw": -0.126,
+          "curl": 0.2
+        },
+        "joints": {
+          "Crest": {
+            "pitch": -0.75
+          },
+          "CrestL": {
+            "roll": 0.25
+          },
+          "CrestR": {
+            "roll": -0.25
+          }
+        }
+      }
+    },
+    {
+      "t": 2.1,
+      "pose": {
+        "root": {
+          "lift": -0.06
+        },
+        "head": {
+          "yaw": -0.84,
+          "pitch": 0.25
+        },
+        "spine": {
+          "yaw": 0.252
+        },
+        "tail": {
+          "yaw": -1.008,
+          "curl": 0.2
+        },
+        "joints": {
+          "Crest": {
+            "pitch": -0.75
+          },
+          "CrestL": {
+            "roll": 0.25
+          },
+          "CrestR": {
+            "roll": -0.25
+          }
+        }
+      }
+    },
+    {
+      "t": 2.8,
+      "pose": {
+        "root": {
+          "lift": -0.1
+        },
+        "head": {
+          "yaw": -0.84,
+          "pitch": 0.25
+        },
+        "spine": {
+          "yaw": 0.252
+        },
+        "tail": {
+          "yaw": -1.008,
+          "curl": 0.2
+        },
+        "joints": {
+          "Crest": {
+            "pitch": -0.75
+          },
+          "CrestL": {
+            "roll": 0.25
+          },
+          "CrestR": {
+            "roll": -0.25
+          }
+        }
+      }
+    },
+    {
+      "t": 3.2,
+      "pose": {}
+    }
+  ]
+}

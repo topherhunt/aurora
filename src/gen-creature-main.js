@@ -37,7 +37,7 @@ let presets = {}
 let frames = {} // rigType -> the frame a creature with that silhouette gets by default
 let credits = {}
 let imageModels = [] // the image models the server will bill for, cheapest first
-let texPx = null // { max, small }: the shipping cap and the small designation, from the roster
+let texPx = null // { max, default, small }: the shipping cap, the default and the small designation, from the roster
 let candidates = []
 let meshCandidates = []
 let assets = { source: false, mesh: null, rig: false, rigFixed: false, anims: [], lods: [], state: {} }
@@ -241,7 +241,7 @@ async function loadCreature(id) {
   // for the new one too and the selection would look like it survived.
   selectedMesh = null
   framedFor = null
-  texChoice = c.texPx ?? texPx.max
+  texChoice = c.texPx ?? texPx.default
   clearLods()
   clearModel()
   await refresh()
@@ -1062,7 +1062,7 @@ function drawTexture(map) {
     return
   }
 
-  for (const [id, size] of [['texMax', texPx.max], ['texSmall', texPx.small]]) {
+  for (const [id, size] of [['texMax', texPx.max], ['texDefault', texPx.default], ['texSmall', texPx.small]]) {
     const canvas = $(id)
     canvas.width = canvas.height = size
     const ctx = canvas.getContext('2d')
@@ -1094,7 +1094,7 @@ function canvasTwin(canvasEl, like) {
 
 /** Put the chosen side on every material that arrived wearing `sourceMap`. */
 function applyTexture() {
-  for (const [id, side] of [['texMax', texPx.max], ['texSmall', texPx.small]]) {
+  for (const [id, side] of [['texMax', texPx.max], ['texDefault', texPx.default], ['texSmall', texPx.small]]) {
     $(id).parentElement.classList.toggle('is-active', texChoice === side)
   }
   if (!model || !sourceMap) return
@@ -1116,7 +1116,7 @@ function applyTexture() {
   })
 }
 
-for (const [id, key] of [['texMax', 'max'], ['texSmall', 'small']]) {
+for (const [id, key] of [['texMax', 'max'], ['texDefault', 'default'], ['texSmall', 'small']]) {
   $(id).parentElement.addEventListener('click', () => { texChoice = texPx[key]; applyTexture() })
 }
 

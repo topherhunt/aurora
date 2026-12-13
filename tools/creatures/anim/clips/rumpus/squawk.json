@@ -1,0 +1,116 @@
+{
+  "kind": "pose",
+  "note": "The squawk: the head throws back, the maw gapes wide twice, and the crest pops up with it.",
+  "samples": 36,
+  "crouch": 0.15,
+  "keys": [
+    {
+      "t": 0,
+      "pose": {}
+    },
+    {
+      "t": 0.12,
+      "pose": {
+        "root": {
+          "pitch": -0.1
+        },
+        "head": {
+          "pitch": -0.45
+        },
+        "tail": {
+          "pitch": -0.1
+        },
+        "joints": {
+          "Jaw": {
+            "pitch": 0.6
+          },
+          "Crest": {
+            "pitch": 0.15
+          }
+        }
+      }
+    },
+    {
+      "t": 0.24,
+      "pose": {
+        "root": {
+          "pitch": -0.1
+        },
+        "head": {
+          "pitch": -0.45
+        },
+        "tail": {
+          "pitch": -0.1
+        },
+        "joints": {
+          "Jaw": {
+            "pitch": 0.15
+          },
+          "Crest": {
+            "pitch": 0.15
+          }
+        }
+      }
+    },
+    {
+      "t": 0.34,
+      "pose": {
+        "root": {
+          "pitch": -0.1
+        },
+        "head": {
+          "pitch": -0.45
+        },
+        "tail": {
+          "pitch": -0.1
+        },
+        "joints": {
+          "Jaw": {
+            "pitch": 0.65
+          },
+          "Crest": {
+            "pitch": 0.1
+          },
+          "CrestL": {
+            "roll": -0.65
+          },
+          "CrestR": {
+            "roll": 0.65
+          }
+        }
+      }
+    },
+    {
+      "t": 0.55,
+      "pose": {
+        "root": {
+          "pitch": -0.1
+        },
+        "head": {
+          "pitch": -0.45
+        },
+        "tail": {
+          "pitch": -0.1
+        },
+        "joints": {
+          "Jaw": {
+            "pitch": 0.55
+          },
+          "Crest": {
+            "pitch": 0.1
+          },
+          "CrestL": {
+            "roll": -0.65
+          },
+          "CrestR": {
+            "roll": 0.65
+          }
+        }
+      }
+    },
+    {
+      "t": 0.8,
+      "pose": {}
+    }
+  ]
+}

@@ -1,0 +1,122 @@
+{
+  "kind": "pose",
+  "note": "Grabbing a gem: a quick look down, the head darts to the floor with the maw open, clamps shut, and jerks back up proud with the crest high.",
+  "samples": 37,
+  "crouch": 0.15,
+  "keys": [
+    {
+      "t": 0,
+      "pose": {}
+    },
+    {
+      "t": 0.2,
+      "pose": {
+        "head": {
+          "pitch": 0.25,
+          "yaw": 0.1
+        },
+        "joints": {
+          "Crest": {
+            "pitch": 0.15
+          }
+        }
+      }
+    },
+    {
+      "t": 0.35,
+      "pose": {
+        "root": {
+          "fore": 0.06,
+          "pitch": 0.15,
+          "lift": -0.05
+        },
+        "spine": {
+          "pitch": 0.15
+        },
+        "head": {
+          "pitch": 0.7
+        },
+        "joints": {
+          "Jaw": {
+            "pitch": 0.55
+          },
+          "Crest": {
+            "pitch": 0.15
+          }
+        }
+      }
+    },
+    {
+      "t": 0.42,
+      "pose": {
+        "root": {
+          "fore": 0.06,
+          "pitch": 0.15,
+          "lift": -0.05
+        },
+        "spine": {
+          "pitch": 0.15
+        },
+        "head": {
+          "pitch": 0.7
+        },
+        "joints": {
+          "Jaw": {
+            "pitch": 0
+          },
+          "Crest": {
+            "pitch": 0.15
+          }
+        }
+      }
+    },
+    {
+      "t": 0.6,
+      "pose": {
+        "root": {
+          "pitch": -0.1
+        },
+        "head": {
+          "pitch": -0.3
+        },
+        "joints": {
+          "Crest": {
+            "pitch": 0.1
+          },
+          "CrestL": {
+            "roll": -0.65
+          },
+          "CrestR": {
+            "roll": 0.65
+          }
+        }
+      }
+    },
+    {
+      "t": 0.9,
+      "pose": {
+        "root": {
+          "pitch": -0.1
+        },
+        "head": {
+          "pitch": -0.3
+        },
+        "joints": {
+          "Crest": {
+            "pitch": 0.1
+          },
+          "CrestL": {
+            "roll": -0.65
+          },
+          "CrestR": {
+            "roll": 0.65
+          }
+        }
+      }
+    },
+    {
+      "t": 1.15,
+      "pose": {}
+    }
+  ]
+}

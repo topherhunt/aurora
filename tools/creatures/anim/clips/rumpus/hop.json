@@ -1,0 +1,165 @@
+{
+  "kind": "pose",
+  "note": "The startled hop: a squash down, then all four feet leave the floor at once with the crest bursting up, and a splayed landing. The world carries it onto the wall.",
+  "samples": 36,
+  "crouch": 0.15,
+  "unweighted": [
+    "frontLeft",
+    "frontRight",
+    "hindLeft",
+    "hindRight"
+  ],
+  "keys": [
+    {
+      "t": 0,
+      "pose": {}
+    },
+    {
+      "t": 0.15,
+      "pose": {
+        "root": {
+          "lift": -0.12,
+          "pitch": 0.06
+        },
+        "head": {
+          "pitch": 0.15
+        },
+        "joints": {
+          "Crest": {
+            "pitch": -0.75
+          },
+          "CrestL": {
+            "roll": 0.25
+          },
+          "CrestR": {
+            "roll": -0.25
+          }
+        }
+      }
+    },
+    {
+      "t": 0.32,
+      "pose": {
+        "root": {
+          "lift": 0.42,
+          "pitch": -0.15
+        },
+        "head": {
+          "pitch": -0.3
+        },
+        "tail": {
+          "pitch": -0.3
+        },
+        "joints": {
+          "Jaw": {
+            "pitch": 0.4
+          },
+          "Crest": {
+            "pitch": 0.1
+          },
+          "CrestL": {
+            "roll": -0.65
+          },
+          "CrestR": {
+            "roll": 0.65
+          }
+        },
+        "legs": {
+          "frontLeft": {
+            "lift": 0.3,
+            "fore": 0.05
+          },
+          "frontRight": {
+            "lift": 0.3,
+            "fore": 0.05
+          },
+          "hindLeft": {
+            "lift": 0.25,
+            "fore": -0.05
+          },
+          "hindRight": {
+            "lift": 0.25,
+            "fore": -0.05
+          }
+        }
+      }
+    },
+    {
+      "t": 0.48,
+      "pose": {
+        "root": {
+          "lift": 0.3
+        },
+        "head": {
+          "pitch": -0.1
+        },
+        "joints": {
+          "Jaw": {
+            "pitch": 0.2
+          },
+          "Crest": {
+            "pitch": 0.1
+          },
+          "CrestL": {
+            "roll": -0.65
+          },
+          "CrestR": {
+            "roll": 0.65
+          }
+        },
+        "legs": {
+          "frontLeft": {
+            "lift": 0.12,
+            "lat": 0.04
+          },
+          "frontRight": {
+            "lift": 0.12,
+            "lat": -0.04
+          },
+          "hindLeft": {
+            "lift": 0.12,
+            "lat": 0.04
+          },
+          "hindRight": {
+            "lift": 0.12,
+            "lat": -0.04
+          }
+        }
+      }
+    },
+    {
+      "t": 0.58,
+      "pose": {
+        "root": {
+          "lift": -0.1
+        },
+        "head": {
+          "pitch": 0.15
+        },
+        "joints": {
+          "Crest": {
+            "pitch": 0.15
+          }
+        },
+        "legs": {
+          "frontLeft": {
+            "lat": 0.04
+          },
+          "frontRight": {
+            "lat": -0.04
+          },
+          "hindLeft": {
+            "lat": 0.04
+          },
+          "hindRight": {
+            "lat": -0.04
+          }
+        }
+      }
+    },
+    {
+      "t": 0.85,
+      "pose": {}
+    }
+  ]
+}

@@ -79,9 +79,9 @@ export function dreaperHomes(plan, net = buildNet(plan.graph), ways = dryWays(pl
 }
 
 export class Dreapers extends Stalkers {
-  /** `opts.draw` false keeps it a sim alone (the gate), with no asset ever loaded. */
-  constructor({ draw = true } = {}) {
-    super('dreapers', DREAPER)
+  /** `opts.draw` false keeps it a sim alone (the gate), with no asset ever loaded; `opts.cave` the shared CaveHost. */
+  constructor({ draw = true, cave = null } = {}) {
+    super('dreapers', DREAPER, { prefix: 'dp', tallyPrefix: 'dq', clips: CLIPS, cave })
     this.plain = makeSettledMaterial('dreapers')
     this.plain.color.setRGB(...COAT_BASE)
     this.materials.push(this.plain)
@@ -141,7 +141,7 @@ export class Dreapers extends Stalkers {
   }
 
   _utter(d) {
-    this._say(d, `dreaperChatter${1 + Math.floor(d.rand() * CHATTERS)}`, 'dreaperChatter', d.pitch)
+    this._say(d, `dreaperChatter${1 + Math.floor(this.voice() * CHATTERS)}`, 'dreaperChatter', d.pitch)
   }
 
   /** Every drawn dreaper on its feet, for the ear: x, y, z (world), size, clip, cycle and speed. */

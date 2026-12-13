@@ -1,8 +1,11 @@
-// The Chimeskinks (design/48-cave-creatures.md): cat-sized crystal lizards that crawl a cave's floors, walls and roofs ringing as they go, eat loose gems, and bolt from her. Fed a gem from her hand one is tame and follows her; cut, its coat shatters into gems; caught, it thrashes, and shaken head down it sheds gems until it wriggles free. Local to each client, and laid afresh each visit. The sim steps each on the rock as cave-spiders.js does, every TICK_S, and the draw lerps between steps.
+// The Chimeskinks (design/48-cave-creatures.md): cat-sized crystal lizards that crawl a cave's floors, walls and roofs ringing as they go, eat loose gems, and bolt from whoever comes near. Fed a gem from a hand one is tame and follows its feeder; cut, its coat shatters into gems; caught, it thrashes, and shaken head down it sheds gems until it wriggles free. The sim steps each on the rock as cave-spiders.js does, every TICK_S, and the draw lerps between steps. The cave's host (cave-host.js) makes every choice that turns on a player or a gem and sends each one's state; a peer steps the rest between anchors, and tells the room of a cut, a feed, a catch and a release itself.
 
 import THREE from '../../three-instance.js'
 import { lazyLoad } from '../lazy-load.js'
-import { mulberry32 } from '../../sim/mathx.js'
+import { mulberry32, mulberry32s } from '../../sim/mathx.js'
+import { hash32 } from '../../sim/score.js'
+import { snap } from '../creature-net.js'
+import { CaveAnchors, CaveHost, FRESH_S, GUESS_S, LAG_MAX_S, RESEND_S, SNAP_M, caveKey, checkAnchor, easing, localPlayers, parseCaveKey } from '../cave-host.js'
 import { rayRock } from '../caves/chalk.js'
 import { columnAt } from '../caves/props.js'
 import { GEMS } from '../caves/veins.js'
@@ -61,6 +64,8 @@ export const CHIMESKINK = {
 }
 export const CLIPS = ['alert', 'burp', 'curious', 'eat', 'flinch', 'held', 'idle', 'pushup', 'run', 'shimmy', 'sleep', 'tailwag', 'walk', 'wiggle']
 const ONE_SHOT = new Set(['alert', 'burp', 'curious', 'eat', 'flinch', 'pushup', 'shimmy', 'tailwag', 'wiggle'])
+// What may wait in its queue, an anchor's phrase carrying up to three as base-5 digits over the clip's index.
+const QUEUED = ['eat', 'tailwag', 'wiggle', 'burp']
 export const MAX_DRAWN = 4
 const MAX_HELD = 3
 export const TICK_S = 0.1
@@ -110,6 +115,7 @@ const GRAVITY = 9.8
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 const norm = (v) => { const l = Math.hypot(v[0], v[1], v[2]); return l < 1e-9 ? null : [v[0] / l, v[1] / l, v[2] / l] }
 const between = (rand, [lo, hi]) => lo + (hi - lo) * rand()
+const unit = (v) => norm(v) ?? [0, 1, 0]
 
 /** Where `plan` seats its Chimeskinks: [{ x, y, z, nx, ny, nz }] on dry floor, cave-local, the first in the room nearest a mouth so one is in earshot early. Deterministic from the seed. */
 export function chimeskinkHomes(plan) {
@@ -145,7 +151,9 @@ export function chimeskinkHomes(plan) {
 }
 
 class Skink {
-  constructor(id, x, y, z, n, rand) {
+  /** `seed` its cave's: its rolls are mulberry32s from that and its id, so a peer that lays or meets it rolls the same. */
+  constructor(id, x, y, z, n, seed) {
+    const rand = mulberry32s((seed * 6151 + id) >>> 0)
     this.id = id
     this.rand = rand
     this.size = CHIMESKINK.sizeM
@@ -175,6 +183,8 @@ class Skink {
     this.stall = 0
     this.lookAt = 0
     this.target = null
+    // The player it is about (a CaveHost `who`: its startler, its feeder, the hand it is curious of), or null.
+    this.who = null
     // Fed from her hand, its coat gone, gems shaken out of it in a hand and how many free it, gems eaten.
     this.tame = false
     this.bare = false
@@ -187,6 +197,13 @@ class Skink {
     this.startle = 0
     this.lod = LOD_TIERS
     this.puppet = null
+    // Within awakeM of a player this step; its last anchor's signature and when; a local cut or feed's guess against older anchors until; the eased gap to the last anchor landed.
+    this.awake = false
+    this.sentSig = null
+    this.sentAt = -Infinity
+    this.guessUntil = -Infinity
+    this.err = [0, 0, 0]
+    this.errAt = -Infinity
   }
 }
 
@@ -195,6 +212,8 @@ const _x = new THREE.Vector3()
 const _y = new THREE.Vector3()
 const _z = new THREE.Vector3()
 const _v = new THREE.Vector3()
+const _p = [0, 0, 0]
+const _q = [0, 0, 0]
 
 /** Its glow: the map lit from within, by the baked tint (each instance's colour) where there is one. */
 function glowing(m, map, splice) {
@@ -212,8 +231,22 @@ function glowing(m, map, splice) {
 }
 
 export class Chimeskinks {
-  /** `opts.draw` false keeps it a sim alone (the gate), with no asset ever loaded. */
-  constructor({ draw = true } = {}) {
+  /** `opts.draw` false keeps it a sim alone (the gate), with no asset ever loaded; `opts.cave` the shared CaveHost, or null to be the host alone. */
+  constructor({ draw = true, cave = null } = {}) {
+    this.own = cave === null
+    this.cave = cave ?? new CaveHost()
+    this.host = true
+    // Everyone in the cave this step, cave-local: { x, y, z, feet, who }.
+    this.players = []
+    this.anchors = new CaveAnchors()
+    // Every peer's [cuts, feeds] tally heard, by key; hers by key, and those she has not sent.
+    this.tallies = new Map()
+    this.mine = new Map()
+    this.owedTally = new Set()
+    // The ones she let go and the 'took' anchors of those she caught, for the room.
+    this.announce = new Set()
+    this.outbox = []
+    this.released = 0
     this.batch = new THREE.Group()
     this.batch.name = 'v2-chimeskinks'
     // The ones in her hands, drawn in the world's frame: main.js puts it in the scene.
@@ -294,10 +327,11 @@ export class Chimeskinks {
     this.oy = room.oy
     this.field = room.plan.field
     const homes = chimeskinkHomes(room.plan)
-    this.list = homes.map((h, i) => new Skink(i, h.x, h.y, h.z, [h.nx, h.ny, h.nz], mulberry32((room.plan.seed * 6151 + i) >>> 0)))
-    this.nextId = homes.length
+    this.list = homes.map((h, i) => new Skink(i, h.x, h.y, h.z, [h.nx, h.ny, h.nz], room.plan.seed))
     this.cap = homes.length + CHIMESKINK.spare
     room.group.add(this.batch)
+    for (const a of this.anchors.of('ck', this.plan.seed, this.cave.seconds)) this._land(a, true)
+    for (const a of this.anchors.of('cq', this.plan.seed, this.cave.seconds)) this._land(a, true)
   }
 
   /** Each one with its world middle: [{ id, x, y, z, size, state, tame, bare }]. */
@@ -321,16 +355,21 @@ export class Chimeskinks {
   /** The hands whose Chimeskink wriggled free since the last call, for Hands.drop. */
   drainEscapes() { return this.escapes.splice(0) }
 
-  /** Her sword on `id`: a coated one's coat shatters into gems and a bare one flinches; either bolts, trusting her no more. */
-  hurt(id) {
+  /** Player `who`'s sword on `id`: a coated one's coat shatters into gems and a bare one flinches; either bolts, trusting nobody. Off the host her own cut is a guess, whose gems the host throws, and a tally to the host. */
+  hurt(id, who = this.cave.me) {
     const s = this.list.find((q) => q.id === id)
     if (s === undefined) throw new Error(`Chimeskinks: no ${id}`)
+    if (!this.host) {
+      this._tally(id, 0)
+      s.guessUntil = this.now + GUESS_S
+    }
     const coated = !s.bare
     s.bare = true
     s.tame = false
+    s.who = who
     s.startle = 1
     s.queue = []
-    if (coated) this._spill(s, Math.round(between(s.rand, CHIMESKINK.spill)))
+    if (coated && this.host) this._spill(s, Math.round(between(s.rand, CHIMESKINK.spill)))
     this._play(s, 'flinch', coated ? CUES.flinch : [])
     s.state = 'flinch'
     s.until = this.now + this._len('flinch')
@@ -359,6 +398,8 @@ export class Chimeskinks {
     this.list.splice(i, 1)
     this._release(hit.s)
     const s = hit.s
+    this.announce.delete(s)
+    this.outbox.push(checkAnchor([caveKey('ck', this.plan.seed, s.id), this.cave.seconds, snap(s.p[0]), snap(s.p[1]), snap(s.p[2]), 0, 0, 'took', null, 0], 'Chimeskinks'))
     return { ...this.dress(null), ...this._slot(s, s.size <= stowMax) }
   }
 
@@ -380,14 +421,17 @@ export class Chimeskinks {
     if (col === null) return false
     const out = [0, 0, 0], g = [0, 0, 0]
     if (!seat(this.field, x, col.floor + LIFT_M, z, out, g, SEAT_M) || wet(this.plan, out)) return false
-    const id = this.nextId++
-    const s = new Skink(id, out[0], out[1], out[2], [-g[0], -g[1], -g[2]], mulberry32((this.plan.seed * 6151 + id) >>> 0))
+    // A new id for the room: the home ones are 0 up, and two clients letting one go at once must not name it alike.
+    const id = 1000 + (hash32(this.cave.me, this.released++, Math.floor(this.cave.seconds * 1000)) % 0x3fffffff)
+    const s = new Skink(id, out[0], out[1], out[2], [-g[0], -g[1], -g[2]], this.plan.seed)
     s.size = rec.size
     s.tame = rec.tame; s.bare = rec.bare; s.shaken = rec.shaken; s.escapeAt = rec.escapeAt; s.fed = rec.fed
     s.near = true
+    s.who = this.cave.me
     if (s.tame) this._follow(s)
-    else this._flee(s)
+    else this._flee(s, this._player(s.who))
     this.list.push(s)
+    this.announce.add(s)
     return true
   }
 
@@ -510,7 +554,7 @@ export class Chimeskinks {
 
   // -- the sim ----------------------------------------------------------------
 
-  /** `dt` seconds on: `eye` her eye and `feet` the height of her feet, world metres; `lures` her hands' things (Hands.lures), `loose` the things lying about (Hands.loose), and `feed(lure)` hands one over, returning its record or null. */
+  /** `dt` seconds on: `eye` her eye and `feet` the height of her feet, world metres; `lures` the room's hands' things (Hands.lures, hers with `by` null), `loose` the things lying about (Hands.loose), and `feed(lure)` hands one of hers over, returning its record or null. */
   update(dt, eye, feet, { lures, loose, feed }) {
     if (this.draw && !this.loaded) this.lazy.want()
     this.now += dt
@@ -518,12 +562,16 @@ export class Chimeskinks {
     if (!(feet <= eye.y)) throw new Error(`Chimeskinks.update: her feet must be under her eye, got feet ${feet} and eye ${eye.y}`)
     const her = this.her
     her.x = eye.x; her.y = eye.y - this.oy; her.z = eye.z; her.feet = feet - this.oy
+    if (this.own) this.cave.alone(eye, feet, this.now)
+    this.host = this.cave.host
+    const players = localPlayers(this.cave, this.oy, this.players)
     this.lures = lures
     this.loose = loose
     this.feed = feed
     const awake2 = CHIMESKINK.awakeM ** 2
     for (const s of this.list) {
-      if ((s.p[0] - her.x) ** 2 + (s.p[1] - her.y) ** 2 + (s.p[2] - her.z) ** 2 > awake2) continue
+      s.awake = players.some((p) => (s.p[0] - p.x) ** 2 + (s.p[1] - p.y) ** 2 + (s.p[2] - p.z) ** 2 <= awake2)
+      if (!s.awake) continue
       s.clock += dt
       while (s.clock >= TICK_S) { s.clock -= TICK_S; this._step(s) }
       this._cue(s)
@@ -533,16 +581,26 @@ export class Chimeskinks {
     if (this.loaded) this._draw(dt)
   }
 
-  /** How far `s` is from the surface of her body (her capsule, WALK.radius). */
-  _bodyDist(s) {
-    const her = this.her
+  /** Player `who` in this cave, or null. */
+  _player(who) {
+    if (who === null) return null
+    for (const p of this.players) if (p.who === who) return p
+    return null
+  }
+
+  /** The CaveHost `who` of the hand lure `l` is in. */
+  _owner(l) {
+    return l.by === null ? this.cave.me : this.cave.whoOf(l.by)
+  }
+
+  /** How far `s` is from the surface of player `her`'s body (a capsule, WALK.radius). */
+  _bodyDist(s, her) {
     const y = Math.min(her.y, Math.max(her.feet, s.p[1]))
     return Math.hypot(s.p[0] - her.x, s.p[1] - y, s.p[2] - her.z) - WALK.radius
   }
 
-  /** Whether it has her in view: in the half it faces, or within hearM, with no rock between. */
-  _sees(s, bd) {
-    const her = this.her
+  /** Whether it has player `her` in view: in the half it faces, or within hearM, with no rock between. */
+  _sees(s, her, bd) {
     const ox = s.p[0] + s.n[0] * 0.15, oy = s.p[1] + s.n[1] * 0.15, oz = s.p[2] + s.n[2] * 0.15
     const dx = her.x - ox, dy = her.y - oy, dz = her.z - oz, d = Math.hypot(dx, dy, dz)
     if (d < 1e-6) return true
@@ -555,11 +613,11 @@ export class Chimeskinks {
     return [s.p[0] + s.face[0] * r + s.n[0] * 0.1, s.p[1] + s.face[1] * r + s.n[1] * 0.1, s.p[2] + s.face[2] * r + s.n[2] * 0.1]
   }
 
-  /** The gem in her own hand nearest it within curiousM, or null. */
-  _lure(s) {
+  /** The gem in a hand nearest it within curiousM, any hand's or (`who` not undefined) player `who`'s, or null. */
+  _lure(s, who = undefined) {
     let best = null, bd = CHIMESKINK.curiousM
     for (const l of this.lures) {
-      if (l.by !== null || !GEMS.includes(l.kind)) continue
+      if (!GEMS.includes(l.kind) || (who !== undefined && this._owner(l) !== who)) continue
       const d = Math.hypot(l.x - s.p[0], l.y - this.oy - s.p[1], l.z - s.p[2])
       if (d < bd) { bd = d; best = l }
     }
@@ -581,38 +639,61 @@ export class Chimeskinks {
     return tangent(s.n, [x - s.p[0], y - s.p[1], z - s.p[2]], s.h)
   }
 
-  _step(s) {
-    s.prev = [...s.p]
-    s.prevN = [...s.n]
-    const C = CHIMESKINK, her = this.her, now = this.now
-    const bd = this._bodyDist(s)
-    const lure = s.state === 'flinch' ? null : this._lure(s)
-    // A gem in her hand stops it whatever it was about; a tame one comes to it without the start.
-    if (lure !== null && s.state !== 'curious' && s.state !== 'eat') {
-      s.state = 'curious'
-      s.queue = []
-      this._play(s, 'curious', s.tame ? [] : CUES.curious)
+  /** The host's choices for `s` this step: a gem in a hand stops it whatever it was about (a tame one comes without the start), and a player seen near sets it off. */
+  _decide(s) {
+    const C = CHIMESKINK
+    if (s.state !== 'flinch' && s.state !== 'curious' && s.state !== 'eat') {
+      const lure = this._lure(s)
+      if (lure !== null) {
+        s.state = 'curious'
+        s.who = this._owner(lure)
+        s.queue = []
+        this._play(s, 'curious', s.tame ? [] : CUES.curious)
+      }
     }
-    const seen = bd < C.noticeM && s.state !== 'curious' && !s.tame && this._sees(s, bd)
-    if (seen && !s.near && (s.state === 'wander' || s.state === 'pause' || s.state === 'graze')) {
+    let seen = null, nearest = Infinity
+    for (const p of this.players) {
+      const bd = this._bodyDist(s, p)
+      nearest = Math.min(nearest, bd)
+      if (seen === null && bd < C.noticeM && s.state !== 'curious' && !s.tame && this._sees(s, p, bd)) seen = p
+    }
+    if (seen !== null && !s.near && (s.state === 'wander' || s.state === 'pause' || s.state === 'graze')) {
       s.state = 'alert'
-      s.until = now + C.alertS
+      s.who = seen.who
+      s.until = this.now + C.alertS
       s.startle = 1
       this._play(s, 'alert')
     }
-    s.near = seen || (s.near && bd < C.noticeM)
-    const herFeet = [her.x, Math.min(her.y, Math.max(her.feet, s.p[1])), her.z]
+    s.near = seen !== null || (s.near && nearest < C.noticeM)
+  }
+
+  /** One step. Off the host it never turns to a gem or a player, gives up a flight, gives up a lure, or eats a loose gem: it waits for the host's anchor, holding where it is. */
+  _step(s) {
+    s.prev = [...s.p]
+    s.prevN = [...s.n]
+    const C = CHIMESKINK, now = this.now, host = this.host
+    if (host) this._decide(s)
+    const her = this._player(s.who)
+    const bd = her === null ? Infinity : this._bodyDist(s, her)
+    const herFeet = her === null ? null : [her.x, Math.min(her.y, Math.max(her.feet, s.p[1])), her.z]
+    if (herFeet === null && (s.state === 'alert' || s.state === 'flinch' || s.state === 'flee' || s.state === 'look')) {
+      if (host) this._pause(s)
+      return
+    }
     switch (s.state) {
       case 'alert':
         s.face = this._toward(s, ...herFeet)
-        if (now >= s.until) this._flee(s)
+        if (now >= s.until) this._flee(s, her)
         return
       case 'flinch':
-        if (now >= s.until) this._flee(s)
+        if (now >= s.until) this._flee(s, her)
         return
       case 'flee': {
         if (bd - s.from > 0.25 * s.mps * TICK_S) { s.from = bd; s.stall = 0 } else s.stall += TICK_S
-        if (bd >= C.fleeToM || s.stall >= STALL_S) { this._pause(s); return }
+        if (bd >= C.fleeToM || s.stall >= STALL_S) {
+          if (host) this._pause(s)
+          return
+        }
         if (now >= s.lookAt) {
           s.state = 'look'
           s.until = now + C.lookForS
@@ -630,7 +711,11 @@ export class Chimeskinks {
         if (now >= s.until) { s.state = 'flee'; s.lookAt = now + between(s.rand, C.lookS); s.stall = 0; s.from = bd; s.mps = C.fleeMps; this._play(s, 'run') }
         return
       case 'curious': {
-        if (lure === null) { s.near = bd < C.noticeM; this._pause(s); return }
+        const lure = this._lure(s, s.who)
+        if (lure === null) {
+          if (host) { s.near = this.players.some((p) => this._bodyDist(s, p) < C.noticeM); this._pause(s) }
+          return
+        }
         s.face = this._toward(s, lure.x, lure.y - this.oy, lure.z)
         const head = this._head(s)
         const off = Math.hypot(lure.x - head[0], lure.y - this.oy - head[1], lure.z - head[2])
@@ -642,17 +727,29 @@ export class Chimeskinks {
           return
         }
         if (s.clip !== 'idle' && (s.clip !== 'curious' || now - s.clipAt >= this._len('curious'))) { s.mps = 0; this._play(s, 'idle') }
-        if (off > C.feedM) return
+        // Her own gem alone she can hand over; a peer's is fed on the peer's client.
+        if (lure.by !== null || off > C.feedM) return
         const rec = this.feed(lure)
         if (rec === null) return
+        s.who = this.cave.me
+        if (!host) {
+          this._tally(s.id, 1)
+          s.guessUntil = now + GUESS_S
+        }
         this._ate(s, true)
         return
       }
       case 'graze': {
         const item = s.target
-        if (!this.loose.includes(item) || item.state !== 'still' || this.eaten.includes(item)) { s.target = null; this._onward(s); return }
+        if (item === null || !this.loose.includes(item) || item.state !== 'still' || this.eaten.includes(item)) {
+          s.target = null
+          if (host) this._onward(s)
+          else s.target = this._forage(s)
+          return
+        }
         const head = this._head(s)
         if (Math.hypot(item.x - head[0], item.y - this.oy - head[1], item.z - head[2]) <= C.eatM) {
+          if (!host) return
           this.eaten.push(item)
           s.target = null
           this._ate(s, false)
@@ -669,6 +766,7 @@ export class Chimeskinks {
         if (now >= s.until) this._next(s)
         return
       case 'follow':
+        if (herFeet === null) { s.mps = 0; this._play(s, 'idle'); return }
         this._following(s, herFeet)
         return
       case 'pause':
@@ -703,8 +801,9 @@ export class Chimeskinks {
     s.until = this.now + this._len(clip)
     this._play(s, clip)
     if (clip === 'burp') {
-      const head = this._head(s)
-      this.spilt.push({ kind: GEMS[Math.floor(s.rand() * GEMS.length)], count: 1, x: head[0], y: head[1] + this.oy, z: head[2], vx: s.face[0] * 1.2, vy: 1.5, vz: s.face[2] * 1.2 })
+      // Rolled on every client, so its rolls stay in step; thrown on the host's alone, the gems a thing the room shares.
+      const head = this._head(s), kind = GEMS[Math.floor(s.rand() * GEMS.length)]
+      if (this.host) this.spilt.push({ kind, count: 1, x: head[0], y: head[1] + this.oy, z: head[2], vx: s.face[0] * 1.2, vy: 1.5, vz: s.face[2] * 1.2 })
     }
   }
 
@@ -722,9 +821,10 @@ export class Chimeskinks {
     this._play(s, pick < 0.5 ? 'idle' : pick < 0.7 ? 'tailwag' : pick < 0.9 ? 'pushup' : 'sleep')
   }
 
-  _flee(s) {
+  /** Off from player `her`, or null for one not here. */
+  _flee(s, her) {
     s.state = 'flee'
-    s.from = this._bodyDist(s)
+    s.from = her === null ? 0 : this._bodyDist(s, her)
     s.stall = 0
     s.lookAt = this.now + between(s.rand, CHIMESKINK.lookS)
     s.startle = 1
@@ -754,9 +854,9 @@ export class Chimeskinks {
     this._move(s, s.mps * TICK_S)
   }
 
-  /** On about the rock: a drift of the heading, now and then a pause, and off after a loose gem it comes near. */
+  /** On about the rock: a drift of the heading, now and then a pause, and (the host's to say) off after a loose gem it comes near. */
   _wander(s) {
-    const item = this._forage(s)
+    const item = this.host ? this._forage(s) : null
     if (item !== null) { s.state = 'graze'; s.target = item; return }
     if (s.rand() < 0.02) { this._pause(s); return }
     const turn = (s.rand() - 0.5) * 0.5, c = Math.cos(turn), sn = Math.sin(turn)
@@ -821,7 +921,7 @@ export class Chimeskinks {
     const R = RING[s.clip] ?? RING.idle
     s.ringIn -= dt
     if (s.ringIn <= 0) {
-      s.ringIn = between(s.rand, R.gap)
+      s.ringIn = between(this.rand, R.gap)
       this._chime(this._ear(s), R, quiet)
     }
     if (s.tame && this.now < s.purrUntil) {
@@ -830,9 +930,16 @@ export class Chimeskinks {
     }
   }
 
+  /** Where `s` is drawn, cave-local, between its last step and its next, less what is left of its last correction. */
+  _at(s, out) {
+    const a = Math.min(1, s.clock / TICK_S), e = easing(s.errAt, this.now)
+    for (let i = 0; i < 3; i++) out[i] = s.prev[i] + (s.p[i] - s.prev[i]) * a + s.err[i] * e
+    return out
+  }
+
   _ear(s) {
-    const a = Math.min(1, s.clock / TICK_S)
-    return { x: s.prev[0] + (s.p[0] - s.prev[0]) * a, y: s.prev[1] + (s.p[1] - s.prev[1]) * a + this.oy + 0.1, z: s.prev[2] + (s.p[2] - s.prev[2]) * a }
+    const at = this._at(s, [0, 0, 0])
+    return { x: at[0], y: at[1] + this.oy + 0.1, z: at[2] }
   }
 
   _chime(at, R, quiet) {
@@ -863,6 +970,124 @@ export class Chimeskinks {
       this.spilt.push({ kind: GEMS[Math.floor(s.rand() * GEMS.length)], count: 1, x: x0, y: y0 + this.oy, z: z0, vx: dx * mps, vy: SPILL_UP, vz: dz * mps })
     }
     this._sayAt(this._ear(s), 'gem', 0.9, 1)
+  }
+
+  // -- the room ---------------------------------------------------------------
+
+  /** Her cut (`which` 0) or feed (1) of `id`, counted for the host. */
+  _tally(id, which) {
+    const key = caveKey('cq', this.plan.seed, id, this.cave.me)
+    let t = this.mine.get(key)
+    if (t === undefined) this.mine.set(key, (t = [0, 0]))
+    t[which]++
+    this.owedTally.add(key)
+  }
+
+  /** For CreatureNet: her tallies, catches and releases, and as the host each awake one's anchor when a peer would see it differ, and every RESEND_S. */
+  pending(into) {
+    if (this.plan === null) return
+    const seconds = this.cave.seconds
+    for (const key of this.owedTally) {
+      const t = this.mine.get(key)
+      const a = checkAnchor([key, seconds, 0, 0, 0, 0, 0, 'cut', null, t[0], t[1]], 'Chimeskinks')
+      this.anchors.put(a)
+      into.push(a)
+    }
+    this.owedTally.clear()
+    for (const a of this.outbox) { this.anchors.put(a); into.push(a) }
+    this.outbox.length = 0
+    for (const s of this.list) {
+      if (!this.announce.has(s) && !(this.host && s.awake)) continue
+      const sig = `${s.state} ${s.clip} ${s.clipAt} ${s.tame} ${s.bare} ${s.fed} ${s.queue.join()} ${s.who}`
+      if (!this.announce.has(s) && sig === s.sentSig && seconds - s.sentAt < RESEND_S) continue
+      s.sentSig = sig
+      s.sentAt = seconds
+      const a = this._anchor(s, seconds)
+      this.anchors.put(a)
+      into.push(a)
+    }
+    this.announce.clear()
+  }
+
+  _anchor(s, seconds) {
+    let queue = 0
+    for (let i = s.queue.length - 1; i >= 0; i--) queue = queue * 5 + QUEUED.indexOf(s.queue[i]) + 1
+    if (s.queue.length > 3 || s.queue.some((c) => !QUEUED.includes(c))) throw new Error(`Chimeskinks: an anchor cannot carry the queue ${s.queue}`)
+    return checkAnchor([
+      caveKey('ck', this.plan.seed, s.id), seconds, snap(s.p[0]), snap(s.p[1]), snap(s.p[2]), snap(this.now - s.clipAt), CLIPS.indexOf(s.clip) + 16 * queue, s.state, null,
+      s.rand.s, snap(s.clock), snap(s.until - this.now), snap(s.n[0]), snap(s.n[1]), snap(s.n[2]), snap(s.h[0]), snap(s.h[1]), snap(s.h[2]),
+      (s.tame ? 1 : 0) | (s.bare ? 2 : 0) | (s.near ? 4 : 0), s.shaken, s.escapeAt, s.fed, s.who ?? -1, snap(s.lookAt - this.now),
+    ], 'Chimeskinks')
+  }
+
+  /** For CreatureNet: a peer's anchor or tally, kept for when she enters its cave and landed now if she is in it. */
+  apply(a) {
+    this.anchors.put(a)
+    if (this.plan !== null) this._land(a, false)
+  }
+
+  /** Anchor `a` on its Chimeskink, a catch, or a tally counted; `replay` one kept from before she came in. Only the host acts on a tally, and only a fresh one; a host's own sim is the truth, so it takes a live anchor only for one it has not met or one caught. */
+  _land(a, replay) {
+    const [seed, id, who] = parseCaveKey(a[0])
+    if (seed !== this.plan.seed.toString(36)) return
+    const age = Math.max(0, this.cave.seconds - a[1])
+    let s = this.list.find((q) => q.id === id)
+    if (who !== null) {
+      const was = this.tallies.get(a[0]) ?? [0, 0]
+      this.tallies.set(a[0], [a[9], a[10]])
+      if (!this.host || replay || age > FRESH_S || s === undefined) return
+      if (a[9] > was[0]) this.hurt(id, who)
+      for (let n = was[1]; n < a[10]; n++) { s.who = who; this._ate(s, true) }
+      return
+    }
+    if (a[7] === 'took') {
+      if (s !== undefined) { this._release(s); this.list.splice(this.list.indexOf(s), 1) }
+      return
+    }
+    const born = s === undefined
+    if (born) this.list.push((s = new Skink(id, a[2], a[3], a[4], [a[12], a[13], a[14]], this.plan.seed)))
+    else if (this.host && !replay) return
+    const flags = a[18]
+    if (this.now < s.guessUntil && (a[21] < s.fed || (s.bare && !(flags & 2)))) return
+    this._at(s, _q)
+    const was = s.state, fed = s.fed, fresh = !replay && age <= FRESH_S
+    s.p = [a[2], a[3], a[4]]
+    s.prev = [...s.p]
+    s.n = unit([a[12], a[13], a[14]])
+    s.prevN = [...s.n]
+    s.h = tangent(s.n, [a[15], a[16], a[17]], s.h)
+    s.face = s.h
+    s.state = a[7]
+    s.rand.s = a[9]
+    s.clock = a[10] + Math.min(age, LAG_MAX_S)
+    s.until = this.now + a[11] - age
+    s.tame = (flags & 1) !== 0
+    s.bare = (flags & 2) !== 0
+    s.near = (flags & 4) !== 0
+    s.shaken = a[19]; s.escapeAt = a[20]; s.fed = a[21]
+    s.who = a[22] === -1 ? null : a[22]
+    s.lookAt = this.now + a[23] - age
+    s.target = null
+    s.queue = []
+    for (let q = Math.floor(a[6] / 16); q > 0; q = Math.floor(q / 5)) s.queue.push(QUEUED[(q % 5) - 1])
+    const clip = CLIPS[a[6] % 16], clipAt = this.now - a[5]
+    if (clip !== s.clip || Math.abs(clipAt - s.clipAt) > 0.25) {
+      s.clip = clip
+      s.clipAt = clipAt
+      s.cue++
+      s.cues = !fresh || (clip === 'curious' && s.tame) ? null : CUES[clip] ?? null
+      s.cued = 0
+      // A cue the anchor came in too late for is not said.
+      while (s.cues !== null && s.cued < s.cues.length && this.now - s.clipAt > s.cues[s.cued][0] + 0.3) s.cued++
+    }
+    s.mps = clip === 'walk' ? CHIMESKINK.walkPerM * s.size : clip === 'run' ? (s.state === 'flee' ? CHIMESKINK.fleeMps : CHIMESKINK.runPerM * s.size) : 0
+    if (fresh && s.state !== was && (s.state === 'alert' || s.state === 'flinch' || s.state === 'flee')) s.startle = 1
+    if (s.fed > fed) s.purrUntil = this.now + CHIMESKINK.purrForS - age
+    s.errAt = -Infinity
+    if (born || replay) return
+    this._at(s, _p)
+    for (let i = 0; i < 3; i++) s.err[i] = _q[i] - _p[i]
+    if (Math.hypot(...s.err) < SNAP_M) s.errAt = this.now
   }
 
   // -- the draw ---------------------------------------------------------------
@@ -921,10 +1146,11 @@ export class Chimeskinks {
       _y.set(nn[0], nn[1], nn[2])
       _z.crossVectors(_x, _y)
       const k = s.size / this.asset.span
+      const at = this._at(s, _p)
       _m.set(
-        _x.x * k, _y.x * k, _z.x * k, s.prev[0] + (s.p[0] - s.prev[0]) * a,
-        _x.y * k, _y.y * k, _z.y * k, s.prev[1] + (s.p[1] - s.prev[1]) * a,
-        _x.z * k, _y.z * k, _z.z * k, s.prev[2] + (s.p[2] - s.prev[2]) * a,
+        _x.x * k, _y.x * k, _z.x * k, at[0],
+        _x.y * k, _y.y * k, _z.y * k, at[1],
+        _x.z * k, _y.z * k, _z.z * k, at[2],
         0, 0, 0, 1,
       )
       p.group.matrix.copy(_m)

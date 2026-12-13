@@ -10,9 +10,11 @@
 // mesh would), and a frog is small enough that a hop is a whole-body transform.
 //
 // `texPx` is the side of the colour map a creature SHIPS with, and the bench
-// previews it at that size. Absent means TEX_PX_MAX; the small creatures that
-// are a few pixels tall in the world are designated 128. Tripo's 2048 stays in
-// the work dir either way, so a designation is one edit and a re-ship.
+// previews it at that size. Absent means TEX_PX_DEFAULT, 256: a new creature
+// starts there and earns TEX_PX_MAX only by designation; the small creatures
+// that are a few pixels tall in the world are designated 128. The full-size
+// original stays in the work dir either way, so a designation is one edit and
+// a re-ship.
 //
 // `faceTurnDeg` is the yaw about +Y ship.mjs turns the picked mesh by so it
 // faces +X, which is what the world assumes of every shipped creature. Tripo
@@ -31,11 +33,12 @@ import { describeNordicCharacter, professionsFor } from '../characters/nordic-ro
 
 // No generated asset enters the world with a colour map wider than this.
 export const TEX_PX_MAX = 512
+export const TEX_PX_DEFAULT = 256
 export const TEX_PX_SMALL = 128
 
 /** The side the creature's map ships at, from its roster entry (or bench-saved meta). Throws on one over the cap. */
 export function shipTexPx(entry) {
-  const px = entry.texPx ?? TEX_PX_MAX
+  const px = entry.texPx ?? TEX_PX_DEFAULT
   if (!(px > 0 && px <= TEX_PX_MAX)) throw new Error(`${entry.id}: texPx ${px} is over the ${TEX_PX_MAX}px cap`)
   return px
 }
@@ -46,6 +49,7 @@ const ANIMALS = [
     label: 'Red Fox',
     rigType: 'quadruped',
     sizeM: 0.7,
+    texPx: TEX_PX_MAX,
     description:
       'a red fox with a slender agile body, rich rust-orange fur over the back and flanks fading to cream on the ' +
       'throat and belly, black stockings on all four legs, a long thick brush tail tipped in white, large pointed ' +
@@ -56,6 +60,7 @@ const ANIMALS = [
     label: 'Snow Hare',
     rigType: 'quadruped',
     sizeM: 0.5,
+    texPx: TEX_PX_MAX,
     description:
       'a mountain hare in winter coat, dense pure-white fur with a faint blue-grey shadow tone, very long ears with ' +
       'black tips, powerful oversized hind legs built for bounding, large dark liquid eyes set wide on the skull, ' +
@@ -66,6 +71,7 @@ const ANIMALS = [
     label: 'Moor Stag',
     rigType: 'quadruped',
     sizeM: 2.0,
+    texPx: TEX_PX_MAX,
     description:
       'a large red deer stag with a heavy muscular chest, coarse red-brown summer coat darkening along the spine, a ' +
       'shaggy mane at the throat, tall many-branched antlers rising in a wide sweep, long straight legs and dark ' +
@@ -77,6 +83,7 @@ const ANIMALS = [
     rigType: 'quadruped',
     // Body length, nose to tail: the bind pose's X extent is drawn at sizeM.
     sizeM: 9,
+    texPx: TEX_PX_MAX,
     // Wings, but rigType stays quadruped: Tripo's RIG_TYPES has no draconic
     // skeleton, so the preset rigs the four legs and the wings ride along as
     // unweighted geometry until they get a hand-built hinge.
@@ -251,6 +258,7 @@ const ANIMALS = [
     label: 'Wandering Trader',
     rigType: 'biped',
     sizeM: 1.75,
+    texPx: TEX_PX_MAX,
     description:
       'a weathered middle-aged Nordic trader from the medieval era, broad-shouldered and stocky, dressed in ' +
       'authentic early-medieval Norse clothing: a knee-length belted wool tunic with a plain round neckline over an ' +
@@ -264,6 +272,7 @@ const ANIMALS = [
     label: 'Abominable Snowman',
     rigType: 'biped',
     sizeM: 2.6,
+    texPx: TEX_PX_MAX,
     // The wrongness lives in the face, the hands and the shoulders, never in the
     // limb count or their symmetry: the biped auto-rig wants two arms and two
     // legs it can tell apart from the torso, and a third arm or one leg twice
@@ -285,6 +294,7 @@ const ANIMALS = [
     label: 'Leafkin',
     rigType: 'biped',
     sizeM: 1.0,
+    texPx: TEX_PX_MAX,
     // The body is named as MATERIAL, not as a costume over a body: a gremlin
     // "dressed in" leaves and twigs came back a pale-skinned elf wearing them,
     // so the prompt says what the being is made of, and the one garment is
@@ -305,6 +315,7 @@ const ANIMALS = [
     rigType: 'hexapod',
     // The adult. Babies are the same mesh at about a third of this.
     sizeM: 0.45,
+    texPx: TEX_PX_MAX,
     // The pale fuzz is for the runtime tint, a per-channel multiply on the map:
     // a dark or saturated base leaves it nothing to move. Legs and antennae are
     // asked for thick, as the grasshopper's are, since thin parts are the first
@@ -327,6 +338,7 @@ const ANIMALS = [
     // Beak to tail. The saddle sits about 1.1 m up so a rider's eye clears
     // standing height by only half a metre, under the low branches.
     sizeM: 2.2,
+    texPx: TEX_PX_MAX,
     // A riding bird: the harness is wanted here, unlike the weevil. The build is
     // carried by the legs and the stance, not by naming a species, so the
     // colours and the skull stay free.
@@ -365,6 +377,7 @@ const ANIMALS = [
     rigType: 'quadruped',
     // The mid size: the world draws each one at 3 to 10 m (render/lithians.js).
     sizeM: 6,
+    texPx: TEX_PX_MAX,
     // Meshed by TRELLIS.2 and rigged by hand (rig-lithian.mjs); design/48-cave-creatures.md.
     description:
       'a low-slung sprawling monitor-like dinosaur on splayed legs with a long heavy tail, its craggy hide built from ' +
@@ -407,6 +420,7 @@ const NPCS = characters.map(({ id, role, gender, age, professionId, heightM }) =
     label: prof ? prof.label : id.replace(/-/g, ' ').replace(/\b[a-z]/g, (ch) => ch.toUpperCase()),
     rigType: 'biped',
     sizeM: heightM,
+    texPx: TEX_PX_MAX,
     // Trailing period stripped: buildCreaturePrompt punctuates the description
     // itself, and gen-sheet's bios end in one where the animal entries do not.
     description: describeNordicCharacter({ role, gender, age, professionId }).description.replace(/\.$/, ''),

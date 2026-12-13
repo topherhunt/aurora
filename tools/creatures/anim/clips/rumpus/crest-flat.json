@@ -1,0 +1,66 @@
+{
+  "kind": "pose",
+  "note": "The tell for a sulk or a bolt: the crest folds back flat along the neck, the body sinks and the head drops. The hold is a flat pair.",
+  "samples": 58,
+  "crouch": 0.15,
+  "keys": [
+    {
+      "t": 0,
+      "pose": {}
+    },
+    {
+      "t": 0.3,
+      "pose": {
+        "root": {
+          "lift": -0.12
+        },
+        "head": {
+          "pitch": 0.2
+        },
+        "tail": {
+          "curl": 0.15
+        },
+        "joints": {
+          "Crest": {
+            "pitch": -0.75
+          },
+          "CrestL": {
+            "roll": 0.25
+          },
+          "CrestR": {
+            "roll": -0.25
+          }
+        }
+      }
+    },
+    {
+      "t": 1.4,
+      "pose": {
+        "root": {
+          "lift": -0.12
+        },
+        "head": {
+          "pitch": 0.2
+        },
+        "tail": {
+          "curl": 0.15
+        },
+        "joints": {
+          "Crest": {
+            "pitch": -0.75
+          },
+          "CrestL": {
+            "roll": 0.25
+          },
+          "CrestR": {
+            "roll": -0.25
+          }
+        }
+      }
+    },
+    {
+      "t": 1.8,
+      "pose": {}
+    }
+  ]
+}
