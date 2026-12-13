@@ -202,9 +202,9 @@ export class Wreaths {
 
     this.mesh = new THREE.Mesh(geometry, material)
     this.mesh.name = 'wreaths'
-    // After the terrain and every prop at 0, so the discard's lost early-Z
-    // costs only the fragments the ground did not already fill.
-    this.mesh.renderOrder = 10
+    // After every prop at 0 and the terrain (GROUND_ORDER, main.js), so the
+    // discard's lost early-Z costs only the fragments they did not already fill.
+    this.mesh.renderOrder = 810
     this.mesh.frustumCulled = false
     scene.add(this.mesh)
   }

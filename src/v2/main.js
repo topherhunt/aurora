@@ -37,7 +37,7 @@ import { lazyLoad, openLoads } from './lazy-load.js'
 import { PerfTrace, postTrace, r2 } from './perf-trace.js'
 import { Census } from './perf-census.js'
 import { DrawAudit } from './perf-audit.js'
-import { halveDraw, dropDiscard, setXrSamples } from './render/ab-switch.js'
+import { halveDraw, dropDiscard, setXrSamples, readXrSamples } from './render/ab-switch.js'
 import { UploadCounter } from './gl-uploads.js'
 import { UniformLatch } from '../uniform-latch.js'
 import { failedPrograms, textureAudit } from './render/gl-audit.js'
@@ -187,7 +187,7 @@ import { Bites, EAT, Effects, atMost, buzzBuffer, edible, reversedBuffer } from 
 import { siteCellars, groupSystems, caveEntries } from './caves/sites.js'
 import { planCave, EXIT_R } from './caves/build.js'
 import { CaveWalk } from './caves/walk.js'
-import { routeFrom, veinsOf } from './caves/veins.js'
+import { GEMS, routeFrom, veinsOf } from './caves/veins.js'
 import { PICK, Pick } from './pickaxe.js'
 import { CaveMouths } from './render/cave-mouths.js'
 import { CaveRoom, CAVE_AIR, CAVE_MURK, DOOR as CAVE_DOOR } from './render/cave-room.js'
@@ -626,14 +626,20 @@ camera.rotation.order = 'YXZ'
 // Desktop only. In XR three overwrites the camera's local transform with the headset pose (local-floor, under the rig) at every render; the session
 // handlers at the end of the file put the desktop pose back on exit.
 camera.position.y = LOCOMOTION.eyeHeight
-// The `msaa2` row: the sample count it asked for, applied at the top of the next XR frame (the one place the XR target is current), and what GL read back.
-const xrMsaa = { ask: null, read: null }
+// The `msaa2` row: the sample count it asked for, set at the top of the next XR frame (the one place the XR target is current), and what GL reads back at the
+// top of the frame after that. Read in the rebuild's own frame, GL reports the old count on an incomplete framebuffer.
+const xrMsaa = { ask: null, set: null, read: null }
 // Drawn from the first frame, so the boot's steps show; the world's tick joins once it exists (frameBody).
 renderer.setAnimationLoop((t, frame) => {
-  // Asked again on the next frame when this one has no pose, since three leaves the XR target unbound then.
-  const read = xrMsaa.ask === null ? null : setXrSamples(renderer, xrMsaa.ask)
-  if (read) {
-    xrMsaa.read = read
+  // Each step is tried again on the next frame when this one has no pose, since three leaves the XR target unbound then.
+  if (xrMsaa.set !== null) {
+    const read = readXrSamples(renderer)
+    if (read) {
+      xrMsaa.read = { asked: xrMsaa.set, ...read }
+      xrMsaa.set = null
+    }
+  } else if (xrMsaa.ask !== null && setXrSamples(renderer, xrMsaa.ask)) {
+    xrMsaa.set = xrMsaa.ask
     xrMsaa.ask = null
   }
   updateXrHands(xrHands, renderer, frame)
@@ -1666,7 +1672,10 @@ const QUEST_TOGGLE_ROWS = [
 ]
 
 // Toggles the perf-trace battery drives (perf-suite.js) that have no cell on the panel: one per animal species under the `animals` row, the parts of `townsfolk` and `litter`, the A/B rows (off applies the experiment the key names), and `world` (the scene's render hooks beside `questToggles`).
-const TRACE_ONLY_ROWS = ['world', 'terrainStipple', 'terrainFlat', 'terrainSort', 'terrainLast', 'treeClumps', 'msaa2', 'fish', 'frogs', 'crabs', 'butterflies', 'grasshoppers', 'fireflies', 'spiders', 'wildlife', 'snowmen', 'leafkin', 'dragons', 'townsPeople', 'townsStriders', 'townsFires', 'cardsHalf', 'litterHalf', 'litterDiscard', 'grassHalf', 'grassDiscard', 'litterPebbles', 'litterSticks', 'litterMushrooms', 'litterDeadwood', 'litterBones'].map((key) => ({ key, text: key }))
+const TRACE_ONLY_ROWS = ['world', 'terrainStipple', 'terrainFlat', 'terrainSort', 'terrainLast', 'treeClumps', 'treeMeshes', 'treeCutout', 'msaa2','fish', 'frogs', 'crabs', 'butterflies', 'grasshoppers', 'fireflies', 'spiders', 'wildlife', 'snowmen', 'leafkin', 'dragons', 'townsPeople', 'townsStriders', 'townsFires', 'cardsHalf', 'litterHalf', 'litterDiscard', 'grassHalf', 'grassDiscard', 'litterPebbles', 'litterSticks', 'litterMushrooms', 'litterDeadwood', 'litterBones'].map((key) => ({ key, text: key }))
+
+// The ground's renderOrder: after every opaque layer at 0, before the boat lids' depth mask (900, boats.js), which must follow all it masks, and the sky (950).
+const GROUND_ORDER = 800
 
 function questRowByKey(key) {
   const row = QUEST_SETTING_ROWS.find((r) => r.key === key) ?? QUEST_TOGGLE_ROWS.find((r) => r.key === key) ?? TRACE_ONLY_ROWS.find((r) => r.key === key)
@@ -1693,12 +1702,16 @@ function applyQuestToggle(key) {
   switch (key) {
     case 'terrain': terrain.batch.visible = enabled; break
     case 'terrainStipple': case 'terrainFlat': applyTerrainShader(); break
-    // Off, three sorts the chunks near to far each eye, so far ground fails depth behind near ground; it pays the CPU sweep the NO-SORT note prices.
-    // three keeps its last draw list until a chunk's visibility changes, so without the flag the next baseline would still draw sorted.
-    case 'terrainSort': terrain.batch.sortObjects = !enabled; terrain.batch._visibilityChanged = true; break
-    // Off, the ground draws after every other opaque layer and before the sky (950), so what they cover is never shaded.
-    case 'terrainLast': terrain.batch.renderOrder = enabled ? 0 : 940; break
+    // Off, the chunks draw in slot order, so far ground is shaded under near ground. three keeps its last draw list until a chunk's visibility
+    // changes, so without the flag the unsorted step would still draw sorted.
+    case 'terrainSort': terrain.batch.sortObjects = enabled; terrain.batch._visibilityChanged = true; break
+    // Off, the ground draws where its program sorts, first in the frame, and is shaded under every prop.
+    case 'terrainLast': terrain.batch.renderOrder = enabled ? GROUND_ORDER : 0; break
     case 'treeClumps': trees.setClumps(enabled); break
+    // Off, the two mesh tiers draw as cards: the saving is the near meshes' share of the trees.
+    case 'treeMeshes': trees.setCardsOnly(!enabled); break
+    // Off, every tree card and leaf is a solid rectangle with no discard in its program: the most any discard-free tree could save.
+    case 'treeCutout': trees.setCutout(enabled); break
     case 'msaa2': xrMsaa.ask = renderer.xr.isPresenting ? (enabled ? 4 : 2) : null; break
     case 'terrainWire': terrainWire.visible = enabled; break
     case 'roadLines': if (roadLines) roadLines.visible = enabled; break
@@ -2817,6 +2830,7 @@ function mineVein(key, v) {
     if (free !== undefined) hands.give(free, items.slot(v.kind), handsHead())
     else if (!pack.add(v.kind)) throw new Error(`v2: no room for the mined ${v.kind}`)
     playPick()
+    if (GEMS.includes(v.kind)) dreapers.gemTaken(v.x, v.y, v.z)
   }
   room.mined.add(v.id)
   room.setMined(room.mined)
@@ -2953,6 +2967,7 @@ function syncTrust() {
   loot.merge(netplay.loot)
   if (netplay.loot.length > 0 && caveBuild !== null) {
     const mined = minedOf(caveBuild.sys.seed, caveBuild.veins)
+    for (const v of caveBuild.veins) if (mined.has(v.id) && !caveBuild.room.mined.has(v.id) && GEMS.includes(v.kind)) dreapers.gemTaken(v.x, v.y, v.z)
     if (mined.size !== caveBuild.room.mined.size) caveBuild.room.setMined(mined)
   }
   if (netplay.loot.length > 0 && inCastle !== null) catchUpCastle(inCastle.site)
@@ -4192,7 +4207,7 @@ const questToggles = {
   teleport: true, standHeight: true,
   world: true,
   // Trace-only A/B rows: true is the world as it ships.
-  terrainStipple: true, terrainFlat: true, terrainSort: true, terrainLast: true, treeClumps: true, msaa2: true,
+  terrainStipple: true, terrainFlat: true, terrainSort: true, terrainLast: true, treeClumps: true, treeMeshes: true, treeCutout: true, msaa2: true,
 }
 // `world` off draws the dome and what rides on her rig and nothing else, whichever layer added it and whatever its update
 // sets: every other top-level object is hidden for the length of each render of the scene. A row's own switch can miss
@@ -5579,7 +5594,7 @@ function stepCave(head, t) {
   }
   // A headset set down, or on a badly set floor, has her eye under her feet.
   const feet = Math.min(head.y, player.originPosition().y), stalkDt = Math.min(0.1, Math.max(0, t - caveReflectAt))
-  cavePart('dreapers', () => stepStalkers(dreapers, 2, dreaperCuts, stalkDt, head, feet, t, 'a dreaper'), () => dreapers.setCave(null))
+  cavePart('dreapers', () => stepStalkers(dreapers, 2, dreaperCuts, stalkDt, head, feet, t), () => dreapers.setCave(null))
   cavePart('lithians', () => lithians.update(stalkDt, head, feet), () => lithians.setCave(null))
   // Her sword on a cave spider: on a wall or a roof it has no feet-up body for touches(), so any blade point within SINGE.reach of its half-span from its middle.
   if (blades.length > 0) {
@@ -5625,12 +5640,10 @@ function feedChimeskink(lure) {
   return rec
 }
 
-/** A kind of stalkers' frame, each `size` m tall: her sword on them, their step, their blows on her. */
-function stepStalkers(stalkers, size, cuts, dt, head, feet, t, who) {
+/** A kind of stalkers' frame, each `size` m tall: her sword on them, then their step. */
+function stepStalkers(stalkers, size, cuts, dt, head, feet, t) {
   if (blades.length > 0) for (const d of stalkers.alive()) if (touches(blades, d.x, d.y, d.z, size) && recut(cuts, `${caveBuild.sys.seed}:${d.id}`, t)) stalkers.hurt(d.id, SINGE.hp)
   stalkers.update(dt, head, feet)
-  const blow = stalkers.drainBlows()
-  if (blow > 0) harm(blow, who)
 }
 
 /** Underground each frame: a hand holding chalk to the rock draws on it -- the desk hand while the left button is down, where the cursor's ray meets the rock -- and the system's marks redrawn when they change. */
@@ -6839,22 +6852,17 @@ async function buildRoom(room, at) {
   // MAX_TRI_DEG = atan(2 / CHUNK_RES) = 7.125 degrees, where the range floor in
   // the split rule stops the rule from refining at all.
   LOD.triDeg = Math.min(MAX_TRI_DEG, 5.72)
-  // NO PER-INSTANCE FRUSTUM CULL AND NO SORT ON THE TERRAIN BATCH. Both run a
-  // CPU sweep over every chunk in BatchedMesh.onBeforeRender -- read the 4x4
-  // out of the matrix texture, transform the bounding sphere, test it, rebuild
-  // the multi-draw list -- and in XR onBeforeRender is called once per EYE.
-  // That sweep is what made a layer "blink" in the headset: stalls past the
-  // compositor's deadline reproject a stale frame. The rock beds, 323k pooled
-  // instances swept twice a frame, took it from 90 fps to about 20 before they
-  // moved to InstancedMesh arenas, which have no per-instance cull to run.
-  // Submitting every chunk to the GPU is the cheaper side of that trade on a
-  // world that is nowhere near GPU-bound, and the yaw cull below gets most of
-  // it back for free: TerrainV2.cullDeg reuses the cone test _syncVisibility
-  // was already running for a stats readout. Worst case over the same sweep:
-  // 224k submitted becomes 108k. The battery's `terrainSort` row prices the
-  // sort against the far ground it would stop shading.
+  // THE GROUND DRAWS LAST AND NEAR TO FAR. Its stipple block is the dearest
+  // fragment in the frame, and the Quest pays for every ground fragment that
+  // passes the depth test when it draws, buried afterwards or not: first and
+  // unsorted it paid for 1.7 screens to show 8% of one (_notes/perf-ledger.md,
+  // "Ground fragments"). GROUND_ORDER puts it behind the props; three's chunk
+  // sort (TerrainV2's default) keeps far hills from shading under near ones,
+  // at a sweep over a few hundred chunks an eye that the trace cannot see.
+  // No per-instance frustum cull beside it: TerrainV2.cullDeg hides the chunks
+  // behind her with the cone test _syncVisibility already runs.
   terrain.batch.perObjectFrustumCulled = false
-  terrain.batch.sortObjects = false
+  terrain.batch.renderOrder = GROUND_ORDER
   terrain.cullDeg = (70 * Math.PI) / 180
   // The first build reports from bootDone, which has the overlay to take down
   // and a save to apply after this returns; a swap has nothing after it.

@@ -31,7 +31,9 @@ const spec = (c) => JSON.parse(fs.readFileSync(new URL(`../tools/creatures/anim/
 const DURATIONS = Object.fromEntries(CLIPS.map((c) => { const s = spec(c); return [c, s.duration ?? s.keys[s.keys.length - 1].t] }))
 
 const plans = SYSTEMS.map((s) => planCave(s))
-const room = (plan) => ({ plan, oy: OY, group: new THREE.Group() })
+// Its baked light a ramp along x, so each body's sample is its own.
+const litAt = (x) => 0.01 * (((Math.floor(x) % 50) + 50) % 50)
+const room = (plan) => ({ plan, oy: OY, group: new THREE.Group(), lightAt: (x, y, z, out) => out.fill(litAt(x)) })
 
 // Placement.
 let total = 0, smallest = Infinity, largest = 0
@@ -132,13 +134,15 @@ check(slept.state === 'rest' && slept.clip === `rest-${slept.rest}`, 'into its o
   lith.freePuppets = Array.from({ length: MAX_DRAWN }, puppet)
   for (const [i, p] of lith.freePuppets.entries()) lith.ownMats.set(p, lith.puppetMats[i])
   const one = lith.list[0]
-  lith.list = Array.from({ length: MAX_DRAWN + 1 }, (_, id) => ({ ...one, id, puppet: null, lod: 4, body: { ...one.body } }))
+  lith.list = Array.from({ length: MAX_DRAWN + 1 }, (_, id) => ({ ...one, id, puppet: null, lod: 4, lit: [0, 0, 0], litTo: [0, 0, 0], litAt: -Infinity, body: { ...one.body } }))
   lith.list.forEach((d, i) => { d.x = d.px = lith.her.x + (i < MAX_DRAWN ? 3 + 2 * i : 1e4); d.z = d.pz = lith.her.z; d.y = d.py = lith.her.feet; lith._wander(d) })
   lith._draw(DT)
   const drawn = lith.list.filter((d) => d.puppet !== null), heard = lith.bodies([])
   const near = lith.list[0]
   check(drawn.length === MAX_DRAWN && lith.list[MAX_DRAWN].puppet === null && heard.length === MAX_DRAWN, `the nearest ${MAX_DRAWN} drawn and heard, one far off neither`, `${drawn.length} drawn, ${heard.length} heard`)
   check(near.puppet.mixer.timeScale === 1 && near.body.clip === 'stomp' && Math.abs(near.body.cycle - DURATIONS.stomp) < 1e-9 && played.every((c) => c === 'stomp'), 'its stomp plays at rate 1 at its own pace, a whole cycle a stomp', `rate ${near.puppet.mixer.timeScale}, cycle ${near.body.cycle} s`)
+  const slot = (d) => lith.slots.at.value.findIndex((v) => v.x === d.body.x && v.y === d.body.y && v.z === d.body.z)
+  check(drawn.every((d) => slot(d) >= 0 && lith.slots.lit.value[slot(d)].x === litAt(d.body.x) && litAt(d.body.x) > 0), 'each drawn one wears the baked light of the rock it stands on', drawn.map((d) => slot(d) < 0 ? 'none' : lith.slots.lit.value[slot(d)].x.toFixed(2)).join(' '))
   check(drawn.every((d) => d.puppet.mats === lith.ownMats.get(d.puppet) && d.puppet.tint.r === d.puppet.tint.g && d.puppet.tint.g === d.puppet.tint.b), 'up and about each wears its own skin through its own material alone')
   const [sleeper, waker] = drawn
   lith._play(sleeper, `rest-${sleeper.rest}`, 0); sleeper.state = 'rest'

@@ -53,6 +53,8 @@ export const LITHIAN = {
 }
 export const RESTS = ['curl', 'mound', 'slab']
 export const MAX_DRAWN = 6
+// How often a drawn one samples its rock's baked light (CaveRoom.lightAt), and over how long it eases to the new sample.
+const LIT_S = 0.5
 export const CLIPS = ['idle', 'look', 'growl', 'stomp', ...RESTS.flatMap((r) => [`rest-${r}`, `wake-${r}`, `settle-${r}`])]
 const ONE_SHOT = new Set(['look', 'growl', ...RESTS.flatMap((r) => [`wake-${r}`, `settle-${r}`])])
 // What it says through a clip, [seconds in, sound, gain, rate], under ambience.js's lithianGrowl rule. Played on the wake: a grind as it shifts, the heave of stone as it stands, a growl as it turns its head.
@@ -79,13 +81,14 @@ const ease = ([a, b], t) => { const f = Math.min(1, Math.max(0, (t - a) / (b - a
  * The stone a sleeper wears: rock `rock` in the tile triplanar over its rest pose (so it holds still on the body as it moves), its own map mixed in by the instance colour's GREEN, its shade in RED.
  * That colour is a baked puppet's tint, so this material is worn only by a baked one, and never multiplies the colour in.
  */
+const chunk = (src, at, by) => {
+  if (!src.includes(at)) throw new Error(`Lithians: the shader has no ${at}`)
+  return src.replace(at, by)
+}
+
 function stoneMaterial(stone, rock) {
   const m = makeSettledMaterial('lithians-stone')
   const uRock = { value: new THREE.Color().setRGB(...rock) }
-  const chunk = (src, at, by) => {
-    if (!src.includes(at)) throw new Error(`Lithians: the stone shader has no ${at}`)
-    return src.replace(at, by)
-  }
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uStone = { value: stone }
     sh.uniforms.uRock = uRock
@@ -114,6 +117,35 @@ function stoneMaterial(stone, rock) {
 }`)
   }
   return m
+}
+
+/**
+ * Lights `m` as the rock under each drawn body is lit by the mushrooms' and mouths' baked glow: `slots.at[i]` a body's world position and `slots.lit[i]` its sample, matched in the vertex stage to the instance nearest, since a baked batch has no per-body uniform and its instance colour already carries shade and skin.
+ * Chained ahead of lighting.patch, so it adds after the patch's sky and torches, as the rock's shader adds its glow.
+ */
+function rockLit(m, slots) {
+  const prev = m.onBeforeCompile
+  m.onBeforeCompile = (sh, r) => {
+    prev.call(m, sh, r)
+    sh.uniforms.uRockLitAt = slots.at
+    sh.uniforms.uRockLit = slots.lit
+    sh.vertexShader = chunk(sh.vertexShader, '#include <common>', `#include <common>\nuniform vec3 uRockLitAt[${MAX_DRAWN}];\nuniform vec3 uRockLit[${MAX_DRAWN}];\nvarying vec3 vRockLit;`)
+    sh.vertexShader = chunk(sh.vertexShader, '#include <project_vertex>', `#include <project_vertex>
+{
+  mat4 m = modelMatrix;
+#ifdef USE_INSTANCING
+  m = m * instanceMatrix;
+#endif
+  float best = 1e20;
+  vRockLit = vec3(0.0);
+  for (int i = 0; i < ${MAX_DRAWN}; i++) {
+    vec3 d = uRockLitAt[i] - m[3].xyz;
+    if (dot(d, d) < best) { best = dot(d, d); vRockLit = uRockLit[i]; }
+  }
+}`)
+    sh.fragmentShader = chunk(sh.fragmentShader, '#include <common>', '#include <common>\nvarying vec3 vRockLit;')
+    sh.fragmentShader = chunk(sh.fragmentShader, '#include <lights_fragment_end>', '#include <lights_fragment_end>\nreflectedLight.indirectDiffuse += diffuseColor.rgb * vRockLit;')
+  }
 }
 
 /** The breadth and height of each vertex of `net` (buildNet's order: the graph's nodes, then each open passage's points). */
@@ -181,6 +213,9 @@ export class Lithians extends Stalkers {
     // A sleeper's look, one a palette; a puppet's own look by the puppet.
     this.stoneMats = PALETTES.map((pal) => ({ plain: stoneMaterial(stone, pal.rock) }))
     for (const s of this.stoneMats) this.materials.push(s.plain)
+    this.slots = { at: { value: Array.from({ length: MAX_DRAWN }, () => new THREE.Vector3()) }, lit: { value: Array.from({ length: MAX_DRAWN }, () => new THREE.Vector3()) } }
+    for (const m of [this.plain, ...this.stoneMats.map((s) => s.plain)]) rockLit(m, this.slots)
+    this.room = null
     this.ownMats = new Map()
     this.freePuppets = []
     this.asset = null
@@ -222,6 +257,7 @@ export class Lithians extends Stalkers {
   setCave(room) {
     if (room !== null && room.plan === this.plan) return
     if (this.plan !== null) this._keep()
+    this.room = room
     super.setCave(room)
   }
 
@@ -238,7 +274,7 @@ export class Lithians extends Stalkers {
       mps: 0, woke: false, stirredAt: 0, cues: null, cued: 0,
       mutter: L.mutterS[0] + (L.mutterS[1] - L.mutterS[0]) * rand(),
       shade: SHADE[0] + (SHADE[1] - SHADE[0]) * rand(),
-      lod: LOD_TIERS, puppet: null, body: { x, y, z, size: home.size, clip: 'stomp', cycle: 1, speed: 0 },
+      lod: LOD_TIERS, puppet: null, lit: [0, 0, 0], litTo: [0, 0, 0], litAt: -Infinity, body: { x, y, z, size: home.size, clip: 'stomp', cycle: 1, speed: 0 },
     }
   }
 
@@ -338,7 +374,18 @@ export class Lithians extends Stalkers {
       p.group.matrixWorldNeedsUpdate = true
       const b = d.body
       b.x = x; b.y = y + this.oy; b.z = z; b.clip = d.clip; b.speed = d.speed; b.cycle = this.durations[d.clip] / rate
+      if (this.now - d.litAt >= LIT_S) {
+        this.room.lightAt(x, y, z, d.litTo)
+        if (fresh) d.lit.splice(0, 3, ...d.litTo)
+        d.litAt = this.now
+      }
+      const k2 = Math.min(1, dt / LIT_S)
+      for (let c = 0; c < 3; c++) d.lit[c] += (d.litTo[c] - d.lit[c]) * k2
     }
+    // Every body still drawn, a fading one included, holds a slot; the rest are put far off.
+    let n = 0
+    for (const d of this.list) if (d.puppet !== null) { this.slots.at.value[n].set(d.body.x, d.body.y, d.body.z); this.slots.lit.value[n++].fromArray(d.lit) }
+    for (; n < MAX_DRAWN; n++) this.slots.at.value[n].setScalar(1e9)
   }
 
   /** How much of its own skin shows: none asleep, coming through as it wakes, going as it settles. */
@@ -408,8 +455,8 @@ export class Lithians extends Stalkers {
   _sig(d) { return d.woke ? ' w' : '' }
   _fields(d) { return [snap(this.wall() - d.stirredAt), d.woke ? 1 : 0] }
   _landKind(d, a, restart) {
-    d.stirredAt = this.wall() - a[21]
-    d.woke = a[22] === 1
+    d.stirredAt = this.wall() - a[20]
+    d.woke = a[21] === 1
     d.mps = LITHIAN.stompPerM * d.size
     if (!restart) return
     d.cues = CUES[d.clip] === undefined ? null : CUES[d.clip]

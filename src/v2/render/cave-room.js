@@ -33,7 +33,9 @@ import { GRASS_TUNING } from './grass.js'
 import { PROP_STEPS, propCull } from './gen-props.js'
 import { buildBladeClump } from '../../props/grass-blades.js'
 import { buildRock, ROCK_TIERS, ROCK_LOD_AT, ROCK_LOD_HYSTERESIS } from '../../props/rock.js'
-import { rockParams, rockCardGeometry, ROCK_IMPOSTOR_LAYERS, ENV_TINTS, TINT_GAIN } from '../../props/rock-bank.js'
+import { rockParams, rockCardGeometry, ROCK_IMPOSTOR_LAYERS } from '../../props/rock-bank.js'
+import { caveinTiers, CAVEIN_LOD_AT, CAVEIN_LOD_HYSTERESIS } from './cavein.js'
+import { CAVEIN } from '../caves/cavein.js'
 import { buildStickGeometry, LENGTH_M as STICK_M, TINT } from './sticks.js'
 import { TriFlames, TRI_TORCH } from './fire-tris.js'
 import { TORCH as HELD_FLAME } from './wildfire.js'
@@ -113,6 +115,9 @@ attribute vec3 iGlow;
 attribute float iDay;
 varying vec3 vEmit;
 #endif
+#ifdef PILE
+attribute float tone;
+#endif
 #ifdef MUSH
 attribute float cap;
 #endif
@@ -138,6 +143,9 @@ void main() {
   vec4 w;
 #ifdef INSTANCED
   vCol = iColor;
+#ifdef PILE
+  vCol *= tone;
+#endif
   vGlow = iGlow + iDay * uDay;
   vEmit = iEmit;
 #ifdef CARD
@@ -469,9 +477,6 @@ const NO_LIGHT = new Float32Array(ROCK_AT)
 // Stones this many metres across and up are the world's boulder on its LOD ladder (props/rock.js), and smaller ones litter.js's pebble on its reach. The fraction of a boulder's height bedded under the floor, as render/boulders.js beds a village's.
 const BOULDER_FROM = 1
 const BOULDER_SINK = 0.4
-// A rockfall's stones roll the overworld cliff's mineral palette (rock-bank.js), each tint as its ratio to granite so it shifts the cave rock's own colour rather than replacing it, and a lightness from FALL_TONE.
-const FALL_TINTS = ENV_TINTS.cliff.map((t) => TINT_GAIN[t].map((g, c) => g / TINT_GAIN[0][c]))
-const FALL_TONE = [0.75, 1.3]
 // Stones share their rock's colour and light sampled once per cell this many metres wide: a rockAt per pebble is most of a second on a big system.
 const STONE_LIT_M = 2
 // A pebble's shape and keep rolls, off its one seed.
@@ -517,6 +522,7 @@ export class CaveRoom {
     this.material = new THREE.ShaderMaterial({ uniforms: this.uniforms, vertexShader: VERT, fragmentShader: FRAG, defines: { STONE: '' }, vertexColors: true })
     this.propMaterial = new THREE.ShaderMaterial({ uniforms: this.uniforms, vertexShader: VERT, fragmentShader: FRAG, defines: { INSTANCED: '' }, side: THREE.DoubleSide })
     this.rockMaterial = new THREE.ShaderMaterial({ uniforms: this.uniforms, vertexShader: VERT, fragmentShader: FRAG, defines: { INSTANCED: '', STONE: '' }, side: THREE.DoubleSide })
+    this.pileMaterial = new THREE.ShaderMaterial({ uniforms: this.uniforms, vertexShader: VERT, fragmentShader: FRAG, defines: { INSTANCED: '', STONE: '', PILE: '' }, side: THREE.DoubleSide })
     this.woodMaterial = new THREE.ShaderMaterial({ uniforms: this.uniforms, vertexShader: VERT, fragmentShader: FRAG, defines: { INSTANCED: '', WOOD: '' }, side: THREE.DoubleSide })
     this.mushMaterial = new THREE.ShaderMaterial({ uniforms: this.mushUniforms, vertexShader: VERT, fragmentShader: FRAG, defines: { INSTANCED: '', MUSH: '' }, side: THREE.DoubleSide })
     this.foliageMaterial = new THREE.ShaderMaterial({ uniforms: this.mushUniforms, vertexShader: VERT, fragmentShader: FRAG, defines: { INSTANCED: '', FOLIAGE: '' }, side: THREE.DoubleSide })
@@ -625,6 +631,15 @@ export class CaveRoom {
     }
     rockAt(this.plan.field, x, y, z, near, rockOut)
     return rockOut
+  }
+
+  /** The glow and daylight baked on the rock at cave-local (x, y, z), linear, as the rock's shader adds it on the albedo: into `out` [r, g, b]. */
+  lightAt(x, y, z, out) {
+    const r = this._rock(x, y, z), day = this.uniforms.uDay.value
+    out[0] = (r[6] + r[9] * day.r) * GLOW_GAIN
+    out[1] = (r[7] + r[9] * day.g) * GLOW_GAIN
+    out[2] = (r[8] + r[9] * day.b) * GLOW_GAIN
+    return out
   }
 
   /** A chunk from the worker at one LOD: { key, lod, position, normal, color, glow, day, index, parts }, each region's triangles and the vertices they use an instance in `rock`. */
@@ -755,7 +770,7 @@ export class CaveRoom {
     for (let i = 0, o = 0; i < rows.length; i++, o += 16) {
       const sy = Math.hypot(m[o + 4], m[o + 5], m[o + 6])
       size[i] = Math.max(Math.hypot(m[o], m[o + 1], m[o + 2]) * box.x, sy * box.y, Math.hypot(m[o + 8], m[o + 9], m[o + 10]) * box.z)
-      // Half a metre up the prop's own axis is in the air it stands, hangs or leans into, not the rock it is rooted in; for a rockfall stone wedged under a low roof it is in the roof, and the stone's foot is in the air.
+      // Half a metre up the prop's own axis is in the air it stands, hangs or leans into, not the rock it is rooted in; failing that, its foot.
       const x = m[o + 12] + (m[o + 4] / sy) * 0.5, y = m[o + 13] + (m[o + 5] / sy) * 0.5, z = m[o + 14] + (m[o + 6] / sy) * 0.5
       field.at(x, y, z)
       if (field.owner < 0) field.at(m[o + 12], m[o + 13], m[o + 14])
@@ -863,7 +878,7 @@ export class CaveRoom {
       return { color: [0.13, 0.12, 0.105], lit: this._rock(b.x, b.y, b.z) }
     }, (i, s, d) => (d < propCull(s) ? 0 : 1))
 
-    // Stones: a boulder row's `y` is 0.3 r under the floor it lies on, a rockfall row's the boulder's tipped foot, a pebble row's the floor. All wear the rock surface under them, a shade either way. The sample climbs out of rock first: rockAt from inside the wall finds every light shadowed and its AO floored, so the stone goes dark beside a glowing floor. A boulder is on the rock ladder (props/rock.js); a pebble is kept at full density inside FULL_RADIUS and thinned by rank as FULL_RADIUS / d past it, out to its own reach, as litter.js keeps the overworld's.
+    // Stones: a boulder row's `y` is 0.3 r under the floor it lies on, a pebble row's the floor. All wear the rock surface under them, a shade either way. The sample climbs out of rock first: rockAt from inside the wall finds every light shadowed and its AO floored, so the stone goes dark beside a glowing floor. A boulder is on the rock ladder (props/rock.js); a pebble is kept at full density inside FULL_RADIUS and thinned by rank as FULL_RADIUS / d past it, out to its own reach, as litter.js keeps the overworld's.
     const cells = new Map(), field = this.plan.field
     const stoneLit = (x, y0, z, seed) => {
       let y = y0
@@ -876,17 +891,16 @@ export class CaveRoom {
     const rungs = ROCK_TIERS.map((_, tier) => buildRock({ ...rockParams(), tier }))
     const mm = rungs[0].userData.rock.measured
     const big = props.boulders.filter((b) => 2 * b.r >= BOULDER_FROM)
-    this._ladder(['boulders', 'rockfall'], [...rungs.map((g) => [g, this.rockMaterial]), [rockCardGeometry(mm, ROCK_IMPOSTOR_LAYERS.boulder, 'spun'), this.rockCardMaterial]], [...big, ...props.rockfall], (b, m, i) => {
+    this._ladder(['boulders'], [...rungs.map((g) => [g, this.rockMaterial]), [rockCardGeometry(mm, ROCK_IMPOSTOR_LAYERS.boulder, 'spun'), this.rockCardMaterial]], big, (b) => {
       const k = (2 * b.r) / mm.width
-      if (i < big.length) {
-        set(b.x, b.y + 0.3 * b.r - BOULDER_SINK * mm.height * k, b.z, b.yaw, 0, 0, k, k, k)
-        return stoneLit(b.x, b.y + 0.3 * b.r, b.z, b.seed)
-      }
-      set(b.x, b.y, b.z, b.yaw, b.tipX, b.tipZ, k, k, k)
-      const c = stoneLit(b.x, b.y + 0.5 * mm.height * k, b.z, b.seed)
-      const tint = FALL_TINTS[Math.floor(roll(b.seed, 17.3) * FALL_TINTS.length)], tone = FALL_TONE[0] + roll(b.seed, 5.71) * (FALL_TONE[1] - FALL_TONE[0])
-      return { color: c.color.map((v, ch) => v * tint[ch] * tone), lit: c.lit }
+      set(b.x, b.y + 0.3 * b.r - BOULDER_SINK * mm.height * k, b.z, b.yaw, 0, 0, k, k, k)
+      return stoneLit(b.x, b.y + 0.3 * b.r, b.z, b.seed)
     }, (i, s, d, prev) => bandTier(ROCK_LOD_AT, ROCK_LOD_HYSTERESIS, d / s, prev), new THREE.Vector3(mm.width, mm.height, mm.depth))
+    // A cave-in (render/cavein.js) wears the rock at the middle of its passage; its geometries are shared by every room, so cloned for the ladder's own row attributes.
+    this._ladder(['caveins'], caveinTiers().map((t) => [t.geometry.clone(), this.pileMaterial]), props.caveins, (c) => {
+      set(c.x, c.y, c.z, c.yaw, c.pitch, 0, c.sx, c.sy, c.sz)
+      return stoneLit(c.x, c.y + c.sy / 2, c.z, 0.5)
+    }, (i, s, d, prev) => bandTier(CAVEIN_LOD_AT, CAVEIN_LOD_HYSTERESIS, d / s, prev), new THREE.Vector3(1, 1, 2 * CAVEIN.along))
     const pebble = buildPebble(), ph = pebble.userData.rock.measured.height
     const small = [...props.pebbles, ...props.boulders.filter((b) => 2 * b.r < BOULDER_FROM).map((b) => ({ ...b, y: b.y + 0.3 * b.r, s: 2 * b.r }))]
     const pebbleReach = Float32Array.from(small, (p) => Math.min(PEBBLE_REACH, REACH_SIZES * p.s))

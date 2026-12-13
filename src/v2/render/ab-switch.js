@@ -16,18 +16,24 @@ export function dropDiscard(material, off, alphaTest = 0.5) {
 
 const XR_TARGET_GL = ['__webglFramebuffer', '__webglMultisampledFramebuffer', '__webglDepthbuffer', '__webglDepthRenderbuffer', '__webglColorRenderbuffer']
 
-/**
- * Rebuild the XR projection target at `samples` MSAA samples and return what GL then reports: { asked, got, complete }, or null when no layers-path XR
- * target is current. three fixes the count at session start and keeps the framebuffers in private properties, so this deletes them and lets
- * setRenderTarget run its first-frame setup again. Call it at the top of an XR frame, where three has just made the XR target current.
- * `target.dispose()` is not a shortcut: it deletes the session's swapchain texture too.
- */
-export function setXrSamples(renderer, samples) {
+/** The current layers-path XR target, or null. An XRWebGLLayer session draws into the browser's own framebuffer, whose sample count is the browser's. */
+function xrTarget(renderer) {
   const target = renderer.getRenderTarget()
   if (!renderer.xr.isPresenting || !target || !target.isXRRenderTarget) return null
+  return renderer.properties.get(target).__useDefaultFramebuffer === undefined ? target : null
+}
+
+/**
+ * Rebuild the XR projection target at `samples` MSAA samples; false when no layers-path XR target is current. three fixes the count at session start
+ * and keeps the framebuffers in private properties, so this deletes them and lets setRenderTarget run its first-frame setup again. Call it at the top
+ * of an XR frame, where three has just made the XR target current. The session's textures are only re-attached by three's next frame, so this frame
+ * draws into an incomplete framebuffer and `readXrSamples` belongs to the frame after. `target.dispose()` is not a shortcut: it deletes the session's
+ * swapchain texture too.
+ */
+export function setXrSamples(renderer, samples) {
+  const target = xrTarget(renderer)
+  if (!target) return false
   const props = renderer.properties.get(target)
-  // An XRWebGLLayer session draws into the browser's own framebuffer, whose sample count is the browser's.
-  if (props.__useDefaultFramebuffer !== undefined) return null
   const gl = renderer.getContext()
   renderer.state.bindFramebuffer(gl.FRAMEBUFFER, null)
   gl.deleteFramebuffer(props.__webglFramebuffer)
@@ -36,5 +42,12 @@ export function setXrSamples(renderer, samples) {
   for (const k of XR_TARGET_GL) delete props[k]
   target.samples = samples
   renderer.setRenderTarget(target)
-  return { asked: samples, got: gl.getParameter(gl.SAMPLES), complete: gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE }
+  return true
+}
+
+/** What GL reports for the XR target at the top of an XR frame: { got, complete }, or null when no layers-path XR target is current. */
+export function readXrSamples(renderer) {
+  if (!xrTarget(renderer)) return null
+  const gl = renderer.getContext()
+  return { got: gl.getParameter(gl.SAMPLES), complete: gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE }
 }

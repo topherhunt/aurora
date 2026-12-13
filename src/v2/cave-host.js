@@ -4,7 +4,7 @@ import { CHAPTER_S, keyHash } from '../sim/score.js'
 
 // A host anchor for each awake creature this often, and at once on any change a peer must see.
 export const RESEND_S = 1
-// A tally or a blow older than this, room seconds, is history: counted, never acted on.
+// A tally or a change of state older than this, room seconds, is history: counted, never acted on or voiced.
 export const FRESH_S = 3
 // The most of an anchor's age a peer steps through to catch up; the rest of a stale one only runs its timers out.
 export const LAG_MAX_S = 2

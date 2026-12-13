@@ -1,4 +1,4 @@
-// The cave host (cave-host.js): two clients in one cave, A the host and B a peer, each frame's anchors handed across as the relay would. What one sees of the dreapers, Lithians and Chimeskinks the other sees: where they go, whom they go for, B's cuts and feeds counted on A, a blow on B landing on B alone, a catch and a release, and B taking over when A leaves.
+// The cave host (cave-host.js): two clients in one cave, A the host and B a peer, each frame's anchors handed across as the relay would. What one sees of the dreapers, Lithians and Chimeskinks the other sees: where they go, whom they go for, B's cuts and feeds counted on A, a catch and a release, and B taking over when A leaves.
 //
 //   node scripts/check-cave-host.mjs
 
@@ -73,7 +73,7 @@ const eyeOf = (pl) => ({ x: pl.x, y: pl.y, z: pl.z })
   check(same, 'mulberry32s rolls as mulberry32 does, and from its state as itself')
 }
 
-// Dreapers: A far in the cave, B before one. A's dreaper goes for B, and B's goes the same way; its blows land on B; B's cut counts on A.
+// Dreapers: A far in the cave, B before one. A's dreaper follows B, and B's goes the same way; B's cut counts on A.
 {
   const p = pair((cave) => new Dreapers({ draw: false, cave }))
   const { A, B } = p
@@ -97,16 +97,17 @@ const eyeOf = (pl) => ({ x: pl.x, y: pl.y, z: pl.z })
   const e = B.list[d.id]
   const farA = { x: d.x + 40, y: -500, z: d.z }
   const step = (c, pl) => c.simulate(DT, eyeOf(pl), pl.feet)
-  let gap = 0, blowsA = 0, blowsB = 0
+  let gap = 0
   for (let t = 0; t < 12; t += DT) {
     frame(p, farA, at, step)
     if (t > 1) gap = Math.max(gap, Math.hypot(d.x - e.x, d.z - e.z))
-    blowsA += A.drainBlows(); blowsB += B.drainBlows()
   }
-  check(d.prey === who.b && e.prey === who.b, 'the host sends its dreaper for the peer it saw, and the peer knows it is the one', `${d.prey} ${e.prey}`)
-  check(d.state === 'swing' && e.state === 'swing', 'both see it reach her and swing', `${d.state} / ${e.state}`)
+  check(d.prey === who.b && e.prey === who.b, 'the host sends its dreaper after the peer it saw, and the peer knows it is the one', `${d.prey} ${e.prey}`)
+  check(d.state === 'chase' && e.state === 'chase' && d.clip === 'idle' && e.clip === 'idle', 'both see it reach her and stand off', `${d.state} ${d.clip} / ${e.state} ${e.clip}`)
   check(gap < 0.6, 'the peer\'s dreaper keeps within a step of the host\'s', `${gap.toFixed(2)} m at worst`)
-  check(blowsB >= DREAPER.blow * 3 && blowsA === 0, 'its blows land on the peer, not the host', `B ${blowsB}, A ${blowsA}`)
+  A.gemTaken(at.x, at.y + 1 + A.oy, at.z)
+  for (let t = 0; t < 0.5; t += DT) frame(p, farA, at, step)
+  check(d.state === 'yell' && e.state === 'yell' && d.prey === who.b, 'a gem she takes in its sight, both see it rail at her', `${d.state} / ${e.state}`)
   const hp = d.hp
   B.hurt(d.id, SINGE.hp)
   check(e.hp === hp - SINGE.hp && d.hp === hp, 'the peer\'s cut is hers at once, the host\'s not yet')

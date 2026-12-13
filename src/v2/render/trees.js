@@ -1172,7 +1172,7 @@ export class Trees {
   }
 
   /**
-   * Draw the whole forest as billboards. The menu's `tree tiers` row.
+   * Draw the whole forest as billboards. The battery's `treeMeshes` row.
    *
    * A DIAGNOSTIC, NOT A QUALITY SETTING -- every tree you can touch becomes a
    * spun triangle. What it isolates is the two mesh tiers' share of the bill,
@@ -1195,7 +1195,7 @@ export class Trees {
   }
 
   /**
-   * Turn the leaf CUTOUT off. The menu's `tree leaf cutout` row.
+   * Turn the leaf CUTOUT off. The battery's `treeCutout` row.
    *
    * A tree is mostly alpha: every foliage card and every billboard is a
    * rectangle whose silhouette exists only in the texture's alpha, rejected per

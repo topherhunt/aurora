@@ -232,7 +232,7 @@ export class TerrainV2 {
     this.batch.name = 'terrain-v2'
     // The batch spans the whole 8 km world, so culling it as one object is
     // meaningless. Per-instance culling and sorting are three's defaults here;
-    // the world turns both off at boot in favour of cullDeg (see main.js).
+    // the world keeps the sort and trades the cull for cullDeg (see main.js).
     this.batch.frustumCulled = false
     this.batch.sortObjects = true
     scene.add(this.batch)

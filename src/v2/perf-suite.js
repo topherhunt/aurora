@@ -32,19 +32,23 @@ const ladder = (parts) => parts.slice(0, -1).map((_, k) => ({ name: parts.slice(
 // Each group is measured twice (forward, then reverse) unless `once`; its `drill` states
 // once, and only when the group crossed DRILL_MIN_MS.
 
-// The default battery (29 steps, just under two minutes): what the ground, the far trees, the lake and MSAA cost a GPU-bound frame. An A/B group
-// turns OFF the toggle that names its experiment and changes no draw, so its audit line reads NOTHING; `rows` and `everything` keep the floor.
+// The default battery (29 steps, just under two minutes): what the ground still costs now it draws last and sorted, where the trees' cost sits, and
+// MSAA. An A/B group turns OFF the toggle that names its experiment; one that changes no draw has an audit line reading NOTHING. `rows` and
+// `everything` keep the floor.
 const GPU_GROUPS = [
   { name: 'terrain', off: ['terrain'], drill: [] },
-  // The ground's shader in two cuts: without its texture fetches, then as one unlit colour. `terrain` less `flat ground` is what its pixels cost with no shader at all.
+  // The ground without its texture fetches: what the stipple costs on the fragments the draw order leaves.
   { name: 'no stipple', off: ['terrainStipple'], drill: [] },
-  { name: 'flat ground', off: ['terrainFlat'], drill: [] },
-  // The ground shading itself, far hills under near ones: chunks sorted near to far.
-  { name: 'sort ground', off: ['terrainSort'], drill: [] },
-  // The ground shaded under props: drawn after every other opaque layer.
-  { name: 'ground last', off: ['terrainLast'], drill: [] },
+  // The shipped draw order undone a half at a time, so each saving reads NEGATIVE: chunks in slot order, then the ground ahead of the props.
+  { name: 'ground unsorted', off: ['terrainSort'], drill: [] },
+  { name: 'ground first', off: ['terrainLast'], drill: [] },
   { name: 'trees', off: ['trees'], drill: [] },
-  { name: 'no clumps', off: ['treeClumps'], drill: [] },
+  // The two mesh tiers drawn as cards: the near meshes' share of `trees`.
+  { name: 'trees as cards', off: ['treeMeshes'], drill: [] },
+  // No discard in the tree program, so cards and leaves are solid rectangles that hide what is behind them: the ceiling on any discard-free tree.
+  // Clump cards keep their cutout (they draw from the litter card pool).
+  { name: 'solid trees', off: ['treeCutout'], drill: [] },
+  // Unchanged by the draw order (transparent pass): the control against the last run.
   { name: 'water', off: ['water', 'reflections'], drill: [] },
   // 2 MSAA samples for 4; each sample's `xrSamples` is the GL readback.
   { name: 'msaa 2x', off: ['msaa2'], drill: [] },

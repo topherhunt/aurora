@@ -1,4 +1,4 @@
-// A cave hunter (design/39-caves.md §11): dreapers.js is this with a config, a body and a voice. One patrols the dry two-way passages about its home, chases whoever it sees, strikes them, and flees a sword. The sim steps in cave-local metres, every PATROL_S on patrol and every TICK_S otherwise, and the draw lerps between steps. The cave's host (cave-host.js) makes every choice that turns on a player and sends each one's state; a peer steps the rest between anchors and eases onto each.
+// A cave hunter (design/39-caves.md §11): dreapers.js is this with a config, a body and a voice. One patrols the dry two-way passages about its home, follows whoever it sees, never striking, rails at one it sees take a gem, and flees a sword. The sim steps in cave-local metres, every PATROL_S on patrol and every TICK_S otherwise, and the draw lerps between steps. The cave's host (cave-host.js) makes every choice that turns on a player and sends each one's state; a peer steps the rest between anchors and eases onto each.
 
 import THREE from '../../three-instance.js'
 import { mulberry32, mulberry32s } from '../../sim/mathx.js'
@@ -17,7 +17,7 @@ export const TICK_S = 0.1
 export const PATROL_S = 1
 const PATROLLING = new Set(['wander', 'pause', 'return'])
 // States after one player, d.prey: with that player gone from the cave the host sends it back to patrol.
-const HUNTING = new Set(['alarm', 'swing', 'chase'])
+const HUNTING = new Set(['alarm', 'yell', 'chase'])
 const tickOf = (d) => (PATROLLING.has(d.state) ? PATROL_S : TICK_S)
 // The most posts one patrol step may pass.
 const POSTS = 8
@@ -135,8 +135,8 @@ export function within(net, ways, from, limit) {
 }
 
 /**
- * One kind's stalkers in the cave she is in. A kind says `_homes(plan, net, ways)` -> [{ at, leash, ... }], the vertex each starts on and the Set it patrols; `_dress(home, rand)`, its own fields for each; `_cry(d, what)` and `_utter(d)`, its voice on 'seen', 'cut' and 'dead' and now and then, through _say; and `_draw(dt)`.
- * `c` its numbers: heightM; leashM; walkMps, chaseMps and fleeMps; seeM and eyeM, how far it sees and from what height; hp; blow, swingS, reachM and slackM, it striking within reachM, each swing lasting swingS and its blow landing halfway if she is still within reachM + slackM; alarmS, recoilS and fleeS; loseS and forgetM, the chase given up once it has not seen her that long or she is that far; turnBack and pause, the odds at each post that it turns round or stands pauseS; mutterS and angryS, the seconds between its utterances on patrol and after her; awakeM.
+ * One kind's stalkers in the cave she is in. A kind says `_homes(plan, net, ways)` -> [{ at, leash, ... }], the vertex each starts on and the Set it patrols; `_dress(home, rand)`, its own fields for each; `_cry(d, what)` and `_utter(d)`, its voice on 'seen', 'yell', 'cut' and 'dead' and now and then, through _say; and `_draw(dt)`.
+ * `c` its numbers: heightM; leashM; walkMps, chaseMps and fleeMps; seeM and eyeM, how far it sees and from what height; hp; followM, how near it comes to the one it follows; yellS, how long it rails at one it saw take a gem; alarmS, recoilS and fleeS; loseS and forgetM, the chase given up once it has not seen her that long or she is that far; turnBack and pause, the odds at each post that it turns round or stands pauseS; mutterS and angryS, the seconds between its utterances on patrol and after her; awakeM.
  */
 export class Stalkers {
   /** `prefix` its anchors' key prefix and `tallyPrefix` its peers' cut tallies' (null: it cannot be cut); `clips` its clip names, an anchor's phrase indexing them; `cave` the shared CaveHost, or null to be the host alone. */
@@ -164,7 +164,6 @@ export class Stalkers {
     this.plan = null
     this.list = []
     this.now = 0
-    this.owed = 0
     this.said = []
     // Her own eye this step, cave-local, for the draw.
     this.her = { x: 0, y: 0, z: 0, feet: 0 }
@@ -197,9 +196,9 @@ export class Stalkers {
         way: h.at, shore: null, held: false,
         x, y, z, h: heading, px: x, py: y, pz: z, ph: heading, aim: heading,
         state: 'wander', until: 0, from: h.at, to: way, path: [this._post(way)], repath: 0, direct: false,
-        hp: this.c.hp, seenAt: -Infinity, hurtAt: -Infinity, deadAt: 0, blowAt: 0, blown: true,
-        // Who it is after (a CaveHost `who`, null for none), its blows landed on them, and the count of those her client has taken.
-        prey: null, blows: 0, felt: 0,
+        hp: this.c.hp, seenAt: -Infinity, hurtAt: -Infinity, deadAt: 0,
+        // Who it is after (a CaveHost `who`, null for none).
+        prey: null,
         speed: 0, clip: 'walk', cue: 0, clipS: 0, clipAt: 0, clock: rand() * PATROL_S,
         // Within awakeM of a player this step; its last anchor's signature and when; a local cut's guess against older anchors until; the eased gap to the last anchor landed.
         awake: false, sentSig: null, sentAt: -Infinity, guessUntil: -Infinity, ex: 0, ey: 0, ez: 0, eh: 0, errAt: -Infinity,
@@ -217,13 +216,6 @@ export class Stalkers {
 
   /** A kind's own state kept between visits, put back as the cave is laid. */
   _restore() {}
-
-  /** HP of the blows landed on her since the last call. */
-  drainBlows() {
-    const n = this.owed
-    this.owed = 0
-    return n
-  }
 
   /** Everything they said since the last call, for the ear (audio/ambience.js `voiced`). */
   voices(into) {
@@ -450,7 +442,6 @@ export class Stalkers {
 
   _alarm(d, who) {
     d.prey = who
-    d.blows = 0
     d.state = 'alarm'
     d.until = this.now + this.c.alarmS
     d.seenAt = this.now
@@ -460,16 +451,26 @@ export class Stalkers {
     this._cry(d, 'seen')
   }
 
-  _swing(d) {
-    const s = this.c.swingS[0] + (this.c.swingS[1] - this.c.swingS[0]) * d.rand()
-    d.state = 'swing'
-    d.until = this.now + s
-    d.blowAt = this.now + s * 0.5
-    d.blown = false
-    this._play(d, 'threaten', 0, s)
+  /** A gem taken at (x, y, z) world, as the cave's veins say (hers or a peer's): as the host, each one on its feet that sees the spot rails at the player nearest it, then follows them. */
+  gemTaken(x, y, z) {
+    if (this.plan === null || !this.host || this.players.length === 0) return
+    const at = { x, y: y - this.oy, z }
+    let who = this.players[0]
+    for (const p of this.players) if (Math.hypot(p.x - x, p.z - z) < Math.hypot(who.x - x, who.z - z)) who = p
+    for (const d of this.list) {
+      if (!d.awake || !(PATROLLING.has(d.state) || HUNTING.has(d.state)) || !(this._sees(d, at) || this._sees(d, who))) continue
+      d.prey = who.who
+      d.state = 'yell'
+      d.until = this.now + this.c.yellS
+      d.seenAt = this.now
+      d.path = []
+      d.shore = null
+      this._play(d, 'threaten', 0, this.c.yellS)
+      this._cry(d, 'yell')
+    }
   }
 
-  /** One step. Off the host it never starts on anyone, gives up on them, strikes, flees or turns back from a flight: it waits for the host's anchor. */
+  /** One step. Off the host it never starts on anyone, gives up on them, flees or turns back from a flight: it waits for the host's anchor. */
   _step(d) {
     d.px = d.x; d.py = d.y; d.pz = d.z; d.ph = d.h
     d.held = false
@@ -480,6 +481,7 @@ export class Stalkers {
     const hd = her === null ? Infinity : Math.hypot(her.x - d.x, her.z - d.z), level = her !== null && Math.abs(her.feet - d.y) < 1.5
     switch (d.state) {
       case 'alarm':
+      case 'yell':
         this._face(d, her.x, her.z)
         if (now >= d.until) { d.state = 'chase'; d.repath = 0 }
         return
@@ -488,17 +490,6 @@ export class Stalkers {
         return
       case 'flee':
         if ((now >= d.until || !this._follow(d, this.c.fleeMps)) && host) this._toPatrol(d)
-        return
-      case 'swing':
-        this._face(d, her.x, her.z)
-        if (host && !d.blown && now >= d.blowAt) {
-          d.blown = true
-          if (hd <= this.c.reachM + this.c.slackM && level) {
-            d.blows++
-            if (d.prey === this.cave.me) { this.owed += this.c.blow; d.felt = d.blows }
-          }
-        }
-        if (now >= d.until) { d.state = 'chase'; d.repath = 0 }
         return
       case 'chase':
         this._chase(d, her, hd, level)
@@ -522,10 +513,14 @@ export class Stalkers {
 
   _chase(d, her, hd, level) {
     const now = this.now
-    const sees = this._sees(d, her) || (hd < this.c.reachM + this.c.slackM && level)
+    const sees = this._sees(d, her) || (hd < this.c.followM && level)
     if (sees) d.seenAt = now
     if (this.host && (now - d.seenAt > this.c.loseS || Math.hypot(hd, her.feet - d.y) > this.c.forgetM)) { this._toPatrol(d); return }
-    if (this.host && hd <= this.c.reachM && level) { this._swing(d); return }
+    if (hd <= this.c.followM && level) {
+      this._play(d, 'idle', 0)
+      this._face(d, her.x, her.z)
+      return
+    }
     if (d.shore !== null) {
       if (Math.hypot(her.x - d.shore.x, her.z - d.shore.z) < SHORE_STIR_M) { this._ashore(d, her); return }
       d.shore = null
@@ -643,13 +638,13 @@ export class Stalkers {
     if (!this.host) return
     for (const d of this.list) {
       if (!d.awake || (d.sentSig === null && this._quiet(d))) continue
-      const sig = `${d.state} ${d.clip} ${d.clipAt} ${d.hp} ${d.blows} ${d.to} ${d.prey}${this._sig(d)}`
+      const sig = `${d.state} ${d.clip} ${d.clipAt} ${d.hp} ${d.to} ${d.prey}${this._sig(d)}`
       if (sig === d.sentSig && (d.state === 'dead' || d.state === 'rest' || seconds - d.sentAt < RESEND_S)) continue
       d.sentSig = sig
       d.sentAt = seconds
       const a = checkAnchor([
         caveKey(this.prefix, this.plan.seed, d.id), seconds, snap(d.x), snap(d.y), snap(d.z), snap(d.h), this.clips.indexOf(d.clip), d.state, null,
-        d.rand.s, snap(d.clock), snap(d.until - this.now), d.hp, d.prey ?? -1, d.blows, d.from, d.to, d.way, snap(d.speed), snap(d.clipS), snap(this.now - d.clipAt),
+        d.rand.s, snap(d.clock), snap(d.until - this.now), d.hp, d.prey ?? -1, d.from, d.to, d.way, snap(d.speed), snap(d.clipS), snap(this.now - d.clipAt),
         ...this._fields(d),
       ], this.name)
       this.anchors.put(a)
@@ -687,18 +682,15 @@ export class Stalkers {
     d.until = this.now + a[11] - age
     d.hp = a[12]
     d.prey = a[13] === -1 ? null : a[13]
-    if (fresh && d.prey === this.cave.me && a[14] > d.felt) this.owed += this.c.blow * (a[14] - d.felt)
-    d.blows = d.felt = a[14]
-    d.from = a[15]; d.to = a[16]; d.way = a[17]
-    const clip = this.clips[a[6]], clipAt = this.now - a[20]
-    const restart = clip !== d.clip || a[18] !== d.speed || Math.abs(clipAt - d.clipAt) > 0.25
+    d.from = a[14]; d.to = a[15]; d.way = a[16]
+    const clip = this.clips[a[6]], clipAt = this.now - a[19]
+    const restart = clip !== d.clip || a[17] !== d.speed || Math.abs(clipAt - d.clipAt) > 0.25
     if (restart) {
-      d.clip = clip; d.speed = a[18]; d.clipS = a[19]; d.clipAt = clipAt
+      d.clip = clip; d.speed = a[17]; d.clipS = a[18]; d.clipAt = clipAt
       d.cue++
     }
     if (d.hp < hp) d.hurtAt = this.now
     if (d.state === 'dead' && was !== 'dead') d.deadAt = this.now - age
-    if (d.state === 'swing') d.blown = true
     d.shore = null
     d.direct = false
     d.repath = 0
@@ -711,6 +703,7 @@ export class Stalkers {
     this._landKind(d, a, restart)
     if (fresh && d.state !== was) {
       if (d.state === 'alarm') this._cry(d, 'seen')
+      else if (d.state === 'yell') this._cry(d, 'yell')
       else if (d.state === 'recoil') this._cry(d, 'cut')
       else if (d.state === 'dead') this._cry(d, 'dead')
     }

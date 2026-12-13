@@ -100,7 +100,7 @@ console.log('\n--- wreaths: the draw ----------------------------------------')
   check(['aCenter', 'aCorner', 'aSize', 'aGround', 'aTile', 'aSummit'].every((a) => geo.attributes[a]?.count === w.count * 4), 'every vertex carries its card\'s centre, corner, size, ground plane, tile and summit')
   const m = w.material
   check(!m.transparent && m.depthWrite && m.depthTest && m.alphaToCoverage && m.side === THREE.FrontSide, 'opaque, depth-written, alpha-to-coverage, front faces only')
-  check(w.mesh.renderOrder > 0 && w.mesh.renderOrder < 950, 'drawn after the terrain and before the dome', `renderOrder ${w.mesh.renderOrder}`)
+  check(w.mesh.renderOrder > 800 && w.mesh.renderOrder < 950, 'drawn after the terrain (800) and before the dome', `renderOrder ${w.mesh.renderOrder}`)
   check(w.mesh.frustumCulled === false, 'never frustum-culled as one world-spanning sphere')
 
   const c = geo.attributes.aCenter, sz = geo.attributes.aSize, g = geo.attributes.aGround, sm = geo.attributes.aSummit, tl = geo.attributes.aTile

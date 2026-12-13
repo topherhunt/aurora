@@ -1,4 +1,4 @@
-// The dreapers (design/39-caves.md §11): 2 m dark-furred yetis keeping a few of a cave's deeper gems, stalkers (stalkers.js) that mutter in a guttural chatter.
+// The dreapers (design/39-caves.md §11): 2 m dark-furred yetis keeping a few of a cave's deeper gems, stalkers (stalkers.js) that follow her muttering in a guttural chatter and scream at her for a gem taken in their sight.
 
 import THREE from '../../three-instance.js'
 import { lazyLoad } from '../lazy-load.js'
@@ -15,11 +15,11 @@ import { Stalkers, dryWays, nearWay, within } from './stalkers.js'
 export const DREAPER = {
   heightM: 2,
   // The share of a cave's gems that have one, and how far by path from its gem it patrols; a gem with no dry two-way passage within anchorM (one off a pool or a drop) never does. A gem's odds of being kept go as its path from a mouth to the power `deep`.
-  share: 0.22,
+  share: 0.44,
   deep: 4,
   leashM: 50,
   anchorM: 20,
-  // After her she outruns it only at a desk's 2.9 m/s, not at a headset's 1.45 walk.
+  // After her it keeps up with a headset's 1.45 m/s walk; a desk's 2.9 m/s or a teleport's 6 (main.js TELEPORT_RANGE / TELEPORT_COOLDOWN_S) leaves it behind.
   walkMps: 0.9,
   chaseMps: 2,
   fleeMps: 2.6,
@@ -27,10 +27,8 @@ export const DREAPER = {
   eyeM: 1.8,
   // Three sword cuts.
   hp: 3 * SINGE.hp,
-  blow: 15,
-  swingS: [1.5, 2.5],
-  reachM: 1.5,
-  slackM: 0.5,
+  followM: 3,
+  yellS: 1.5,
   alarmS: 1.3,
   recoilS: 0.6,
   fleeS: 8,
@@ -136,8 +134,10 @@ export class Dreapers extends Stalkers {
     }
   }
 
+  /** Catching sight of her it mutters; a gem taken, a cut and its death it screams. */
   _cry(d, what) {
-    this._say(d, 'leafkinScream', 'dreaperScream', { seen: 0.6, cut: 0.75, dead: 0.5 }[what])
+    if (what === 'seen') this._utter(d)
+    else this._say(d, 'leafkinScream', 'dreaperScream', { yell: 0.6, cut: 0.75, dead: 0.5 }[what])
   }
 
   _utter(d) {
