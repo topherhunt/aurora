@@ -1,8 +1,9 @@
-import { TriFlames, TRI_WILDFIRE, TRI_TORCH } from './fire-tris.js'
+import { TriFlames, TRI_WILDFIRE } from './fire-tris.js'
+import { Flames, TORCH } from './fire.js'
 
 // ---------------------------------------------------------------------------
 // WILDFIRE: the flames a spark leaves on a tree, a fern or a ground stick, and
-// the torches' flames, all in one TriFlames draw. design/37-fire.md has the rules;
+// the torches' flames: the burning ones in one TriFlames draw, the torches in one Flames draw. design/37-fire.md has the rules;
 // the short of them:
 //
 //   a flame dies 5-10 s after it is lit, dimming over its last FADE_S;
@@ -35,7 +36,6 @@ const TOUCH_STEP_S = 0.1
 export const CAP = 48
 export const TORCH_CAP = 8
 export const FLAME = { height: 0.3, radius: 0.09 }
-export const TORCH = { height: 0.24, radius: 0.07 }
 
 /** A flame's level at `now`: risen in over RISE_S, faded out over its last FADE_S, 0 to 1. */
 export const levelAt = (flame, now) => Math.min(1, (now - flame.born) / RISE_S, (flame.die - now) / FADE_S)
@@ -45,9 +45,9 @@ export class Wildfire {
    * @param near   (x, y, z, r) -> flammables, see the header
    * @param rng    () -> [0, 1), for the lifetimes and the spread
    * @param flames  the objects' flames' draw: { place(i, x, y, z, opts), update(t, glow, eye), count, group }
-   * @param torches the torch tips' draw, a candle-style core: the same shape
+   * @param torches the torch tips' draw: the same shape
    */
-  constructor(scene, near, { rng = Math.random, flames = new TriFlames(CAP, TRI_WILDFIRE), torches = new TriFlames(TORCH_CAP, TRI_TORCH) } = {}) {
+  constructor(scene, near, { rng = Math.random, flames = new TriFlames(CAP, TRI_WILDFIRE), torches = new Flames(TORCH_CAP, TORCH) } = {}) {
     this.near = near
     this.rng = rng
     this.flames = flames

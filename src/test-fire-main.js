@@ -170,7 +170,7 @@ function layout() {
     const x = x0 + i * params.spacing
     flames.place(i, x, flameY, 0, { height: params.height, radius: params.radius, phase: feet[i].phase, group: feet[i].group, yaw: params.yaw })
   }
-  flames.mesh.count = count
+  flames.count = count
   for (const pool of pools.children) pool.material.dispose()
   pools.clear()
   for (let i = 0; i < count; i++) {

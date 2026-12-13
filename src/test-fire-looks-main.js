@@ -2,7 +2,7 @@ import THREE from './three-instance.js'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { TriFlames, TRI_FIRE } from './v2/render/fire-tris.js'
 import { ScrollFlames, SCROLL_FIRE } from './v2/render/fire-scroll.js'
-import { Flames, FIRE, CAMPFIRE, flicker } from './v2/render/fire.js'
+import { Flames, FIRE, CAMPFIRE, TORCH, flicker } from './v2/render/fire.js'
 import { ShardFlames, SHARD_CAMPFIRE, SHARD_TORCH, SHARD_LAMP, SHARD_CANDLE } from './fire-shards.js'
 
 // ---------------------------------------------------------------------------
@@ -10,15 +10,16 @@ import { ShardFlames, SHARD_CAMPFIRE, SHARD_TORCH, SHARD_LAMP, SHARD_CANDLE } fr
 // ---------------------------------------------------------------------------
 
 // `card` is the knob set the world gave the card flame at that size; its `radius` is the card's half-width, so it keeps that set's ratio to the height.
+// `cardSize` scales the noise card's set; at 1 the card is drawn at the set's own metres, as the game draws it.
 const SCALES = {
-  campfire: { height: 0.9, radius: 0.35, y: 0.15, spacing: 1.6, prop: 'logs', sparkSize: 1, card: CAMPFIRE, shards: SHARD_CAMPFIRE },
-  torch: { height: 0.24, radius: 0.07, y: 1.1, spacing: 0.6, prop: 'stick', sparkSize: 2, card: FIRE, shards: SHARD_TORCH },
-  lamp: { height: 0.32, radius: 0.1, y: 1.2, spacing: 0.8, prop: 'post', sparkSize: 2, card: FIRE, shards: SHARD_LAMP },
+  campfire: { height: 0.9, radius: 0.35, y: 0.15, spacing: 1.6, prop: 'logs', sparkSize: 1, card: CAMPFIRE, cardSize: 1, shards: SHARD_CAMPFIRE },
+  torch: { height: 0.24, radius: 0.07, y: 1.1, spacing: 0.6, prop: 'stick', sparkSize: 2, card: TORCH, cardSize: 1, shards: SHARD_TORCH },
+  lamp: { height: 0.32, radius: 0.1, y: 1.2, spacing: 0.8, prop: 'post', sparkSize: 2, card: FIRE, cardSize: 1, shards: SHARD_LAMP },
   // The leafkin glade lamps' wick: FIRE at their LAMP.flame of 0.35.
-  glade: { height: 0.112, radius: 0.035, y: 1.0, spacing: 0.35, prop: 'post', sparkSize: 2, card: FIRE, shards: SHARD_LAMP },
-  candle: { height: 0.06, radius: 0.012, y: 0.2, spacing: 0.25, prop: 'candle', sparkSize: 2, card: FIRE, shards: SHARD_CANDLE },
+  glade: { height: 0.112, radius: 0.035, y: 1.0, spacing: 0.35, prop: 'post', sparkSize: 2, card: FIRE, cardSize: 0.35, shards: SHARD_LAMP },
+  candle: { height: 0.06, radius: 0.012, y: 0.2, spacing: 0.25, prop: 'candle', sparkSize: 2, card: FIRE, cardSize: 0.06 / FIRE.height, shards: SHARD_CANDLE },
 }
-const SYSTEMS = { scroll: 'scroll card (new)', card: 'noise card (glade)', shards: 'shards (pre-cel)', cel: 'cel (shipped)' }
+const SYSTEMS = { scroll: 'scroll card (new)', card: 'noise card (campfires, torches)', shards: 'shards (pre-cel)', cel: 'cel (lamps, candles)' }
 
 const url = new URL(location.href)
 const showParam = url.searchParams.get('show')
@@ -29,7 +30,7 @@ const state = {
 }
 const knobs = { ...SCROLL_FIRE }
 // The noise card's editable knob sets, one per preset; a scale draws its own at s.height / preset.height of the set's size.
-const cardSets = new Map([[CAMPFIRE, { ...CAMPFIRE }], [FIRE, { ...FIRE }]])
+const cardSets = new Map([[CAMPFIRE, { ...CAMPFIRE }], [TORCH, { ...TORCH }], [FIRE, { ...FIRE }]])
 const cardKnobs = () => cardSets.get(SCALES[state.scale].card)
 let cardX = null
 
@@ -108,7 +109,7 @@ function layout() {
   lights.length = 0
   for (const t of tags) t.el.remove()
   tags.length = 0
-  scroll.count = cel.count = shards.count = card.mesh.count = 0
+  scroll.count = cel.count = shards.count = card.count = 0
   cardX = null
   const shown = Object.keys(SYSTEMS).filter((k) => state.show.has(k))
   shown.forEach((k, i) => {
@@ -135,8 +136,8 @@ function layout() {
 
 function placeCard() {
   if (cardX === null) return
-  const s = SCALES[state.scale], k = cardKnobs(), size = s.height / s.card.height
-  card.place(0, cardX, s.y, 0, { height: k.height * size, radius: k.radius * size, phase: 1.3 })
+  const s = SCALES[state.scale], k = cardKnobs()
+  card.place(0, cardX, s.y, 0, { height: k.height * s.cardSize, radius: k.radius * s.cardSize, phase: 1.3 })
 }
 
 // --- controls ---------------------------------------------------------------
@@ -206,8 +207,8 @@ const colorShows = [['hotColor', 'the hot end, at the core'], ['edgeColor', 'the
 const applyCard = () => { card.set(cardKnobs()); placeCard() }
 // [key, min, max, step, help]; height and radius are the set's metres, which the bench scales to the scale shown.
 const CARD_ROWS = [
-  ['height', 0.1, 1.6, 0.01, 'the flame\'s height in metres at the set\'s own size (lamp 0.32, campfire 0.78): raise it to stretch the flame taller'],
-  ['radius', 0.03, 1.2, 0.01, 'the card\'s half-width in metres at the set\'s own size: the room the outline has to blow about in'],
+  ['height', 0.05, 1.6, 0.01, 'the flame\'s height in metres (campfire 0.83, torch 0.24; the glade and candle scales shrink the lamp set): raise it to stretch the flame taller'],
+  ['radius', 0.03, 1.2, 0.01, 'the card\'s half-width in metres: the room the outline has to blow about in'],
   ['width', 0.2, 1, 0.01, 'the still teardrop at its widest, as a fraction of the card\'s half-width'],
   ['speed', 0, 5, 0.05, 'noise scroll, cycles a second'],
   ['stretch', 0.2, 4, 0.01, 'noise cycles per flame height: lower is longer, taller licks'],
@@ -218,6 +219,7 @@ const CARD_ROWS = [
   ['core', 0.35, 1, 0.01, 'where the body turns to the near-white core: lower is more core'],
   ['gain', 0.2, 4, 0.05, 'brightness (additive, so it also brightens what is behind)'],
   ['sheets', 1, 3, 1, '1 is a billboard; 2 or 3 are fixed crossed cards, for a fire seen from above'],
+  ['tilt', 0, 1, 0.05, 'how far a billboard pitches toward an eye above it, as a fraction of the eye\'s elevation'],
 ]
 const cardSlidersEl = document.getElementById('card-sliders')
 const cardColorsEl = document.getElementById('card-colors')
@@ -305,7 +307,7 @@ function frame() {
   msAcc += dt * 1000
   if (now - lastPanel > 500) {
     const info = renderer.info.render
-    statsEl.textContent = `${(msAcc / frames).toFixed(1)} ms · ${info.calls} draws · tris: scroll ${scroll.triangles()}, card ${card.mesh.count * 6 * card.sheets}, shards ${shards.triangles()} (lod ${shardLod}), cel ${cel.triangles()}`
+    statsEl.textContent = `${(msAcc / frames).toFixed(1)} ms · ${info.calls} draws · tris: scroll ${scroll.triangles()}, card ${card.triangles()}, shards ${shards.triangles()} (lod ${shardLod}), cel ${cel.triangles()}`
     frames = 0
     msAcc = 0
     lastPanel = now

@@ -9,8 +9,7 @@ import { SCAFFOLD } from '../layers/scaffold.js'
 import { OVER, buildHatchDeck, netGeometry, poseScaffold, postTop, scaffoldLadders, scaffoldRope, scaffoldSpans } from './scaffold-parts.js'
 import { mulberry32 } from '../../sim/mathx.js'
 import { PropArena } from './prop-arena.js'
-import { TriFlames, TRI_TORCH } from './fire-tris.js'
-import { FLICKER, flicker } from './fire.js'
+import { Flames, TORCH, FLAME_ASPECT, FLICKER, flicker } from './fire.js'
 import { LABYRINTH_GLOW, LABYRINTHS_LIVE } from '../hearth-light.js'
 
 // Metres from the eye: a post is LOD0 inside lod0, LOD1 inside lod1, else the post card, while its labyrinth's centre is inside `card`; the labyrinth's card stands for it from there to `far`.
@@ -26,7 +25,7 @@ const CAPS = [600, 2000]
 const REBUCKET = 1
 // Two gate torches and the beacon per labyrinth, three labyrinths in reach.
 const TORCHES = 9
-const FLAME = { height: 0.34, radius: 0.1 }
+const FLAME = { height: 0.34, radius: 0.34 * FLAME_ASPECT }
 // The towers' decks and ladders across the labyrinths in reach.
 const FIXTURES = 24
 // Three scaffolds in reach: a plank deck per bay, the hatch bays among them, a ladder per floor-to-floor climb, and the rope's coil or its dropped length.
@@ -240,7 +239,7 @@ export class Palisades {
     this.net.visible = false
     this.net.frustumCulled = false
     scene.add(this.net)
-    this.flames = new TriFlames(TORCHES, { ...TRI_TORCH, ...FLAME })
+    this.flames = new Flames(TORCHES, TORCH)
     scene.add(this.flames.group)
     this.torches = []
     // Maze -> its scaffold's ladder records (scaffoldLadders), whose heights are fixed by the ground.

@@ -16,7 +16,7 @@ import { SINGE, redAt, reddened, touches } from '../singe.js'
 import { lazyLoad } from '../lazy-load.js'
 import { TRADES, smithyLayout, toWorld } from '../layers/trades.js'
 import { RISER, TREAD } from '../layers/towns.js'
-import { TRI_CAMPFIRE, TriFlames } from './fire-tris.js'
+import { CAMPFIRE, Flames } from './fire.js'
 import { DOOR_FADE_S, NIGHT, PLANTED, SEAT_M, SIT, SIT_CUT, TALKS, TURN_RATE, dijkstra, nightPull, pathTo } from './villagers.js'
 
 // The towns' people (DESIGN.md §32): a campfire and stools in each clearing (hearth.js, grown to a human seat), and townsfolk walking the town's ways between the doors, the fire and the roads, stopping to chat, and turning to greet her. Each town's day is a deterministic sim over the room's clock, replayed from its chapter's start when the town comes alive; the greeting is this client's alone.
@@ -1457,8 +1457,8 @@ export class Townsfolk {
     let forge = null
     if (smithy) {
       const f = forgeAt(smithy)
-      forge = new TriFlames(1, TRI_CAMPFIRE, { seed: hash32(this.seed, i, 0xf09e) })
-      forge.place(0, f.x, f.y, f.z, { height: TRI_CAMPFIRE.height * TOWNSFOLK.forge, radius: TRI_CAMPFIRE.radius * TOWNSFOLK.forge })
+      forge = new Flames(1, CAMPFIRE)
+      forge.place(0, f.x, f.y, f.z, { height: CAMPFIRE.height * TOWNSFOLK.forge, radius: CAMPFIRE.radius * TOWNSFOLK.forge })
       this.scene.add(forge.group)
     }
     this.alive.set(i, { life, hearth, forge })

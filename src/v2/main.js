@@ -55,7 +55,7 @@ import { Spikes } from './spikes.js'
 import { Trees, TILE as TREE_TILE, DENSITY as TREE_DENSITY, TRUNK_STRIDE } from './render/trees.js'
 import { Ferns, TILE as FERN_TILE, FERN_PERCH_STRIDE } from './render/ferns.js'
 import { Wildfire, TORCH_CAP } from './render/wildfire.js'
-import { flicker as flameFlicker, FLICKER } from './render/fire.js'
+import { flicker as flameFlicker, FLICKER, Flames } from './render/fire.js'
 import { HEARTH_LIGHT } from './hearth-light.js'
 import { TriFlames } from './render/fire-tris.js'
 import { advanceBakedClock, bakedRoot, cullBakedTo, puppetMode, setPuppetMode } from './render/baked-puppet.js'
@@ -1820,7 +1820,7 @@ function applyQuestToggle(key) {
     case 'clouds': sky.clouds = enabled; break
     case 'wreaths': if (wreaths) wreaths.visible = enabled; break
     case 'precip': precip.enabled = enabled; break
-    case 'fire': TriFlames.shown = enabled; break
+    case 'fire': TriFlames.shown = Flames.shown = enabled; break
     // The master fader, not the rules: the ambience keeps sensing and firing so
     // it is where it should be the moment the row goes back on.
     case 'sound': if (sound) sound.setMuted(!enabled); break

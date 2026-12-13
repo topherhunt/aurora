@@ -756,20 +756,27 @@ export class TerrainV2 {
   }
 
   /**
-   * Fetch the baked far tiles and draw from them if they were baked against this world: the document the workers hold now, the relief, and `heightmapRaw`, the main thread's heightmap as it stands. Called at boot and again after a save, when the dev server answers only once its rebake is done. Far nodes mesh as grid until then, and for good if the file is missing or baked against another world.
+   * Fetch the baked far tiles and draw from them if they were baked against this world: the document the workers hold now, the relief, and `heightmapRaw`, the main thread's heightmap as it stands. Called at boot and again after a save, when the dev server answers only once its rebake is done. Far nodes mesh as grid until then, and for good if the file is missing, fails to load, or was baked against another world.
    */
   async loadFarTiles(url, heightmapRaw) {
     if (this.tiles !== null) throw new Error('TerrainV2.loadFarTiles: a world that pages fine tiles has no baked far tiles')
     this.farStatus = this.far === null ? 'loading' : 'rebaking'
-    const res = await fetch(url, { cache: 'no-cache' })
-    if (!res.ok) throw new Error(`load ${url} failed: HTTP ${res.status}`)
-    const type = res.headers.get('content-type')
-    if (type !== null && type.startsWith('text/html')) {
-      console.warn(`[v2] no ${url}; far terrain drawn as grid`)
-      this.farStatus = 'none'
-      return
+    let file
+    try {
+      const res = await fetch(url, { cache: 'no-cache' })
+      if (!res.ok) throw new Error(`load ${url} failed: HTTP ${res.status} ${await res.text()}`)
+      const type = res.headers.get('content-type')
+      if (type !== null && type.startsWith('text/html')) {
+        console.warn(`[v2] no ${url}; far terrain drawn as grid`)
+        this.farStatus = 'none'
+        return
+      }
+      file = unpackFarTiles(await res.arrayBuffer())
+    } catch (e) {
+      // The rejection reaches the console unhandled; the panel row is what says so on a headset.
+      this.farStatus = 'failed, see console'
+      throw e
     }
-    const file = unpackFarTiles(await res.arrayBuffer())
     const key = farTilesKey(this._doc, this.relief, heightmapRaw)
     if (file.key !== key) {
       if (this.far === null) console.warn(`[v2] ${url} was baked against another document, relief or heightmap; far terrain drawn as grid`)

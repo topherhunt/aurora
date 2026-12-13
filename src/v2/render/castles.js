@@ -8,7 +8,7 @@ import { castleLayout, CASTLE } from '../castles/layout.js'
 import { courtGeometry, exteriorGeometry, toGeometry, UV_METRES } from '../castles/shell.js'
 import { exteriorSpans, interiorSpans, ladderFoot, ladderRung, onFlight, spiralTreadAt, SPANS } from '../castles/solids.js'
 import { castleExtents, toLocal } from '../layers/castles.js'
-import { TriFlames, TRI_TORCH } from './fire-tris.js'
+import { Flames, TORCH, FLAME_ASPECT } from './fire.js'
 import { downsample, flipY, dilate, SUPERSAMPLE } from '../../props/impostor.js'
 import { TEX_SIZE } from '../../textures.js'
 import { PropArena } from './prop-arena.js'
@@ -162,14 +162,14 @@ function glowed(material, uGlow) {
   return material
 }
 
-// TriFlames draws in world coordinates: castle-local flames (x, y, z, height, radius) turned and set down at foot height `y0`.
+// Flames draws in world coordinates: castle-local flames (x, y, z, height, radius) turned and set down at foot height `y0`; the card's half-width follows the height (FLAME_ASPECT), not the listed radius.
 function flamesOf(site, list, y0) {
   const n = list.length / 5
   if (n === 0) return null
-  const f = new TriFlames(n, TRI_TORCH, { seed: site.seed % 97 + 1 })
+  const f = new Flames(n, TORCH)
   for (let i = 0; i < n; i++) {
-    const [x, y, z, height, radius] = list.subarray(i * 5, i * 5 + 5), [wx, wz] = turn(site, x, z)
-    f.place(i, site.x + wx, y0 + y, site.z + wz, { height, radius })
+    const [x, y, z, height] = list.subarray(i * 5, i * 5 + 5), [wx, wz] = turn(site, x, z)
+    f.place(i, site.x + wx, y0 + y, site.z + wz, { height, radius: height * FLAME_ASPECT })
   }
   return f
 }

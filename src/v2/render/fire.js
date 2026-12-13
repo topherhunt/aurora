@@ -3,33 +3,15 @@ import { mulberry32 } from '../../sim/mathx.js'
 import { HEAD_EYE_DECL, HEAD_EYE_GLSL, bindHeadEye } from '../../head-eye.js'
 
 // ---------------------------------------------------------------------------
-// FLAMES: one additive ShaderMaterial on one InstancedMesh of upright cards,
-// each card a teardrop mask whose OUTLINE is displaced by noise scrolling
-// upward, so the silhouette breaks into tongues that tear off at the tip
-// rather than the flame merely being noisy inside. The world's flame sources
-// (lamps, torches, campfires) are meant to share this one draw call.
+// FLAMES, the campfire and torch flame (design/37-fire.md): one additive ShaderMaterial on one InstancedMesh of cards, each a teardrop mask whose OUTLINE is displaced by noise scrolling upward, so the silhouette breaks into tongues that tear off at the tip.
 //
-// THE COST MODEL. The card hugs the flame -- an octagon, not a quad -- because
-// on the Quest's tile-based GPU the price is per COVERED fragment, and a lamp
-// flame covers a few thousand of them where the lake covers millions. That is
-// what buys the fragment its two noise fetches and three-stop ramp.
+// THE COST MODEL. The card hugs the flame -- an octagon, not a quad -- because on the Quest's tile-based GPU the price is per COVERED fragment; that is what buys the fragment its two noise fetches and four-stop ramp.
 //
-// WHY ADDITIVE. §7 reserves alpha blending for the aurora, mist, water and
-// snow because a blend cannot be sorted inside an instanced draw. Additive
-// blending is commutative, so it needs no sort at all, the same argument the
-// aurora and the stars make. Depth is tested and never written. The known
-// consequence is the one design/10-weather.md records: additive over a bright
-// sky vanishes, which for a flame is what a daytime flame actually does.
+// WHY ADDITIVE. A blend cannot be sorted inside an instanced draw; additive blending is commutative, so it needs no sort, the same argument the aurora and the stars make. Depth is tested and never written. Additive over a bright sky vanishes (design/10-weather.md), which for a flame is what a daytime flame does.
 //
-// NOISE FROM A TEXTURE, NOT A HASH. Adreno fetches a texel more cheaply than
-// it evaluates a hash-based gradient noise, so the two octaves are two fetches
-// of one tileable 64 px tile that carries two independent fbm fields in R and
-// G, generated once at construction (buildNoiseTexture).
+// NOISE FROM A TEXTURE, NOT A HASH. Adreno fetches a texel more cheaply than it evaluates gradient noise, so the two octaves are two fetches of one tileable 64 px tile carrying two independent fbm fields in R and G (buildNoiseTexture).
 //
-// The billboard turns about Y only, toward the head (head-eye.js), so the flame stays upright
-// and both eyes of a stereo pair see the same card. A campfire that
-// is looked down on wants `sheets` 2 or 3: fixed cards at k * pi / sheets about
-// the instance's own yaw, not billboarded, each with its own phase.
+// A billboard (sheets 1) turns about Y toward the head (head-eye.js), so both eyes of a stereo pair see one card, and pitches about its foot toward an eye above by `tilt` of its elevation, as TriFlames does. Sheets 2 or 3 are fixed upright cards at k * pi / sheets about the instance's yaw.
 // ---------------------------------------------------------------------------
 
 // Every knob the shader takes, with the lamp-scale defaults (locked on /test-fire, 2026-09-21). The bench's sliders edit a copy of this and hand it back through `Flames.set`.
@@ -55,6 +37,8 @@ export const FIRE = {
   gain: 2.35,
   // Cards per flame: 1 is a billboard, 2 or 3 are fixed sheets.
   sheets: 1,
+  // How far a billboard pitches toward an eye above it, as a fraction of the eye's elevation.
+  tilt: 0.5,
   // Linear RGB, outline to axis: the translucent red rim, the orange tongue, the hot yellow body, the near-white core.
   edgeColor: [0.4, 0.02, 0.0],
   tipColor: [0.9, 0.18, 0.02],
@@ -62,8 +46,11 @@ export const FIRE = {
   coreColor: [1.0, 0.85, 0.45],
 }
 
-// A campfire's knobs (locked on /test-fire, 2026-09-22): twice the lamp's height on a card eight times as wide, the mask narrow in it so the outline has room to go, slower and less stretched, tongues cut hard off the tip and a little lean.
-export const CAMPFIRE = { ...FIRE, height: 0.78, radius: 0.77, width: 0.47, speed: 2.4, stretch: 1.0, turb: 0.73, cut: 1.0, sway: 0.1, edge: 0.5, core: 0.71, gain: 1.4, sheets: 1 }
+// The campfire and torch look (locked on /test-fire-looks, 2026-12-14): a narrow mask on a tall card, slow noise stretched upright, tongues cut hard off the tip and a little lean. TORCH is the same flame at the torch's height.
+export const CAMPFIRE = { ...FIRE, height: 0.83, radius: 0.66, width: 0.46, speed: 2.4, stretch: 0.53, turb: 0.73, cut: 1.0, sway: 0.1, edge: 0.5, core: 0.71, gain: 1.4, sheets: 1 }
+export const TORCH = { ...CAMPFIRE, height: 0.24, radius: 0.19 }
+// Half-width over height: a flame placed at another height keeps the look's proportions.
+export const FLAME_ASPECT = CAMPFIRE.radius / CAMPFIRE.height
 
 // The three flicker groups: each a slow and a fast sine about a mean, on the seconds clock. lamps.js flickers the lamp map's channels by the same numbers, so a flame and its pool of light breathe together.
 export const FLICKER = { mean: 0.84, slow: 0.16, slowHz: 5.65, fast: 0.09, fastHz: 24.7 }
@@ -138,7 +125,7 @@ const VERT = /* glsl */ `
   attribute float aSheet;
   // Per instance: flicker phase, flicker group, yaw.
   attribute vec3 aFlame;
-  uniform float uSheets;
+  uniform float uSheets, uTilt;
   ${HEAD_EYE_DECL}
   // Each group's flicker this frame.
   uniform vec3 uGlow;
@@ -151,11 +138,15 @@ const VERT = /* glsl */ `
     float sx = length( instanceMatrix[0].xyz );
     float sy = length( instanceMatrix[1].xyz );
     vec3 right;
+    vec3 U = vec3( 0.0, 1.0, 0.0 );
     if ( uSheets < 1.5 ) {
-      vec3 to = ${HEAD_EYE_GLSL} - origin;
-      to.y = 0.0;
-      vec3 fwd = normalize( to + vec3( 0.0, 0.0, 1e-4 ) );
+      vec3 toHead = ${HEAD_EYE_GLSL} - origin;
+      float flat_ = length( toHead.xz );
+      vec3 fwd = flat_ > 1e-5 ? vec3( toHead.x, 0.0, toHead.z ) / flat_ : vec3( 0.0, 0.0, 1.0 );
       right = vec3( fwd.z, 0.0, -fwd.x );
+      // Negative with the eye above: the top leans away, so the face tips up toward her.
+      float pitch = atan( -toHead.y, flat_ ) * uTilt;
+      U = vec3( 0.0, cos( pitch ), 0.0 ) + fwd * sin( pitch );
     } else {
       float a = aFlame.z + aSheet * 3.14159265 / uSheets;
       right = vec3( cos( a ), 0.0, sin( a ) );
@@ -163,7 +154,7 @@ const VERT = /* glsl */ `
     float g = aFlame.y;
     vGlow = dot( uGlow, vec3( g < 0.5, abs( g - 1.0 ) < 0.5, g > 1.5 ) );
     // The flame breathes with its glow: a fifth of its height rides the flicker.
-    vec3 w = origin + right * ( position.x * sx ) + vec3( 0.0, position.y * sy * ( 0.8 + 0.2 * vGlow ), 0.0 );
+    vec3 w = origin + right * ( position.x * sx ) + U * ( position.y * sy * ( 0.8 + 0.2 * vGlow ) );
     gl_Position = projectionMatrix * viewMatrix * vec4( w, 1.0 );
     vP = position.xy;
     vPhase = aFlame.x + aSheet * 2.1;
@@ -226,15 +217,26 @@ const FRAG = /* glsl */ `
   }
 `
 
+// One noise tile for every Flames: a flame's variety comes from its phase, so a texture each would only cost uploads and binds.
+let NOISE = null
+
+const footPhase = (x, z) => ((Math.sin(x * 12.9898 + z * 78.233) * 43758.5453) % 1 + 1) % 1 * 2 * Math.PI
+
 export class Flames {
+  /** The debug panel's `fire` row: false draws no flame anywhere. */
+  static shown = true
+
   /**
    * @param capacity  the most flames the mesh holds
    * @param params    a FIRE-shaped object; the shader's knobs are read from it by `set`
    */
-  constructor(capacity, params = FIRE, { seed = 3 } = {}) {
+  constructor(capacity, params = FIRE) {
     if (!(capacity >= 1)) throw new Error('Flames: capacity must be at least 1')
     this.capacity = capacity
-    this.noise = buildNoiseTexture(64, seed)
+    // Flames placed; callers may lower it to draw fewer. `update` hands it to the mesh.
+    this.count = 0
+    NOISE ||= buildNoiseTexture(64, 3)
+    this.noise = NOISE
     this.material = new THREE.ShaderMaterial({
       vertexShader: VERT,
       fragmentShader: FRAG,
@@ -251,6 +253,7 @@ export class Flames {
         uCore: { value: 0.8 },
         uGain: { value: 1 },
         uSheets: { value: 1 },
+        uTilt: { value: 0 },
         uGlow: { value: new THREE.Vector3(1, 1, 1) },
         uEdgeColor: { value: new THREE.Color() },
         uTipColor: { value: new THREE.Color() },
@@ -279,7 +282,7 @@ export class Flames {
   /** Push a FIRE-shaped object into the uniforms; rebuilds the card when `sheets` changes. */
   set(params) {
     const u = this.material.uniforms
-    for (const k of ['speed', 'stretch', 'turb', 'cut', 'sway', 'width', 'edge', 'core', 'gain']) {
+    for (const k of ['speed', 'stretch', 'turb', 'cut', 'sway', 'width', 'edge', 'core', 'gain', 'tilt']) {
       if (!Number.isFinite(params[k])) throw new Error(`Flames: ${k} is ${params[k]}`)
       u['u' + k[0].toUpperCase() + k.slice(1)].value = params[k]
     }
@@ -288,7 +291,6 @@ export class Flames {
     if (sheets !== this.sheets) {
       this.sheets = sheets
       u.uSheets.value = sheets
-      const count = this.mesh ? this.mesh.count : 0
       if (this.mesh) {
         this.group.remove(this.mesh)
         this.mesh.geometry.dispose()
@@ -298,26 +300,34 @@ export class Flames {
       const old = this.mesh
       this.mesh = new THREE.InstancedMesh(geo, this.material, this.capacity)
       if (old) this.mesh.instanceMatrix.copyArray(old.instanceMatrix.array)
-      this.mesh.count = count
+      this.mesh.count = 0
+      this.mesh.visible = false
       this.mesh.frustumCulled = false
       this.group.add(this.mesh)
     }
   }
 
-  /** Place flame `i`: its foot, its height and half-width in metres, its flicker phase and group, and its yaw (sheets only). */
-  place(i, x, y, z, { height, radius, phase = 0, group = 0, yaw = 0 }) {
+  /** Place flame `i`: its foot, its height and half-width in metres, its flicker phase and group, and its yaw (sheets only). With no phase it is hashed from the foot, so a moving flame must be given one or its noise races as it moves. */
+  place(i, x, y, z, { height, radius, phase = footPhase(x, z), group = 0, yaw = 0 }) {
     if (i >= this.capacity) throw new Error(`Flames: ${i} is past the capacity of ${this.capacity}`)
     this.mesh.setMatrixAt(i, this._m.compose(this._p.set(x, y, z), this._q.identity(), this._s.set(radius, height, radius)))
     this.flame.setXYZ(i, phase, group, yaw)
     this.mesh.instanceMatrix.needsUpdate = true
     this.flame.needsUpdate = true
-    if (i >= this.mesh.count) this.mesh.count = i + 1
+    if (i >= this.count) this.count = i + 1
   }
 
   /** Once a frame: the clock in seconds and each group's glow, 0 (out) to about 1. */
   update(t, glow) {
     this.material.uniforms.uTime.value = t
     this.material.uniforms.uGlow.value.set(glow[0], glow[1], glow[2])
+    this.mesh.count = Flames.shown ? this.count : 0
+    this.mesh.visible = this.mesh.count > 0
+  }
+
+  /** Triangles the flames draw this frame. */
+  triangles() {
+    return this.mesh.count * 6 * this.sheets
   }
 
   dispose() {
@@ -325,6 +335,5 @@ export class Flames {
     this.mesh.geometry.dispose()
     this.mesh.dispose()
     this.material.dispose()
-    this.noise.dispose()
   }
 }

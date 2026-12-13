@@ -4,7 +4,7 @@
 //
 // What can go wrong without throwing: the sparks drawing other matrices or phases than the silhouettes (sparks float off empty air); a shader that orients toward the per-eye cameraPosition instead of the head (a flame doubles in a headset); a fragment shader that gained a discard or a texture fetch (the cost model of opaque triangles); a flame count that outruns the buffers; a phase hashed from the foot in the shader, which sends a moving torch racing through its flicker.
 
-import { TriFlames, TRI_FIRE, TRI_WILDFIRE, TRI_TORCH, TRI_LAMP, TRI_CANDLE, FLAME_TRIS } from '../src/v2/render/fire-tris.js'
+import { TriFlames, TRI_FIRE, TRI_WILDFIRE, TRI_LAMP, TRI_CANDLE, FLAME_TRIS } from '../src/v2/render/fire-tris.js'
 
 let failures = 0
 const check = (ok, label, detail = '') => {
@@ -30,8 +30,8 @@ console.log('the meshes')
 
 console.log('the looks')
 {
-  check(TRI_FIRE.tilt === 0.5 && [TRI_WILDFIRE, TRI_TORCH, TRI_LAMP, TRI_CANDLE].every((p) => p.tilt === TRI_FIRE.tilt), 'every flame pitches half the eye\'s elevation')
-  check(TRI_FIRE.sparkSize === 1 && TRI_WILDFIRE.sparkSize === 1 && [TRI_TORCH, TRI_LAMP, TRI_CANDLE].every((p) => p.sparkSize === 2), 'the torch, lamp and candle throw sparks twice the campfire\'s')
+  check(TRI_FIRE.tilt === 0.5 && [TRI_WILDFIRE, TRI_LAMP, TRI_CANDLE].every((p) => p.tilt === TRI_FIRE.tilt), 'every flame pitches half the eye\'s elevation')
+  check(TRI_FIRE.sparkSize === 1 && TRI_WILDFIRE.sparkSize === 1 && [TRI_LAMP, TRI_CANDLE].every((p) => p.sparkSize === 2), 'the lamp and candle throw sparks twice the tree fire\'s')
   const f = new TriFlames(1, TRI_CANDLE)
   check(f.shared.uSparkSize.value === 2 && f.shared.uTilt.value === 0.5, 'a preset reaches the uniforms')
 }

@@ -37,8 +37,7 @@ import { rockParams, rockCardGeometry, ROCK_IMPOSTOR_LAYERS } from '../../props/
 import { caveinTiers, CAVEIN_LOD_AT, CAVEIN_LOD_HYSTERESIS } from './cavein.js'
 import { CAVEIN } from '../caves/cavein.js'
 import { buildStickGeometry, LENGTH_M as STICK_M, TINT } from './sticks.js'
-import { TriFlames, TRI_TORCH } from './fire-tris.js'
-import { TORCH as HELD_FLAME } from './wildfire.js'
+import { Flames, TORCH } from './fire.js'
 import { rgb, IRON, WOOD_M } from './interior.js'
 import { buildPebble, STRETCH, FLAT, SINK, FULL_RADIUS, RADIUS as PEBBLE_REACH, REACH_SIZES } from './litter.js'
 
@@ -935,9 +934,9 @@ export class CaveRoom {
     }, this.woodMaterial)
     this.flames = null
     if (props.torches.length > 0) {
-      this.flames = new TriFlames(props.torches.length, TRI_TORCH)
+      this.flames = new Flames(props.torches.length, TORCH)
       // The flame shader skips the model matrix: its feet are in world space, so they take the group's `oy`.
-      props.torches.forEach((t, i) => { const p = along(t, len(t)); this.flames.place(i, p.x, p.y + this.oy, p.z, { height: HELD_FLAME.height, radius: HELD_FLAME.radius }) })
+      props.torches.forEach((t, i) => { const p = along(t, len(t)); this.flames.place(i, p.x, p.y + this.oy, p.z, { height: TORCH.height, radius: TORCH.radius }) })
       this.group.add(this.flames.group)
       this.disposables.push(this.flames)
     }

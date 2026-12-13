@@ -155,6 +155,24 @@ export async function run() {
     check(t._farStale.size === nodes.length, 'a whole-world change marks every tile')
   }
 
+  console.log('\na load that fails')
+  {
+    const t = Object.create(TerrainV2.prototype)
+    Object.assign(t, { tiles: null, far: null, _farStale: new Set(), farStatus: 'off' })
+    const realFetch = globalThis.fetch
+    globalThis.fetch = async () => new Response('the bake threw', { status: 500 })
+    let thrown = null
+    try {
+      await t.loadFarTiles('world/far-tiles.bin', new Uint8Array(0))
+    } catch (e) {
+      thrown = e
+    } finally {
+      globalThis.fetch = realFetch
+    }
+    check(thrown !== null && thrown.message.includes('the bake threw'), 'it rejects with the server\'s answer', thrown?.message)
+    check(t.farStatus === 'failed, see console' && t.far === null, 'the panel says it failed and no tiles are used', t.farStatus)
+  }
+
   console.log(`\n${failures === 0 ? 'ALL CHECKS PASSED' : `${failures} CHECK(S) FAILED`}\n`)
   if (failures > 0) throw new Error(`check-v2-far-tiles: ${failures} check(s) failed`)
 }

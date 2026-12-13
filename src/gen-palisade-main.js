@@ -9,8 +9,7 @@ import { POST, POST_CARD_FRAME, POST_LODS, TORCH_POLE, buildPalisadePost, buildT
 import { LABYRINTH, Labyrinths, POST_GIRTH, POST_STRIDE } from './v2/layers/labyrinths.js'
 import { GATE_LIGHT, postPose } from './v2/render/palisades.js'
 import { TORCH_REACH } from './lighting.js'
-import { TriFlames, TRI_TORCH } from './v2/render/fire-tris.js'
-import { flicker } from './v2/render/fire.js'
+import { Flames, TORCH, FLAME_ASPECT, flicker } from './v2/render/fire.js'
 
 let seed = 1
 let spin = false
@@ -72,7 +71,7 @@ const VARIANTS = 4
 let wall = null
 const poles = new THREE.InstancedMesh(buildTorchPole(), material, 2)
 scene.add(poles)
-const flames = new TriFlames(2, { ...TRI_TORCH, height: 0.34, radius: 0.1 })
+const flames = new Flames(2, TORCH)
 scene.add(flames.group)
 const torchLights = [0, 1].map(() => new THREE.PointLight(0xffa850, 0, TORCH_REACH * GATE_LIGHT, 1.6))
 scene.add(...torchLights)
@@ -126,7 +125,7 @@ function buildWall() {
     const a = Math.PI / 2 + side * gateHalf
     const x = wallCentre.x + Math.cos(a) * out, z = wallCentre.z + Math.sin(a) * out
     poles.setMatrixAt(i, m4.makeTranslation(x, 0, z))
-    flames.place(i, x, TORCH_POLE.height, z, { height: 0.34, radius: 0.1, phase: i * 2.1 })
+    flames.place(i, x, TORCH_POLE.height, z, { height: 0.34, radius: 0.34 * FLAME_ASPECT, phase: i * 2.1 })
     torchLights[i].position.set(x, TORCH_POLE.height + 0.2, z)
   }
   poles.instanceMatrix.needsUpdate = true

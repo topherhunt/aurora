@@ -3,7 +3,7 @@ import { mulberry32 } from '../../sim/mathx.js'
 import { HEAD_EYE_DECL, HEAD_EYE_GLSL, bindHeadEye } from '../../head-eye.js'
 
 // ---------------------------------------------------------------------------
-// FLAMES, the world's flame renderer (campfire, torches, lamps, candles, tree fires; design/37-fire.md §Flames drawn): three nested flat cel silhouettes, red, orange and yellow, with tongues running up their edges, and two-triangle sparks rising off them. One draw a TriFlames. Both turn about Y toward the head and pitch toward an eye above by `tilt` of its elevation, so a candle seen from above is not a sliver. Opaque, one varying, no texture, no discard: the cost is covered pixels and the vertex shader, and all motion is a pure function of the clock, so the CPU writes a flame's matrix only when it is placed.
+// TRI FLAMES, the lamp, candle and tree-fire flame (design/37-fire.md §Flames drawn; campfires and torches are fire.js): three nested flat cel silhouettes, red, orange and yellow, with tongues running up their edges, and two-triangle sparks rising off them. One draw a TriFlames. Both turn about Y toward the head and pitch toward an eye above by `tilt` of its elevation, so a candle seen from above is not a sliver. Opaque, one varying, no texture, no discard: the cost is covered pixels and the vertex shader, and all motion is a pure function of the clock, so the CPU writes a flame's matrix only when it is placed.
 // ---------------------------------------------------------------------------
 
 export const TRI_FIRE = {
@@ -20,9 +20,7 @@ export const TRI_FIRE = {
   deathColor: [0.55, 0.06, 0],
 }
 
-export const TRI_CAMPFIRE = TRI_FIRE
 export const TRI_WILDFIRE = { ...TRI_FIRE, height: 0.45, radius: 0.09, gain: 1.4 }
-export const TRI_TORCH = { ...TRI_FIRE, height: 0.24, radius: 0.07, sparkSize: 2, gain: 1.4 }
 export const TRI_LAMP = { ...TRI_FIRE, height: 0.32, radius: 0.1, sparkSize: 2, gain: 1.2 }
 export const TRI_CANDLE = { ...TRI_FIRE, height: 0.06, radius: 0.012, sparkSize: 2 }
 

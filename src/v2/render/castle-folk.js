@@ -14,8 +14,7 @@ import { toLocal, toWorld } from '../layers/castles.js'
 import { hash32 } from '../../sim/score.js'
 import { critterTier, gltfLoader } from './critters.js'
 import { INNER_LIGHT } from './castles.js'
-import { TriFlames, TRI_TORCH } from './fire-tris.js'
-import { flicker } from './fire.js'
+import { Flames, TORCH, flicker } from './fire.js'
 import { bodyVoice, VOICE } from '../talk/mind.js'
 import { castleName, castleTemper, wardTier } from '../talk/castle.js'
 import { giftSays, offerable, planGifts } from '../talk/castle-gifts.js'
@@ -280,7 +279,7 @@ export class CastleFolk {
     for (const [g, c] of [[wood, 0x4a3422], [head, 0x1c1612]]) g.setAttribute('color', new THREE.Float32BufferAttribute(Array.from({ length: g.attributes.position.count }, () => new THREE.Color(c).toArray()).flat(), 3))
     this.torchGeometry = mergeGeometries([wood.deleteAttribute('uv'), head.deleteAttribute('uv')])
     wood.dispose(); head.dispose()
-    this.flames = new TriFlames(8, TRI_TORCH, { seed: 31 })
+    this.flames = new Flames(8, TORCH)
     scene.add(this.flames.group)
     // The lit torches' flames this frame (world points with their flicker phase), and the night they were lit by.
     this.lights = []
@@ -522,7 +521,7 @@ export class CastleFolk {
       mesh.position.set(_v.x, _v.y - T.grip, _v.z)
       mesh.updateWorldMatrix(true, false)
       mesh.localToWorld(_v.set(0, T.len, 0))
-      this.flames.place(this.lights.length, _v.x, _v.y, _v.z, { height: TRI_TORCH.height, radius: TRI_TORCH.radius, phase: p.torch.phase })
+      this.flames.place(this.lights.length, _v.x, _v.y, _v.z, { height: TORCH.height, radius: TORCH.radius, phase: p.torch.phase })
       this.lights.push({ x: _v.x, y: _v.y, z: _v.z, phase: p.torch.phase })
     }
     this.flames.count = this.lights.length

@@ -2,7 +2,7 @@
 import THREE from '../../three-instance.js'
 import { mulberry32 } from '../../sim/mathx.js'
 import { hash32 } from '../../sim/score.js'
-import { TriFlames, TRI_FIRE } from './fire-tris.js'
+import { Flames, CAMPFIRE, FLAME_ASPECT } from './fire.js'
 import { Mesher, kit, frame, put, turn, tip, rgb, FLAT, WOOD_M, VERT, FRAG, speckleTexture, buildFlames, slab, bookAt, candleOn, sackAt, binding, shiny, SHINE, CLAY, CREAM, WAX, IRON, PEWTER, CORD, WICKER, BURLAP, MUTED, add, sub, norm, cross, LEVELS, DARK_FILL, glaze, houseUniforms, skyThroughGlass } from './interior.js'
 import { bedMesh, hewn, woodUV } from './house-mesher.js'
 import { CELLAR, S, DOOR, DOORWAY, PART, SLAB, footprint, grow, lines, minus, pt, rect, townCeilingAt, townRoomAt, within } from '../rooms/town-interior.js'
@@ -1135,9 +1135,9 @@ export class TownInteriorView {
     if (this.flames) this.group.add(this.flames.group)
     // The hearth's fire and each torch's are one set of fire flames, the hearth first.
     const f = room.hearth.fire, torches = room.candles.filter((c) => c.torch)
-    this.fire = new TriFlames(1 + torches.length, TRI_FIRE, { seed: room.index + 7 })
-    this.fire.place(0, ox + f.x, oy + f.y, oz + f.z, { height: 0.5, radius: 0.22 })
-    torches.forEach((c, i) => this.fire.place(1 + i, ox + c.x, oy + c.y - 0.08, oz + c.z, { height: 0.22, radius: 0.06, phase: i * 1.7 }))
+    this.fire = new Flames(1 + torches.length, CAMPFIRE)
+    this.fire.place(0, ox + f.x, oy + f.y, oz + f.z, { height: 0.5, radius: 0.5 * FLAME_ASPECT })
+    torches.forEach((c, i) => this.fire.place(1 + i, ox + c.x, oy + c.y - 0.08, oz + c.z, { height: 0.22, radius: 0.22 * FLAME_ASPECT, phase: i * 1.7 }))
     this.group.add(this.fire.group)
   }
 

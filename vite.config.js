@@ -1,5 +1,6 @@
 import { dirname, extname, join, relative, resolve } from 'node:path'
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
 import { execFile } from 'node:child_process'
 import { defineConfig, loadEnv } from 'vite'
 import { decodePng } from './src/v2/height/png.js'
@@ -208,9 +209,11 @@ function worldDoc() {
 
 // --- files baked from the overworld: its towns and roads (src/v2/layers/world-plan.js), its far terrain tiles (src/v2/terrain/tin.js) ---
 //
-// `npm run build` writes world/<file> into dist/ from its bake script. The dev server answers the same path from tmp/<name>/, re-baking (seconds, in a child process so the code is read fresh) whenever world/layers.json, the heightmap or any file the bake script imports has changed since, and holds the request until the bake is done.
+// The dev server answers world/<file> and `npm run build` emits it, both from tmp/<name>/<key><ext>. The key is a SHA-256 over the CONTENT of every input: the world files, every file in the bake script's import closure, and the Node version. A bake runs (in a child process, so the code is read fresh) only when no file has that key. It is written under a temporary name and renamed, so an interrupted bake never leaves a file that looks finished. Every other file in tmp/<name>/ is deleted once the current one is in hand.
+const BAKE_SPEC = /(?:^|[\s;}])(?:from|import)\s*\(?\s*(?:\/\*[^*]*\*\/\s*)?(['"])([^'"\n]+)\1/gm
+const BAKE_DYNAMIC = /\bimport\s*\(\s*(?!\/\*[^*]*\*\/\s*['"]|['"])/g
 function worldBake(name, script, file, contentType) {
-  // The bake's inputs: the world files plus the bake script's relative-import closure.
+  // A dependency this scan cannot follow would leave a change out of the key, so it throws rather than skip it.
   const inputs = (root) => {
     const files = ['public/world/layers.json', 'public/world/height.png', 'public/world/height.json'].map((f) => resolve(root, f))
     const todo = [resolve(root, script)]
@@ -219,35 +222,64 @@ function worldBake(name, script, file, contentType) {
       const f = todo.pop()
       if (seen.has(f)) continue
       seen.add(f)
-      for (const m of readFileSync(f, 'utf8').matchAll(/(?:from|import)\s*\(?\s*'(\.{1,2}\/[^']+)'/g)) todo.push(resolve(dirname(f), m[1]))
+      const src = readFileSync(f, 'utf8')
+      for (const m of src.matchAll(BAKE_SPEC)) {
+        if (m[2].startsWith('./') || m[2].startsWith('../')) todo.push(resolve(dirname(f), m[2]))
+        else if (!m[2].startsWith('node:')) throw new Error(`${name} bake: ${relative(root, f)} imports '${m[2]}', which the bake key cannot follow`)
+      }
+      if (BAKE_DYNAMIC.test(src)) throw new Error(`${name} bake: ${relative(root, f)} has an import() of a computed path, which the bake key cannot follow`)
+      BAKE_DYNAMIC.lastIndex = 0
     }
     return [...files, ...seen].sort()
   }
+  const keyOf = (root) => {
+    const h = createHash('sha256').update(`${process.version}\0${script}\0`)
+    for (const f of inputs(root)) {
+      const bytes = readFileSync(f)
+      h.update(`${relative(root, f)}\0${bytes.length}\0`).update(bytes)
+    }
+    return h.digest('hex').slice(0, 32)
+  }
   const bake = (root, out) =>
     new Promise((ok, fail) => {
-      mkdirSync(dirname(out), { recursive: true })
-      execFile(process.execPath, [resolve(root, script), out], { cwd: root }, (err, stdout, stderr) => {
-        if (err) fail(new Error(`${script} failed: ${stderr || err.message}`))
-        else ok(console.log(stdout.trim()))
+      const dir = dirname(out)
+      const part = `${out}.${process.pid}.part`
+      mkdirSync(dir, { recursive: true })
+      execFile(process.execPath, [resolve(root, script), part], { cwd: root }, (err, stdout, stderr) => {
+        if (err) {
+          rmSync(part, { force: true })
+          return fail(new Error(`${script} failed: ${stderr || err.message}`))
+        }
+        renameSync(part, out)
+        ok(console.log(stdout.trim()))
       })
     })
+  // Another process may be mid-bake into its own .part, so only a .part older than any bake takes is removed.
+  const prune = (out) => {
+    const dir = dirname(out)
+    for (const f of readdirSync(dir)) {
+      const p = resolve(dir, f)
+      if (p !== out && (!f.endsWith('.part') || Date.now() - statSync(p).mtimeMs > 600e3)) rmSync(p, { force: true })
+    }
+  }
+  const pending = new Map()
+  const baked = async (root) => {
+    const out = resolve(root, `tmp/${name}/${keyOf(root)}${extname(file)}`)
+    if (!existsSync(out)) {
+      if (!pending.has(out)) pending.set(out, bake(root, out).finally(() => pending.delete(out)))
+      await pending.get(out)
+    } else console.log(`[${name}] inputs unchanged, using ${relative(root, out)}`)
+    prune(out)
+    return readFileSync(out)
+  }
   return {
     name: `aurora:${name}`,
     configureServer(server) {
-      const root = server.config.root
-      const pending = new Map()
       server.middlewares.use(`/world/${file}`, async (req, res) => {
         try {
-          const stamp = inputs(root).map((f) => `${f}:${statSync(f).mtimeMs}:${statSync(f).size}`).join('|')
-          let h = 0
-          for (let i = 0; i < stamp.length; i++) h = (Math.imul(h, 31) + stamp.charCodeAt(i)) | 0
-          const out = resolve(root, `tmp/${name}/${(h >>> 0).toString(16)}${extname(file)}`)
-          if (!existsSync(out)) {
-            if (!pending.has(out)) pending.set(out, bake(root, out).finally(() => pending.delete(out)))
-            await pending.get(out)
-          }
+          const bytes = await baked(server.config.root)
           res.setHeader('content-type', contentType)
-          res.end(readFileSync(out))
+          res.end(bytes)
         } catch (e) {
           res.statusCode = 500
           res.end(String(e?.message ?? e))
@@ -255,9 +287,7 @@ function worldBake(name, script, file, contentType) {
       })
     },
     async generateBundle() {
-      const out = resolve(__dirname, `tmp/${name}/build${extname(file)}`)
-      await bake(__dirname, out)
-      this.emitFile({ type: 'asset', fileName: `world/${file}`, source: readFileSync(out) })
+      this.emitFile({ type: 'asset', fileName: `world/${file}`, source: await baked(__dirname) })
     },
   }
 }
