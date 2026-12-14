@@ -349,8 +349,8 @@ function chalkFor(room, client) {
 // client sends once, not with every pose.
 //
 // A SLOT is what hands.js packs for the backpack: kind, name, size, scale,
-// tint, stowable, the instanced attributes, and a source's own scalars (a
-// variant); held to a small alphabet and to SLOT_MAX_JSON bytes since every
+// tint, stowable, the instanced attributes, and a source's own fields: scalars (a
+// variant), null, or three numbers (a cave cap's glow, or null for none); held to a small alphabet and to SLOT_MAX_JSON bytes since every
 // client draws it, besides a jack-o'-lantern's `carve`, its cut mask as
 // CARVE_B64 base64 (v2/render/pumpkins.js). A loose thing's POSE is [x, y, z, qx, qy, qz, qw], its VEL
 // [vx, vy, vz] (a throw's flight; zero at rest) and its STATE 0 (still), 1
@@ -383,7 +383,7 @@ function validSlot(slot) {
   for (const [key, value] of Object.entries(slot)) {
     if (['kind', 'name', 'size', 'scale', 'stowable', 'color', 'attrs', 'carve'].includes(key)) continue
     if (!/^[A-Za-z]{1,24}$/.test(key)) return false
-    if (!(Number.isFinite(value) || typeof value === 'boolean' || (typeof value === 'string' && value.length <= 32))) return false
+    if (!(Number.isFinite(value) || typeof value === 'boolean' || value === null || finite3(value) || (typeof value === 'string' && value.length <= 32))) return false
   }
   if (slot.carve !== undefined && !(typeof slot.carve === 'string' && slot.carve.length === CARVE_B64 && /^[A-Za-z0-9+/]+=*$/.test(slot.carve))) return false
   return JSON.stringify(slot).length <= SLOT_MAX_JSON + (slot.carve === undefined ? 0 : CARVE_B64 + 10)

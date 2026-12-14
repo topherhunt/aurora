@@ -4,7 +4,7 @@ import THREE from '../three-instance.js'
 export const SINGE = { s: 1, hp: 10, max: 100, reach: 0.5, pulse: 1.2, beats: 3, red: [1.5, 0.12, 0.08] }
 // A creature brought to 0 hp falls where it stands (one with no dead clip tipping onto its side over `tip` s), goes black over `dark` s and dissolves `lie` s after the fall, not to come again this session.
 export const FELL = { tip: 0.5, dark: 1.5, lie: 3.5 }
-// Her sword: its blade (main.js blades, points touches() takes as it takes a torch's tips) swung with an end past `mps` costs a creature SINGE.hp, one at most `every` s.
+// Her sword: its blade (main.js blades, points touches() takes as it takes a torch's tips) swung with an end past `mps` costs a creature SINGE.hp; after a cut lands it cuts nothing for `every` s, and each creature takes one at most `every` s.
 export const SWORD = { mps: 3, every: 1 }
 // Her shield: a creature's blow from within `deg` of where it faces -- out from her head through it -- loses `off` of its hurt.
 export const SHIELD = { deg: 60, off: 0.9 }

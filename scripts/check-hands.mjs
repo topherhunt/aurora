@@ -78,7 +78,7 @@ class Source {
 }
 const thing = (kind, x, y, z, size) => ({ kind, x, y, z, size })
 
-const build = (wet = water) => {
+const build = (wet = water, flies = false) => {
   const scene = new THREE.Scene()
   const pulses = []
   const pack = []
@@ -89,6 +89,7 @@ const build = (wet = water) => {
   let room = 8
   const hands = new Hands(scene, { walk, water: wet, haptic: (key, i, ms) => pulses.push({ key, i, ms }), stow: (rec) => { if (pack.length >= room) return false; pack.push(rec); return true }, thud: (x, y, z) => thuds.push({ x, y, z }), splash: (x, y, z) => splashes.push({ x, y, z }), douse: (x, y, z) => douses.push({ x, y, z }), eaten: (lure, eater) => eatens.push(eater), lit: () => true, rand: mulberry32(3) })
   const src = new Source([thing('mushroom', 0, 0, 0, 0.2), thing('fish', 2, 0, 0, 0.6), { ...thing('crab', 4, 0, 0, 1.5), bulky: true }, thing('crab', 6, 0, 0, 2.5)])
+  src.flies = flies
   hands.addSource(src, ['mushroom', 'fish', 'crab'])
   const node = new THREE.Group()
   scene.add(node)
@@ -251,7 +252,7 @@ const build = (wet = water) => {
   check(Math.abs(kicked - drawn * (1 + KICK_GROW)) < 1e-4, 'the pool draws the kick, as heldFrame reports it')
 }
 
-// --- the drop: the source first, then the fall, the roll, the stop --------------
+// --- the drop: the fall, the source offered it on the ground, the roll, the stop --
 {
   const w = build()
   w.at(0, 0.3, 0)
@@ -259,8 +260,7 @@ const build = (wet = water) => {
   w.at(10, 1.5, 0)
   w.hands.update(1 / 60, w.head)
   w.hands.drop('right', w.head)
-  check(w.src.releases.length === 1 && Math.abs(w.src.releases[0].x - 10) < 1e-6 && w.src.releases[0].head.yaw === 0, 'the source is offered the thing at the hand first')
-  check(w.hands.loose.length === 1 && w.hands.loose[0].state === 'fall', 'refused, it is loose and falling')
+  check(w.src.releases.length === 0 && w.hands.loose.length === 1 && w.hands.loose[0].state === 'fall', 'dropped, it is loose and falling, not offered back at the hand')
   const item = w.hands.loose[0]
   const y0 = item.y
   w.run(0.25)
@@ -269,7 +269,7 @@ const build = (wet = water) => {
   w.run(1)
   check(item.state === 'roll' && Math.abs(item.y - (groundAt(item.x) + item.r)) < 1e-6, 'it lands on the ground and rolls', `state ${item.state}`)
   check(w.thuds.length === 1 && Math.abs(w.thuds[0].x - 10) < 1e-6 && Math.abs(w.thuds[0].y - groundAt(10)) < 1e-6, 'and is heard meeting the ground, there', JSON.stringify(w.thuds))
-  check(w.src.releases.length === 2 && Math.abs(w.src.releases[1].y - groundAt(10)) < 1e-6, 'the source was offered it again at the ground')
+  check(w.src.releases.length === 1 && Math.abs(w.src.releases[0].y - groundAt(10)) < 1e-6 && w.src.releases[0].head.x === w.head.x && w.src.releases[0].head.z === w.head.z, 'the source was offered it at the ground, with where her head was')
   const speeds = []
   const times = []
   const sample = (s) => { for (let t = 0; t < s && item.state === 'roll'; t += 1 / 60) { w.hands.update(1 / 60, w.head); speeds.push(Math.hypot(item.vx, item.vz)); times.push(item.t) } }
@@ -409,17 +409,27 @@ const build = (wet = water) => {
   check(threw, 'a source whose hit has no middle throws')
 }
 
-// --- a creature the source takes back leaves the hands ----------------------------
+// --- a creature the source takes back leaves the hands: where it lands, or a flier at the hand ---
 {
   const w = build()
   w.src.takeBack = (rec) => rec.kind === 'crab'
   w.at(4, 0.7, 0)
   w.hands.press('right', w.head)
+  w.at(4, 1.5, 0)
+  w.hands.update(1 / 60, w.head)
   w.hands.drop('right', w.head)
-  check(w.hands.loose.length === 0 && w.hands.pools.get(geo).items.length === 0, 'a crab let go of is the layer\'s again, not loose here')
-  check(w.thuds.length === 0, 'taken at the hand, it never met the ground: no thud', `${w.thuds.length}`)
+  check(w.hands.loose.length === 1 && w.src.releases.length === 0, 'a crab let go of falls, frame by frame')
+  w.run(1)
+  check(w.hands.loose.length === 0 && w.hands.pools.get(geo).items.length === 0 && w.src.releases.length === 1 && Math.abs(w.src.releases[0].y - groundAt(4)) < 1e-6, 'and is the layer\'s again where it lands, not loose here')
+  check(w.thuds.length === 1, 'heard meeting the ground', `${w.thuds.length}`)
   w.hands.update(1 / 60, w.head)
   check(w.hands.pools.get(geo).mesh.count === 0, 'and its pool draws nothing')
+  const f = build(water, true)
+  f.src.takeBack = (rec) => rec.kind === 'crab'
+  f.at(4, 0.7, 0)
+  f.hands.press('right', f.head)
+  f.hands.drop('right', f.head)
+  check(f.hands.loose.length === 0 && f.src.releases.length === 1 && f.thuds.length === 0, 'a flier let go of is the layer\'s again at the hand, never meeting the ground')
 }
 
 // --- a fish: taken back at the lake's surface, or beached and flapping ----------
@@ -431,9 +441,9 @@ const build = (wet = water) => {
   w.at(35, LEVEL + 2, 0)
   w.hands.update(1 / 60, w.head)
   w.hands.drop('right', w.head)
-  check(w.hands.loose.length === 1 && w.src.releases.length === 1, 'over the lake the fish is refused in the air and falls')
+  check(w.hands.loose.length === 1 && w.src.releases.length === 0, 'over the lake the fish falls')
   w.run(1)
-  check(w.hands.loose.length === 0 && w.src.releases.length === 2 && w.src.releases[1].y <= LEVEL && w.src.releases[1].y > LEVEL - 0.3, 'and taken back as it meets the surface', `offered at y ${w.src.releases[1]?.y.toFixed(3)} level ${LEVEL}`)
+  check(w.hands.loose.length === 0 && w.src.releases.length === 1 && w.src.releases[0].y <= LEVEL && w.src.releases[0].y > LEVEL - 0.3, 'and is taken back as it meets the surface', `offered at y ${w.src.releases[0]?.y.toFixed(3)} level ${LEVEL}`)
   // Beached.
   const b = build()
   b.at(2, 0.4, 0)
@@ -471,7 +481,7 @@ const build = (wet = water) => {
   check(m.rec.lit, 'a lit thing let go over the lake is still lit on the way down')
   w.run(0.8)
   check(!m.rec.lit && w.douses.length === 1 && w.douses[0].y === LEVEL, 'and goes out with a hiss at the surface', JSON.stringify(w.douses))
-  check(m.state === 'float' && w.src.releases.length === 2 && w.src.releases[1].y <= LEVEL, 'over the lake a mushroom is offered back at the surface and, refused, floats', `state ${m.state}`)
+  check(m.state === 'float' && w.src.releases.length === 1 && w.src.releases[0].y <= LEVEL, 'over the lake a mushroom is offered back at the surface and, refused, floats', `state ${m.state}`)
   w.run(2)
   const line = LEVEL + m.r * 0.2
   check(Math.abs(m.y - line) < 0.03 && m.y > LEVEL, 'settled on the line, its centre a little over the water', `y ${m.y.toFixed(3)} line ${line.toFixed(3)}`)
@@ -557,7 +567,7 @@ const build = (wet = water) => {
   check(m.vz < -ROLL_KICK[1] * 0.5, 'rolling on the way it flew', `vz ${m.vz.toFixed(2)}`)
   const slow = build()
   const s = swing(slow, THROW_MIN_MPS * 0.5)
-  check(slow.src.releases.length === 1 && s.vx === 0 && s.vz === 0, `a hand slower than THROW_MIN_MPS ${THROW_MIN_MPS} drops it straight, offered back at the hand`)
+  check(slow.src.releases.length === 0 && s.vx === 0 && s.vz === 0, `a hand slower than THROW_MIN_MPS ${THROW_MIN_MPS} drops it straight down`)
   const fast = build()
   const f = swing(fast, 200)
   check(Math.abs(Math.hypot(f.vx, f.vy, f.vz) - THROW_MAX_MPS) < 1e-3, `a wild swing leaves at THROW_MAX_MPS ${THROW_MAX_MPS}`)
@@ -571,7 +581,7 @@ const build = (wet = water) => {
   r.at(0, 1.5, 0)
   for (let i = 0; i <= 6; i++) { rig.position.set(-5, 0, -30 * i / 60); rig.updateMatrixWorld(true); r.hands.update(1 / 60, r.head) }
   r.hands.drop('right', r.head)
-  check(r.src.releases.length === 1 && r.hands.loose[0].vz === 0, 'a hand carried by a moving rig only drops it')
+  check(r.src.releases.length === 0 && r.hands.loose[0].vz === 0, 'a hand carried by a moving rig only drops it')
 }
 
 // --- a river carries what floats on it ------------------------------------------------

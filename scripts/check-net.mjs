@@ -202,6 +202,15 @@ try {
   await wait(120)
   const mine = await nextClock(first, () => true)
   if ('things' in mine) throw new Error(`the holder should not hear her own hold back, got ${JSON.stringify(mine.things)}`)
+  // A cave cap's glow, three numbers or null, rides its slot.
+  for (const glow of [[0.2, 0.9, 0.5], null]) {
+    const cap = { kind: 'cavecap', name: 'fly agaric', species: 3, glow, size: 0.4, color: null, scale: [2, 2, 2], stowable: true, attrs: {} }
+    first.send(JSON.stringify({ version: 1, type: 'hold', hand: 1, slot: cap }))
+    const capHeld = await nextThings(second, (t) => t.held)
+    if (!same(capHeld.held[0][2], cap)) throw new Error(`a cave cap held should reach the peer: ${JSON.stringify(capHeld.held)}`)
+  }
+  first.send(JSON.stringify({ version: 1, type: 'hold', hand: 1, slot: null }))
+  await nextThings(second, (t) => t.held)
   const pose7 = [1, 2, 3, 0, 0, 0, 1]
   first.send(JSON.stringify({ version: 1, type: 'loose', id: 'deadbeef-1', slot, pose: pose7, vel: [0, 2, -7], state: 2 }))
   const loose = await nextThings(second, (t) => t.loose)

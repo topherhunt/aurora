@@ -233,9 +233,21 @@ const step = (c, pl) => c.simulate(DT, eyeOf(pl), pl.feet)
   // B catches the tame one and lets it go: gone from A, then back on A where B set it down.
   B.asset = { span: 1 }
   const k = u0, id = k.id
+  // The host's live anchor for it, sent as B catches it, lands after the catch, everywhere: on the relay, which keeps one anchor a key, on B, and on a client that comes in later.
+  const late = A._anchor(t0, p.t + DT)
   const rec = B.take({ s: k }, Infinity)
+  const caught = []
+  B.pending(caught)
+  const relay = new Map()
+  for (const a of [...caught, late]) relay.set(a[0], a)
+  for (const a of caught) A.apply(a)
+  B.apply(late)
+  const C = new Chimeskinks({ draw: false, cave: new CaveHost() })
+  for (const a of relay.values()) C.apply(a)
+  C.setCave(room())
   run(0.1, farA, near)
   check(!A.list.some((q) => q.id === id), 'caught by the peer it is gone from the host')
+  check(relay.size === 2 && !B.list.some((q) => q.id === id) && !C.list.some((q) => q.id === id), 'the host\'s live anchor landing after the catch, on the relay and on every client, does not bring it back', `${relay.size} kept, on B ${B.list.some((q) => q.id === id)}, on a later client ${C.list.some((q) => q.id === id)}`)
   B.release(rec, k.p[0], k.p[1] + OY + 1, k.p[2])
   const back = B.list[B.list.length - 1]
   run(0.1, farA, near)

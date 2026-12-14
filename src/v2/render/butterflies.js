@@ -332,6 +332,8 @@ export class Butterflies {
     if (!trees || typeof trees.anchorsInto !== 'function') throw new Error('Butterflies needs Trees, for anchorsInto')
     if (ferns && (typeof ferns.perchesInto !== 'function' || typeof ferns.landOn !== 'function')) throw new Error('Butterflies: `ferns` was given but has no perchesInto and landOn')
     if (deadwood && typeof deadwood.perchesInto !== 'function') throw new Error('Butterflies: `deadwood` was given but has no perchesInto')
+    // Let go of, it takes wing at the hand rather than falling (hands.js addSource).
+    this.flies = true
     this.height = height
     this.water = water
     this.walk = walk

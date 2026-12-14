@@ -228,9 +228,10 @@ export class Hands {
     this.sources = []
     // kind -> the source that hands it out and dresses it.
     this.byKind = new Map()
-    // The kinds that lie flat on the ground when let go (see LIE_BALL), and that sit where they land.
+    // The kinds that lie flat on the ground when let go (see LIE_BALL), that sit where they land, and that fly off from the hand that drops them.
     this.lying = new Set()
     this.sitting = new Set()
+    this.flying = new Set()
     // kind -> how many of it lie loose before the oldest is forgotten, for a kind its source keeps apart from LOOSE_MAX.
     this.keeps = new Map()
     // kind -> its seat in a controller's grip (addSource `holds`).
@@ -297,6 +298,7 @@ export class Hands {
    * to leave it out of the pools. `keep`, { kind: n }, holds
    * up to n of that kind loose apart from LOOSE_MAX (the relay keeps the same split, server/src/main.js ROOM_KEEPS).
    * `holds`, { kind: { at, q } }, seats a tool in a controller's grip (gripHold) instead of at HOLD_OFFSET.
+   * `lies`, `sits` and `flies` say how its kinds come to rest let go: flat, upright where they land, or given back at the hand to fly off.
    */
   addSource(src, kinds) {
     if (typeof src.pickAt !== 'function' || typeof src.take !== 'function' || typeof src.dress !== 'function') throw new Error('Hands.addSource: a source has pickAt(x, y, z, reach, maxSize), take(hit, stowMax) and dress(slot)')
@@ -308,6 +310,7 @@ export class Hands {
       this.byKind.set(kind, src)
       if (src.lies === true) this.lying.add(kind)
       if (src.sits === true) this.sitting.add(kind)
+      if (src.flies === true) this.flying.add(kind)
     }
     if (typeof src.drawFar === 'function') this.farSources.add(src)
     if (typeof src.drawHeld === 'function') this.heldSources.add(src)
@@ -1026,7 +1029,7 @@ export class Hands {
     return out.multiplyScalar(Math.min(THROW_GAIN, (THROW_MAX_MPS * this.scale) / speed))
   }
 
-  /** Dropped, the thing goes back to its source where the hand is, if the source will have it; thrown, or refused, it is loose here, flying or falling from the hand. */
+  /** Loose here, falling or flying from the hand, and offered back to its source where it lands; a flier dropped is offered back where the hand is. */
   _drop(hand, head) {
     const item = hand.held
     const thrown = this._thrown(hand, _tv).lengthSq() > 0
@@ -1036,7 +1039,7 @@ export class Hands {
     hand.inZone = false
     hand.trailN = 0
     this._emit({ type: 'hold', hand: hand.key, slot: null })
-    if (!thrown && this._giveBack(item, cx, cy, cz, head)) return
+    if (!thrown && this.flying.has(item.rec.kind) && this._giveBack(item, cx, cy, cz, head)) return
     item.x = cx; item.y = cy; item.z = cz
     // Held level; let go level -- or, for a thing that lies or sits, turned flat about the way it pointed.
     if (this.lying.has(item.rec.kind) || this.sitting.has(item.rec.kind)) {

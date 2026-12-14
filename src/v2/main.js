@@ -2811,15 +2811,17 @@ const capTints = new Map()
 const herTorches = []
 const torchSorted = []
 
-// Her sword's blade (singe.js SWORD): BLADE_POINTS points end to end along each sword she holds, this frame, while either end moves faster than SWORD.mps; what the animals and dragons are cut by.
+// Her sword's blade (singe.js SWORD): BLADE_POINTS points end to end along each sword she holds, this frame, while either end moves faster than SWORD.mps and SWORD.every s have passed since any cut landed; what the animals and dragons are cut by.
 const BLADE_POINTS = 5
 const blades = []
+let bladeRest = 0
 const bladeEnds = new Map()
 const bladeFrame = new THREE.Matrix4()
 const bladeHalf = new THREE.Vector3()
 const _bladeA = new THREE.Vector3(), _bladeB = new THREE.Vector3()
 function updateBlades(dt) {
   blades.length = 0
+  bladeRest = Math.max(0, bladeRest - dt)
   for (const key of HAND_KEYS) {
     if (!bladeEnds.has(key)) bladeEnds.set(key, { held: false, a: new THREE.Vector3(), b: new THREE.Vector3() })
     const ends = bladeEnds.get(key)
@@ -2833,7 +2835,7 @@ function updateBlades(dt) {
     const fast = was && dt > 0 && Math.max(_bladeA.distanceTo(ends.a), _bladeB.distanceTo(ends.b)) / dt > SWORD.mps
     ends.a.copy(_bladeA)
     ends.b.copy(_bladeB)
-    if (!fast) continue
+    if (!fast || bladeRest > 0) continue
     for (let i = 0; i < BLADE_POINTS; i++) {
       const u = i / (BLADE_POINTS - 1)
       blades.push({ x: _bladeA.x + (_bladeB.x - _bladeA.x) * u, y: _bladeA.y + (_bladeB.y - _bladeA.y) * u, z: _bladeA.z + (_bladeB.z - _bladeA.z) * u })
@@ -6777,7 +6779,7 @@ async function buildRoom(room, at) {
   creatureNet.add(lithians, ['lt'])
   for (const m of lithians.materials) lighting.patch(m, { mode: 'vertex', cacheKey: 'v2-lithians', torchFacing: true })
   chimeskinks = new Chimeskinks({ cave: caveHost })
-  creatureNet.add(chimeskinks, ['ck', 'cq'])
+  creatureNet.add(chimeskinks, ['ck', 'cq', 'ct'])
   rumpuses = new Rumpuses({ cave: caveHost })
   creatureNet.add(rumpuses, ['rp', 'rq'])
   for (const m of rumpuses.materials) lighting.patch(m, { mode: 'vertex', cacheKey: 'v2-rumpuses', torchFacing: true })
@@ -9561,12 +9563,14 @@ function tick() {
   sparks.update(dt, flarePx.y)
   visions.update(dt, flarePx.y)
   updateFire(dt)
-  updateBlades(dt)
-  // Last frame's cuts, wherever they landed (singe.js landed).
+  // Last frame's cuts, wherever they landed (singe.js landed): the blade rings, buzzes in each hand that holds one, and rests.
   if (landed.n !== slashesRung) {
     slashesRung = landed.n
+    bladeRest = SWORD.every
+    for (const key of HAND_KEYS) if (hands.holding(key)?.kind === 'sword') questPulse(key, 1, 120)
     if (ambience) sound.play(`slash${1 + Math.floor(Math.random() * 3)}`, { bus: 'near', rate: THREE.MathUtils.randFloat(0.95, 1.05), gain: 0.8 })
   }
+  updateBlades(dt)
   updatePicks(dt)
   // After the hands, so what this frame took or let go leaves for the relay this frame; the peers' copies are placed at the bodies' wrists as rendered last frame.
   handsNet.update()

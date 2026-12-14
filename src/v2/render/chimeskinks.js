@@ -245,6 +245,8 @@ export class Chimeskinks {
     this.owedTally = new Set()
     // The ones she let go and the 'took' anchors of those she caught, for the room.
     this.announce = new Set()
+    // `${seed36}:${id}` of every one caught, by anyone: an id is never let go again (release names a new one), so a live anchor for one landing after its catch is stale.
+    this.taken = new Set()
     this.outbox = []
     this.released = 0
     this.batch = new THREE.Group()
@@ -330,8 +332,7 @@ export class Chimeskinks {
     this.list = homes.map((h, i) => new Skink(i, h.x, h.y, h.z, [h.nx, h.ny, h.nz], room.plan.seed))
     this.cap = homes.length + CHIMESKINK.spare
     room.group.add(this.batch)
-    for (const a of this.anchors.of('ck', this.plan.seed, this.cave.seconds)) this._land(a, true)
-    for (const a of this.anchors.of('cq', this.plan.seed, this.cave.seconds)) this._land(a, true)
+    for (const p of ['ct', 'ck', 'cq']) for (const a of this.anchors.of(p, this.plan.seed, this.cave.seconds)) this._land(a, true)
   }
 
   /** Each one with its world middle: [{ id, x, y, z, size, state, tame, bare }]. */
@@ -399,7 +400,9 @@ export class Chimeskinks {
     this._release(hit.s)
     const s = hit.s
     this.announce.delete(s)
-    this.outbox.push(checkAnchor([caveKey('ck', this.plan.seed, s.id), this.cave.seconds, snap(s.p[0]), snap(s.p[1]), snap(s.p[2]), 0, 0, 'took', null, 0], 'Chimeskinks'))
+    this.taken.add(`${this.plan.seed.toString(36)}:${s.id}`)
+    // On its own key: the relay keeps one anchor a key, and the host's live anchor sent as she caught it would overwrite a catch on 'ck'.
+    this.outbox.push(checkAnchor([caveKey('ct', this.plan.seed, s.id), this.cave.seconds, snap(s.p[0]), snap(s.p[1]), snap(s.p[2]), 0, 0, 'took', null, 0], 'Chimeskinks'))
     return { ...this.dress(null), ...this._slot(s, s.size <= stowMax) }
   }
 
@@ -1040,10 +1043,12 @@ export class Chimeskinks {
       for (let n = was[1]; n < a[10]; n++) { s.who = who; this._ate(s, true) }
       return
     }
-    if (a[7] === 'took') {
+    if (a[0].startsWith('ct:')) {
+      this.taken.add(`${seed}:${id}`)
       if (s !== undefined) { this._release(s); this.list.splice(this.list.indexOf(s), 1) }
       return
     }
+    if (this.taken.has(`${seed}:${id}`)) return
     const born = s === undefined
     if (born) this.list.push((s = new Skink(id, a[2], a[3], a[4], [a[12], a[13], a[14]], this.plan.seed)))
     else if (this.host && !replay) return
