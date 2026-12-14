@@ -1954,7 +1954,7 @@ const QUEST_TOGGLE_ROWS = [
 ]
 
 // Toggles the perf-trace battery drives (perf-suite.js) that have no cell on the panel: one per animal species under the `animals` row, the parts of `townsfolk` and `litter`, the A/B rows (off applies the experiment the key names), and `world` (the scene's render hooks beside `questToggles`).
-const TRACE_ONLY_ROWS = ['world', 'terrainStipple', 'terrainFlat', 'terrainSort', 'terrainLast', 'treeClumps', 'treeMeshes', 'treeCutout', 'msaa4', 'msaa0','fish', 'frogs', 'crabs', 'butterflies', 'grasshoppers', 'fireflies', 'spiders', 'wildlife', 'snowmen', 'leafkin', 'dragons', 'townsPeople', 'townsStriders', 'townsFires', 'cardsHalf', 'litterHalf', 'litterDiscard', 'grassHalf', 'grassDiscard', 'litterPebbles', 'litterSticks', 'litterMushrooms', 'litterDeadwood', 'litterBones'].map((key) => ({ key, text: key }))
+const TRACE_ONLY_ROWS = ['world', 'terrainStipple', 'terrainFlat', 'terrainSort', 'terrainLast', 'treeClumps', 'treeMeshes', 'treeCutout', 'treeLod0', 'treeLod1Far', 'msaa4', 'msaa0','fish', 'frogs', 'crabs', 'butterflies', 'grasshoppers', 'fireflies', 'spiders', 'wildlife', 'snowmen', 'leafkin', 'dragons', 'townsPeople', 'townsStriders', 'townsFires', 'cardsHalf', 'litterHalf', 'litterDiscard', 'grassHalf', 'grassDiscard', 'litterPebbles', 'litterSticks', 'litterMushrooms', 'litterDeadwood', 'litterBones'].map((key) => ({ key, text: key }))
 
 // The ground's renderOrder: after every opaque layer at 0, before the boat lids' depth mask (900, boats.js), which must follow all it masks, and the sky (950).
 const GROUND_ORDER = 800
@@ -1994,6 +1994,9 @@ function applyQuestToggle(key) {
     case 'treeMeshes': trees.setCardsOnly(!enabled); break
     // Off, every tree card and leaf is a solid rectangle with no discard in its program: the most any discard-free tree could save.
     case 'treeCutout': trees.setCutout(enabled); break
+    // Off, the solid LOD1 art draws at LOD0's distances; with `treeLod1Far` off as well, only there, and cards past it.
+    case 'treeLod0': trees.setLod0(enabled); break
+    case 'treeLod1Far': trees.setLod1Far(enabled); break
     // Off, the XR target is rebuilt at 4 samples (three's own count) or at none. Read from both rows, since the battery flips one off and the other
     // back on in the same frame, in either order.
     case 'msaa4': case 'msaa0': xrMsaa.ask = !renderer.xr.isPresenting ? null : !questToggles.msaa0 ? 0 : !questToggles.msaa4 ? 4 : XR_SAMPLES; break
@@ -4550,7 +4553,7 @@ const questToggles = {
   teleport: true, standHeight: true,
   world: true,
   // Trace-only A/B rows: true is the world as it ships.
-  terrainStipple: true, terrainFlat: true, terrainSort: true, terrainLast: true, treeClumps: true, treeMeshes: true, treeCutout: true, msaa4: true, msaa0: true,
+  terrainStipple: true, terrainFlat: true, terrainSort: true, terrainLast: true, treeClumps: true, treeMeshes: true, treeCutout: true, treeLod0: true, treeLod1Far: true, msaa4: true, msaa0: true,
 }
 // `world` off draws the dome and what rides on her rig and nothing else, whichever layer added it and whatever its update
 // sets: every other top-level object is hidden for the length of each render of the scene. A row's own switch can miss
@@ -5544,7 +5547,7 @@ const caveWorld = (sys) => `cave ${sys.id}`
 // The overworld's mouths and systems (caves/sites.js), and their arches; null in a village.
 let caveSites = null
 let caveMouths = null
-// The system she is in or going into, planned and meshed only under the entry fade (planCave holds the main thread 0.25-1 s): { sys, plan, room, veins, near (resolves once the chunks round her arrival are in) and nearIn (resolves it) }.
+// The system she is in or going into, planned and meshed only under the entry fade (planCave holds the main thread): { sys, plan, room, veins, near (resolves once the chunks round her arrival are in) and nearIn (resolves it) }.
 let caveBuild = null
 // The way into or out of a cave she is on, from caveDoorway to endDoorway, or null: { back (where she is put if it fails), gone (resolves when it ends), end, late }.
 let doorway = null
@@ -5635,6 +5638,16 @@ function buildCave(sys, door, from = null) {
   const t0 = performance.now()
   const entries = caveEntries(sys, caveSites.mouths, caveSites.cellars)
   const plan = planCave({ seed: sys.seed, entries })
+  const planMs = performance.now() - t0
+  // The worker meshes from this plan's graph, so it starts while the room is put together here.
+  const id = ++caveJob
+  if (caveWorker === null) {
+    caveWorker = new Worker(new URL('./caves/worker.js', import.meta.url), { type: 'module' })
+    caveWorker.onerror = (e) => caveWorkerLost(new Error(`v2 cave worker: ${e.message} (${e.filename}:${e.lineno})`))
+    caveWorker.onmessageerror = () => caveWorkerLost(new Error('v2 cave worker: a message would not decode'))
+  }
+  const at = from ?? plan.doors[door]
+  caveWorker.postMessage({ id, seed: sys.seed, graph: plan.graph, lights: plan.lights, from: { x: at.x, y: at.y, z: at.z } })
   const room = new CaveRoom(plan, CAVE_OY, lighting, caveStone, caveGrain, propTextures, sky.uniforms)
   room.probe.exclude(...worldProbe.hidden)
   const boneSpots = boneSites(plan)
@@ -5647,13 +5660,7 @@ function buildCave(sys, door, from = null) {
   chalkStones.setRoom(room)
   caveCaps.setRoom(room)
   chalkShown = -1
-  const id = ++caveJob
-  if (caveWorker === null) {
-    caveWorker = new Worker(new URL('./caves/worker.js', import.meta.url), { type: 'module' })
-    caveWorker.onerror = (e) => caveWorkerLost(new Error(`v2 cave worker: ${e.message} (${e.filename}:${e.lineno})`))
-    caveWorker.onmessageerror = () => caveWorkerLost(new Error('v2 cave worker: a message would not decode'))
-  }
-  caveBuild = { sys, plan, room, veins: veinsOf(room), near: null, nearIn: null, drakes: drakeCave(plan, CAVE_OY, boneSpots, (s) => room.rockColour(s.x, s.y, s.z)) }
+  caveBuild = { sys, plan, planMs, room, veins: veinsOf(room), near: null, nearIn: null, drakes: drakeCave(plan, CAVE_OY, boneSpots, (s) => room.rockColour(s.x, s.y, s.z)) }
   caveBuild.near = new Promise((resolve) => { caveBuild.nearIn = resolve })
   room.setMined(minedOf(sys.seed, caveBuild.veins))
   const build = caveBuild
@@ -5665,9 +5672,7 @@ function buildCave(sys, door, from = null) {
     else if (d.type === 'bad') reportWarning(`[v2] cave ${sys.id}: chunk ${d.key} did not mesh, a hole in the rock: ${d.message}`)
     else console.log(`[v2] cave ${sys.id}: ${room.chunks.size} of ${d.chunks} chunks meshed in ${(performance.now() - t0).toFixed(0)} ms`)
   }
-  room.stream = (at, drop) => caveWorker.postMessage({ id, at, drop })
-  const at = from ?? plan.doors[door]
-  caveWorker.postMessage({ id, seed: sys.seed, entries, from: { x: at.x, y: at.y, z: at.z } })
+  room.stream = (to, drop) => caveWorker.postMessage({ id, at: to, drop })
   return caveBuild
 }
 
@@ -5810,10 +5815,13 @@ async function openCave(sys, door, back, at = null) {
   const way = caveDoorway(back)
   closeHouse()
   if (wildStriders && wildStriders.riding) wildStriders.letGo()
-  const { plan, room, near } = buildCave(sys, door, at && { x: at.x, y: at.y - CAVE_OY, z: at.z })
+  const t0 = performance.now(), fresh = caveBuild === null || caveBuild.sys !== sys
+  const { plan, planMs, room, near } = buildCave(sys, door, at && { x: at.x, y: at.y - CAVE_OY, z: at.z })
   if (at === null) { const d = plan.doors[door]; at = { x: d.x, y: d.y + CAVE_OY, z: d.z, dx: d.dx, dz: d.dz } }
+  const tBuilt = performance.now()
   await Promise.race([near, way.gone])
   if (doorway !== way) return false
+  const tNear = performance.now()
   const inner = new CaveWalk(plan.field, plan.graph, plan.props.obstacles, CAVE_OY)
   scene.add(room.group)
   caveBroken.clear()
@@ -5823,6 +5831,7 @@ async function openCave(sys, door, back, at = null) {
   cavePart('rumpuses', () => rumpuses.setCave(room), () => rumpuses.setCave(null))
   await Promise.race([room.warm(renderer, scene, camera), way.gone])
   if (doorway !== way) { room.group.removeFromParent(); return false }
+  const tWarm = performance.now()
   cave = { sys, door, back, walk: inner, outside: walk, fishSeed: fish.seed }
   if (sound) sound.setIndoors(true)
   hideTeleport()
@@ -5838,7 +5847,8 @@ async function openCave(sys, door, back, at = null) {
   if (wildlife) wildlife.goUnder(inner, back, at, clock.seconds)
   if (frogs) frogs.goUnder(inner, back, at)
   for (const l of [crabs, snowmen, wildStriders]) if (l) l.wait = back
-  console.log(`[v2] into cave ${sys.id} by door ${door} of ${sys.mouths.length} mouths and ${sys.cellars.length} cellars, at ${at.x.toFixed(0)}, ${at.y.toFixed(0)}, ${at.z.toFixed(0)}`)
+  const ms = (t) => t.toFixed(0)
+  reportLog(`[v2] into cave ${sys.id} by door ${door} of ${sys.mouths.length} mouths and ${sys.cellars.length} cellars, at ${ms(at.x)}, ${ms(at.y)}, ${ms(at.z)}, in ${ms(performance.now() - t0)} ms: ${fresh ? `plan ${ms(planMs)}, room ${ms(tBuilt - t0 - planMs)}` : `built already ${ms(tBuilt - t0)}`}, near rock ${ms(tNear - tBuilt)}, warm ${ms(tWarm - tNear)}`)
   endDoorway()
   return true
 }
@@ -5961,9 +5971,13 @@ function stepCave(head, t) {
   }
   // A headset set down, or on a badly set floor, has her eye under her feet.
   const feet = Math.min(head.y, player.originPosition().y), stalkDt = Math.min(0.1, Math.max(0, t - caveReflectAt))
-  cavePart('dreapers', () => stepStalkers(dreapers, 2, dreaperCuts, stalkDt, head, feet, t), () => dreapers.setCave(null))
+  const drakesHere = boneDrakes && boneDrakes.world === caveBuild.drakes
+  cavePart('dreapers', () => {
+    dreapers.drakes = drakesHere ? boneDrakes.awake([]) : []
+    stepStalkers(dreapers, 2, dreaperCuts, stalkDt, head, feet, t)
+  }, () => dreapers.setCave(null))
   cavePart('lithians', () => {
-    lithians.update(stalkDt, head, feet, { foes: boneDrakes && boneDrakes.world === caveBuild.drakes ? boneDrakes.awake([]) : [], lures, feed: (l) => handGem(l, 'lithian') })
+    lithians.update(stalkDt, head, feet, { foes: drakesHere ? boneDrakes.awake([], { tame: false }) : [], lures, feed: (l) => handGem(l, 'lithian') })
     for (const b of lithians.blows) boneDrakes.fell(b.key, clock.seconds, b.aim)
     lithians.blows.length = 0
   }, () => lithians.setCave(null))
@@ -6012,6 +6026,7 @@ function handGem(lure, eater) {
 }
 const feedChimeskink = (lure) => handGem(lure, 'chimeskink')
 const feedRumpus = (lure) => handGem(lure, 'rumpus')
+const feedBoneDrake = (lure) => handGem(lure, 'bone-drake')
 
 // Each player's head for the Rumpus's read of a nod or a tilt: a pool, as peerHeads.
 const rumpusGazes = []
@@ -7024,9 +7039,9 @@ async function buildRoom(room, at) {
     thud: (x, y, z) => { if (ambience) sound.play('footfall', { bus: 'near', rate: THREE.MathUtils.randFloat(RATE[0], RATE[1]), gain: 0.6, at: heardAt({ x, y, z }) }) },
     splash: (x, y, z) => { if (ambience) sound.play('splash', { bus: 'near', rate: THREE.MathUtils.randFloat(RATE[0], RATE[1]), gain: 0.7, at: heardAt({ x, y, z }) }) },
     douse: (x, y, z) => { if (ambience) sound.play('extinguish', { bus: 'near', rate: THREE.MathUtils.randFloat(RATE[0], RATE[1]), gain: 0.7, at: heardAt({ x, y, z }) }) },
-    // A creature eating from her hand: deeper from a strider, a stag or a Lithian. A hob gone down a frog wrongs its glade, the nearest leafkin within HOB_WITNESS_M seeing it.
+    // A creature eating from her hand: deeper from a strider, a stag, a Lithian or a bone drake. A hob gone down a frog wrongs its glade, the nearest leafkin within HOB_WITNESS_M seeing it.
     eaten: (lure, eater, rec) => {
-      if (ambience && eater !== 'skeleton') sound.play('eat', { bus: 'near', rate: eater === 'strider' || eater === 'stag' || eater === 'lithian' ? 0.7 : 1, gain: 0.8, at: heardAt(lure) })
+      if (ambience && eater !== 'skeleton') sound.play('eat', { bus: 'near', rate: eater === 'strider' || eater === 'stag' || eater === 'lithian' || eater === 'bone-drake' ? 0.7 : 1, gain: 0.8, at: heardAt(lure) })
       if (rec.kind !== 'hob') return
       hobs.eaten(rec)
       let witness = null, best = HOB_WITNESS_M
@@ -9052,6 +9067,11 @@ function doorwayAt(doors, x, y, z) {
   return null
 }
 
+/** Whether a teleport aim's point is inside stone. A cave's ceilingAt marches up to the roof to answer this, so a cave asks solidAt. */
+function inRockAt(p) {
+  return typeof walk.solidAt === 'function' ? walk.solidAt(p.x, p.y, p.z) : walk.ceilingAt(p.x, p.z, p.y) === -Infinity
+}
+
 /**
  * Fly the lob from `origin` along `dir` (unit), write the arc, place the ring
  * where it meets the WALK surface -- the field plus the rock tops, the same
@@ -9092,7 +9112,7 @@ function aimTeleport(origin, dir) {
   const at = (t) => ({ x: origin.x + vx * t, y: origin.y + vy * t - 0.5 * gravity * t * t, z: origin.z + vz * t })
   // Stone is asked as spans on the line, not as its topmost surface, so the
   // lob flies under an awning or an overhang and only stops IN stone.
-  const solid = (p) => walk.ceilingAt(p.x, p.z, p.y) === -Infinity || walk.stairAt(p.x, p.y, p.z) !== null || walk.obstacleAt(p.x, p.z, teleportObstacle, mount) !== null
+  const solid = (p) => inRockAt(p) || walk.stairAt(p.x, p.y, p.z) !== null || walk.obstacleAt(p.x, p.z, teleportObstacle, mount) !== null
   // Thrown from inside a trunk, a body or a wall, the lob passes through it until it first comes clear, or nothing could get her out (pathClear waives the same).
   let leaving = solid(at(0))
   const clear = (t) => {
@@ -9252,7 +9272,7 @@ function aimSwimTeleport(origin, dir) {
   const probe = { x: 0, y: 0, z: 0 }
   const clear = (s) => {
     const p = at(s, probe)
-    return p !== null && p.y > walk.field.heightAt(p.x, p.z) && walk.ceilingAt(p.x, p.z, p.y) > -Infinity &&
+    return p !== null && p.y > walk.field.heightAt(p.x, p.z) && !inRockAt(p) &&
       !walk.obstacleAt(p.x, p.z, teleportObstacle)
   }
   let len = reach
@@ -10187,7 +10207,7 @@ function stepOverworld(dt, now) {
   if (boneDrakes) {
     stepAnimal('wildlife', () => {
       boneDrakes.setWorld(cave === null ? drakeWorld : caveBuild.drakes)
-      boneDrakes.update(dt, clock.seconds, cave !== null || (inCastle === null && indoors === null) ? headTmp : null, cave === null ? dayness : 0)
+      boneDrakes.update(dt, clock.seconds, cave !== null || (inCastle === null && indoors === null) ? headTmp : null, cave === null ? dayness : 0, { lures, feed: feedBoneDrake })
     })
   }
   // The leafkin is startled by her feet (peers at them, she small: sized above) and steps on the room's clock (sim/score.js), last frame's reading.

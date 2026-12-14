@@ -1,6 +1,6 @@
-// Meshes one cave system off the main thread (design/39-caves.md §4): plans it from { seed, entries }, then streams the tiers ChunkStream wants round her in its order, one tier a message, and 'near' once the rock in view has its coarsest tier and every chunk within NEAR_M of her the tier drawn there; 'bad' for one that would not mesh. { id, at, drop, near } moves her, hands back the tiers the room dropped, and with `near` asks for 'near' again.
+// Meshes one cave system off the main thread (design/39-caves.md §4): builds the field from the main thread's plan, { seed, graph, lights } from planCave, then streams the tiers ChunkStream wants round her in its order, one tier a message, and 'near' once the rock in view has its coarsest tier and every chunk within NEAR_M of her the tier drawn there; 'bad' for one that would not mesh. { id, at, drop, near } moves her, hands back the tiers the room dropped, and with `near` asks for 'near' again.
 
-import { planCave } from './build.js'
+import { CaveField } from './field.js'
 import { LODS, chunkList, meshTier } from './mesh.js'
 import { ChunkStream } from './stream.js'
 
@@ -12,8 +12,8 @@ let running = false
 self.onmessage = (ev) => {
   const d = ev.data
   if (d.cancel) { cur = null; return }
-  if (d.seed !== undefined) {
-    const cave = planCave({ seed: d.seed, entries: d.entries })
+  if (d.graph !== undefined) {
+    const cave = { field: new CaveField(d.graph, d.seed), lights: d.lights }
     cur = { id: d.id, cave, stream: new ChunkStream(chunkList(cave.field)), near: true, done: false }
     cur.stream.setAt(d.from)
   } else {

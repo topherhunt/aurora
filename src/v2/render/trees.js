@@ -696,6 +696,7 @@ export class Trees {
     this.perTile = Math.max(1, Math.round(TILE * TILE * density))
     // The diagnostic switch behind `setCardsOnly`, read by `_near`.
     this.cardsOnly = false
+    this.lod0Off = false
     // The diagnostic switch behind `setClumps`, read by `_farFor`.
     this.clumpsOff = false
 
@@ -937,8 +938,7 @@ export class Trees {
     this.fadeAt = new Int32Array(this.maxInstances).fill(-1)
     this.fadeTris = 0
 
-    this.bandSq = Float32Array.from(this.lodBands, (b) => b * b)
-    this.bandSqOut = Float32Array.from(this.lodBands, (b) => (b * (1 + LOD_HYSTERESIS)) ** 2)
+    this._bands()
 
     // key -> tile; the shape is the literal at the foot of _growTile.
     this.tiles = new Map()
@@ -1147,19 +1147,35 @@ export class Trees {
       throw new Error(`Trees: a ${end} m mesh band exceeds the ${MESH_BAND_MAX} m the meshes were sized for`)
     }
     if (end < inner) throw new Error(`Trees: a ${end} m mesh band falls inside the ${inner} m LOD0 band`)
-    const last = this.lodBands.length - 1
-    this.lodBands[last] = end
-    this.bandSq = Float32Array.from(this.lodBands, (b) => b * b)
-    this.bandSqOut = Float32Array.from(this.lodBands, (b) => (b * (1 + LOD_HYSTERESIS)) ** 2)
-    // A BAND WITH NO WIDTH HAS NO DEAD BAND EITHER. Leaving the pushed-out edge
-    // where the hysteresis puts it strands every instance already standing in
-    // the shell between `inner` and `inner * 1.12`: it is too far out to be
-    // claimed back by the finer tier and sticky enough to hold its own, so it
-    // keeps the tier -- and the four meshes drawing it -- alive forever on a band
-    // that is supposed to be off.
-    if (end === inner) this.bandSqOut[last] = this.bandSq[last]
+    this.lodBands[this.lodBands.length - 1] = end
+    this._bands()
     this.nearSq = this._near(end)
     this.walkAll = true
+  }
+
+  /**
+   * The battery's `treeLod0` row. Off, the holed LOD0 tier claims nothing and the solid LOD1 art takes its distances; with the mesh band
+   * also pulled in to LOD0's edge (`treeLod1Far`), LOD1 draws only where LOD0 did and everything past it is a card.
+   */
+  setLod0(on) {
+    this.lod0Off = !on
+    this._bands()
+    this.walkAll = true
+  }
+
+  /** The battery's `treeLod1Far` row. Off, the mesh band ends at LOD0's edge. */
+  setLod1Far(on) {
+    this.setMeshBand(LOD_BANDS[LOD_BANDS.length - (on ? 1 : 2)])
+  }
+
+  /** The tier walk's squared band edges, from `lodBands` and `lod0Off`. */
+  _bands() {
+    const last = this.lodBands.length - 1
+    this.bandSq = Float32Array.from(this.lodBands, (b) => b * b)
+    this.bandSqOut = Float32Array.from(this.lodBands, (b) => (b * (1 + LOD_HYSTERESIS)) ** 2)
+    if (this.lod0Off) this.bandSq[0] = this.bandSqOut[0] = 0
+    // A band with no width gets no dead band: the hysteresis shell past its edge would hold instances, and the tier's draws, on a band that is off.
+    else if (this.lodBands[last] === this.lodBands[last - 1]) this.bandSqOut[last] = this.bandSq[last]
   }
 
   /**
@@ -2759,6 +2775,7 @@ export class Trees {
       falloff: this.falloff,
       meshBand: this.lodBands[this.lodBands.length - 1],
       cardsOnly: this.cardsOnly,
+      lod0: !this.lod0Off,
       cutout: this.material.alphaTest > 0,
       tiers: Array.from(this.tierN),
       farClumps: this.farClumps,

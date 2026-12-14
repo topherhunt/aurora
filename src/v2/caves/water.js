@@ -104,6 +104,7 @@ function settle(p, graph, field) {
       const a = i + di, b = k + dk
       if (a < 0 || b < 0 || a >= nx || b >= nz) continue
       const d = b * nx + a
+      if (done[d]) continue
       const f = floorOf(d)
       if (!(f < Infinity) || !open(field, x0 + a * CELL, z0 + b * CELL, x0 + i * CELL, z0 + k * CELL, Math.max(f, floor[c]) + LIP)) continue
       const kd = Math.max(key[c], f)

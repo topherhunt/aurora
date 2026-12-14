@@ -1,4 +1,4 @@
-// The Lithians (render/lithians.js): about ten to a cave, asleep about its rooms at 3-10 m, each on dry floor with ways wide enough for it; one wakes only when she comes within a couple of metres, turns to her, growls and wanders within its leash; awake, it roars at and strikes down a woken bone drake in view, and an ore or gem held out draws it to be fed and then to follow, host and peer alike; a cave keeps its wakers, awake or asleep where they lay, across her leaving and coming back; left alone LITHIAN.sleepS one lies down again.
+// The Lithians (render/lithians.js): about ten to a cave, asleep about its rooms at 3-10 m, each on dry floor with ways wide enough for it; one wakes only when she comes within a couple of metres, turns to her, growls and wanders within its leash; awake, it roars at and strikes down a woken bone drake in view, and an ore or gem held out draws it eagerly to her, to be fed from her hand held at its snout and then to glow its colour and follow, host and peer alike; a cave keeps its wakers, awake or asleep where they lay, across her leaving and coming back; left alone LITHIAN.sleepS one lies down again.
 //
 //   node scripts/check-lithians.mjs
 //
@@ -12,6 +12,7 @@ import { keyHash, swing } from '../src/sim/score.js'
 import { CaveHost } from '../src/v2/cave-host.js'
 import { CLIPS, LITHIAN, Lithians, MAX_DRAWN, checkGait, lithianHomes } from '../src/v2/render/lithians.js'
 import { dryWays, wet } from '../src/v2/render/stalkers.js'
+import { STONES, bodyGlow, glowOf, glowSlots } from '../src/v2/render/body-glow.js'
 import { readAccessor, readGlb } from '../tools/creatures/apply-rig-edit.mjs'
 
 let failures = 0
@@ -193,6 +194,7 @@ check(slept.state === 'rest' && slept.clip === `rest-${slept.rest}`, 'into its o
 
   const stoneAt = (kind, s, by) => [{ kind, by, x: s.x, y: s.y + 1.1 + OY, z: s.z }]
   const hand = spot(6, 14), stand = { x: hand.x, y: hand.y, z: hand.z }
+  const walk = spot(4, 30)
   duo(3, stand, { lures: stoneAt('flint', hand, null) })
   check(h.state !== 'lure', 'flint in her hand does not draw it', h.state)
   host.said.length = 0
@@ -200,15 +202,35 @@ check(slept.state === 'rest' && slept.clip === `rest-${slept.rest}`, 'into its o
   const feed = (l) => { fed++; return { kind: l.kind, count: 1 } }
   duo(1.1, stand, { host: { lures: stoneAt('ruby', hand, null) }, peer: { lures: stoneAt('ruby', hand, 'a') } })
   check(h.state === 'lure' && h.prey === A && q.state === 'lure' && q.prey === A, 'a ruby in her hand within range draws it to her, the peer too', `${h.state} ${h.prey === A} / ${q.state}`)
-  check(Math.abs(h.speed - LITHIAN.lureK * h.mps) < 1e-9, 'walking gently, slower than it wanders', `${h.speed.toFixed(2)} m/s`)
-  duo(LITHIAN.purrS[1], stand, { host: { lures: stoneAt('ruby', hand, null) }, peer: { lures: stoneAt('ruby', hand, 'a') } })
+  check(Math.abs(h.speed - h.mps) < 1e-9, 'eager, at its full stride', `${h.speed.toFixed(2)} m/s`)
+  // The stone held behind her, out of its reach: it comes until its snout is snoutM from her.
+  const away = Math.atan2(hand.z - h.z, hand.x - h.x)
+  const chest = (kind, by) => stoneAt(kind, { x: hand.x + Math.cos(away), y: hand.y, z: hand.z + Math.sin(away) }, by)
+  for (let i = 0; i < 300 && !(h.speed === 0 && i > 5); i++) duo(0.1, stand, { host: { lures: chest('ruby', null), feed }, peer: { lures: chest('ruby', 'a') } })
   const purrs = host.said.filter((v) => v.sound === 'lithianGrowl')
   check(purrs.length > 0 && purrs.every((v) => v.rate >= LITHIAN.purr[0] && v.rate <= LITHIAN.purr[1]), `growling contentedly, at ${LITHIAN.purr.join('-')}x`, purrs.map((v) => v.rate.toFixed(2)).join(' '))
-  for (let i = 0; i < 300 && fed === 0; i++) duo(0.1, stand, { host: { lures: stoneAt('ruby', hand, null), feed }, peer: { lures: stoneAt('ruby', hand, 'a') } })
-  check(fed === 1 && h.state === 'eat' && h.clip === 'eat', 'come up to her hand, it takes the ruby and eats it', `${fed} fed, ${h.state} ${h.clip}`)
+  const snout = (d) => ({ x: d.x + Math.cos(d.h) * 0.42 * d.size, y: d.y + 0.2 * d.size - 1.1, z: d.z - Math.sin(d.h) * 0.42 * d.size })
+  const gap = Math.hypot(snout(h).x - stand.x, snout(h).z - stand.z)
+  check(fed === 0 && h.state === 'lure' && Math.abs(gap - LITHIAN.snoutM) < 0.25, `it stops with its snout ${LITHIAN.snoutM} m from her`, `${gap.toFixed(2)} m, ${fed} fed`)
+  host.said.length = 0
+  let held = 0
+  while (fed === 0 && held < 4) {
+    duo(0.1, stand, { host: { lures: stoneAt('ruby', snout(h), null), feed }, peer: { lures: stoneAt('ruby', snout(q), 'a') } })
+    held += 0.1
+  }
+  check(fed === 1 && Math.abs(held - LITHIAN.feedS) < 0.2 && h.state === 'eat' && h.clip === 'eat', `the ruby held at its snout ${LITHIAN.feedS} s, it takes it and eats it`, `${fed} fed after ${held.toFixed(1)} s, ${h.state} ${h.clip}`)
+  host.said.length = 0
   duo(DURATIONS.eat + 0.2, stand)
+  const happy = host.said.filter((v) => v.sound === 'lithianGrowl')
+  check(happy.length >= 2 && happy.every((v) => v.rate > 1.2), 'eating, it rumbles happily', happy.map((v) => v.rate).join(' '))
   check(h.state === 'tame' && h.tamed && h.prey === A && q.state === 'tame' && q.tamed, 'then follows her, on the peer too', `${h.state} / ${q.state}`)
-  const walk = spot(4, 30)
+  const ruby = STONES.indexOf('ruby'), sapphire = STONES.indexOf('sapphire')
+  check(h.stone === ruby && h.stones === 1 && q.stone === ruby && q.stones === 1, 'it glows the ruby\'s colour, on the peer too', `${h.stone}x${h.stones} / ${q.stone}x${q.stones}`)
+  fed = 0
+  for (let i = 0; i < 300 && fed === 0; i++) duo(0.1, stand, { host: { lures: stoneAt('sapphire', snout(h), null), feed }, peer: { lures: stoneAt('sapphire', snout(q), 'a') } })
+  duo(DURATIONS.eat + 0.2, stand)
+  const g1 = glowOf(ruby, 1, new THREE.Color()), g2 = glowOf(sapphire, 2, new THREE.Color())
+  check(fed === 1 && h.stone === sapphire && h.stones === 2 && q.stone === sapphire && q.stones === 2 && g2.b > g2.r && Math.max(g2.r, g2.g, g2.b) > Math.max(g1.r, g1.g, g1.b), 'a sapphire after it turns its glow blue and brighter, on the peer too', `${h.stone}x${h.stones} / ${q.stone}x${q.stones}`)
   let near = Infinity
   for (let i = 0; i < 40; i++) { duo(1, walk); near = Math.hypot(walk.x - h.x, walk.z - h.z) }
   check(near <= LITHIAN.followM + 0.5 * h.size + 1, 'where she walks off to, it comes after her', `${near.toFixed(1)} m off`)
@@ -220,8 +242,21 @@ check(slept.state === 'rest' && slept.clip === `rest-${slept.rest}`, 'into its o
   duo(DURATIONS[`wake-${p2.rest}`] + DURATIONS.look + DURATIONS.growl + 1.5, { x: p2.x + LITHIAN.wakeM, y: p2.y, z: p2.z })
   const by = { x: p2.x + 0.5 * p2.size + 3, y: p2.y, z: p2.z }
   let peerFed = 0
-  for (let i = 0; i < 400 && p2.state !== 'eat'; i++) duo(0.1, by, { host: { lures: stoneAt('lodestone', by, 'b') }, peer: { lures: stoneAt('lodestone', by, null), feed: (l) => { peerFed++; return { kind: l.kind, count: 1 } } } })
-  check(peerFed === 1 && p2.state === 'eat' && p2.prey === B && p2q.prey === B, 'lodestone from a peer\'s hand: the peer feeds it, and the host has it eat and follow them', `${peerFed} fed, host ${p2.state}`)
+  for (let i = 0; i < 400 && p2.state !== 'eat'; i++) duo(0.1, by, { host: { lures: stoneAt('lodestone', snout(p2q), 'b') }, peer: { lures: stoneAt('lodestone', snout(p2q), null), feed: (l) => { peerFed++; return { kind: l.kind, count: 1 } } } })
+  check(peerFed === 1 && p2.state === 'eat' && p2.prey === B && p2q.prey === B && p2.stone === STONES.indexOf('lodestone') && p2.stones === 1, 'lodestone from a peer\'s hand: the peer feeds it, and the host has it eat, glow and follow them', `${peerFed} fed, host ${p2.state} ${p2.stone}x${p2.stones}`)
+}
+
+// The glow's shader: each body's glow picked by the slot nearest its instance, added to the emissive light; a shader without the hooks throws.
+{
+  const m = new THREE.MeshLambertMaterial(), slots = glowSlots(3)
+  m.onBeforeCompile = () => {}
+  bodyGlow(m, slots)
+  const sh = { uniforms: {}, vertexShader: '#include <common>\n#include <project_vertex>', fragmentShader: '#include <common>\n#include <emissivemap_fragment>' }
+  m.onBeforeCompile(sh, null)
+  check(sh.uniforms.uGlow === slots.glow && sh.vertexShader.includes('uGlowAt[3]') && sh.vertexShader.includes('instanceMatrix') && sh.fragmentShader.includes('totalEmissiveRadiance += vGlow'), 'the glow rides the emissive light, its slot picked by nearest instance')
+  let threw = false
+  try { m.onBeforeCompile({ uniforms: {}, vertexShader: '#include <common>', fragmentShader: '' }, null) } catch { threw = true }
+  check(threw, 'a shader without its hooks throws')
 }
 
 // Bodies: the nearest MAX_DRAWN drawn, each told to the ear as it stomps; one far off is not. Asleep it wears its room's stone, waking its own skin comes through, up its own material alone.

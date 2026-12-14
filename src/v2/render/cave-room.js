@@ -579,7 +579,7 @@ export class CaveRoom {
       const c = this.chunks.get(key)
       return c === undefined ? null : c.surface
     })
-    // Every chunk's rock in one multi-draw, never measured on a headset (design/05 §5, the Quest 2 crossover). Its instance matrices stay identity: VERT reads modelMatrix only, so a transform set here would cull but not move. `rockUsed`: the next free vertex and index (v, i), those held by live tiers (lv, li), and the buffers' sizes (mv, mi).
+    // Every chunk's rock in one multi-draw, never A/B'd on a headset (design/05 §5, the Quest 2 crossover). Its instance matrices stay identity: VERT reads modelMatrix only, so a transform set here would cull but not move. `rockUsed`: the next free vertex and index (v, i), those held by live tiers (lv, li), and the buffers' sizes (mv, mi).
     this.rockUsed = { v: 0, i: 0, lv: 0, li: 0, mv: 1 << 18, mi: 1 << 19 }
     // The worker's feed (main.js): stream(at, drops) with her cave-local position and the [key, lod]s dropped since, called once she has moved STREAM_STEP or a tier is dropped. Null when nothing streams (the gate).
     this.stream = null
@@ -1137,6 +1137,9 @@ export class CaveRoom {
 
   /** Every program the room draws with compiled, for her eyes on the renderer's current target and for the water probe's cube, `scene` lighting it; resolves once the driver has linked them. A program first met mid-walk is a Quest hitch of a few hundred ms. */
   warm(renderer, scene, camera) {
+    // compile skips hidden meshes, and an unlit vein kind is hidden until first lit.
+    const asleep = [...this.veins.kinds.values()].map((k) => k.mesh).filter((m) => !m.visible)
+    for (const m of asleep) m.visible = true
     const eyes = renderer.compileAsync(this.group, camera, scene)
     const xr = renderer.xr.enabled, target = renderer.getRenderTarget()
     renderer.xr.enabled = false
@@ -1144,6 +1147,7 @@ export class CaveRoom {
     const cube = renderer.compileAsync(this.group, this.probe.rig.children[0], scene)
     renderer.setRenderTarget(target)
     renderer.xr.enabled = xr
+    for (const m of asleep) m.visible = false
     return Promise.all([eyes, cube])
   }
 

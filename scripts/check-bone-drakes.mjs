@@ -6,11 +6,13 @@
 // Placement: one per drake home, at the skeleton's length, asleep on its rest. Waking: not by day, not past WAKE_M, by night within
 // it, with the lithians' rumble, a wake anchor and a ledger bit. The room: a peer told by the anchor poses it as the waker does,
 // and a client that only has the ledger finds it already wandering. The wander: smooth, near home, hardly ever standing, and never
-// back to sleep. Its colour: the ground's asleep, its own once woken.
+// back to sleep. Its colour: the ground's asleep, its own once woken. Her stone: it comes to her, eats it from her hand, glows its
+// colour, follows her, and is let go where she leaves it, as a peer sees it too.
 
 import THREE from '../src/three-instance.js'
 import { Bones, bonesBankFrom } from '../src/v2/render/bones.js'
-import { BURIED, BoneDrakes, DOWN_S, DOZE_S, DRAKE_URL, LEG_S, RESTS, RING_PER_M, TURN_RATE, WAKE_M, liftFor, overworld, sleepTint, wakeBit } from '../src/v2/render/bone-drakes.js'
+import { BURIED, BoneDrakes, DOWN_S, DOZE_S, DRAKE_URL, LEG_S, LIVE, RESTS, RING_PER_M, TURN_RATE, WAKE_M, liftFor, overworld, sleepTint, wakeBit } from '../src/v2/render/bone-drakes.js'
+import { GLOW, STONES, glowOf } from '../src/v2/render/body-glow.js'
 import { boneSites, caveWorld } from '../src/v2/render/cave-bones.js'
 import { planCave } from '../src/v2/caves/build.js'
 import { columnAt } from '../src/v2/caves/props.js'
@@ -224,6 +226,119 @@ console.log('\nout of her sight')
   check(s.lod === 3 && kept && placed <= 4, 'asleep on its card it dozes too, and keeps its card', `${placed} poses in 3 s, card ${card}`)
   sd.update(DT, 4, eye(s.reach), 1)
   check(s.lod < 3 && s.puppet !== null, 'and wakes from the doze the frame she comes near enough for its body')
+}
+
+console.log('\nlured, fed and following')
+{
+  // A drake woken on the ledger, her 10 m before it, a stone in her hand 1 m behind her; a peer told by her anchors.
+  const ld = make(drakes.loot), pd = make(drakes.loot)
+  let t = 6000
+  ld.update(DT, t, WATCH, 1)
+  pd.update(DT, t, WATCH, 1)
+  const lc = ld.drakes.get(home.key), pc = pd.drakes.get(home.key)
+  const me = { x: lc.x + 10, y: H + 1.6, z: lc.z }
+  const held = (kind, x, z) => ({ kind, x, y: H + 1.2, z, by: null })
+  const snout = (d) => ({ x: d.x + Math.cos(d.heading) * 0.5 * d.size, y: d.y + 0.6 * ex.height * d.k, z: d.z - Math.sin(d.heading) * 0.5 * d.size })
+  const flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z)
+  const fed = []
+  const feed = (l) => { fed.push(l.kind); return {} }
+  let lures = [held('ruby', me.x + 1, me.z)], sent = [], said = []
+  const step = (s, each = null) => {
+    for (const end = t + s; t < end - 1e-9;) {
+      t += DT
+      ld.update(DT, t, me, 1, { lures, feed })
+      const out = ld.pending()
+      sent.push(...out)
+      for (const a of out) pd.apply([...a.slice(0, 8), 'p1', ...a.slice(9)], t)
+      pd.update(DT, t, WATCH, 1)
+      ld.voices(said)
+      if (each && each() === true) return
+    }
+  }
+  step(DT)
+  check(lc.live !== null && lc.live.mode === 'lure' && sent.some((a) => a[0] === `${home.key}:t` && a[7] === 'live' && a[9] === 0), `her stone within ${LIVE.lureM} m draws it, and the room is told`, JSON.stringify(sent[0]))
+  let fast = 0
+  step(30, () => { fast = Math.max(fast, lc.speed); return lc.clip === 'idle' })
+  const gap = flat(snout(lc), me)
+  check(fast === lc.v && Math.abs(gap - LIVE.snoutM) < 0.1, `it walks straight up at its stride and stops its snout ${LIVE.snoutM} m from her`, `${gap.toFixed(2)} m, at ${fast.toFixed(2)} m/s`)
+  check(fed.length === 0, 'it does not take the stone she holds back')
+  const purrs = said.filter((v) => v.sound === 'lithianGrowl')
+  check(purrs.length >= 2 && purrs.every((v) => v.rate >= LIVE.purr[0] && v.rate <= LIVE.purr[1]), `rumbling contentedly at ${LIVE.purr.join('-')}x as it wants it`, purrs.map((v) => v.rate.toFixed(2)).join(' '))
+  step(1)
+  check(flat(pc, lc) < 0.05 && pc.live !== null && pc.live.mode === 'lure' && pc.clip === lc.clip, 'a peer sees it where she does, wanting the stone', `${flat(pc, lc).toFixed(3)} m apart, ${pc.clip}`)
+
+  const s0 = snout(lc)
+  lures = [held('ruby', s0.x, s0.z)]
+  lures[0].y = s0.y
+  said.length = 0
+  const t0 = t
+  step(4, () => lc.live.mode === 'eat')
+  check(Math.abs(t - t0 - LIVE.feedS) < 0.15 && fed.join() === 'ruby', `held to its snout ${LIVE.feedS} s, the stone is fed to it`, `after ${(t - t0).toFixed(2)} s: ${fed.join()}`)
+  check(lc.clip === 'eat' && lc.stone === STONES.indexOf('ruby') && lc.stones === 1, 'it eats it', `${lc.clip}, ${lc.stone}/${lc.stones}`)
+  lures = []
+  step(ld.durations.eat + 0.2)
+  const happy = said.filter((v) => v.sound === 'lithianGrowl' && v.rate > LIVE.purr[1])
+  check(said.some((v) => v.sound === 'rockslide2') && happy.length >= 2, 'crunching, then rumbling happily', said.map((v) => `${v.sound} ${v.rate}`).join(', '))
+  check(lc.live.mode === 'tame' && pc.live.mode === 'tame' && pc.stone === lc.stone && pc.stones === 1, 'then it is hers, the peer told what it ate', `${lc.live.mode} / ${pc.live.mode}, peer ${pc.stone}/${pc.stones}`)
+  check(ld.awake([]).includes(lc) && !ld.awake([], { tame: false }).includes(lc), 'a lithian\'s quarry no longer, still a yeti\'s dread')
+  let threw = false
+  try { ld.fell(lc.key, t, 0) } catch { threw = true }
+  check(threw, 'a blow on one a player has is an error')
+
+  me.x += 12
+  step(12 / lc.v + 10)
+  const stop = LIVE.followM + 0.5 * lc.size
+  check(flat(lc, me) <= stop + 0.3 && lc.clip === 'idle', `it follows her and stands by, ${stop.toFixed(1)} m off`, `${flat(lc, me).toFixed(2)} m, ${lc.clip}`)
+  check(flat(pc, lc) < 0.05, 'where the peer sees it too', `${flat(pc, lc).toFixed(3)} m apart`)
+  const ruby = new THREE.Color().fromArray(lc.glow), want = glowOf(STONES.indexOf('ruby'), 1, new THREE.Color())
+  check(ruby.r > 2 * ruby.b && Math.abs(ruby.r - want.r) < 0.05 * want.r + 0.02, 'glowing red by now', ruby.toArray().map((v) => v.toFixed(3)).join(' '))
+
+  lures = [held('sapphire', me.x + 1, me.z)]
+  step(1)
+  const s1 = snout(lc)
+  lures = [held('sapphire', s1.x, s1.z)]
+  lures[0].y = s1.y
+  step(4, () => lc.live.mode === 'eat')
+  lures = []
+  step(ld.durations.eat + GLOW.easeS * 2)
+  const blue = new THREE.Color().fromArray(lc.glow), more = glowOf(STONES.indexOf('sapphire'), 2, new THREE.Color())
+  check(lc.stones === 2 && lc.stone === STONES.indexOf('sapphire') && pc.stones === 2 && pc.stone === lc.stone, 'another stone fed, it is the peer\'s and her two', `${lc.stone}/${lc.stones}, peer ${pc.stone}/${pc.stones}`)
+  check(blue.b > 2 * blue.r && Math.abs(blue.b - more.b) < 0.05 * more.b + 0.02 && more.b > want.r, 'glowing blue now, and brighter', blue.toArray().map((v) => v.toFixed(3)).join(' '))
+
+  sent.length = 0
+  me.x += LIVE.leashM + 5
+  step(DT)
+  const loose = sent.find((a) => a[7] === 'loose')
+  check(lc.live === null && loose !== undefined && loose[2] === lc.x && loose[11] === (lc.stone + 1) * 8 + 2, `past ${LIVE.leashM} m she loses it, and the room is told where`, JSON.stringify(loose))
+  const there = { x: lc.x, z: lc.z }
+  step(60)
+  check(lc.live === null && pc.live === null && flat(lc, there) <= lc.ring + 1e-6 && flat(pc, lc) < 1e-6, 'it wanders round the spot she left it, for the peer too', `${flat(lc, there).toFixed(1)} m off it, ${flat(pc, lc).toFixed(3)} m apart`)
+  check(lc.stones === 2 && ld.awake([]).includes(lc) && !ld.awake([], { tame: false }).includes(lc), 'still lit, and still no lithian\'s quarry')
+}
+{
+  // Unfed: her stone put away, it is let go; a peer that stops hearing of one lets it go where it was last told of.
+  const ld = make(drakes.loot), pd = make(drakes.loot)
+  let t = 7000
+  ld.update(DT, t, WATCH, 1)
+  pd.update(DT, t, WATCH, 1)
+  const lc = ld.drakes.get(home.key), pc = pd.drakes.get(home.key)
+  const me = { x: lc.x + 8, y: H + 1.6, z: lc.z }
+  const opts = { lures: [{ kind: 'lodestone', x: me.x + 1, y: H + 1.2, z: me.z, by: null }], feed: () => ({}) }
+  let last = null
+  for (let i = 0; i < 40; i++) {
+    t += DT
+    ld.update(DT, t, me, 1, opts)
+    for (const a of ld.pending()) { last = a; pd.apply([...a.slice(0, 8), 'p1', ...a.slice(9)], t) }
+    pd.update(DT, t, WATCH, 1)
+  }
+  check(lc.live !== null && pc.live !== null && lc.stones === 0, 'an ore draws it too')
+  opts.lures = []
+  t += DT
+  ld.update(DT, t, me, 1, opts)
+  const [a] = ld.pending()
+  check(lc.live === null && a !== undefined && a[7] === 'loose', 'her stone put away unfed, it is let go', JSON.stringify(a))
+  for (let i = 0; i < Math.ceil(LIVE.staleS / DT) + 2; i++) { t += DT; pd.update(DT, t, WATCH, 1) }
+  check(pc.live === null && Math.abs(pc.home.x - last[2]) < 1e-9 && Math.abs(pc.home.z - last[4]) < 1e-9, `a peer that hears nothing for ${LIVE.staleS} s lets it go where it was last told of`, `${pc.live && pc.live.mode}`)
 }
 
 console.log('\nin caves')

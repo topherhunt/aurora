@@ -1,12 +1,8 @@
-// The bone drakes: on half the dry skeleton sites (bones.js DRAKE_SHARE) the skeleton of a wingless dragon sleeps half buried, at
-// the length the skeleton there would have had. Her eye within WAKE_M of one at night wakes it with the lithians' rumble
-// (lithians.js WAKE_CUES); it looks at her, then walks about its home for good. Asleep it wears the ground's colour (bones.js
-// `ground`), which gives way to its own over the lithians' skinWake. The wake is a bit of the loot ledger (loot.js,
-// kind 'b', one place per REGION of bone tiles), so the world remembers it, and an anchor `[bd:tx,tz, T, x, y, z, aim, -1, 'wake',
-// null]` tells the room when and toward whom. Everything after is closed form in the room's clock: no client is its authority.
-// One layer serves the overworld or the cave she is in (`setWorld`; cave-bones.js builds a cave's). A lithian's blow knocks
-// one down where it stands: `[key, T, x, y, z, heading, -1, 'fell', null, aim]`, the latest fall winning; it lies DOWN_S, then
-// wakes again and wanders round the spot it fell.
+// The bone drakes (design/48-cave-creatures.md "Bone drakes"). The wake is a bit of the loot ledger (loot.js, kind 'b', one place
+// per REGION of bone tiles) and an anchor `[bd:tx,tz, T, x, y, z, aim, -1, 'wake', null]`; after it the wander is closed form in the
+// room's clock, with no authority. A lithian's blow: `[key, T, x, y, z, heading, -1, 'fell', null, aim]`, the latest fall winning.
+// One she lures (LIVE) has her client for its authority, sending `[key:t, T, x, y, z, heading, -1, 'live', null, sub, speed, glow,
+// claimT, eatT]` and a 'loose' one where she lets it go. One layer serves the overworld or her cave (`setWorld`; cave-bones.js).
 
 import THREE from '../../three-instance.js'
 import { PROP_FADE_SECONDS, dissolvesOn, getPropClock, setPropFadeTimerAt, setPropSolidAt } from '../../material.js'
@@ -20,11 +16,12 @@ import { cardPicture } from './litter-cards.js'
 import { PropArena } from './prop-arena.js'
 import { LITHIAN, WAKE_CUES } from './lithians.js'
 import { NIGHT_DAY } from './fireflies.js'
+import { GLOW, STONES, bodyGlow, breath, easeGlow, glowOf, glowSlots } from './body-glow.js'
 
 export const DRAKE_URL = 'creatures/bone-drake.glb'
 export const RESTS = ['curl', 'coil', 'sprawl', 'side']
-export const CLIPS = ['idle', 'look', 'walk', ...RESTS.flatMap((r) => [`rest-${r}`, `wake-${r}`])]
-const ONE_SHOT = new Set(['look', ...RESTS.map((r) => `wake-${r}`)])
+export const CLIPS = ['idle', 'look', 'walk', 'eat', ...RESTS.flatMap((r) => [`rest-${r}`, `wake-${r}`])]
+const ONE_SHOT = new Set(['look', 'eat', ...RESTS.map((r) => `wake-${r}`)])
 const PLANTED = new Set(['idle'])
 // Metres from her eye to its sleeping body, flat, that wake it; only while the day is darker than NIGHT_DAY.
 export const WAKE_M = 2
@@ -70,6 +67,14 @@ const RUNGS = LOD_RUNGS
 // One past its card's reach, or asleep on its card, dozes: posed, cued and woken once a DOZE_S beat of the room's clock, each on its
 // own phase. Her eye cannot wake one that far, and a peer's anchor or a blow ends its doze at once (`_wake`).
 export const DOZE_S = 1
+// Her own stone (body-glow.js STONES) within lureM of a woken one, flat, draws it at its walk until its snout is snoutM from her,
+// turning at `turn` rad/s; held within feedM plus feedK of its length of its snout feedS on end, it eats it and follows her to within
+// followM plus half its length, rumbling at a rate in `purr` every purrS while it wants one. Unfed with no stone in sight (1.3
+// lureM), or leashM from her, it is let go. Her client sends an anchor every anchorS; one not heard from for staleS is let go there.
+export const LIVE = { lureM: 15, snoutM: 1, feedM: 0.6, feedK: 0.1, feedS: 2, followM: 3, leashM: 40, turn: 1.6, anchorS: 0.5, staleS: 3, purr: [1.1, 1.2], purrS: [1.5, 3] }
+const SUBS = ['lure', 'eat', 'tame']
+// [second into the eat clip, sound, gain, rate], as lithians.js CUES.
+const EAT_CUES = [[1.0, 'rockslide2', 0.4, 1.3], [1.6, 'rockslide2', 0.35, 1.4], [2.2, 'rockslide2', 0.35, 1.3], [3.4, 'lithianGrowl', 0.6, 1.25], [3.8, 'lithianGrowl', 0.5, 1.35]]
 
 const UP = new THREE.Vector3(0, 1, 0)
 const _q = new THREE.Quaternion()
@@ -79,6 +84,7 @@ const _s = new THREE.Vector3()
 const _m = new THREE.Matrix4()
 const IDENT = new THREE.Quaternion()
 const WHITE = new THREE.Color(1, 1, 1)
+const _glow = new THREE.Color()
 const _pose = { clip: 'idle', at: 0, x: 0, z: 0, heading: 0, speed: 0, rate: 1, rise: 1 }
 const smooth = (u) => (u <= 0 ? 0 : u >= 1 ? 1 : u * u * (3 - 2 * u))
 
@@ -113,6 +119,8 @@ export class BoneDrakes {
     this.batch.name = 'v2-bone-drakes'
     scene.add(this.batch)
     this.plain = makeSettledMaterial('bone-drake')
+    this.glows = glowSlots(PUPPETS)
+    bodyGlow(this.plain, this.glows)
     this.mats = Array.from({ length: PUPPETS }, () => makePuppetMaterials('bone-drake', this.plain))
     this.materials = [this.plain, ...this.mats.flatMap((m) => [m.in, m.out])]
     this.puppets = []
@@ -121,6 +129,11 @@ export class BoneDrakes {
     // The earliest wake second the room has told of each key, and its latest fall's anchor.
     this.anchored = new Map()
     this.falls = new Map()
+    // The latest 'live' or 'loose' anchor of each key, and what each has eaten, [STONES index, count].
+    this.lives = new Map()
+    this.fed = new Map()
+    this.lures = []
+    this.feed = null
     this.outbox = []
     this.said = []
     this.treading = []
@@ -227,6 +240,7 @@ export class BoneDrakes {
     const { place: p, bit } = this.world.wakeBit(h)
     const hash = keyHash(h.key)
     if (!Array.isArray(h.ground)) throw new Error(`BoneDrakes: home ${h.key} has no ground colour`)
+    const fed = this.fed.get(h.key)
     return {
       key: h.key, home: h, hash, x: h.x, z: h.z, y: 0, heading: h.yaw, k, size: h.length, rest, place: p, bit,
       restClip: `rest-${rest}`, wakeClip: `wake-${rest}`, reach: distAt(h.length, LOD_DEG), phase: (hash32(hash, 2, 9) / 4294967296) * DOZE_S, beat: null,
@@ -234,7 +248,9 @@ export class BoneDrakes {
       tilt: new THREE.Vector3(), tiltOf: null,
       speed: 0, clip: `rest-${rest}`, cycle: 1, at: 0, rise: 0,
       // The world second it woke, -Infinity woken before anyone here saw it, null asleep; `aim` the heading it turns to, `since` when this client learnt it.
-      wakeT: null, aim: 0, since: 0, cued: 0, fallT: null,
+      wakeT: null, aim: 0, since: 0, cued: 0, fallT: null, freed: null,
+      // Its lure, feeding and following while a player has it (`_claim`), else null; what it has eaten, and its glow as drawn.
+      live: null, stone: fed === undefined ? -1 : fed[0], stones: fed === undefined ? 0 : fed[1], glow: [0, 0, 0],
       v: this.asset.gait.walk * k, ring: RING_S * this.asset.gait.walk * k,
       off: (hash % 1000) / 1000 * LEG_S, ang0: (hash32(hash, 1, 9) / 4294967296) * 2 * Math.PI, dir: hash & 1 ? 1 : -1, posts: new Map(),
       asleep: sleepTint(h.ground, new THREE.Color()), tint: new THREE.Color(),
@@ -257,6 +273,7 @@ export class BoneDrakes {
   fell(key, now, aim) {
     const c = this.drakes.get(key)
     if (!c) throw new Error(`BoneDrakes.fell: no drake ${key} here`)
+    if (c.live !== null) throw new Error(`BoneDrakes.fell: ${key} is a player's, which no lithian goes for (awake)`)
     // A dozing one stands where its last beat put it.
     this._place(c, now)
     const a = [key, now, c.x, c.y, c.z, c.heading, -1, 'fell', null, aim]
@@ -276,13 +293,17 @@ export class BoneDrakes {
   apply(anchor, now) {
     const [key, T, , , , aim, , mode, by] = anchor
     if (by === null) return
+    if (key.endsWith(':t')) return this._heardLive(anchor, now)
     if (mode === 'fell') {
       if (!Number.isFinite(T) || !Number.isFinite(anchor[9])) throw new Error(`BoneDrakes: a fall anchor with no time or aim: ${JSON.stringify(anchor)}`)
       const was = this.falls.get(key)
       if (was !== undefined && was[1] >= T) return
       this.falls.set(key, anchor)
       const c = this.drakes.get(key)
-      if (c && c.wakeT !== null) this._fall(c, anchor, now)
+      if (c && c.wakeT !== null) {
+        c.live = null
+        this._fall(c, anchor, now)
+      }
       return
     }
     if (mode !== 'wake') throw new Error(`BoneDrakes: no anchor mode ${mode}`)
@@ -293,6 +314,63 @@ export class BoneDrakes {
     const c = this.drakes.get(key)
     // One this client had down as woken long ago gives way to the room's word only while that word is fresh.
     if (c && (c.wakeT === null || (c.wakeT === -Infinity ? now - c.since < 2 : T < c.wakeT))) this._wake(c, T, aim, now)
+  }
+
+  _heardLive(a, now) {
+    const key = a[0].slice(0, -2)
+    if (a[7] !== 'live' && a[7] !== 'loose') throw new Error(`BoneDrakes: no anchor mode ${a[7]} on ${a[0]}`)
+    for (let i = 9; i < 14; i++) if (!Number.isFinite(a[i])) throw new Error(`BoneDrakes: a live anchor's field ${i} is ${a[i]}: ${JSON.stringify(a)}`)
+    const was = this.lives.get(key)
+    if (was !== undefined && was[1] > a[1]) return
+    this.lives.set(key, a)
+    this._fedFrom(key, a[11])
+    const c = this.drakes.get(key)
+    if (c && c.wakeT !== null) this._adopt(c, a, now)
+  }
+
+  /** A 'live' or 'loose' anchor on drake `c`: the earliest claim wins one held here; a loose one gives way to a later fall. */
+  _adopt(c, a, now) {
+    const L = c.live
+    if (L !== null && L.mine && (a[7] === 'loose' || a[12] >= L.T0)) return
+    if (a[7] === 'loose') {
+      const f = this.falls.get(c.key)
+      if (f === undefined || f[1] < a[1]) this._loose(c, a, now)
+      return
+    }
+    const mode = SUBS[a[9]]
+    if (mode === undefined) throw new Error(`BoneDrakes: no live mode ${a[9]} on ${a[0]}`)
+    const was = L !== null && !L.mine ? L : null
+    c.live = { mine: false, mode, T0: a[12], aT: a[1], ax: a[2], az: a[4], ah: a[5], aspeed: a[10], eatT: a[13], eatCued: was && was.eatT === a[13] ? was.eatCued : 0, purr: was ? was.purr : 0 }
+    if (was === null) { c.x = a[2]; c.z = a[4]; c.heading = a[5] }
+    if (mode === 'eat') while (c.live.eatCued < EAT_CUES.length && now - a[13] > EAT_CUES[c.live.eatCued][0] + 0.3) c.live.eatCued++
+  }
+
+  _fedFrom(key, word) {
+    const stones = word % 8, stone = Math.floor(word / 8) - 1
+    if (stones === 0) return
+    this.fed.set(key, [stone, stones])
+    const c = this.drakes.get(key)
+    if (c) { c.stone = stone; c.stones = stones }
+  }
+
+  /** Let go at anchor `a`'s spot and heading: it wanders round there, woken and lit, from `a`'s second. */
+  _loose(c, [, T, x, , z, heading], now) {
+    c.live = null
+    c.home = { ...c.home, x, z, yaw: heading }
+    c.posts.clear()
+    c.freed = T
+    c.wakeT = T - this.durations[c.wakeClip] - this.durations.look
+    c.aim = heading
+    c.since = now
+    c.cued = WAKE_CUES.length
+    c.beat = null
+  }
+
+  /** Its latest fall or player's anchor, whichever came last, once it is awake. */
+  _settle(c, now) {
+    const f = this.falls.get(c.key), l = this.lives.get(c.key)
+    if (l !== undefined && (f === undefined || l[1] > f[1])) this._adopt(c, l, now)
+    else if (f !== undefined) this._fall(c, f, now)
   }
 
   pending(into = []) {
@@ -313,9 +391,9 @@ export class BoneDrakes {
     return into
   }
 
-  /** Every drake woken and on its feet, records with key, x, y and z, into `into`: what a yeti dreads (snowmen.js) and a lithian goes for (lithians.js). */
-  awake(into) {
-    for (const c of this.drakes.values()) if (c.wakeT !== null && c.rise >= 1) into.push(c)
+  /** Every drake woken and on its feet, records with key, x, y and z, into `into`: what a yeti or a dreaper dreads (snowmen.js, dreapers.js); without `tame` none a player has or fed, as a lithian goes for (lithians.js). */
+  awake(into, { tame = true } = {}) {
+    for (const c of this.drakes.values()) if (c.wakeT !== null && c.rise >= 1 && (tame || (c.live === null && c.stones === 0))) into.push(c)
     return into
   }
 
@@ -414,13 +492,23 @@ export class BoneDrakes {
   // The frame.
   // -------------------------------------------------------------------------
 
-  /** One frame at world time `now`: `her` her eye { x, y, z } or null where she cannot wake one (under ground, indoors); `dayness` 0..1. */
-  update(dt, now, her, dayness) {
+  /**
+   * One frame at world time `now`: `her` her eye { x, y, z } or null where she cannot wake one (under ground, indoors); `dayness` 0..1;
+   * `lures` the things in hands (hands.js lures); `feed(lure)` hands one over, null if it could not.
+   */
+  update(dt, now, her, dayness, { lures = [], feed = null } = {}) {
     if (!this.asset) return this.lazy.want()
     if (!Number.isFinite(now)) throw new Error(`BoneDrakes.update needs the world time, got ${now}`)
     this.frame++
+    this.lures = lures
+    this.feed = feed
     this.treading.length = 0
-    for (const [key, c] of this.drakes) if (!this.world.homes.has(key)) { this._release(c); this.drakes.delete(key) }
+    for (const [key, c] of this.drakes) {
+      if (this.world.homes.has(key)) continue
+      if (c.live !== null && c.live.mine) this._letGo(c, now)
+      this._release(c)
+      this.drakes.delete(key)
+    }
     for (const [key, h] of this.world.homes) {
       if (this.drakes.has(key)) continue
       this.drakes.set(key, this._home(h))
@@ -428,7 +516,7 @@ export class BoneDrakes {
     const near = []
     for (const c of this.drakes.values()) {
       const beat = Math.floor((now + c.phase) / DOZE_S)
-      if (beat === c.beat && (c.lod === RUNGS || (c.lod === CARD_RUNG && c.wakeT === null && c.card >= 0 && !c.puppet))) {
+      if (beat === c.beat && c.live === null && (c.lod === RUNGS || (c.lod === CARD_RUNG && c.wakeT === null && c.card >= 0 && !c.puppet))) {
         // Dozing between its beats: measured from where it last stood, it wakes from the doze the frame its rung changes.
         if (her !== null) c.dist = Math.hypot(c.x - her.x, c.y - her.y, c.z - her.z)
         if (ladderTier(c.reach, STEPS, RUNGS, c.dist, c.lod) === c.lod) {
@@ -439,19 +527,22 @@ export class BoneDrakes {
       if (c.wakeT === null) {
         const a = this.anchored.get(c.key)
         if (a !== undefined) this._wake(c, a[0], a[1], now)
-        else if (this.loot.taken(c.place, c.bit)) this._wake(c, -Infinity, c.home.yaw, now)
+        else if (this.loot.taken(c.place, c.bit) || this.lives.has(c.key)) this._wake(c, -Infinity, c.home.yaw, now)
         else if (her !== null && dayness < NIGHT_DAY && this._within(c, her.x, her.z, WAKE_M) && this._level(c, her.y)) {
           const aim = Math.atan2(-(her.z - c.home.z), her.x - c.home.x)
           this._wake(c, now, aim, now)
           this.loot.take(c.place, c.bit)
           this.outbox.push([c.key, now, c.home.x, this.ground.heightAt(c.home.x, c.home.z), c.home.z, aim, -1, 'wake', null])
         }
-        if (c.wakeT !== null && this.falls.has(c.key)) this._fall(c, this.falls.get(c.key), now)
+        if (c.wakeT !== null) this._settle(c, now)
       }
       c.beat = beat
-      this._place(c, now)
+      if (c.live === null && c.wakeT !== null && her !== null) this._claim(c, now)
+      if (c.live !== null) this._live(c, dt, now, her)
+      else this._place(c, now)
       if (her !== null) c.dist = Math.hypot(c.x - her.x, c.y - her.y, c.z - her.z)
       this._cue(c, now)
+      if (c.live !== null) this._liveVoice(c, dt, now)
       c.lod = ladderTier(c.reach, STEPS, RUNGS, c.dist, c.lod)
       if (c.lod < RUNGS) near.push(c)
       else this._release(c)
@@ -484,7 +575,7 @@ export class BoneDrakes {
     c.x = P.x; c.z = P.z; c.heading = P.heading
     c.y = g.heightAt(c.x, c.z)
     c.cycle = this.durations[c.clip] / c.rate
-    const f = c.wakeT === null ? 0 : c.wakeT === -Infinity || c.fallT !== null ? 1 : smooth((now - c.wakeT - LITHIAN.skinWake[0]) / (LITHIAN.skinWake[1] - LITHIAN.skinWake[0]))
+    const f = c.wakeT === null ? 0 : c.wakeT === -Infinity || c.fallT !== null || c.freed !== null ? 1 : smooth((now - c.wakeT - LITHIAN.skinWake[0]) / (LITHIAN.skinWake[1] - LITHIAN.skinWake[0]))
     c.tint.copy(c.asleep).lerp(WHITE, f)
   }
 
@@ -493,10 +584,148 @@ export class BoneDrakes {
     if (c.wakeT !== null && c.wakeT > -Infinity) {
       const into = now - c.wakeT
       while (c.cued < WAKE_CUES.length && into >= WAKE_CUES[c.cued][0]) {
-        const [, sound, rate, gain] = WAKE_CUES[c.cued++]
+        const [, sound, gain, rate] = WAKE_CUES[c.cued++]
         if (c.dist < 60) this.said.push({ sound, rule: 'lithianGrowl', rate, gain, x: c.x, y: c.y + 0.25 * c.size, z: c.z })
       }
     }
+  }
+
+  // -------------------------------------------------------------------------
+  // A player's: lured, fed and following (LIVE).
+  // -------------------------------------------------------------------------
+
+  /** Her own stone in a hand within `m` of it, flat, on its floor; the nearest, or null. */
+  _lureNear(c, m) {
+    let best = null, bd = m
+    for (const l of this.lures) {
+      if (l.by !== null || !STONES.includes(l.kind) || Math.abs(l.y - c.y) > EYE_ABOVE[1]) continue
+      const d = Math.hypot(l.x - c.x, l.z - c.z)
+      if (d <= bd) { best = l; bd = d }
+    }
+    return best
+  }
+
+  /** On its feet and free, it takes to her stone within lureM: her client its authority from now. */
+  _claim(c, now) {
+    if (c.rise < 1 || this.feed === null || this._lureNear(c, LIVE.lureM) === null) return
+    c.live = { mine: true, mode: 'lure', T0: now, sent: -Infinity, eatT: 0, eatCued: 0, offer: 0, purr: 0, moving: true }
+    this._send(c, now)
+  }
+
+  _send(c, now) {
+    const L = c.live
+    L.sent = now
+    this.outbox.push([`${c.key}:t`, now, c.x, c.y, c.z, c.heading, -1, 'live', null, SUBS.indexOf(L.mode), c.speed, this._glowWord(c), L.T0, L.eatT])
+  }
+
+  _glowWord(c) { return (c.stone + 1) * 8 + c.stones }
+
+  /** Its player lets it go where it stands: the room is told. */
+  _letGo(c, now) {
+    const a = [`${c.key}:t`, now, c.x, c.y, c.z, c.heading, -1, 'loose', null, 0, 0, this._glowWord(c), c.live.T0, 0]
+    this.outbox.push(a)
+    this.lives.set(c.key, a)
+    this._loose(c, a, now)
+  }
+
+  /** A frame of one a player has: stepped here when she is ours, else eased onto her client's anchors. */
+  _live(c, dt, now, her) {
+    const L = c.live
+    if (!L.mine) {
+      if (now - L.aT > LIVE.staleS) {
+        this._loose(c, [c.key, L.aT, L.ax, 0, L.az, L.ah], now)
+        return this._place(c, now)
+      }
+      const lead = Math.min(now - L.aT, 1), tx = L.ax + Math.cos(L.ah) * L.aspeed * lead, tz = L.az - Math.sin(L.ah) * L.aspeed * lead
+      const k = Math.min(1, 4 * dt)
+      c.x += (tx - c.x) * k
+      c.z += (tz - c.z) * k
+      c.heading += swing(c.heading, L.ah) * k
+      if (L.mode === 'eat') this._pose(c, dt, 'eat', 1, 0, now - L.eatT)
+      else if (L.aspeed > 0) this._pose(c, dt, 'walk', L.aspeed / c.v, L.aspeed)
+      else this._pose(c, dt, 'idle', 1, 0)
+      return
+    }
+    const was = L.mode
+    if (L.mode === 'eat' && now - L.eatT >= this.durations.eat) L.mode = 'tame'
+    if (L.mode === 'eat') this._pose(c, dt, 'eat', 1, 0, now - L.eatT)
+    else if (her === null) this._pose(c, dt, 'idle', 1, 0)
+    else {
+      const l = this._lureNear(c, L.mode === 'lure' ? 1.3 * LIVE.lureM : LIVE.lureM)
+      if (Math.hypot(her.x - c.x, her.z - c.z) > LIVE.leashM || (l === null && c.stones === 0)) return this._letGo(c, now)
+      L.mode = l === null ? 'tame' : 'lure'
+      if (L.mode === 'lure') {
+        const fore = 0.5 * c.size, hx = c.x + Math.cos(c.heading) * fore, hz = c.z - Math.sin(c.heading) * fore, hy = c.y + 0.6 * this.asset.height * c.k
+        const off = Math.hypot(l.x - hx, l.y - hy, l.z - hz), reach = LIVE.feedM + LIVE.feedK * c.size
+        this._walkTo(c, dt, her.x, her.z, Math.hypot(her.x - hx, her.z - hz) > LIVE.snoutM)
+        L.offer = off <= reach ? L.offer + dt : 0
+        if (L.offer >= LIVE.feedS) this._eat(c, l, now)
+      } else {
+        const d = Math.hypot(her.x - c.x, her.z - c.z), stop = LIVE.followM + 0.5 * c.size
+        L.moving = d > (L.moving ? stop : stop + 1)
+        this._walkTo(c, dt, her.x, her.z, L.moving)
+      }
+    }
+    if (L.mode !== was || now - L.sent >= LIVE.anchorS) this._send(c, now)
+  }
+
+  /** Her stone held at its snout feedS: it is handed over, and it eats. */
+  _eat(c, l, now) {
+    const L = c.live, kind = STONES.indexOf(l.kind)
+    L.offer = 0
+    if (this.feed(l) === null) return
+    c.stone = kind
+    c.stones = Math.min(GLOW.most, c.stones + 1)
+    this.fed.set(c.key, [c.stone, c.stones])
+    L.mode = 'eat'
+    L.eatT = now
+    L.eatCued = 0
+    this._pose(c, 0, 'eat', 1, 0, 0)
+  }
+
+  /** Turned toward (tx, tz) at LIVE.turn, and if `go` and near enough facing it, a walk's step on dry ground no steeper than its stride climbs. */
+  _walkTo(c, dt, tx, tz, go) {
+    const s = swing(c.heading, Math.atan2(-(tz - c.z), tx - c.x))
+    c.heading += Math.sign(s) * Math.min(Math.abs(s), LIVE.turn * dt)
+    if (go && Math.abs(s) < 0.6) {
+      const v = c.v, nx = c.x + Math.cos(c.heading) * v * dt, nz = c.z - Math.sin(c.heading) * v * dt
+      if (this._dry(nx, nz) && Math.abs(this.ground.heightAt(nx, nz) - c.y) <= 1.5 * v * dt + 0.05) {
+        c.x = nx
+        c.z = nz
+        return this._pose(c, dt, 'walk', 1, v)
+      }
+    }
+    if (Math.abs(s) > 0.05) this._pose(c, dt, 'walk', TURN_STEP, 0)
+    else this._pose(c, dt, 'idle', 1, 0)
+  }
+
+  /** Its clip, rate and speed this frame, `at` the clip's second if it is set; standing, lit and level wherever it is. */
+  _pose(c, dt, clip, rate, speed, at = null) {
+    if (clip !== c.clip) { c.cue = (c.cue ?? 0) + 1; c.at = 0 } else c.at += dt * c.rate
+    if (at !== null) c.at = at
+    c.clip = clip; c.rate = rate; c.speed = speed; c.rise = 1
+    c.y = this.ground.heightAt(c.x, c.z)
+    c.cycle = this.durations[clip] / rate
+    c.tint.copy(WHITE)
+  }
+
+  /** The eat clip's crunches and contented rumbles, and while it wants her stone a rumble every LIVE.purrS, heard within 60 m. */
+  _liveVoice(c, dt, now) {
+    const L = c.live
+    if (L === null || c.dist >= 60) return
+    const y = c.y + 0.25 * c.size
+    if (L.mode === 'eat') {
+      while (L.eatCued < EAT_CUES.length && now - L.eatT >= EAT_CUES[L.eatCued][0]) {
+        const [, sound, gain, rate] = EAT_CUES[L.eatCued++]
+        this.said.push({ sound, rule: 'lithianGrowl', rate, gain, x: c.x, y, z: c.z })
+      }
+    }
+    if (L.mode !== 'lure') return
+    L.purr -= dt
+    if (L.purr > 0) return
+    const n = Math.floor(now * 4), u = (i) => hash32(c.hash, n, i) / 4294967296
+    L.purr = LIVE.purrS[0] + (LIVE.purrS[1] - LIVE.purrS[0]) * u(11)
+    this.said.push({ sound: 'lithianGrowl', rule: 'lithianGrowl', rate: LIVE.purr[0] + (LIVE.purr[1] - LIVE.purr[0]) * u(12), gain: 0.7, x: c.x, y, z: c.z })
   }
 
   /** Its matrix: lying, tilted to the ground plane under it and raised by its pose's lift, easing upright as it wakes. */
@@ -525,6 +754,7 @@ export class BoneDrakes {
         c.puppet = p
         this.batch.add(p.group)
         p.play(c.clip, c.cue, c.at)
+        glowOf(Math.max(0, c.stone), c.stones, _glow).toArray(c.glow)
       } else { this.starved++; want = -1 }
     }
     const had = c.card >= 0, card = this._card(c, want === -1)
@@ -539,6 +769,10 @@ export class BoneDrakes {
       p.step(dt)
       this._matrix(c, p.group.matrix)
       p.group.matrixWorldNeedsUpdate = true
+      const slot = this.puppets.indexOf(p)
+      easeGlow(c.glow, Math.max(0, c.stone), c.stones, dt)
+      this.glows.at.value[slot].setFromMatrixPosition(p.group.matrix)
+      this.glows.glow.value[slot].fromArray(c.glow).multiplyScalar(breath(now, c.hash))
       if (p.done) this._unpuppet(c)
     }
     if (c.speed > 0 && want !== -1) this.treading.push({ x: c.x, y: c.y, z: c.z, size: c.size, clip: c.clip, cycle: c.cycle, speed: c.speed })
@@ -580,6 +814,7 @@ export class BoneDrakes {
 
   _unpuppet(c) {
     if (!c.puppet) return
+    this.glows.at.value[this.puppets.indexOf(c.puppet)].setScalar(1e9)
     c.puppet.release()
     this.batch.remove(c.puppet.group)
     this.free.push(c.puppet)

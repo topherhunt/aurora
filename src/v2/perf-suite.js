@@ -57,16 +57,18 @@ const ANIMALS = {
   ],
 }
 
-// The default battery (27 steps, just under two minutes), every step under the ballast: a row's saving is its GPU cost down to
+// The default battery (about two minutes), every step under the ballast: a row's saving is its GPU cost down to
 // the main thread's floor (_notes/perf-ledger.md), which the `+animals` rows lower to vsync; a `+animals` row less the `animals`
 // row is that cut's GPU cost. `bare` is the frame as it ships, and its saving is the ballast.
 const GPU_GROUPS = [
   { name: 'bare', off: [], bare: true, drill: [] },
   { name: 'animals', off: ['animals'], drill: [] },
-  { name: 'trees', off: ['trees'], drill: [] },
   { name: 'trees+animals', off: ['trees', 'animals'], drill: [] },
   { name: 'solid trees+animals', off: ['treeCutout', 'animals'], drill: [] },
   { name: 'trees as cards+animals', off: ['treeMeshes', 'animals'], drill: [] },
+  // The holed LOD0 tier off: the solid LOD1 art over both mesh bands, then only over LOD0's band with cards past it.
+  { name: 'lod1 for lod0+animals', off: ['treeLod0', 'animals'], drill: [] },
+  { name: 'lod1 to lod0 edge+animals', off: ['treeLod0', 'treeLod1Far', 'animals'], drill: [] },
   { name: 'water+animals', off: ['water', 'reflections', 'animals'], drill: [] },
   { name: 'gpu stack', off: STACK, drill: [] },
   { name: 'rows', off: ROWS, drill: [], once: true },

@@ -1,6 +1,6 @@
 // Surface nets over the cave field (design/39-caves.md §4): one vertex per sign-changing voxel, one quad per sign-changing edge. Pure; runs in the cave worker.
 //
-// Each tier samples the field at its own voxel, the field told that spacing (setRes) so it skips noise too fine to show. A chunk samples past its faces and emits quads for the edges it owns, so same-tier neighbours share their seam vertices exactly (the lattice is global). Past tier 0 it also emits a skirt, one more row of cells round every face with its outer vertices pushed SKIRT_IN voxels into the rock: where tiers meet, the coarser side's skirt closes the gap behind the finer wall.
+// Each tier samples the field at its own voxel, the field told that spacing (setRes) so it skips noise too fine to show. A chunk meshes a cell past its faces and cuts the mesh at its box, so same-tier neighbours meet at the same points (the lattice is global). Where tiers meet, the two cut the wall at different places in the face plane; past tier 0 a chunk hangs a curtain from its cut edge into the rock in that plane, which fills the gap and is hidden everywhere else.
 
 import { PALETTES } from './regions.js'
 
@@ -41,23 +41,24 @@ export function chunkList(field) {
   return [...out].map((s) => s.split(',').map(Number))
 }
 
-// How far a skirt's outer vertices are pushed into the rock, in voxels of its tier.
-const SKIRT_IN = 0.5
+// How deep a curtain hangs from its rim edge at most (m): past the widest gap between two tiers' cut lines.
+const CURTAIN_M = 4
 
-// Chunk [ci, cj, ck]'s surface-nets mesh at `voxel`, sampled `P` voxels past each face (2 for a skirt): { list (primsIn), pos, index, skirt (1 per vertex in the skirt's outer row) }, or null where the chunk holds no surface.
-function surfaceNets(field, ci, cj, ck, voxel, P) {
+// Chunk [ci, cj, ck]'s surface-nets mesh at `voxel`, sampled a voxel past each face, with quads for the edges 0..last on each axis: { list (primsIn), pos, index }, or null where the chunk holds no surface.
+function surfaceNets(field, ci, cj, ck, voxel, last) {
   const CELLS = Math.round(CHUNK / voxel)
-  const S = CELLS + 2 * P + 1
-  const idx = (i, j, k) => ((k + P) * S + (j + P)) * S + (i + P)
+  const S = CELLS + 3
+  const idx = (i, j, k) => ((k + 1) * S + (j + 1)) * S + (i + 1)
   const ox = ci * CHUNK, oy = cj * CHUNK, oz = ck * CHUNK
-  const pad = voxel * (P + 1)
+  const pad = voxel * 2
   const list = field.primsIn(ox - pad, oy - pad, oz - pad, ox + CHUNK + pad, oy + CHUNK + pad, oz + CHUNK + pad)
   if (list.length === 0) return null
   const f = new Float32Array(S * S * S)
   let air = false, rock = false
-  for (let k = -P; k <= CELLS + P; k++) {
-    for (let j = -P; j <= CELLS + P; j++) {
-      for (let i = -P; i <= CELLS + P; i++) {
+  // Down each column innermost: at() keeps a column's floor bump and relief for the next sample.
+  for (let k = -1; k <= CELLS + 1; k++) {
+    for (let i = -1; i <= CELLS + 1; i++) {
+      for (let j = -1; j <= CELLS + 1; j++) {
         const v = field.at(ox + i * voxel, oy + j * voxel, oz + k * voxel, list)
         f[idx(i, j, k)] = v
         if (v < 0) air = true; else rock = true
@@ -66,14 +67,13 @@ function surfaceNets(field, ci, cj, ck, voxel, P) {
   }
   if (!air || !rock) return null
 
-  // A vertex in every cell (-P..CELLS+P-1) whose corners disagree, at the mean of its edge crossings.
+  // A vertex in every cell (-1..CELLS) whose corners disagree, at the mean of its edge crossings.
   const vid = new Int32Array(S * S * S).fill(-1)
-  const pos = [], skirt = []
+  const pos = []
   const corner = new Float32Array(8)
-  const outer = (c) => P > 1 && (c === -P || c === CELLS + P - 1)
-  for (let k = -P; k < CELLS + P; k++) {
-    for (let j = -P; j < CELLS + P; j++) {
-      for (let i = -P; i < CELLS + P; i++) {
+  for (let k = -1; k <= CELLS; k++) {
+    for (let j = -1; j <= CELLS; j++) {
+      for (let i = -1; i <= CELLS; i++) {
         let mask = 0
         for (let c = 0; c < 8; c++) {
           const v = f[idx(i + (c & 1), j + ((c >> 1) & 1), k + (c >> 2))]
@@ -97,20 +97,19 @@ function surfaceNets(field, ci, cj, ck, voxel, P) {
         }
         vid[idx(i, j, k)] = pos.length / 3
         pos.push(ox + (i + sx / n) * voxel, oy + (j + sy / n) * voxel, oz + (k + sz / n) * voxel)
-        skirt.push(outer(i) || outer(j) || outer(k) ? 1 : 0)
       }
     }
   }
 
-  // A quad across every edge whose ends disagree, from the owned ones (0..CELLS-1) out through the skirt's row, wound to face the air.
+  // A quad across every edge whose ends disagree, wound to face the air.
   const index = []
   const quad = (a, b, c, d, flip) => {
     if (a < 0 || b < 0 || c < 0 || d < 0) return
     if (flip) index.push(a, c, b, a, d, c); else index.push(a, b, c, a, c, d)
   }
-  for (let k = 1 - P; k < CELLS + P - 1; k++) {
-    for (let j = 1 - P; j < CELLS + P - 1; j++) {
-      for (let i = 1 - P; i < CELLS + P - 1; i++) {
+  for (let k = 0; k <= last; k++) {
+    for (let j = 0; j <= last; j++) {
+      for (let i = 0; i <= last; i++) {
         const v = f[idx(i, j, k)]
         const air0 = v < 0
         if (air0 !== (f[idx(i + 1, j, k)] < 0)) quad(vid[idx(i, j - 1, k - 1)], vid[idx(i, j, k - 1)], vid[idx(i, j, k)], vid[idx(i, j - 1, k)], air0)
@@ -120,7 +119,142 @@ function surfaceNets(field, ci, cj, ck, voxel, P) {
     }
   }
   if (index.length === 0) return null
-  return { list, pos, index, skirt }
+  return { list, pos, index }
+}
+
+// Mesh `m` cut to chunk [ci, cj, ck]'s box: { list, pos, index, rim, lo (the box's low corner) }, every edge the cut leaves on a face in `rim` as u, w, face (axis * 2, +1 on the high side). Neighbours at one tier cut the same triangles at the same plane, so they meet at the same points.
+function clipToBox(m, ci, cj, ck) {
+  const lo = [ci * CHUNK, cj * CHUNK, ck * CHUNK]
+  const P = m.pos, pos = P.slice(), index = [], rim = [], cuts = new Map()
+  const inside = (v) => {
+    for (let a = 0; a < 3; a++) if (P[v * 3 + a] < lo[a] || P[v * 3 + a] > lo[a] + CHUNK) return false
+    return true
+  }
+  for (let t = 0; t < m.index.length; t += 3) {
+    const tri = [m.index[t], m.index[t + 1], m.index[t + 2]]
+    if (tri.every(inside)) { index.push(...tri); continue }
+    let poly = tri.map((v) => ({ p: [P[v * 3], P[v * 3 + 1], P[v * 3 + 2]], v, on: 0 }))
+    for (let face = 0; face < 6 && poly.length >= 3; face++) {
+      const ax = face >> 1, hi = face & 1, plane = lo[ax] + hi * CHUNK
+      const keep = (q) => (hi ? q.p[ax] <= plane : q.p[ax] >= plane)
+      const out = []
+      for (let s = 0; s < poly.length; s++) {
+        const q = poly[s], r = poly[(s + 1) % poly.length]
+        if (keep(q)) { if (q.p[ax] === plane) q.on |= 1 << face; out.push(q) }
+        if (keep(q) !== keep(r)) {
+          const u = (plane - q.p[ax]) / (r.p[ax] - q.p[ax])
+          const p = [0, 1, 2].map((x) => q.p[x] + (r.p[x] - q.p[x]) * u)
+          p[ax] = plane
+          out.push({ p, v: -1, on: (q.on & r.on) | (1 << face) })
+        }
+      }
+      poly = out
+    }
+    if (poly.length < 3) continue
+    const ids = poly.map((q) => {
+      if (q.v >= 0) return q.v
+      const key = q.p.map((x) => x.toFixed(5)).join(',')
+      if (!cuts.has(key)) { cuts.set(key, pos.length / 3); pos.push(...q.p) }
+      return cuts.get(key)
+    })
+    for (let s = 1; s + 1 < ids.length; s++) if (ids[0] !== ids[s] && ids[s] !== ids[s + 1] && ids[0] !== ids[s + 1]) index.push(ids[0], ids[s], ids[s + 1])
+    for (let s = 0; s < poly.length; s++) {
+      const n = (s + 1) % poly.length, both = poly[s].on & poly[n].on
+      if (ids[s] !== ids[n]) for (let face = 0; face < 6; face++) if (both & (1 << face)) rim.push(ids[s], ids[n], face)
+    }
+  }
+  return { list: m.list, pos, index, rim, lo }
+}
+
+// Hangs a curtain from every rim edge of `m` into `m.pos` and `m.index`: a strip in the face plane, from the cut edge into the tier's own rock, which the rim bounds there (rock lies on each edge's e × outward side, as its triangle is wound to face the air). Each strip hangs CURTAIN_M or until it meets another rim edge, clipped to the face's square, whose outside belongs to other chunks. It faces out of the chunk, so it shows only through the gap where a neighbour meshed at another tier cuts the wall elsewhere. Returns, per vertex, the rim vertex whose shading it wears (-1 for its own).
+export function hangCurtains(m) {
+  const pos = m.pos, rim = m.rim, lo = m.lo, tops = []
+  const cross = (ax, ay, bx, by) => ax * by - ay * bx
+  for (let face = 0; face < 6; face++) {
+    const ax = face >> 1, b = (ax + 1) % 3, c = (ax + 2) % 3, sign = face & 1 ? 1 : -1
+    const edges = []
+    for (let r = 0; r < rim.length; r += 3) if (rim[r + 2] === face) edges.push(rim[r], rim[r + 1])
+    if (edges.length === 0) continue
+    const X = (v) => pos[v * 3 + b], Y = (v) => pos[v * 3 + c]
+    const perp = (u, w) => { const ex = X(w) - X(u), ey = Y(w) - Y(u), l = Math.hypot(ex, ey); return l < 1e-9 ? null : [(ey * sign) / l, (-ex * sign) / l] }
+    const sum = new Map()
+    for (let e = 0; e < edges.length; e += 2) {
+      const p = perp(edges[e], edges[e + 1])
+      if (p === null) continue
+      for (const v of [edges[e], edges[e + 1]]) { const q = sum.get(v) ?? [0, 0, 0]; q[0] += p[0]; q[1] += p[1]; q[2]++; sum.set(v, q) }
+    }
+    // A strip's side at a joint of two edges runs along their mean, so neighbouring strips share it; at a pinch where more edges meet, the mean can point into the air, so each strip there runs square off its own edge.
+    const side = (v, p) => {
+      const q = sum.get(v), l = Math.hypot(q[0], q[1])
+      if (q[2] !== 2 || l < 1e-6 || (q[0] * p[0] + q[1] * p[1]) / l < 0.3) return p
+      return [q[0] / l, q[1] / l]
+    }
+    for (let e = 0; e < edges.length; e += 2) {
+      const u = edges[e], w = edges[e + 1], p = perp(u, w)
+      if (p === null) continue
+      const du = side(u, p), dw = side(w, p), ux = X(u), uy = Y(u), wx = X(w), wy = Y(w), ex = wx - ux, ey = wy - uy, gx = dw[0] - du[0], gy = dw[1] - du[1]
+      let D = CURTAIN_M
+      // Converging sides would fold the strip.
+      const den = cross(du[0], du[1], -dw[0], -dw[1])
+      if (Math.abs(den) > 1e-12) { const s = cross(ex, ey, -dw[0], -dw[1]) / den, r = cross(du[0], du[1], ex, ey) / den; if (s > 1e-4 && r > 1e-4) D = Math.min(D, s, r) }
+      // The strip swept to depth s first meets another edge at one of that edge's ends or where it crosses a side.
+      const sideHit = (ox, oy, dx, dy, px, py, qx, qy) => {
+        const sx = qx - px, sy = qy - py, d = cross(dx, dy, sx, sy)
+        if (Math.abs(d) < 1e-12) return Infinity
+        const s = cross(px - ox, py - oy, sx, sy) / d, r = cross(px - ox, py - oy, dx, dy) / d
+        return s > 1e-4 && r >= 0 && r <= 1 ? s : Infinity
+      }
+      // Depth at which the strip reaches point v: solve v = u + t e + s (du + t (dw - du)) for t in [0, 1].
+      const endHit = (v) => {
+        const rx = X(v) - ux, ry = Y(v) - uy, A = -cross(ex, ey, gx, gy), B = cross(rx, ry, gx, gy) - cross(ex, ey, du[0], du[1]), C = cross(rx, ry, du[0], du[1])
+        let ts = []
+        if (Math.abs(A) > 1e-12) { const q = B * B - 4 * A * C; if (q >= 0) ts = [(-B - Math.sqrt(q)) / (2 * A), (-B + Math.sqrt(q)) / (2 * A)] } else if (Math.abs(B) > 1e-12) ts = [-C / B]
+        let best = Infinity
+        for (const t of ts) {
+          if (t < -1e-9 || t > 1 + 1e-9) continue
+          const dx = du[0] + t * gx, dy = du[1] + t * gy, s = ((rx - t * ex) * dx + (ry - t * ey) * dy) / (dx * dx + dy * dy)
+          if (s > 1e-4) best = Math.min(best, s)
+        }
+        return best
+      }
+      const minX = Math.min(ux, wx, ux + du[0] * D, wx + dw[0] * D), maxX = Math.max(ux, wx, ux + du[0] * D, wx + dw[0] * D)
+      const minY = Math.min(uy, wy, uy + du[1] * D, wy + dw[1] * D), maxY = Math.max(uy, wy, uy + du[1] * D, wy + dw[1] * D)
+      for (let o = 0; o < edges.length; o += 2) {
+        if (o === e) continue
+        const a0 = edges[o], a1 = edges[o + 1], px = X(a0), py = Y(a0), qx = X(a1), qy = Y(a1)
+        if (Math.max(px, qx) < minX || Math.min(px, qx) > maxX || Math.max(py, qy) < minY || Math.min(py, qy) > maxY) continue
+        if (a0 !== u && a0 !== w) D = Math.min(D, endHit(a0))
+        if (a1 !== u && a1 !== w) D = Math.min(D, endHit(a1))
+        D = Math.min(D, sideHit(ux, uy, du[0], du[1], px, py, qx, qy), sideHit(wx, wy, dw[0], dw[1], px, py, qx, qy))
+      }
+      if (D < 0.05) continue
+      // Wound so the strip faces out through its face.
+      let poly = [[ux, uy, u], [wx, wy, w], [wx + dw[0] * D, wy + dw[1] * D, -1], [ux + du[0] * D, uy + du[1] * D, -1]]
+      if (cross(ex, ey, du[0], du[1]) * sign <= 0) poly.reverse()
+      for (const [k, lim, hi] of [[0, lo[b], 0], [0, lo[b] + CHUNK, 1], [1, lo[c], 0], [1, lo[c] + CHUNK, 1]]) {
+        const keep = (q) => (hi ? q[k] <= lim : q[k] >= lim), next = []
+        for (let s = 0; s < poly.length; s++) {
+          const q = poly[s], r = poly[(s + 1) % poly.length]
+          if (keep(q)) next.push(q)
+          if (keep(q) !== keep(r)) { const f = (lim - q[k]) / (r[k] - q[k]), x = [q[0] + (r[0] - q[0]) * f, q[1] + (r[1] - q[1]) * f, -1]; x[k] = lim; next.push(x) }
+        }
+        poly = next
+      }
+      if (poly.length < 3) continue
+      const ids = poly.map(([x, y, v]) => {
+        if (v >= 0) return v
+        tops.push(Math.hypot(x - ux, y - uy) <= Math.hypot(x - wx, y - wy) ? u : w)
+        const q = [0, 0, 0]
+        q[ax] = pos[u * 3 + ax]; q[b] = x; q[c] = y
+        pos.push(...q)
+        return pos.length / 3 - 1
+      })
+      for (let s = 1; s + 1 < ids.length; s++) m.index.push(ids[0], ids[s], ids[s + 1])
+    }
+  }
+  const top = new Int32Array(pos.length / 3).fill(-1)
+  top.set(tops, top.length - tops.length)
+  return top
 }
 
 /**
@@ -128,17 +262,23 @@ function surfaceNets(field, ci, cj, ck, voxel, P) {
  * Null where the tier has no surface, else { position, normal, color, glow, day, index, parts } typed arrays, the triangles grouped by region and `parts` holding [region, first index, index count] for each group.
  */
 export function meshTier(field, ci, cj, ck, lights, lod) {
-  return tierNets(field, ci, cj, ck, lod, (m) => shade(field, m.list, lights, ci * CHUNK, cj * CHUNK, ck * CHUNK, m.pos, m.index, m.skirt, SKIRT_IN * LODS[lod].voxel))
+  return tierNets(field, ci, cj, ck, lod, (m) => {
+    // She always stands on the finer side of a seam between tiers (tiers go by distance, and face neighbours span the same box across it), so only the coarser side's curtain is ever seen, and tier 0 is never the coarser side.
+    const top = lod === 0 ? new Int32Array(m.pos.length / 3).fill(-1) : hangCurtains(m)
+    return shade(field, m.list, lights, ci * CHUNK, cj * CHUNK, ck * CHUNK, m.pos, m.index, top)
+  })
 }
 
-/** Tier `lod`'s lattice of chunk [ci, cj, ck] before shading, { list, pos, index, skirt (a flag per vertex) }, handed to `then` with the field still read at the tier's spacing; null where it has no surface. */
+/** Tier `lod`'s mesh of chunk [ci, cj, ck] cut to its box, before curtains and shading, { list, pos (every lattice vertex, cut away or not, then the cut points), index, rim, lo }, handed to `then` with the field still read at the tier's spacing; null where it has no surface. */
 export function tierNets(field, ci, cj, ck, lod, then = (m) => m) {
   const voxel = LODS[lod].voxel
   // Tier 0 reads the full field, which she walks on and the chalk is drawn on.
   field.setRes(lod === 0 ? 0 : voxel)
   try {
-    const m = surfaceNets(field, ci, cj, ck, voxel, lod === 0 ? 1 : 2)
-    return m === null ? null : then(m)
+    const m = surfaceNets(field, ci, cj, ck, voxel, Math.round(CHUNK / voxel))
+    if (m === null) return null
+    const cut = clipToBox(m, ci, cj, ck)
+    return cut.index.length === 0 ? null : then(cut)
   } finally {
     field.setRes(0)
   }
@@ -149,9 +289,9 @@ export function meshChunk(field, ci, cj, ck, lights) {
   return LODS.map((_, lod) => meshTier(field, ci, cj, ck, lights, lod))
 }
 
-/** The triangles tier 0 draws for chunk [ci, cj, ck], { pos, index } plain arrays in cave-local metres, or null where it draws none. */
+/** Tier 0's surface for chunk [ci, cj, ck] as she walks it, uncut: the edges it owns, reaching a cell past its low faces so neighbours overlap. { pos, index } plain arrays in cave-local metres, or null where it has none. */
 export function drawnSurface(field, ci, cj, ck) {
-  const m = surfaceNets(field, ci, cj, ck, LODS[0].voxel, 1)
+  const m = surfaceNets(field, ci, cj, ck, LODS[0].voxel, Math.round(CHUNK / LODS[0].voxel) - 1)
   return m === null ? null : { pos: m.pos, index: m.index }
 }
 
@@ -204,8 +344,8 @@ export function rockAt(field, x, y, z, near, out, list) {
   return region
 }
 
-// Keeps only the vertices a triangle uses, shades them (rockAt), and pushes the skirt's outer ones `push` metres into the rock.
-function shade(field, list, lights, ox, oy, oz, pos, index, skirt, push) {
+// Keeps only the vertices a triangle uses and shades them (rockAt); a vertex with a `top` wears its shading.
+function shade(field, list, lights, ox, oy, oz, pos, index, top) {
   const used = new Uint8Array(pos.length / 3)
   for (const v of index) used[v] = 1
   const remap = new Int32Array(used.length).fill(-1)
@@ -224,9 +364,15 @@ function shade(field, list, lights, ox, oy, oz, pos, index, skirt, push) {
     if (o < 0) continue
     const x = pos[v * 3], y = pos[v * 3 + 1], z = pos[v * 3 + 2]
     position[o * 3] = x; position[o * 3 + 1] = y; position[o * 3 + 2] = z
+    if (top[v] >= 0) {
+      const t = remap[top[v]]
+      regionOf[o] = regionOf[t]
+      for (const a of [normal, color, glow]) a.copyWithin(o * 3, t * 3, t * 3 + 3)
+      day[o] = day[t]
+      continue
+    }
     regionOf[o] = rockAt(field, x, y, z, near, rock, list)
     normal.set(rock.subarray(0, 3), o * 3)
-    if (skirt[v]) { position[o * 3] -= rock[0] * push; position[o * 3 + 1] -= rock[1] * push; position[o * 3 + 2] -= rock[2] * push }
     color.set(rock.subarray(3, 6), o * 3)
     glow.set(rock.subarray(6, 9), o * 3)
     day[o] = rock[9]

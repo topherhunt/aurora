@@ -156,8 +156,17 @@ console.log("a peer's ride")
   const spawned = []
   W._scan = WildStriders.prototype._scan
   W._spawn = (k) => spawned.push(k)
+  W.scanned = { x: 0, z: 0, at: -Infinity }
   W._scan(0, 0)
   check(spawned.length > 0 && !spawned.includes(key), 'and is never spawned again', `${spawned.length} others spawned`)
+  const first = spawned.length
+  W._scan(0, 0)
+  const idle = spawned.length
+  W._scan(WILD.rescan.m, 0)
+  const moved = spawned.length
+  W.now += WILD.rescan.s
+  W._scan(WILD.rescan.m, 0)
+  check(idle === first && moved > idle && spawned.length > moved, 'the homes are looked over again only once she has moved WILD.rescan.m or WILD.rescan.s has passed', `${first}, ${idle}, ${moved}, ${spawned.length}`)
   W.apply([`ws:${key}`, 101, 10, 0, 5, 0, -1, 'shy', 'peer', 1.5, 0, 1, 0, 90, 0, 0, 100.5], 101)
   check(!W.live.has(key), "nor brought back by a peer's anchor")
   const X = quiet(room())

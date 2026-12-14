@@ -35,7 +35,7 @@ function layer(trusted) {
   S.walkV = 1
   S.runV = 4
   S._say = S._chirp = S._rehome = S._graze = S._lookAt = () => {}
-  S._open = () => true
+  S._open = (m, x, z) => { S.openY = S.walk.heightAt(x, z, m.pose.y); return true }
   // Its jowl a metre ahead of it and 1.5 m up, its body 2 m long.
   S.inner = { asset: { sizeM: 2 / 1.5 }, bites: () => false, jowl: (m, out) => out.set(m.pose.x + Math.cos(m.pose.heading), 1.5, m.pose.z - Math.sin(m.pose.heading)) }
   const m = { key: 'k', by: null, state: 'calm', t: 0, cue: 0, since: 0, aim: 0, singe: 0, dash: { wob: 0, left: 0 }, dist: 1, sendAt: 0, moving: false, want: { yaw: 0, pitch: 0, roll: 0 }, pose: { x: 0, y: 0, z: 0, heading: 0, size: 1.5, speed: 0, clip: 'idle', cue: 0, swim: false } }

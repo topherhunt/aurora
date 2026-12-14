@@ -330,8 +330,13 @@ export class Striders {
     }
     // Heard as far as the puppets reached before the card rung took tier 3's span.
     if (want === -1 && !(card && m.dist <= base * LOD_STEP ** (LOD_RUNGS - 1))) return
-    Object.assign(m.tread, { x: pose.x, y: pose.y, z: pose.z, size: this.asset.sizeM * pose.size, clip: pose.clip, cycle: this.clipS.get(clip) / Math.abs(scale), speed: Math.abs(pose.speed) })
-    if (!pose.swim) this.treading.push(m.tread)
+    const tread = m.tread
+    tread.x = pose.x; tread.y = pose.y; tread.z = pose.z
+    tread.size = this.asset.sizeM * pose.size
+    tread.clip = pose.clip
+    tread.cycle = this.clipS.get(clip) / Math.abs(scale)
+    tread.speed = Math.abs(pose.speed)
+    if (!pose.swim) this.treading.push(tread)
     if (pose.clip === 'fidget' && m.heard !== pose.cue) this.say('striderFlutter', pose)
     m.heard = pose.cue
     if ((m.call -= dt) <= 0) {

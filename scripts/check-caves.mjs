@@ -10,7 +10,7 @@ import { columnAt, MUSH_FOOT } from '../src/v2/caves/props.js'
 import { CaveWalk } from '../src/v2/caves/walk.js'
 import { streamAt } from '../src/v2/caves/water.js'
 import { WalkSurface } from '../src/v2/walk.js'
-import { chunkList, meshChunk, meshTier, tierNets, drawnSurface, CHUNK, LODS, CULL_M, drawnLod, drawnRegions, chunkGap } from '../src/v2/caves/mesh.js'
+import { chunkList, meshChunk, meshTier, tierNets, hangCurtains, drawnSurface, CHUNK, LODS, CULL_M, drawnLod, drawnRegions, chunkGap } from '../src/v2/caves/mesh.js'
 import { CaveRoom } from '../src/v2/render/cave-room.js'
 import { mulberry32 } from '../src/sim/mathx.js'
 import { Surface } from '../src/v2/caves/surface.js'
@@ -31,6 +31,9 @@ import { readShippedLadder } from './lib/gen-prop-node.mjs'
 import { Fish } from '../src/v2/render/fish.js'
 
 const FISH_ASSETS = JSON.parse(readFileSync(new URL('../public/fauna/fish.json', import.meta.url), 'utf8'))
+// Six points spread over a triangle, as weights on its two edges from the first corner.
+const STRAY_SAMPLES = [[1 / 9, 1 / 9], [4 / 9, 1 / 9], [7 / 9, 1 / 9], [1 / 9, 4 / 9], [4 / 9, 4 / 9], [1 / 9, 7 / 9]]
+const FIN_M2 = 5
 
 let failures = 0
 const check = (ok, label, detail = '') => {
@@ -38,15 +41,22 @@ const check = (ok, label, detail = '') => {
   console.log(`${ok ? '  ok  ' : ' FAIL '} ${label}${detail ? `   ${detail}` : ''}`)
 }
 
-// tierNets' lattice vertices, the skirt's left out, in the layer of cells just below plane `face` on axis `ax`, keyed by cell and as drawn (float32); a vertex on a cell boundary, whose cell is ambiguous, is left out too.
+// tierNets' lattice vertices in the layer of cells just below plane `face` on axis `ax`, keyed by cell and as drawn (float32); a vertex on a cell boundary, whose cell is ambiguous, is left out.
 function seamCells(m, ax, face, lod) {
   const voxel = LODS[lod].voxel, out = new Map()
   for (let v = 0; v < m.pos.length; v += 3) {
     const c = [0, 1, 2].map((a) => m.pos[v + a] / voxel)
-    if (m.skirt[v / 3] || c.some((q) => Math.abs(q - Math.round(q)) < 1e-4) || Math.floor(c[ax]) !== face / voxel - 1) continue
+    if (c.some((q) => Math.abs(q - Math.round(q)) < 1e-4) || Math.floor(c[ax]) !== face / voxel - 1) continue
     out.set(c.map(Math.floor).join(','), [0, 1, 2].map((a) => Math.fround(m.pos[v + a])).join(','))
   }
   return out
+}
+
+// The points where tierNets' triangles are cut at plane `face` on axis `ax`, each [x, y, z].
+function cutPoints(m, ax, face) {
+  const out = new Set()
+  for (const v of m.index) if (m.pos[v * 3 + ax] === face) out.add(v)
+  return [...out].map((v) => [m.pos[v * 3], m.pos[v * 3 + 1], m.pos[v * 3 + 2]])
 }
 
 // Whether a ray from `o` along unit `d` meets one of the triangles in `T` (flat xyz, nine to a triangle) within `tmax`.
@@ -409,12 +419,15 @@ for (const sys of SYSTEMS) {
   const t2 = performance.now()
   let tris = 0
   const chunks = [], held = new Map()
+  let outside = 0
   for (const [i, j, k] of chunkList(field)) {
     const c = { x: (i + 0.5) * CHUNK, y: (j + 0.5) * CHUNK, z: (k + 0.5) * CHUNK, lods: LODS.map(() => null) }
     const tiers = meshChunk(field, i, j, k, cave.lights)
     held.set(`${i},${j},${k}`, tiers.map((m) => m !== null))
     tiers.forEach((m, lod) => {
       if (m === null) return
+      const P = m.position, lo = [i * CHUNK, j * CHUNK, k * CHUNK]
+      for (let v = 0; v < P.length; v += 3) if ([0, 1, 2].some((x) => P[v + x] < lo[x] - 1e-3 || P[v + x] > lo[x] + CHUNK + 1e-3)) outside++
       c.lods[lod] = new Map()
       for (let p = 0; p < m.parts.length; p += 3) c.lods[lod].set(m.parts[p], m.parts[p + 2] / 3)
       if (lod === 0) tris += m.index.length / 3
@@ -422,11 +435,52 @@ for (const sys of SYSTEMS) {
     chunks.push(c)
   }
   const meshMs = performance.now() - t2
+  check(outside === 0, `${tag}: every tier's surface, curtains included, stays in its chunk's box`, `${outside} vertices outside`)
   {
-    // Same-tier neighbours sample one lattice, so a seam cell both place a vertex in holds the same vertex in each: over a sample of neighbouring pairs.
+    // A curtain on its own tier's air side shows as a fin from the finer side. Rock lies on each rim edge's e × outward side, and at an edge's end on the side of its edges' summed normals; within half a metre of the rim that nearest-edge test wavers at pinches, so only farther area counts. Every fifth chunk.
+    let fin = 0
+    chunkList(field).forEach((c, n) => {
+      if (n % 5 !== 0) return
+      const lo = c.map((q) => q * CHUNK)
+      for (let lod = 1; lod < LODS.length; lod++) {
+        tierNets(field, ...c, lod, (m) => {
+          const rim = [...m.rim], from = m.index.length
+          hangCurtains(m)
+          const P = (v) => [m.pos[v * 3], m.pos[v * 3 + 1], m.pos[v * 3 + 2]]
+          for (let t = from; t < m.index.length; t += 3) {
+            const [A, B, C] = [0, 1, 2].map((q) => P(m.index[t + q])), ax = [0, 1, 2].find((x) => A[x] === B[x] && A[x] === C[x])
+            const face = ax * 2 + (A[ax] === lo[ax] ? 0 : 1), b = (ax + 1) % 3, d = (ax + 2) % 3, sign = face & 1 ? 1 : -1
+            const area = Math.abs((B[b] - A[b]) * (C[d] - A[d]) - (B[d] - A[d]) * (C[b] - A[b])) / 2, normal = new Map()
+            for (let e = 0; e < rim.length; e += 3) {
+              if (rim[e + 2] !== face) continue
+              const U = P(rim[e]), W = P(rim[e + 1]), l = Math.hypot(W[b] - U[b], W[d] - U[d])
+              for (const v of [rim[e], rim[e + 1]]) { const q = normal.get(v) ?? [0, 0]; q[0] += ((W[d] - U[d]) * sign) / l; q[1] -= ((W[b] - U[b]) * sign) / l; normal.set(v, q) }
+            }
+            for (const [s0, s1] of STRAY_SAMPLES) {
+              const q = [0, 1, 2].map((x) => A[x] + s0 * (B[x] - A[x]) + s1 * (C[x] - A[x]))
+              let best = Infinity, side = 0
+              for (let e = 0; e < rim.length; e += 3) {
+                if (rim[e + 2] !== face) continue
+                const U = P(rim[e]), W = P(rim[e + 1]), ex = W[b] - U[b], ey = W[d] - U[d], k = ((q[b] - U[b]) * ex + (q[d] - U[d]) * ey) / (ex * ex + ey * ey)
+                const kc = Math.max(0, Math.min(1, k)), dx = q[b] - U[b] - kc * ex, dy = q[d] - U[d] - kc * ey, dist = Math.hypot(dx, dy)
+                if (dist >= best) continue
+                const nv = k <= 0 ? normal.get(rim[e]) : k >= 1 ? normal.get(rim[e + 1]) : [ey * sign, -ex * sign]
+                best = dist
+                side = dx * nv[0] + dy * nv[1]
+              }
+              if (side < 0 && best > 0.5) fin += area / STRAY_SAMPLES.length
+            }
+          }
+        })
+      }
+    })
+    check(fin < FIN_M2, `${tag}: no curtain hangs on its own tier's air side`, `${fin.toFixed(2)} m2 in every fifth chunk`)
+  }
+  {
+    // Same-tier neighbours sample one lattice, so a seam cell both place a vertex in holds the same vertex in each, and both cut it at the face at the same points: over a sample of neighbouring pairs.
     const rand = mulberry32(sys.seed + 1)
     const keys = [...held.keys()]
-    let shared = 0, split = 0
+    let shared = 0, split = 0, cuts = 0, unmatched = 0
     for (let tries = 0; tries < 120; tries++) {
       const a = keys[Math.floor(rand() * keys.length)].split(',').map(Number), ax = Math.floor(rand() * 3), b = [...a]
       b[ax]++
@@ -436,12 +490,16 @@ for (const sys of SYSTEMS) {
         if (ma === null || mb === null) continue
         const mine = seamCells(ma, ax, b[ax] * CHUNK, lod), theirs = seamCells(mb, ax, b[ax] * CHUNK, lod)
         for (const [cell, v] of mine) if (theirs.has(cell)) { shared++; if (theirs.get(cell) !== v) split++ }
+        const pa = cutPoints(ma, ax, b[ax] * CHUNK), pb = cutPoints(mb, ax, b[ax] * CHUNK)
+        cuts += pa.length + pb.length
+        for (const [x, y] of [[pa, pb], [pb, pa]]) for (const p of x) if (!y.some((q) => Math.hypot(q[0] - p[0], q[1] - p[1], q[2] - p[2]) < 1e-4)) unmatched++
       }
     }
     check(shared > 1000 && split === 0, `${tag}: neighbouring chunks at one tier share every seam vertex exactly`, `${split} of ${shared} differ`)
+    check(cuts > 1000 && unmatched === 0, `${tag}: neighbouring chunks at one tier cut the wall at their face at the same points`, `${unmatched} of ${cuts} unmatched`)
   }
   {
-    // Rays from the air that meet the true wall at a seam, through both chunks' meshes: where tiers meet, the coarser side's skirt lets no more slip through than a seam of the coarser tier alone does (what slips there is its own coarseness, not a crack), give or take SLACK rays of sampling noise. Unskirted, a mixed seam let about 30 more of every 500 through.
+    // Rays from the air that meet the true wall at a seam, through both chunks' meshes: where tiers meet, the curtains let no more slip through than a seam of the coarser tier alone does (what slips there is its own coarseness, not a crack), give or take SLACK rays of sampling noise. Only rays from the finer side count, the side she always stands on (design/39 §4).
     const rand = mulberry32(sys.seed)
     const keys = [...held.keys()], pairs = []
     for (let tries = 0; tries < 4000 && pairs.length < 12; tries++) {
@@ -458,23 +516,25 @@ for (const sys of SYSTEMS) {
         while (s < 8 && field.at(o[0] + d[0] * s, o[1] + d[1] * s, o[2] + d[2] * s) <= 0) s += 0.05
         const w = o.map((q, x) => q + d[x] * s)
         if (s >= 8 || Math.abs(w[ax] - face) > 1 || [0, 1, 2].some((q) => q !== ax && (w[q] < lo[q] + 2 || w[q] > lo[q] + CHUNK - 2))) continue
-        rays.push({ o, d, s })
+        rays.push({ o, d, s, low: o[ax] < face })
       }
       if (rays.length >= 20) pairs.push({ a, b, rays })
     }
-    const slipped = (ta, tb) => {
+    const slipped = (ta, tb, low) => {
       let n = 0
       for (const p of pairs) {
         const T = flatTris(meshTier(field, ...p.b, cave.lights, tb), flatTris(meshTier(field, ...p.a, cave.lights, ta), []))
-        for (const r of p.rays) if (!rayHits(T, r.o, r.d, r.s + 12)) n++
+        for (const r of p.rays) if (r.low === low && !rayHits(T, r.o, r.d, r.s + 12)) n++
       }
       return n
     }
     const SLACK = 3
     const worse = []
     for (let l = 1; l < LODS.length; l++) {
-      const alone = slipped(l, l)
-      for (const [ta, tb] of [[l - 1, l], [l, l - 1]]) { const mixed = slipped(ta, tb); if (mixed > alone + SLACK) worse.push(`${ta}|${tb} ${mixed} > ${l}|${l} ${alone} rays`) }
+      for (const [ta, tb] of [[l - 1, l], [l, l - 1]]) {
+        const low = ta < tb, mixed = slipped(ta, tb, low), alone = slipped(l, l, low)
+        if (mixed > alone + SLACK) worse.push(`${ta}|${tb} ${mixed} > ${l}|${l} ${alone} rays`)
+      }
     }
     check(pairs.length >= 6 && worse.length === 0, `${tag}: where tiers meet, rays slip through no more than at a seam of the coarser tier alone`, worse.length > 0 ? worse.join('; ') : `${pairs.length} seams, ${pairs.reduce((a, p) => a + p.rays.length, 0)} rays`)
   }

@@ -7,13 +7,13 @@ import { swing } from '../../sim/score.js'
 import { buildNet, pastMouths } from '../caves/route.js'
 import { columnAt } from '../caves/props.js'
 import { rayRock } from '../caves/chalk.js'
-import { GEMS, ORES } from '../caves/veins.js'
 import { FRESH_S, caveKey, checkAnchor, parseCaveKey } from '../cave-host.js'
 import { PALETTES } from '../caves/regions.js'
 import { ROCK_TILE_MEAN } from '../../textures.js'
 import { CRITTER_GLB } from './critters.js'
 import { loadSkinnedAsset, makePuppetMaterials, makeSettledMaterial } from './puppet.js'
 import { makePuppet } from './baked-puppet.js'
+import { GLOW, STONES, bodyGlow, breath, easeGlow, glowOf, glowSlots } from './body-glow.js'
 import { snap } from '../creature-net.js'
 import { Stalkers, TICK_S, dryWays, nearWay, wet, within } from './stalkers.js'
 
@@ -56,13 +56,15 @@ export const LITHIAN = {
   chargeK: 1.8,
   chargeS: 20,
   spareS: 30,
-  // An ore or gem in a player's hand it sees within lureM draws it at lureK of its pace, rumbling at a rate in purr every purrS, until its head is within feedM plus feedK of its length of the stone; fed, it follows its feeder to within followM plus half its length.
+  // A stone (body-glow.js STONES) in a player's hand it sees within lureM has it make for them at its pace, rumbling at a rate in purr every purrS, until its snout is snoutM from them;
+  // held within feedM plus feedK of its length of its snout feedS on end, it eats it, glows (body-glow.js) and follows its feeder to within followM plus half its length.
   lureM: 15,
-  lureK: 0.6,
   purr: [1.1, 1.2],
-  purrS: [3, 6],
+  purrS: [1.5, 3],
+  snoutM: 1,
   feedM: 0.6,
   feedK: 0.1,
+  feedS: 2,
   followM: 3,
 }
 export const RESTS = ['curl', 'mound', 'slab']
@@ -77,7 +79,7 @@ const CUES = {
   ...Object.fromEntries(RESTS.map((r) => [`wake-${r}`, WAKE_CUES])),
   ...Object.fromEntries(RESTS.map((r) => [`settle-${r}`, [[1.2, 'rockslide1', 0.45, 0.55]]])),
   growl: [[0.85, 'lithianGrowl', 1, 1]],
-  eat: [[1.7, 'rockslide2', 0.35, 1.6], [2.3, 'rockslide2', 0.3, 1.7], [2.9, 'rockslide2', 0.3, 1.6]],
+  eat: [[1.7, 'rockslide2', 0.35, 1.6], [2.3, 'rockslide2', 0.3, 1.7], [2.9, 'rockslide2', 0.3, 1.6], [3.5, 'lithianGrowl', 0.6, 1.25], [3.9, 'lithianGrowl', 0.5, 1.35]],
 }
 // The growl clip as its roar at a drake, and as its blow, which lands STRIKE_S in, at the lunge.
 const RAGE_CUES = [[0.1, 'lithianGrowl', 0.8, 0.6], [0.85, 'roar', 1, 0.62, 'lithianRoar']]
@@ -86,7 +88,7 @@ const STRIKE_CUES = [[STRIKE_S, 'rockslide1', 0.9, 0.8]]
 const cuesOf = (d) => (d.state === 'rage' ? RAGE_CUES : d.state === 'strike' ? STRIKE_CUES : CUES[d.clip] ?? null)
 // States in which it notices a drake or a stone held out.
 const NOTICING = new Set(['wander', 'pause', 'return', 'tame'])
-const LURES = new Set([...GEMS, ...ORES])
+const LURES = new Set(STONES)
 // The wake's last seconds, in which its body comes round to her.
 const TURN_S = 2.2
 const SHADE = [0.85, 1.12]
@@ -96,6 +98,7 @@ const _quat = new THREE.Quaternion()
 const _pos = new THREE.Vector3()
 const _pose = { x: 0, y: 0, z: 0, h: 0 }
 const _scl = new THREE.Vector3()
+const _glow = new THREE.Color()
 
 const wallS = () => performance.now() / 1000
 const ease = ([a, b], t) => { const f = Math.min(1, Math.max(0, (t - a) / (b - a))); return f * f * (3 - 2 * f) }
@@ -277,6 +280,8 @@ export class Lithians extends Stalkers {
     for (const s of this.stoneMats) this.materials.push(s.plain)
     this.slots = { at: { value: Array.from({ length: MAX_DRAWN }, () => new THREE.Vector3()) }, lit: { value: Array.from({ length: MAX_DRAWN }, () => new THREE.Vector3()) } }
     for (const m of [this.plain, ...this.stoneMats.map((s) => s.plain)]) rockLit(m, this.slots)
+    this.glows = glowSlots(MAX_DRAWN, this.slots.at)
+    bodyGlow(this.plain, this.glows)
     this.mouth = { value: new THREE.Vector2(-1, -1) }
     for (const m of [this.plain, ...this.puppetMats.flatMap((p) => [p.in, p.out])]) features(m, this.mouth, false)
     for (const s of this.stoneMats) features(s.plain, this.mouth, true)
@@ -342,8 +347,9 @@ export class Lithians extends Stalkers {
       size: home.size, rest: home.rest, palette: home.palette, state: 'rest', clip: `rest-${home.rest}`, clipAt: 0,
       from: -1, to: home.at, path: [this._post(home.at)],
       mps: 0, woke: false, stirredAt: 0, cues: null, cued: 0,
-      // The drake it is after (its site's index, -1 none) and those it has struck lately, by index; whether it was fed, and follows d.prey; seconds to its next contented rumble.
-      foe: -1, spared: new Map(), tamed: false, purr: 0,
+      // The drake it is after (its site's index, -1 none) and those it has struck lately, by index; whether it was fed, and follows d.prey; seconds to its next contented rumble;
+      // the stones it has eaten and the last one's STONES index (-1 none), its glow as drawn, and how long her stone has been held at its snout.
+      foe: -1, spared: new Map(), tamed: false, purr: 0, stones: 0, stone: -1, glow: [0, 0, 0], offer: 0,
       mutter: L.mutterS[0] + (L.mutterS[1] - L.mutterS[0]) * rand(),
       shade: SHADE[0] + (SHADE[1] - SHADE[0]) * rand(),
       puppet: null, lit: [0, 0, 0], litTo: [0, 0, 0], litAt: -Infinity, body: { x, y, z, size: home.size, clip: 'stomp', cycle: 1, speed: 0 },
@@ -356,7 +362,7 @@ export class Lithians extends Stalkers {
     for (const d of this.list) {
       if (!d.woke) continue
       const { x, y, z, h } = this._at(d, _pose)
-      kept.set(d.id, { x, y, z, h, way: d.way, from: d.from, to: d.to, stirredAt: d.stirredAt, asleep: d.state === 'rest' || d.state === 'settle' })
+      kept.set(d.id, { x, y, z, h, way: d.way, from: d.from, to: d.to, stirredAt: d.stirredAt, asleep: d.state === 'rest' || d.state === 'settle', stones: d.stones, stone: d.stone })
     }
     this.woken.set(this.plan.seed, kept)
   }
@@ -372,6 +378,8 @@ export class Lithians extends Stalkers {
       d.way = k.way; d.from = k.from; d.to = k.to; d.path = [this._post(k.to)]
       d.woke = true
       d.stirredAt = k.stirredAt
+      d.stones = k.stones
+      d.stone = k.stone
       if (k.asleep || now - k.stirredAt >= LITHIAN.sleepS) this._play(d, `rest-${d.rest}`, 0)
       else this._wander(d)
     }
@@ -456,10 +464,17 @@ export class Lithians extends Stalkers {
       }
       const k2 = Math.min(1, dt / LIT_S)
       for (let c = 0; c < 3; c++) d.lit[c] += (d.litTo[c] - d.lit[c]) * k2
+      if (fresh) glowOf(Math.max(0, d.stone), d.stones, _glow).toArray(d.glow)
+      else easeGlow(d.glow, Math.max(0, d.stone), d.stones, dt)
     }
     // Every body still drawn, a fading one included, holds a slot; the rest are put far off.
     let n = 0
-    for (const d of this.list) if (d.puppet !== null) { this.slots.at.value[n].set(d.body.x, d.body.y, d.body.z); this.slots.lit.value[n++].fromArray(d.lit) }
+    for (const d of this.list) {
+      if (d.puppet === null) continue
+      this.slots.at.value[n].set(d.body.x, d.body.y, d.body.z)
+      this.glows.glow.value[n].fromArray(d.glow).multiplyScalar(breath(this.now, d.id))
+      this.slots.lit.value[n++].fromArray(d.lit)
+    }
     for (; n < MAX_DRAWN; n++) this.slots.at.value[n].setScalar(1e9)
   }
 
@@ -527,14 +542,17 @@ export class Lithians extends Stalkers {
   }
 
   _quiet(d) { return d.state === 'rest' && !d.woke }
-  _sig(d) { return `${d.woke ? ' w' : ''} ${d.foe} ${d.tamed}` }
-  // The last field packs the foe and the taming: (foe + 1) * 2 + tamed, since an anchor holds 24 fields at most.
-  _fields(d) { return [snap(this.wall() - d.stirredAt), d.woke ? 1 : 0, (d.foe + 1) * 2 + (d.tamed ? 1 : 0)] }
+  _sig(d) { return `${d.woke ? ' w' : ''} ${d.foe} ${d.tamed} ${d.stone} ${d.stones}` }
+  // The last field packs the foe, the taming and the stones eaten, an anchor holding 24 fields at most: ((foe + 1) * 2 + tamed) * 64 + (stone + 1) * 8 + stones.
+  _fields(d) { return [snap(this.wall() - d.stirredAt), d.woke ? 1 : 0, ((d.foe + 1) * 2 + (d.tamed ? 1 : 0)) * 64 + (d.stone + 1) * 8 + d.stones] }
   _landKind(d, a, restart) {
     d.stirredAt = this.wall() - a[21]
     d.woke = a[22] === 1
-    d.foe = (a[23] >> 1) - 1
-    d.tamed = (a[23] & 1) === 1
+    const v = a[23], hi = Math.floor(v / 64)
+    d.stones = v % 8
+    d.stone = (Math.floor(v / 8) % 8) - 1
+    d.foe = Math.floor(hi / 2) - 1
+    d.tamed = hi % 2 === 1
     d.mps = LITHIAN.stompPerM * d.size
     if (!restart) return
     d.cues = cuesOf(d)
@@ -741,10 +759,10 @@ export class Lithians extends Stalkers {
     this._toPatrol(d)
   }
 
-  /** Drawn gently to its player's stone, rumbling content; her own, its head near enough, she gives it. */
+  /** Eager for its player's stone, rumbling content: it makes for them until its snout is snoutM off, and her own, held at its snout feedS, she gives it. */
   _lured(d) {
-    const L = LITHIAN, l = this._lureOf(d, d.prey)
-    if (l === null || Math.hypot(l.x - d.x, l.z - d.z) > 1.3 * L.lureM) { if (this.host) this._calm(d); return }
+    const L = LITHIAN, l = this._lureOf(d, d.prey), p = this._prey(d)
+    if (l === null || p === null || Math.hypot(l.x - d.x, l.z - d.z) > 1.3 * L.lureM) { if (this.host) this._calm(d); return }
     d.purr -= TICK_S
     if (d.purr <= 0) {
       d.purr = L.purrS[0] + (L.purrS[1] - L.purrS[0]) * this.voice()
@@ -752,27 +770,34 @@ export class Lithians extends Stalkers {
     }
     const fore = 0.42 * d.size, hx = d.x + Math.cos(d.h) * fore, hz = d.z - Math.sin(d.h) * fore, hy = d.y + 0.2 * d.size
     const off = Math.hypot(l.x - hx, l.y - this.oy - hy, l.z - hz), reach = L.feedM + L.feedK * d.size
-    if (off > 0.8 * reach) {
-      this._play(d, 'stomp', L.lureK * d.mps)
+    if (Math.hypot(p.x - hx, p.z - hz) > L.snoutM) {
+      this._play(d, 'stomp', d.mps)
       d.held = false
-      this._toward(d, l.x, l.y - this.oy, l.z, L.lureK * d.mps)
+      this._toward(d, p.x, p.feet, p.z, d.mps)
     } else {
       this._play(d, 'idle', 0)
       this._face(d, l.x, l.z)
     }
     // Her own stone alone she can hand over; a peer's is given on the peer's client.
-    if (l.by !== null || off > reach || this.feed === null) return
+    d.offer = l.by === null && off <= reach ? d.offer + TICK_S : 0
+    if (d.offer < L.feedS || this.feed === null) return
+    d.offer = 0
+    const kind = STONES.indexOf(l.kind)
     if (this.feed(l) === null) return
     if (!this.host) {
       const key = caveKey('lg', this.plan.seed, d.id, this.cave.me)
-      this.gifts.set(key, (this.gifts.get(key) ?? 0) + 1)
+      const was = this.gifts.get(key) ?? [0, kind]
+      this.gifts.set(key, [was[0] + 1, kind])
       this.owedGifts.add(key)
     }
-    this._fed(d, this.cave.me)
+    this._fed(d, this.cave.me, kind, 1)
   }
 
-  /** Fed by player `who`: it eats, then follows them. */
-  _fed(d, who) {
+  /** Fed `n` stones by player `who`, the last of STONES index `kind`: it eats, glows the brighter in that stone's colour, then follows them. */
+  _fed(d, who, kind, n) {
+    if (!(kind >= 0 && kind < STONES.length)) throw new Error(`Lithians: fed no stone ${kind}`)
+    d.stone = kind
+    d.stones = Math.min(GLOW.most, d.stones + n)
     d.prey = who
     d.tamed = true
     d.foe = -1
@@ -828,7 +853,8 @@ export class Lithians extends Stalkers {
     if (this.plan !== null) {
       for (const key of this.owedGifts) {
         const id = parseCaveKey(key)[1], d = this.list.find((q) => q.id === id)
-        into.push(checkAnchor([key, this.cave.seconds, snap(d.x), snap(d.y), snap(d.z), 0, 0, 'gift', null, this.gifts.get(key)], this.name))
+        const [count, kind] = this.gifts.get(key)
+        into.push(checkAnchor([key, this.cave.seconds, snap(d.x), snap(d.y), snap(d.z), 0, 0, 'gift', null, count, kind], this.name))
       }
     }
     this.owedGifts.clear()
@@ -844,6 +870,6 @@ export class Lithians extends Stalkers {
     this.giftsHeard.set(a[0], a[9])
     const d = this.list.find((q) => q.id === id)
     if (d === undefined || delta <= 0 || !this.host || replay || Math.max(0, this.cave.seconds - a[1]) > FRESH_S) return
-    this._fed(d, who)
+    this._fed(d, who, a[10], delta)
   }
 }

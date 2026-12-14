@@ -1,4 +1,4 @@
-// One cave system from its seed and mouths: the graph, the field, the props and the lights the mesher bakes. Pure, so the worker and the main thread each plan the same cave (design/39-caves.md §4).
+// One cave system from its seed and mouths: the graph, the field, the props and the lights the mesher bakes. Pure: the main thread plans, and the worker rebuilds the same field from the graph alone (design/39-caves.md §4).
 
 import { buildGraph } from './graph.js'
 import { CaveField, mouthFlare, FLARE_M } from './field.js'

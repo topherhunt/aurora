@@ -1376,6 +1376,37 @@ trees.place(0, 0)
     'and turning it back on refills the mesh tiers, so the ablation is a measurement and not a one-way door',
     `${backOnMesh} instances back on the mesh tiers`)
 
+  // The battery's `treeLod0` and `treeLod1Far` rows.
+  const count = (t) => trees.stats.tiers[t]
+  const furthest = (t) => {
+    let far = 0
+    for (const tile of trees.tiles.values()) {
+      for (let k = 0; k < tile.n; k++) {
+        const i = tile.ids[k]
+        if (trees.tierAt[i] === t) far = Math.max(far, Math.hypot(trees.instX[i], trees.instZ[i]))
+      }
+    }
+    return far
+  }
+  const lod0Shipped = count(0), lod1Shipped = count(1)
+  trees.setLod0(false)
+  trees.update(0, EYE, 0)
+  check(lod0Shipped > 0 && count(0) === 0 && count(1) === lod0Shipped + lod1Shipped && trees.stats.lod0 === false,
+    'LOD0 off hands every one of its trees to the solid LOD1 art',
+    `LOD0 ${lod0Shipped} -> ${count(0)}, LOD1 ${lod1Shipped} -> ${count(1)}`)
+  trees.setLod1Far(false)
+  trees.update(0, EYE, 0)
+  const edge = LOD_BANDS[0] * 1.12
+  check(count(0) === 0 && count(1) > 0 && furthest(1) <= edge,
+    'and with the mesh band pulled in too, LOD1 draws only inside the LOD0 band and everything past it is a card',
+    `${count(1)} on LOD1, the furthest at ${furthest(1).toFixed(1)} m of ${edge.toFixed(1)}`)
+  trees.setLod1Far(true)
+  trees.setLod0(true)
+  trees.update(0, EYE, 0)
+  check(count(0) > 0 && furthest(1) > edge && trees.stats.lod0 === true,
+    'and both back on bring LOD0 and the far half of the LOD1 band back',
+    `LOD0 ${count(0)}, LOD1 ${count(1)} out to ${furthest(1).toFixed(1)} m`)
+
   const shipped = trees.material.alphaTest
   check(shipped > 0, 'the shipped forest is an alpha CUTOUT, which is what makes the other switch worth throwing',
     `alphaTest ${shipped}`)

@@ -85,7 +85,7 @@ export class CaveField {
     for (const n of graph.nodes) {
       const oct = roomOct(n), reach = oct > 0 ? SHAPE_CARVE : 0, r = Math.max(n.rx, n.rz) + reach
       prims.push({
-        node: true, rough: 1, group: n.i, region: n.region, x: n.x, y: n.y, z: n.z, c: Math.cos(n.rot), s: Math.sin(n.rot), rx: n.rx, rz: n.rz, h: n.h, dish: n.kind === 'cavern' ? 0 : n.dish, cavern: n.kind === 'cavern' && !n.great, owner: n, relief: n.relief === undefined ? null : n.relief, oct, bias: SHAPE_BIAS * reachOf(oct), deep: (1 + SHAPE_BIAS) * reachOf(oct), rise: Math.min(SHAPE_RISE, 0.5 * n.h),
+        node: true, rough: 1, group: n.i, region: n.region, x: n.x, y: n.y, z: n.z, c: Math.cos(n.rot), s: Math.sin(n.rot), rx: n.rx, rz: n.rz, h: n.h, dish: n.kind === 'cavern' ? 0 : n.dish, cavern: n.kind === 'cavern' && !n.great, owner: n, relief: n.relief === undefined ? null : n.relief, rlx: NaN, rlz: NaN, rlv: 0, oct, bias: SHAPE_BIAS * reachOf(oct), deep: (1 + SHAPE_BIAS) * reachOf(oct), rise: Math.min(SHAPE_RISE, 0.5 * n.h),
         x0: n.x - r, x1: n.x + r, z0: n.z - r, z1: n.z + r, y0: n.y - Math.max(n.dish, -lowOf(n)) - 1, y1: n.y + n.h * 1.05 + reach,
       })
     }
@@ -115,7 +115,7 @@ export class CaveField {
     for (const l of graph.lobes) {
       const n = graph.nodes[l.node], oct = roomOct(l), reach = oct > 0 ? SHAPE_CARVE : 0, r = Math.max(l.rx, l.rz) + reach
       prims.push({
-        node: true, rough: 1, group: group++, region: l.region, x: l.x, y: l.y, z: l.z, c: Math.cos(l.rot), s: Math.sin(l.rot), rx: l.rx, rz: l.rz, h: l.h, dish: 0, cavern: false, owner: n, relief: n.relief === undefined ? null : n.relief, oct, bias: SHAPE_BIAS * reachOf(oct), deep: (1 + SHAPE_BIAS) * reachOf(oct), rise: Math.min(SHAPE_RISE, 0.5 * l.h),
+        node: true, rough: 1, group: group++, region: l.region, x: l.x, y: l.y, z: l.z, c: Math.cos(l.rot), s: Math.sin(l.rot), rx: l.rx, rz: l.rz, h: l.h, dish: 0, cavern: false, owner: n, relief: n.relief === undefined ? null : n.relief, rlx: NaN, rlz: NaN, rlv: 0, oct, bias: SHAPE_BIAS * reachOf(oct), deep: (1 + SHAPE_BIAS) * reachOf(oct), rise: Math.min(SHAPE_RISE, 0.5 * l.h),
         x0: l.x - r, x1: l.x + r, z0: l.z - r, z1: l.z + r, y0: l.y + lowOf(n) - 1, y1: l.y + l.h * 1.05 + reach,
       })
     }
@@ -149,6 +149,9 @@ export class CaveField {
   /** The sample spacing (m) at() is read at: noise with features under twice it, which the samples would alias, is replaced by its mean. 0 is full detail, which everything but a coarse mesh tier reads. */
   setRes(res) {
     this.res = res
+    this._bump = 0
+    this._bumpX = NaN
+    this._bumpZ = NaN
     const keep = (freq) => 1 / freq >= 2 * res
     this._lo = 0
     while (this._lo < SHAPE_OCT && SHAPE_BASE * 2 ** this._lo < 2 * res) this._lo++
@@ -173,7 +176,6 @@ export class CaveField {
     const ids = list === undefined ? this._bin(x, z) : list
     this.owner = -1
     this._crumple = NaN
-    this._bump = NaN
     this._octN = this._lo
     if (ids === null) return FAR
     // ids ascend, so a passage's segments arrive together: a hard min within the group, the smooth min between groups.
@@ -217,10 +219,16 @@ export class CaveField {
     return (K.b045 ? 0.18 * f.at2(x * 0.45, z * 0.45) : 0) + 0.1 * (1 - 2 * (K.b11 ? Math.abs(f.at2(x * 1.1 + 7, z * 1.1)) : ABS2)) + (K.b3 ? 0.04 * f.at2(x * 3, z * 3) : 0) + 0.12 * ((K.b016 ? f.at2(x * 0.16 + 31, z * 0.16) : 0) - 1) + 0.06 * ((K.b075 ? Math.abs(f.at2(x * 0.75, z * 0.75 + 19)) : ABS2) - 1) - 0.32
   }
 
-  // bump() at this at()'s point, read once however many prims ask: it is most of a prim's cost.
+  // bump() at this at()'s column, read once however many prims and calls ask: it is most of a prim's cost, and the floor and column searches march down one (x, z).
   _floorBump(x, z) {
-    if (Number.isNaN(this._bump)) this._bump = this.bump(x, z)
+    if (x !== this._bumpX || z !== this._bumpZ) { this._bump = this.bump(x, z); this._bumpX = x; this._bumpZ = z }
     return this._bump
+  }
+
+  // Node prim p's floor relief at (x, z), kept on p for the next call down the same column.
+  _relief(p, x, z) {
+    if (x !== p.rlx || z !== p.rlz) { p.rlv = reliefIn(p.relief, x, z); p.rlx = x; p.rlz = z }
+    return p.rlv
   }
 
   // The shape octaves from the first setRes keeps up to `oct`, summed at this at()'s point, each octave's noise read once however many prims ask.
@@ -256,7 +264,7 @@ export class CaveField {
     // The octaves steepen the shell to ~3.7 m per metre, past what a sphere tracer's 0.8 step trusts: one from deep in a room would cross a wall into the void outside every prim. Past a metre off the wall it is squeezed back under that.
     if (p.oct > 0 && (shell < -1 || shell > 1)) shell = Math.sign(shell) * (1 + (Math.abs(shell) - 1) / (1.5 + 0.5 * p.oct))
     const rho2 = lx * lx + lz * lz
-    let floor = p.y + this._floorBump(x, z) + (p.relief === null ? 0 : reliefIn(p.relief, x, z))
+    let floor = p.y + this._floorBump(x, z) + (p.relief === null ? 0 : this._relief(p, x, z))
     if (p.dish > 0) floor -= p.dish * Math.max(0, 1 - rho2 / 0.4356)
     // Swells in a cavern's floor, gone by its rim so a passage's ramp starts level with it.
     if (p.cavern) floor += 0.5 * this.floorNoise.at2(x * 0.11, z * 0.11) * Math.min(1, rho2 * 2, Math.max(0, (0.81 - rho2) / 0.3))

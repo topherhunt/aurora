@@ -16,6 +16,8 @@ import { KEEP_UP, headway } from '../keep-up.js'
 export const WILD = {
   // One home a `tile` m square with chance `chance`, spawned within `spawn` m of her and gone past `despawn`.
   tile: 128, chance: 0.6, spawn: 120, despawn: 150,
+  // The homes are looked over again once she has moved `m` m or `s` s have passed.
+  rescan: { m: 1, s: 1 },
   // A calm one goes between up to `posts` spots within `home` m of its home, one a `grid` s segment, walking at least `amble` of its walk and done walking within `walking` of the segment; one more than `snap` m off its spot is put there.
   home: 12, amble: 0.9, posts: 5, grid: 16, walking: 0.7, snap: 30,
   // Wary within `see` m of her head, charges within `strike`, calm again past `calm`; backs off at `back` m/s once it faces her within `facing` rad.
@@ -66,6 +68,8 @@ export const WILD = {
   hop: { reach: 2, side: 0.1, grow: 1.15, most: 2, line: 0.35, full: 0.7, rest: 2, fade: 5, cap: 3.5, tread: [0.5, 1.4], cluck: 0.35, fidget: [12, 32], shift: 0.03, sway: 0.04 },
 }
 
+// Straight on, then each of ride.slide to either side.
+const SLIDES = [0, ...WILD.ride.slide.flatMap((a) => [a, -a])]
 const MORE_CLIPS = ['peck', 'sit', 'attack']
 const WIRE = 'ws:'
 // The live states a client anchors to the room; `rejoin` is one gone calm there.
@@ -206,6 +210,7 @@ export class WildStriders {
     this.led = null
     this.leadBy = null
     this.booted = false
+    this.scanned = { x: 0, z: 0, at: -Infinity }
     this.ids = 0
     this.list = []
     this.loaded = false
@@ -261,7 +266,9 @@ export class WildStriders {
   // -- placement ---------------------------------------------------------------
 
   _scan(x, z) {
-    const T = WILD.tile, R = WILD.spawn
+    const T = WILD.tile, R = WILD.spawn, sc = this.scanned
+    if (this.now - sc.at < WILD.rescan.s && Math.hypot(x - sc.x, z - sc.z) < WILD.rescan.m) return
+    sc.x = x; sc.z = z; sc.at = this.now
     for (const key of this.away) {
       const [ix, iz] = key.split(',').map(Number)
       const h = this._home(ix, iz)
@@ -596,10 +603,10 @@ export class WildStriders {
     return level === null || level <= this.walk.heightAt(x, z)
   }
 
-  /** Whether a step of `m` from where it stands to (x, z) is open ground: no deep water, wall, trunk, other body, or climb too steep. */
+  /** Whether a step of `m` from where it stands to (x, z) is open ground: no deep water, wall, trunk, other body, or climb too steep. Leaves the ground it would stand on there in `openY`. */
   _open(m, x, z, d) {
     const W = this.walk, p = m.pose
-    const g = W.heightAt(x, z, p.y)
+    const g = this.openY = W.heightAt(x, z, p.y)
     const level = W.waterAt(x, z)
     if (level !== null && level - g > 0.5) return false
     if (W.heightAt(x, z) - p.y > WILD.rise + 0.3) return false
@@ -614,7 +621,7 @@ export class WildStriders {
     if (!this._open(m, x, z, Math.abs(d))) return false
     p.x = x
     p.z = z
-    p.y = this.walk.heightAt(x, z, p.y)
+    p.y = this.openY
     return true
   }
 
@@ -1019,13 +1026,13 @@ export class WildStriders {
   /** Moves a walking body `d` m along its heading, or slid off it by up to WILD.ride.slide where that is not open; false where no way is. `dry`, it steps into no water from dry ground. */
   _slide(m, d, dry = false) {
     const p = m.pose, ashore = dry && this._dry(p.x, p.z)
-    for (const o of [0, ...WILD.ride.slide.flatMap((a) => [a, -a])]) {
+    for (const o of SLIDES) {
       const h = p.heading + o, dd = d * Math.cos(o)
       const x = p.x + Math.cos(h) * dd, z = p.z - Math.sin(h) * dd
       if (!this._open(m, x, z, dd) || (ashore && !this._dry(x, z))) continue
       p.x = x
       p.z = z
-      p.y = this.walk.heightAt(x, z, p.y)
+      p.y = this.openY
       return true
     }
     return false
@@ -1671,7 +1678,7 @@ export class WildStriders {
   /** Carries ridden `m` `d` m along its heading, or slid off it by up to R.slide where straight on is not open, turning a little toward the way it went; false where no way is open. */
   _rideStep(m, d, dt) {
     const R = WILD.ride, p = m.pose
-    for (const o of [0, ...R.slide.flatMap((a) => [a, -a])]) {
+    for (const o of SLIDES) {
       const h = p.heading + o, dd = d * Math.cos(o)
       const x = p.x + Math.cos(h) * dd, z = p.z - Math.sin(h) * dd
       if (!this._footing(m, x, z, Math.abs(dd))) continue

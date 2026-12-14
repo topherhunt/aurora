@@ -103,6 +103,7 @@ export class VeinLayer {
       mesh.name = `cave-vein-${kind}`
       mesh.frustumCulled = false
       mesh.count = 0
+      mesh.visible = false
       this.group.add(mesh)
       this.kinds.set(kind, { mesh, scale: 1 / Math.max(span.x, span.y, span.z) })
     }
@@ -169,7 +170,10 @@ export class VeinLayer {
         this.drawn++
       }
     }
-    for (const k of this.kinds.values()) k.mesh.instanceMatrix.needsUpdate = true
+    for (const { mesh } of this.kinds.values()) {
+      mesh.instanceMatrix.needsUpdate = true
+      mesh.visible = mesh.count > 0
+    }
   }
 
   /** The meshes go; the geometry and material are the items' own and stay. */

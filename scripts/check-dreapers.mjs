@@ -1,4 +1,4 @@
-// The dreapers (render/dreapers.js): about DREAPER.share of a cave's gems kept by one, the deeper ones likelier, each patrolling within its leash; it sees her only in front, within 10 m, with nothing between; it mutters, follows at up to 2 m/s and stands off within DREAPER.followM, never striking; a gem taken in its sight it screams at; a sword cut sends it screaming off, and three kill it.
+// The dreapers (render/dreapers.js): about DREAPER.share of a cave's gems kept by one, the deeper ones likelier, each patrolling within its leash; it sees her only in front, within 10 m, with nothing between; it mutters, follows at up to 2 m/s and stands off within DREAPER.followM, never striking; a gem taken in its sight it screams at; a sword cut or a woken bone drake in view sends it screaming off, and three cuts kill it.
 //
 //   node scripts/check-dreapers.mjs
 //
@@ -290,6 +290,35 @@ for (const [title, sword] of [['her', 0], ['a peer\'s', 7]]) {
   check(ran >= DREAPER.dreadM, `it runs ${DREAPER.dreadM} m or more from ${title} sword`, `${ran.toFixed(1)} m in ${t.toFixed(1)} s, ${Math.hypot(d.x - at.x, d.z - at.z).toFixed(1)} m off at the end`)
   check(nearest > 2, 'it does not run past the sword', `${nearest.toFixed(1)} m at nearest`)
   check(d.state === 'return', 'then it makes back for its patrol', d.state)
+}
+
+// A woken bone drake in view within drakeM, on any side: one after her forgets her, screams and runs drakeRunM or more by path from it (awake past awakeM of her, to see the run out).
+{
+  DREAPER.awakeM = Infinity
+  const ds = fresh()
+  const { d, at } = pick(ds)
+  const w = her(at.x, at.y + OY, at.z)
+  notice(ds, d, w)
+  run(ds, DREAPER.alarmS + 0.2, w)
+  ds.drakes = [{ x: d.x + DREAPER.drakeM + 1, y: d.y + OY, z: d.z }]
+  run(ds, 1, w)
+  check(d.state === 'chase', `a woken drake past ${DREAPER.drakeM} m it leaves be, still after her`, d.state)
+  // One where she stands as it turns its back: she is still there to be seen, and it forgets her all the same.
+  d.h += Math.PI
+  ds.drakes = [{ x: at.x, y: at.y + OY, z: at.z }]
+  ds.voices([])
+  run(ds, 0.5, w)
+  const said = ds.voices([])
+  check(d.state === 'dread' && d.prey === -1 && d.clip === 'run' && said.some((v) => v.sound === 'leafkinScream'), 'one behind it within range: it forgets her, screams and runs', `${d.state} after ${d.prey}, ${d.clip}, ${said.map((v) => v.sound).join(' ')}`)
+  let ran = 0, t = 0
+  for (; t < 60 && d.state === 'dread'; t += DT) {
+    const x = d.x, y = d.y, z = d.z
+    run(ds, DT, w)
+    ran += Math.hypot(d.x - x, d.y - y, d.z - z)
+  }
+  check(ran >= DREAPER.drakeRunM, `it runs ${DREAPER.drakeRunM} m or more from it`, `${ran.toFixed(1)} m in ${t.toFixed(1)} s, ${Math.hypot(d.x - at.x, d.z - at.z).toFixed(1)} m off at the end`)
+  check(d.state === 'return' && d.prey === -1, 'then makes back for its patrol, her forgotten', `${d.state} after ${d.prey}`)
+  DREAPER.awakeM = AWAKE
 }
 
 // A cave cap's ambush, on a made net: four 80 m arms from her, one forking at 40 m. Called 50 m out they come by three arms, not two by the forked one; on a 30 m corridor with her in the middle, three spots apart, two at its ends.

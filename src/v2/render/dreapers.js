@@ -1,10 +1,11 @@
-// The dreapers (design/39-caves.md §11): 2 m dark-furred yetis keeping a few of a cave's deeper gems, stalkers (stalkers.js) that follow her muttering in a guttural chatter and scream at her for a gem taken in their sight.
+// The dreapers (design/39-caves.md §11): 2 m dark-furred yetis keeping a few of a cave's deeper gems, stalkers (stalkers.js) that follow her muttering in a guttural chatter and scream at her for a gem taken in their sight, or at a woken bone drake, which they run from.
 
 import THREE from '../../three-instance.js'
 import { lazyLoad } from '../lazy-load.js'
 import { mulberry32 } from '../../sim/mathx.js'
 import { MOUTH_CLEAR_M, buildNet, fromDoors } from '../caves/route.js'
 import { GEMS, veinList } from '../caves/veins.js'
+import { rayRock } from '../caves/chalk.js'
 import { FELL, SINGE, redAt, reddened } from '../singe.js'
 import { CRITTER_GLB, critterTier } from './critters.js'
 import { groundFeet, loadSkinnedAsset, makePuppetMaterials, makeSettledMaterial } from './puppet.js'
@@ -39,6 +40,9 @@ export const DREAPER = {
   cowerM: 30,
   cowerS: [30, 45],
   dreadM: 50,
+  // A woken bone drake it sees within drakeM, on any side, sends it screaming drakeRunM or more off by path from it, forgetting whoever it was after.
+  drakeM: 15,
+  drakeRunM: 80,
   loseS: 6,
   forgetM: 30,
   turnBack: 0.03,
@@ -60,6 +64,8 @@ const PLANTED = new Set(['idle', 'cower'])
 const FADE_S = 0.25
 const REPLANT_EVERY = 6
 const CHATTERS = 4
+// States in which a drake in view sends it running.
+const DRAKE_SHY = new Set(['wander', 'pause', 'return', 'alarm', 'yell', 'chase', 'home', 'cower'])
 
 const UP = new THREE.Vector3(0, 1, 0)
 const _quat = new THREE.Quaternion()
@@ -107,6 +113,8 @@ export class Dreapers extends Stalkers {
     this.frame = 0
     this._ground = { heightAt: (x, z) => this._floor(x, z, this._hintY) + this.oy }
     this._hintY = 0
+    // The cave's woken bone drakes this frame (BoneDrakes.awake: world x, y, z), set by main.js.
+    this.drakes = []
   }
 
   async load() {
@@ -146,6 +154,33 @@ export class Dreapers extends Stalkers {
   _cry(d, what) {
     if (what === 'seen') this._utter(d)
     else this._say(d, 'leafkinScream', 'dreaperScream', { yell: 0.6, cut: 0.75, dread: 0.9, cower: 0.4, dead: 0.5 }[what])
+  }
+
+  /** As the host, a drake in view sends it off; otherwise the stalker's step. */
+  _step(d) {
+    if (this.host && DRAKE_SHY.has(d.state)) {
+      const f = this._drakeSeen(d)
+      if (f !== null) {
+        d.px = d.x; d.py = d.y; d.pz = d.z; d.ph = d.h
+        this._flee(d, { x: f.x, feet: f.y - this.oy, z: f.z }, 1.25 * DREAPER.drakeRunM, DREAPER.drakeRunM)
+        d.prey = -1
+        d.state = 'dread'
+        this._cry(d, 'dread')
+        return
+      }
+    }
+    super._step(d)
+  }
+
+  /** A woken drake within drakeM of its eye with no rock between, or null. */
+  _drakeSeen(d) {
+    const ey = d.y + DREAPER.eyeM
+    for (const f of this.drakes) {
+      const dx = f.x - d.x, dy = f.y - this.oy + 0.5 - ey, dz = f.z - d.z, dist = Math.hypot(dx, dy, dz)
+      if (dist > DREAPER.drakeM) continue
+      if (dist < 0.5 || !rayRock(this.field, d.x, ey, d.z, dx / dist, dy / dist, dz / dist, dist - 0.3, [0, 0, 0])) return f
+    }
+    return null
   }
 
   _utter(d) {
