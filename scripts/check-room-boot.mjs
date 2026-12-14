@@ -1,4 +1,4 @@
-// Boots the build in dist/ in headless Chrome and walks it through the room swaps a player makes: into a leafkin glade, a few seconds there, out again. Any uncaught error or failed boot is a failure. Run after `npm run build`; deploy.sh runs it on what it is about to ship.
+// Boots the build in dist/ in headless Chrome and walks it through the room swaps a player makes: into a leafkin glade, a few seconds there, out again. Any uncaught error, failed boot, or named file asked for without its stamp (scripts/stamp-assets.mjs) is a failure. Run after `npm run build`; deploy.sh runs it on what it is about to ship.
 //
 //   node scripts/check-room-boot.mjs
 //   BOOT_URL=https://host/ node scripts/check-room-boot.mjs    against a site already up, no preview server
@@ -60,6 +60,7 @@ await new Promise((res, rej) => { ws.onopen = res; ws.onerror = rej })
 let id = 0
 const pending = new Map()
 const thrown = []
+const requested = []
 ws.onmessage = (e) => {
   const msg = JSON.parse(e.data)
   if (msg.id !== undefined) {
@@ -70,7 +71,7 @@ ws.onmessage = (e) => {
   } else if (msg.method === 'Runtime.exceptionThrown') {
     const d = msg.params.exceptionDetails
     thrown.push(d.exception?.description ?? d.text)
-  }
+  } else if (msg.method === 'Network.requestWillBeSent') requested.push(msg.params.request.url)
 }
 const send = (method, params = {}) => new Promise((res, rej) => {
   const n = ++id
@@ -90,6 +91,7 @@ const cleanSince = (from) => thrown.slice(from).join('\n').slice(0, 1200)
 
 await send('Runtime.enable')
 await send('Page.enable')
+await send('Network.enable')
 await send('Page.navigate', { url })
 const booted = await poll('the first room', () => evaluate(`!!document.getElementById('boot')?.classList.contains('gone') || (document.getElementById('boot')?.textContent ?? '').includes('failed to start')`), BOOT_MS)
 check(booted && !(await bootText()).includes('failed to start'), 'the game boots', (await bootText()).slice(0, 600))
@@ -109,6 +111,14 @@ await sleep(SETTLE_MS)
 check(out === null, 'she walks back out', String(out).slice(0, 1200))
 check(thrown.length === mark, 'a few seconds back outside throw nothing', cleanSince(mark))
 check((await talk('w.towns.length')) > 0, 'the overworld has its towns again', String(await talk('w.towns.length')))
+
+// scripts/stamp-assets.mjs: the page's own table says which files it should have asked for by their stamp.
+const origin = new URL(url).origin
+const plain = requested.filter((u) => u.startsWith(origin) && !new URL(u).searchParams.has('v'))
+check(await evaluate(`typeof window.assetUrl === 'function'`), 'the page carries its asset stamps')
+const unstamped = await evaluate(`${JSON.stringify(plain)}.filter((u) => window.assetUrl(u) !== u)`)
+check(unstamped.length === 0, 'it asks for every named file by its stamp', unstamped.slice(0, 10).join('\n      '))
+check(requested.some((u) => /\.glb\?v=/.test(u)), 'its creature models load by their stamp')
 
 if (failures > 0) {
   console.error(`\n${failures} room boot check(s) failed`)

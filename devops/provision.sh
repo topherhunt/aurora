@@ -25,6 +25,7 @@ fi
 install -d -o "${SERVICE_USER}" -g "${SERVICE_USER}" -m 755 "${REMOTE_DIR}/dist"
 install -d -o "${SERVICE_USER}" -g "${SERVICE_USER}" -m 755 "${REMOTE_DIR}/server"
 install -d -o "${SERVICE_USER}" -g "${SERVICE_USER}" -m 755 "${REMOTE_DIR}/traces"
+install -d -o "${SERVICE_USER}" -g "${SERVICE_USER}" -m 755 "${REMOTE_DIR}/notes"
 install -d -m 755 "${REGISTRY_DIR}" /etc/caddy/sites
 cat > "/etc/systemd/system/${SERVICE_NAME}.service" <<UNIT
 [Unit]
@@ -41,6 +42,7 @@ Environment=HOST=127.0.0.1
 Environment=PORT=${APP_PORT}
 Environment=ROOM_CAP=8
 Environment=TRACE_DIR=${REMOTE_DIR}/traces
+Environment=NOTE_DIR=${REMOTE_DIR}/notes
 ExecStart=/usr/bin/node ${REMOTE_DIR}/server/src/main.js
 Restart=on-failure
 RestartSec=2
@@ -77,10 +79,23 @@ ${DOMAIN} {
 			header Content-Type model/gltf-binary*
 		}
 	}
-	# Vite's assets/ carry a content hash in the name, so a cached copy is right forever. Everything else keeps its name across deploys and is revalidated on every load (a 304 when unchanged; deploy.sh keeps unchanged files' ETags stable).
+	# Vite's assets/ carry a content hash in the name, and the pages ask for every other file with its content hash in ?v= (scripts/stamp-assets.mjs), so a cached copy of either is right forever. Everything else, the pages first, is revalidated on every load (a 304 when unchanged; deploy.sh keeps unchanged files' ETags stable).
 	@hashed path /assets/*
 	header @hashed Cache-Control "public, max-age=31536000, immutable"
-	@named not path /assets/* /ws* /trace /log /health
+	@stamped {
+		path_regexp \.\w+$
+		not path /assets/* *.html
+		query v=*
+	}
+	header @stamped Cache-Control "public, max-age=31536000, immutable"
+	@named {
+		not path /assets/* /ws* /trace /log /note /health
+		not {
+			path_regexp \.\w+$
+			not path *.html
+			query v=*
+		}
+	}
 	header @named Cache-Control "no-cache"
 	@health path /health
 	handle @health {
@@ -93,6 +108,9 @@ ${DOMAIN} {
 		reverse_proxy 127.0.0.1:${APP_PORT}
 	}
 	handle /log {
+		reverse_proxy 127.0.0.1:${APP_PORT}
+	}
+	handle /note {
 		reverse_proxy 127.0.0.1:${APP_PORT}
 	}
 	root * ${REMOTE_DIR}/dist

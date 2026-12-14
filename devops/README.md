@@ -33,9 +33,17 @@ registered to another app. `deploy.sh` uses rsync only inside this app's `REMOTE
 `REMOTE_DIR/server`, installs the relay's production dependencies as `SERVICE_USER`, then restarts
 only Aurora's unit.
 
+## Caching
+
+A cached file is never stale. Vite's `assets/` carry a content hash in the name, and every other file a page loads is asked for as `path?v=<hash of its bytes>`: `npm run build` ends with `scripts/stamp-assets.mjs`, which writes the table into each page's `<head>` (deploy.sh re-runs it after the card bake). There it stamps every fetch, and `src/v2/asset-stamps.js` covers three's TextureLoader and the music's Audio elements. Caddy serves both kinds as immutable and the pages and everything else as `no-cache`, and deploy.sh uploads the pages last, so no page names a hash before its file is in place. `check-room-boot` fails a boot that asks for a stamped file without its stamp. After changing the Caddy block in `provision.sh`, re-run `./devops/provision.sh`: the live site file only changes then.
+
 ## Perf traces from the headset
 
 The in-VR perf trace (debug panel `perf trace`, a 70 s battery) and the `record trace` row (press to start, fly or walk, press again to stop; logs frame cost and stage breakdown by position) POST their result to the relay's `/trace` (Caddy proxies that one path), which writes `REMOTE_DIR/traces/<time>.json` stamped with the deployed commit from `dist/build.json`. After adding this to an existing host, re-run `./devops/provision.sh` once (it adds the Caddy route, the traces directory and `TRACE_DIR`), then `./devops/deploy.sh`. Pull the files down with `./devops/fetch-traces.sh` and read them with `node scripts/trace-report.mjs`.
+
+## Voice notes from the headset
+
+The debug panel's `voice note` row records from the headset mic (press to start, press again to file it) and POSTs the take, 24 kbps Opus in WebM with where she stood, to the relay's `/note`, which writes `REMOTE_DIR/notes/<time>.webm` and `<time>.json` and refuses with 507 past 300 notes. After adding this to an existing host, re-run `./devops/provision.sh` once (the Caddy route, the notes directory and `NOTE_DIR`), then `./devops/deploy.sh`. `./devops/fetch-notes.sh` moves the notes into `tmp/inbox/`, deleting each from the VPS once copied, and `npm run inbox` transcribes them locally with whisper.cpp (`brew install whisper-cpp ffmpeg` plus a ggml model) and lists them; `npm run inbox -- --clear <id>|all` deletes handled ones.
 
 ## Later netplay work
 

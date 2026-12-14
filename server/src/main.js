@@ -1,5 +1,5 @@
 import http from 'node:http'
-import { appendFileSync, existsSync, mkdirSync, statSync, writeFileSync, readFileSync, readdirSync, unlinkSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, renameSync, statSync, writeFileSync, readFileSync, readdirSync, unlinkSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { WebSocketServer, WebSocket } from 'ws'
@@ -72,6 +72,63 @@ function saveTrace(req, res) {
       reply(200, { ok: true, id })
     } catch (err) {
       console.error('[trace] rejected', err)
+      reply(400, { error: String(err.message) })
+    }
+  })
+}
+
+// Voice notes POSTed by the headset (src/v2/voice-note.js): the Opus/WebM body as <time>.webm beside <time>.json, its
+// x-note-context header (URI-encoded JSON) plus the deployed commit. `bash devops/fetch-notes.sh` moves them home; the
+// .json lands first and the .webm is renamed into place, so a fetch mid-upload never takes half a note. Public
+// endpoint, so the body and the count are capped, and a full inbox refuses with 507 rather than losing a note.
+const NOTE_DIR = resolve(process.env.NOTE_DIR || join(import.meta.dirname, '../notes'))
+const NOTE_MAX_BYTES = 4 << 20
+const NOTE_MAX = 300
+const WEBM_MAGIC = Buffer.from([0x1a, 0x45, 0xdf, 0xa3])
+
+function saveNote(req, res) {
+  const reply = (status, body) => {
+    res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' })
+    res.end(JSON.stringify(body))
+  }
+  const refuse = (status, error) => {
+    reply(status, { error })
+    req.resume()
+  }
+  const header = req.headers['x-note-context']
+  if (typeof header !== 'string') return refuse(400, 'a note carries an x-note-context header')
+  let context
+  try {
+    context = JSON.parse(decodeURIComponent(header))
+  } catch (err) {
+    return refuse(400, `x-note-context is not URI-encoded JSON: ${err.message}`)
+  }
+  mkdirSync(NOTE_DIR, { recursive: true })
+  if (readdirSync(NOTE_DIR).filter((f) => f.endsWith('.webm')).length >= NOTE_MAX) return refuse(507, `the inbox holds ${NOTE_MAX} notes`)
+  const chunks = []
+  let bytes = 0
+  req.on('data', (c) => {
+    bytes += c.length
+    if (bytes > NOTE_MAX_BYTES) {
+      reply(413, { error: 'note over 4 MB' })
+      req.destroy()
+      return
+    }
+    chunks.push(c)
+  })
+  req.on('end', () => {
+    try {
+      const audio = Buffer.concat(chunks)
+      if (!audio.subarray(0, 4).equals(WEBM_MAGIC)) return reply(400, { error: 'a note is a WebM file' })
+      const id = new Date().toISOString().replace(/[:.]/g, '-')
+      const peer = req.headers['x-forwarded-for'] || req.socket.remoteAddress
+      writeFileSync(join(NOTE_DIR, `${id}.json`), JSON.stringify({ ...context, bytes: audio.length, git: buildInfo(), peer }, null, 1), { flag: 'wx' })
+      writeFileSync(join(NOTE_DIR, `${id}.webm.part`), audio, { flag: 'wx' })
+      renameSync(join(NOTE_DIR, `${id}.webm.part`), join(NOTE_DIR, `${id}.webm`))
+      console.log(`[note] saved ${id} (${audio.length} bytes) from ${peer}`)
+      reply(200, { ok: true, id })
+    } catch (err) {
+      console.error('[note] rejected', err)
       reply(400, { error: String(err.message) })
     }
   })
@@ -633,6 +690,10 @@ const httpServer = http.createServer((req, res) => {
   }
   if (req.url === '/log' && req.method === 'POST') {
     saveLog(req, res)
+    return
+  }
+  if (req.url === '/note' && req.method === 'POST') {
+    saveNote(req, res)
     return
   }
   res.writeHead(404)

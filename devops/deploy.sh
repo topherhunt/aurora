@@ -32,6 +32,7 @@ gate() {
   step_done
 }
 gate check-relay-store
+gate check-asset-stamps
 gate check-talk
 gate check-music
 gate check-crabs
@@ -40,6 +41,7 @@ step "build"
 step_done
 step "card bake"
 ( cd "${REPO_ROOT}" && node scripts/bake-cards.mjs ) || { echo >&2 "ERROR: card bake failed; not deploying"; exit 1; }
+( cd "${REPO_ROOT}" && node scripts/stamp-assets.mjs )
 step_done
 step "room boot"
 ( cd "${REPO_ROOT}" && node scripts/check-room-boot.mjs ) || { echo >&2 "ERROR: the build does not get through a room swap; not deploying"; exit 1; }
@@ -48,6 +50,9 @@ step "upload dist"
 ( cd "${REPO_ROOT}" && printf '{"commit":"%s","dirtyFiles":%s}\n' "$(git rev-parse --short HEAD)" "$(git status --porcelain | wc -l | tr -d ' ')" > dist/build.json )
 if [ "${DEPLOY_USER}" = root ]; then RSYNC_PATH=rsync; else RSYNC_PATH="sudo rsync"; fi
 # Compared by content and without -t: every build restamps every file, and Caddy's ETag is mtime + size, so carrying the build's times over would make the whole site look changed to every browser after every deploy.
+# The pages go last: a page names its files by hash (scripts/stamp-assets.mjs), and one served before its files are in place would get the old bytes cached for good under the new hash.
+rsync -rlz --checksum --delay-updates --exclude '*.html' --rsync-path="${RSYNC_PATH}" -e "ssh -p ${SSH_PORT}" \
+  "${REPO_ROOT}/dist/" "${DEPLOY_USER}@${DEPLOY_HOST}:${REMOTE_DIR}/dist/"
 rsync -rlz --checksum --delete --delay-updates --rsync-path="${RSYNC_PATH}" -e "ssh -p ${SSH_PORT}" \
   "${REPO_ROOT}/dist/" "${DEPLOY_USER}@${DEPLOY_HOST}:${REMOTE_DIR}/dist/"
 step_done

@@ -1,3 +1,4 @@
+import { assetUrl } from './asset-stamps.js'
 import THREE from '../three-instance.js'
 import { setHeadEye } from '../head-eye.js'
 
@@ -49,6 +50,7 @@ const BUILD_MS = 5
 const buildScheduler = new BuildScheduler(BUILD_MS)
 window.v2build = buildScheduler // console: `v2build.debt`, `v2build.lastMs`
 import { RecordTrace } from './record-trace.js'
+import { VoiceNote } from './voice-note.js'
 import { AmbientTrace } from './ambient-trace.js'
 import { GpuTimer } from './gpu-timer.js'
 import { Spikes } from './spikes.js'
@@ -1943,6 +1945,8 @@ const QUEST_TOGGLE_ROWS = [
   // Uploads the failed-programs list at once (a one-second stand-in for a full battery when only shader compile errors matter).
   { key: 'programCheck', text: 'program check', action: () => sendProgramCheck(), value: () => `${programCheckLabel} >` },
   { key: 'perfRecord', text: 'record trace', action: () => { if (!perfTrace.running) recordTrace.toggle() }, value: () => `${recordTrace.label()} >` },
+  // Press to speak, press again to file it in the relay's inbox; see voice-note.js.
+  { key: 'voiceNote', text: 'voice note', action: () => voiceNote.toggle(), value: () => `${voiceNote.label()} >` },
   // Holds the weather channel (§10) at one of WEATHER.presets, this client
   // only; peers stay under the room's live sky. See cycleWeather.
   { key: 'weather', text: 'weather >', action: () => cycleWeather(), value: () => weatherLabel() },
@@ -4912,7 +4916,7 @@ async function bootWorld() {
       sound.buffers.set('zoomBack', reversedBuffer(sound.ctx, sound.buffers.get('zoom')))
       sound.buffers.set('flaregunBack', reversedBuffer(sound.ctx, sound.buffers.get('flaregun')))
       buzz = startBuzz(sound)
-      music = new Music({ engine: sound, createElement: SONG_ELEMENTS ? (url) => new Audio(encodeURI(url)) : (url) => new BufferSong({ engine: sound, url: encodeURI(url), report: reportWarning }), volume: MUSIC_VOLUMES[musicVolume].gain, report: reportWarning })
+      music = new Music({ engine: sound, createElement: SONG_ELEMENTS ? (url) => new Audio(assetUrl(encodeURI(url))) : (url) => new BufferSong({ engine: sound, url: encodeURI(url), report: reportWarning }), volume: MUSIC_VOLUMES[musicVolume].gain, report: reportWarning })
       window.v2music = music
       console.log(`[v2] sound: ${Object.keys(SOUNDS).length} clips loaded`); return true },
     (err) => { console.error('[v2] sound disabled:', err); return false },
@@ -8567,6 +8571,20 @@ const recordTrace = new RecordTrace({
   refresh: () => refreshQuestRow('perfRecord'),
 })
 window.v2record = recordTrace // console: `v2record.toggle()` starts and stops it on the desktop
+const noteLook = new THREE.Vector3()
+const voiceNote = new VoiceNote({
+  context: () => {
+    const p = player.rig.position, l = camera.getWorldDirection(noteLook)
+    return {
+      at: { x: Math.round(p.x), y: Math.round(p.y), z: Math.round(p.z) }, look: { x: r2(l.x), y: r2(l.y), z: r2(l.z) },
+      cave: cave === null ? null : cave.sys.id, indoors: indoors !== null, castle: inCastle !== null, flying: player.flying,
+      clock: clock.clockText, weather: weatherLabel(), peers: netplay.peers.size, search: location.search,
+    }
+  },
+  refresh: () => refreshQuestRow('voiceNote'),
+  cue: (starting) => { perfTrace.host.play('uiPop', starting ? 1.3 : 0.8, 0.4); perfTrace.host.pulse(0.5, 60) },
+})
+window.v2note = voiceNote // console: `v2note.toggle()` starts and stops a note on the desktop
 const ambientTrunks = new Float32Array(TRUNK_STRIDE * 256)
 const ambientTrace = new AmbientTrace({
   ...traceHost,
