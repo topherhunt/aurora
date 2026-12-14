@@ -136,7 +136,7 @@ check(slept.state === 'rest' && slept.clip === `rest-${slept.rest}`, 'into its o
   lith.freePuppets = Array.from({ length: MAX_DRAWN }, puppet)
   for (const [i, p] of lith.freePuppets.entries()) lith.ownMats.set(p, lith.puppetMats[i])
   const one = lith.list[0]
-  lith.list = Array.from({ length: MAX_DRAWN + 1 }, (_, id) => ({ ...one, id, puppet: null, lod: 4, lit: [0, 0, 0], litTo: [0, 0, 0], litAt: -Infinity, body: { ...one.body } }))
+  lith.list = Array.from({ length: MAX_DRAWN + 1 }, (_, id) => ({ ...one, id, puppet: null, lit: [0, 0, 0], litTo: [0, 0, 0], litAt: -Infinity, body: { ...one.body } }))
   lith.list.forEach((d, i) => { d.x = d.px = lith.her.x + (i < MAX_DRAWN ? 3 + 2 * i : 1e4); d.z = d.pz = lith.her.z; d.y = d.py = lith.her.feet; lith._wander(d) })
   lith._draw(DT)
   const drawn = lith.list.filter((d) => d.puppet !== null), heard = lith.bodies([])
@@ -171,6 +171,8 @@ lith.dispose()
   const scene = new THREE.Group()
   for (const i of json.scenes[0].nodes) scene.add(objs[i])
   const at = json.nodes.findIndex((n) => n.name === 'lithian-mesh'), prim = json.meshes[json.nodes[at].mesh].primitives[0]
+  const skinned = json.nodes.filter((n) => n.mesh !== undefined)
+  check(skinned.length === 1 && skinned[0] === json.nodes[at], 'it ships tier 0 alone, one batch per look', `${skinned.length} skinned meshes`)
   const geo = new THREE.BufferGeometry()
   geo.setAttribute('position', new THREE.BufferAttribute(Float32Array.from(readAccessor(json, bin, prim.attributes.POSITION)), 3))
   geo.setAttribute('skinIndex', new THREE.BufferAttribute(Uint16Array.from(readAccessor(json, bin, prim.attributes.JOINTS_0)), 4))

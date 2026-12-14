@@ -99,7 +99,7 @@ import { WardHum } from './audio/ward-hum.js'
 import { Sheets } from './render/sheets.js'
 import { TREAT, Treats, doorOnRay, nightOf } from './treats.js'
 import { Giants } from './render/giants.js'
-import { DREAPER, Dreapers } from './render/dreapers.js'
+import { COAT_BASE, DREAPER, Dreapers } from './render/dreapers.js'
 import { Lithians } from './render/lithians.js'
 import { Chimeskinks } from './render/chimeskinks.js'
 import { Rumpuses } from './render/rumpuses.js'
@@ -185,7 +185,7 @@ import { BufferSong, decoded } from './audio/buffer-song.js'
 import { BED_REACH_M, Health, MAX_HP, SLEEP, Sleep, besideBed, fallDamage, feetOnBed, hoursToBoundary, inBed, leadsSleep, liesOn, rayHitsBed } from './vitals.js'
 import { VitalsHud, heartbeatBuffer } from './render/vitals-hud.js'
 import { WarnMark } from './render/warn-mark.js'
-import { Bites, EAT, Effects, atMost, buzzBuffer, edible, reversedBuffer } from './eating.js'
+import { Bites, EAT, Effects, atMost, burstBuffer, buzzBuffer, edible, reversedBuffer } from './eating.js'
 import { siteCellars, groupSystems, caveEntries } from './caves/sites.js'
 import { planCave, EXIT_R } from './caves/build.js'
 import { CaveWalk } from './caves/walk.js'
@@ -1424,8 +1424,18 @@ const VISION = { ...FLARE, sparks: 24, rate: 0.5, speed: 2.4, gravity: 0.1, gain
 const VISION_COLOR = 0x60ff70
 const VISION_UP = 4
 const VISION_EVERY_S = 1
-// A cave cap's sparks: a flare over each live creature, unmined ore vein and gem vein in her cave, coloured by which, the list re-found every SPARK_EVERY_S.
-const CAP_SPARK = { creature: 0xff4060, ore: 0xffa030, gem: 0x40d0ff, up: 0.6, rest: 0.6, everyS: 0.25 }
+// A cave cap's sparks: a flare over each live creature (a spider dim, to be passed over), unmined ore vein and gem vein in her cave, coloured by which, the list re-found every everyS.
+const CAP_SPARK = { creature: 0xff4060, spider: 0x4a2470, ore: 0xffa030, gem: 0x40d0ff, up: 0.6, rest: 0.6, everyS: 0.25 }
+// A cave cap's trails: a small flare every stepM along the way from her feet to the way out or to the gem it chose (capGem), as far as reach m, the ways re-found every everyS.
+const CAP_TRAIL = { exit: 0xd0ff80, gem: 0x40d0ff, stepM: 2, reach: 30, up: 0.4, rest: 0.25, everyS: 1 }
+let capGem = null
+let capTrails = { exit: null, gem: null }
+let capTrailsIn = 0
+// A cave cap's burst: a flash and a bang where she stood, and a light there fading over s, heard to heardM; shared through the relay.
+const BURST = { color: 0xfff2c0, strength: 4, reach: 16, s: 1.5, heardM: 120 }
+const bursts = []
+// Her hands' tint, a multiplier on their skin, while she is a dreaper.
+const DREAPER_HANDS = COAT_BASE.map((c) => c * 2)
 let visions = null
 let visionsIn = 0
 // The fly agaric's buzz: a GainNode on a looping buzzBuffer, silent until she eats one (startBuzz).
@@ -1448,6 +1458,10 @@ function stepEating(dt) {
   effects.update(dt)
   const mend = effects.mended()
   if (mend > 0) health.heal(mend)
+  const poison = Math.min(effects.poisoned(), health.hp - 1)
+  if (poison > 0) health.harm(poison)
+  player.pace = effects.pace
+  stepForm()
   const xr = renderer.xr.isPresenting
   const awake = !health.dead && laid === null && sleep.state === 'awake'
   camera.localToWorld(mouthAt.copy(MOUTH))
@@ -1470,53 +1484,174 @@ function stepEating(dt) {
   stepVisions(dt)
 }
 
+// What each cave cap effect did, for the log; those in CAP_UNDER do nothing outside a cave.
+const CAP_SAYS = {
+  poison: `poisoned her, ${EAT.cavecap.poison.hp} HP a second for ${EAT.cavecap.poison.s} s and never her last`,
+  douse: 'put her torches out',
+  ambush: `called ${DREAPER.ambush.n} dreapers to her`,
+  slow: 'slowed her',
+  blind: 'blinded her',
+  mend: `mends her ${EAT.cavecap.mend.hp} HP a second for ${EAT.cavecap.mend.s} s`,
+  clear: 'lit the cave',
+  sparks: 'showed her the cave\'s creatures, ores and gems',
+  exit: 'lit her way out',
+  gem: 'lit her way to a gem',
+  ripple: 'set the cave swaying',
+  shrink: 'shrank her',
+  grow: 'grew her',
+  burst: 'burst in light about her',
+  mouth: 'sent her back to where she came in',
+  dreaper: 'made her a dreaper',
+}
+const CAP_UNDER = new Set(['ambush', 'clear', 'sparks', 'exit', 'gem', 'ripple', 'mouth'])
+
 function eatFrom(key) {
   const rec = hands.eat(key)
   const what = rec.kind === 'mushroom' ? rec.name : rec.kind === CAVECAP ? `cave ${rec.name}` : rec.kind
-  const { heal, harm: hurt, sound: fx, effect } = effects.eat(rec)
+  const { heal, harm: hurt, sound: fx, effects: caps } = effects.eat(rec)
   if (ambience) {
     sound.play('eat', { bus: 'near', gain: 0.9 })
     if (fx !== null) sound.play(fx, { bus: 'near', gain: 0.8 })
   }
-  if (effect === 'douse') {
-    for (const k of HAND_KEYS) {
-      const held = hands.holding(k)
-      if (held === null || !held.lit) continue
-      held.lit = false
-      hands.rehold(k)
-      if (ambience) sound.play('extinguish', { bus: 'near', rate: THREE.MathUtils.randFloat(RATE[0], RATE[1]), gain: 0.7 })
+  for (const e of caps) {
+    let but = cave === null && CAP_UNDER.has(e) ? ', but she is outside' : ''
+    if (e === 'douse') douseHer()
+    if (e === 'ambush' && but === '') {
+      const { n, pathM } = DREAPER.ambush
+      camera.getWorldPosition(ambushAt)
+      dreapers.summon(ambushAt.x, player.originPosition().y, ambushAt.z, n, pathM)
     }
+    if (e === 'gem' && but === '') {
+      const left = caveBuild.veins.filter((v) => GEMS.includes(v.kind) && !caveBuild.room.mined.has(v.id))
+      capGem = left.length === 0 ? null : { sys: caveBuild.sys.id, id: left[Math.floor(Math.random() * left.length)].id }
+      capTrailsIn = 0
+      if (capGem === null) but = ', but no gem is left'
+    }
+    if (e === 'exit') capTrailsIn = 0
+    if (e === 'burst') {
+      const feet = player.originPosition()
+      const b = [Math.random().toString(36).slice(2, 12), flares.room, feet.x, feet.y + 1, feet.z]
+      burst(b[2], b[3], b[4], 0, true)
+      netplay.sendBurst(b)
+    }
+    if (e === 'mouth' && but === '') toWayIn().catch(reportRuntimeError)
+    console.log(`[vitals] the ${what} ${CAP_SAYS[e]}${but}`)
   }
-  if (effect === 'ambush' && dreapers.plan !== null) {
-    const { n, pathM } = DREAPER.ambush
-    camera.getWorldPosition(ambushAt)
-    dreapers.summon(ambushAt.x, player.originPosition().y, ambushAt.z, n, pathM)
-  }
-  if (effect !== null) console.log(`[vitals] the ${what} ${effect === 'douse' ? 'put her torches out' : effect === 'blind' ? 'blinded her' : effect === 'clear' ? 'lit the cave' : effect === 'ambush' ? `called ${DREAPER.ambush.n} dreapers to her${dreapers.plan === null ? ', but she is outside' : ''}` : effect === 'mend' ? `mends her ${EAT.cavecap.mend} HP a second for ${EAT.cavecap.s} s` : 'showed her the cave\'s creatures, ores and gems'}`)
   if (heal > 0) { health.heal(heal); console.log(`[vitals] ate a ${what}: +${heal} HP, ${health.hp}`) }
   harm(hurt, `ate a ${what}`)
 }
 
+/** A cave cap's douse: every lit thing in her hands put out. */
+function douseHer() {
+  for (const k of HAND_KEYS) {
+    const held = hands.holding(k)
+    if (held === null || !held.lit) continue
+    held.lit = false
+    hands.rehold(k)
+    if (ambience) sound.play('extinguish', { bus: 'near', rate: THREE.MathUtils.randFloat(RATE[0], RATE[1]), gain: 0.7 })
+  }
+}
+
+/** A cave cap's burst at (x, y, z), `age` s ago: its light, and its bang, as far off as it is; hers (`mine`) flashes over her sight. */
+function burst(x, y, z, age, mine) {
+  bursts.push({ x, y, z, at: performance.now() / 1000 - age })
+  if (mine) shotFlash.fire(BURST.color)
+  if (!ambience || age > 0.5) return
+  if (mine) { sound.play('burst', { bus: 'near', gain: 1 }); return }
+  player.headPosition(headTmp)
+  const d = Math.hypot(x - headTmp.x, y - headTmp.y, z - headTmp.z)
+  if (d < BURST.heardM) sound.play('burst', { gain: (1 - d / BURST.heardM) ** 2, at: { x, y, z }, distance: d, cave: cave === null ? 0 : 0.5 })
+}
+
+/** The bursts peers set off since last frame, in her room. */
+function drainBursts() {
+  for (const [, room, x, y, z, ms] of netplay.bursts) if (room === flares.room && ms < BURST.s * 1000) burst(x, y, z, ms / 1000, false)
+  netplay.bursts.length = 0
+}
+
+/** A cave cap's mouth: through the dark back to the door she came in by, facing in. */
+async function toWayIn() {
+  if (doorBusy) return
+  doorBusy = true
+  makeBlackout()
+  ready = false
+  await fade(1)
+  if (cave !== null) {
+    const d = caveBuild.plan.doors[cave.door]
+    cave.walk.hintY = d.y + CAVE_OY
+    player.teleportTo(d.x, d.z, d.y + CAVE_OY)
+    faceAlong(d.dx, d.dz)
+  }
+  ready = true
+  await fade(0)
+  doorBusy = false
+}
+
+/** Every frame: a dreaper wears the dreapers' body to the others and their dark fur on her hands, and her own once she is herself. */
+let wasDreaper = false
+function stepForm() {
+  if (effects.dreaper === wasDreaper) return
+  wasDreaper = effects.dreaper
+  netplay.avatar = wasDreaper ? 'dreaper' : herAvatar
+  ownHandBank.material.color.setRGB(...(wasDreaper ? DREAPER_HANDS : [1, 1, 1]))
+}
+
+/** `hex` dimmed by `k`, 0..1. */
+const dimHex = (hex, k) => (Math.round(((hex >> 16) & 255) * k) << 16) | (Math.round(((hex >> 8) & 255) * k) << 8) | Math.round((hex & 255) * k)
+
+/** Points every CAP_TRAIL.stepM along the polyline `pts` past its first, coloured `color`. */
+function trailMarks(pts, color) {
+  const out = []
+  if (pts === null) return out
+  let due = CAP_TRAIL.stepM
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1], b = pts[i], len = Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z)
+    for (; due <= len; due += CAP_TRAIL.stepM) {
+      const u = due / len
+      out.push({ x: a.x + (b.x - a.x) * u, y: a.y + (b.y - a.y) * u + CAP_TRAIL.up, z: a.z + (b.z - a.z) * u, color, rest: CAP_TRAIL.rest })
+    }
+    due -= len
+  }
+  return out
+}
+
+/** Every frame: the fly agaric's flares over what is near, or a cave cap's trails and sparks, each fading on its own by its colour under the pool's one gain. */
 function stepVisions(dt) {
-  const seeing = effects.seeing, sparking = cave === null ? 0 : effects.sparking
-  visions.material.uniforms.uGain.value = VISION.gain * Math.max(seeing, sparking)
+  const under = cave !== null
+  const seeing = effects.seeing, sparking = under ? effects.sparking : 0, exit = under ? effects.exitTrail : 0
+  const gem = under && capGem !== null && capGem.sys === caveBuild.sys.id ? effects.gemTrail : 0
+  const cap = Math.max(sparking, exit, gem)
+  visions.material.uniforms.uGain.value = VISION.gain * Math.max(seeing, cap)
   visionsIn -= dt
-  if (sparking > 0 && visionsIn <= 0) {
+  capTrailsIn -= dt
+  if (cap > 0 && capTrailsIn <= 0) {
+    capTrailsIn = CAP_TRAIL.everyS
+    const feet = player.originPosition()
+    capTrails = {
+      exit: exit > 0 ? routeFrom(caveBuild.room, feet, 'exit', CAP_TRAIL.reach) : null,
+      gem: gem > 0 ? routeFrom(caveBuild.room, feet, capGem.id, CAP_TRAIL.reach) : null,
+    }
+  }
+  if (cap > 0 && visionsIn <= 0) {
     visionsIn = CAP_SPARK.everyS
     const { room } = caveBuild
     const feet = player.originPosition()
-    const marks = [
+    const marks = sparking === 0 ? [] : [
       ...[dreapers, lithians, chimeskinks, rumpuses].flatMap((c) => c.alive()).map((c) => ({ ...c, color: CAP_SPARK.creature })),
-      ...room.spiders.list().filter((s) => s.state !== 'dead').map((s) => ({ ...s, color: CAP_SPARK.creature })),
+      ...room.spiders.list().filter((s) => s.state !== 'dead').map((s) => ({ ...s, color: CAP_SPARK.spider })),
       ...caveBuild.veins.filter((v) => !room.mined.has(v.id)).map((v) => ({ x: v.x, y: v.y, z: v.z, color: GEMS.includes(v.kind) ? CAP_SPARK.gem : CAP_SPARK.ore })),
     ]
     marks.sort((a, b) => Math.hypot(a.x - feet.x, a.y - feet.y, a.z - feet.z) - Math.hypot(b.x - feet.x, b.y - feet.y, b.z - feet.z))
+    const shown = [
+      ...(exit > 0 ? trailMarks(capTrails.exit, dimHex(CAP_TRAIL.exit, exit / cap)) : []),
+      ...(gem > 0 ? trailMarks(capTrails.gem, dimHex(CAP_TRAIL.gem, gem / cap)) : []),
+      ...marks.map((m) => ({ x: m.x, y: m.y + CAP_SPARK.up, z: m.z, color: dimHex(m.color, sparking / cap), rest: CAP_SPARK.rest })),
+    ]
     visions.clear()
-    for (const [i, m] of marks.slice(0, FLARE_CAP).entries()) {
-      const y = m.y + CAP_SPARK.up
-      visions.add({ id: `spark:${i}`, room: visions.room, ox: m.x, oy: y, oz: m.z, tx: m.x, ty: y, tz: m.z, color: m.color, seed: (i * 0.618) % 1, rest: CAP_SPARK.rest }, 10)
+    for (const [i, m] of shown.slice(0, FLARE_CAP).entries()) {
+      visions.add({ id: `spark:${i}`, room: visions.room, ox: m.x, oy: m.y, oz: m.z, tx: m.x, ty: m.y, tz: m.z, color: m.color, seed: (i * 0.618) % 1, rest: m.rest }, 10)
     }
-  } else if (seeing > 0 && visionsIn <= 0) {
+  } else if (cap === 0 && seeing > 0 && visionsIn <= 0) {
     visionsIn = VISION_EVERY_S
     const feet = player.originPosition()
     const near = (s) => Math.hypot(s.x - feet.x, s.z - feet.z) < EAT.agaric.m
@@ -1532,7 +1667,7 @@ function stepVisions(dt) {
       visions.add({ id: `vision:${i}`, room: visions.room, ox: s.x, oy: y, oz: s.z, tx: s.x, ty: y, tz: s.z, color: VISION_COLOR, seed: (i * 0.618) % 1 }, 10)
     }
   }
-  if (seeing === 0 && sparking === 0) visions.clear()
+  if (seeing === 0 && cap === 0) visions.clear()
 }
 
 /** Every frame: her size (herScale) onto the rig, the walks, the hands and the wire, when it has changed. A cave's walk is fixed at unit scale. */
@@ -2954,6 +3089,12 @@ function updateFire(dt) {
     if (!flareTints.has(f.color)) flareTints.set(f.color, new THREE.Color(f.color))
     torchSorted.push({ x: f.tx, y: f.ty, z: f.tz, strength: FLARE_LIGHT.strength * flameFlicker(now, f.seed * 10), reach: FLARE_LIGHT.reach, tint: flareTints.get(f.color), d: Math.hypot(f.tx - headTmp.x, f.ty - headTmp.y, f.tz - headTmp.z) })
   }
+  const burstNow = performance.now() / 1000
+  for (let i = bursts.length - 1; i >= 0; i--) if (burstNow - bursts[i].at >= BURST.s) bursts.splice(i, 1)
+  for (const b of bursts) {
+    const k = 1 - (burstNow - b.at) / BURST.s
+    torchSorted.push({ x: b.x, y: b.y, z: b.z, strength: BURST.strength * k * k, reach: BURST.reach, d: Math.hypot(b.x - headTmp.x, b.y - headTmp.y, b.z - headTmp.z) })
+  }
   const night = lampNight()
   const hearthGain = HEARTH_LIGHT.gain * (HEARTH_LIGHT.day + (1 - HEARTH_LIGHT.day) * night)
   const far = lighting.uniforms.uHearthFar.value
@@ -3928,7 +4069,12 @@ function bodyRow(body) {
 
 setupMark('state')
 const input = new Input(renderer)
-const peerAvatars = new PeerAvatars(scene, { camera, patch: (m) => lighting.patch(m, { mode: 'vertex', cacheKey: 'v2-avatars' }) })
+// A cave cap's dreaper form (eating.js): the dreapers' body, at DREAPER.heightM once her scale has grown by EAT.cavecap.dreaper.
+const peerAvatars = new PeerAvatars(scene, {
+  camera,
+  patch: (m) => lighting.patch(m, { mode: 'vertex', cacheKey: 'v2-avatars' }),
+  forms: { dreaper: { model: 'abominable-snowman', heightM: DREAPER.heightM / EAT.cavecap.dreaper, coat: COAT_BASE } },
+})
 const room = new URLSearchParams(location.search).get('room') || 'default'
 const netplay = new Netplay({
   room,
@@ -3942,9 +4088,12 @@ const netplay = new Netplay({
 popLog.send = (line) => netplay.diag(line)
 // A villager drawn at random on every load; the pick rides with each pose so
 // everyone in the room sees the same one.
+// A dreaper wears 'dreaper' instead until she is herself again (stepForm).
+let herAvatar = null
 peerAvatars.ready.then((roster) => {
-  netplay.avatar = roster[Math.floor(Math.random() * roster.length)].id
-  console.log(`[net] wearing ${netplay.avatar}`)
+  herAvatar = roster[Math.floor(Math.random() * roster.length)].id
+  if (!effects.dreaper) netplay.avatar = herAvatar
+  console.log(`[net] wearing ${herAvatar}`)
 })
 // Precompiles the shared avatar programs so a friend joining doesn't hitch; it fetches a body, so it waits for the boot.
 lazyLoad(() => peerAvatars.warm(renderer, camera)).want()
@@ -4562,7 +4711,7 @@ const ROOMS = {
 }
 let currentRoom = ROOMS.overworld
 /** Her size against the world (effects.size): every metre that is hers -- her pace, her reach, her lob, her menu -- follows it. Carried to the rig, walk, hands and wire by stepSize. */
-const herScale = () => effects.size
+const herScale = () => effects.size * effects.form
 // What buildVillage answered for the room she is in: its layers document, its spawn, its exit mouth, its clearing and its huts; null in the overworld.
 let roomSpec = null
 let roomHeightmap = null
@@ -4636,6 +4785,7 @@ async function bootWorld() {
       sound.buffers.set('heartbeat', heartbeatBuffer(sound.ctx)); sound.buffers.set('flintClick', clickBuffer(sound.ctx))
       sound.buffers.set('zoomBack', reversedBuffer(sound.ctx, sound.buffers.get('zoom')))
       sound.buffers.set('flaregunBack', reversedBuffer(sound.ctx, sound.buffers.get('flaregun')))
+      sound.buffers.set('burst', burstBuffer(sound.ctx))
       buzz = startBuzz(sound)
       music = new Music({ engine: sound, createElement: SONG_ELEMENTS ? (url) => new Audio(encodeURI(url)) : (url) => new BufferSong({ engine: sound, url: encodeURI(url), report: reportWarning }), volume: MUSIC_VOLUMES[musicVolume].gain, report: reportWarning })
       window.v2music = music
@@ -5685,7 +5835,7 @@ function stepCave(head, t) {
     }
   }
   caveBuild.room.setDay(dayness)
-  caveBuild.room.update(head, submerged, t, player.flying || effects.clearSight, player.originPosition().y)
+  caveBuild.room.update(head, submerged, t, player.flying ? 1 : effects.clearSight, effects.rippling, player.originPosition().y)
   // A throw mid-capture leaves the eye's own target unset.
   if (questToggles.reflections && !submerged) cavePart('reflections', () => caveBuild.room.reflect(renderer, scene, head, stalkDt, camera.getWorldDirection(probeLook)), () => { renderer.setRenderTarget(null); renderer.xr.enabled = true })
   caveReflectAt = t
@@ -8616,7 +8766,7 @@ function hideTeleport() {
  * How much of TELEPORT_RANGE the cooldown allows right now, growing with the
  * time since performance.now() ms `since`: TELEPORT_MIN_REACH to 1.
  */
-function teleportAllowance(since, over = TELEPORT_COOLDOWN_S) {
+function teleportAllowance(since, over = TELEPORT_COOLDOWN_S / effects.pace) {
   const waited = (performance.now() - since) / 1000
   return Math.min(1, Math.max(TELEPORT_MIN_REACH, waited / over))
 }
@@ -9568,6 +9718,7 @@ function tick() {
   gunWindows.update(hands)
   shotFlash.update(dt, headTmp)
   drainFlares()
+  drainBursts()
   syncTrust()
   layLoot()
   flares.update(dt, renderer.getDrawingBufferSize(flarePx).y)

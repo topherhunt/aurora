@@ -252,12 +252,12 @@ export function veinById(system, id) {
 }
 
 /**
- * The way on foot from the world point `from` to `to`, a polyline of world points along the floor, `from` first: `'treasure'` ends under the nearest vein or gem not in `system.mined` with clear floor from the net to stand at it (nearest by walking), `'exit'` at the nearest mouth. Null when nothing is left to lead to or the way is shut. With `reach`, only the way to its first point `reach` m or more along across the ground, since flooring the points is most of the cost.
+ * The way on foot from the world point `from` to `to`, a polyline of world points along the floor, `from` first: `'treasure'` ends under the nearest vein or gem not in `system.mined` with clear floor from the net to stand at it (nearest by walking), `'exit'` at the nearest mouth, and a vein's id under that vein, unless it is mined (veinById throws on an unknown id). Null when nothing is left to lead to or the way is shut. With `reach`, only the way to its first point `reach` m or more along across the ground, since flooring the points is most of the cost.
  */
 export function routeFrom(system, from, to, reach = Infinity) {
   checkSystem(system)
-  if (to !== 'treasure' && to !== 'exit') throw new Error(`routeFrom: to is 'treasure' or 'exit', not ${to}`)
   const plan = system.plan
+  const one = to === 'treasure' || to === 'exit' ? null : veinById(system, to)
   const cached = veinsOfPlan(plan)
   if (cached.net === null) {
     cached.net = buildNet(plan.graph)
@@ -272,7 +272,7 @@ export function routeFrom(system, from, to, reach = Infinity) {
     for (const m of plan.graph.nodes) if (m.kind === 'mouth' && cost[net.nodeV[m.i]] < best) { best = cost[net.nodeV[m.i]]; end = net.nodeV[m.i] }
   } else {
     cached.list.forEach((v, i) => {
-      if (system.mined.has(v.id) || cached.attach[i] === null) return
+      if ((one !== null && v !== one) || system.mined.has(v.id) || cached.attach[i] === null) return
       const a = cached.attach[i]
       const c = cost[a] + Math.hypot(net.x[a] - cached.spots[i].x, net.z[a] - cached.spots[i].z)
       if (c < best) { best = c; end = a; spot = cached.spots[i] }

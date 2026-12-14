@@ -134,10 +134,10 @@ function roomFor(name) {
     // `loose`, `gone`, `taken` and `rev`: the things in the room, see applyThing.
     // `anchors`, `lured` and `crev`: the creatures someone is interacting with, see applyCreature.
     // `flares` and `frev`: the flares shot in the room, see applyFlare; `recalls` and `rrev` those recalled, see applyRecall.
-    // `flames` and `mrev`: the flames lit on trees, ferns and sticks, see applyFlame.
+    // `flames` and `mrev`: the flames lit on trees, ferns and sticks, see applyFlame; `bursts` and `brev` the cave caps' bursts, see applyBurst.
     // `trust` and `trev`: which villager trusts which player, see applyTrust.
     // `chalk` and `krev`: the strokes drawn on cave walls, see applyChalk.
-    room = { clients: new Map(), anchorMs: Date.now(), skipHours: 0, boats: new Map(), loose: new Map(), gone: [], taken: [], rev: 0, anchors: new Map(), lured: new Map(), crev: 0, flares: [], frev: 0, recalls: [], rrev: 0, flames: [], mrev: 0, trust: new Map(), trev: 0, chalk: new Map(), krev: 0, loot: new Map(), lrev: 0 }
+    room = { clients: new Map(), anchorMs: Date.now(), skipHours: 0, boats: new Map(), loose: new Map(), gone: [], taken: [], rev: 0, anchors: new Map(), lured: new Map(), crev: 0, flares: [], frev: 0, recalls: [], rrev: 0, flames: [], mrev: 0, bursts: [], brev: 0, trust: new Map(), trev: 0, chalk: new Map(), krev: 0, loot: new Map(), lrev: 0 }
     rooms.set(name, room)
   }
   return room
@@ -238,6 +238,28 @@ function applyFlame(room, client, flame, now) {
   if (room.flames.some((e) => e.data[0] === flame[0])) return
   room.flames.push({ data: flame, at: now, rev: ++room.mrev, by: client.id })
   if (room.flames.length > FLAME_CAP) room.flames.shift()
+}
+
+// BURSTS (eating.js, a cave cap's): [id, room, x, y, z], a flash and a bang where a player stood, sent once to every other client in the room with its age in ms while under BURST_S old.
+const BURST_CAP = 16
+const BURST_S = 3
+function validBurst(b) {
+  return Array.isArray(b) && b.length === 5 && typeof b[0] === 'string' && /^[0-9a-z]{1,16}$/.test(b[0]) &&
+    typeof b[1] === 'string' && /^[a-z0-9:.-]{1,40}$/.test(b[1]) && b.slice(2).every((n) => Number.isFinite(n))
+}
+
+function applyBurst(room, client, burst, now) {
+  if (room.bursts.some((e) => e.data[0] === burst[0])) return
+  room.bursts.push({ data: burst, at: now, rev: ++room.brev, by: client.id })
+  if (room.bursts.length > BURST_CAP) room.bursts.shift()
+}
+
+/** The bursts since this client last heard, none its own and none BURST_S old, each with its age in ms; null when there are none. */
+function burstsFor(room, client, now) {
+  const out = []
+  for (const e of room.bursts) if (e.rev > client.seenBrev && e.by !== client.id && now - e.at < BURST_S * 1000) out.push([...e.data, now - e.at])
+  client.seenBrev = room.brev
+  return out.length ? out : null
 }
 
 /** The flames lit since this client last heard, none its own, each with its age in ms; null when there are none. */
@@ -619,8 +641,9 @@ wss.on('connection', (ws, request) => {
     seenFrev: 0,
     // How far through the room's recalls it has been told.
     seenRrev: 0,
-    // How far through the room's flames it has been told.
+    // How far through the room's flames and bursts it has been told.
     seenMrev: 0,
+    seenBrev: 0,
     // How far through the room's trust it has been told.
     seenTrev: 0,
     // How far through the room's chalk it has been told.
@@ -691,6 +714,13 @@ wss.on('connection', (ws, request) => {
     if (message && message.type === 'flame') {
       if (validFlame(message.flame)) {
         applyFlame(room, client, message.flame, now)
+        client.lastSeen = now
+      } else refuse(message.type)
+      return
+    }
+    if (message && message.type === 'burst') {
+      if (validBurst(message.burst)) {
+        applyBurst(room, client, message.burst, now)
         client.lastSeen = now
       } else refuse(message.type)
       return
@@ -774,7 +804,7 @@ setInterval(() => {
       // The clock rides on every snapshot rather than on welcome alone, so a
       // late joiner, a reconnect and a missed message all converge in one tick.
       // So do the boats, each with its sample's age for the client to dead-reckon by.
-      // The things, the creatures, the flares, their recalls, the flames, the trust, the chalk and the loot ride only when something changed since this client last heard.
+      // The things, the creatures, the flares, their recalls, the flames, the bursts, the trust, the chalk and the loot ride only when something changed since this client last heard.
       // The owner, whose music the room follows (src/v2/audio/music.js), is its oldest client: the Map keeps join order.
       const snapshot = { version: 1, type: 'snapshot', tick: serverTick, anchorMs: room.anchorMs, skipHours: room.skipHours, owner: room.clients.keys().next().value, peers, boats }
       const things = thingsFor(room, client)
@@ -787,6 +817,8 @@ setInterval(() => {
       if (recalls) snapshot.recalls = recalls
       const flames = flamesFor(room, client, now)
       if (flames) snapshot.flames = flames
+      const bursts = burstsFor(room, client, now)
+      if (bursts) snapshot.bursts = bursts
       const trust = trustFor(room, client)
       if (trust) snapshot.trust = trust
       const chalk = chalkFor(room, client)

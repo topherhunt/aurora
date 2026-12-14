@@ -101,7 +101,17 @@ vec3 caveFog(vec3 c, vec3 p) {
   return mix(c, uFogColor, f);
 }`
 
+// A cave cap's ripple (eating.js), uRipple 0..1: every point of the cave swayed as seaweed is, by where it is in the world, so the rock, its props and the chalk on it sway together. The veins (items' own materials) and the creatures hold still.
+const RIPPLE = /* glsl */ `
+uniform float uTime;
+uniform float uRipple;
+vec3 ripple(vec3 w) {
+  if (uRipple <= 0.0) return w;
+  return w + 0.18 * uRipple * vec3(sin(0.9 * w.y + 0.4 * w.z + 1.3 * uTime), 0.4 * sin(0.7 * w.x + 1.1 * uTime), sin(0.8 * w.y + 0.5 * w.x + 1.5 * uTime));
+}`
+
 const VERT = /* glsl */ `
+${RIPPLE}
 attribute vec3 glow;
 attribute float day;
 uniform vec3 uDay;
@@ -193,6 +203,7 @@ void main() {
   w = modelMatrix * p;
   n = mat3(modelMatrix) * n;
 #endif
+  w.xyz = ripple(w.xyz);
   vPos = w.xyz;
   vNrm = normalize(n);
   gl_Position = projectionMatrix * viewMatrix * w;
@@ -315,6 +326,7 @@ void main() {
 
 // Chalk on the rock: torchlit off-white, broken where the grain says the stick skipped.
 const MARK_VERT = /* glsl */ `
+${RIPPLE}
 attribute vec3 grain;
 varying vec3 vGrain;
 varying vec3 vPos;
@@ -322,6 +334,7 @@ varying vec3 vNrm;
 void main() {
   vGrain = grain;
   vec4 w = modelMatrix * vec4(position, 1.0);
+  w.xyz = ripple(w.xyz);
   vPos = w.xyz;
   vNrm = normalize(mat3(modelMatrix) * normal);
   gl_Position = projectionMatrix * viewMatrix * w;
@@ -372,6 +385,7 @@ function caveUniforms(lighting, stone, grain) {
     uFogColor: { value: new THREE.Color(...CAVE_AIR.color) },
     uLitFloor: { value: 0 },
     uTime: { value: 0 },
+    uRipple: { value: 0 },
     uDay: { value: new THREE.Color() },
   }
 }
@@ -1022,12 +1036,17 @@ export class CaveRoom {
     return m
   }
 
-  /** Each frame: her eye in world metres, whether it is under water, the clock, whether she is flying (FLY_LIT), and the world height of her feet. */
-  update(eye, submerged, t, flying, feet) {
+  /**
+   * Each frame: her eye in world metres, whether it is under water, the clock, `lit` 0..1 how far the cave is lit for her as when she flies
+   * (FLY_LIT; a cave cap's clear sight fades it), `ripple` 0..1 a cave cap's sway (RIPPLE), and the world height of her feet.
+   */
+  update(eye, submerged, t, lit, ripple, feet) {
     const fog = submerged ? CAVE_MURK : CAVE_AIR
-    this.uniforms.uFogDensity.value = flying && !submerged ? 0 : fog.density
+    const flying = lit > 0
+    this.uniforms.uFogDensity.value = submerged ? fog.density : fog.density * (1 - lit)
     this.uniforms.uFogColor.value.setRGB(...fog.color)
-    this.uniforms.uLitFloor.value = flying ? FLY_LIT : 0
+    this.uniforms.uLitFloor.value = FLY_LIT * lit
+    this.uniforms.uRipple.value = ripple
     this.uniforms.uTime.value = t % 1024
     this.spiders.update(this.spiderT === null ? 0 : Math.max(0, Math.min(t - this.spiderT, 0.1)), eye, this.uniforms.uTorch.value, feet)
     this.spiderT = t

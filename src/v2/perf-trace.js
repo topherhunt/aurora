@@ -338,7 +338,7 @@ export class PerfTrace {
     }
     const guilty = GROUPS
       .map((g) => ({ g, saved: meanSaved(g.name) }))
-      .filter(({ g, saved }) => g.always || saved >= DRILL_MIN_MS)
+      .filter(({ saved }) => saved >= DRILL_MIN_MS)
       .sort((a, b) => b.saved - a.saved)
       .map(({ g }) => g.drill
         .map((d) => ({ kind: 'drill', name: `${g.name}/${d.name}`, off: d.off }))

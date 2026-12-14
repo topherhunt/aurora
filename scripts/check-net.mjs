@@ -387,6 +387,33 @@ try {
   const swept = await nextRecalls(sweeper)
   if ('flares' in swept || swept.recalls.length !== 1 || swept.recalls[0][0] !== 'f1') throw new Error(`newcomer should hear the recall and not the recalled flare: ${JSON.stringify({ flares: swept.flares, recalls: swept.recalls })}`)
   sweeper.close()
+  // A cave cap's burst reaches the other client once with its age, never its eater; a malformed one and a repeated id are dropped.
+  const nextBursts = (ws) => new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('bursts timeout')), 1000)
+    const onMessage = (event) => {
+      const message = JSON.parse(event.data)
+      if (message.type === 'snapshot' && message.bursts) {
+        clearTimeout(timer)
+        ws.removeEventListener('message', onMessage)
+        resolve(message.bursts)
+      }
+    }
+    ws.addEventListener('message', onMessage)
+  })
+  const burstOf = (id) => [id, 'cave:7:2', 1, -1998.5, 3]
+  first.send(JSON.stringify({ version: 1, type: 'burst', burst: [...burstOf('bad'), 1] }))
+  first.send(JSON.stringify({ version: 1, type: 'burst', burst: ['Bad Id', 'cave:7:2', 1, 2, 3] }))
+  first.send(JSON.stringify({ version: 1, type: 'burst', burst: ['nan', 'cave:7:2', 1, null, 3] }))
+  first.send(JSON.stringify({ version: 1, type: 'burst', burst: burstOf('b1') }))
+  first.send(JSON.stringify({ version: 1, type: 'burst', burst: burstOf('b1') }))
+  const boomed = await nextBursts(second)
+  if (boomed.length !== 1 || !same(boomed[0].slice(0, 5), burstOf('b1')) || !(boomed[0][5] >= 0 && boomed[0][5] < 500)) throw new Error(`burst round-trip mismatch: ${JSON.stringify(boomed)}`)
+  await wait(120)
+  const eater = await nextClock(first, () => true)
+  if ('bursts' in eater) throw new Error(`the eater should not hear her own burst back, got ${JSON.stringify(eater.bursts)}`)
+  await wait(120)
+  const echo = await nextClock(second, () => true)
+  if ('bursts' in echo) throw new Error(`a burst should be heard once, got ${JSON.stringify(echo.bursts)}`)
   // Trust reaches the other client once, never its teller; a malformed batch is dropped whole; a newcomer hears it all.
   const nextTrust = (ws) => new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error('trust timeout')), 1000)
@@ -454,7 +481,7 @@ try {
   first.send(JSON.stringify({ version: 1, type: 'clock', skipHours: 12.25 }))
   const alone = await nextClock(first, (m) => m.skipHours !== 7)
   if (alone.skipHours !== 12.25 || alone.anchorMs !== clock.anchorMs) throw new Error(`a clock from a room of one should land within the bound, got ${alone.skipHours}`)
-  console.log('net relay check: OK (the foot lerps with the head client-side; pose, hands, avatar, foot and a rider\'s place aboard round-trip, a three-number aboard from an older client too; malformed avatar dropped; music round-trips, a malformed one dropped, and the oldest client is named owner; a ping comes back with the relay\'s clock and the quickest trip\'s offset is believed, said to the relay\'s log settled and on a move; a diag line is logged beside its sender\'s address, id and device; room clock anchor and skip relayed, a saved hour lands only from a room of one or a room that all sleeps, and a sleeper\'s flag relays; hold, loose, lift and take relayed once, nothing between changes, a newcomer hears the room as it stands, the loose cap forgets the oldest; creature anchors and lured sets relayed once with the sender stamped, replaced not appended, malformed ones dropped, the whole map to a newcomer, the anchor cap forgets the oldest; a flare relayed once with its age, not to its shooter, malformed and repeated ones dropped, the sky to a newcomer; a recall likewise, the recalled flare gone from the sky a newcomer hears; trust relayed once, not to its teller, a malformed batch dropped, all of it to a newcomer; chalk likewise, a backlog trickled to a newcomer 32 a snapshot)')
+  console.log('net relay check: OK (the foot lerps with the head client-side; pose, hands, avatar, foot and a rider\'s place aboard round-trip, a three-number aboard from an older client too; malformed avatar dropped; music round-trips, a malformed one dropped, and the oldest client is named owner; a ping comes back with the relay\'s clock and the quickest trip\'s offset is believed, said to the relay\'s log settled and on a move; a diag line is logged beside its sender\'s address, id and device; room clock anchor and skip relayed, a saved hour lands only from a room of one or a room that all sleeps, and a sleeper\'s flag relays; hold, loose, lift and take relayed once, nothing between changes, a newcomer hears the room as it stands, the loose cap forgets the oldest; creature anchors and lured sets relayed once with the sender stamped, replaced not appended, malformed ones dropped, the whole map to a newcomer, the anchor cap forgets the oldest; a flare relayed once with its age, not to its shooter, malformed and repeated ones dropped, the sky to a newcomer; a recall likewise, the recalled flare gone from the sky a newcomer hears; a cave cap's burst likewise, not to its eater; trust relayed once, not to its teller, a malformed batch dropped, all of it to a newcomer; chalk likewise, a backlog trickled to a newcomer 32 a snapshot)')
   first.close()
   second.close()
 } finally {

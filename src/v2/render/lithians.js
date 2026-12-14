@@ -8,10 +8,9 @@ import { buildNet, pastMouths } from '../caves/route.js'
 import { columnAt } from '../caves/props.js'
 import { PALETTES } from '../caves/regions.js'
 import { ROCK_TILE_MEAN } from '../../textures.js'
-import { CRITTER_GLB, critterTier } from './critters.js'
+import { CRITTER_GLB } from './critters.js'
 import { loadSkinnedAsset, makePuppetMaterials, makeSettledMaterial } from './puppet.js'
 import { makePuppet } from './baked-puppet.js'
-import { LOD_TIERS } from './snowmen.js'
 import { snap } from '../creature-net.js'
 import { Stalkers, TICK_S, dryWays, nearWay, wet, within } from './stalkers.js'
 
@@ -251,7 +250,7 @@ export class Lithians extends Stalkers {
   }
 
   async load() {
-    const asset = await loadSkinnedAsset(CRITTER_GLB.lithian, { tiers: LOD_TIERS, clips: CLIPS, extras: 'lithian' })
+    const asset = await loadSkinnedAsset(CRITTER_GLB.lithian, { tiers: 1, clips: CLIPS, extras: 'lithian' })
     const perM = asset.extras.gait.stomp / asset.extras.span
     if (!(Math.abs(perM / LITHIAN.stompPerM - 1) < 0.01)) throw new Error(`${CRITTER_GLB.lithian}: its stomp makes ${perM} m/s per metre, LITHIAN.stompPerM says ${LITHIAN.stompPerM}`)
     this.setAsset({ ...asset, ...asset.extras })
@@ -305,7 +304,7 @@ export class Lithians extends Stalkers {
       mps: 0, woke: false, stirredAt: 0, cues: null, cued: 0,
       mutter: L.mutterS[0] + (L.mutterS[1] - L.mutterS[0]) * rand(),
       shade: SHADE[0] + (SHADE[1] - SHADE[0]) * rand(),
-      lod: LOD_TIERS, puppet: null, lit: [0, 0, 0], litTo: [0, 0, 0], litAt: -Infinity, body: { x, y, z, size: home.size, clip: 'stomp', cycle: 1, speed: 0 },
+      puppet: null, lit: [0, 0, 0], litTo: [0, 0, 0], litAt: -Infinity, body: { x, y, z, size: home.size, clip: 'stomp', cycle: 1, speed: 0 },
     }
   }
 
@@ -370,8 +369,7 @@ export class Lithians extends Stalkers {
     const near = []
     for (const d of this.list) {
       const dist = Math.hypot(d.x - her.x, d.y - her.y, d.z - her.z)
-      d.lod = dist > LITHIAN.awakeM ? LOD_TIERS : critterTier(d.size, dist, d.lod, LOD_TIERS)
-      if (d.lod < LOD_TIERS) near.push([dist, d])
+      if (dist <= LITHIAN.awakeM) near.push([dist, d])
       else if (d.puppet !== null) {
         d.puppet.show(-1)
         d.puppet.step(dt)
@@ -393,7 +391,7 @@ export class Lithians extends Stalkers {
       }
       const p = d.puppet
       this._wear(d, p)
-      p.show(d.lod)
+      p.show(0)
       // One taken up mid-clip starts where the clip is, not at its top.
       p.play(d.clip, d.cue, fresh ? (this.now - d.clipAt) * rate : -1)
       p.mixer.timeScale = rate

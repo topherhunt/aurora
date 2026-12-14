@@ -50,7 +50,7 @@ export const DREAPER = {
 }
 // Coats, multipliers on the yeti's white fur: each dreaper wears one, its brightness jittered by COAT_JITTER. Only a baked body (puppetMode's default) carries its own; a skinned one wears COAT_BASE.
 export const COATS = [[0.2, 0.12, 0.07], [0.28, 0.06, 0.05], [0.07, 0.1, 0.26], [0.08, 0.17, 0.09], [0.17, 0.08, 0.22], [0.1, 0.1, 0.11], [0.26, 0.17, 0.06]]
-const COAT_BASE = COATS[0]
+export const COAT_BASE = COATS[0]
 const COAT_JITTER = 0.2
 // Puppets drawn at once: the nearest this many.
 export const MAX_DRAWN = 6

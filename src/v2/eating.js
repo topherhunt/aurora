@@ -1,5 +1,7 @@
 // Eating what she holds, and what the mushrooms do to her after: design/33-vitals.md §Eating.
 
+import { GLOWS } from './caves/regions.js'
+
 export const EAT = {
   // Held within `mouth` m (times her size) of her mouth for `holdS` s, and it is eaten.
   holdS: 2,
@@ -14,13 +16,39 @@ export const EAT = {
   chanterelle: { s: 300, inS: 3, outS: 3, m: 10, rgba: [0, 0, 0, 0.45] },
   // The ghost cap (skeletons.js grows it by the bone-folk): pale and floaty, falls free and her lob under `lift` of gravity.
   ghost: { s: 15, inS: 2, outS: 3, lift: 0.25, rgba: [0.78, 0.9, 1, 0.24] },
-  // A cave cap (cave-caps.js): its harm, and one of `effects` at random: her lit torches put out, blind under black, the cave lit as when she flies, sparks over every creature, ore and gem, dreapers summoned about her (DREAPER.ambush), or `mend` HP a second given back to her for `s`.
-  cavecap: { effects: ['douse', 'blind', 'clear', 'sparks', 'ambush', 'mend'], s: 60, inS: 3, outS: 3, rgba: [0, 0, 0, 1], mend: 2 },
+  // A cave cap (cave-caps.js), design/33-vitals.md §Cave caps: one effect from the pool its glow names (POOL_OF_GLOW), a second from all three `second` of the time, and its harm, which a helpful one spares her `spare` of the time.
+  // A fading effect comes on over `inS` and is gone over `fadeS`; `mend` and `poison` give or take `hp` a second for `s`, poison never past her last HP; `slow` is her pace at its worst; `dreaper` her size while she is one.
+  cavecap: {
+    harmful: ['poison', 'douse', 'ambush', 'slow', 'blind'],
+    helpful: ['mend', 'clear', 'sparks', 'exit', 'gem'],
+    strange: ['ripple', 'shrink', 'grow', 'burst', 'mouth', 'dreaper'],
+    second: 0.5, spare: 0.5, inS: 3, fadeS: 120,
+    mend: { s: 60, hp: 2 },
+    poison: { s: 30, hp: 4, rgba: [0.45, 0.55, 0.08, 0.2] },
+    ripple: { s: 120, inS: 3, outS: 3 },
+    slow: 0.4,
+    dreaper: 1.15,
+    rgba: [0, 0, 0, 1],
+  },
   pulseHz: 0.6,
 }
 
 // Every meal a pet eats past the one that tamed it grows it by `grow` (and heals an animal with hp SINGE.hp); whoever fed it last is the one it follows.
 export const MEAL = { grow: 0.05 }
+
+// The pool a cave cap's first effect comes from, by its glow in GLOWS' order (blue, green, violet); an unlit one's is harmful.
+const POOL_OF_GLOW = ['helpful', 'helpful', 'strange']
+// Second effects that would undo or repeat the first.
+const CLASHES = [['shrink', 'grow'], ['mend', 'dreaper']]
+const clashes = (a, b) => a === b || CLASHES.some(([x, y]) => (a === x && b === y) || (a === y && b === x))
+
+/** The pool ('harmful', 'helpful' or 'strange') a cave cap glowing `glow` (a GLOWS colour, matched by value since a relayed record carries a copy, or null) draws its first effect from. */
+export function capPool(glow) {
+  if (glow === null) return 'harmful'
+  const i = GLOWS.findIndex((g) => g.every((c, n) => c === glow[n]))
+  if (i < 0) throw new Error(`capPool: ${JSON.stringify(glow)} is no cave glow`)
+  return POOL_OF_GLOW[i]
+}
 
 /** Whether her `size` is `k` of her full size or less; the ease lands a hair off its target. */
 export const atMost = (size, k) => size <= k * (1 + 1e-6)
@@ -38,6 +66,13 @@ export function edible(rec) {
 function level(e, t) {
   if (t < 0 || t >= e.s + e.outS) return 0
   return Math.min(1, t / e.inS, (e.s + e.outS - t) / e.outS)
+}
+
+/** 0..1 for a fading cave cap effect begun `t` s ago: in over inS, then down to nothing at fadeS. */
+function fade(t) {
+  const C = EAT.cavecap
+  if (t < 0 || t >= C.fadeS) return 0
+  return Math.min(1, t / C.inS, 1 - t / C.fadeS)
 }
 
 /** Each hand's time at her mouth with an edible thing in it; `step` is true on the frame it is eaten. */
@@ -70,24 +105,29 @@ export class Effects {
     this.agaric = -Infinity
     this.chanterelle = -Infinity
     this.ghost = -Infinity
-    this.cave = { blind: -Infinity, clear: -Infinity, sparks: -Infinity, mend: -Infinity }
-    // Whole HP the mend now running has given her (mended()).
-    this.mendGiven = 0
+    // When each timed cave cap effect began; `dreaper` lasts until a mend or her death, `unform` when the last one ended.
+    this.cave = { blind: -Infinity, slow: -Infinity, clear: -Infinity, sparks: -Infinity, exit: -Infinity, gem: -Infinity, ripple: -Infinity, mend: -Infinity, poison: -Infinity, dreaper: -Infinity }
+    this.unform = -Infinity
+    // Whole HP the mend and the poison now running have given and taken (_dose).
+    this.given = { mend: 0, poison: 0 }
     this.porcini = []
     this._tint = [0, 0, 0, 0]
   }
 
-  /** What eating the thing `rec` does now: { heal, harm, sound, effect } for main.js to carry out, `effect` a cave cap's EAT.cavecap effect or null. `rand` draws that effect. */
+  /** What eating the thing `rec` does now: { heal, harm, sound, effects } for main.js to carry out, `effects` a cave cap's EAT.cavecap effects (none for anything else). `rand` makes a cave cap's draws. */
   eat(rec, rand = Math.random) {
     if (!edible(rec)) throw new Error(`Effects.eat: ${rec && rec.kind} is not food`)
-    if (rec.kind === 'ghostcap') { this.ghost = this.t; return { heal: 0, harm: 0, sound: 'zoomBack', effect: null } }
+    if (rec.kind === 'ghostcap') { this.ghost = this.t; return { heal: 0, harm: 0, sound: 'zoomBack', effects: [] } }
     if (rec.kind === 'cavecap') {
-      const effect = EAT.cavecap.effects[Math.floor(rand() * EAT.cavecap.effects.length)]
-      if (effect !== 'douse' && effect !== 'ambush') this.cave[effect] = this.t
-      if (effect === 'mend') this.mendGiven = 0
-      return { heal: 0, harm: EAT.harm, sound: null, effect }
+      const C = EAT.cavecap, pool = capPool(rec.glow)
+      const pick = (list) => list[Math.floor(rand() * list.length)]
+      const effects = [pick(C[pool])]
+      if (rand() < C.second) effects.push(pick([...C.harmful, ...C.helpful, ...C.strange].filter((e) => !clashes(effects[0], e))))
+      for (const e of effects) this._cave(e)
+      const harm = pool === 'helpful' && rand() < C.spare ? 0 : EAT.harm
+      return { heal: 0, harm, sound: effects.includes('shrink') ? 'zoom' : effects.includes('grow') ? 'zoomBack' : null, effects }
     }
-    if (rec.kind !== 'mushroom') return { heal: EAT.heal, harm: 0, sound: null, effect: null }
+    if (rec.kind !== 'mushroom') return { heal: EAT.heal, harm: 0, sound: null, effects: [] }
     let sound = null
     switch (rec.name) {
       case 'ink cap': this._resize(0.5); sound = 'zoom'; break
@@ -96,7 +136,23 @@ export class Effects {
       case 'porcini': this.porcini.push(this.t); break
       case 'chanterelle': this.chanterelle = this.t; break
     }
-    return { heal: 0, harm: EAT.harm, sound, effect: null }
+    return { heal: 0, harm: EAT.harm, sound, effects: [] }
+  }
+
+  /** A cave cap's effect `e` begun on her; what happens in the world (douse, ambush, burst, mouth) is main.js's to carry out. */
+  _cave(e) {
+    switch (e) {
+      case 'douse': case 'ambush': case 'burst': case 'mouth': return
+      case 'shrink': this._resize(0.5); return
+      case 'grow': this._resize(2); return
+      case 'dreaper': if (!this.dreaper) this.cave.dreaper = this.t; return
+      case 'mend':
+        if (this.dreaper) { this.cave.dreaper = -Infinity; this.unform = this.t }
+        break
+    }
+    if (!(e in this.cave)) throw new Error(`Effects: no cave cap effect ${e}`)
+    this.cave[e] = this.t
+    if (e in this.given) this.given[e] = 0
   }
 
   _resize(k) {
@@ -134,7 +190,8 @@ export class Effects {
   /** Every timed effect gone, her size kept: a revival. */
   clear() {
     this.agaric = this.chanterelle = this.ghost = -Infinity
-    this.cave.blind = this.cave.clear = this.cave.sparks = this.cave.mend = -Infinity
+    for (const e of Object.keys(this.cave)) this.cave[e] = -Infinity
+    this.unform = -Infinity
     this.porcini.length = 0
   }
 
@@ -154,22 +211,50 @@ export class Effects {
   get floating() { return this.t - this.ghost < EAT.ghost.s + EAT.ghost.outS }
 
   /** 0..1, a cave cap's blindness. */
-  get blind() { return level(EAT.cavecap, this.t - this.cave.blind) }
+  get blind() { return fade(this.t - this.cave.blind) }
 
-  /** Whether a cave cap lights the cave for her as when she flies. */
-  get clearSight() { return this.t - this.cave.clear < EAT.cavecap.s }
+  /** Her pace, 1 or under: a cave cap's slow, wearing off. */
+  get pace() { return 1 - (1 - EAT.cavecap.slow) * fade(this.t - this.cave.slow) }
+
+  /** 0..1, a cave cap's light on the cave, as when she flies at 1. */
+  get clearSight() { return fade(this.t - this.cave.clear) }
 
   /** 0..1, a cave cap's sparks over the cave's creatures, ores and gems. */
-  get sparking() { return level(EAT.cavecap, this.t - this.cave.sparks) }
+  get sparking() { return fade(this.t - this.cave.sparks) }
 
-  /** Whole HP a cave cap's mend owes her since the last call, EAT.cavecap.mend a second for its `s`; a second mend starts the count again. */
-  mended() {
-    if (this.cave.mend === -Infinity) return 0
+  /** 0..1, a cave cap's trail of lights toward the way out. */
+  get exitTrail() { return fade(this.t - this.cave.exit) }
+
+  /** 0..1, a cave cap's trail of lights toward a gem (main.js picks which). */
+  get gemTrail() { return fade(this.t - this.cave.gem) }
+
+  /** 0..1, the cave's walls swaying for her. */
+  get rippling() { return level(EAT.cavecap.ripple, this.t - this.cave.ripple) }
+
+  /** Whether she is a dreaper, until a mend or her death. */
+  get dreaper() { return this.cave.dreaper !== -Infinity }
+
+  /** Her size as a dreaper against her own, eased over inS on the way in and out: 1 to EAT.cavecap.dreaper. */
+  get form() {
     const C = EAT.cavecap
-    // The epsilon: summed frame times fall a hair short of a whole second, and a renewed mend would drop that HP.
-    const due = Math.floor(C.mend * Math.min(C.s, this.t - this.cave.mend) + 1e-6)
-    const n = due - this.mendGiven
-    this.mendGiven = due
+    const u = this.dreaper ? Math.min(1, (this.t - this.cave.dreaper) / C.inS) : Math.max(0, 1 - (this.t - this.unform) / C.inS)
+    return 1 + (C.dreaper - 1) * u
+  }
+
+  /** Whole HP a cave cap's mend gives her since the last call. */
+  mended() { return this._dose('mend') }
+
+  /** Whole HP a cave cap's poison takes since the last call; main.js keeps her last HP. */
+  poisoned() { return this._dose('poison') }
+
+  /** Whole HP the dose `name` owes since the last call, its `hp` a second for its `s`; a second dose starts the count again. */
+  _dose(name) {
+    if (this.cave[name] === -Infinity) return 0
+    const D = EAT.cavecap[name]
+    // The epsilon: summed frame times fall a hair short of a whole second, and a renewed dose would drop that HP.
+    const due = Math.floor(D.hp * Math.min(D.s, this.t - this.cave[name]) + 1e-6)
+    const n = due - this.given[name]
+    this.given[name] = due
     return n
   }
 
@@ -179,7 +264,7 @@ export class Effects {
     return Math.pow(P.guard, this.porcini.filter((t0) => this.t > t0 && this.t - t0 < P.s).length)
   }
 
-  /** The wash over her sight, [r, g, b, a], each effect laid over the last: the porcini's brown, the agaric's green, the chanterelle's black, the ghost cap's pale, a cave cap's blindness. */
+  /** The wash over her sight, [r, g, b, a], each effect laid over the last: the porcini's brown, the agaric's green, the chanterelle's black, the ghost cap's pale, a cave cap's poison and blindness. */
   get tint() {
     const out = this._tint
     out[0] = out[1] = out[2] = out[3] = 0
@@ -190,6 +275,8 @@ export class Effects {
     over(out, EAT.agaric.rgba, this.seeing * EAT.agaric.rgba[3] * pulse)
     over(out, EAT.chanterelle.rgba, this.dread * EAT.chanterelle.rgba[3])
     over(out, EAT.ghost.rgba, this.ghostly * EAT.ghost.rgba[3] * pulse)
+    const poison = EAT.cavecap.poison
+    if (this.t - this.cave.poison < poison.s) over(out, poison.rgba, poison.rgba[3] * pulse)
     over(out, EAT.cavecap.rgba, this.blind * EAT.cavecap.rgba[3])
     if (out[3] > 0) for (let i = 0; i < 3; i++) out[i] /= out[3]
     return out
@@ -215,6 +302,25 @@ export function buzzBuffer(ctx) {
     for (let h = 1; h <= 9; h += 2) v += Math.sin(h * ph) / h
     out[i] = 0.5 * v * (0.75 + 0.25 * Math.sin(2 * Math.PI * 7 * t))
   }
+  return buf
+}
+
+/** A cave cap's burst, two seconds: a thump falling from 110 Hz to 35 Hz under a crack of noise, the noise darkening as it rumbles away. */
+export function burstBuffer(ctx) {
+  const rate = ctx.sampleRate
+  const buf = ctx.createBuffer(1, 2 * rate, rate)
+  const out = buf.getChannelData(0)
+  let ph = 0, low = 0, seed = 1
+  for (let i = 0; i < out.length; i++) {
+    const t = i / rate
+    ph += (2 * Math.PI * (35 + 75 * Math.exp(-t * 6))) / rate
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
+    const k = 0.02 + 0.5 * Math.exp(-t * 12)
+    low += k * (seed / 2 ** 31 - 1 - low)
+    out[i] = Math.min(1, t * 400) * (0.8 * Math.sin(ph) * Math.exp(-t * 3) + 1.6 * low * Math.exp(-t * 2.2))
+  }
+  const peak = out.reduce((m, v) => Math.max(m, Math.abs(v)), 0)
+  for (let i = 0; i < out.length; i++) out[i] *= 0.9 / peak
   return buf
 }
 

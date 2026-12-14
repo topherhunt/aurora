@@ -12,7 +12,8 @@ import { InteriorStone, flatField, rollInterior } from '../src/v2/rooms/interior
 import { celestial, CLOCK } from '../src/clock.js'
 import { WILD, WildStriders } from '../src/v2/render/wild-striders.js'
 import { BED_REACH_M, FALL, Health, MAX_HP, SLEEP, Sleep, besideBed, fallDamage, feetOnBed, hoursToBoundary, inBed, leadsSleep, liesOn, rayHitsBed } from '../src/v2/vitals.js'
-import { Bites, EAT, Effects, edible } from '../src/v2/eating.js'
+import { Bites, EAT, Effects, capPool, edible } from '../src/v2/eating.js'
+import { GLOWS } from '../src/v2/caves/regions.js'
 
 let failures = 0
 const check = (ok, label, detail = '') => {
@@ -318,36 +319,117 @@ console.log('eating')
   run(C.outS)
   check(e.dread === 0 && e.tint[3] === 0, 'and then nothing')
 
-  const K = EAT.cavecap, cavecap = { kind: 'cavecap', name: 'porcini' }
-  const drawn = K.effects.map((_, i) => e.eat(cavecap, () => (i + 0.5) / K.effects.length))
-  check(drawn.every((d) => d.harm === EAT.harm && d.heal === 0) && drawn.map((d) => d.effect).join() === K.effects.join(), 'a cave cap harms and draws each of its effects', drawn.map((d) => d.effect).join())
-  run(K.inS + 0.1)
-  check(e.blind === 1 && e.clearSight && e.sparking === 1 && e.tint[3] === 1 && e.tint[0] === 0, 'blind under black, the cave lit and the sparks shown, all at once')
-  run(K.s - K.inS)
-  check(!e.clearSight && e.blind > 0 && e.blind < 1 && e.sparking > 0, `each for ${K.s} s, the black and the sparks fading after`)
-  run(K.outS)
-  check(e.blind === 0 && e.sparking === 0 && e.tint[3] === 0, 'and then nothing')
-  check(e.eat(carrot).effect === null && e.eat(cap).effect === null, 'nothing but a cave cap has a cave effect')
+  const K = EAT.cavecap
+  const capOf = (glow) => ({ kind: 'cavecap', name: 'porcini', glow })
+  // A scripted draw: each eat() takes its numbers in order (first pick, second roll, second pick, spare roll).
+  const draws = (...xs) => () => { if (xs.length === 0) throw new Error('out of draws'); return xs.shift() }
+  const at = (list, name) => (list.indexOf(name) + 0.5) / list.length
+  check(capPool(null) === 'harmful' && capPool([...GLOWS[0]]) === 'helpful' && capPool([...GLOWS[1]]) === 'helpful' && capPool([...GLOWS[2]]) === 'strange', 'an unlit cap is harmful, blue and green helpful, violet strange, its glow matched by value')
+  {
+    let threw = false
+    try { capPool([1, 1, 1]) } catch { threw = true }
+    check(threw, 'a glow that is no cave glow throws')
+  }
+  {
+    const seen = { harmful: new Set(), helpful: new Set(), strange: new Set() }
+    for (const glow of [null, GLOWS[0], GLOWS[1], GLOWS[2]]) {
+      const pool = capPool(glow)
+      for (const name of K[pool]) seen[pool].add(new Effects().eat(capOf(glow), draws(at(K[pool], name), 0.9, 0.9)).effects[0])
+    }
+    check(['harmful', 'helpful', 'strange'].every((p) => [...seen[p]].sort().join() === [...K[p]].sort().join()), 'each glow draws its first effect from its own pool, every one of it')
+    let pairs = 0, clashed = 0, twice = 0
+    const all = [...K.harmful, ...K.helpful, ...K.strange]
+    for (const glow of [null, GLOWS[0], GLOWS[2]]) for (const first of K[capPool(glow)]) for (let j = 0; j < 40; j++) {
+      const got = new Effects().eat(capOf(glow), draws(at(K[capPool(glow)], first), 0.1, (j + 0.5) / 40, 0.9)).effects
+      if (got.length === 2) pairs++
+      if (got[0] === got[1]) twice++
+      const set = new Set(got)
+      if ((set.has('shrink') && set.has('grow')) || (set.has('mend') && set.has('dreaper'))) clashed++
+    }
+    check(pairs === 16 * 40 && twice === 0 && clashed === 0, `a second effect ${K.second} of the time, never the first again nor its undoing`, `pairs ${pairs}, twice ${twice}, clashed ${clashed}`)
+    check(all.length === 16, 'sixteen effects in all', all.join())
+    const one = new Effects().eat(capOf(null), draws(0, K.second + 0.01))
+    check(one.effects.length === 1, `and none the other ${1 - K.second}`)
+  }
+  {
+    const hurt = new Effects().eat(capOf(null), draws(at(K.harmful, 'slow'), 0.9))
+    const spared = new Effects().eat(capOf(GLOWS[1]), draws(at(K.helpful, 'clear'), 0.9, K.spare - 0.01))
+    const helpHurt = new Effects().eat(capOf(GLOWS[1]), draws(at(K.helpful, 'clear'), 0.9, K.spare + 0.01))
+    const odd = new Effects().eat(capOf(GLOWS[2]), draws(at(K.strange, 'ripple'), 0.9))
+    check(hurt.harm === EAT.harm && odd.harm === EAT.harm && helpHurt.harm === EAT.harm && spared.harm === 0 && spared.heal === 0, `a helpful cap spares her its harm ${K.spare} of the time; the others always harm`)
+    const tiny = new Effects().eat(capOf(GLOWS[2]), draws(at(K.strange, 'shrink'), 0.9))
+    check(tiny.sound === 'zoom' && new Effects().eat(capOf(GLOWS[2]), draws(at(K.strange, 'grow'), 0.9)).sound === 'zoomBack' && odd.sound === null, 'shrink zooms, grow zooms backward, others are quiet')
+    check(new Effects().eat(carrot).effects.length === 0 && new Effects().eat(cap).effects.length === 0, 'nothing but a cave cap has a cave effect')
+  }
+  {
+    const f = new Effects()
+    const live = (s) => { for (let t = 0; t < s - 1e-9; t += 0.05) f.update(0.05) }
+    f.eat(capOf(null), draws(at(K.harmful, 'blind'), 0.1, at([...K.harmful, ...K.helpful, ...K.strange].filter((x) => x !== 'blind'), 'sparks')))
+    f.eat(capOf(null), draws(at(K.harmful, 'slow'), 0.9))
+    f.eat(capOf(GLOWS[0]), draws(at(K.helpful, 'exit'), 0.9, 0.9))
+    live(K.inS + 0.05)
+    const near = (x) => x > 0.97 && x <= 1
+    check(near(f.blind) && near(f.sparking) && near(f.exitTrail) && near(f.tint[3]) && f.pace < K.slow + 0.02, `blind, sparks, a trail and slowed, each nearly whole after ${K.inS} s`, `blind ${f.blind.toFixed(3)}, pace ${f.pace.toFixed(3)}`)
+    live(K.fadeS / 2 - K.inS - 0.05)
+    check(Math.abs(f.blind - 0.5) < 0.01 && Math.abs(f.pace - (1 + K.slow) / 2) < 0.01, `half gone at ${K.fadeS / 2} s`, `blind ${f.blind.toFixed(3)}, pace ${f.pace.toFixed(3)}`)
+    live(K.fadeS / 2 + 0.1)
+    check(f.blind === 0 && f.sparking === 0 && f.exitTrail === 0 && f.pace === 1 && f.tint[3] === 0, `and gone at ${K.fadeS} s`)
+  }
+  {
+    const r = new Effects()
+    r.eat(capOf(GLOWS[2]), draws(at(K.strange, 'ripple'), 0.9))
+    for (let t = 0; t < K.ripple.inS + 0.1; t += 0.05) r.update(0.05)
+    const full = r.rippling
+    for (let t = 0; t < K.ripple.s + K.ripple.outS; t += 0.05) r.update(0.05)
+    check(full === 1 && r.rippling === 0, `a ripple sways the cave for ${K.ripple.s} s`)
+  }
   {
     const m = new Effects(), her = new Health()
     let given = 0
-    const mend = () => m.eat(cavecap, () => (K.effects.indexOf('mend') + 0.5) / K.effects.length)
+    const mend = () => m.eat(capOf(GLOWS[0]), draws(at(K.helpful, 'mend'), 0.9, 0.9))
     const live = (s) => { for (let t = 0; t < s - 1e-9; t += 0.05) { m.update(0.05); given += m.mended() } }
     her.harm(MAX_HP - 1)
     mend()
-    for (let t = 0; t < 10 - 1e-9; t += 0.05) { m.update(0.05); her.heal(m.mended()) }
-    check(her.hp === 1 + 10 * K.mend, `a mending cave cap heals ${K.mend} HP a second`, `hp ${her.hp}`)
-    given = 10 * K.mend
-    live(K.s)
-    check(given === K.s * K.mend, `for ${K.s} s, and then no more`, `given ${given}`)
+    for (let t = 0; t < 2 - 1e-9; t += 0.05) { m.update(0.05); her.heal(m.mended()) }
+    check(her.hp === 1 + 2 * K.mend.hp, `a mending cave cap heals ${K.mend.hp} HP a second`, `hp ${her.hp}`)
+    given = 2 * K.mend.hp
+    live(K.mend.s)
+    check(given === K.mend.s * K.mend.hp, `for ${K.mend.s} s, and then no more`, `given ${given}`)
     given = 0
-    mend(); live(K.s / 2); mend(); live(K.s)
-    check(given === 1.5 * K.s * K.mend, 'a second mend starts its own minute rather than stacking', `given ${given}`)
+    mend(); live(K.mend.s / 2); mend(); live(K.mend.s)
+    check(given === 1.5 * K.mend.s * K.mend.hp, 'a second mend starts its own minute rather than stacking', `given ${given}`)
     given = 0
     mend(); live(5); m.clear(); live(5)
-    check(given === 5 * K.mend, 'a revival ends a mend', `given ${given}`)
+    check(given === 5 * K.mend.hp, 'a revival ends a mend', `given ${given}`)
   }
-  e.eat(cavecap, () => (K.effects.indexOf('blind') + 0.5) / K.effects.length)
+  {
+    const p = new Effects(), her = new Health()
+    p.eat(capOf(null), draws(at(K.harmful, 'poison'), 0.9))
+    let taken = 0
+    for (let t = 0; t < 2 - 1e-9; t += 0.05) { p.update(0.05); const n = p.poisoned(); taken += n; her.harm(Math.min(n, her.hp - 1)) }
+    check(taken === 2 * K.poison.hp && p.tint[3] > 0, `poison takes ${K.poison.hp} HP a second under a sickly wash`, `taken ${taken}`)
+    for (let t = 0; t < K.poison.s; t += 0.05) { p.update(0.05); her.harm(Math.min(p.poisoned(), her.hp - 1)) }
+    check(K.poison.hp * K.poison.s >= MAX_HP && her.hp === 1 && !her.dead && p.poisoned() === 0 && p.tint[3] === 0, `for ${K.poison.s} s, enough to take her from full to her last HP and never past it`, `hp ${her.hp}`)
+  }
+  {
+    const d = new Effects()
+    const live = (s) => { for (let t = 0; t < s - 1e-9; t += 0.05) d.update(0.05) }
+    d.eat(capOf(GLOWS[2]), draws(at(K.strange, 'dreaper'), 0.9))
+    live(K.inS / 2)
+    const half = d.form
+    live(K.inS)
+    check(d.dreaper && Math.abs(half - (1 + K.dreaper) / 2) < 0.02 && d.form === K.dreaper, `a dreaper she grows to ${K.dreaper} her size over ${K.inS} s`, `${half.toFixed(3)} then ${d.form}`)
+    live(60)
+    d.eat(capOf(GLOWS[0]), draws(at(K.helpful, 'mend'), 0.9, 0.9))
+    live(K.inS / 2)
+    check(!d.dreaper && d.form > 1 && d.form < K.dreaper, 'a mend makes her herself again, easing back')
+    live(K.inS)
+    check(d.form === 1, 'to her own size')
+    d.eat(capOf(GLOWS[2]), draws(at(K.strange, 'dreaper'), 0.9))
+    d.clear()
+    check(!d.dreaper && d.form === 1, 'a revival makes her herself')
+  }
+  e.eat(capOf(null), draws(at(K.harmful, 'blind'), 0.9))
   e.eat(porcini); e.eat({ kind: 'mushroom', name: 'chanterelle' })
   e.clear()
   check(e.blind === 0, 'a revival lifts a cave cap\'s blindness')

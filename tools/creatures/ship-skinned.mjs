@@ -5,7 +5,8 @@
 // `shipSkinned`; the file they write is the shape src/v2/render/puppet.js reads.
 //
 // Each file carries Tripo's skinned mesh AND ITS LADDER -- the mesh decimated
-// to skin-ladder.mjs's TIER_FRACTIONS, every tier over the same skeleton -- the
+// to skin-ladder.mjs's TIER_FRACTIONS or the caller's `fractions` (none: tier 0
+// alone), every tier over the same skeleton -- the
 // whole clip library of its plan (tools/creatures/anim/clips/<plan>) as one
 // animation per clip, and one colour WebP at the roster's texPx.
 //
@@ -41,7 +42,7 @@ import { CREATURES, shipTexPx } from './creature-roster.mjs'
 import { clipNames, planOf, tunedSpec } from './anim/build.mjs'
 import { readRigMap, workDir } from './anim/rig-map.mjs'
 import { readAccessor, readGlb, writeGlb } from './apply-rig-edit.mjs'
-import { ladderLine, skinnedLadder } from './skin-ladder.mjs'
+import { TIER_FRACTIONS, ladderLine, skinnedLadder } from './skin-ladder.mjs'
 import { packTexture, tripoColourJpeg } from '../tripo-pack.mjs'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
@@ -166,9 +167,10 @@ function skeletonNodes(file, json, frame, offset) {
 /**
  * Ship creature `id` under body plan `plan`: `gaits` are the clips that carry
  * the body forward and ship with a ground speed, `key` is the name the world
- * finds the extras under, `generator` the file that asked.
+ * finds the extras under, `generator` the file that asked, `fractions` the
+ * ladder's tiers as fractions of tier 0.
  */
-export function shipSkinned(id, { plan, gaits, key, generator }) {
+export function shipSkinned(id, { plan, gaits, key, generator, fractions = TIER_FRACTIONS }) {
   const meta = CREATURES.find((c) => c.id === id)
   if (!meta) throw new Error(`${id} is not in the roster`)
   if (!(meta.sizeM > 0)) throw new Error(`${id}: no sizeM -- the world has no size to draw it at`)
@@ -197,8 +199,8 @@ export function shipSkinned(id, { plan, gaits, key, generator }) {
   // A rig with removable tack (the map's `tackFrom`, an index count) decimates the body and the tack apart, so every tier still draws bare over its first `tackFrom` indices.
   const tack = map.tackFrom ?? null
   if (tack !== null && !(tack > 0 && tack < whole.indices.length && tack % 3 === 0)) throw new Error(`${id}: tackFrom ${tack} does not split ${whole.indices.length} indices`)
-  const tiers = tack === null ? skinnedLadder(whole)
-    : zipTiers(skinnedLadder(partOf(whole, 0, tack)), skinnedLadder(partOf(whole, tack, whole.indices.length)))
+  const tiers = tack === null ? skinnedLadder(whole, fractions)
+    : zipTiers(skinnedLadder(partOf(whole, 0, tack), fractions), skinnedLadder(partOf(whole, tack, whole.indices.length), fractions))
   // The tiers take the nodes below the joints, so the skeleton starts past them.
   const { nodes, index, byName, root, rootName, lifted } = skeletonNodes(base.file, base.json, frame, tiers.length)
 

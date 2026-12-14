@@ -103,6 +103,14 @@ for (const sys of SYSTEMS) {
     const e2 = t2 && t2[t2.length - 1]
     check(t2 !== null && Math.hypot(e2.x - end.x, e2.z - end.z) > 0.5, `${tag}: a mined vein is no longer led to`)
     check(routeFrom({ ...system, mined: new Set(list.map((v) => v.id)) }, from, 'treasure') === null, `${tag}: with everything mined there is no treasure route`)
+    const far = [...world].sort((a, b) => Math.hypot(b.x - end.x, b.z - end.z) - Math.hypot(a.x - end.x, a.z - end.z))
+    const pick = far.find((v) => routeFrom(system, from, v.id) !== null)
+    const r = pick && routeFrom(system, from, pick.id)
+    const last = r && r[r.length - 1]
+    check(r && Math.hypot(last.x - pick.x, last.z - pick.z) < 1.2 && routeFrom({ ...system, mined: new Set([pick.id]) }, from, pick.id) === null, `${tag}: a vein's id leads to that vein, and nowhere once it is mined`)
+    let unknown = false
+    try { routeFrom(system, from, 'no-such-vein') } catch { unknown = true }
+    check(unknown, `${tag}: an unknown vein id throws`)
   }
   const x1 = routeFrom(system, t1 ? t1[t1.length - 1] : from, 'exit')
   check(x1 !== null, `${tag}: a way out exists from the deepest vein reached`)

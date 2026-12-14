@@ -155,6 +155,8 @@ export class Player {
     this.rig = rig
     this.camera = camera
     this.setScale(scale)
+    // A multiplier on her walking top speed, 1 at her own pace (a cave cap's slow, eating.js).
+    this.pace = 1
     this.setGround(terrainHeight)
     this._obstacle = { x: 0, z: 0, r: 0 }
     this._flow = { x: 0, z: 0 }
@@ -569,7 +571,7 @@ export class Player {
       this.held = false
     }
 
-    const top = this.flying ? this.flySpeedAt(origin) : (input.instant ? L.deskSpeed : L.maxSpeed) * this.scale
+    const top = this.flying ? this.flySpeedAt(origin) : (input.instant ? L.deskSpeed : L.maxSpeed) * this.scale * this.pace
     if (drive <= 0) {
       this.speed = 0 // instant stop on release (§12)
     } else if (input.instant) {

@@ -123,9 +123,10 @@ const _wm = new THREE.Matrix4()
  *
  * @param camera  hers, for each body's distance and so its rung
  * @param patch   (material) => void: the world's lighting onto a body's material, before it first draws
+ * @param forms   { [avatar]: { model, heightM, coat } }: bodies past the roster a player can wear, each `model`'s GLB with its fur multiplied by `coat`
  */
 export class PeerAvatars {
-  constructor(scene, { camera, patch }) {
+  constructor(scene, { camera, patch, forms = {} }) {
     if (!camera) throw new Error('PeerAvatars needs the camera, for the ladder')
     if (typeof patch !== 'function') throw new Error('PeerAvatars needs patch, to light the bodies')
     this.group = new THREE.Group()
@@ -134,6 +135,7 @@ export class PeerAvatars {
     this.scene = scene
     this.camera = camera
     this.patch = patch
+    this.forms = forms
     this.peers = new Map()
     this.roster = null
     this.ready = loadRoster().then((roster) => { this.roster = roster; return roster })
@@ -157,12 +159,14 @@ export class PeerAvatars {
     }
   }
 
-  /** One villager's shipped body, fetched once per session, with the one settled material every body of it draws through. */
+  /** One villager's or form's shipped body, fetched once per session, with the one settled material every body of it draws through. */
   asset(id) {
     let promise = this.assets.get(id)
     if (!promise) {
-      promise = loadBipedGlb(MODEL_URL(id)).then((asset) => {
+      const form = Object.hasOwn(this.forms, id) ? this.forms[id] : null
+      promise = loadBipedGlb(MODEL_URL(form ? form.model : id)).then((asset) => {
         const plain = makeSettledMaterial(`avatar-${id}`)
+        if (form) plain.color.setRGB(...form.coat)
         plain.map = asset.map
         plain.needsUpdate = true
         this.patch(plain)
@@ -177,6 +181,7 @@ export class PeerAvatars {
   makePuppet(id, { asset, plain }) {
     const mats = makePuppetMaterials(`avatar-${id}`, plain)
     for (const m of [mats.in, mats.out]) {
+      if (Object.hasOwn(this.forms, id)) m.color.setRGB(...this.forms[id].coat)
       m.map = asset.map
       m.needsUpdate = true
       this.patch(m)
@@ -213,6 +218,7 @@ export class PeerAvatars {
   }
 
   entryFor(peerId, avatarId) {
+    if (Object.hasOwn(this.forms, avatarId)) return { id: avatarId, heightM: this.forms[avatarId].heightM }
     const roster = this.roster
     return roster.find((a) => a.id === avatarId) ?? roster[hash(peerId) % roster.length]
   }

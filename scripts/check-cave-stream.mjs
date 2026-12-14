@@ -59,9 +59,9 @@ const lastTier = list.length * (SIZE[3][0] * 52 + SIZE[3][1] * 4)
 let peak = 0, missing = 0, stale = 0
 for (const p of path) {
   const eye = { x: p.x, y: p.y + 1.6, z: p.z }
-  room.update(eye, false, 0, false, p.y)
+  room.update(eye, false, 0, 0, 0, p.y)
   pump()
-  room.update(eye, false, 0, false, p.y)
+  room.update(eye, false, 0, 0, 0, p.y)
   const u = room.rockUsed
   peak = Math.max(peak, u.mv * 52 + u.mi * 4)
   for (const c of room.chunks.values()) {

@@ -30,12 +30,12 @@ export const ALWAYS_DRAWN = ['sky', 'rig']
 const ladder = (parts) => parts.slice(0, -1).map((_, k) => ({ name: parts.slice(0, k + 1).join('+'), off: parts.slice(0, k + 1) }))
 
 // Each group is measured twice (forward, then reverse) unless `once`; its `drill` states
-// once, and only when the group crossed DRILL_MIN_MS or is `always` drilled.
+// once, and only when the group crossed DRILL_MIN_MS.
 
 // The GPU cuts measured alone (_notes/perf-ledger.md), stacked one at a time: near trees as cards, the lake, the ground's stipple.
 const STACK = ['treeMeshes', 'water', 'reflections', 'terrainStipple']
 
-// The animals row's parts. Their js and rend savings hold whatever is holding the frame; their frame-ms savings only once the main thread is.
+// The animals row's parts (`?suite=full`). Their js and rend savings hold whatever is holding the frame; their frame-ms savings only once the main thread is.
 const ANIMALS = {
   name: 'animals', off: ['animals'],
   drill: [
@@ -48,12 +48,16 @@ const ANIMALS = {
   ],
 }
 
-// The default battery (27 steps, just under two minutes): where the main thread's time goes once the frame sits a fixed distance above it
-// (_notes/perf-ledger.md). `animals` is always drilled, since its frame-ms saving shows only on top of a GPU cut.
+// The default battery (27 steps, just under two minutes): each GPU cut priced with the animals off, where the main thread's floor
+// (_notes/perf-ledger.md) is at vsync and so caps nothing; a `+animals` row less the `animals` row is that cut's GPU cost.
+// `trees` and `gpu stack` alone say which of the two holds the frame as it ships.
 const GPU_GROUPS = [
+  { name: 'animals', off: ['animals'], drill: [] },
   { name: 'trees', off: ['trees'], drill: [] },
-  { ...ANIMALS, always: true },
   { name: 'trees+animals', off: ['trees', 'animals'], drill: [] },
+  { name: 'solid trees+animals', off: ['treeCutout', 'animals'], drill: [] },
+  { name: 'trees as cards+animals', off: ['treeMeshes', 'animals'], drill: [] },
+  { name: 'water+animals', off: ['water', 'reflections', 'animals'], drill: [] },
   { name: 'gpu stack', off: STACK, drill: [] },
   { name: 'gpu stack+animals', off: [...STACK, 'animals'], drill: [] },
   { name: 'rows', off: ROWS, drill: [], once: true },
