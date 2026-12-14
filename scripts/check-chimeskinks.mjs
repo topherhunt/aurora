@@ -11,7 +11,8 @@ import { GEMS } from '../src/v2/caves/veins.js'
 import { columnAt } from '../src/v2/caves/props.js'
 import { MOUTH_CLEAR_M, fromDoors, nearestVertex } from '../src/v2/caves/route.js'
 import { RULES, SOUNDS } from '../src/v2/audio/ambience.js'
-import { CHIMESKINK, CLIPS, Chimeskinks, chimeskinkHomes } from '../src/v2/render/chimeskinks.js'
+import { CHIMESKINK, CLIPS, Chimeskinks, checkGait, chimeskinkHomes } from '../src/v2/render/chimeskinks.js'
+import { readGlb } from '../tools/creatures/apply-rig-edit.mjs'
 import { netsOf } from '../src/v2/render/stalkers.js'
 import { dreaperHomes } from '../src/v2/render/dreapers.js'
 import { wet } from '../src/v2/render/cave-spiders.js'
@@ -229,6 +230,13 @@ function run(c, seconds, eye = FAR, feet = eye.y - 1.6) {
   for (let t = 0; t < 20 && eaten.length === 0; t += DT) { c.update(DT, eye, eye.y - 1.6, world); eaten = c.drainEaten() }
   check(eaten[0] === item, 'a loose gem in reach it goes for and eats')
   world.loose = []
+}
+
+// The shipped asset's gait matches the pace constants, by the same check its load runs.
+{
+  let err = null
+  try { checkGait(readGlb(new URL('../public/creatures/chimeskink.glb', import.meta.url)).json.scenes[0].extras.chimeskink) } catch (e) { err = e }
+  check(err === null, 'the shipped gait matches its pace per metre', err?.message ?? '')
 }
 
 console.log(failures ? `\n${failures} FAILED` : '\nall ok')

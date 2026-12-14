@@ -10,7 +10,7 @@ import { planCave } from '../src/v2/caves/build.js'
 import { MOUTH_CLEAR_M, buildNet, pastMouths } from '../src/v2/caves/route.js'
 import { keyHash, swing } from '../src/sim/score.js'
 import { CaveHost } from '../src/v2/cave-host.js'
-import { CLIPS, LITHIAN, Lithians, MAX_DRAWN, lithianHomes } from '../src/v2/render/lithians.js'
+import { CLIPS, LITHIAN, Lithians, MAX_DRAWN, checkGait, lithianHomes } from '../src/v2/render/lithians.js'
 import { dryWays, wet } from '../src/v2/render/stalkers.js'
 import { readAccessor, readGlb } from '../tools/creatures/apply-rig-edit.mjs'
 
@@ -296,6 +296,13 @@ lith.dispose()
     const dip = Math.min(...Array.from({ length: 41 }, (_, k) => lowest(c, (k / 40) * DURATIONS[c], heady))) - floor
     check(dip > 0, `its ${c} keeps its head and jaw off the floor`, `lowest of ${heady.length} head vertices ${dip.toFixed(4)} above the feet`)
   }
+}
+
+// The shipped asset's gait matches the pace constants, by the same check its load runs.
+{
+  let err = null
+  try { checkGait(readGlb(new URL('../public/creatures/lithian.glb', import.meta.url)).json.scenes[0].extras.lithian) } catch (e) { err = e }
+  check(err === null, 'the shipped gait matches its pace per metre', err?.message ?? '')
 }
 
 console.log(failures === 0 ? '\nall ok' : `\n${failures} FAILED`)

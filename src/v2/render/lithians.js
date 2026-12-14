@@ -36,7 +36,7 @@ export const LITHIAN = {
   stirM: 12,
   sleepS: 15 * 60,
   // Its stomp's pace per metre of body (the shipped gait over its span), so the clip plays at rate 1 at any size.
-  stompPerM: 0.0506,
+  stompPerM: 0.0513,
   // Radians a second its body swings round to her as it wakes and looks.
   heaveRate: 0.7,
   turnBack: 0.05,
@@ -240,6 +240,12 @@ export function lithianHomes(plan, net = buildNet(plan.graph), ways = dryWays(pl
   return homes
 }
 
+// Throws unless the shipped extras' stomp per metre is LITHIAN.stompPerM, which a reship can move.
+export function checkGait({ gait, span }) {
+  const perM = gait.stomp / span
+  if (!(Math.abs(perM / LITHIAN.stompPerM - 1) < 0.01)) throw new Error(`${CRITTER_GLB.lithian}: its stomp makes ${perM} m/s per metre, LITHIAN.stompPerM says ${LITHIAN.stompPerM}`)
+}
+
 export class Lithians extends Stalkers {
   /** `opts.draw` false keeps it a sim alone (the gate), with no asset ever loaded; `opts.wall` the wall clock in seconds; `opts.stone` the boulders' stone tile, which a drawn one needs; `opts.cave` the shared CaveHost. */
   constructor({ draw = true, wall = wallS, stone = null, cave = null } = {}) {
@@ -286,8 +292,7 @@ export class Lithians extends Stalkers {
 
   async load() {
     const asset = await loadSkinnedAsset(CRITTER_GLB.lithian, { tiers: 1, clips: CLIPS, extras: 'lithian' })
-    const perM = asset.extras.gait.stomp / asset.extras.span
-    if (!(Math.abs(perM / LITHIAN.stompPerM - 1) < 0.01)) throw new Error(`${CRITTER_GLB.lithian}: its stomp makes ${perM} m/s per metre, LITHIAN.stompPerM says ${LITHIAN.stompPerM}`)
+    checkGait(asset.extras)
     this.setAsset({ ...asset, ...asset.extras })
     return true
   }

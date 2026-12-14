@@ -25,8 +25,8 @@ export const RUMPUS = {
   apartM: 25,
   homeM: 10,
   // Its walk and run per metre of its length: the shipped gait over its span (checked at load). It moves faster than either, the clip sped up to match.
-  walkPerM: 0.1872,
-  runPerM: 0.5216,
+  walkPerM: 0.1896,
+  runPerM: 0.5283,
   walkMps: 0.35,
   runMps: 1.3,
   dashMps: 1.8,
@@ -217,6 +217,13 @@ const _z = new THREE.Vector3()
 const _p = [0, 0, 0]
 const _q = [0, 0, 0]
 
+// Throws unless the shipped extras' walk and run per metre are RUMPUS's, which a reship can move.
+export function checkGait({ gait, span }) {
+  for (const [name, want] of [['walk', RUMPUS.walkPerM], ['run', RUMPUS.runPerM]]) {
+    if (!(Math.abs(gait[name] / span / want - 1) < 0.01)) throw new Error(`${CRITTER_GLB.rumpus}: its ${name} makes ${gait[name] / span} m/s per metre, RUMPUS says ${want}`)
+  }
+}
+
 export class Rumpuses {
   /** `opts.draw` false keeps it a sim alone (the gate), with no asset ever loaded; `opts.cave` the shared CaveHost, or null to be the host alone. */
   constructor({ draw = true, cave = null } = {}) {
@@ -263,10 +270,7 @@ export class Rumpuses {
 
   async load() {
     const asset = await loadSkinnedAsset(CRITTER_GLB.rumpus, { tiers: LOD_TIERS, clips: CLIPS, extras: 'rumpus' })
-    const { gait, span } = asset.extras
-    for (const [name, want] of [['walk', RUMPUS.walkPerM], ['run', RUMPUS.runPerM]]) {
-      if (!(Math.abs(gait[name] / span / want - 1) < 0.01)) throw new Error(`${CRITTER_GLB.rumpus}: its ${name} makes ${gait[name] / span} m/s per metre, RUMPUS says ${want}`)
-    }
+    checkGait(asset.extras)
     this.setAsset({ ...asset, ...asset.extras })
     return true
   }

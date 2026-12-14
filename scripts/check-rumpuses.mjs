@@ -9,7 +9,8 @@ import THREE from '../src/three-instance.js'
 import { planCave } from '../src/v2/caves/build.js'
 import { RULES, SOUNDS } from '../src/v2/audio/ambience.js'
 import { CaveHost } from '../src/v2/cave-host.js'
-import { CLIPS, GIFTS, RUMPUS, Rumpuses, rumpusHomes } from '../src/v2/render/rumpuses.js'
+import { CLIPS, GIFTS, RUMPUS, Rumpuses, checkGait, rumpusHomes } from '../src/v2/render/rumpuses.js'
+import { readGlb } from '../tools/creatures/apply-rig-edit.mjs'
 import { MOUTH_CLEAR_M, fromDoors, nearestVertex, shortest } from '../src/v2/caves/route.js'
 import { netsOf } from '../src/v2/render/stalkers.js'
 import { wet } from '../src/v2/render/cave-spiders.js'
@@ -271,6 +272,13 @@ const states = (r, seconds, eye, opts = {}) => { const seen = new Set(); run(r, 
   for (let i = 0; i < 10; i++) frame(pa, pb)
   check(A.list[0].state === 'dead' && B.list[0].state === 'dead' && A.list[0].hurts === 1, 'B\'s cut is counted on A, and both see it die', `${A.list[0].state} ${B.list[0].state}`)
   check(fields <= 24 && longest <= 256, 'every anchor fits the relay', `${fields} fields, ${longest} bytes`)
+}
+
+// The shipped asset's gait matches the pace constants, by the same check its load runs.
+{
+  let err = null
+  try { checkGait(readGlb(new URL('../public/creatures/rumpus.glb', import.meta.url)).json.scenes[0].extras.rumpus) } catch (e) { err = e }
+  check(err === null, 'the shipped gait matches its pace per metre', err?.message ?? '')
 }
 
 console.log(failures === 0 ? '\nAll Rumpus checks pass.' : `\n${failures} Rumpus check(s) FAILED.`)

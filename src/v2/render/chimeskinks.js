@@ -27,8 +27,8 @@ export const CHIMESKINK = {
   apartM: 15,
   dreaperM: [100, 50],
   // Its walk and run per metre of its length: the shipped gait over its span, so the clips play at rate 1 (checked at load).
-  walkPerM: 0.4007,
-  runPerM: 1.1957,
+  walkPerM: 0.4037,
+  runPerM: 1.2046,
   fleeMps: 2,
   // Her body within noticeM of it, in view or within hearM, sets it off: alertS of a start, then flight until fleeToM off her or cornered (STALL_S), looking back for lookForS every lookS.
   noticeM: 5,
@@ -230,6 +230,13 @@ function glowing(m, map, splice) {
   m.needsUpdate = true
 }
 
+// Throws unless the shipped extras' walk and run per metre are CHIMESKINK's, which a reship can move.
+export function checkGait({ gait, span }) {
+  for (const [name, want] of [['walk', CHIMESKINK.walkPerM], ['run', CHIMESKINK.runPerM]]) {
+    if (!(Math.abs(gait[name] / span / want - 1) < 0.01)) throw new Error(`${CRITTER_GLB.chimeskink}: its ${name} makes ${gait[name] / span} m/s per metre, CHIMESKINK says ${want}`)
+  }
+}
+
 export class Chimeskinks {
   /** `opts.draw` false keeps it a sim alone (the gate), with no asset ever loaded; `opts.cave` the shared CaveHost, or null to be the host alone. */
   constructor({ draw = true, cave = null } = {}) {
@@ -290,10 +297,7 @@ export class Chimeskinks {
 
   async load() {
     const asset = await loadSkinnedAsset(CRITTER_GLB.chimeskink, { tiers: LOD_TIERS, clips: CLIPS, extras: 'chimeskink' })
-    const { gait, span } = asset.extras
-    for (const [name, want] of [['walk', CHIMESKINK.walkPerM], ['run', CHIMESKINK.runPerM]]) {
-      if (!(Math.abs(gait[name] / span / want - 1) < 0.01)) throw new Error(`${CRITTER_GLB.chimeskink}: its ${name} makes ${gait[name] / span} m/s per metre, CHIMESKINK says ${want}`)
-    }
+    checkGait(asset.extras)
     this.setAsset({ ...asset, ...asset.extras })
     return true
   }
