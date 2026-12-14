@@ -240,7 +240,7 @@ const pick = (ds) => {
   check(d.state === 'chase', 'then it follows her', d.state)
 }
 
-// A flare shot: one within cowerM moans and cowers where it stands for cowerS, then goes on; one farther off, or a peer's copy, does not.
+// A flare shot: one within cowerM moans and cowers where it stands for a draw from cowerS, then goes on; one farther off, or a peer's copy, does not.
 {
   const ds = fresh()
   const { d, at } = pick(ds)
@@ -253,11 +253,12 @@ const pick = (ds) => {
   check(n === 1 && d.state === 'cower' && d.clip === 'cower' && said.length === 1 && said[0].sound === 'leafkinScream' && said[0].rate < 0.5, 'her flare shot near it, it moans and cowers', `${n}, ${d.state} ${d.clip}, ${said.map((v) => `${v.sound} ${v.rate}`).join(' ')}`)
   ds.scare(w.eye.x, w.eye.y, w.eye.z)
   check(ds.voices([]).length === 0, 'another shot as it cowers does not set it off again')
-  const x0 = d.x, z0 = d.z
-  run(ds, DREAPER.cowerS - 0.5, w)
-  check(d.state === 'cower' && Math.hypot(d.x - x0, d.z - z0) < 1e-6, `it cowers in place ${DREAPER.cowerS} s`, `${d.state}, moved ${Math.hypot(d.x - x0, d.z - z0).toFixed(2)} m`)
-  run(ds, 1, w)
-  check(d.state !== 'cower', 'then it goes on', d.state)
+  const x0 = d.x, z0 = d.z, [lo, hi] = DREAPER.cowerS
+  run(ds, lo - 0.5, w)
+  check(d.state === 'cower' && Math.hypot(d.x - x0, d.z - z0) < 1e-6, `it cowers in place at least ${lo} s`, `${d.state}, moved ${Math.hypot(d.x - x0, d.z - z0).toFixed(2)} m`)
+  let held = lo - 0.5
+  for (; held < hi + 1 && d.state === 'cower'; held += DT) run(ds, DT, w)
+  check(d.state !== 'cower' && held >= lo && held <= hi + 0.5, `then, by ${hi} s, it goes on`, `${d.state} after ${held.toFixed(1)} s`)
   const peer = new Dreapers({ draw: false, cave: new CaveHost() })
   peer.setCave(room(plan))
   peer.cave.set(1, false, [{ x: w.eye.x, y: w.eye.y, z: w.eye.z, feet: w.feet, who: 1 }], 0)

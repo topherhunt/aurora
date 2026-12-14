@@ -186,7 +186,7 @@ export function spreadAround(net, wayNet, from, n, pathM) {
 
 /**
  * One kind's stalkers in the cave she is in. A kind says `_homes(plan, net, ways)` -> [{ at, leash, ... }], the vertex each starts on and the Set it patrols; `_dress(home, rand)`, its own fields for each; `_cry(d, what)` and `_utter(d)`, its voice on 'seen', 'yell', 'cut', 'dead', 'cower' and 'dread' and now and then, through _say; and `_draw(dt)`.
- * `c` its numbers: heightM; leashM; walkMps, chaseMps and fleeMps; seeM and eyeM, how far it sees and from what height; hp; followM, how near it comes to the one it follows; yellS, how long it rails at one it saw take a gem; homeS, how long a summoned one makes for her unseen; alarmS, recoilS and fleeS; cowerM and cowerS, how near a flare shot makes it cower and for how long; dreadM, the least it runs by path from a sword it sees; loseS and forgetM, the chase given up once it has not seen her that long or she is that far; turnBack and pause, the odds at each post that it turns round or stands pauseS; mutterS and angryS, the seconds between its utterances on patrol and after her; awakeM.
+ * `c` its numbers: heightM; leashM; walkMps, chaseMps and fleeMps; seeM and eyeM, how far it sees and from what height; hp; followM, how near it comes to the one it follows; yellS, how long it rails at one it saw take a gem; homeS, how long a summoned one makes for her unseen; alarmS, recoilS and fleeS; cowerM and cowerS, how near a flare shot makes it cower and the [least, most] seconds it cowers; dreadM, the least it runs by path from a sword it sees; loseS and forgetM, the chase given up once it has not seen her that long or she is that far; turnBack and pause, the odds at each post that it turns round or stands pauseS; mutterS and angryS, the seconds between its utterances on patrol and after her; awakeM.
  */
 export class Stalkers {
   /** `prefix` its anchors' key prefix and `tallyPrefix` its peers' cut tallies' (null: it cannot be cut); `clips` its clip names, an anchor's phrase indexing them; `cave` the shared CaveHost, or null to be the host alone. */
@@ -338,7 +338,7 @@ export class Stalkers {
     return { hp: d.hp, dead: false }
   }
 
-  /** A flare shot from (x, y, z) world, hers or a peer's: as the host, each awake one on its feet within cowerM of it moans and cowers cowerS, then goes back to its patrol. How many did. */
+  /** A flare shot from (x, y, z) world, hers or a peer's: as the host, each awake one on its feet within cowerM of it moans and cowers for a draw from cowerS, then goes back to its patrol. How many did. */
   scare(x, y, z) {
     if (this.plan === null || !this.host) return 0
     let n = 0
@@ -346,7 +346,7 @@ export class Stalkers {
       if (!d.awake || d.state === 'dead' || d.state === 'cower' || Math.hypot(d.x - x, d.y + this.c.heightM / 2 - (y - this.oy), d.z - z) > this.c.cowerM) continue
       this._halt(d)
       d.state = 'cower'
-      d.until = this.now + this.c.cowerS
+      d.until = this.now + this.c.cowerS[0] + (this.c.cowerS[1] - this.c.cowerS[0]) * d.rand()
       this._play(d, 'cower', 0)
       this._cry(d, 'cower')
       n++

@@ -9832,8 +9832,7 @@ function stepOverworld(dt, now) {
     giants.glow = herLantern
     stepAnimal('snowmen', () => giants.update(headTmp.x, headTmp.y, headTmp.z, clock.seconds, peerHeadsNow(), dt))
     if (blades.length > 0) giants.cut(blades, clock.seconds)
-    const blow = giants.drainBlows()
-    if (blow > 0) harm(blow, 'the green giant')
+    for (const b of giants.drainBlows()) harm(b.hp, 'the green giant', { x: b.x, z: b.z })
   }
   // The leafkin is startled by her feet (peers at them, she small: sized above) and steps on the room's clock (sim/score.js), last frame's reading.
   if (leafkin) stepAnimal('leafkin', () => leafkin.update(player.originPosition(), headTmp, clock.seconds, dt))

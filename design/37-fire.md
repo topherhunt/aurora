@@ -18,7 +18,7 @@ On the one-handed desktop a torch cannot be lit with a flint in one hand and a s
 
 ## Flames
 
-`Wildfire` owns the flames and draws them, and the torches' flames, in one `TriFlames` draw. What burns is asked of a `near` lookup (trees, ferns, ground sticks).
+`Wildfire` owns the flames and draws them in one `TriFlames` draw, and the torches' flames in one `Flames` draw. What burns is asked of a `near` lookup (trees, ferns, ground sticks).
 
 - A spark within `LIGHT_M` (0.3 m) of a flammable lights a flame there. It lives 5-10 s and dims over its last 1.5 s.
 - An object burns once: 10-20 s (`BURN_S`) from its first flame, which no flame on it outlives, and once out it never lights again this session. Without that, flames spreading back onto their own object kept it burning forever.
@@ -34,19 +34,21 @@ A held stick whose tip is within 15 cm of a spark is `rec.lit = true`, re-announ
 
 ## Flames drawn
 
-`src/v2/render/fire-tris.js` (`TriFlames`) draws every flame in the world: the hearth's campfire (`TRI_CAMPFIRE`), the lamps (`TRI_LAMP`), wildfire's tree fires (`TRI_WILDFIRE`), the torches (`TRI_TORCH`, a draw of their own) and the house candles (`TRI_CANDLE`; `InteriorView` places one per candle at the room anchor plus the candle's local position and keeps the additive halo sprites behind them). The card shader in `fire.js` is drawn only on the `/test-fire` and `/test-fire-looks` benches; its noise tile and `flicker` also serve the scroll card below.
+Two flames are drawn. Campfires and torches are the noise card, `src/v2/render/fire.js` (`Flames`): the hearth, the smithy's forge and a house's hearth (`CAMPFIRE`), and every torch -- held, in caves, on castles and palisades, carried by castle folk, a house's wall torches (`TORCH`, the same look at 0.24 m). Lamps (`TRI_LAMP`), wildfire's tree fires (`TRI_WILDFIRE`) and the house candles (`TRI_CANDLE`; `InteriorView` places one per candle and keeps the additive halo sprites behind them) are the cel flame, `src/v2/render/fire-tris.js` (`TriFlames`). Both share the `place` / `update` / `count` API and the debug panel's `fire` row (`shown`).
 
-A flame is three nested flat cel silhouettes (red, orange, yellow; 16 outline points each, the inner ones stepped toward the head) whose tongues run up their edges while the tip jumps and the top sways, plus 24 two-triangle sparks rising off it: 96 triangles in two instanced draws sharing matrices and the per-instance `aFlame` (phase, flicker group). Opaque, one varying, no texture, no discard, so the cost is covered pixels plus the vertex shader and early depth rejection stays on. All motion is a pure function of the clock; the CPU writes a flame's matrix only in `place`. There is no LOD.
+The noise card is one octagonal card a flame (6 triangles) whose teardrop mask has its outline displaced by two octaves of a shared 64 px fbm tile scrolling up, with tongues cut off the tip, coloured by a four-stop ramp (rim, tongue, body, core), additive, depth-tested and never written. `CAMPFIRE` was locked on the bench at 0.83 m high, 0.66 m half-width; a flame placed at another height keeps `FLAME_ASPECT`. Its height breathes with its glow (0.8 + 0.2 glow), so callers feed it a steady 1.
 
-Both turn about Y toward the head (`HEAD_EYE_GLSL`, so the eyes agree) and pitch toward an eye above by `tilt` (0.5) of its elevation, about the flame's foot, as the tree and fern cards do; a candle looked down on shows its face, not a slice. The presets differ only in size, gain and `sparkSize` (2 for the torch, lamp and candle, 1 for the campfire and wildfire).
+The cel flame is three nested flat silhouettes (red, orange, yellow; 16 outline points each, the inner ones stepped toward the head) whose tongues run up their edges while the tip jumps and the top sways, plus 24 two-triangle sparks rising off it: 96 triangles in one draw. Opaque, one varying, no texture, no discard.
 
-Gate: `check-fire-tris`. Nothing is measured on a Quest yet.
+Both turn about Y toward the head (`HEAD_EYE_GLSL`, so the eyes agree) and pitch toward an eye above by `tilt` (0.5) of its elevation, about the flame's foot, as the tree and fern cards do; a candle looked down on shows its face, not a slice. All motion is a pure function of the clock and the placement (an unphased flame's phase is hashed from its foot), so peers see the same flame; the CPU writes a flame's matrix only in `place`. There is no LOD.
+
+Gates: `check-flames`, `check-fire-tris`. Nothing is measured on a Quest yet.
 
 ## Scroll card (candidate)
 
 `src/v2/render/fire-scroll.js` (`ScrollFlames`, the same `place` / `update` API as `TriFlames`) is a candidate replacement, not yet in the world: the N64 Zeldas' torch technique (their `En_Light` actor). One alpha-blended quad per flame (2 triangles), a still analytic teardrop mask eroded from inside by `fire.js`'s noise tile scrolling up through it, more at the tip than the foot, and the colour a two-stop lerp (`edgeColor` red to `hotColor` yellow) on the same eroded value. The outline never moves; the motion is the noise flowing through it. It turns and pitches exactly as `TriFlames` does (head-centred, `tilt` 0.5). Costs to weigh against the shipped flame: blended, so no early depth rejection on its pixels and no sort between two of its flames that overlap; one texture fetch a fragment.
 
-The bench is `/test-fire-looks.html` (`?scale=campfire|torch|lamp|glade|candle`, `?show=scroll,card,shards,cel`): the scroll card on its knobs beside every flame the world has drawn, each at the knob set the world gave it at that size: the additive noise card of the glade lamps and hearths (`fire.js`; `glade` is the lamps' wick, FIRE at 0.35), the triangle-shard cloud (`src/fire-shards.js`, bench-only, `fire-tris.js` as of a12d5ab, with its distance LOD) and the shipped cel flame. The noise card has its own knobs (sliders over its FIRE set, or CAMPFIRE at campfire scale, with `height` and `radius` in that set's metres, and a copy that emits the set); the scroll card's fold away below them. `jumpy light` re-rolls the point light to 50-100% every 50 ms as the N64 torch does; `flame flicker` feeds that level to every flame's glow, as the lamps did. Gate: `check-fire-scroll`.
+The bench is `/test-fire-looks.html` (`?scale=campfire|torch|lamp|glade|candle`, `?show=scroll,card,shards,cel`): the scroll card on its knobs beside every flame the world has drawn: the noise card (`CAMPFIRE` and `TORCH` at those scales, drawn at their own metres as the world draws them; the lamp set `FIRE` at the others, `glade` being the leafkin lamps' wick at 0.35 of it), the triangle-shard cloud (`src/fire-shards.js`, bench-only, `fire-tris.js` as of a12d5ab, with its distance LOD) and the cel flame. The noise card has its own knobs (sliders over the scale's set, `tilt` included, and a copy that emits the set); the scroll card's fold away below them. `jumpy light` re-rolls the point light to 50-100% every 50 ms as the N64 torch does; `flame flicker` feeds that level to every flame's glow, as the lamps did. Gate: `check-fire-scroll`.
 
 ## Night
 

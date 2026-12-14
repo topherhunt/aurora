@@ -193,8 +193,8 @@ export class Giants {
     this.outbox = []
     // The world second her sword last cut each giant, by key (singe.js recut).
     this.cuts = new Map()
-    // HP of the blows landed on her since the last drain.
-    this.owed = 0
+    // The blows landed on her since the last drain: [{ hp, x, z }], where the giant stood.
+    this.owed = []
     // Its scream as it cowers, for the ear: { sound, rule, rate, x, y, z } (voices).
     this.said = []
     if (asset) {
@@ -227,12 +227,8 @@ export class Giants {
     this.loaded = true
   }
 
-  /** HP of the blows that have landed on her since the last call. */
-  drainBlows() {
-    const n = this.owed
-    this.owed = 0
-    return n
-  }
+  /** The blows that have landed on her since the last call: [{ hp, x, z }], from where the giant stood. */
+  drainBlows() { return this.owed.splice(0) }
 
   /** The giants' one-shots since the last call, for the ear (audio/ambience.js `voiced`). */
   voices(into) {
@@ -528,7 +524,7 @@ export class Giants {
     } else if (c.state === 'swing') {
       c.aim = Math.atan2(-(p.z - c.sz), p.x - c.sx)
       this._turn(c)
-      if (k === c.blowTick && live.by === null && d <= REACH_M + SLACK_M) this.owed += BLOW
+      if (k === c.blowTick && live.by === null && d <= REACH_M + SLACK_M) this.owed.push({ hp: BLOW, x: c.sx, z: c.sz })
       if (k >= c.stepEnd) { c.state = 'chase'; this._play(c, 'walk', k, CHASE_SPEED) }
     } else if (d <= REACH_M) {
       c.state = 'swing'

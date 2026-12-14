@@ -164,7 +164,7 @@ console.log('\nher')
     }
   }
   const her = [target[0], 1.6, target[1]]
-  let out = 0, fast = 0, px = c4.sx, pz = c4.sz, pk = c4.rec.tick, walked = 0, swungAt = -1, blows = 0, anchors = 0
+  let out = 0, fast = 0, px = c4.sx, pz = c4.sz, pk = c4.rec.tick, walked = 0, swungAt = -1, blows = 0, blowFrom = 0, anchors = 0
   step(g4, t0, t0 + 120, 30, her, (t) => {
     if (labyrinths.nodeAt(site, c4.sx, c4.sz) === -1) out++
     const d = Math.hypot(c4.sx - px, c4.sz - pz)
@@ -172,13 +172,14 @@ console.log('\nher')
     if (swungAt < 0) walked += d
     px = c4.sx; pz = c4.sz; pk = c4.rec.tick
     if (c4.state === 'swing' && swungAt < 0) swungAt = t
-    blows += g4.drainBlows()
+    for (const b of g4.drainBlows()) { blows += b.hp; if (b.x !== c4.sx || b.z !== c4.sz) blowFrom++ }
     anchors += g4.pending().filter((x) => x[0] === c4.key).length
   })
   check(swungAt > 0, 'it reaches her standing in a cell and swings', `${swungAt > 0 ? (swungAt - t0).toFixed(1) : '-'} s, ${walked.toFixed(0)} m walked`)
   check(out === 0, 'never out of the maze on the way', `${out} ticks out`)
   check(fast === 0, `never faster than ${CHASE_SPEED} m/s`, `${fast} frames too fast`)
   check(blows > 0 && blows % BLOW === 0, `its blows land on her ${BLOW} HP at a time`, `${blows} HP in 120 s`)
+  check(blowFrom === 0, 'each blow comes from where it stands, for her shield', `${blowFrom} from elsewhere`)
   check(Math.hypot(c4.sx - her[0], c4.sz - her[2]) <= REACH_M + 0.05, 'it stands within reach of her')
   check(anchors >= 100 / ANCHOR_S, 'an anchor a second while live', `${anchors} in 120 s`)
 
@@ -216,7 +217,7 @@ console.log('\nthe flare')
   check(owed !== undefined && Math.abs(owed[9] - (owed[1] + COWER_S)) < 0.06 && owed[10] === 1, 'a cower anchor owed, carrying its end and that it then chases', JSON.stringify(owed))
   const x0 = c.sx, z0 = c.sz
   let blows = 0
-  step(g, 1001.23, 1001 + COWER_S - 0.5, 30, her, () => { blows += g.drainBlows() })
+  step(g, 1001.23, 1001 + COWER_S - 0.5, 30, her, () => { blows += g.drainBlows().length })
   check(c.state === 'cower' && Math.hypot(c.sx - x0, c.sz - z0) < 1e-9 && blows === 0 && g.scare(her[0], her[2]) === 0, `for ${COWER_S} s it holds where it crouches, harmless, and a second flare is nothing`, `${c.state}, ${blows} HP`)
   step(g, 1001 + COWER_S - 0.47, 1001 + COWER_S + 1, 30, her)
   check(c.state === 'chase' || c.state === 'swing', 'then, she still near, it takes up her chase', c.state)
@@ -258,7 +259,7 @@ console.log('\nher spider')
   check(c.state === 'flee' && said.length === 1 && said[0].rule === 'giantScream', 'held up, a spider sets the giant chasing her bellowing and fleeing', c.state)
   check(owed !== undefined && Math.abs(owed[9] - (owed[1] + FLEE_S)) < 0.1, 'a flee anchor owed, carrying its end', JSON.stringify(owed))
   let blows = 0, out = 0
-  step(g, 1001.33, 1001 + FLEE_S - 1, 30, her, () => { blows += g.drainBlows(); if (labyrinths.nodeAt(site, c.sx, c.sz) === -1) out++ })
+  step(g, 1001.33, 1001 + FLEE_S - 1, 30, her, () => { blows += g.drainBlows().length; if (labyrinths.nodeAt(site, c.sx, c.sz) === -1) out++ })
   check(c.state === 'flee' && blows === 0 && out === 0 && Math.hypot(c.sx - her[0], c.sz - her[2]) > d0 + 2, `for ${FLEE_S} s it runs from her inside the maze, harmless`, `${c.state}, ${blows} HP, ${Math.hypot(c.sx - her[0], c.sz - her[2]).toFixed(1)} m off, ${out} ticks out`)
 
   // On its round, it sees her with a spider: it flees at once rather than chase.
@@ -310,7 +311,7 @@ console.log('\nher sword')
   g.cut([{ x: c.x + 0.3, y: c.y + 1.5, z: c.z }], 1003)
   check(g.voices([]).length === 0, 'a fleeing giant cut again does not cry out again')
   let blows = 0
-  step(g, 1001.23, 1001 + FLEE_S - 1, 30, her, () => { blows += g.drainBlows() })
+  step(g, 1001.23, 1001 + FLEE_S - 1, 30, her, () => { blows += g.drainBlows().length })
   check(c.state === 'flee' && blows === 0 && Math.hypot(c.sx - her[0], c.sz - her[2]) > d0 + 2, `for ${FLEE_S} s it runs from her, harmless`, `${c.state}, ${blows} HP`)
 
   // A giant on its round, cut, flees too.

@@ -131,7 +131,7 @@ const step = (c, pl) => c.simulate(DT, eyeOf(pl), pl.feet)
   check(A.scare(at.x, at.y + 1.6 + OY, at.z) === 1 && d.state === 'cower', 'heard on the host, it cowers')
   frame(p, farA, at, step)
   check(e.state === 'cower' && e.clip === 'cower' && B.voices([]).some((v) => v.sound === 'leafkinScream'), 'the peer sees it cower and hears it moan', `${e.state} ${e.clip}`)
-  for (let t = 0; t < DREAPER.cowerS + 2 && d.state === 'cower'; t += DT) frame(p, farA, at, step)
+  for (let t = 0; t < DREAPER.cowerS[1] + 2 && d.state === 'cower'; t += DT) frame(p, farA, at, step)
   const armed = { ...at, sword: true }
   B.voices([])
   let t = 0

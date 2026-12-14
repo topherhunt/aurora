@@ -36,8 +36,8 @@ export const DREAPER = {
   recoilS: 0.6,
   fleeS: 8,
   // A flare shot within cowerM has it moan and cower cowerS; a sword it sees, in anyone's hand, sends it dreadM or more off by path.
-  cowerM: 15,
-  cowerS: 15,
+  cowerM: 30,
+  cowerS: [30, 45],
   dreadM: 50,
   loseS: 6,
   forgetM: 30,
