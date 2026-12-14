@@ -306,7 +306,7 @@ export const SKY_GLSL = /* glsl */ `
     // ---- Sun.
     //
     // Two-part. The core is a small hard disc, about 1.1 deg across -- the real
-    // sun is 0.53, but Quest 3 resolves roughly 15 px per degree, so a true-size
+    // sun is 0.53, but a Quest 2 resolves roughly 16 px per degree, so a true-size
     // disc is eight pixels and reads as a speck of dead pixel rather than as the
     // sun. It is deliberately pushed well above 1.0 so it clips to white and
     // reads as something you cannot look at directly. The halo is the wide, weak

@@ -17,12 +17,13 @@ const D = TOWNSFOLK.dread
 /** A layer with only what the pose reads, and a `body` standing at the origin on its sim. */
 function standing(body = 'blacksmith') {
   const T = Object.create(Townsfolk.prototype)
+  T.fed = new Map()
   T.bodies = TRADES.bodies.map(() => ({ durations: { idle: 2, walk: 1, run: 0.7 }, gait: { walk: 1.2, run: 3.5 } }))
   T.walk = { heightAt: () => 0, crossed: () => false, obstacleAt: () => null }
   T.dread = []
   T.screamed = []
   T._shove = () => {}
-  const c = { body: TRADES.bodies.indexOf(body), k: 1, size: 1.7, pace: 1, graph: null, x: 0, z: 0, y: 0, px: 0, pz: 0, py: 0, heading: 0, ph: 0, hop: 0, phop: 0, mount: null, job: null, state: 'stand', hidden: false, clip: 'idle', cue: 1, from: -1, speed: 0, greet: null, lag: false, flee: null, scream: 0, saddle: null, cool: 0, gcue: 0, shove: { x: 0, z: 0 }, side: 1, stuck: 0, pose: { x: 0, y: 0, z: 0, heading: 0, hop: 0 } }
+  const c = { body: TRADES.bodies.indexOf(body), k: 1, size: 1.7, pace: 1, graph: null, x: 0, z: 0, y: 0, px: 0, pz: 0, py: 0, heading: 0, ph: 0, hop: 0, phop: 0, mount: null, job: null, state: 'stand', hidden: false, clip: 'idle', cue: 1, from: -1, speed: 0, greet: null, lag: false, flee: null, fedKey: null, grow: 1, red: false, scream: 0, saddle: null, cool: 0, gcue: 0, shove: { x: 0, z: 0 }, side: 1, stuck: 0, pose: { x: 0, y: 0, z: 0, heading: 0, hop: 0 } }
   const far = { x: 100, z: 100 }
   const frame = (t, dt = 1 / 30) => T._pose(c, 1, far, t, dt)
   return { T, c, frame }

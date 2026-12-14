@@ -22,6 +22,12 @@
 // generated off a three-quarter view stands 45 deg off until told otherwise;
 // it is a fact about the pick, so a new pick means measuring it again.
 //
+// `headAtlas` corrects which triangles ship-skinned's head atlas counts as the
+// head (tools/creatures/head-atlas.mjs): `joints` where the rig map's head chain
+// stops at the neck, `maxY` (bind-pose y) to leave antlers above the skull to
+// the body, which already gives them plenty. `paletteSnap` is the colour shift
+// a TRELLIS pick's sealed tiers were given, which a fresh bake must repeat.
+//
 // Editable in the bench -- this is the starting point for judging whether a
 // concept is worth spending art on, not a fixed list.
 //
@@ -72,6 +78,7 @@ const ANIMALS = [
     rigType: 'quadruped',
     sizeM: 2.0,
     texPx: TEX_PX_MAX,
+    headAtlas: { joints: ['Head'], maxY: 0.8 },
     description:
       'a large red deer stag with a heavy muscular chest, coarse red-brown summer coat darkening along the spine, a ' +
       'shaggy mane at the throat, tall many-branched antlers rising in a wide sweep, long straight legs and dark ' +
@@ -402,6 +409,9 @@ const ANIMALS = [
     sizeM: 1.1,
     texPx: TEX_PX_MAX,
     // Meshed by TRELLIS.2 and rigged by hand (rig-rumpus.mjs); design/48-cave-creatures.md.
+    // TRELLIS bakes it dark: its sealed tiers' textures went through tools/mesh/palette-snap.mjs with these,
+    // and the head atlas's bake from the dense mesh does too.
+    paletteSnap: { pairs: '7A1610=D85A45,7C2D23=D85A45,5B231C=2FA090,353932=2FA090,824938=F0C440,926253=F0C440,927869=EEDCB4,CE9385=EEDCB4,151515=2A1A14', strength: 0.5 },
     description:
       'a dog-sized sprawling salamander in sunset red-orange with teal spots, a wide grinning maw, a huge tropical-bird crest and a feathered tail fan',
   },

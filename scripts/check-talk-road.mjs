@@ -19,13 +19,14 @@ const J = { road: [], onRoad: (s, out) => out, at: (j, k, t, out) => Object.assi
 /** A layer with only what `_road` and the pose read, and a party of `n` afoot along +x at `V` m/s, or one rider, until `t1`. */
 function party(n = 1, { ride = false, t1 = 1000 } = {}) {
   const T = Object.create(Townsfolk.prototype)
+  T.fed = new Map()
   Object.assign(T, { bodies: [{ durations: { idle: 2, 'ride-idle': 2, ride: 1, walk: 1, wave: 1, 'talk-gesture': 2 }, gait: { walk: 1 } }], walk: { heightAt: () => 0, crossed: () => false, obstacleAt: () => null }, bond: { grown: new Map() }, lent: new Set(), dread: [], journeys: J, road: new Map(), alive: new Map(), roadAt: Infinity, onRoad: [], _shove: () => {}, dropped: [] })
   T._drop = (key, r) => { T.dropped.push(key); T.road.delete(key) }
   T._roadR = () => TOWNSFOLK.road.person
   const j = { id: 'j', from: 0, to: 1, t0: 0, t1, ride, speed: V, members: Array.from({ length: n }, () => ({ body: 0, size: 0 })) }
   for (let k = 0; k < n; k++) {
     const m = ride ? { state: 'ridden', active: true, base: 1, key: null, held: null, treat: null, x: 0, z: 0, y: 0, px: 0, pz: 0, py: 0, heading: 0, ph: 0, clip: 'walk', speed: V, cue: 0, gone: false, pose: { x: 0, y: 0, z: 0, heading: 0 } } : null
-    const c = { id: k, body: 0, k: 1, size: 1.7, pace: 1, graph: null, x: 0, z: 0, y: 0, px: 0, pz: 0, py: 0, heading: 0, ph: 0, hop: ride ? 1 : 0, phop: ride ? 1 : 0, mount: m, job: null, state: ride ? 'ride' : 'walk', hidden: false, clip: ride ? 'ride' : 'walk', cue: 0, from: -1, speed: V, greet: null, lag: false, flee: null, scream: 0, saddle: null, cool: Infinity, gcue: 0, shove: { x: 0, z: 0 }, origin: null, puppet: {}, pose: { x: 0, y: 0, z: 0, heading: 0, hop: ride ? 1 : 0 } }
+    const c = { id: k, body: 0, k: 1, size: 1.7, pace: 1, graph: null, x: 0, z: 0, y: 0, px: 0, pz: 0, py: 0, heading: 0, ph: 0, hop: ride ? 1 : 0, phop: ride ? 1 : 0, mount: m, job: null, state: ride ? 'ride' : 'walk', hidden: false, clip: ride ? 'ride' : 'walk', cue: 0, from: -1, speed: V, greet: null, lag: false, flee: null, fedKey: null, grow: 1, red: false, scream: 0, saddle: null, cool: Infinity, gcue: 0, shove: { x: 0, z: 0 }, origin: null, puppet: {}, pose: { x: 0, y: 0, z: 0, heading: 0, hop: ride ? 1 : 0 } }
     if (m) m.rider = c
     T.road.set(`j:${k}`, { j, k, c, m, at: {}, fresh: true, side: 0, late: 0 })
   }

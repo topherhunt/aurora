@@ -10,7 +10,7 @@ import { CLOUD_GLSL, makeCloudUniforms } from './sky-glsl.js'
 // and it is wrong on this hardware for one specific reason: a star is a
 // sub-pixel point source, and every texture path -- cubemap, equirect, doesn't
 // matter -- resolves it through a bilinear filter that smears it across
-// whatever the mip level is at that view angle. On a Quest 3, an 8-bit 2048
+// whatever the mip level is at that view angle. On a Quest 2, an 8-bit 2048
 // cubemap face works out to roughly two texels per degree, so every star lands
 // as a soft grey blob and the field reads as noise rather than as stars. Points
 // are rasterised at their true size in FRAMEBUFFER pixels, so a faint star is a

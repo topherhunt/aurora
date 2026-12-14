@@ -10,6 +10,10 @@ for the Quest client.
 
 For 3D meshes use TRELLIS.2 on Runware, then the sealed remesh (`design/27-creature-pipeline.md`, `design/43-remesh.md`). Never Tripo.
 
+## Target: the Quest 2
+
+The Meta Quest 2 (XR2 Gen 1, Adreno 650, 1832x1920 panel per eye) is the hardware every look and every frame rate is judged on: buttery means 80-90 fps on a Quest 2 at fbscale 1.0 (`_notes/perf-ledger.md`), and "is it sharp enough" means at its default eye buffer, about 16.2 px per degree (`design/05-rendering.md`). A Quest 3 is only a stronger device a player may own, never the yardstick.
+
 ## Netplay: everything that moves is synced
 
 Every creature, creature behaviour, and anything else that moves or changes in the world must look the same to every player in the room, by default and from the first commit. A new creature or behaviour that runs only on one client is a bug, not a first step. Only cosmetic detail no player can compare may stay local, such as the exact phase of an animation clip. How: `_notes/creature-sync.md` (the score, anchors, releases, and the cave host for creatures in caves). If a design seems to need an exception, ask before building it.

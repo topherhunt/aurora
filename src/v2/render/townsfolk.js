@@ -11,7 +11,7 @@ import { snap } from '../creature-net.js'
 import { ANCHOR_S, ANCHOR_STALE_S, CORRECT_S, loadBipedGlb } from './snowmen.js'
 import { atFace, dashAim, fromSide, Striders, loadStriderGlb, mountFields, STRIDER, striderSize, walled } from './striders.js'
 import { touchesSaddle, WILD } from './wild-striders.js'
-import { EAT } from '../eating.js'
+import { EAT, mealOf } from '../eating.js'
 import { SINGE, redAt, reddened, touches } from '../singe.js'
 import { lazyLoad } from '../lazy-load.js'
 import { TRADES, smithyLayout, toWorld } from '../layers/trades.js'
@@ -152,8 +152,8 @@ export const TOWNSFOLK = {
   strider: { spare: 4, guests: 12, fill: [0.3, 0.6], fidget: [32, 120], untie: 2.5, hop: 1, rein: 3, legs: [1, 2], clear: 300, late: 150, slack: 30, walk: 0.85 },
   // Her within `m`: `ignore` of the time they carry on; otherwise they stop, face her and gesture (or just look, `idle`) for `s`, then catch up with themselves at `catchUp` times the pace. Either way `cool` seconds before the same one notices her again.
   greet: { m: 2, ignore: 0.5, s: [2.5, 4], cool: 20, catchUp: 1.5, clips: [['wave', 0.12], ['beckon', 0.08], ['idle', 0.8]] },
-  // A living dragon within `m` m (3D) sends a townsperson afoot running straight away from it until none has been that near for `s` s, then walking back onto its sim (greet.catchUp); it screams as it bolts, not again within `cool` s.
-  dread: { m: 25, s: 4, cool: 10 },
+  // A living dragon within `m` m (3D), or a dreaper within `dreaper` m (her or a peer in that form, an entry carrying its own `m`), sends a townsperson afoot running straight away from it until none has been that near for `s` s, then walking back onto its sim (greet.catchUp); it screams as it bolts, not again within `cool` s.
+  dread: { m: 25, dreaper: 15, s: 4, cool: 10 },
   // Travellers on the roads: drawn within `m` of her, the list re-read every `every` s; one meeting another journey's within `ahead` m steps out to its own side over `ease` s, a walker `person` m wide in the reckoning. Metres a hop up or down rises over the straight line.
   road: { m: 300, every: 0.5, ahead: 6, ease: 1, person: 0.4 },
   leap: 0.4,
@@ -167,6 +167,8 @@ export const TOWNSFOLK = {
   knee: 0.5, steer: [0.6, 1.2, 1.6, 2.2], stuck: 3,
   // Metres past its radius a town's striders can be: a shied one's run and a body's length.
   reach: 20,
+  // Something she can eat held within `mouth` m of a townsperson's mouth (`mouthUp` of its height) for `holdS` s is eaten (eating.js mealOf). Its size eases over `easeS` (in ratio, within `min`..`max` of its own) and back after `sizeS`; a scare runs it from where she stood for `scareS`; wonder stands it looking about, a new way every `lookS`, for `wonderS`; a hurt flinches it, standing `stillS` and flushing red (SINGE), and poison every `flinchS` for `poisonS`.
+  meal: { mouth: 0.35, mouthUp: 0.9, holdS: 1, easeS: 4, sizeS: 300, min: 0.25, max: 4, scareS: 8, wonderS: 60, lookS: 3, stillS: 1, flinchS: 5, poisonS: 30 },
 }
 
 export const CLIPS = ['idle', 'walk', 'run', 'sit', 'idle-sit', 'wave', 'beckon', 'ride', 'ride-idle', 'gather', 'strike', ...TALKS]
@@ -186,6 +188,10 @@ const ROSTER_URL = 'creatures/avatars.json'
 const LOAD_LEAD_M = 200
 // A tied strider's startle on the wire: `ts:` and its key past `town:`, in one of its phases.
 const SHY_WIRE = 'ts:'
+// A meal's wire, `ts:f<town>,<id>`; a startle's is `ts:<town>:<id>`.
+const FED_WIRE = 'ts:f'
+// What a townsperson takes from her hand (eating.js edible), by its lure's kind.
+const MEAL_KINDS = new Set(['carrot', 'fish', 'candy', 'mushroom', 'ghostcap', 'cavecap'])
 const SHY_PHASES = ['run', 'wait', 'back', 'turn']
 
 const between = (rand, [lo, hi]) => lo + (hi - lo) * rand()
@@ -1276,10 +1282,11 @@ export class Townsfolk {
    * @param opts.tamed     (key) => whether any player in the room has tamed the strider (WildStriders.isTamed): one tamed trusts every player
    * @param opts.tell      (key, pose) => her taming of one told the room (WildStriders.tellTamed)
    * @param opts.eat       (lure) => true once her hand holding it has lost it
+   * @param opts.feed      (lure) => the record she handed a townsperson from that hand, or null once the hand has lost it
    * @param opts.harm      (n, why) => her hurt by a maddened tied strider (_fury)
    * @param opts.hourAt    (seconds) => the hour of day at a room time (clock.js WorldClock.hourAt), for the evening's fire and the night's homes
    */
-  constructor(scene, { towns, walk, field, bank, textures, cards, patch, seed = 1, journeys = null, bond = { trusted: new Set(), grown: new Map() }, tamed = (key) => bond.trusted.has(key), tell = () => {}, eat = () => false, harm = () => {}, hourAt } = {}) {
+  constructor(scene, { towns, walk, field, bank, textures, cards, patch, seed = 1, journeys = null, bond = { trusted: new Set(), grown: new Map() }, tamed = (key) => bond.trusted.has(key), tell = () => {}, eat = () => false, feed = () => null, harm = () => {}, hourAt } = {}) {
     if (!Array.isArray(towns)) throw new Error('Townsfolk: needs the towns')
     this.tamed = tamed
     this.tell = tell
@@ -1294,7 +1301,14 @@ export class Townsfolk {
     this.journeys = journeys
     this.bond = bond
     this.eat = eat
+    this.feed = feed
     this.harm = harm
+    // `${town}:${id}` -> what she fed that townsperson and when (_ate): `{ last, size, scare, wonder, hurt, poison }`, outliving its town's sleep.
+    this.fed = new Map()
+    // Her lure held to a townsperson's mouth, and for how long (_offer).
+    this.offer = { lure: null, c: null, t: 0 }
+    // The meals eaten here and heard from the room since the last drainAte, `{ t, id, react, hurt, until }`.
+    this.ate = []
     // Whether the tied striders near her strike at her from their rails (madden).
     this.maddened = false
     // Keys of the tied striders she rides (WildStriders.borrow), hidden at their rails meanwhile.
@@ -1434,7 +1448,7 @@ export class Townsfolk {
 
   /** `graph` is its town's (townGraph), null for a traveller off the road. */
   _entity(c, graph = null) {
-    return Object.assign(c, { graph, pose: { x: 0, y: 0, z: 0, heading: 0, k: c.k, speed: 0, clip: 'idle', hop: 0 }, lod: LOD_TIERS, puppet: null, greet: null, lag: false, flee: null, scream: 0, saddle: null, cool: 0, gcue: 0, shove: { x: 0, z: 0 }, side: 1, stuck: 0, coast: -1, coasting: false, gliding: false, sim: null })
+    return Object.assign(c, { graph, pose: { x: 0, y: 0, z: 0, heading: 0, k: c.k, speed: 0, clip: 'idle', hop: 0 }, lod: LOD_TIERS, puppet: null, greet: null, lag: false, flee: null, scream: 0, saddle: null, cool: 0, gcue: 0, shove: { x: 0, z: 0 }, side: 1, stuck: 0, coast: -1, coasting: false, gliding: false, sim: null, fedKey: null, grow: 1, red: false })
   }
 
   _wake(i) {
@@ -1447,6 +1461,7 @@ export class Townsfolk {
     for (const c of life.all) {
       this._entity(c, life.graph)
       c.missing = this.missing.has(`${i}:${c.id}`)
+      c.fedKey = `${i}:${c.id}`
     }
     for (const m of life.mounts) {
       const key = `town:${i}:${m.id}`
@@ -1570,6 +1585,7 @@ export class Townsfolk {
     for (const c of drawn) this._draw(c, dt)
     this.shown.length = 0
     for (const c of drawn) if (c.puppet) this.shown.push(c)
+    this._offer(lures, dt)
     this._tools()
     if (this.striders) this.striders.end()
   }
@@ -1805,11 +1821,17 @@ export class Townsfolk {
    * mode, by, since, left, wait, t, aim]`: a tied strider here startled as
    * that peer's has it, or put out to it, its run away along `aim`; a rejoin
    * puts it back at its rail. One startled here keeps its own unless the
-   * peer's startled first (`since`).
+   * peer's startled first (`since`). A meal's anchor (FED_WIRE, `_offer`) feeds
+   * that townsperson here as the peer fed it.
    */
   apply(anchor, now) {
     const [wire, T, x, y, z, h, , mode, by, since, left, wait, t, aim] = anchor
     if (by === null) return
+    if (wire.startsWith(FED_WIRE)) {
+      const [town, id] = wire.slice(FED_WIRE.length).split(',')
+      this._ate(`${town}:${id}`, T, { size: anchor[9], react: mode === 'none' ? null : mode, hurt: anchor[10] === 1 }, { x, y, z }, now)
+      return
+    }
     if (![T, x, y, z, h, since, left, wait, t, aim].every(Number.isFinite)) throw new Error(`Townsfolk: a startle anchor with a missing field: ${JSON.stringify(anchor)}`)
     if (mode !== 'rejoin' && !SHY_PHASES.includes(mode)) throw new Error(`Townsfolk: no startle phase ${mode}`)
     if (now - T > ANCHOR_STALE_S) return
@@ -2081,7 +2103,7 @@ export class Townsfolk {
     const sx = c.px + (c.x - c.px) * a, sy = c.py + (c.y - c.py) * a, sz = c.pz + (c.z - c.pz) * a
     pose.hop = c.phop + (c.hop - c.phop) * a
     const G = TOWNSFOLK.greet
-    if (this._flee(c, seconds, dt)) return
+    if (this._flee(c, seconds, dt) || this._fedPose(c, seconds, dt)) return
     if (c.greet === null && !c.lag && !c.hidden && c.job === null && seconds >= c.cool && (c.state === 'walk' || c.state === 'stand' || c.state === 'talk') && Math.hypot(pose.x - feet.x, pose.z - feet.z) < G.m) {
       c.cool = seconds + G.cool
       if (Math.random() >= G.ignore) {
@@ -2175,16 +2197,19 @@ export class Townsfolk {
     pose.scale = 1
   }
 
-  /** Its flight from the nearest dragon in `dread` (TOWNSFOLK.dread) posed, whether it is fleeing: `c.lag` held through it, so the talk and the drawing treat it as off its sim and it walks back after. One held in talk with her, riding or indoors does not flee. */
+  /** Its flight from the nearest dragon or dreaper in `dread` (TOWNSFOLK.dread), or from where she fed it a scare (TOWNSFOLK.meal), posed, whether it is fleeing: `c.lag` held through it, so the talk and the drawing treat it as off its sim and it walks back after. One held in talk with her, riding or indoors does not flee. */
   _flee(c, seconds, dt) {
     const D = TOWNSFOLK.dread, pose = c.pose
-    let near = null, best = D.m
+    let near = null, best = Infinity
     for (const d of this.dread) {
       const r = Math.hypot(d.x - pose.x, d.y - pose.y, d.z - pose.z)
-      if (r < best) { best = r; near = d }
+      if (r < best && r < (d.m === undefined ? D.m : d.m)) { best = r; near = d }
     }
+    const fed = c.fedKey === null ? undefined : this.fed.get(c.fedKey)
+    const scared = near === null && fed !== undefined && fed.scare !== null && seconds < fed.scare.at + TOWNSFOLK.meal.scareS
+    if (scared) near = fed.scare
     if (c.flee === null) {
-      if (near === null || c.hidden || c.saddle !== null || c.hop > 0 || (c.greet !== null && c.greet.until === Infinity)) return false
+      if (near === null || c.hidden || c.saddle !== null || c.hop > 0 || (!scared && c.greet !== null && c.greet.until === Infinity)) return false
       c.greet = null
       c.lag = true
       c.stuck = 0
@@ -2220,6 +2245,92 @@ export class Townsfolk {
     pose.from = -1
     pose.scale = 1 / c.pace
     return true
+  }
+
+  /** Standing off its sim while a meal holds it (TOWNSFOLK.meal): looking about in wonder, or still in a flinch; whether it is. One held in talk, riding or indoors is left be. */
+  _fedPose(c, seconds, dt) {
+    const f = c.fedKey === null ? undefined : this.fed.get(c.fedKey)
+    if (f === undefined || c.greet !== null || c.hidden || c.saddle !== null || c.hop > 0) return false
+    const M = TOWNSFOLK.meal, pose = c.pose
+    let want = pose.heading
+    if (seconds - f.wonder < M.wonderS) {
+      const n = Math.floor((seconds - f.wonder) / M.lookS)
+      want = (hash32(c.id, n, Math.round(f.wonder * 1000)) / 4294967296) * 2 * Math.PI
+    } else if (seconds - this._flinched(f, seconds) >= M.stillS) return false
+    c.lag = true
+    c.stuck = 0
+    const s = swing(pose.heading, want)
+    pose.heading += Math.sign(s) * Math.min(Math.abs(s), TURN_RATE * 0.5 * dt)
+    this._wait(c)
+    return true
+  }
+
+  /** Her lure in `lures` held to a drawn townsperson's mouth for TOWNSFOLK.meal.holdS, eaten (`feed`) and its meal had (_ate) and owed the room. */
+  _offer(lures, dt) {
+    const M = TOWNSFOLK.meal, o = this.offer
+    let lure = null, to = null
+    for (const l of lures) {
+      if (l.by !== null || !MEAL_KINDS.has(l.kind)) continue
+      to = this.shown.find((c) => c.fedKey !== null && c.flee === null && Math.hypot(l.x - c.pose.x, l.y - c.pose.y - c.size * c.grow * M.mouthUp, l.z - c.pose.z) < M.mouth * c.grow) ?? null
+      if (to !== null) { lure = l; break }
+    }
+    if (to === null || to !== o.c || lure !== o.lure) {
+      o.lure = lure
+      o.c = to
+      o.t = 0
+      return
+    }
+    if ((o.t += dt) < M.holdS) return
+    o.lure = o.c = null
+    const rec = this.feed(lure)
+    if (rec === null) return
+    const meal = mealOf(rec), T = snap(this.now), at = this.feet
+    const [town, id] = to.fedKey.split(':')
+    this._ate(to.fedKey, T, meal, at, this.now)
+    this.outbox.push([`${FED_WIRE}${town},${id}`, T, snap(at.x), snap(at.y), snap(at.z), 0, -1, meal.react === null ? 'none' : meal.react, null, meal.size, meal.hurt ? 1 : 0])
+  }
+
+  /** Townsperson `key` (`${town}:${id}`) fed at room time `T` a meal (eating.js mealOf) by someone standing at `from`; heard fresh, its line is owed (drainAte). A meal had already is not had again. */
+  _ate(key, T, meal, from, now) {
+    const M = TOWNSFOLK.meal
+    const f = this.fed.get(key) ?? { last: -Infinity, size: null, scare: null, wonder: -Infinity, hurt: -Infinity, poison: -Infinity }
+    if (T <= f.last) return
+    f.last = T
+    if (meal.size !== 1) {
+      const k = this._grown(f, T)
+      f.size = { at: T, from: k, to: clamp(k * meal.size, M.min, M.max) }
+    }
+    if (meal.react === 'scare') f.scare = { at: T, x: from.x, y: from.y, z: from.z }
+    if (meal.react === 'wonder') f.wonder = T
+    if (meal.react === 'poison') f.poison = T
+    if (meal.hurt) f.hurt = T
+    this.fed.set(key, f)
+    const [t, id] = key.split(':').map(Number)
+    if (now - T < M.holdS) this.ate.push({ t, id, react: meal.react, hurt: meal.hurt, until: meal.react === 'wonder' ? T + M.wonderS : T })
+  }
+
+  /** Its size at room time `t` as a share of its own (TOWNSFOLK.meal): eased in ratio to the meal's, and back after sizeS. */
+  _grown(f, t) {
+    const s = f.size, M = TOWNSFOLK.meal
+    if (s === null) return 1
+    const u = t - s.at
+    if (u < M.sizeS) return s.from * (s.to / s.from) ** clamp(u / M.easeS, 0, 1)
+    return s.to * (1 / s.to) ** clamp((u - M.sizeS) / M.easeS, 0, 1)
+  }
+
+  /** When at or before `t` it last flinched: its hurt, or its poison's latest beat. */
+  _flinched(f, t) {
+    const M = TOWNSFOLK.meal
+    let last = f.hurt <= t ? f.hurt : -Infinity
+    if (f.poison <= t && t < f.poison + M.poisonS) last = Math.max(last, f.poison + Math.floor((t - f.poison) / M.flinchS) * M.flinchS)
+    return last
+  }
+
+  /** The meals since the last call (_ate), `{ t, id, react, hurt, until }` each, drained: for the talk to voice. */
+  drainAte(into) {
+    for (const e of this.ate) into.push(e)
+    this.ate.length = 0
+    return into
   }
 
   /** Posed standing where it is, off its sim, for a frame it cannot step. */
@@ -2266,13 +2377,19 @@ export class Townsfolk {
     }
     const puppet = c.puppet
     if (!puppet) return
+    const f = c.fedKey === null ? undefined : this.fed.get(c.fedKey)
+    c.grow = f === undefined ? 1 : this._grown(f, this.now)
+    pose.k = c.k * c.grow
+    const red = f === undefined ? 0 : redAt(this._flinched(f, this.now), this.now)
+    if (puppet.baked && (red > 0 || c.red)) reddened(puppet.tint.setRGB(1, 1, 1), red)
+    c.red = red > 0
     puppet.show(want, gone ? DOOR_FADE_S : lodFadeS())
     puppet.mixer.timeScale = c.pace * pose.scale
     const mount = c.saddle !== null ? c.saddle : c.mount
     if (pose.hop > 0 && mount) this._saddle(c, mount)
     _pos.set(pose.x, pose.y, pose.z)
     _quat.setFromAxisAngle(UP, pose.heading)
-    _scl.setScalar(c.k)
+    _scl.setScalar(pose.k)
     _mat.compose(_pos, _quat, _scl)
     puppet.play(pose.clip, pose.cue, pose.from)
     groundFeet(puppet, pose, this.walk, PLANTED, (this.frame + c.id) % 6 === 0)

@@ -8,7 +8,8 @@
 // to skin-ladder.mjs's TIER_FRACTIONS or the caller's `fractions` (none: tier 0
 // alone), every tier over the same skeleton -- the
 // whole clip library of its plan (tools/creatures/anim/clips/<plan>) as one
-// animation per clip, and one colour WebP at the roster's texPx.
+// animation per clip, and one colour WebP at the roster's texPx, laid out as a
+// head atlas (head-atlas.mjs) so the face gets the texels.
 //
 // THE WORK FILES ARE ALREADY NEARLY THIS. `anim-<clip>.glb` is a copy of the rig
 // with one clip written into it, so the mesh, the skin and the joint nodes are
@@ -43,7 +44,8 @@ import { clipNames, planOf, tunedSpec } from './anim/build.mjs'
 import { readRigMap, workDir } from './anim/rig-map.mjs'
 import { readAccessor, readGlb, writeGlb } from './apply-rig-edit.mjs'
 import { TIER_FRACTIONS, ladderLine, skinnedLadder } from './skin-ladder.mjs'
-import { packTexture, tripoColourJpeg } from '../tripo-pack.mjs'
+import { headAtlas } from './head-atlas.mjs'
+import { packTexture } from '../tripo-pack.mjs'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const OUT = path.join(ROOT, 'public/creatures')
@@ -188,7 +190,7 @@ export function shipSkinned(id, { plan, gaits, key, generator, fractions = TIER_
   // exactly what the fox's was. skin-ladder.mjs carries JOINTS_0 and WEIGHTS_0
   // through; nothing else about the rig changes.
   const jointsAttr = readAccessor(base.json, base.bin, prim.attributes.JOINTS_0)
-  const whole = {
+  const rigged = {
     positions: readAccessor(base.json, base.bin, prim.attributes.POSITION),
     normals: readAccessor(base.json, base.bin, prim.attributes.NORMAL),
     uvs: readAccessor(base.json, base.bin, prim.attributes.TEXCOORD_0),
@@ -196,6 +198,10 @@ export function shipSkinned(id, { plan, gaits, key, generator, fractions = TIER_
     joints: jointsAttr,
     weights: readAccessor(base.json, base.bin, prim.attributes.WEIGHTS_0),
   }
+  // Same triangles in the same order (so `tackFrom` still splits them), more vertices where the neck became a seam.
+  const texPx = shipTexPx(meta)
+  const atlas = headAtlas(id, base.file, base.json, rigged, map, texPx, meta)
+  const whole = atlas.mesh
   // A rig with removable tack (the map's `tackFrom`, an index count) decimates the body and the tack apart, so every tier still draws bare over its first `tackFrom` indices.
   const tack = map.tackFrom ?? null
   if (tack !== null && !(tack > 0 && tack < whole.indices.length && tack % 3 === 0)) throw new Error(`${id}: tackFrom ${tack} does not split ${whole.indices.length} indices`)
@@ -296,8 +302,7 @@ export function shipSkinned(id, { plan, gaits, key, generator, fractions = TIER_
   }
 
   const texture = `${id}.webp`
-  const texPx = shipTexPx(meta)
-  packTexture(tripoColourJpeg(base.file, base.json, base.bin, 0), path.join(OUT, texture), texPx)
+  packTexture(atlas.image, path.join(OUT, texture), texPx)
   const { name: matName, doubleSided } = base.json.materials[0]
   const json = {
     asset: { version: '2.0', generator },
@@ -343,7 +348,7 @@ export function shipSkinned(id, { plan, gaits, key, generator, fractions = TIER_
   writeGlb(out, json, Buffer.concat(parts))
   const tris = tiers.map((t) => t.indices.length / 3)
   console.log(`ship ${id}.glb: ${(fs.statSync(out).size / 1024).toFixed(0)} KB, tiers ${ladderLine(tiers)} tris, ${skins[0].joints.length} joints,`
-    + ` clips ${clips.join(' ')}, texture ${texPx}px ${(fs.statSync(path.join(OUT, texture)).size / 1024).toFixed(0)} KB`)
+    + ` clips ${clips.join(' ')}, texture ${texPx}px ${(fs.statSync(path.join(OUT, texture)).size / 1024).toFixed(0)} KB\n  ${atlas.line}`)
   return { out, tris, joints: skins[0].joints.length, clips, gait }
 }
 

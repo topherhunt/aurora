@@ -38,14 +38,8 @@ function writeGlb(file, json, bin) {
   fs.writeFileSync(file, Buffer.concat([head, chunk(js.length, 0x4e4f534a), js, chunk(bn.length, 0x004e4942), bn]))
 }
 
-export function paletteSnap(src, out, pairs, strength = 0.5) {
-  const { json, bin } = readGlb(src)
-  if (json.images?.length !== 1) throw new Error(`${src}: expected one image, found ${json.images?.length ?? 0}`)
-  const view = json.bufferViews[json.images[0].bufferView]
-  const start = view.byteOffset ?? 0, end = start + view.byteLength
-  const img = bin.subarray(start, end)
-  const [w, h] = execFileSync('magick', ['identify', '-format', '%w %h', '-'], { input: img }).toString().split(' ').map(Number)
-  const rgb = execFileSync('magick', ['-', '-depth', '8', 'rgb:-'], { input: img, maxBuffer: 1 << 28 })
+/** `rgb` (8-bit RGB triples) shifted toward the palette in place, and returned. */
+export function snapRgb(rgb, pairs, strength = 0.5) {
   for (let i = 0; i < rgb.length; i += 3) {
     const d2 = pairs.map((p) => (rgb[i] - p.from[0]) ** 2 + (rgb[i + 1] - p.from[1]) ** 2 + (rgb[i + 2] - p.from[2]) ** 2)
     // Measured from the nearest FROM, so a texel far from every pair still takes its nearest's offset.
@@ -57,6 +51,20 @@ export function paletteSnap(src, out, pairs, strength = 0.5) {
       rgb[i + c] = Math.max(0, Math.min(255, Math.round(rgb[i + c] + strength * shift)))
     }
   }
+  return rgb
+}
+
+/** `from=to,...` as 6-digit hex pairs. */
+export const parsePairs = (spec) => spec.split(',').map((s) => { const [from, to] = s.split('='); return { from: hex(from), to: hex(to) } })
+
+export function paletteSnap(src, out, pairs, strength = 0.5) {
+  const { json, bin } = readGlb(src)
+  if (json.images?.length !== 1) throw new Error(`${src}: expected one image, found ${json.images?.length ?? 0}`)
+  const view = json.bufferViews[json.images[0].bufferView]
+  const start = view.byteOffset ?? 0, end = start + view.byteLength
+  const img = bin.subarray(start, end)
+  const [w, h] = execFileSync('magick', ['identify', '-format', '%w %h', '-'], { input: img }).toString().split(' ').map(Number)
+  const rgb = snapRgb(execFileSync('magick', ['-', '-depth', '8', 'rgb:-'], { input: img, maxBuffer: 1 << 28 }), pairs, strength)
   const webp = execFileSync('magick', ['-size', `${w}x${h}`, '-depth', '8', 'rgb:-', '-define', 'webp:lossless=true', 'webp:-'], { input: rgb, maxBuffer: 1 << 28 })
   // Padded to the old length mod 4, so every later view keeps its 4-byte alignment.
   const padded = Buffer.concat([webp, Buffer.alloc((((view.byteLength - webp.length) % 4) + 4) % 4)])
@@ -73,7 +81,7 @@ export function paletteSnap(src, out, pairs, strength = 0.5) {
 function main() {
   const [src, out, spec, strength = '0.5'] = process.argv.slice(2)
   if (!src || !out || !spec) throw new Error('usage: palette-snap.mjs <in.glb> <out.glb> <from=to,...> [strength]')
-  const pairs = spec.split(',').map((s) => { const [from, to] = s.split('='); return { from: hex(from), to: hex(to) } })
+  const pairs = parsePairs(spec)
   const r = paletteSnap(src, out, pairs, Number(strength))
   console.log(`${out}: ${r.width}x${r.height} texture, ${pairs.length} colours at strength ${strength}, ${r.bytes} B`)
 }

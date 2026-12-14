@@ -82,7 +82,7 @@ export const MOON = {
 
   // Angular radius on the dome, degrees. The real moon is 0.26 and the real
   // sun 0.27 -- famously almost identical. Both are drawn bigger here for the
-  // same reason sky.js already inflates the sun: a Quest 3 resolves roughly 15
+  // same reason sky.js already inflates the sun: a Quest 2 resolves roughly 16
   // px per degree, so a true-size moon is eight pixels across and cannot show
   // a crescent at all. 1.3 deg is about 40 px, which is enough to read as a
   // shape and still small enough not to look like a planet.

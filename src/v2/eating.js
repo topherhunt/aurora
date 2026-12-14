@@ -50,6 +50,38 @@ export function capPool(glow) {
   return POOL_OF_GLOW[i]
 }
 
+/** A cave cap's effects and harm drawn by `rand`: its first effect from the pool its glow names, a second from all three EAT.cavecap.second of the time. */
+function capDraw(rec, rand) {
+  const C = EAT.cavecap, pool = capPool(rec.glow)
+  const pick = (list) => list[Math.floor(rand() * list.length)]
+  const effects = [pick(C[pool])]
+  if (rand() < C.second) effects.push(pick([...C.harmful, ...C.helpful, ...C.strange].filter((e) => !clashes(effects[0], e))))
+  return { effects, harm: pool === 'helpful' && rand() < C.spare ? 0 : EAT.harm }
+}
+
+// What shows on a townsperson for each of her effects (mealOf), the most alarming of a meal's winning: the cave caps' effects, the mushrooms by name, and the plain foods.
+export const MEAL_REACTS = ['scare', 'poison', 'wonder', 'thanks']
+const MEAL_SHOWS = {
+  blind: 'scare', ambush: 'scare', douse: 'scare', slow: 'scare', burst: 'scare', mouth: 'scare', dreaper: 'scare',
+  poison: 'poison', mend: 'thanks', clear: 'wonder', sparks: 'wonder', exit: 'wonder', gem: 'wonder', ripple: 'wonder',
+  'fly agaric': 'wonder', ghostcap: 'wonder', carrot: 'thanks', fish: 'thanks', candy: 'thanks',
+}
+const MEAL_SIZES = { shrink: 0.5, grow: 2, 'ink cap': 0.5, parasol: 2 }
+
+/** What eating `rec` from her hand does to a townsperson, drawn by `rand` as Effects.eat draws hers: `{ size, react, hurt }`, `size` a factor on its height (1 for none), `react` one of MEAL_REACTS or null, `hurt` whether it harmed them. */
+export function mealOf(rec, rand = Math.random) {
+  if (!edible(rec)) throw new Error(`mealOf: ${rec && rec.kind} is not food`)
+  const cap = rec.kind === 'cavecap' ? capDraw(rec, rand) : null
+  const effects = cap !== null ? cap.effects : [rec.kind === 'mushroom' ? rec.name : rec.kind]
+  let size = 1, react = null
+  for (const e of effects) {
+    if (e in MEAL_SIZES) size *= MEAL_SIZES[e]
+    const r = MEAL_SHOWS[e]
+    if (r !== undefined && (react === null || MEAL_REACTS.indexOf(r) < MEAL_REACTS.indexOf(react))) react = r
+  }
+  return { size, react, hurt: cap !== null ? cap.harm > 0 : rec.kind === 'mushroom' }
+}
+
 /** Whether her `size` is `k` of her full size or less; the ease lands a hair off its target. */
 export const atMost = (size, k) => size <= k * (1 + 1e-6)
 
@@ -119,12 +151,8 @@ export class Effects {
     if (!edible(rec)) throw new Error(`Effects.eat: ${rec && rec.kind} is not food`)
     if (rec.kind === 'ghostcap') { this.ghost = this.t; return { heal: 0, harm: 0, sound: 'zoomBack', effects: [] } }
     if (rec.kind === 'cavecap') {
-      const C = EAT.cavecap, pool = capPool(rec.glow)
-      const pick = (list) => list[Math.floor(rand() * list.length)]
-      const effects = [pick(C[pool])]
-      if (rand() < C.second) effects.push(pick([...C.harmful, ...C.helpful, ...C.strange].filter((e) => !clashes(effects[0], e))))
+      const { effects, harm } = capDraw(rec, rand)
       for (const e of effects) this._cave(e)
-      const harm = pool === 'helpful' && rand() < C.spare ? 0 : EAT.harm
       return { heal: 0, harm, sound: effects.includes('shrink') ? 'zoom' : effects.includes('grow') ? 'zoomBack' : null, effects }
     }
     if (rec.kind !== 'mushroom') return { heal: EAT.heal, harm: 0, sound: null, effects: [] }

@@ -100,6 +100,7 @@ import { Sheets } from './render/sheets.js'
 import { TREAT, Treats, doorOnRay, nightOf } from './treats.js'
 import { Giants } from './render/giants.js'
 import { COAT_BASE, DREAPER, Dreapers } from './render/dreapers.js'
+import { Ambush } from './render/ambush.js'
 import { Lithians } from './render/lithians.js'
 import { Chimeskinks } from './render/chimeskinks.js'
 import { Rumpuses } from './render/rumpuses.js'
@@ -1424,10 +1425,12 @@ const VISION = { ...FLARE, sparks: 24, rate: 0.5, speed: 2.4, gravity: 0.1, gain
 const VISION_COLOR = 0x60ff70
 const VISION_UP = 4
 const VISION_EVERY_S = 1
-// A cave cap's sparks: a flare over each live creature (a spider dim, to be passed over), unmined ore vein and gem vein in her cave, coloured by which, the list re-found every everyS.
-const CAP_SPARK = { creature: 0xff4060, spider: 0x4a2470, ore: 0xffa030, gem: 0x40d0ff, up: 0.6, rest: 0.6, everyS: 0.25 }
-// A cave cap's trails: a small flare every stepM along the way from her feet to the way out or to the gem it chose (capGem), as far as reach m, the ways re-found every everyS.
+// A cave cap's sparks: a flare over each live creature (a spider dim, to be passed over), unmined ore vein and gem vein in her cave, coloured by which; on the overworld over each creature drawn and each site (town, mouth, labyrinth, roost, castle) within siteM, VISION_UP over it. The list re-found every everyS.
+const CAP_SPARK = { creature: 0xff4060, spider: 0x4a2470, ore: 0xffa030, gem: 0x40d0ff, site: 0xffd040, siteM: 300, up: 0.6, rest: 0.6, everyS: 0.25 }
+// A cave cap's trails: a small flare every stepM along the way from her feet to the way out or to the gem it chose (capGem), as far as reach m, the ways re-found every everyS. On the overworld the exit trail runs straight over the ground to the nearest cave mouth, and the gem trail to the nearest cave mouth or labyrinth gate.
 const CAP_TRAIL = { exit: 0xd0ff80, gem: 0x40d0ff, stepM: 2, reach: 30, up: 0.4, rest: 0.25, everyS: 1 }
+// A cave cap's clear sight on the overworld: the night's hemisphere light raised to at least `hemi`, and its sky-glow lift `lift` times over, at full strength.
+const CLEAR_NIGHT = { hemi: 0.5, lift: 6 }
 let capGem = null
 let capTrails = { exit: null, gem: null }
 let capTrailsIn = 0
@@ -1477,7 +1480,7 @@ function stepEating(dt) {
   if (spiders) spiders.sized(effects.size)
   if (fish) fish.sized(effects.size)
   if (leafkin) leafkin.sized(effects.size)
-  if (villagers) villagers.sized(effects.size)
+  if (villagers) { villagers.sized(effects.size); villagers.formed(effects.dreaper, cave === null ? ambush.feet([]) : []) }
   if (wildStriders) wildStriders.madden(effects.maddened, effects.dread)
   if (townsfolk) townsfolk.madden(effects.maddened, effects.dread)
   if (buzz) buzz.gain.setTargetAtTime(BUZZ_GAIN * effects.seeing, sound.ctx.currentTime, 0.1)
@@ -1492,8 +1495,8 @@ const CAP_SAYS = {
   slow: 'slowed her',
   blind: 'blinded her',
   mend: `mends her ${EAT.cavecap.mend.hp} HP a second for ${EAT.cavecap.mend.s} s`,
-  clear: 'lit the cave',
-  sparks: 'showed her the cave\'s creatures, ores and gems',
+  clear: 'cleared her sight',
+  sparks: 'showed her the creatures, ores, gems and places about her',
   exit: 'lit her way out',
   gem: 'lit her way to a gem',
   ripple: 'set the cave swaying',
@@ -1503,7 +1506,7 @@ const CAP_SAYS = {
   mouth: 'sent her back to where she came in',
   dreaper: 'made her a dreaper',
 }
-const CAP_UNDER = new Set(['ambush', 'clear', 'sparks', 'exit', 'gem', 'ripple', 'mouth'])
+const CAP_UNDER = new Set(['ripple', 'mouth'])
 
 function eatFrom(key) {
   const rec = hands.eat(key)
@@ -1516,12 +1519,13 @@ function eatFrom(key) {
   for (const e of caps) {
     let but = cave === null && CAP_UNDER.has(e) ? ', but she is outside' : ''
     if (e === 'douse') douseHer()
-    if (e === 'ambush' && but === '') {
+    if (e === 'ambush') {
       const { n, pathM } = DREAPER.ambush
       camera.getWorldPosition(ambushAt)
-      dreapers.summon(ambushAt.x, player.originPosition().y, ambushAt.z, n, pathM)
+      if (cave !== null) dreapers.summon(ambushAt.x, player.originPosition().y, ambushAt.z, n, pathM)
+      else ambush.call(ambushAt.x, ambushAt.z, clock.seconds)
     }
-    if (e === 'gem' && but === '') {
+    if (e === 'gem' && cave !== null) {
       const left = caveBuild.veins.filter((v) => GEMS.includes(v.kind) && !caveBuild.room.mined.has(v.id))
       capGem = left.length === 0 ? null : { sys: caveBuild.sys.id, id: left[Math.floor(Math.random() * left.length)].id }
       capTrailsIn = 0
@@ -1618,8 +1622,8 @@ function trailMarks(pts, color) {
 /** Every frame: the fly agaric's flares over what is near, or a cave cap's trails and sparks, each fading on its own by its colour under the pool's one gain. */
 function stepVisions(dt) {
   const under = cave !== null
-  const seeing = effects.seeing, sparking = under ? effects.sparking : 0, exit = under ? effects.exitTrail : 0
-  const gem = under && capGem !== null && capGem.sys === caveBuild.sys.id ? effects.gemTrail : 0
+  const seeing = effects.seeing, sparking = effects.sparking, exit = effects.exitTrail
+  const gem = !under || (capGem !== null && capGem.sys === caveBuild.sys.id) ? effects.gemTrail : 0
   const cap = Math.max(sparking, exit, gem)
   visions.material.uniforms.uGain.value = VISION.gain * Math.max(seeing, cap)
   visionsIn -= dt
@@ -1627,20 +1631,18 @@ function stepVisions(dt) {
   if (cap > 0 && capTrailsIn <= 0) {
     capTrailsIn = CAP_TRAIL.everyS
     const feet = player.originPosition()
-    capTrails = {
+    capTrails = under ? {
       exit: exit > 0 ? routeFrom(caveBuild.room, feet, 'exit', CAP_TRAIL.reach) : null,
       gem: gem > 0 ? routeFrom(caveBuild.room, feet, capGem.id, CAP_TRAIL.reach) : null,
+    } : {
+      exit: exit > 0 ? groundTrail(feet, nearestTo(feet, capMouths())) : null,
+      gem: gem > 0 ? groundTrail(feet, nearestTo(feet, [...capMouths(), ...capGates(feet)])) : null,
     }
   }
   if (cap > 0 && visionsIn <= 0) {
     visionsIn = CAP_SPARK.everyS
-    const { room } = caveBuild
     const feet = player.originPosition()
-    const marks = sparking === 0 ? [] : [
-      ...[dreapers, lithians, chimeskinks, rumpuses].flatMap((c) => c.alive()).map((c) => ({ ...c, color: CAP_SPARK.creature })),
-      ...room.spiders.list().filter((s) => s.state !== 'dead').map((s) => ({ ...s, color: CAP_SPARK.spider })),
-      ...caveBuild.veins.filter((v) => !room.mined.has(v.id)).map((v) => ({ x: v.x, y: v.y, z: v.z, color: GEMS.includes(v.kind) ? CAP_SPARK.gem : CAP_SPARK.ore })),
-    ]
+    const marks = sparking === 0 ? [] : under ? caveSparks() : worldSparks(feet)
     marks.sort((a, b) => Math.hypot(a.x - feet.x, a.y - feet.y, a.z - feet.z) - Math.hypot(b.x - feet.x, b.y - feet.y, b.z - feet.z))
     const shown = [
       ...(exit > 0 ? trailMarks(capTrails.exit, dimHex(CAP_TRAIL.exit, exit / cap)) : []),
@@ -1651,7 +1653,7 @@ function stepVisions(dt) {
     for (const [i, m] of shown.slice(0, FLARE_CAP).entries()) {
       visions.add({ id: `spark:${i}`, room: visions.room, ox: m.x, oy: m.y, oz: m.z, tx: m.x, ty: m.y, tz: m.z, color: m.color, seed: (i * 0.618) % 1, rest: m.rest }, 10)
     }
-  } else if (cap === 0 && seeing > 0 && visionsIn <= 0) {
+  } else if (seeing > 0 && visionsIn <= 0) {
     visionsIn = VISION_EVERY_S
     const feet = player.originPosition()
     const near = (s) => Math.hypot(s.x - feet.x, s.z - feet.z) < EAT.agaric.m
@@ -1668,6 +1670,71 @@ function stepVisions(dt) {
     }
   }
   if (seeing === 0 && cap === 0) visions.clear()
+}
+
+/** A cave cap's sparks in her cave: its creatures, its spiders, its unmined veins. */
+function caveSparks() {
+  const { room } = caveBuild
+  return [
+    ...[dreapers, lithians, chimeskinks, rumpuses].flatMap((c) => c.alive()).map((c) => ({ ...c, color: CAP_SPARK.creature })),
+    ...room.spiders.list().filter((s) => s.state !== 'dead').map((s) => ({ ...s, color: CAP_SPARK.spider })),
+    ...caveBuild.veins.filter((v) => !room.mined.has(v.id)).map((v) => ({ x: v.x, y: v.y, z: v.z, color: GEMS.includes(v.kind) ? CAP_SPARK.gem : CAP_SPARK.ore })),
+  ]
+}
+
+/** A cave cap's sparks on the overworld: every creature drawn, and every site within CAP_SPARK.siteM, its flare VISION_UP higher. */
+function worldSparks(feet) {
+  const bodies = []
+  for (const layer of [wildlife, wildStriders, dragons, snowmen, giants, spiders, crabs, leafkin]) if (layer) layer.bodies(bodies)
+  const R = CAP_SPARK.siteM
+  const sites = [
+    ...(townPlan ? townPlan.towns : []),
+    ...(roosts ? roosts.sites() : []),
+    ...(entrances ? entrances.sites() : []),
+    ...capMouths(),
+    ...capGates(feet),
+    ...(castles ? castles.sites.map((s) => ({ x: s.x, y: height.heightAt(s.x, s.z), z: s.z })) : []),
+  ].filter((s) => Math.hypot(s.x - feet.x, s.z - feet.z) < R)
+  return [
+    ...bodies.map((b) => ({ x: b.x, y: b.y, z: b.z, color: CAP_SPARK.creature })),
+    ...sites.map((s) => ({ x: s.x, y: s.y + VISION_UP - CAP_SPARK.up, z: s.z, color: CAP_SPARK.site })),
+  ]
+}
+
+/** The world's cave mouths, `{ x, y, z }` each. */
+const capMouths = () => (caveSites !== null ? caveSites.mouths : [])
+
+/** The gates of the labyrinths within a region of `feet`, `{ x, y, z }` each. */
+function capGates(feet) {
+  if (palisades === null) return []
+  const R = LABYRINTH.region
+  return palisades.labyrinths.sitesIn(feet.x - R, feet.z - R, feet.x + R, feet.z + R).map((s) => entranceOf(s))
+}
+
+/** The one of `sites` nearest `p` across the ground, or null for none. */
+function nearestTo(p, sites) {
+  let best = null
+  for (const s of sites) if (best === null || Math.hypot(s.x - p.x, s.z - p.z) < Math.hypot(best.x - p.x, best.z - p.z)) best = s
+  return best
+}
+
+/** The straight way over the ground from `feet` to `to` (null for none), as far as CAP_TRAIL.reach: a point every stepM on the overworld's height. */
+function groundTrail(feet, to) {
+  if (to === null) return null
+  const d = Math.hypot(to.x - feet.x, to.z - feet.z), len = Math.min(d, CAP_TRAIL.reach)
+  if (d < 1e-3) return null
+  const pts = []
+  for (let m = 0; m <= len; m += CAP_TRAIL.stepM) {
+    const x = feet.x + ((to.x - feet.x) * m) / d, z = feet.z + ((to.z - feet.z) * m) / d
+    pts.push({ x, y: height.heightAt(x, z), z })
+  }
+  return pts
+}
+
+/** A cave cap's clear sight on the overworld, written over applySky's lighting: a floor on the night's ambient, and its sky glow raised. */
+function clearNight(state, k) {
+  hemi.intensity = Math.max(state.hemiIntensity, CLEAR_NIGHT.hemi * k)
+  lighting.uniforms.uNightLift.value.multiplyScalar(1 + CLEAR_NIGHT.lift * k)
 }
 
 /** Every frame: her size (herScale) onto the rig, the walks, the hands and the wire, when it has changed. A cave's walk is fixed at unit scale. */
@@ -4214,6 +4281,8 @@ let snowmen = null
 let skeletons = null
 // The dreapers (render/dreapers.js) of the cave she is in.
 let dreapers = null
+// The dreapers a cave cap's ambush calls up above ground (render/ambush.js), in the cave dreapers' coats.
+let ambush = null
 // The Lithians (render/lithians.js), asleep as boulders about the cave she is in; it keeps each cave's wakers between visits.
 let lithians = null
 // The Chimeskinks (render/chimeskinks.js) of the cave she is in, and any in her hands or backpack wherever she is.
@@ -5001,6 +5070,7 @@ function disposeRoom() {
   closeHouse()
   closeCave()
   dropCaveBuild()
+  if (ambush) { ambush.dispose(); ambush = null }
   if (dreapers) { dreapers.dispose(); dreapers = null }
   if (lithians) { lithians.dispose(); lithians = null }
   if (chimeskinks) { chimeskinks.dispose(); chimeskinks = null }
@@ -5432,7 +5502,7 @@ let caveJob = 0
 // Underground, every scene child but these is hidden each frame (several layers set their own visibility), and caveHidden put back as she surfaces.
 const caveKeep = new Set()
 const caveHidden = new Set()
-let caveLeadAt = 0
+let caveLeadAt = 0, caveFoxAt = 0
 // The parts of this cave's frame that threw (cavePart), done without until she next goes in.
 const caveBroken = new Set()
 // The clock at the last stepCave, for the cave probe's dt.
@@ -5822,6 +5892,11 @@ function stepCave(head, t) {
     caveLeadAt = t + 1
     const feet = player.originPosition()
     wildlife.leads = { treasure: routeFrom(caveBuild.room, feet, 'treasure', CAVE_LEAD.ahead), exit: routeFrom(caveBuild.room, feet, 'exit', CAVE_LEAD.ahead) }
+  }
+  // The cave's creatures as a pet fox under with her sees them (wildlife.js CAVE_FOX), four times a second.
+  if (t >= caveFoxAt) {
+    caveFoxAt = t + 0.25
+    wildlife.cavers = { prey: chimeskinks.alive().filter((s) => !s.tame), curious: rumpuses.alive(), dread: [...dreapers.alive(), ...lithians.alive()] }
   }
   // A headset set down, or on a badly set floor, has her eye under her feet.
   const feet = Math.min(head.y, player.originPosition().y), stalkDt = Math.min(0.1, Math.max(0, t - caveReflectAt))
@@ -6461,7 +6536,7 @@ async function buildRoom(room, at) {
   if (towns) {
     walk.addStone(towns)
     const journeys = roadPlan ? new Journeys(townPlan.towns, roadPlan, { seed, bodies: TOWNSFOLK.bodies }) : null
-    townsfolk = new Townsfolk(scene, { towns: townPlan.towns, walk, field: height, bank: rocks.bank, textures: propTextures, cards: litterCards, seed, journeys, patch: (m, cacheKey) => lighting.patch(m, { mode: 'vertex', cacheKey }), bond: striderBond, tamed: (k) => (wildStriders ? wildStriders.isTamed(k) : striderBond.trusted.has(k)), tell: (k, pose) => { if (wildStriders) wildStriders.tellTamed(k, pose) }, eat: (lure) => hands.eatLure(lure, 'strider'), harm, hourAt: (s) => clock.hourAt(s) })
+    townsfolk = new Townsfolk(scene, { towns: townPlan.towns, walk, field: height, bank: rocks.bank, textures: propTextures, cards: litterCards, seed, journeys, patch: (m, cacheKey) => lighting.patch(m, { mode: 'vertex', cacheKey }), bond: striderBond, tamed: (k) => (wildStriders ? wildStriders.isTamed(k) : striderBond.trusted.has(k)), tell: (k, pose) => { if (wildStriders) wildStriders.tellTamed(k, pose) }, eat: (lure) => hands.eatLure(lure, 'strider'), feed: (lure) => hands.eatLure(lure, 'townsfolk'), harm, hourAt: (s) => clock.hourAt(s) })
     for (const m of townsfolk.materials) lighting.patch(m, { mode: 'vertex', cacheKey: 'v2-townsfolk' })
     if (townsfolk.striders) for (const m of townsfolk.striders.materials) lighting.patch(m, { mode: 'vertex', cacheKey: 'v2-striders' })
     walk.addStone(townsfolk)
@@ -6933,6 +7008,9 @@ async function buildRoom(room, at) {
   dreapers = new Dreapers({ cave: caveHost })
   creatureNet.add(dreapers, ['dp', 'dq'])
   for (const m of dreapers.materials) lighting.patch(m, { mode: 'vertex', cacheKey: 'v2-dreapers', torchFacing: true })
+  ambush = new Ambush(scene, { heightAt: (x, z) => walk.heightAt(x, z), asset: () => { dreapers.lazy.want(); return dreapers.loaded ? dreapers.asset : null } })
+  creatureNet.add(ambush, ['da'])
+  for (const m of ambush.materials) lighting.patch(m, { mode: 'vertex', cacheKey: 'v2-ambush' })
   lithians = new Lithians({ stone: caveStone, cave: caveHost })
   creatureNet.add(lithians, ['lt'])
   for (const m of lithians.materials) lighting.patch(m, { mode: 'vertex', cacheKey: 'v2-lithians', torchFacing: true })
@@ -7045,7 +7123,7 @@ async function buildRoom(room, at) {
       sense: new WorldSense({ field: height, water: waterSurfaces, rocks, frogs, biome: trees.biome }),
       // Whose feet are heard: each herd's walking bodies against the footfalls of its clip library, the fox's yip and the stag's grunt on top; the crabs together hold one loop and a startled spider fires it once; the dragons beat, roar and growl; the fish swoosh as they set off.
       herds: [{ layer: wildlife, clips: 'quadruped', calls: { fox: 'foxYip', stag: 'deerGrunt' }, steps: { stag: { sound: 'tread', rule: 'hoof' } } }, { layer: snowmen, clips: 'human', sound: 'tread', rule: 'thud' }, { layer: bonesWithHer(skeletons, true), clips: 'human', bus: 'near', sound: 'footstep', rule: 'villagerStep' }, { layer: bonesWithHer(skeletons, false), clips: 'human', sound: 'footstep', rule: 'villagerStep' }, giants && { layer: giants, clips: 'human', sound: 'tread', rule: 'giantThud' }, { layer: dreapers, clips: 'human', bus: 'near', cave: true, sound: 'tread', rule: 'dreaperThud' }, { layer: lithians, clips: 'lithian', bus: 'near', cave: true, sound: 'lithianStep', rule: 'lithianStep' }, { layer: rumpuses, clips: 'rumpus', bus: 'near', cave: true, sound: 'footfall', rule: 'rumpusPatter' }, leafkin && { layer: leafkin, clips: 'human' }, villagers && { layer: villagers, clips: 'human', sound: 'footstep', rule: 'villagerStep' }, folk && { layer: { bodies: (into) => folk.walkers(into) }, clips: 'human', sound: 'footstep', rule: 'villagerStep' }, { layer: atHome, clips: 'human', bus: 'near', sound: 'footstep', rule: 'villagerStep' }, townsfolk && townsfolk.striders && { layer: townsfolk.striders, clips: 'bird', sound: 'tread', rule: 'stride' }, wildStriders && { layer: wildStriders, clips: 'bird', sound: 'tread', rule: 'stride' }].filter(Boolean),
-      voiced: [leafkin && { layer: leafkin, rule: 'voice' }, villagers && { layer: villagers, rule: 'villagerVoice' }, hobs && { layer: hobs, rule: 'hobCry' }, giants && { layer: giants, rule: 'giantScream' }, { layer: dreapers, rule: 'dreaperChatter', bus: 'near', cave: true }, { layer: lithians, rule: 'lithianGrowl', bus: 'near', cave: true }, { layer: chimeskinks, rule: 'chimeskinkChime', bus: 'near', cave: true }, { layer: rumpuses, rule: 'rumpusVoice', bus: 'near', cave: true }, { layer: { voices: (into) => (caveBuild === null ? into : caveBuild.room.spiders.voices(into)) }, rule: 'caveSpider', bus: 'near', cave: true }, snowmen && { layer: snowmen, rule: 'giantScream' }, { layer: bonesWithHer(skeletons, true), rule: 'villagerVoice', bus: 'near' }, { layer: bonesWithHer(skeletons, false), rule: 'villagerVoice' }, { layer: castleGhost, rule: 'villagerVoice', bus: 'near' }, townsfolk && { layer: { voices: (into) => townsfolk.screams(into) }, rule: 'humanScream' }, { layer: atHome, rule: 'villagerVoice', bus: 'near' }, townDoors && { layer: townDoors, rule: 'door' }, { layer: frogs, rule: 'frogHop' }, { layer: fishLeap, rule: 'splash' }, townsfolk && townsfolk.striders && { layer: townsfolk.striders, rule: 'striderCall' }, wildStriders && { layer: wildStriders, rule: 'striderCall' }, { layer: wildlife, rule: 'contented' }].filter(Boolean),
+      voiced: [leafkin && { layer: leafkin, rule: 'voice' }, villagers && { layer: villagers, rule: 'villagerVoice' }, hobs && { layer: hobs, rule: 'hobCry' }, giants && { layer: giants, rule: 'giantScream' }, { layer: dreapers, rule: 'dreaperChatter', bus: 'near', cave: true }, { layer: ambush, rule: 'dreaperChatter' }, { layer: lithians, rule: 'lithianGrowl', bus: 'near', cave: true }, { layer: chimeskinks, rule: 'chimeskinkChime', bus: 'near', cave: true }, { layer: rumpuses, rule: 'rumpusVoice', bus: 'near', cave: true }, { layer: { voices: (into) => (caveBuild === null ? into : caveBuild.room.spiders.voices(into)) }, rule: 'caveSpider', bus: 'near', cave: true }, snowmen && { layer: snowmen, rule: 'giantScream' }, { layer: bonesWithHer(skeletons, true), rule: 'villagerVoice', bus: 'near' }, { layer: bonesWithHer(skeletons, false), rule: 'villagerVoice' }, { layer: castleGhost, rule: 'villagerVoice', bus: 'near' }, townsfolk && { layer: { voices: (into) => townsfolk.screams(into) }, rule: 'humanScream' }, { layer: atHome, rule: 'villagerVoice', bus: 'near' }, townDoors && { layer: townDoors, rule: 'door' }, { layer: frogs, rule: 'frogHop' }, { layer: fishLeap, rule: 'splash' }, townsfolk && townsfolk.striders && { layer: townsfolk.striders, rule: 'striderCall' }, wildStriders && { layer: wildStriders, rule: 'striderCall' }, { layer: wildlife, rule: 'contented' }].filter(Boolean),
       crawlers: [crabs],
       startlers: [spiders],
       dragons,
@@ -8022,6 +8100,7 @@ function applySky(state, head, elapsedReal) {
   // The same later writer for the inside of a boulder, and the murk wins under its lake.
   if (currentRoom.village && !submerged) sinkCave()
   if (cave !== null) darkCave()
+  else if (!submerged && effects.clearSight > 0) clearNight(state, effects.clearSight)
 }
 
 // --- underwater (§11) --------------------------------------------------------
@@ -8488,6 +8567,8 @@ const moveInput = { move: 0, strafe: 0, lift: 0, turn: 0, unstick: false, instan
 const headTmp = new THREE.Vector3()
 // The things in her hands this frame, as the creature layers read them (hands.js lures).
 const lures = []
+// The townsfolk's meals of this frame, for the talk (Townsfolk.drainAte).
+const ateTmp = []
 // Hers and the hobs, for the frogs; and the frogs chasing a hob, for the villagers and the hobs (render/frogs.js chasers).
 const frogLures = []
 const frogChases = []
@@ -8525,6 +8606,23 @@ function peerHeadsNow() {
     peerHeads.push(h)
   }
   return peerHeads
+}
+
+// The players in dreaper form (stepForm) this frame, hers first: a head `{ x, y, z, m, mine }` each, `m` how far townsfolk flee one (TOWNSFOLK.dread).
+const dreaperHeads = [], dreaperHeadPool = []
+function addDreaperHead(x, y, z, mine) {
+  const d = dreaperHeadPool[dreaperHeads.length] ?? (dreaperHeadPool[dreaperHeads.length] = { x: 0, y: 0, z: 0, m: TOWNSFOLK.dread.dreaper, mine: false })
+  d.x = x; d.y = y; d.z = z; d.mine = mine
+  dreaperHeads.push(d)
+}
+const addAmbusher = (x, y, z) => addDreaperHead(x, y, z, false)
+function dreapersNow(head) {
+  dreaperHeads.length = 0
+  const add = addDreaperHead
+  if (effects.dreaper) add(head.x, head.y, head.z, true)
+  if (cave === null) ambush.heads(addAmbusher)
+  for (const peer of netplay.peers.values()) if (peer.avatar === 'dreaper' && peer.alpha > 0) add(peer.pose[0], peer.pose[1], peer.pose[2], false)
+  return dreaperHeads
 }
 
 // ---------------------------------------------------------------------------
@@ -9698,7 +9796,7 @@ function tick() {
     camera.getWorldDirection(talkGaze)
     talkGaze.y = 0
     talkGaze.normalize()
-    conversations.update(dt, { seconds: clock.seconds, head: talkHead, gaze: talkGaze, scale: herScale(), hour: clock.hour, trusts: villagers ? trustsHer : () => true, indoors: cave !== null, room: indoors ? indoors.talk : null })
+    conversations.update(dt, { seconds: clock.seconds, head: talkHead, gaze: talkGaze, scale: herScale(), hour: clock.hour, trusts: villagers ? trustsHer : () => true, indoors: cave !== null, room: indoors ? indoors.talk : null, dreaded: effects.dreaper, ate: townsfolk ? townsfolk.drainAte(ateTmp.splice(0)) : ateTmp })
   }
   stepEating(dt)
   stepSize()
@@ -9871,6 +9969,7 @@ function stepOverworld(dt, now) {
   if (townsfolk && questToggles.townsfolk) {
     dreadTmp.length = dragonTmp.length = 0
     if (dragons) for (const d of dragons.bodies(dragonTmp)) if (d.fell === null) dreadTmp.push(d)
+    for (const d of dreapersNow(headTmp)) dreadTmp.push(d)
     townsfolk.update(player.originPosition(), headTmp, clock.seconds, dt, (now / 1000) % 1024, lures, dreadTmp, herTorches)
   }
   if (sheets) sheets.update(townsfolk && questToggles.townsfolk ? townsfolk.shown : [], dayness)
@@ -9955,6 +10054,10 @@ function stepOverworld(dt, now) {
   // The wildlife runs on the room's clock (sim/score.js), last frame's reading, the same on every client; its night rest reads the clock's dayness at the planned hour, not this frame's.
   wildlife.blades = blades
   wildlife.foes = dragons ? dragons.grounded(dragonFoes) : dragonFoes
+  wildlife.swimming = player.swimming
+  ambush.group.visible = cave === null
+  if (cave === null) ambush.follow(headTmp.x, headTmp.z, clock.seconds)
+  ambush.update(dt, headTmp, clock.seconds)
   stepAnimal('wildlife', () => wildlife.update(headTmp.x, headTmp.y, headTmp.z, clock.seconds, lures, herTorches))
   if (wildStriders) wildStriders.blades = blades
   if (wildStriders) stepAnimal('wildlife', () => wildStriders.update(dt, headTmp, player.originPosition(), lures, clock.seconds, peerHeadsNow(), herTorches))

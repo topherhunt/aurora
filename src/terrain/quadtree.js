@@ -224,11 +224,11 @@ export const MAX_TRI_DEG = 7.0
 
 // Half-angle of the cone treated as "she can see this", in radians.
 //
-// Quest 3 is ~110 degrees horizontal, so 55 would be the honest frustum. This is
-// 90 -- a full forward hemisphere -- and the extra 35 degrees are not timidity,
+// Quest 2 is ~90 degrees horizontal, so 45 would be the honest frustum. This is
+// 90 -- a full forward hemisphere -- and the extra 45 degrees are not timidity,
 // they are the streaming margin. Selection runs at 12 Hz, so a 200 deg/s head
-// turn moves 17 degrees between selections and the margin is worth about two
-// seconds of it. Chunks that leave the cone stay in the LRU cache and come back
+// turn moves 17 degrees between selections and the margin covers more than two
+// selections of it. Chunks that leave the cone stay in the LRU cache and come back
 // visible without a worker round trip (terrain.js), so the margin only has to
 // cover ground that was never loaded at all.
 //

@@ -16,6 +16,7 @@ import { LK } from './talk/leafkin.js'
 import { Voices } from './audio/voices.js'
 import { aimedAt } from './talk/aim.js'
 import { jeer, swordWarning } from './talk/armed.js'
+import { mealLine } from './talk/meal.js'
 import { DialogPanel } from './ui/dialog-panel.js'
 import { roadHail } from './talk/road.js'
 import { ghostSays } from './talk/ghost.js'
@@ -28,6 +29,8 @@ export const TALK = {
   leave: 4.5,
   // Her gaze must be within acos(face) of them.
   face: 0.85,
+  // Seconds between a townsperson's words of wonder while a meal has them wondering (render/townsfolk.js meal).
+  wonderEvery: [8, 14],
   // Seconds their last line stays up, past its reading at `wordsPerS`.
   linger: 2.5,
   wordsPerS: 3,
@@ -43,6 +46,7 @@ export const TALK = {
   answer: [1.2, 1.8],
 }
 
+const between = ([a, b]) => a + Math.random() * (b - a)
 const EMPTY = Array.from({ length: GRID.cols * GRID.rows }, () => ({ text: '', kind: 'empty' }))
 const FREE = new Set(['walk', 'stand', 'gaze', 'sit', 'talk', 'greet', 'peer', 'court', 'chide'])
 
@@ -113,6 +117,9 @@ export class Conversations {
     // Seconds until which each townsperson leaves her sword be, by mind id; the alive towns whose guard has warned her off it.
     this.jeered = new Map()
     this.warned = new Set()
+    this.dreaded = false
+    // The townsfolk a meal has wondering (render/townsfolk.js drainAte): `{ t, id, until, next }`, `next` their next words.
+    this.wonders = []
   }
 
   /** The key's hail, to whomever she faces. */
@@ -122,7 +129,7 @@ export class Conversations {
 
   /** Whom her pointer picks (a world ray, `dir` unit length): aimedAt's `{ person, t }`, or null, always null mid-conversation. */
   aimed(origin, dir, scale) {
-    return this.chat !== null ? null : aimedAt(origin, dir, TALK.hail * scale, scale, this._people([]))
+    return this.chat !== null || this.dreaded ? null : aimedAt(origin, dir, TALK.hail * scale, scale, this._people([]))
   }
 
   /** The hail of an aimed() `person`. */
@@ -320,8 +327,16 @@ export class Conversations {
   }
 
   /** Once a frame. `head` her eye, `gaze` her look flattened to a unit {x, z}, `scale` hers, `trusts(id)` whether villager `id` trusts her; `room` the house she is in (this.room), `indoors` whether she is somewhere no one talks (a cave). */
-  update(dt, { seconds, head, gaze, scale, hour, trusts, indoors, room }) {
+  /** `dreaded`: she is a dreaper (eating.js), whom everyone flees and no one talks with; `ate` the townsfolk's meals since last frame (Townsfolk.drainAte). */
+  update(dt, { seconds, head, gaze, scale, hour, trusts, indoors, room, dreaded = false, ate = [] }) {
     this.now = seconds
+    this.dreaded = dreaded
+    if (dreaded) {
+      if (this.chat) this._end()
+      if (this.coming) { this._unhold(this.coming.p); this.coming = null }
+      this.pointed = null
+      this.hailed = false
+    }
     if (this.townsfolk) this._hide()
     this.hour = hour
     this.trusts = trusts
@@ -337,9 +352,11 @@ export class Conversations {
     this.hailed = false
     if (hailing !== null && this.chat === null && !indoors) this._hail(hailing)
     if (this.townsfolk) for (const t of this.warned) if (!this.townsfolk.alive.has(t)) this.warned.delete(t)
-    if (this.chat === null && this.scold === null && !away && Math.floor(seconds / TALK.jeer.every) !== Math.floor((seconds - dt) / TALK.jeer.every)) this._jeer(head, scale)
+    if (this.chat === null && this.scold === null && !away && !dreaded && Math.floor(seconds / TALK.jeer.every) !== Math.floor((seconds - dt) / TALK.jeer.every)) this._jeer(head, scale)
+    for (const e of ate) this._ate(e, head)
+    this._wonder(head)
     if (this.coming) this._wait(head)
-    else if (this.chat === null && !indoors && Math.floor(seconds / TALK.approach.every) !== Math.floor((seconds - dt) / TALK.approach.every)) this._approach(head, scale)
+    else if (this.chat === null && !indoors && !dreaded && Math.floor(seconds / TALK.approach.every) !== Math.floor((seconds - dt) / TALK.approach.every)) this._approach(head, scale)
   }
 
   // -- their chatter with each other ----------------------------------------------------------------------------
@@ -382,6 +399,31 @@ export class Conversations {
       this._remark(p, jeer(p.mind, Math.random()), head)
       return
     }
+  }
+
+  /** A townsperson's words on what she fed them (talk/meal.js), and their wonder kept up while it lasts. */
+  _ate({ t, id, react, hurt, until }, head) {
+    this.wonders = this.wonders.filter((w) => w.t !== t || w.id !== id)
+    if (until > this.now) this.wonders.push({ t, id, until, next: this.now + between(TALK.wonderEvery) })
+    const p = this._townsperson(t, id)
+    const line = mealLine(react, hurt, Math.random())
+    if (p !== null && line !== null) this._remark(p, line, head)
+  }
+
+  /** Each wondering townsperson's next words, while their wonder lasts. */
+  _wonder(head) {
+    this.wonders = this.wonders.filter((w) => w.until > this.now)
+    for (const w of this.wonders) {
+      if (this.now < w.next) continue
+      w.next = this.now + between(TALK.wonderEvery)
+      const p = this._townsperson(w.t, w.id)
+      if (p !== null) this._remark(p, mealLine('wonder', false, Math.random()), head)
+    }
+  }
+
+  /** Townsperson `id` of alive town `t` as _people has them, or null when not drawn near. */
+  _townsperson(t, id) {
+    return this._people([]).find((p) => p.kind === 'town' && p.t === t && p.c.id === id) ?? null
   }
 
   /** `line` ({ text, moment }) called at her by `p` unasked: on the panel over them unless she is talking, and in their voice. */

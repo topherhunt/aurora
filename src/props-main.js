@@ -89,9 +89,9 @@ const PLACEMENT = [
 ]
 const placementOf = (id) => PLACEMENT.find((p) => p.match.test(id))?.where ?? 'unassigned'
 
-// Quest 3 is ~1920 px over ~96 deg per eye. Rounded, because the point of the
+// Quest 2's default eye buffer, ~16.2 px per degree (design/05-rendering.md). Rounded, because the point of the
 // number is "is this tier resolving anything" and not the third digit.
-const PX_PER_DEG = 20
+const PX_PER_DEG = 16
 
 const $ = (id) => document.getElementById(id)
 const esc = (s) => String(s).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]))
@@ -761,7 +761,7 @@ function renderStats(a, live) {
     </table>
     <div class="note" style="margin-top:6px">
       &quot;used&quot; is the class ladder from the manifest; &quot;tall at&quot; is how many
-      headset pixels the asset spans at the far end of that band (~${PX_PER_DEG} px/deg on Quest 3).
+      headset pixels the asset spans at the far end of that band (~${PX_PER_DEG} px/deg on Quest 2).
       Verts matter on their own: BatchedMesh reserves storage against vertex count, not triangles.
     </div>
     ${stalls.length ? `<div class="warn" style="margin-top:6px">${stalls.length} tier(s) stalled above target -- the collapse

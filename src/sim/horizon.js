@@ -6,7 +6,7 @@
 // ===========================================================================
 //
 // The thing being asked for is a mountain 6 km away putting a valley in shade.
-// A cascaded shadow map that reaches 6 km on a Quest 3 needs three or four
+// A cascaded shadow map that reaches 6 km on a Quest 2 needs three or four
 // cascades, each one a full re-render of the terrain from the sun's point of
 // view, every frame, forever. That is three or four extra passes over the
 // BatchedMesh, and §7 measured the budget at ~800k triangles per frame TOTAL.

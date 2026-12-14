@@ -130,6 +130,8 @@ export const TALK_COOL_S = 45
 export const CHATTER_S = [1.5, 3]
 export const CHATTERS = 4
 export const STARTLE_M = 3
+// Her feet in dreaper form (eating.js) within this startle anyone out, trusting her or not, and the fright is a scream (a `dread` event).
+export const DREAD_M = 15
 export const HIDE_S = [120, 300]
 export const WHIMPER_S = [2.7, 4.1]
 // Road within this of her feet costs a fleer this many times its length, so it runs round her rather than past her.
@@ -198,7 +200,7 @@ const NO_CHASES = []
 const NO_LURES = []
 const NOBODY = () => false
 const NOWHERE = { x: 1e6, y: 0, z: 1e6 }
-const PREFIX = { startle: '', find: 'f', frog: 'g', lure: 'l', offer: 'o', greet: 'w', hail: 'h', peer: 'p', chide: 'c' }
+const PREFIX = { startle: '', dread: 'd', find: 'f', frog: 'g', lure: 'l', offer: 'o', greet: 'w', hail: 'h', peer: 'p', chide: 'c' }
 // Ticks between looks for someone to talk to, or to call for a mushroom.
 const MEET_TICKS = 10
 // Seconds before a chapter's turn that everyone makes for home, so the turn finds them indoors.
@@ -586,6 +588,9 @@ export class Villagers {
     this.peers = 0
     // Her size (eating.js), set each frame by sized().
     this.size = 1
+    // Whether she is a dreaper, and her ambush's dreapers (formed).
+    this.dreaper = false
+    this.frights = []
     this.offers = 0
     this.greets = 0
 
@@ -1090,7 +1095,7 @@ export class Villagers {
     if (!e.done) {
       this.startles++
       // A startle first stepped in a rollback is heard all the same, if it is fresh.
-      if (!this.voicing && e.tick > this.live - SILENT_TICKS) this.calls.push({ sound: carrying ? 'leafkinScream' : 'leafkinWhimper', x: c.x, y: c.y + c.size * CHEST, z: c.z })
+      if (!this.voicing && e.tick > this.live - SILENT_TICKS) this.calls.push({ sound: carrying || e.kind === 'dread' ? 'leafkinScream' : 'leafkinWhimper', x: c.x, y: c.y + c.size * CHEST, z: c.z })
     }
     if (c.state === 'talk') this._untalk(c)
     for (const o of this.all) if (o.partner === c) o.partner = null
@@ -1779,7 +1784,7 @@ export class Villagers {
     const dt = TICK_S
     c.talked = Math.max(0, c.talked - dt)
     if (this._startlable(c)) {
-      const e = this._eventOf(c, 'startle')
+      const e = this._eventOf(c, 'startle') || this._eventOf(c, 'dread')
       if (e) this._startle(c, e)
     }
     c.greeted = Math.max(0, c.greeted - dt)
@@ -2033,7 +2038,12 @@ export class Villagers {
       // A mushroom in her hand startles nobody, nor do her feet anyone that trusts her, is coming to her, or was lured within CALM_S of now; small, her feet startle nobody and are peered at by those free to.
       const ids = [], peers = []
       const f = this.feet, small = atMost(this.size, PEER.size)
-      if (this.held.length === 0) {
+      for (const d of this.dreaper ? [f, ...this.frights] : this.frights) {
+        for (const c of this.all) if (this._startlable(c) && Math.hypot(c.x - d.x, c.y - d.y, c.z - d.z) < DREAD_M && !this._owed(c.id, t, 'dread')) ids.push(c.id)
+        if (ids.length > 0) this._flinch(this._raise('dread', d.x, d.y, d.z, ids.slice(0, MAX_NAMED), t + LEAD_TICKS))
+        ids.length = 0
+      }
+      if (!this.dreaper && this.held.length === 0) {
         for (const c of this.all) {
           if (this.trusts(c.id)) continue
           const d = Math.hypot(c.x - f.x, c.y - f.y, c.z - f.z)
@@ -2068,7 +2078,7 @@ export class Villagers {
   _flinch(e) {
     for (const id of e.ids) {
       const c = this.all[id]
-      this.calls.push({ sound: this._carrying(c) ? 'leafkinScream' : 'leafkinWhimper', x: c.x, y: c.y + c.size * CHEST, z: c.z })
+      this.calls.push({ sound: this._carrying(c) || e.kind === 'dread' ? 'leafkinScream' : 'leafkinWhimper', x: c.x, y: c.y + c.size * CHEST, z: c.z })
       this.hushed.set(id, e.tick + TICK_HZ)
     }
   }
@@ -2112,6 +2122,12 @@ export class Villagers {
     for (const a of this.outbox) into.push(a)
     this.outbox.length = 0
     return into
+  }
+
+  /** Whether she is a dreaper this frame (eating.js Effects.dreaper), and the feet `{ x, y, z }` of the dreapers her ambush called (render/ambush.js). */
+  formed(dreaper, frights) {
+    this.dreaper = dreaper
+    this.frights = frights
   }
 
   /** Her size this frame (eating.js Effects.size). */
