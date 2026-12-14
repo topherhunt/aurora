@@ -488,6 +488,8 @@ export class Dragons {
     }
     this.free = this.slots.slice()
     this.byKey = new Map()
+    // Dragons born a frame at most (each plans its chapter); the game sets 1 so a roost's pair comes in over two frames.
+    this.births = Infinity
     this._sites = []
     this.puppets = []
     this.freePuppets = []
@@ -1971,12 +1973,19 @@ export class Dragons {
     const sites = this._sites
     sites.length = 0
     this.roosts.sites(sites)
+    // At most `births` born a frame, each a chapter's plan. When is local; where is the score's.
+    let born = 0
     for (const site of sites) {
       for (const guard of PAIR) {
         const key = keyOf(site, guard)
         if (!this.byKey.has(key) && this.dead(key)) continue
-        const d = this.byKey.get(key) ?? this._spawn(site, guard, now)
-        if (!d) continue
+        let d = this.byKey.get(key)
+        if (!d) {
+          if (born >= this.births) continue
+          d = this._spawn(site, guard, now)
+          if (!d) continue
+          born++
+        }
         // Lain FELL.lie: left unseen, so retired below, its body dissolving.
         if (d.fell !== null && now - d.fell >= FELL.lie) continue
         d.seen = this.frame

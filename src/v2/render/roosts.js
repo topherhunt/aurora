@@ -555,6 +555,9 @@ export class Roosts {
     this.eggs = 0
     this.tris = 0
     this.rejected = { water: 0, path: 0 }
+    // The roosts come in on a BuildScheduler once schedule() is called (a fortress is one long build): its jobs and their keys. Null grows them in _reseat.
+    this.queue = null
+    this.queued = new Set()
     this.buildMs = performance.now() - t0
     this.placeMs = 0
 
@@ -572,7 +575,8 @@ export class Roosts {
     this.rolled.clear()
     this.rejected.water = this.rejected.path = 0
     this.camX = null
-    this._reseat(cx, cz)
+    if (this.queue !== null) { this.queue.length = 0; this.queued.clear() }
+    this._reseat(cx, cz, true)
     this.placeMs = performance.now() - t0
     return this.tiles.size
   }
@@ -713,7 +717,7 @@ export class Roosts {
     if (this.near === tile) this._pose(tile)
   }
 
-  _reseat(cx, cz) {
+  _reseat(cx, cz, atOnce = false) {
     if (this.camX !== null && Math.hypot(cx - this.camX, cz - this.camZ) < RESEAT_M) return
     this.camX = cx
     this.camZ = cz
@@ -723,15 +727,35 @@ export class Roosts {
         this.tiles.delete(key)
       }
     }
+    const q = this.queue
+    if (q !== null) {
+      for (let i = q.length - 1; i >= 0; i--) {
+        if ((q[i].x - cx) ** 2 + (q[i].z - cz) ** 2 <= this.radius ** 2) continue
+        this.queued.delete(q[i].key)
+        q[i] = q[q.length - 1]
+        q.pop()
+      }
+    }
     const r = this.radius
     for (let tz = Math.floor((cz - r) / TILE); tz <= Math.floor((cz + r) / TILE); tz++) {
       for (let tx = Math.floor((cx - r) / TILE); tx <= Math.floor((cx + r) / TILE); tx++) {
         const key = tileKey(tx, tz)
         if (this.tiles.has(key)) continue
         const site = this.siteAt(tx, tz)
-        if (site && (site.x - cx) ** 2 + (site.z - cz) ** 2 <= r * r) this._growTile(key, tx, tz)
+        if (!site || (site.x - cx) ** 2 + (site.z - cz) ** 2 > r * r) continue
+        if (q === null || atOnce) this._growTile(key, tx, tz)
+        else if (!this.queued.has(key)) { this.queued.add(key); q.push({ tx, tz, key, x: site.x, z: site.z }) }
       }
     }
+  }
+
+  /** Hand the roosts' growth to a BuildScheduler (build-budget.js); place() still grows every one at once. */
+  schedule(scheduler, opts) {
+    this.queue = []
+    scheduler.add(this, (job) => {
+      this.queued.delete(job.key)
+      if (!this.tiles.has(job.key)) this._growTile(job.key, job.tx, job.tz)
+    }, { ...opts, tile: TILE })
   }
 
   /**

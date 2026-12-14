@@ -316,6 +316,11 @@ export function writeRig(out, mesh, joints, skin, id = ID) {
   const max = [0, 1, 2].map((k) => Math.max(...V.map((p) => p[k])))
   prim.attributes.POSITION = accessor(f32(flatV), 5126, V.length, 'VEC3', { min, max })
   prim.attributes.NORMAL = accessor(f32(flatN), 5126, N.length, 'VEC3')
+  // A rig that cut or added geometry (rig-lithian.mjs) hands its own uvs and indices; otherwise the source's stand.
+  if (mesh.UV) {
+    prim.attributes.TEXCOORD_0 = accessor(f32(mesh.UV), 5126, V.length, 'VEC2')
+    prim.indices = accessor(Buffer.from(Uint32Array.from(mesh.I).buffer), 5125, mesh.I.length, 'SCALAR')
+  }
   prim.attributes.JOINTS_0 = accessor(Buffer.from(skin.J.buffer), 5121, V.length, 'VEC4')
   prim.attributes.WEIGHTS_0 = accessor(Buffer.from(skin.Wt.buffer), 5126, V.length, 'VEC4')
 

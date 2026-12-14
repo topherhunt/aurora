@@ -3,7 +3,7 @@ import { lazyLoad } from '../lazy-load.js'
 import { CHAPTER_S, hash32, keyHash, swing } from '../../sim/score.js'
 import { snap } from '../creature-net.js'
 import { ANCHOR_S, ANCHOR_STALE_S, CORRECT_S } from './snowmen.js'
-import { clearAhead, dashAim, fromSide, Striders, loadStriderGlb, mountFields, poseMatrix, saddleOf, STRIDER, striderSize } from './striders.js'
+import { asCard, clearAhead, dashAim, fromSide, Striders, loadStriderGlb, mountFields, poseMatrix, saddleOf, STRIDER, striderSize } from './striders.js'
 import { FALL, fallDamage } from '../vitals.js'
 import { MAX_TRAVEL_S } from './avatar-rig.js'
 import { solverStub, tintFor } from './baked-puppet.js'
@@ -301,7 +301,8 @@ export class WildStriders {
     const m = Object.assign(mountFields(base * (this.bond.grown.get(key) ?? 1), key), {
       // lent: a town's strider its town lent this layer (townsfolk.js lend), owed back when it goes.
       id: this.ids++, key, tack, lent: false, home: { x: home.x, z: home.z }, posts: null, hash: h, phase: (h % 1000) / 1000 * WILD.grid, seg: null,
-      state: 'calm', fell: null, t: 0, voice: 0, cue: 0, hit: false, lure: null, moving: false, by: null, anchor: null, sendAt: 0, way: headway(), err: { x: 0, z: 0, h: 0 }, v: 0, run: 0, singe: 0, red: false, aim: 0,
+      // Dozing (_doze): seconds since its last step, and the beat it was taken on.
+      state: 'calm', nap: 0, beat: 0, fell: null, t: 0, voice: 0, cue: 0, hit: false, lure: null, moving: false, by: null, anchor: null, sendAt: 0, way: headway(), err: { x: 0, z: 0, h: 0 }, v: 0, run: 0, singe: 0, red: false, aim: 0,
       // Room time this client took it live from calm (apply's tie-break), and (a peer's ridden copy) until its relayed shake ends.
       since: 0, shake: 0, trip: null,
       look: { yaw: 0, pitch: 0, roll: 0 }, want: { yaw: 0, pitch: 0, roll: 0 },
@@ -392,9 +393,12 @@ export class WildStriders {
         continue
       }
       if (m.fell === null && m !== this.ridden && this._dead(m.key)) this._fell(m)
+      const doze = m.fell === null && m.by === null && m !== this.ridden && m.state === 'calm' && asCard(m)
+      if (!doze) { m.glide = null; m.nap = 0 }
       if (m.fell !== null) m.gone = this.now - m.fell >= FELL.lie
       else if (m.by === null) {
-        if (m !== this.ridden) this._step(m, dt, head, feet, lures)
+        if (doze) this._doze(m, dt, head, feet, lures)
+        else if (m !== this.ridden) this._step(m, dt, head, feet, lures)
         if (m.state !== 'calm' && this.now >= m.sendAt) this._owe(m, m.state)
       } else this._theirs(m, dt)
       list.push(m)
@@ -612,6 +616,22 @@ export class WildStriders {
     p.z = z
     p.y = this.walk.heightAt(x, z, p.y)
     return true
+  }
+
+  /** A calm body of this client's drawn as its card alone (asCard), too far to meet her or be told from another client's: stepped once a STRIDER.glide s beat of the room's clock, each body on its own, with the seconds since, and walked from step to step by its glide (Striders.glide). */
+  _doze(m, dt, head, feet, lures) {
+    const S = this.inner, p = m.pose
+    if (m.glide) S.glided(m)
+    m.nap += dt
+    const beat = Math.floor((this.now + m.phase) / STRIDER.glide)
+    if (beat === m.beat) return
+    m.beat = beat
+    const x = p.x, y = p.y, z = p.z
+    this._step(m, m.nap, head, feet, lures)
+    m.nap = 0
+    m.glide = null
+    // Put outright (WILD.snap), it is not walked there.
+    if (m.state === 'calm' && Math.hypot(p.x - x, p.z - z) <= WILD.snap) S.glide(m, x, y, z)
   }
 
   /**

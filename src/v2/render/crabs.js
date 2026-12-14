@@ -84,7 +84,7 @@ import { PhraseTable, ROW_W, TIME_HI, motionSplice } from './gpu-motion.js'
 import { getPropClock } from '../../material.js'
 import {
   CARD_M, CRAB_VIEWS, CRITTER_GLB, bakeCritterCard, critterCardExtents, glint, hueTurnTint, hueVary, loadCritterGlb, makeHueAttribute,
-  setCritterAsset, tierTintSplice, tileKey, walkTiles,
+  setCritterAsset, tierTintSplice, tileKey, TileQueue, walkTiles,
 } from './critters.js'
 import { PERCH_STRIDE } from './rocks.js'
 import { taken, TOLERANCE_M } from '../taken.js'
@@ -373,6 +373,8 @@ export class Crabs {
     // Set while a peer's release is being made here: it is theirs, and is not owed back to the room.
     this.applying = false
     this.tiles = new Map()
+    // A TileQueue once main.js hands the tile enters to the build budget; null enters them at once.
+    this.later = null
     this.rescan = []
     this.frame = 0
     // The world second the last update posed the crabs at, so place() and release() can seat one without being told it twice.
@@ -584,12 +586,18 @@ export class Crabs {
     this.listDirty = true
   }
 
+  /** Hand the tile enters to a BuildScheduler (critters.js TileQueue), each held while her eyes are over RADIUS from it. */
+  schedule(scheduler, opts) {
+    TileQueue.schedule(this, scheduler, TILE, RADIUS, (tx, tz) => this._enter(tx, tz), opts)
+  }
+
   /** Rebuild every tile around (cx, cz) at world second `now`. Boot, and whenever the ground moves under her. */
   place(cx, cz, now = this.now) {
     if (!Number.isFinite(now)) throw new Error(`Crabs.place: bad world time ${now}`)
     this.now = now
     for (const t of this.tiles.values()) this._leave(t)
     this.tiles.clear()
+    if (this.later) this.later.clear()
     for (const c of this.loose) { c.loose = false; c.drop = null; this.free.push(c) }
     this.loose.length = 0
     for (const c of this.pets) { c.pet = null; this.free.push(c) }
@@ -1450,7 +1458,7 @@ export class Crabs {
     this.head.x = hx
     this.head.z = hz
     this.under = under
-    if (walkTiles(this.tiles, hx, hz, TILE, RADIUS, (tx, tz) => this._enter(tx, tz), (t) => this._leave(t)) > 0) {
+    if (walkTiles(this.tiles, hx, hz, TILE, RADIUS, (tx, tz) => this._enter(tx, tz), (t) => this._leave(t), this.later) > 0) {
       this.rescan = []
     }
     // The rocks land over frames; one tile per RESCAN_FRAMES picks up the perches that were not there at the last look.

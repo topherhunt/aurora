@@ -5,7 +5,7 @@
     "hipLimit": 1.7,
     "fold": 2.9
   },
-  "note": "The deep growl: rears back drawing breath, then drops the head low and forward with a slow shake while the sound plays. Starts and ends standing.",
+  "note": "The deep growl: rears back drawing breath, then lunges forward with the head held level, so the hung jaw clears the floor, and a slow shake while the sound plays. Starts and ends standing.",
   "samples": 52,
   "keys": [
     {
@@ -24,6 +24,11 @@
         },
         "head": {
           "pitch": -0.35
+        },
+        "joints": {
+          "Jaw": {
+            "pitch": 0.12
+          }
         }
       }
     },
@@ -31,14 +36,19 @@
       "t": 1.2,
       "pose": {
         "root": {
-          "lift": -0.06,
+          "lift": -0.02,
           "fore": 0.05
         },
         "spine": {
-          "pitch": 0.12
+          "pitch": 0.04
         },
         "head": {
-          "pitch": 0.3
+          "pitch": -0.05
+        },
+        "joints": {
+          "Jaw": {
+            "pitch": 0.5
+          }
         }
       }
     },
@@ -46,16 +56,21 @@
       "t": 1.65,
       "pose": {
         "root": {
-          "lift": -0.06,
+          "lift": -0.02,
           "fore": 0.05
         },
         "spine": {
-          "pitch": 0.12
+          "pitch": 0.04
         },
         "head": {
-          "pitch": 0.3,
+          "pitch": -0.05,
           "yaw": 0.12,
           "roll": 0.1
+        },
+        "joints": {
+          "Jaw": {
+            "pitch": 0.55
+          }
         }
       }
     },
@@ -63,16 +78,21 @@
       "t": 2.1,
       "pose": {
         "root": {
-          "lift": -0.06,
+          "lift": -0.02,
           "fore": 0.05
         },
         "spine": {
-          "pitch": 0.12
+          "pitch": 0.04
         },
         "head": {
-          "pitch": 0.3,
+          "pitch": -0.05,
           "yaw": -0.12,
           "roll": -0.1
+        },
+        "joints": {
+          "Jaw": {
+            "pitch": 0.5
+          }
         }
       }
     },
@@ -80,14 +100,19 @@
       "t": 2.6,
       "pose": {
         "root": {
-          "lift": -0.06,
+          "lift": -0.02,
           "fore": 0.05
         },
         "spine": {
-          "pitch": 0.12
+          "pitch": 0.04
         },
         "head": {
-          "pitch": 0.3
+          "pitch": -0.05
+        },
+        "joints": {
+          "Jaw": {
+            "pitch": 0.4
+          }
         }
       }
     },

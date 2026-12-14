@@ -28,6 +28,8 @@ export const STRIDER = {
   tint: tintRange([[1.15, 1, 0.8], [1, 1, 1], [0.85, 0.95, 1.18]], 0.06),
   // A fish within `bite` m times its size of the middle of its head, beak and all, is at its mouth.
   bite: 0.4,
+  // Seconds a glide takes (Striders.glide): the cards' drift reach, and how often a layer steps a mount it glides.
+  glide: 1,
 }
 
 /** A strider's size against the shipped body, from `u` in 0..1. */
@@ -109,8 +111,11 @@ export function dashAim(walk, m, want, v, dt, crowd = null) {
 export function mountFields(size, hue) {
   if (!(size > 0)) throw new Error(`mountFields: a strider's size must be positive, not ${size}`)
   const [lo, hi] = STRIDER.call
-  return { hue, pose: { x: 0, y: 0, z: 0, heading: 0, k: 0, size, speed: 0, clip: 'idle', cue: 0, swim: false }, lod: RUNGS, puppet: null, card: -1, cardAt: -1, drawn: -1, dist: 0, gone: false, dash: { wob: 0, left: 0 }, heard: -1, call: lo + (hi - lo) * Math.random(), tread: { x: 0, y: 0, z: 0, size: 0, clip: 'idle', cycle: 1, speed: 0 } }
+  return { hue, pose: { x: 0, y: 0, z: 0, heading: 0, k: 0, size, speed: 0, clip: 'idle', cue: 0, swim: false }, lod: RUNGS, puppet: null, card: -1, cardAt: -1, inked: -1, glide: null, drawn: -1, dist: 0, gone: false, dash: { wob: 0, left: 0 }, heard: -1, call: lo + (hi - lo) * Math.random(), tread: { x: 0, y: 0, z: 0, size: 0, clip: 'idle', cycle: 1, speed: 0 } }
 }
+
+/** Whether `m` was last drawn as its card alone, past every puppet tier. */
+export const asCard = (m) => m.card >= 0 && !m.puppet && m.lod === CARD_RUNG
 
 /** A body's matrix from its pose: at x, y, z, turned `heading` about the up, scaled `k`. */
 export function poseMatrix(pose, k, out) {
@@ -261,7 +266,7 @@ export class Striders {
       p.play('idle')
       p.step(0)
       p.group.updateMatrixWorld(true)
-      const i = this.litterCards.addPicture(cardPicture('heading', bounds))
+      const i = this.litterCards.addPicture({ ...cardPicture('heading', bounds), drift: STRIDER.glide })
       this.litterCards.bake(renderer, i, p.group, a.map, bounds, 'heading')
       p.release()
       p.skeleton.dispose()
@@ -363,8 +368,8 @@ export class Striders {
       this._uncard(m)
       return false
     }
-    const V = this.cardView
-    if (m.card < 0) {
+    const V = this.cardView, fresh = m.card < 0, g = m.glide
+    if (fresh) {
       if (this.cardIds.length === 0) { this.starved++; return false }
       m.card = this.cardIds.pop()
       m.cardAt = dissolvesOn() ? getPropClock() : -1
@@ -373,11 +378,37 @@ export class Striders {
       this.carded.add(m)
     }
     V.setLayerShiftAt(m.card, m.tack && this.tackPicture >= 0 ? this.tackPicture : this.picture)
-    V.setMatrixAt(m.card, poseMatrix(m.pose, k, _m))
-    // The baked puppet's colour (tintFor); a skinned one wears none.
-    V.setColorAt(m.card, (this.puppets[0].baked ? tintOf(m.hue, STRIDER.tint, _c) : _c.setScalar(1)).multiplyScalar(1 - this.dark))
+    if (g === null) {
+      V.setMatrixAt(m.card, poseMatrix(m.pose, k, _m))
+      V.setDriftAt(m.card, 0, 0, 0, 0)
+    } else if (fresh || g.due) {
+      // At the glide's start, whenever it is written: the shader walks it on from the stamp.
+      V.setMatrixAt(m.card, _m.compose(_v.set(g.x, g.y, g.z), _q.setFromAxisAngle(UP, m.pose.heading), _s.setScalar(k)))
+      V.setDriftAt(m.card, g.vx, g.vy, g.vz, g.at)
+      g.due = false
+    }
+    if (fresh || m.inked !== this.dark) {
+      // The baked puppet's colour (tintFor); a skinned one wears none.
+      V.setColorAt(m.card, (this.puppets[0].baked ? tintOf(m.hue, STRIDER.tint, _c) : _c.setScalar(1)).multiplyScalar(1 - this.dark))
+      m.inked = this.dark
+    }
     V.setVisibleAt(m.card, true)
     return true
+  }
+
+  /** `m` walks from (x, y, z) to where its pose is now over STRIDER.glide s: its card on the GPU (litter-cards.js drift), its pose by `glided`. For a mount its layer steps that seldom; `m.glide` null again poses it every frame. */
+  glide(m, x, y, z) {
+    const p = m.pose, G = STRIDER.glide
+    m.glide = { x, y, z, vx: (p.x - x) / G, vy: (p.y - y) / G, vz: (p.z - z) / G, at: getPropClock(), due: true }
+    this.glided(m)
+  }
+
+  /** `m`'s pose put where its glide has it now, as the card's shader has it. */
+  glided(m) {
+    const g = m.glide, p = m.pose, t = clamp(getPropClock() - g.at, 0, STRIDER.glide)
+    p.x = g.x + g.vx * t
+    p.y = g.y + g.vy * t
+    p.z = g.z + g.vz * t
   }
 
   /** `m`'s card, if any, dissolving out (finished in end). */

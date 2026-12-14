@@ -228,6 +228,12 @@ function run(w, t, seconds, feet, each = null, hz = 60) {
   }
   return t
 }
+/** A frame at `t` and more at it while its placement emerges (spread over frames, SETUP_MS); its leafkin. */
+function claim(w, feet, t) {
+  w.update(feet, head(feet), t, 1 / 60)
+  for (let i = 0; i < 10000 && one(w)?.emerging; i++) w.update(feet, head(feet), t, 0)
+  return one(w)
+}
 /** Frames at 60 Hz from `t` until its leafkin is caught up to the frame. Returns the time reached. */
 function meet(w, feet, t, limit = 30) {
   for (let i = 0; i < limit * 60; i++) {
@@ -277,9 +283,10 @@ console.log('\nthe chapter')
   const w = make()
   let t = run(w, START, 1, FAR)
   check(w.byKey.size === 0, `her feet ${FAR.x} m off, it is nobody's to step`)
+  const [high, low] = [150, 60].map((y) => { const u = make(); run(u, START, 1, { x: 0, y: GROUND + y, z: 0 }); return u.byKey.size })
+  check(high === 0 && low === 1, 'flying over its mouth, it is taken up only once her eyes are within its cull of its roam', `150 m up: ${high}, 60 m up: ${low}`)
   const v = make()
-  v.update(NEAR, head(NEAR), START + 1 / 60, 1 / 60)
-  const d = one(v)
+  const d = claim(v, NEAR, START + 1 / 60)
   check(d && d.startTick === tickAfter(START) && d.turnTick === tickAfter(START + CHAPTER_S) && d.homingTick === d.turnTick - HOMING_S * TICK_HZ, `her feet within its roam and cull, it is taken up on its chapter: ${CHAPTER_S} s from the site's own offset, homing ${HOMING_S} s before the turn`)
   check(d && d.tick === d.startTick && Math.hypot(d.x, d.z) >= OUT_M && Math.hypot(d.x, d.z) <= OUT_FAR_M && d.state === 'roam' && d.clip === 'run', `on the chapter's first tick it stands out in its wood, ${OUT_M}-${OUT_FAR_M} m from the mouth, roaming`, d && `${fmt(Math.hypot(d.x, d.z))} m out`)
   check(d && Math.abs(d.size - SIZE_M) <= SIZE_M * SIZE_VAR + 1e-9 && Math.abs(d.k - d.size / biped.height) < 1e-12, `a metre tall, give or take ${SIZE_VAR * 100}%, wearing the scale that makes it so`, d && `${fmt(d.size)} m`)
@@ -299,7 +306,7 @@ console.log('\nthe chapter')
   none.cell = () => BLOCKED
   const n = make({ ground: none })
   let threw = null
-  try { n.update(NEAR, head(NEAR), START + 1 / 60, 1 / 60) } catch (e) { threw = e.message }
+  try { claim(n, NEAR, START + 1 / 60) } catch (e) { threw = e.message }
   check(threw?.includes('with a way home'), 'with no open ground about the mouth, the chapter throws', threw ?? 'no throw')
   // A wall across its wood, the far side open but no way home from it: never placed there.
   const cut = new Ground()
@@ -307,8 +314,7 @@ console.log('\nthe chapter')
   const sides = []
   for (let k = 0; k < 40; k++) {
     const h = make({ ground: cut })
-    h.update(NEAR, head(NEAR), START + k * CHAPTER_S + 1 / 60, 1 / 60)
-    sides.push(one(h).x)
+    sides.push(claim(h, NEAR, START + k * CHAPTER_S + 1 / 60).x)
     h.dispose()
   }
   check(sides.every((x) => x < 60), 'over 40 chapters it is never placed past a wall it has no way home round', `${sides.filter((x) => x >= 60).length} past it`)
@@ -969,8 +975,13 @@ console.log('\nthe real ground')
   let t = run(A, meet(A, feet, s0), 400, feet, null, 20)
   const steppedMs = performance.now() - t0
   t0 = performance.now()
-  let joinFrames = 0
-  while (B.byKey.get(site.key)?.tick !== tickOf(t)) { B.update(feet, head(feet), t, 0); joinFrames++ }
+  let joinFrames = 0, joinWorst = 0
+  while (B.byKey.get(site.key)?.tick !== tickOf(t)) {
+    const f0 = performance.now()
+    B.update(feet, head(feet), t, 0)
+    joinWorst = Math.max(joinWorst, performance.now() - f0)
+    joinFrames++
+  }
   const joinMs = performance.now() - t0
   const ca = A.byKey.get(site.key), cb = B.byKey.get(site.key)
   let frames = 0, apart = 0, path = 0
@@ -984,7 +995,7 @@ console.log('\nthe real ground')
     if (!same(ca, cb)) apart++
   }
   check(apart === 0 && path > 30, 'two clients grown about different spots step the site\'s leafkin the same, frame by frame, a minute of its roam after the join', `${apart} of ${frames} apart, ${fmt(path)} m run, ${ca.eaten.length / 2} caps gone`)
-  check(joinMs < 1000, 'a join replays 400 s over the real ground in well under a second of frames', `400 s stepped in ${steppedMs.toFixed(0)} ms, replayed cold in ${joinFrames} frames and ${joinMs.toFixed(0)} ms`)
+  check(joinMs < 1000 && joinWorst < 25, 'a join replays 400 s over the real ground in well under a second of frames, none of them long', `400 s stepped in ${steppedMs.toFixed(0)} ms, replayed cold in ${joinFrames} frames and ${joinMs.toFixed(0)} ms, the longest ${joinWorst.toFixed(1)} ms`)
   A.dispose(); B.dispose()
 
   // Startled out in the real wood, it runs home: never running in place more than a quarter second (a step the walk refuses, repeated), as it did skirting a trunk's corner.

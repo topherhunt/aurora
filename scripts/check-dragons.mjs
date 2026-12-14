@@ -1774,6 +1774,16 @@ const samePose = (a, b) => a.x === b.x && a.y === b.y && a.z === b.z && a.headin
   d.update(HER.x, HER.y, HER.z, t0)
   const g = d.byKey.get(keyOf(site, true)), m = d.byKey.get(keyOf(site))
   check(d.byKey.size === 2 && g.guard && !m.guard && d.free.length === MAX - 2, 'a roost is born a pair: the guard, keyed :g, and the male')
+  {
+    const one = dragonsOn(flat, [site], makeHerd([]), 3, dry, Dragons), all = dragonsOn(flat, [site], makeHerd([]), 3, dry, Dragons)
+    one.births = 1
+    one.update(HER.x, HER.y, HER.z, t0)
+    const first = one.byKey.size
+    one.update(HER.x, HER.y, HER.z, t0 + DT)
+    all.update(HER.x, HER.y, HER.z, t0 + DT)
+    check(first === 1 && one.byKey.size === 2 && [...one.byKey.values()].every((dr) => samePose(pose(dr), pose(all.byKey.get(dr.key)))), 'one born a frame, the pair comes in over two, each where the score has it', `${first} then ${one.byKey.size}`)
+    one.dispose(); all.dispose()
+  }
   const [gu, gv, mu, mv] = [g.site.x - site.x, g.site.z - site.z, m.site.x - site.x, m.site.z - site.z]
   const H = g.home.heading
   check(Math.abs(gu + mu) < 1e-9 && Math.abs(gv + mv) < 1e-9 && Math.abs(Math.hypot(gu, gv) - 0.75 * site.r) < 1e-9 && m.home.heading === H && Math.abs(gu * Math.cos(H) - gv * Math.sin(H)) < 1e-9, 'they stand abreast either side of the floor\'s centre, facing the same way')

@@ -2,7 +2,7 @@
 //
 //   node scripts/check-lithians.mjs
 //
-// The drawing is not checked here: the sim runs alone, its clip lengths read from the clip specs.
+// The sim runs alone, its clip lengths read from the clip specs; of the drawing only the shipped skin's head is checked, held off the floor through every clip it stands in.
 
 import fs from 'node:fs'
 import THREE from '../src/three-instance.js'
@@ -11,6 +11,7 @@ import { MOUTH_CLEAR_M, buildNet, pastMouths } from '../src/v2/caves/route.js'
 import { swing } from '../src/sim/score.js'
 import { CLIPS, LITHIAN, Lithians, MAX_DRAWN, lithianHomes } from '../src/v2/render/lithians.js'
 import { dryWays, wet } from '../src/v2/render/stalkers.js'
+import { readAccessor, readGlb } from '../tools/creatures/apply-rig-edit.mjs'
 
 let failures = 0
 function check(ok, title, detail = '') {
@@ -154,6 +155,50 @@ check(slept.state === 'rest' && slept.clip === `rest-${slept.rest}`, 'into its o
   check(skins.every((g, i) => i === 0 || g >= skins[i - 1]) && skins[0] === 0 && skins.some((g) => g > 0.2 && g < 0.8) && skins.at(-1) === 1, 'waking its own skin comes up through the stone, to its own material alone by the end', skins.map((g) => g.toFixed(2)).join(' '))
 }
 lith.dispose()
+
+// The shipped skin, tier 0, skinned on the CPU: in the clips it stands in, no vertex of its head or jaw dips below where its feet stand at the start of idle.
+{
+  const { json, bin } = readGlb(new URL('../public/creatures/lithian.glb', import.meta.url))
+  const joints = new Set(json.skins[0].joints)
+  const objs = json.nodes.map((n, i) => {
+    const o = joints.has(i) ? new THREE.Bone() : new THREE.Object3D()
+    o.name = n.name
+    if (n.translation) o.position.fromArray(n.translation)
+    if (n.rotation) o.quaternion.fromArray(n.rotation)
+    return o
+  })
+  json.nodes.forEach((n, i) => (n.children ?? []).forEach((c) => objs[i].add(objs[c])))
+  const scene = new THREE.Group()
+  for (const i of json.scenes[0].nodes) scene.add(objs[i])
+  const at = json.nodes.findIndex((n) => n.name === 'lithian-mesh'), prim = json.meshes[json.nodes[at].mesh].primitives[0]
+  const geo = new THREE.BufferGeometry()
+  geo.setAttribute('position', new THREE.BufferAttribute(Float32Array.from(readAccessor(json, bin, prim.attributes.POSITION)), 3))
+  geo.setAttribute('skinIndex', new THREE.BufferAttribute(Uint16Array.from(readAccessor(json, bin, prim.attributes.JOINTS_0)), 4))
+  geo.setAttribute('skinWeight', new THREE.BufferAttribute(Float32Array.from(readAccessor(json, bin, prim.attributes.WEIGHTS_0)), 4))
+  const mesh = new THREE.SkinnedMesh(geo, new THREE.MeshBasicMaterial())
+  objs[at].add(mesh)
+  const ibm = readAccessor(json, bin, json.skins[0].inverseBindMatrices), bones = json.skins[0].joints.map((j) => objs[j])
+  scene.updateMatrixWorld(true)
+  mesh.bind(new THREE.Skeleton(bones, bones.map((_, k) => new THREE.Matrix4().fromArray(ibm, k * 16))), mesh.matrixWorld)
+  const head = ['Neck', 'Head', 'Jaw', 'Palate', 'Tongue'].map((n) => bones.findIndex((b) => b.name === n))
+  const heady = [...Array(geo.attributes.position.count).keys()].filter((i) => [0, 1, 2, 3].reduce((w, k) => w + (head.includes(geo.attributes.skinIndex.getComponent(i, k)) ? geo.attributes.skinWeight.getComponent(i, k) : 0), 0) > 0.5)
+  const mixer = new THREE.AnimationMixer(scene), v = new THREE.Vector3()
+  const lowest = (name, t, which) => {
+    const a = json.animations.find((c) => c.name === name)
+    mixer.stopAllAction(); mixer.uncacheRoot(scene)
+    mixer.clipAction(new THREE.AnimationClip(name, -1, a.channels.map((ch) => {
+      const s = a.samplers[ch.sampler], T = ch.target.path === 'rotation' ? THREE.QuaternionKeyframeTrack : THREE.VectorKeyframeTrack
+      return new T(`${objs[ch.target.node].name}.${{ rotation: 'quaternion', translation: 'position', scale: 'scale' }[ch.target.path]}`, Array.from(readAccessor(json, bin, s.input)), Array.from(readAccessor(json, bin, s.output)))
+    }))).play()
+    mixer.setTime(t); scene.updateMatrixWorld(true); mesh.skeleton.update()
+    return Math.min(...which.map((i) => mesh.applyBoneTransform(i, v.fromBufferAttribute(geo.attributes.position, i)).applyMatrix4(mesh.matrixWorld).y))
+  }
+  const floor = lowest('idle', 0, [...Array(geo.attributes.position.count).keys()])
+  for (const c of ['growl', 'look', 'idle', 'stomp']) {
+    const dip = Math.min(...Array.from({ length: 41 }, (_, k) => lowest(c, (k / 40) * DURATIONS[c], heady))) - floor
+    check(dip > 0, `its ${c} keeps its head and jaw off the floor`, `lowest of ${heady.length} head vertices ${dip.toFixed(4)} above the feet`)
+  }
+}
 
 console.log(failures === 0 ? '\nall ok' : `\n${failures} FAILED`)
 process.exit(failures === 0 ? 0 : 1)

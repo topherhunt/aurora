@@ -136,6 +136,7 @@ import { Shell } from './render/shell.js'
 import { rollVillage, buildVillage, gardenSpots, plotsOccupy, roofFerns, weedGardens, WOOD } from './rooms/village.js'
 import { keyHash } from '../sim/score.js'
 import { loadCritterGlb, setTierTint } from './render/critters.js'
+import { eyeLift } from './render/tile-pool.js'
 import { Litter } from './render/litter.js'
 import { buildTextureArray, loadImageLayers } from '../textures.js'
 import { bakeRockImpostor, buildRockBank } from '../props/rock-bank.js'
@@ -1445,6 +1446,8 @@ function startBuzz(sound) {
 /** Every frame, before the desk hand is placed: a hand of food at her mouth for EAT.holdS is eaten, and what she is under carried to the world. */
 function stepEating(dt) {
   effects.update(dt)
+  const mend = effects.mended()
+  if (mend > 0) health.heal(mend)
   const xr = renderer.xr.isPresenting
   const awake = !health.dead && laid === null && sleep.state === 'awake'
   camera.localToWorld(mouthAt.copy(MOUTH))
@@ -1489,7 +1492,7 @@ function eatFrom(key) {
     camera.getWorldPosition(ambushAt)
     dreapers.summon(ambushAt.x, player.originPosition().y, ambushAt.z, n, pathM)
   }
-  if (effect !== null) console.log(`[vitals] the ${what} ${effect === 'douse' ? 'put her torches out' : effect === 'blind' ? 'blinded her' : effect === 'clear' ? 'lit the cave' : effect === 'ambush' ? `called ${DREAPER.ambush.n} dreapers to her${dreapers.plan === null ? ', but she is outside' : ''}` : 'showed her the cave\'s creatures, ores and gems'}`)
+  if (effect !== null) console.log(`[vitals] the ${what} ${effect === 'douse' ? 'put her torches out' : effect === 'blind' ? 'blinded her' : effect === 'clear' ? 'lit the cave' : effect === 'ambush' ? `called ${DREAPER.ambush.n} dreapers to her${dreapers.plan === null ? ', but she is outside' : ''}` : effect === 'mend' ? `mends her ${EAT.cavecap.mend} HP a second for ${EAT.cavecap.s} s` : 'showed her the cave\'s creatures, ores and gems'}`)
   if (heal > 0) { health.heal(heal); console.log(`[vitals] ate a ${what}: +${heal} HP, ${health.hp}`) }
   harm(hurt, `ate a ${what}`)
 }
@@ -3408,7 +3411,8 @@ function buildQuestPanel() {
   for (const xrHand of xrHands) {
     const hand = ownHand(ownHandBank, xrHand.key)
     hand.visible = false
-    xrHand.grip.add(hand)
+    // Drawn in heldLayer with what it holds, seated on its grip by placeHeld.
+    hand.matrixAutoUpdate = false
     questHands.set(xrHand, hand)
     // The hand that pulls the trigger takes the pointer, and the press lands on
     // whatever THAT hand's ray is on -- re-cast now, so a pull on the hand that
@@ -3628,7 +3632,6 @@ function updateQuestPointer() {
   const warding = !questPanelGroup.visible && !talking && runePanel !== null && runePanel.open
   const storing = !questPanelGroup.visible && !talking && !warding && chestPanel !== null && chestPanel.open
   const open = questPanelGroup.visible || dying || talking || warding || storing
-  for (const h of xrHands) questHands.get(h).visible = h.connected
   const p = questPointer
   const xrHand = open ? questPointerXrHand() : null
   if (!xrHand) {
@@ -6157,6 +6160,7 @@ async function buildRoom(room, at) {
   if (!room.village) {
     roosts = new Roosts(scene, height, waterSurfaces, layers, { seed, rocks, deadwood, cards: litterCards, egg: await loadEggBank(), textures: propTextures, patch: (m, cacheKey) => lighting.patch(m, { mode: 'vertex', cacheKey }), ground: terrain })
     roosts.place(spawn.x, spawn.z)
+    roosts.schedule(buildScheduler, { name: 'roosts', on: () => animalOn('dragons'), rank: 0 })
     console.log(`[v2] roosts ${roosts.stats.placed} with ${roosts.stats.eggs} eggs in ${roosts.placeMs.toFixed(1)} ms`)
     window.v2roosts = roosts
   }
@@ -6680,6 +6684,10 @@ async function buildRoom(room, at) {
     console.log(`[v2] snowmen ${snowmen.stats.alive} on ${snowmen.stats.tiles} tiles`)
   })
   creatureNet.add(snowmen, ['sn'])
+  // The creatures' new tiles come in on the build budget: the big ones after the trees, the perchers after the rocks they sit on, the insects after the grass.
+  for (const [name, layer, rank] of [['snowmen', snowmen, 0.5], ['wildlife', wildlife, 0.5], ['spiders', spiders, 1.5], ['crabs', crabs, 1.5], ['frogs', frogs, 1.5], ['fish', fish, 1.5], ['butterflies', butterflies, 3.5], ['grasshoppers', grasshoppers, 3.5], ['fireflies', fireflies, 3.5]]) {
+    layer.schedule(buildScheduler, { name: `animal.${name}`, rank, on: name === 'fireflies' ? () => animalOn(name) && fireflies.night : () => animalOn(name) })
+  }
   if (wildStriders) creatureNet.add(wildStriders, ['ws'])
   if (townsfolk) creatureNet.add(townsfolk, ['ts'])
   window.v2snowmen = snowmen
@@ -6811,6 +6819,7 @@ async function buildRoom(room, at) {
     walk.addStone(roosts)
     hands.addSource(roosts, 'egg')
     dragons = new Dragons(scene, height, { seed, ground: walk, roosts, wildlife, water: waterSurfaces, cards: litterCards, labyrinths: biome.labyrinths, harm, fright: (key, x, z) => wildStriders.fright(key, x, z) })
+    dragons.births = 1
     for (const m of dragons.materials) lighting.patch(m, { mode: 'vertex', cacheKey: 'v2-dragons' })
     dragons.ready.then(() => {
       if (build !== roomBuild) return
@@ -9001,7 +9010,9 @@ function desktopTeleportAim() {
 
 function readInput(dt) {
   stepHover()
+  spikes.lap('hover')
   const st = input.update()
+  spikes.lap('pads')
   questInputSource = st.connected > 0 ? 'xr' : 'none'
   if (st.connected > 0) {
     if (vitalsHold()) {
@@ -9661,6 +9672,8 @@ function tick() {
 }
 
 /** The overworld's layers and creatures, each frame above ground. Underground they are frozen as they stand: kept in memory, neither stepped nor tracked (stepCave hides them). */
+/** Her eyes' metres over the ground within `reach`, for the build budget's creature tiles. */
+const eyeOverGround = (reach) => eyeLift(height, headTmp.x, headTmp.y, headTmp.z, reach)
 function stepOverworld(dt, now) {
   // Altitude and gaze both feed the split rule: y makes the range term 3D and
   // yaw is what stops two thirds of the slot pool going to terrain behind her.
@@ -9739,7 +9752,7 @@ function stepOverworld(dt, now) {
     bones.update(headTmp.x, headTmp.y, headTmp.z)
     spikes.lap('sticks+bones')
   }
-  buildScheduler.run(headTmp.x, headTmp.z)
+  buildScheduler.run(headTmp.x, headTmp.z, eyeOverGround)
   spikes.lap('builds')
   // The rowboats sit on the water row: moored where they were placed, so this
   // is the rim sweep and the mesh-to-card step alone.
@@ -9858,8 +9871,9 @@ function stepOverworld(dt, now) {
   spikes.lap('animals')
 }
 
-// WHAT HER HANDS HOLD (hands.js `over`, and the flare gun's window on it) is `heldLayer`. With the menu closed it is in the scene,
-// so her hands, each other and the world hide it like anything else. With the menu open it moves to `overlay`, drawn here
+// HER HANDS AND WHAT THEY HOLD (her hand meshes, hands.js `over`, and the flare gun's window on it) are `heldLayer`, one layer, so a
+// hilt runs through her fist and her fingers wrap a shield's bar whichever pass draws them (AGENTS.md "Held things"). With the menu
+// closed it is in the scene, so the world hides it like anything else. With the menu open it moves to `overlay`, drawn here
 // after the frame with the depth cleared, so the menu (which has no depth) does not cover it; the pass runs only then.
 // The overlay's lights are this frame's sun and sky copied, and the scene's own fog, so the pool materials keep the one program.
 const heldLayer = new THREE.Group()
@@ -9875,15 +9889,24 @@ const gunWindows = new GunWindows(heldLayer, HAND_KEYS)
 const shotFlash = new ShotFlash(scene)
 worldProbe.exclude(shotFlash.mesh)
 const flarePx = new THREE.Vector2()
-/** Before the frame: what her hands hold into the world, or over it while the menu is open. */
+/** Before the frame, after hands.update: her hands seated on their grips and, with what they hold, into the world, or over it while the menu is open. */
 function placeHeld() {
   if (hands.over.parent !== heldLayer) heldLayer.add(hands.over)
   if (chimeskinks.held.parent !== heldLayer) heldLayer.add(chimeskinks.held)
+  for (const [xrHand, hand] of questHands) {
+    if (hand.parent !== heldLayer) heldLayer.add(hand)
+    hand.visible = xrHand.connected
+    xrHand.grip.updateWorldMatrix(true, false)
+    // ownHand mirrors the left hand in its scale, which a matrix posed by hand must carry.
+    hand.matrix.makeScale(hand.scale.x, hand.scale.y, hand.scale.z).premultiply(xrHand.grip.matrixWorld)
+    hand.matrixWorldNeedsUpdate = true
+  }
   const parent = questPanelGroup.visible ? overlay : scene
   if (heldLayer.parent !== parent) parent.add(heldLayer)
 }
 function renderOverlay() {
-  if (!hands || heldLayer.parent !== overlay || !hands.over.children.some((m) => m.count > 0)) return
+  if (!hands || heldLayer.parent !== overlay) return
+  if (!hands.over.children.some((m) => m.count > 0) && !xrHands.some((h) => questHands.get(h).visible)) return
   overSun.position.copy(sun.position); overSun.color.copy(sun.color); overSun.intensity = sun.intensity
   overHemi.color.copy(hemi.color); overHemi.groundColor.copy(hemi.groundColor); overHemi.intensity = hemi.intensity
   const autoClear = renderer.autoClear

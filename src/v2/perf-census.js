@@ -10,7 +10,7 @@
 //   inst       instances drawn in the main pass (1 for a plain mesh, or for a geometry with no instanceCount); `tris` is index count x instances, ignoring groups
 //   matSw/progSw  draws whose material / compiled program differs from the previous main-pass draw anywhere in the frame
 //   upCalls    attribute uploads, counted as version bumps of the layer's geometry attributes and instance buffers
-//   upKbMax    those uploads at full buffer size (an upper bound: partial update ranges are not subtracted)
+//   upKb       kilobytes those buffers sent: what bufferData and bufferSubData took between a buffer's bind and its onUploadCallback
 //   gl         WebGL calls the layer's draws cause, from its onBeforeRender to the next object's (program setup, uniform uploads, binds, state, the draw itself); `glKinds` is the whole frame's calls by kind
 
 // Every context method that is not a getter; uniform1f ... uniformMatrix4fv count as one kind.
@@ -67,6 +67,8 @@ export class Census {
     this.gl = this.renderer.getContext()
     this.glNow = null
     this.glKinds = new Map()
+    this.sentBytes = 0
+    this.uploads = new Map()
     this.wrapGl()
     for (const [name, obj] of this.layers()) {
       if (!obj || typeof obj.update !== 'function') continue
@@ -94,6 +96,9 @@ export class Census {
       gl[name] = (...a) => {
         if (this.glNow) this.glNow.gl++
         this.glKinds.set(kind, (this.glKinds.get(kind) ?? 0) + 1)
+        if (name === 'bindBuffer') this.sentBytes = 0
+        else if (name === 'bufferSubData') this.sentBytes += a[4] ? a[4] * a[2].BYTES_PER_ELEMENT : a[2].byteLength
+        else if (name === 'bufferData') this.sentBytes += typeof a[1] === 'number' ? a[1] : a[1].byteLength
         return f.apply(gl, a)
       }
       this.glWrapped.push(name)
@@ -103,7 +108,7 @@ export class Census {
   stat(name) {
     let s = this.stats.get(name)
     if (!s) {
-      s = { gl: 0, draws: 0, emptyDraws: 0, offDraws: 0, shadowDraws: 0, inst: 0, tris: 0, matSw: 0, progSw: 0, upCalls: 0, upKbMax: 0, objects: 0 }
+      s = { gl: 0, draws: 0, emptyDraws: 0, offDraws: 0, shadowDraws: 0, inst: 0, tris: 0, matSw: 0, progSw: 0, upCalls: 0, upKb: 0, objects: 0 }
       this.stats.set(name, s)
     }
     return s
@@ -120,6 +125,18 @@ export class Census {
       const own = Object.prototype.hasOwnProperty.call(obj, 'onBeforeRender')
       const buffers = buffersOf(obj)
       this.hooked.set(obj, { own, orig, buffers, v0: buffers.map((b) => b.version) })
+      // A buffer two objects share is billed to the first.
+      for (const a of buffers) {
+        const b = a.isInterleavedBufferAttribute ? a.data : a
+        if (this.uploads.has(b)) continue
+        const done = b.onUploadCallback
+        this.uploads.set(b, { own: Object.prototype.hasOwnProperty.call(b, 'onUploadCallback'), done })
+        b.onUploadCallback = () => {
+          st.upKb += this.sentBytes / 1024
+          this.sentBytes = 0
+          done.call(b)
+        }
+      }
       obj.onBeforeRender = (renderer, scene, camera, geometry, material, group) => {
         this.glNow = st
         this.draw(st, obj, geometry, material, renderer, camera)
@@ -170,8 +187,11 @@ export class Census {
       h.buffers.forEach((b, i) => {
         const bumps = b.version - h.v0[i]
         st.upCalls += bumps
-        st.upKbMax += (bumps * b.array.byteLength) / 1024
       })
+    }
+    for (const [b, u] of this.uploads) {
+      if (u.own) b.onUploadCallback = u.done
+      else delete b.onUploadCallback
     }
     for (const t of this.timed) {
       if (t.own) t.obj.update = t.orig
@@ -188,7 +208,7 @@ export class Census {
         draws: s ? r(s.draws / n) : 0, emptyDraws: s ? r(s.emptyDraws / n) : 0, offDraws: s ? r(s.offDraws / n) : 0, shadowDraws: s ? r(s.shadowDraws / n) : 0,
         inst: s ? Math.round(s.inst / n) : 0, tris: s ? Math.round(s.tris / n) : 0,
         matSw: s ? r(s.matSw / n) : 0, progSw: s ? r(s.progSw / n) : 0,
-        upCalls: s ? r(s.upCalls / n) : 0, upKbMax: s ? r(s.upKbMax / n) : 0,
+        upCalls: s ? r(s.upCalls / n) : 0, upKb: s ? r(s.upKb / n) : 0,
         objects: s ? s.objects : 0,
       }
     }

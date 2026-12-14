@@ -14,8 +14,8 @@ export const EAT = {
   chanterelle: { s: 300, inS: 3, outS: 3, m: 10, rgba: [0, 0, 0, 0.45] },
   // The ghost cap (skeletons.js grows it by the bone-folk): pale and floaty, falls free and her lob under `lift` of gravity.
   ghost: { s: 15, inS: 2, outS: 3, lift: 0.25, rgba: [0.78, 0.9, 1, 0.24] },
-  // A cave cap (cave-caps.js): its harm, and one of `effects` at random: her lit torches put out, blind under black, the cave lit as when she flies, sparks over every creature, ore and gem, or dreapers summoned about her (DREAPER.ambush).
-  cavecap: { effects: ['douse', 'blind', 'clear', 'sparks', 'ambush'], s: 60, inS: 3, outS: 3, rgba: [0, 0, 0, 1] },
+  // A cave cap (cave-caps.js): its harm, and one of `effects` at random: her lit torches put out, blind under black, the cave lit as when she flies, sparks over every creature, ore and gem, dreapers summoned about her (DREAPER.ambush), or `mend` HP a second given back to her for `s`.
+  cavecap: { effects: ['douse', 'blind', 'clear', 'sparks', 'ambush', 'mend'], s: 60, inS: 3, outS: 3, rgba: [0, 0, 0, 1], mend: 2 },
   pulseHz: 0.6,
 }
 
@@ -70,7 +70,9 @@ export class Effects {
     this.agaric = -Infinity
     this.chanterelle = -Infinity
     this.ghost = -Infinity
-    this.cave = { blind: -Infinity, clear: -Infinity, sparks: -Infinity }
+    this.cave = { blind: -Infinity, clear: -Infinity, sparks: -Infinity, mend: -Infinity }
+    // Whole HP the mend now running has given her (mended()).
+    this.mendGiven = 0
     this.porcini = []
     this._tint = [0, 0, 0, 0]
   }
@@ -82,6 +84,7 @@ export class Effects {
     if (rec.kind === 'cavecap') {
       const effect = EAT.cavecap.effects[Math.floor(rand() * EAT.cavecap.effects.length)]
       if (effect !== 'douse' && effect !== 'ambush') this.cave[effect] = this.t
+      if (effect === 'mend') this.mendGiven = 0
       return { heal: 0, harm: EAT.harm, sound: null, effect }
     }
     if (rec.kind !== 'mushroom') return { heal: EAT.heal, harm: 0, sound: null, effect: null }
@@ -131,7 +134,7 @@ export class Effects {
   /** Every timed effect gone, her size kept: a revival. */
   clear() {
     this.agaric = this.chanterelle = this.ghost = -Infinity
-    this.cave.blind = this.cave.clear = this.cave.sparks = -Infinity
+    this.cave.blind = this.cave.clear = this.cave.sparks = this.cave.mend = -Infinity
     this.porcini.length = 0
   }
 
@@ -158,6 +161,17 @@ export class Effects {
 
   /** 0..1, a cave cap's sparks over the cave's creatures, ores and gems. */
   get sparking() { return level(EAT.cavecap, this.t - this.cave.sparks) }
+
+  /** Whole HP a cave cap's mend owes her since the last call, EAT.cavecap.mend a second for its `s`; a second mend starts the count again. */
+  mended() {
+    if (this.cave.mend === -Infinity) return 0
+    const C = EAT.cavecap
+    // The epsilon: summed frame times fall a hair short of a whole second, and a renewed mend would drop that HP.
+    const due = Math.floor(C.mend * Math.min(C.s, this.t - this.cave.mend) + 1e-6)
+    const n = due - this.mendGiven
+    this.mendGiven = due
+    return n
+  }
 
   /** What a blow does to her: halved for every porcini she is under, from the frame after it was eaten, so its own harm lands whole. */
   get guard() {

@@ -82,7 +82,7 @@ import { mulberry32 } from '../../sim/mathx.js'
 import { GRID_S, TICK_HZ, TICK_S, CATCH_UP_TICKS, hash32, keyHash, phraseRand, tickAfter, tickOf, stepTo, easeWeight, Score } from '../../sim/score.js'
 import { DROP, dropWire, snap } from '../creature-net.js'
 import { TIME_HI } from './gpu-motion.js'
-import { CRITTER_GLB, loadCritterGlb, setCritterAsset, tileKey, tileSeed, walkTiles } from './critters.js'
+import { CRITTER_GLB, loadCritterGlb, setCritterAsset, tileKey, tileSeed, TileQueue, walkTiles } from './critters.js'
 import { FERN_PERCH_STRIDE } from './ferns.js'
 import { taken, TOLERANCE_M } from '../taken.js'
 
@@ -447,6 +447,7 @@ ${FLIGHT_GLSL}
     // Set while a peer's release is being made here: it is theirs, and is not owed back to the room.
     this.applying = false
     this.tiles = new Map()
+    this.later = null
     // key -> { x, y, z, yaw, epoch, drop }: what a chapter is planned from, for every butterfly on the meadow.
     this.homes = new Map()
     // key -> the station its chapters open and close on, a pure function of the key.
@@ -1203,10 +1204,16 @@ ${FLIGHT_GLSL}
     t.flock.length = 0
   }
 
+  /** Hand the tile enters to a BuildScheduler (critters.js TileQueue), each held while her eyes are over RADIUS from it. */
+  schedule(scheduler, opts) {
+    TileQueue.schedule(this, scheduler, TILE, RADIUS, (tx, tz) => this._enter(tx, tz), opts)
+  }
+
   /** Rebuild every tile around (cx, cz) at world second `now`. Boot, and whenever the ground moves under her. */
   place(cx, cz, now = this.now) {
     for (const t of this.tiles.values()) this._leave(t)
     this.tiles.clear()
+    if (this.later) this.later.clear()
     this.overflow = 0
     this.now = now
     this.head.x = cx
@@ -1277,7 +1284,7 @@ ${FLIGHT_GLSL}
     this.now = now
     this.head.x = hx
     this.head.z = hz
-    walkTiles(this.tiles, hx, hz, TILE, RADIUS, (tx, tz) => this._enter(tx, tz), (t) => this._leave(t))
+    walkTiles(this.tiles, hx, hz, TILE, RADIUS, (tx, tz) => this._enter(tx, tz), (t) => this._leave(t), this.later)
     this.frame++
     for (const t of this.tiles.values()) {
       for (const b of t.flock) if (now < b.at || now >= b.due) this._advance(b, now)

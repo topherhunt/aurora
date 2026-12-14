@@ -1524,6 +1524,8 @@ export class Hands {
       if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true
     }
     mesh.count = n
+    // three still binds an empty InstancedMesh's program and uniforms, once per eye.
+    mesh.visible = n > 0
   }
 
   get stats() {

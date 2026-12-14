@@ -2,7 +2,7 @@ import THREE from '../../three-instance.js'
 import { mulberry32 } from '../../sim/mathx.js'
 import { CHAPTER_S, GRID_S, TICK_S, TICK_HZ, CATCH_UP_TICKS, SILENT_TICKS, hash32, keyHash, phraseRand, chapterOf, tickAfter, stepTo, easeWeight } from '../../sim/score.js'
 import { cullTripoBackfaces } from '../../tripo-culling.js'
-import { hueVary, makeHueAttribute, tierTintSplice, tileSeed, walkTiles } from './critters.js'
+import { hueVary, makeHueAttribute, tierTintSplice, tileSeed, TileQueue, walkTiles } from './critters.js'
 import { taken, TOLERANCE_M } from '../taken.js'
 import { atMost } from '../eating.js'
 import { RowTable } from './butterflies.js'
@@ -404,6 +404,7 @@ export class Fish {
     // The fish that set off fast this frame, for startled().
     this.startles = []
     this.tiles = new Map()
+    this.later = null
     // Where the beds were last walked from.
     this.walkedX = Infinity
     this.walkedZ = Infinity
@@ -561,10 +562,16 @@ ${FISH_GLSL}
 
   // --- the beds ---------------------------------------------------------------
 
+  /** Hand the tile enters to a BuildScheduler (critters.js TileQueue), each held while her eyes are over RADIUS from it. */
+  schedule(scheduler, opts) {
+    TileQueue.schedule(this, scheduler, TILE, RADIUS, (tx, tz) => this._enter(tx, tz), opts)
+  }
+
   /** Rebuild every bed around (cx, cz) and forget the loose fish. Boot, and whenever she is put down somewhere new. */
   place(cx, cz) {
     for (const t of this.tiles.values()) this._leave(t)
     this.tiles.clear()
+    if (this.later) this.later.clear()
     for (const sp of this.species) for (const f of sp.loose.slice()) this.unslot(sp, f)
     this.overflow = 0
     this.head.x = cx
@@ -577,7 +584,7 @@ ${FISH_GLSL}
 
   _walkTiles(x, z) {
     if (Math.hypot(x - this.walkedX, z - this.walkedZ) <= WALK_M) return
-    walkTiles(this.tiles, x, z, TILE, RADIUS, (tx, tz) => this._enter(tx, tz), (t) => this._leave(t))
+    walkTiles(this.tiles, x, z, TILE, RADIUS, (tx, tz) => this._enter(tx, tz), (t) => this._leave(t), this.later)
     this.walkedX = x
     this.walkedZ = z
     this.shallows.evict(x, z, RADIUS + 1.5 * TILE)

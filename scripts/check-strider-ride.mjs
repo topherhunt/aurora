@@ -5,6 +5,7 @@
 // What can go wrong without throwing: her view turned by a hop she aimed to the side (the sickness the ride exists to avoid); a strider that follows every glance, or never follows her body round; a side hop as long as a forward one; a peer riding nothing, their strider let go here while she was away and never brought back.
 
 import * as THREE from 'three'
+import { SINGE } from '../src/v2/singe.js'
 import { WILD, WildStriders } from '../src/v2/render/wild-striders.js'
 
 let failures = 0
@@ -164,7 +165,7 @@ console.log("a peer's ride")
   const x = X.live.get(key)
   x.by = null
   X._enter = () => { throw new Error('a strider singed to death fled') }
-  X._burn(x, false)
+  X._burn(x, false, SINGE.hp)
   const sent = X.outbox.at(-1)
   check(x.state === 'dead' && sent[15] === 0 && sent[16] === 100, 'her torch taking its last 10 hp: it falls rather than flees, and the room hears 0 hp', JSON.stringify(sent))
 }

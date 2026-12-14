@@ -147,6 +147,30 @@ function rockLit(m, slots) {
   }
 }
 
+/**
+ * The mouth's dark and the eyes' glow on `m`. The mouth's caps are weighted onto the marker joints Palate and Tongue (tools/creatures/lithian-mouth.mjs), and that weight is how dark they go.
+ * The eyes are painted into the map (tools/creatures/lithian-eyes.mjs), their glow in its alpha, which burns only off the mouth: the caps' UVs reach up into the eyes' texels, and vDark is exactly 0 everywhere else. `stone` says it is the sleeper's look, whose eyes burn only as far as its skin has come up (the instance colour's green).
+ */
+function features(m, uMouth, stone) {
+  const prev = m.onBeforeCompile
+  m.onBeforeCompile = (sh, r) => {
+    prev.call(m, sh, r)
+    sh.uniforms.uMouthMarks = uMouth
+    sh.vertexShader = chunk(sh.vertexShader, '#include <common>', '#include <common>\nuniform vec2 uMouthMarks;\nvarying float vDark;')
+    sh.vertexShader = chunk(sh.vertexShader, '#include <project_vertex>', `#include <project_vertex>
+vDark = dot(skinWeight, step(abs(skinIndex - uMouthMarks.x), vec4(0.5)) + step(abs(skinIndex - uMouthMarks.y), vec4(0.5)));`)
+    sh.fragmentShader = chunk(sh.fragmentShader, '#include <common>', '#include <common>\nvarying float vDark;')
+    sh.fragmentShader = chunk(sh.fragmentShader, '#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+{
+  float wake = 1.0;
+${stone ? '#ifdef USE_COLOR\n  wake = vColor.g;\n#else\n  wake = 0.0;\n#endif' : ''}
+  float lit = 1.0 - clamp(vDark, 0.0, 1.0);
+  diffuseColor.rgb *= lit * lit;
+  totalEmissiveRadiance += vec3(0.3, 0.975, 2.4) * (1.0 - sampledDiffuseColor.a) * wake * step(vDark, 0.0);
+}`)
+  }
+}
+
 /** The breadth and height of each vertex of `net` (buildNet's order: the graph's nodes, then each open passage's points). */
 function clearances(graph, net) {
   const wide = new Float32Array(net.x.length), high = new Float32Array(net.x.length)
@@ -213,6 +237,9 @@ export class Lithians extends Stalkers {
     for (const s of this.stoneMats) this.materials.push(s.plain)
     this.slots = { at: { value: Array.from({ length: MAX_DRAWN }, () => new THREE.Vector3()) }, lit: { value: Array.from({ length: MAX_DRAWN }, () => new THREE.Vector3()) } }
     for (const m of [this.plain, ...this.stoneMats.map((s) => s.plain)]) rockLit(m, this.slots)
+    this.mouth = { value: new THREE.Vector2(-1, -1) }
+    for (const m of [this.plain, ...this.puppetMats.flatMap((p) => [p.in, p.out])]) features(m, this.mouth, false)
+    for (const s of this.stoneMats) features(s.plain, this.mouth, true)
     this.room = null
     this.ownMats = new Map()
     this.freePuppets = []
@@ -235,6 +262,12 @@ export class Lithians extends Stalkers {
     this.asset = asset
     this.durations = Object.fromEntries(asset.clips.map((c) => [c.name, c.duration]))
     for (const name of CLIPS) if (!(this.durations[name] > 0)) throw new Error(`Lithians: the asset carries no ${name} clip`)
+    const bone = (name) => {
+      const i = asset.skeleton.bones.findIndex((b) => b.name === name)
+      if (i < 0) throw new Error(`Lithians: the skeleton has no ${name} -- ship it with tools/creatures/ship-lithian.mjs`)
+      return i
+    }
+    this.mouth.value.set(bone('Palate'), bone('Tongue'))
     for (const m of this.materials) { m.map = asset.map; m.needsUpdate = true }
     for (const mats of this.puppetMats) {
       const p = makePuppet(asset, mats, { oneShot: ONE_SHOT })

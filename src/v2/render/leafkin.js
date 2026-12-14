@@ -64,8 +64,12 @@ export const OUT_M = 50
 export const OUT_FAR_M = 100
 const OUT_TRIES = 64
 export const RETARGET_S = [5, 15]
-// Stepped while her feet are within its roam and its cull of the mouth; let go this much further out.
+// Stepped while her eyes are within its cull of its roam's disc, the disc's ground taken to rise or fall up to ROAM_RISE_M from the mouth's; let go this much further out.
 export const SIM_OUT_M = 20
+const ROAM_RISE_M = 40
+// Each frame's leafkin setup -- a claim's placement, CELLS_PER_STEP of its plan at a time, and the catch-up of one not yet shown -- stops once this is spent, so a village met in flight costs a run of frames rather than one long one. Pacing only: what is placed and stepped is the same (creature-sync.md).
+const SETUP_MS = 2
+const CELLS_PER_STEP = 50
 // The roam's path: a chain of arcs, each ARC_M metres long at a curvature (1/radius) of ARC_CURVE, so no metre of it is straight; each bends toward the target with odds from even (on the bearing) to certain (a quarter turn or more off it).
 export const ARC_M = [0.8, 3]
 export const ARC_CURVE = [0.15, 0.5]
@@ -149,6 +153,8 @@ function roll(c) {
 // A site's name to the room; an anchor's key is it, the tick and a hash, `lk:<site>:<tick>:<hash>`.
 const wireOf = (key) => `lk:${keyHash(key).toString(36)}:`
 const sizeOf = (key) => SIZE_M * (1 + SIZE_VAR * (2 * mulberry32(keyHash(key))() - 1))
+// Metres her eyes `head` are beyond its cull from the nearest of a site's roam (0 or less, within it): the disc's ground anywhere up to ROAM_RISE_M above or below the mouth's.
+const unseen = (site, head) => Math.hypot(Math.max(0, Math.hypot(site.x - head.x, site.z - head.z) - ROAM_M), Math.max(0, Math.abs(head.y - site.y) - ROAM_RISE_M)) - cullRange(sizeOf(site.key))
 
 const UP = new THREE.Vector3(0, 1, 0)
 const _quat = new THREE.Quaternion()
@@ -312,6 +318,8 @@ export class Leafkin {
         wob: 0, wobv: 0,
         // The flight's path home: its waypoints, the one it is making for, the cells' passability as planned over (pure, so never rolled back), the tick it was last planned on, the cells its next plan may open, and the tick a search past PLAN_MAX began (-1 none) and that search (pure, so never rolled back).
         path: [], wp: 0, cells: new Map(), planned: -1, budget: PLAN_OPEN, sought: -1, search: null,
+        // A placement still emerging, spread over frames (_place); stepped and drawn only once done.
+        emerging: null,
         // The cap it is going for, seconds left before it gives the cap up, whether this gather has taken it, the caps gone this chapter (flat x, z: its own takes, her picks and the caps it gave up), and the bundle: caps carried, and the carrier drawing them.
         cx: 0, cz: 0, chase: 0, took: false, eaten: [], bundle: 0, carrier: null,
         // Seconds the recoil or the peer has left, and to the next call, pant or gesture, whether the last was a pant, and the tick it may peer at her again.
@@ -450,6 +458,7 @@ export class Leafkin {
     c.rewind = Infinity
     c.cells.clear()
     c.search = null
+    c.emerging = null
     c.lod = LOD_TIERS
     c.puppet = null
     c.cue = 0
@@ -465,13 +474,14 @@ export class Leafkin {
     c.carrier = null
     c.snaps.length = 0
     this.byKey.delete(c.key)
+    c.emerging = null
     c.key = ''
     c.site = null
     this.free.push(c)
   }
 
-  /** At the chapter `seconds` falls in, placed on its first tick, which is never stepped, and out in its wood; the anchors before it let go. */
-  _place(c, seconds) {
+  /** At the chapter `seconds` falls in, placed on its first tick, which is never stepped, and out in its wood; the anchors before it let go. `spread`, its emerging is left in `c.emerging` for `_emerging` to finish over frames. */
+  _place(c, seconds, spread = false) {
     const { index, start } = chapterOf(seconds, c.key)
     c.startTick = c.tick = tickAfter(start)
     c.turnTick = tickAfter(start + CHAPTER_S)
@@ -484,13 +494,31 @@ export class Leafkin {
     c.carrier?.clear()
     const log = this.logs.get(c.wire)
     if (log) for (const t of log.keys()) if (t <= c.startTick) log.delete(t)
-    this._emerge(c)
-    c.snaps.length = 0
-    this._snap(c)
+    c.emerging = this._emergeSteps(c, spread ? CELLS_PER_STEP : 0)
+    if (!spread) this._emerging(c, Infinity)
   }
 
-  /** Out in its wood: a spot rolled uniformly over the ring OUT_M to OUT_FAR_M about the mouth whose cell is open and whose flight home plans at PLAN_MAX, facing a rolled way. */
+  /** A placement's emerging carried on until done or `deadline` (performance.now()), at least one step of it; whether it is done. */
+  _emerging(c, deadline) {
+    while (c.emerging) {
+      if (c.emerging.next().done) {
+        c.emerging = null
+        c.snaps.length = 0
+        this._snap(c)
+        return true
+      }
+      if (performance.now() >= deadline) return false
+    }
+    return true
+  }
+
   _emerge(c) {
+    const steps = this._emergeSteps(c, 0)
+    while (!steps.next().done);
+  }
+
+  /** Out in its wood: a spot rolled uniformly over the ring OUT_M to OUT_FAR_M about the mouth whose cell is open and whose flight home plans at PLAN_MAX, facing a rolled way; yielding every `chunk` cells planned (never at 0). */
+  *_emergeSteps(c, chunk) {
     const site = c.site
     let i = 0
     for (; i < OUT_TRIES; i++) {
@@ -498,7 +526,7 @@ export class Leafkin {
       const a = c.rand() * Math.PI * 2
       c.x = c.px = site.x + r * Math.cos(a)
       c.z = c.pz = site.z + r * Math.sin(a)
-      if (this._cellOpen(site, c.x, c.z) && this._homeward(c, PLAN_MAX)) break
+      if (this._cellOpen(site, c.x, c.z) && (yield* this._homeward(c, PLAN_MAX, chunk))) break
     }
     if (i === OUT_TRIES) throw new Error(`Leafkin: no ground ${OUT_M}-${OUT_FAR_M} m from ${site.key} with a way home in ${OUT_TRIES} tries`)
     c.heading = c.ph = c.aim = c.rand() * Math.PI * 2
@@ -867,10 +895,10 @@ export class Leafkin {
     this._play(c, c.state === 'home' && c.bundle > 0 ? 'run-carry' : 'run', STEP_S)
   }
 
-  /** Whether a plan from where it stands, opening at most `budget` cells, ends at home. */
-  _homeward(c, budget) {
+  /** Whether a plan from where it stands, opening at most `budget` cells, ends at home; yielding every `chunk` cells (never at 0). */
+  *_homeward(c, budget, chunk) {
     const site = c.site
-    const path = planPath((x, z) => this.open(site, x, z), c.cells, Math.round(site.x / CELL) * CELL, Math.round(site.z / CELL) * CELL, c.x, c.z, site.x, site.z, FINAL_M - WAYPOINT_M, budget)
+    const path = yield* planSteps((x, z) => this.open(site, x, z), c.cells, Math.round(site.x / CELL) * CELL, Math.round(site.z / CELL) * CELL, c.x, c.z, site.x, site.z, FINAL_M - WAYPOINT_M, budget, chunk)
     const end = path[path.length - 1]
     return end !== undefined && Math.hypot(end[0] - site.x, end[1] - site.z) <= FINAL_M - WAYPOINT_M
   }
@@ -1094,9 +1122,10 @@ export class Leafkin {
   /**
    * One frame. `feet` is where she stands and `head` her eyes, `seconds` the
    * room's clock (clock.js WorldClock.seconds) and `dt` the frame's own time,
-   * for the puppets. A site is taken up when her feet come within its roam and
-   * cull, placed at its chapter's start and caught up CATCH_UP_TICKS a frame,
-   * silent and undrawn; let go SIM_OUT_M further out or when evicted.
+   * for the puppets. A site is taken up when her eyes come within its cull of
+   * its roam (_unseen), placed at its chapter's start and caught up at most
+   * CATCH_UP_TICKS a frame within SETUP_MS, silent and undrawn; let go
+   * SIM_OUT_M further out or when evicted.
    */
   update(feet, head, seconds, dt) {
     if (!this.loaded) return this.lazy.want()
@@ -1105,6 +1134,7 @@ export class Leafkin {
     this.head.x = head.x; this.head.y = head.y; this.head.z = head.z
     const want = tickOf(seconds)
     this.now = want
+    const deadline = performance.now() + SETUP_MS
 
     const sites = this._sites
     sites.length = 0
@@ -1114,23 +1144,29 @@ export class Leafkin {
     for (const site of sites) {
       if (!this.wires.has(site.key)) this.wires.set(site.key, wireOf(site.key))
       seen.add(site.key)
-      const reach = ROAM_M + cullRange(sizeOf(site.key))
-      const d = Math.hypot(site.x - feet.x, site.z - feet.z)
+      const d = unseen(site, head)
       const c = this.byKey.get(site.key)
       if (c) {
         c.site = site
-        if (d > reach + SIM_OUT_M) this._retire(c)
-      } else if (d <= reach) {
+        if (d > SIM_OUT_M) this._retire(c)
+      } else if (d <= 0) {
         const n = this._claim(site)
-        if (n) this._place(n, seconds)
+        if (n) this._place(n, seconds, true)
       }
     }
     for (const c of [...this.byKey.values()]) if (!seen.has(c.key)) this._retire(c)
 
     for (const c of this.byKey.values()) {
       let rewound = -1
-      if (want - c.tick > CHAPTER_S * TICK_HZ) this._place(c, seconds)
-      else if (c.rewind <= c.tick) {
+      if (!c.emerging && want - c.tick > CHAPTER_S * TICK_HZ) this._place(c, seconds, true)
+      const placed = c.emerging !== null
+      if (!this._emerging(c, deadline)) {
+        this._releasePuppet(c)
+        c.lod = LOD_TIERS
+        c.shown = false
+        continue
+      }
+      if (!placed && c.rewind <= c.tick) {
         if (c.shown) keepWas(c, (seconds - c.tick * TICK_S) * TICK_HZ, 0)
         rewound = c.tick - c.rewind
         this.maxRewind = Math.max(this.maxRewind, rewound)
@@ -1139,7 +1175,11 @@ export class Leafkin {
       c.rewind = Infinity
       c.loud = want - c.live <= SILENT_TICKS
       const end = Math.min(want, c.tick + CATCH_UP_TICKS)
-      for (let t = c.tick + 1; t <= end; t++) this._stepOne(c, t, want)
+      // One drawn is never held back: a tick short of the frame hides it.
+      for (let t = c.tick + 1; t <= end; t++) {
+        this._stepOne(c, t, want)
+        if (!c.shown && performance.now() >= deadline) break
+      }
       c.alpha = c.tick < want ? 1 : clamp((seconds - c.tick * TICK_S) * TICK_HZ, 0, 1)
       // Arms holding more than the bundle does: a rollback undid a take, or a fright let it fall.
       if (c.carrier && c.carrier.count() > c.bundle) this._drop(c)

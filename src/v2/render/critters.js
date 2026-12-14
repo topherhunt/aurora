@@ -672,10 +672,11 @@ export function tileSeed(tx, tz, seed) {
 /**
  * Bring `tiles` (Map keyed by tileKey) to the set of `tile`-metre tiles whose
  * centre lies within `radius` of (cx, cz): `enter(tx, tz)` makes the state for a
- * new tile and `leave(state)` releases one that has gone. Returns how many
- * changed, so a caller can tell an idle frame from a move.
+ * new tile and `leave(state)` releases one that has gone. Given a TileQueue,
+ * a new tile is queued for it rather than entered. Returns how many changed,
+ * so a caller can tell an idle frame from a move.
  */
-export function walkTiles(tiles, cx, cz, tile, radius, enter, leave) {
+export function walkTiles(tiles, cx, cz, tile, radius, enter, leave, later = null) {
   let changed = 0
   const r2 = radius * radius
   for (const [key, t] of tiles) {
@@ -697,9 +698,63 @@ export function walkTiles(tiles, cx, cz, tile, radius, enter, leave) {
       if (dx * dx + dz * dz > r2) continue
       const key = tileKey(tx, tz)
       if (tiles.has(key)) continue
+      if (later !== null) { later.want(tx, tz, key); continue }
       tiles.set(key, enter(tx, tz))
       changed++
     }
   }
+  if (later !== null) later.prune(cx, cz, r2)
   return changed
+}
+
+/**
+ * A walkTiles layer's new tiles, entered by the shared build budget (build-budget.js) rather than all on the frame
+ * she crosses into them: nearest and biggest first, a few a frame, and none while her eyes are higher over the
+ * ground than the layer's reach. Residency is local: what a tile holds is a function of its key and the time, not
+ * of when it is entered (creature-sync.md). A layer's place() enters at once and clears this.
+ */
+export class TileQueue {
+  constructor(tiles, tile, enter) {
+    this.tiles = tiles
+    this.tile = tile
+    this.enter = enter
+    this.queue = []
+    this.keys = new Set()
+  }
+
+  want(tx, tz, key) {
+    if (this.keys.has(key)) return
+    this.keys.add(key)
+    this.queue.push({ tx, tz, key })
+  }
+
+  /** Drops the queued tiles whose centres are beyond sqrt(r2) of (cx, cz), so every one left is still wanted. */
+  prune(cx, cz, r2) {
+    const q = this.queue
+    for (let i = q.length - 1; i >= 0; i--) {
+      const dx = (q[i].tx + 0.5) * this.tile - cx
+      const dz = (q[i].tz + 0.5) * this.tile - cz
+      if (dx * dx + dz * dz <= r2) continue
+      this.keys.delete(q[i].key)
+      q[i] = q[q.length - 1]
+      q.pop()
+    }
+  }
+
+  grow(job) {
+    this.keys.delete(job.key)
+    if (!this.tiles.has(job.key)) this.tiles.set(job.key, this.enter(job.tx, job.tz))
+  }
+
+  clear() {
+    this.queue.length = 0
+    this.keys.clear()
+  }
+
+  /** Hands `layer`'s tile enters to `scheduler` (BuildScheduler.add's opts), held while her eyes are over `reach` above the tiles; sets `layer.later`. */
+  static schedule(layer, scheduler, tile, reach, enter, opts) {
+    const q = new TileQueue(layer.tiles, tile, enter)
+    scheduler.add(q, (job) => q.grow(job), { ...opts, tile, reach })
+    layer.later = q
+  }
 }

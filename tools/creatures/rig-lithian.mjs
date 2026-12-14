@@ -9,11 +9,15 @@
  * does. The legs are short pillars under a wide rock shell, so a vertex is leg
  * only below the belly line: anything higher stays on the spine and the shell
  * moves as one slab, which is what lets the rest poses pass for a boulder.
+ * Before binding, lithian-mouth.mjs cuts the mouth and adds its caps;
+ * the lower lip goes to Jaw and the mouth's darkness rides on marker joints.
  */
 
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { readAccessor } from './apply-rig-edit.mjs'
+import { cutMouth, jawShare } from './lithian-mouth.mjs'
 import { loadMesh, skinWeights, writeRig } from './rig-spider.mjs'
 import { workDir } from './workspace.mjs'
 
@@ -40,6 +44,14 @@ const BODY = [
   { name: 'Tail3', parent: 'Tail2', at: [0, 0.065, 0.55], tip: [0.01, 0.025, 0.66] },
 ]
 
+/** The jaw, hinged at the mouth corners, and markers that never move off their parent. */
+const EXTRAS = [
+  { name: 'Jaw', parent: 'Head', at: [-0.01, 0.14, -0.485], tip: [-0.01, 0.125, -0.64], group: 'jaw' },
+  { name: 'Palate', parent: 'Head', at: [-0.01, 0.16, -0.56], group: 'mark' },
+  { name: 'Tongue', parent: 'Jaw', at: [-0.01, 0.13, -0.56], group: 'mark' },
+]
+const MARK_PARENT = { palate: ['Palate', 'Head'], tongue: ['Tongue', 'Jaw'] }
+
 /** Each leg body to toes: shoulder under the shell, elbow/knee where the pillar bulges out, wrist/ankle low, foot on the ground. */
 const LEGS = [
   { id: 'frontLeft', tag: 'FL', attach: 'Chest', parts: ['Shoulder', 'Elbow', 'Wrist', 'Foot'], at: [[-0.08, 0.16, -0.3], [-0.16, 0.11, -0.3], [-0.11, 0.035, -0.32], [-0.1, 0.008, -0.35]] },
@@ -58,7 +70,7 @@ const r6 = (v) => Math.round(v * 1e6) / 1e6
 const legJoint = (leg, i) => `${leg.parts[i]}.${leg.tag}`
 
 function buildJoints() {
-  const joints = BODY.map((j) => ({ ...j, group: 'body' }))
+  const joints = [...BODY.map((j) => ({ ...j, group: 'body' })), ...EXTRAS.map((j) => ({ ...j }))]
   for (const leg of LEGS) {
     leg.parts.forEach((_, i) => joints.push({
       name: legJoint(leg, i),
@@ -94,7 +106,9 @@ function legShare(p) {
   return [`leg.${leg.tag}`, smooth((LEG_TOP - p[1]) / FADE) * smooth((out - BODY_HALF) / FADE) * smooth((LEG_REACH + FADE - d) / FADE)]
 }
 
-function skin(V, joints) {
+function skin(V, joints, mouth) {
+  const at = (name) => joints.findIndex((j) => j.name === name)
+  const jaw = at('Jaw')
   const shares = V.map(legShare)
   const body = skinWeights(V, joints, () => 'body')
   const limb = skinWeights(V, joints, (v) => (shares[v][1] > 0 ? shares[v][0] : 'body'))
@@ -107,19 +121,33 @@ function skin(V, joints) {
       mix.set(body.J[v * 4 + k], (mix.get(body.J[v * 4 + k]) ?? 0) + body.Wt[v * 4 + k] * (1 - w))
       mix.set(limb.J[v * 4 + k], (mix.get(limb.J[v * 4 + k]) ?? 0) + limb.Wt[v * 4 + k] * w)
     }
+    const m = mouth.mark[v]
+    if (m) {
+      mix.clear()
+      const [marker, parent] = MARK_PARENT[m].map(at)
+      mix.set(marker, mouth.amount[v])
+      mix.set(parent, 1 - mouth.amount[v])
+    } else {
+      const j = jawShare(V[v], mouth.part[v])
+      if (j > 0) {
+        for (const [k, x] of mix) mix.set(k, x * (1 - j))
+        mix.set(jaw, (mix.get(jaw) ?? 0) + j)
+      }
+    }
     const top = [...mix].filter(([, x]) => x > 0.005).sort((a, b) => b[1] - a[1]).slice(0, 4)
     const total = top.reduce((s, [, x]) => s + x, 0)
     top.forEach(([j, x], k) => { J[v * 4 + k] = j; Wt[v * 4 + k] = x / total })
   }
-  return { J, Wt, shares }
+  return { J, Wt, shares, jaw: V.filter((p, v) => !mouth.mark[v] && jawShare(p, mouth.part[v]) > 0.5).length }
 }
 
 // --- the rig map ------------------------------------------------------------
 
 function buildMap(joints, existing) {
-  const ys = joints.map((j) => j.at[1])
+  const body = joints.filter((j) => !EXTRAS.some((e) => e.name === j.name))
+  const ys = body.map((j) => j.at[1])
   const ground = Math.min(...ys), height = Math.max(...ys) - ground
-  const centre = mean(joints.map((j) => j.at))
+  const centre = mean(body.map((j) => j.at))
   const legs = LEGS.map((leg) => {
     const foot = leg.at[3]
     return {
@@ -144,7 +172,7 @@ function buildMap(joints, existing) {
     head: ['Neck', 'Head'],
     tail: ['Tail', 'Tail1', 'Tail2', 'Tail3'],
     legs,
-    unclaimed: [],
+    unclaimed: EXTRAS.map((j) => j.name),
     ...(existing?.tweakNote ? { tweakNote: existing.tweakNote } : {}),
     ...(existing?.clipTweaks ? { clipTweaks: existing.clipTweaks } : {}),
   }
@@ -159,8 +187,11 @@ export function rigLithian({ write = true } = {}) {
   for (const arr of [mesh.V, mesh.N]) {
     for (const p of arr) [p[0], p[2]] = [p[0] * c + p[2] * s, -p[0] * s + p[2] * c]
   }
+  const UV = readAccessor(mesh.json, mesh.bin, mesh.prim.attributes.TEXCOORD_0)
+  const mouth = cutMouth({ V: mesh.V, N: mesh.N, UV: Array.from({ length: UV.length / 2 }, (_, i) => [UV[2 * i], UV[2 * i + 1]]), I: mesh.I }, MID_X)
+  Object.assign(mesh, { V: mouth.V, N: mouth.N, UV: mouth.UV.flat(), I: mouth.I })
   const joints = buildJoints()
-  const weights = skin(mesh.V, joints)
+  const weights = skin(mesh.V, joints, mouth)
   const mapFile = path.join(dir, 'rig-map.json')
   const existing = fs.existsSync(mapFile) ? JSON.parse(fs.readFileSync(mapFile, 'utf8')) : null
   const map = buildMap(joints, existing)
@@ -168,16 +199,17 @@ export function rigLithian({ write = true } = {}) {
     writeRig(path.join(dir, 'rig-fixed.glb'), mesh, joints, weights, ID)
     fs.writeFileSync(mapFile, JSON.stringify(map, null, 2))
   }
-  return { joints, map, skin: weights, vertices: mesh.V.length, mesh }
+  return { joints, map, skin: weights, vertices: mesh.V.length, mesh, mouth }
 }
 
 function main() {
   const probe = process.argv.includes('--probe')
-  const { joints, map, skin: { shares }, vertices } = rigLithian({ write: !probe })
+  const { joints, map, skin: { shares, jaw }, vertices, mouth } = rigLithian({ write: !probe })
   const tally = new Map()
   for (const [g, w] of shares) if (w > 0) tally.set(g, (tally.get(g) ?? 0) + 1)
   console.log(`${ID}: ${vertices} vertices, ${joints.length} joints`)
-  console.log(`  leg-weighted vertices ${[...tally].map(([g, n]) => `${g}:${n}`).join(' ')}`)
+  console.log(`  leg-weighted vertices ${[...tally].map(([g, n]) => `${g}:${n}`).join(' ')}  jaw ${jaw}`)
+  console.log(`  mouth ${mouth.I.length / 3} triangles, marked ${['palate', 'tongue'].map((m) => `${m}:${mouth.mark.filter((x) => x === m).length}`).join(' ')}`)
   console.log(`  ground ${map.ground}  height ${map.height}  wheelbase ${map.wheelbase}`)
   if (probe) console.log('\n(nothing written; drop --probe to write rig-fixed.glb and rig-map.json)')
   else console.log(`\nwrote ${path.relative(ROOT, path.join(workDir(ID), 'rig-fixed.glb'))} and rig-map.json`)

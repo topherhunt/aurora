@@ -70,7 +70,8 @@
 // past LURE_FORGET_M; every meal she holds to its face grows and heals it
 // (MEAL), and a peer's pet she feeds is hers. FLEE: a wary animal with her head
 // within FLEE_M and no lure looks up, turned to her (`startle`), and runs from
-// her until FLEE_CLEAR_M off or FLEE_S. The client that set it live is the
+// her until FLEE_CLEAR_M off or FLEE_S; a pet she singes or cuts only SHYs,
+// SHY_M off, and is at her heel again. The client that set it live is the
 // authority and publishes an anchor every ANCHOR_S; a peer runs a lure on the
 // relayed hand and a flee or tame after the anchors, nudged onto each over
 // CORRECT_S. Going off the score ends in a REJOIN: a walk to the start pose
@@ -139,7 +140,7 @@ import {
   CATCH_UP_TICKS, TICK_HZ, TICK_S, Score, chapterOf, hash32, keyHash, phraseRand, stepTo, swing, tickAfter, tickOf,
 } from '../../sim/score.js'
 import {
-  CARD_RUNGS, CRITTER_GLB, LOD_RUNGS, critterTier, cullRange, forgetRange, setCardFadeAt, tileKey, tileSeed, walkTiles,
+  CARD_RUNGS, CRITTER_GLB, LOD_RUNGS, critterTier, cullRange, forgetRange, setCardFadeAt, tileKey, tileSeed, TileQueue, walkTiles,
 } from './critters.js'
 import { stepLodFade, Puppet, groundFeet, loadSkinnedAsset, makePuppetMaterials, makeSettledMaterial } from './puppet.js'
 import { makePuppet, tintFor, tintRange } from './baked-puppet.js'
@@ -243,6 +244,9 @@ export const FLEE_M = 6
 export const STARTLE_S = 0.8
 export const FLEE_CLEAR_M = 25
 export const FLEE_S = 8
+// A pet of hers singed or cut shies: runs from her as from a fright, but only until SHY_M off (or FLEE_S), then is at her heel again.
+export const SHY_M = 15
+const RUNS = new Set(['flee', 'shy'])
 // Chews of `eat-loop` when it eats a carrot.
 const EAT_CHEWS = [1, 2]
 // A peer's tame copy closes on its anchor to within this.
@@ -269,7 +273,7 @@ export const ANCHOR_STALE_S = 3
 export const CORRECT_S = 1
 const NO_LURES = []
 // The modes an anchor may carry besides 'rejoin', each a live animal.
-const LIVE_MODES = new Set(['lure', 'flee', 'tame', 'mad', 'look', 'hunt', 'butt'])
+const LIVE_MODES = new Set(['lure', 'flee', 'shy', 'tame', 'mad', 'look', 'hunt', 'butt'])
 // Under her chanterelle (eating.js), an animal within `m` m of her comes for her and strikes from `reach` body lengths: `harm` every strike, a strike `strikeS` then `idleS` before the next.
 export const MAD = { m: EAT.chanterelle.m, reach: 0.7, harm: 5, strikeS: 0.8, idleS: 1.2 }
 // A pet stag grown to `grown` times its wild size charges a grounded dragon within `m` m of it, up and down too (foes) and butts it once from MAD.reach body lengths for `hp`; a dragon that snaps back costs it `snap`. Not again for `againS`.
@@ -325,7 +329,7 @@ export const SPECIES = [
     acts: [['graze', 5], ['stand', 3], ['roam', 4], ['rest', 1]],
     gaits: [['walk', 7], ['trot', 3]],
     lures: ['carrot', 'mushroom'], standoff: 2, follow: [['walk', 4], ['trot', 10], ['run', Infinity]], court: 'gaze',
-    wary: true, flee: 'run', heel: 2.5, call: { sound: 'deerGrunt', rate: [1.1, 1.3] }, cry: { sound: 'deerGrunt', rule: 'alarm', rate: [1, 1] }, hurt: { sound: 'deerGrunt', rule: 'alarm', rate: [1.4, 1.6] },
+    wary: true, flee: 'run', heel: 3.5, call: { sound: 'deerGrunt', rate: [1.1, 1.3] }, cry: { sound: 'deerGrunt', rule: 'alarm', rate: [1, 1] }, hurt: { sound: 'deerGrunt', rule: 'alarm', rate: [1.4, 1.6] },
     tint: tintRange([[0.8, 0.92, 1.2], [1, 1, 1], [1.15, 0.9, 0.8]]), // greyer, brown, redder
   },
   {
@@ -550,6 +554,7 @@ export class Wildlife {
     })
 
     this.tiles = new Map()
+    this.later = null
     // tileKey -> the roll of a tile that is not resident, for the dragons' questions; the longest unasked forgotten past ROLLED_TILES.
     this.rolled = new Map()
     // Every woken animal by its key, and the room's latest anchor by key (apply), kept through sleep so a waking animal is born where the room has it.
@@ -857,9 +862,9 @@ export class Wildlife {
     t.spawns.length = 0
   }
 
-  /** Whether it is live at her heel, hers: tame, or a pet stag charging a dragon. */
+  /** Whether it is live at her heel, hers: tame, shying from a hurt (SHY_M), or a pet stag charging a dragon. */
   _hers(c) {
-    return c.live !== null && (c.live.mode === 'tame' || c.live.mode === 'butt') && c.live.by === null && this.her !== null
+    return c.live !== null && (c.live.mode === 'tame' || c.live.mode === 'shy' || c.live.mode === 'butt') && c.live.by === null && this.her !== null
   }
 
   /**
@@ -904,6 +909,11 @@ export class Wildlife {
     c.live.sendTick = tickOf(now)
   }
 
+  /** Hand the tile enters to a BuildScheduler (critters.js TileQueue), each held while her eyes are over RADIUS from it. */
+  schedule(scheduler, opts) {
+    TileQueue.schedule(this, scheduler, TILE, RADIUS, (tx, tz) => this._grow(tx, tz), opts)
+  }
+
   /** Rebuild every tile around (cx, cz). Boot, and whenever the ground moves under her. Nothing fades: the ground a body was standing on is not there to fade on. The room's anchors are kept. */
   place(cx, cz) {
     for (const c of [...this.byKey.values()]) if (this._hers(c)) this._lose(c, this.last)
@@ -915,6 +925,7 @@ export class Wildlife {
     for (const f of this.fadingCards) this._freeCard(f.id)
     this.fadingCards.length = 0
     this.tiles.clear()
+    if (this.later) this.later.clear()
     this.rolled.clear()
     this.overflow = 0
     if (!this.loaded) return
@@ -1631,7 +1642,7 @@ export class Wildlife {
   _next(c, now) {
     const step = c.queue.shift()
     if (!step) {
-      if (c.live) { if (c.live.mode === 'flee') this._begin(c, 'flee', now); else this._court(c, now); return }
+      if (c.live) { if (RUNS.has(c.live.mode)) this._begin(c, 'flee', now); else this._court(c, now); return }
       c.queue.push(['idle', Infinity])
       this._next(c, now)
       return
@@ -1847,14 +1858,14 @@ export class Wildlife {
   _stepLive(c, k, now) {
     const live = c.live
     const on = live.mode === 'lure' ? this._lureTick(c, k, now) : live.mode === 'look' ? this._lookTick(c, k, now) : live.by !== null ? this._anchorTick(c, k, now)
-      : live.mode === 'flee' ? this._fleeTick(c, k, now) : live.mode === 'mad' ? this._madTick(c, k, now) : live.mode === 'hunt' ? this._huntTick(c, k, now)
+      : RUNS.has(live.mode) ? this._fleeTick(c, k, now) : live.mode === 'mad' ? this._madTick(c, k, now) : live.mode === 'hunt' ? this._huntTick(c, k, now)
       : live.mode === 'butt' ? this._buttTick(c, k, now) : this._tameTick(c, k, now)
     if (!on) return
     if (live.anchor !== null && live.by !== null) {
       const [, T, ax, , az, ah] = live.anchor
       const f = Math.min(1, TICK_S / CORRECT_S)
       // A runner's anchor is where it was: it is nudged onto where it has run to since.
-      const ran = live.mode === 'flee' ? c.speed * (now - T) : 0
+      const ran = RUNS.has(live.mode) ? c.speed * (now - T) : 0
       c.sx += (ax + Math.cos(ah) * ran - c.sx) * f
       c.sz += (az - Math.sin(ah) * ran - c.sz) * f
       c.sh += swing(c.sh, ah) * f
@@ -1892,10 +1903,16 @@ export class Wildlife {
     return true
   }
 
-  /** Startled, turned to her; then running from her, round blocked ground, until FLEE_CLEAR_M off or the run is over. False once it is off. */
+  /** Startled, turned to her; then running from her, round blocked ground, until FLEE_CLEAR_M off (SHY_M shying) or the run is over. False once it is off, or a shy one back at her heel. */
   _fleeTick(c, k, now) {
     const h = this.head
-    if (c.act === 'flee' && (k >= c.stepEndTick || Math.hypot(c.sx - h.x, c.sz - h.z) > FLEE_CLEAR_M)) { this._unlive(c, now); return false }
+    const shy = c.live.mode === 'shy'
+    if (c.act === 'flee' && (k >= c.stepEndTick || Math.hypot(c.sx - h.x, c.sz - h.z) > (shy ? SHY_M : FLEE_CLEAR_M))) {
+      if (!shy) { this._unlive(c, now); return false }
+      this._golive(c, 'tame', null, null, now)
+      this._owe(c, now, 'tame')
+      return false
+    }
     if (k >= c.stepEndTick) this._next(c, now)
     if (c.act === 'startle') c.aim = bearing({ x: c.sx, z: c.sz }, h)
     else if (c.detour > 0) c.detour--
@@ -2039,7 +2056,7 @@ export class Wildlife {
   _anchorTick(c, k, now) {
     const anchor = c.live.anchor
     if (now - anchor[1] >= ANCHOR_STALE_S) { this._unlive(c, now); return false }
-    if (c.live.mode === 'flee') {
+    if (RUNS.has(c.live.mode)) {
       if (k >= c.stepEndTick) this._next(c, now)
       if (c.detour > 0) c.detour--
       else c.aim = anchor[5]
@@ -2062,7 +2079,7 @@ export class Wildlife {
     // A runner's heading is where it is running to, its body not turned there yet when the run begins.
     const scar = this.scars.get(c.key)
     const meals = this.meals.has(c.key) ? this.meals.get(c.key) : null
-    const anchor = [c.key, now, c.sx, c.y, c.sz, mode === 'flee' ? c.aim : c.sh, -1, mode, null, scar ? scar.hp : null, scar ? scar.at : null, meals]
+    const anchor = [c.key, now, c.sx, c.y, c.sz, RUNS.has(mode) ? c.aim : c.sh, -1, mode, null, scar ? scar.hp : null, scar ? scar.at : null, meals]
     this.outbox.push(anchor)
     this.anchored.set(c.key, anchor)
   }
@@ -2202,10 +2219,11 @@ export class Wildlife {
     return touches(this.blades, c.sx, c.y, c.sz, c.size) && recut(this.cuts, c.key, now)
   }
 
-  /** Singed or cut at `now`: `hp` the worse, and running from her as from a fright. */
+  /** Singed or cut at `now`: `hp` the worse, and running from her as from a fright, a pet of hers only shying (SHY_M). */
   _burn(c, now, hp) {
     c.singe = 0
-    if (c.live?.mode !== 'flee') this._golive(c, 'flee', null, null, now)
+    const run = this._hers(c) ? 'shy' : 'flee'
+    if (c.live?.mode !== run) this._golive(c, run, null, null, now)
     this._hurt(c, hp, now)
   }
 
@@ -2437,7 +2455,7 @@ export class Wildlife {
     // Past KEEP_UP.m on the overworld, a pet at her heel loses her and waits where it stands.
     if (this.cave === null) for (const c of [...this.byKey.values()]) if (this._hers(c) && c.live.mode === 'tame' && Math.hypot(hx - c.sx, hz - c.sz) > KEEP_UP.m) this._lose(c, now)
     if (Math.hypot(hx - this.walkedX, hz - this.walkedZ) > WALK_M) {
-      walkTiles(this.tiles, hx, hz, TILE, RADIUS, (tx, tz) => this._grow(tx, tz), (t) => this._leave(t))
+      walkTiles(this.tiles, hx, hz, TILE, RADIUS, (tx, tz) => this._grow(tx, tz), (t) => this._leave(t), this.later)
       this.walkedX = hx
       this.walkedZ = hz
     }

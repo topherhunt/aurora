@@ -114,7 +114,7 @@ import { lazyLoad } from '../lazy-load.js'
 import { mulberry32 } from '../../sim/mathx.js'
 import {
   CRITTER_GLB, critterCardExtents,
-  LOD_RUNGS, CARD_RUNGS, critterTier, cullRange, bakeCritterCard, tierTintSplice, tileKey, walkTiles,
+  LOD_RUNGS, CARD_RUNGS, critterTier, cullRange, bakeCritterCard, tierTintSplice, tileKey, TileQueue, walkTiles,
 } from './critters.js'
 import { loadSkinnedAsset } from './puppet.js'
 import { PropArena } from './prop-arena.js'
@@ -478,6 +478,7 @@ export class Spiders {
     this.players = []
     this.playerPool = []
     this.tiles = new Map()
+    this.later = null
     this.rescan = []
     this.frame = 0
     // The world second the last frame was drawn at, which is all a flight's step needs of the clock, and how many spells have been planned.
@@ -1067,10 +1068,16 @@ export class Spiders {
     t.hosts.clear()
   }
 
+  /** Hand the tile enters to a BuildScheduler (critters.js TileQueue), each held while her eyes are over RADIUS from it. */
+  schedule(scheduler, opts) {
+    TileQueue.schedule(this, scheduler, TILE, RADIUS, (tx, tz) => this._enter(tx, tz), opts)
+  }
+
   /** Rebuild every tile around (cx, cz). Boot, and whenever the ground moves under her. */
   place(cx, cz) {
     for (const t of this.tiles.values()) this._leave(t)
     this.tiles.clear()
+    if (this.later) this.later.clear()
     this.rescan = []
     this.overflow = 0
     this.saturated = 0
@@ -1677,7 +1684,7 @@ export class Spiders {
     // A flight is not on the score, so it steps on the frame's own length; a long stall (a tab asleep, a room swap) is clamped rather than teleporting anybody.
     const dt = Math.min(0.1, Math.max(0, now - this.now))
     this.now = now
-    if (walkTiles(this.tiles, hx, hz, TILE, RADIUS, (tx, tz) => this._enter(tx, tz), (t) => this._leave(t)) > 0) {
+    if (walkTiles(this.tiles, hx, hz, TILE, RADIUS, (tx, tz) => this._enter(tx, tz), (t) => this._leave(t), this.later) > 0) {
       this.rescan = []
     }
     // The trees and rocks land over frames; one tile per RESCAN_FRAMES picks up the hosts that were not there at the last look.

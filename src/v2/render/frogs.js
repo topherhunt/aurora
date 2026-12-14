@@ -86,7 +86,7 @@ import { GRID_S, hash32, keyHash, phraseRand } from '../../sim/score.js'
 import { DROP, dropWire, snap } from '../creature-net.js'
 import { taken, TOLERANCE_M } from '../taken.js'
 import {
-  CRITTER_GLB, LOD_DEG, TIER_TINTS, critterLodUrl, distAt, glint, hueTurnTint, hueVary, ladderTier, loadCritterGlb, makeHueAttribute, setCritterAsset, tierTintOn, tileSeed, walkTiles,
+  CRITTER_GLB, LOD_DEG, TIER_TINTS, critterLodUrl, distAt, glint, hueTurnTint, hueVary, ladderTier, loadCritterGlb, makeHueAttribute, setCritterAsset, tierTintOn, tileSeed, TileQueue, walkTiles,
 } from './critters.js'
 import { CARD_DRIFT_S, cardPicture } from './litter-cards.js'
 import { PropArena } from './prop-arena.js'
@@ -425,6 +425,7 @@ export class Frogs {
     this.sweptAt = -Infinity
     this.sweptHead = { x: Infinity, y: Infinity, z: Infinity }
     this.tiles = new Map()
+    this.later = null
     this.head = { x: 0, z: 0 }
     this.now = 0
     // Where the tiles were last walked from.
@@ -771,10 +772,16 @@ export class Frogs {
     this.free.push(f)
   }
 
+  /** Hand the tile enters to a BuildScheduler (critters.js TileQueue), each held while her eyes are over RADIUS from it. */
+  schedule(scheduler, opts) {
+    TileQueue.schedule(this, scheduler, TILE, RADIUS, (tx, tz) => this._enter(tx, tz), opts)
+  }
+
   /** Rebuild every tile around (cx, cz). Boot, and whenever the ground moves under her. */
   place(cx, cz) {
     for (const t of this.tiles.values()) this._leave(t)
     this.tiles.clear()
+    if (this.later) this.later.clear()
     for (const f of this.loose) this.free.push(f)
     this.loose.length = 0
     this.listDirty = true
@@ -1678,7 +1685,7 @@ export class Frogs {
     for (const p of peers) mates.push({ kind: 'mate', x: p.x, y: p.y, z: p.z, by: p.by })
     this.calls.length = 0
     if (Math.hypot(hx - this.walkedX, hz - this.walkedZ) > WALK_M) {
-      walkTiles(this.tiles, hx, hz, TILE, RADIUS, (tx, tz) => this._enter(tx, tz), (t) => this._leave(t))
+      walkTiles(this.tiles, hx, hz, TILE, RADIUS, (tx, tz) => this._enter(tx, tz), (t) => this._leave(t), this.later)
       this.walkedX = hx
       this.walkedZ = hz
     }

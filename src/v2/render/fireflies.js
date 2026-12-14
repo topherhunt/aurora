@@ -14,7 +14,7 @@
 
 import THREE from '../../three-instance.js'
 import { mulberry32 } from '../../sim/mathx.js'
-import { tileKey, tileSeed, walkTiles } from './critters.js'
+import { tileKey, tileSeed, TileQueue, walkTiles } from './critters.js'
 
 export const TILE = 16
 export const RADIUS = 30
@@ -233,6 +233,7 @@ export class Fireflies {
     for (let i = 0; i < MAX; i++) this.slots.push({ id: i, tile: null, homeX: 0, homeZ: 0, ground: 0, rec: new Float32Array(FIELDS) })
     this.free = this.slots.slice()
     this.tiles = new Map()
+    this.later = null
     this.rescan = []
     this.frame = 0
     // Wrapped at PERIOD_S; the shader's only moving input.
@@ -348,7 +349,13 @@ export class Fireflies {
   _clear() {
     for (const t of this.tiles.values()) this._leave(t)
     this.tiles.clear()
+    if (this.later) this.later.clear()
     this.rescan.length = 0
+  }
+
+  /** Hand the tile enters to a BuildScheduler (critters.js TileQueue), each held while her eyes are over RADIUS from it. */
+  schedule(scheduler, opts) {
+    TileQueue.schedule(this, scheduler, TILE, RADIUS, (tx, tz) => this._enter(tx, tz), opts)
   }
 
   /** Rebuild every tile around (cx, cz). Boot, and whenever the ground moves under her. Nothing by day. */
@@ -393,7 +400,7 @@ export class Fireflies {
     if (!this.night) {
       if (this.tiles.size) this._clear()
     } else {
-      if (walkTiles(this.tiles, hx, hz, TILE, RADIUS, (tx, tz) => this._enter(tx, tz), (t) => this._leave(t)) > 0) this.rescan.length = 0
+      if (walkTiles(this.tiles, hx, hz, TILE, RADIUS, (tx, tz) => this._enter(tx, tz), (t) => this._leave(t), this.later) > 0) this.rescan.length = 0
       if (this.frame % RESCAN_FRAMES === 0) {
         if (!this.rescan.length) this.rescan = Array.from(this.tiles.values())
         const t = this.rescan.pop()

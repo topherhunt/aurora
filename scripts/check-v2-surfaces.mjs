@@ -268,6 +268,19 @@ export async function run() {
     check(Math.abs(sheet - (poly.area + ringArea(poly.holes[0]))) < 1e-6 * poly.area, 'and the sheet is exactly the ring less its island', `${(sheet / 2).toFixed(1)} vs ${((poly.area + ringArea(poly.holes[0])) / 2).toFixed(1)} m^2`)
     check(mesh.positions.every((v, i) => i % 3 !== 1 || v === LEVEL), 'at the lake\'s level')
 
+    // A traced straight run comes back from the bake a fraction of a millimetre off straight. Ear-clipped as it stands, each such vertex is a hairline ear the GPU interpolates as noise, and the waves glint it into a dotted white line along the run.
+    {
+      const outer = []
+      for (let x = 0; x < 200; x += 10) outer.push(x, (x / 10) % 2 ? 0.0004 : 0)
+      for (let z = 0; z < 100; z += 10) outer.push(200, z)
+      for (let x = 200; x > 0; x -= 10) outer.push(x, 100 - ((x / 10) % 2 ? 0.0004 : 0))
+      for (let z = 100; z > 0; z -= 10) outer.push(0, z)
+      const run = lakeVertices({ polygons: [{ outer, holes: [], area: -2 * 200 * 100 }], slabs: [], vertices: outer.length / 2 }, LEVEL)
+      let thinnest = Infinity
+      for (const twice of triAreas(run)) thinnest = Math.min(thinnest, Math.abs(twice))
+      check(run.triangles === 2 && thinnest > 1, 'a straight run off by a bake\'s rounding draws as its corners, with no hairline ears', `${run.triangles} triangles, thinnest twice-area ${thinnest.toFixed(4)} m^2`)
+    }
+
     // The ocean: an unrotated rectangle past the world traces the skirt and fills the rest with slabs that meet it exactly, so the sheet is the whole box with no gap and no overlap.
     const sea = { id: 'sea', x: 0, z: 0, y: 100, rx: 10000, rz: 10000, rot: 0, shape: 1, carve: 0, depth: 8 }
     const deep = traceShore(sea, { heightAt: () => 0 })
@@ -284,6 +297,24 @@ export async function run() {
         flush &&= [s.minX, s.maxX, s.minZ, s.maxZ].every((e) => Math.abs(e) === ext || Math.abs(e) === sea.rx)
       }
       check(flush && Math.abs(covered - 4 * sea.rx * sea.rx) < 1e-3, 'and the slabs meet it exactly, the sheet the whole authored box', `${covered.toExponential(4)} vs ${(4 * sea.rx * sea.rx).toExponential(4)} m^2`)
+      // A drawn vertex inside another triangle's edge is a T-junction: the rasterizer is watertight only along edges that share both ends, so the seam leaks pixels of whatever lies under the sheet -- past the world, the sky.
+      const m = lakeVertices(deep, sea.y)
+      const P = m.positions
+      const drawn = [...new Set(m.indices)]
+      let tees = 0
+      for (let t = 0; t < m.indices.length; t += 3) {
+        for (let e = 0; e < 3; e++) {
+          const a = m.indices[t + e], b = m.indices[t + ((e + 1) % 3)]
+          const ax = P[a * 3], az = P[a * 3 + 2], dx = P[b * 3] - ax, dz = P[b * 3 + 2] - az
+          const len2 = dx * dx + dz * dz
+          for (const v of drawn) {
+            const px = P[v * 3] - ax, pz = P[v * 3 + 2] - az
+            const u = (px * dx + pz * dz) / len2
+            if (u > 1e-9 && u < 1 - 1e-9 && Math.abs(px * dz - pz * dx) / Math.sqrt(len2) < 1e-3) tees++
+          }
+        }
+      }
+      check(tees === 0, 'and the slabs share every vertex the ring draws on their seam, so no T-junction leaks the sky', `${tees} vertices inside another triangle's edge`)
     }
     check(traceShore({ ...lake, y: 50 }, field).vertices === 0, 'a lake sunk wholly under its ground draws nothing')
 

@@ -286,6 +286,8 @@ export class Flares {
     this.mesh = new THREE.Mesh(geo, this.material)
     this.mesh.name = 'v2-flares'
     this.mesh.frustumCulled = false
+    // After the water: it is transparent but writes depth (water.js), and the transparent pass is sorted by order and id, never by distance, so at the same order a lake behind a flare is blended over it.
+    this.mesh.renderOrder = 5
     scene.add(this.mesh)
     // Oldest first; each a fromWire flare and `born`, the layer's seconds at the shot.
     this.list = []

@@ -35,7 +35,7 @@ import * as THREE from 'three'
 import fs from 'node:fs'
 import {
   Wildlife, SPECIES, CLIPS, ONE_SHOT, PLANTED, GRIP, LAIN, TILE, RADIUS, DENSITY, MAX, NIGHT_REST, PUPPETS, MAX_SLOPE, SNOW_MARGIN, TETHER_M, TURN_RATE, CARD_BODY_M, PROBE_EVERY, CARD_EVERY,
-  LURE_M, LURE_FORGET_M, RESUME_M, FACE_M, SAMPLE_M, ANCHOR_S, ANCHOR_STALE_S, FLEE_M, STARTLE_S, FLEE_CLEAR_M, FLEE_S, FEAR, MAD, BUTT, LOST, WAIT, FOX_IDLE, CAVE_LEAD,
+  LURE_M, LURE_FORGET_M, RESUME_M, FACE_M, SAMPLE_M, ANCHOR_S, ANCHOR_STALE_S, FLEE_M, STARTLE_S, FLEE_CLEAR_M, FLEE_S, SHY_M, FEAR, MAD, BUTT, LOST, WAIT, FOX_IDLE, CAVE_LEAD,
 } from '../src/v2/render/wildlife.js'
 import { MEAL } from '../src/v2/eating.js'
 import { CARD_RUNGS, CRITTER_GLB, CULL_KEEP, LOD_DEG, LOD_HYSTERESIS, LOD_RUNGS, LOD_STEP, critterTier, cullRange, forgetRange, lodReach, setTierTint } from '../src/v2/render/critters.js'
@@ -1210,6 +1210,49 @@ const differ = (p, q) => {
   a.dispose()
   const head = { x: 0, z: 0 }, shield = { x: 0, z: 0.3 }
   check(shielded(head, shield, { x: 0.5, z: 5 }) === 1 - SHIELD.off && shielded(head, shield, { x: 5, z: 0.5 }) === 1 && shielded(head, shield, { x: 0, z: -5 }) === 1, `a shield turns ${SHIELD.off * 100}% of a blow from within ${SHIELD.deg} deg of where it faces, and none from its side or behind her`)
+}
+
+// --- her pet hurt shies, and comes back ----------------------------------------------------
+// A pet stag at a's heel, a standing still; b hears a's anchors as client 7's.
+{
+  const dt = 1 / 60
+  const a = make(7, { walk: plain, water: noWater })
+  const b = make(7, { walk: plain, water: noWater })
+  a.place(0, 0)
+  b.place(0, 0)
+  const c = beside(a, 'stag')
+  const cb = beside(b, 'stag')
+  a.her = new Her()
+  a._golive(c, 'tame', null, null, timeOf(a))
+  const h = { x: c.sx + 6, y: c.y + 1.6, z: c.sz }
+  const relay = () => { for (const anchor of a.pending()) b.apply([...anchor.slice(0, 8), 7, ...anchor.slice(9)], timeOf(b)) }
+  const run = (s, hurt = null) => {
+    for (let f = 0; f < s * 60; f++) {
+      const at = { x: c.sx, y: c.y + c.size * 0.4, z: c.sz }
+      a.blades = hurt === 'blade' ? [at] : []
+      a.her.update(h.x, h.z, -1, 0, timeOf(a) + dt)
+      step(a, h.x, h.y, h.z, dt, [], hurt === 'torch' ? [at] : [])
+      step(b, cb.home.x - 40, cb.y + 1.6, cb.home.z, dt)
+      relay()
+    }
+  }
+  run(6)
+  const heel = Math.hypot(h.x - c.sx, h.z - c.sz)
+  check(c.live?.mode === 'tame' && heel >= c.sp.heel - 0.3 && heel <= c.sp.heel + RESUME_M, `a pet stag stops ${c.sp.heel} m short of her, not under her nose`, `${c.live?.mode}, ${heel.toFixed(2)} m`)
+  a.voices([])
+  run(SINGE.s + 0.1, 'torch')
+  check(c.live?.mode === 'shy' && cb.live?.mode === 'shy' && a.voices([]).some((v) => v.sound === c.sp.hurt.sound), 'singed, her pet cries out and shies, on both', `${c.live?.mode} / ${cb.live?.mode}`)
+  let far = 0
+  for (let f = 0; f < FLEE_S * 60 && c.live?.mode === 'shy'; f++) { run(dt); far = Math.max(far, Math.hypot(h.x - c.sx, h.z - c.sz)) }
+  run(0.2)
+  check(c.live?.mode === 'tame' && cb.live?.mode === 'tame' && far > SHY_M - 2 && far < SHY_M + 2, `it runs about ${SHY_M} m off her and is her pet again, on both`, `${c.live?.mode} / ${cb.live?.mode}, ${far.toFixed(1)} m at the furthest`)
+  run(10)
+  const back = Math.hypot(h.x - c.sx, h.z - c.sz)
+  check(c.live?.mode === 'tame' && back <= c.sp.heel + RESUME_M, 'and comes back to her heel', `${c.live?.mode}, ${back.toFixed(1)} m off`)
+  run(0.1, 'blade')
+  check(c.live?.mode === 'shy' && a.scars.get(c.key).hp === SINGE.max - SINGE.hp - SWORD.hp, 'cut, it shies the same', `${c.live?.mode}, ${a.scars.get(c.key).hp} HP`)
+  a.dispose()
+  b.dispose()
 }
 
 // --- a grown pet stag butts a dragon ----------------------------------------------------

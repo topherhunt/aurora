@@ -22,7 +22,7 @@ const FIXED = 2
 const CANOPY = 3
 const HEADING = 4
 
-// Seconds a card walks on from its last write (PropArena.setDriftAt) before it holds: a layer writes a moving card more often than this.
+// Seconds a card walks on from its last write (PropArena.setDriftAt) before it holds, unless its picture asks another reach (addPicture `drift`): a layer writes a moving card more often than its reach.
 export const CARD_DRIFT_S = 0.25
 
 const VERTEX_COMMON = /* glsl */ `
@@ -39,7 +39,7 @@ const VERTEX_COMMON = /* glsl */ `
   flat varying float vCardCanopy;
   ${HEAD_EYE_DECL}`
 
-// uCardBox is (cx, cy, halfWidth, halfHeight) in the instance's frame; uCardMode is (kind, tilt or roll share, turn share, 0), one vec4 row so the table costs one uniform register per picture. Spun and fixed: the picture stands in the XY plane centred at (cx, cy). Axial: the picture runs along -Z through (cx, cy, 0), turned about Y and rolled about its own length toward the eye by the two shares. A turn share under 1 flips sides as she crosses the keel's line end-on: both oblique views are equally right there.
+// uCardBox is (cx, cy, halfWidth, halfHeight) in the instance's frame; uCardMode is (kind, tilt or roll share, turn share, drift reach in seconds), one vec4 row so the table costs one uniform register per picture. Spun and fixed: the picture stands in the XY plane centred at (cx, cy). Axial: the picture runs along -Z through (cx, cy, 0), turned about Y and rolled about its own length toward the eye by the two shares. A turn share under 1 flips sides as she crosses the keel's line end-on: both oblique views are equally right there.
 const VERTEX_BODY = /* glsl */ `
   {
     float cardId = floor( aLayerShift + 0.5 );
@@ -72,7 +72,7 @@ const VERTEX_BODY = /* glsl */ `
       ${billboardVertex(false, 'vCardUv', 'cm.y')}
     }
     // The walk since the layer last wrote the card, in world units, taken into the instance's frame. Capped, so a card its layer stops writing stands still rather than walking off; across the prop clock's wrap the age goes negative and the card holds until its next write.
-    float cAge = clamp( uPropClock - aCardDrift.w, 0.0, ${CARD_DRIFT_S.toFixed(3)} );
+    float cAge = clamp( uPropClock - aCardDrift.w, 0.0, cm.w );
     transformed += inverse( mat3( modelMatrix * instanceMatrix ) ) * ( aCardDrift.xyz * cAge );
     ${FADE_VERTEX}
   }`
@@ -163,8 +163,8 @@ export class LitterCards {
     return this.budgets.filter((b) => b.drawn > 0).map((b) => [b.owner, b.drawn])
   }
 
-  /** A new picture slot from `cardPicture`'s answer; returns its index, the value a layer writes with `setLayerShiftAt`. `tilt` pitches a spun card toward an eye above it by that fraction of her elevation (critters.js billboardVertex); `roll` and `turn` are the shares of the roll about its length and the turn about Y toward her an axial card takes (header). `canopy` lights a spun card as a tree card (header). */
-  addPicture({ kind, cx, cy, hw, hh, tilt = 0, roll = 1, turn = 0, canopy = false }) {
+  /** A new picture slot from `cardPicture`'s answer; returns its index, the value a layer writes with `setLayerShiftAt`. `tilt` pitches a spun card toward an eye above it by that fraction of her elevation (critters.js billboardVertex); `roll` and `turn` are the shares of the roll about its length and the turn about Y toward her an axial card takes (header). `canopy` lights a spun card as a tree card (header). `drift` is its cards' reach in seconds (CARD_DRIFT_S). */
+  addPicture({ kind, cx, cy, hw, hh, tilt = 0, roll = 1, turn = 0, canopy = false, drift = CARD_DRIFT_S }) {
     if (!['spun', 'axial', 'fixed', 'heading'].includes(kind)) throw new Error(`LitterCards: a picture is 'spun', 'axial', 'fixed' or 'heading', not ${kind}`)
     if (this.pictures >= MAX_PICTURES) throw new Error(`LitterCards: ${MAX_PICTURES} pictures is the table's size`)
     if (!(hw > 0) || !(hh > 0)) throw new Error(`LitterCards: need a positive half width and height, got ${hw} x ${hh}`)
@@ -175,9 +175,10 @@ export class LitterCards {
     if (!(turn >= 0 && turn <= 1)) throw new Error(`LitterCards: turn must be in [0, 1], got ${turn}`)
     if (turn && kind !== 'axial') throw new Error(`LitterCards: only an axial picture turns, not ${kind}`)
     if (canopy && kind !== 'spun') throw new Error(`LitterCards: only a spun picture is a canopy, not ${kind}`)
+    if (!(drift > 0)) throw new Error(`LitterCards: a picture's drift reach must be positive, got ${drift}`)
     const i = this.pictures++
     this.box[i].set(cx, cy, hw, hh)
-    this.mode[i].set(kind === 'axial' ? AXIAL : kind === 'fixed' ? FIXED : kind === 'heading' ? HEADING : canopy ? CANOPY : SPUN, kind === 'axial' ? roll : tilt, turn, 0)
+    this.mode[i].set(kind === 'axial' ? AXIAL : kind === 'fixed' ? FIXED : kind === 'heading' ? HEADING : canopy ? CANOPY : SPUN, kind === 'axial' ? roll : tilt, turn, drift)
     return i
   }
 

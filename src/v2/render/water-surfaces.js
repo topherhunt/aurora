@@ -768,7 +768,7 @@ function touches(a, b) {
 }
 
 /**
- * A traced shore (shoreline.js) as one flat sheet at `y`: each water ring ear-clipped around its islands, each slab two triangles, all wound to face +Y.
+ * A traced shore (shoreline.js) as one flat sheet at `y`: each water ring ear-clipped around its islands, each slab fanned through the vertices on its seam, all wound to face +Y.
  */
 export function lakeVertices(shore, y) {
   const positions = new Float32Array(shore.vertices * 3)
@@ -789,25 +789,67 @@ export function lakeVertices(shore, y) {
     const up = (positions[b * 3] - ax) * (positions[c * 3 + 2] - az) - (positions[b * 3 + 2] - az) * (positions[c * 3] - ax) < 0
     tris.push(a, up ? b : c, up ? c : b)
   }
+  // A vertex within STRAIGHT of the line through its neighbours (a traced straight run, mm-rounded by the bake) is left undrawn: ear clipping would cut it off as a hairline ear, the GPU interpolates vWorldPos across that as noise, and the waves glint it into a dotted white line along the run.
+  const STRAIGHT = 0.005
+  const bends = (ring, at) => {
+    const kept = []
+    const bent = (a, b, c) => {
+      const ax = ring[a * 2], az = ring[a * 2 + 1], dx = ring[c * 2] - ax, dz = ring[c * 2 + 1] - az
+      const px = ring[b * 2] - ax, pz = ring[b * 2 + 1] - az
+      const len2 = dx * dx + dz * dz
+      const u = (px * dx + pz * dz) / len2
+      return !(u > 0 && u < 1 && Math.abs(px * dz - pz * dx) < STRAIGHT * Math.sqrt(len2))
+    }
+    const n = ring.length / 2
+    for (let i = 0; i < n; i++) {
+      while (kept.length >= 2 && !bent(kept[kept.length - 2], kept[kept.length - 1], i)) kept.pop()
+      kept.push(i)
+    }
+    while (kept.length > 3 && !bent(kept[kept.length - 2], kept[kept.length - 1], kept[0])) kept.pop()
+    while (kept.length > 3 && !bent(kept[kept.length - 1], kept[0], kept[1])) kept.shift()
+    return kept.map((i) => ({ v: new THREE.Vector2(ring[i * 2], ring[i * 2 + 1]), index: at + i }))
+  }
   for (const p of shore.polygons) {
-    const start = base
-    const contour = []
-    for (let i = 0; i < p.outer.length; i += 2) contour.push(new THREE.Vector2(p.outer[i], p.outer[i + 1]))
+    const outer = bends(p.outer, base)
+    put(p.outer)
     const holes = p.holes.map((h) => {
-      const ring = []
-      for (let i = 0; i < h.length; i += 2) ring.push(new THREE.Vector2(h[i], h[i + 1]))
+      const ring = bends(h, base)
+      put(h)
       return ring
     })
-    put(p.outer)
-    for (const h of p.holes) put(h)
-    for (const [a, b, c] of THREE.ShapeUtils.triangulateShape(contour, holes)) push(start + a, start + b, start + c)
+    const all = [outer, ...holes].flat()
+    const tri = THREE.ShapeUtils.triangulateShape(outer.map((c) => c.v), holes.map((h) => h.map((c) => c.v)))
+    for (const [a, b, c] of tri) push(all[a].index, all[b].index, all[c].index)
   }
-  for (const s of shore.slabs) {
+  // A slab is fanned through every drawn vertex on its edges (the ring's along the skirt, a neighbour slab's corner): a vertex inside another triangle's edge is a T-junction, and the rasterizer leaks a dotted line of whatever lies under the sheet along it -- past the world, the sky.
+  const corners = shore.slabs.map((s) => {
     const start = base
     put([s.minX, s.minZ, s.maxX, s.minZ, s.maxX, s.maxZ, s.minX, s.maxZ])
-    push(start, start + 1, start + 2)
-    push(start, start + 2, start + 3)
-  }
+    return start
+  })
+  const seam = [...new Set(tris), ...corners.flatMap((c) => [c, c + 1, c + 2, c + 3])]
+  shore.slabs.forEach((s, k) => {
+    const c = corners[k]
+    // Side e runs from corner e to corner e + 1, counter-clockwise in (x, z) from (minX, minZ).
+    const sides = [[2, s.minZ, 0, 1], [0, s.maxX, 2, 1], [2, s.maxZ, 0, -1], [0, s.minX, 2, -1]].map(([axis, at, along, dir], e) => {
+      const from = positions[(c + e) * 3 + along], to = positions[(c + (e + 1) % 4) * 3 + along]
+      return seam
+        .filter((v) => {
+          const t = positions[v * 3 + along]
+          return Math.abs(positions[v * 3 + axis] - at) < 1e-2 && (t - from) * dir > 1e-2 && (to - t) * dir > 1e-2
+        })
+        .sort((a, b) => (positions[a * 3 + along] - positions[b * 3 + along]) * dir)
+        .filter((v, i, on) => i === 0 || Math.abs(positions[v * 3 + along] - positions[on[i - 1] * 3 + along]) > 1e-2)
+    })
+    const apex = [0, 1, 2, 3].find((e) => !sides[e].length && !sides[(e + 3) % 4].length)
+    if (apex === undefined) throw new Error(`lakeVertices: slab ${k} has seam vertices on every corner's sides`)
+    const walk = []
+    for (let i = 0; i < 4; i++) {
+      const e = (apex + i) % 4
+      walk.push(c + e, ...sides[e])
+    }
+    for (let i = 1; i + 1 < walk.length; i++) push(walk[0], walk[i], walk[i + 1])
+  })
   if (base !== shore.vertices) throw new Error(`lakeVertices: placed ${base} of ${shore.vertices} vertices`)
   const indices = shore.vertices > 65535 ? new Uint32Array(tris) : new Uint16Array(tris)
   return { positions, indices, triangles: tris.length / 3, vertices: shore.vertices }

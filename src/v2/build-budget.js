@@ -3,7 +3,8 @@
 // milliseconds are spent, so the ground under the player fills before any layer's outskirts do and placement can
 // never cost more than `ms` a frame on average. Order: distance ring first (doubling from RING0_M, measured from the
 // player to the NEAREST point of the job's tile, so a 200 m boulder tile underfoot is ring 0), then the layer's
-// `rank` (big things before small), then distance. See _notes/perf-ledger.md.
+// `rank` (big things before small), then distance. A source with a `reach` waits while the eye is that far from its
+// nearest job, its height over the ground within that reach counted (run's `lift`). See _notes/perf-ledger.md.
 
 /** Outer edge of the innermost ring in metres; each ring outward doubles. Everything inside a ring is built before anything outside it. */
 const RING0_SQ = 40 * 40
@@ -14,6 +15,7 @@ const DEBT_CAP = 6
  * onto the end in any order, so the last entry is not always the nearest.
  */
 const WINDOW = 512
+const NO_LIFT = () => 0
 
 export class BuildScheduler {
   /**
@@ -28,6 +30,7 @@ export class BuildScheduler {
     this.built = 0
     this.camX = 0
     this.camZ = 0
+    this.lift = NO_LIFT
     // This frame's build ms by source name, for the trace windows; main.js zeroes it once they have read it.
     this.spent = {}
   }
@@ -35,14 +38,14 @@ export class BuildScheduler {
   /**
    * `owner` has `queue` (jobs with `tx`, `tz`) and a `tile` size in metres (or pass `tile`). `grow(job)` builds one
    * (default `owner._growTile`). `on()` says whether its layer runs. `rank` orders layers inside a ring: lower
-   * builds first (trees, then boulders, ferns, grass, litter). `name` keys the source's ms in `spent`.
+   * builds first (trees, then boulders, ferns, grass, litter). `name` keys the source's ms in `spent`. `reach`, metres.
    */
-  add(owner, grow = (job) => owner._growTile(job), { name, on = () => true, rank = 0, tile = owner.tile } = {}) {
+  add(owner, grow = (job) => owner._growTile(job), { name, on = () => true, rank = 0, tile = owner.tile, reach = Infinity } = {}) {
     if (!(tile > 0)) throw new Error('BuildScheduler.add: needs the layer\'s tile size')
     if (typeof name !== 'string' || name in this.spent) throw new Error(`BuildScheduler.add: needs a unique name, got ${name}`)
     owner.buildBudgetMs = 0
     this.spent[name] = 0
-    this.sources.push({ owner, grow, name, on, rank, tile, cost: 0.1, at: -1, ring: Infinity, d2: Infinity })
+    this.sources.push({ owner, grow, name, on, rank, tile, reach, reach2: reach * reach, cost: 0.1, at: -1, ring: Infinity, d2: Infinity })
   }
 
   /** Drops every source, for a room swap: their layers are disposed and the next room adds its own under the same names. `spent` is emptied in place, since the trace windows hold it. */
@@ -69,12 +72,15 @@ export class BuildScheduler {
       const d2 = this._near2(s, q[i])
       if (d2 < s.d2) { s.d2 = d2; s.at = i }
     }
+    if (s.reach2 !== Infinity && s.d2 + this.lift(s.reach) ** 2 > s.reach2) { s.at = -1; s.d2 = Infinity; return }
     s.ring = s.d2 <= RING0_SQ ? 0 : Math.ceil(Math.log2(s.d2 / RING0_SQ) / 2)
   }
 
-  run(camX, camZ) {
+  /** `lift(reach)`: the eye's metres over the ground within `reach` of it (tile-pool.js eyeLift). */
+  run(camX, camZ, lift = NO_LIFT) {
     this.camX = camX
     this.camZ = camZ
+    this.lift = lift
     const t0 = performance.now()
     const allowance = this.ms - this.debt
     for (const s of this.sources) this._look(s)

@@ -328,6 +328,25 @@ console.log('eating')
   run(K.outS)
   check(e.blind === 0 && e.sparking === 0 && e.tint[3] === 0, 'and then nothing')
   check(e.eat(carrot).effect === null && e.eat(cap).effect === null, 'nothing but a cave cap has a cave effect')
+  {
+    const m = new Effects(), her = new Health()
+    let given = 0
+    const mend = () => m.eat(cavecap, () => (K.effects.indexOf('mend') + 0.5) / K.effects.length)
+    const live = (s) => { for (let t = 0; t < s - 1e-9; t += 0.05) { m.update(0.05); given += m.mended() } }
+    her.harm(MAX_HP - 1)
+    mend()
+    for (let t = 0; t < 10 - 1e-9; t += 0.05) { m.update(0.05); her.heal(m.mended()) }
+    check(her.hp === 1 + 10 * K.mend, `a mending cave cap heals ${K.mend} HP a second`, `hp ${her.hp}`)
+    given = 10 * K.mend
+    live(K.s)
+    check(given === K.s * K.mend, `for ${K.s} s, and then no more`, `given ${given}`)
+    given = 0
+    mend(); live(K.s / 2); mend(); live(K.s)
+    check(given === 1.5 * K.s * K.mend, 'a second mend starts its own minute rather than stacking', `given ${given}`)
+    given = 0
+    mend(); live(5); m.clear(); live(5)
+    check(given === 5 * K.mend, 'a revival ends a mend', `given ${given}`)
+  }
   e.eat(cavecap, () => (K.effects.indexOf('blind') + 0.5) / K.effects.length)
   e.eat(porcini); e.eat({ kind: 'mushroom', name: 'chanterelle' })
   e.clear()

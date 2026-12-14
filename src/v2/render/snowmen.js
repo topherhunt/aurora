@@ -71,7 +71,7 @@ import THREE from '../../three-instance.js'
 import { lazyLoad } from '../lazy-load.js'
 import { lerp, mulberry32 } from '../../sim/mathx.js'
 import { CATCH_UP_TICKS, CHAPTER_S, TICK_HZ, TICK_S, chapterOf, hash32, keyHash, stepTo, swing, tickAfter, tickOf } from '../../sim/score.js'
-import { CRITTER_GLB, LOD_RUNGS, critterTier, tileSeed, walkTiles } from './critters.js'
+import { CRITTER_GLB, LOD_RUNGS, critterTier, tileSeed, TileQueue, walkTiles } from './critters.js'
 import { groundFeet, loadSkinnedAsset, makePuppetMaterials, makeSettledMaterial } from './puppet.js'
 import { makePuppet } from './baked-puppet.js'
 import { KEEP_UP, headway } from '../keep-up.js'
@@ -246,6 +246,9 @@ export class Snowmen {
     this.durations = null
 
     this.tiles = new Map()
+    this.later = null
+    // The last update's world second, for a tile the build budget enters between updates.
+    this.now = NaN
     // Snowmen whose tile unloaded while they were away from home.
     this.loose = []
     this.frame = 0
@@ -378,11 +381,17 @@ export class Snowmen {
     this.free.push(c)
   }
 
+  /** Hand the tile enters to a BuildScheduler (critters.js TileQueue), each held while her eyes are over RADIUS from it. */
+  schedule(scheduler, opts) {
+    TileQueue.schedule(this, scheduler, TILE, RADIUS, (tx, tz) => this._enter(tx, tz, this.now), opts)
+  }
+
   /** Rebuild every tile around (cx, cz) at world time `now`. Boot, and whenever the ground moves under her. */
   place(cx, cz, now) {
     if (!Number.isFinite(now)) throw new Error(`Snowmen.place needs the world time, got ${now}`)
     for (const t of this.tiles.values()) this._leave(t)
     this.tiles.clear()
+    if (this.later) this.later.clear()
     for (const c of this.loose) this._free(c)
     this.loose.length = 0
     this.overflow = 0
@@ -863,7 +872,8 @@ export class Snowmen {
     if (!Number.isFinite(now)) throw new Error(`Snowmen.update needs the world time, got ${now}`)
     this.hx = hx; this.hy = hy; this.hz = hz
     this.peers = peers
-    walkTiles(this.tiles, hx, hz, TILE, RADIUS, (tx, tz) => this._enter(tx, tz, now), (t) => this._leave(t))
+    this.now = now
+    walkTiles(this.tiles, hx, hz, TILE, RADIUS, (tx, tz) => this._enter(tx, tz, now), (t) => this._leave(t), this.later)
     this.frame++
     this.replayed = 0
     this.behind = 0

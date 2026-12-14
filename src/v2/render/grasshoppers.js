@@ -75,7 +75,7 @@ import THREE from '../../three-instance.js'
 import { mulberry32 } from '../../sim/mathx.js'
 import { GRID_S, keyHash, phraseRand } from '../../sim/score.js'
 import { DROP, dropWire, snap } from '../creature-net.js'
-import { CRITTER_GLB, loadCritterGlb, setCritterAsset, tierTintSplice, tileKey, tileSeed, walkTiles } from './critters.js'
+import { CRITTER_GLB, loadCritterGlb, setCritterAsset, tierTintSplice, tileKey, tileSeed, TileQueue, walkTiles } from './critters.js'
 import { taken, TOLERANCE_M } from '../taken.js'
 import { PhraseTable, motionSplice } from './gpu-motion.js'
 
@@ -284,6 +284,7 @@ export class Grasshoppers {
     // Set while a peer's release is being made here: it is theirs, and is not owed back to the room.
     this.applying = false
     this.tiles = new Map()
+    this.later = null
     this.head = { x: 0, y: 0, z: 0 }
     // The world second the last update posed them at, so a release the hands make between updates is owed to the room at the right second.
     this.now = 0
@@ -402,10 +403,16 @@ export class Grasshoppers {
     t.flock.length = 0
   }
 
+  /** Hand the tile enters to a BuildScheduler (critters.js TileQueue), each held while her eyes are over RADIUS from it. */
+  schedule(scheduler, opts) {
+    TileQueue.schedule(this, scheduler, TILE, RADIUS, (tx, tz) => this._enter(tx, tz), opts)
+  }
+
   /** Rebuild every tile around (cx, cz). Boot, and whenever the ground moves under her. */
   place(cx, cz) {
     for (const t of this.tiles.values()) this._leave(t)
     this.tiles.clear()
+    if (this.later) this.later.clear()
     this.overflow = 0
     this.head.x = cx
     this.head.z = cz
@@ -817,7 +824,7 @@ export class Grasshoppers {
     this.head.x = hx
     this.head.y = hy
     this.head.z = hz
-    walkTiles(this.tiles, hx, hz, TILE, RADIUS, (tx, tz) => this._enter(tx, tz), (t) => this._leave(t))
+    walkTiles(this.tiles, hx, hz, TILE, RADIUS, (tx, tz) => this._enter(tx, tz), (t) => this._leave(t), this.later)
     this.table.setTime(now)
     this.table.uniforms.uMotionHead.value.set(hx, hy, hz)
     if (!this.loaded) return

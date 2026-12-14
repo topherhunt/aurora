@@ -14,6 +14,14 @@ For 3D meshes use TRELLIS.2 on Runware, then the sealed remesh (`design/27-creat
 
 Every creature, creature behaviour, and anything else that moves or changes in the world must look the same to every player in the room, by default and from the first commit. A new creature or behaviour that runs only on one client is a bug, not a first step. Only cosmetic detail no player can compare may stay local, such as the exact phase of an animation clip. How: `_notes/creature-sync.md` (the score, anchors, releases, and the cave host for creatures in caves). If a design seems to need an exception, ask before building it.
 
+## Draw calls: small and distant things share a pool
+
+A new asset's far view is a card in the shared card pool (`src/v2/render/litter-cards.js`: one picture at the pool's 128 px via `addPicture`, a budget via `claim`), and its near view rides an existing instanced pool where one fits (the rocks' meshes via `Rocks.stones`, the deadwood's logs via `Deadwood.placedLogs`). A small or distant thing never gets a mesh, material or texture of its own: on the Quest each one is a draw per eye, every frame, for a few pixels. An InstancedMesh is hidden while it holds nothing (`mesh.visible = count > 0`), because three still binds its program and uniforms at count 0. The battery's draw audit (`src/v2/perf-audit.js`) lists whatever breaks this. If an asset seems to need a draw of its own, ask before building it.
+
+## Held things: one layer with her hands
+
+Her hands and everything they hold draw in the same layer, `heldLayer` in `src/v2/main.js`, in every pass: a hilt must run through her fist and her fingers must wrap a shield's bar, whether the layer is in the scene or in the menu's overlay pass (drawn after a depth clear). Anything new that is held, or drawn on or from a hand, joins `heldLayer` (a held kind rides the Hands pools, whose `over` group already lives there) and is posed at the same point in the frame as the hand meshes (`placeHeld`, after `hands.update`). Never give a held thing its own pass, depth clear, `depthTest: false` or `renderOrder` that her hands do not share. `tmp/gripshot` renders a hand holding the sword and shield to check a grip by eye.
+
 ## Performance work
 
 The 80 FPS effort's status is `_notes/perf-ledger.md`. Its `NEXT` section at the top is the pending task; read the ledger before proposing any perf experiment and edit its facts in place after each trace.
