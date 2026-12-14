@@ -1,6 +1,6 @@
 # 37 -- Fire: flint, sticks, flames and torches
 
-Code: `src/v2/flint.js`, `src/v2/render/sticks.js`, `src/v2/render/wildfire.js`, the `hands.js` lit-item support, `src/lighting.js` torch light, the flame relay in `server/src/main.js` and `src/net.js`. Gates: `check-sticks`, `check-wildfire`, `check-flares`, `check-hands`, `check-hands-net`, `check-ambience`, `check-daynight`. Status: shipped, art pending (the flint and steel is a placeholder of boxes; `flint` is in the prop roster for a real pick).
+Code: `src/v2/flint.js`, `src/v2/render/sticks.js`, `src/v2/render/wildfire.js`, the `hands.js` lit-item support, `src/lighting.js` torch light, the flame relay in `server/src/main.js` and `src/net.js`. Gates: `check-sticks`, `check-wildfire`, `check-flares`, `check-hands`, `check-hands-net`, `check-ambience`, `check-daynight`. Status: shipped. The flint and steel wears `public/gen-props/flint.glb` (300 triangles, 128 px), made as design/43 "Props" says.
 
 ## Input
 

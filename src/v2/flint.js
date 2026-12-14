@@ -1,19 +1,20 @@
 import THREE from '../three-instance.js'
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { FLARE } from './render/flares.js'
+import { wornGeometry } from './items.js'
 
 // ---------------------------------------------------------------------------
 // Flint & steel: a thing her hands hold (hands.js kind 'flint') that strikes a
 // spark (render/flares.js in its spark mode) a hand's width in front of it. It
 // starts in the backpack, like the flare gun, and nothing in the world hands
-// one out. Its mesh is a placeholder until a pick is shipped from the prop
-// roster's 'flint' slot (tools/props/gen/prop-roster.mjs); the striking edge
-// runs along the hand's -Z, so STRIKE is where the spark appears in its frame.
+// one out. It wears its shipped mesh (FLINT_GLB), a C-shaped steel with the
+// flint bound in it, the flint's striking edge along the hand's -Z, so STRIKE
+// is where the spark appears in its frame.
 // Design: design/37-fire.md.
 // ---------------------------------------------------------------------------
 
 export const KIND = 'flint'
 export const SIZE_M = 0.1
+export const FLINT_GLB = 'gen-props/flint.glb'
 // In the flint's frame: where the spark is struck, just past the tip.
 export const STRIKE = new THREE.Vector3(0, 0, -0.08)
 // A spark: metres across, seconds it fades over, and the orange and yellow its colour is drawn between.
@@ -35,24 +36,6 @@ export const sparkColor = (u) => _c.copy(_a).lerp(_b, u).getHex()
 /** Whether a strike catches, given the rain (0..1, below the snowline) and a roll in [0, 1): dry always, in rain one in RAIN_ODDS. */
 export const strikeCatches = (raining, roll) => !raining || roll < 1 / RAIN_ODDS
 
-/** The placeholder: a dark flint chip with a bent steel striker beside it, along -Z, vertex-coloured. */
-function buildPlaceholder() {
-  const paint = (g, hex) => {
-    const c = new THREE.Color(hex)
-    const n = g.attributes.position.count
-    const a = new Float32Array(n * 3)
-    for (let i = 0; i < n; i++) c.toArray(a, i * 3)
-    g.setAttribute('color', new THREE.BufferAttribute(a, 3))
-    return g
-  }
-  const chip = new THREE.BoxGeometry(0.03, 0.022, 0.05).translate(0.012, 0.01, -0.02)
-  chip.rotateY(0.4)
-  const bar = new THREE.BoxGeometry(0.012, 0.012, 0.085).translate(-0.022, 0, 0)
-  const hook = new THREE.BoxGeometry(0.03, 0.012, 0.012).translate(-0.013, 0, 0.037)
-  const tip = new THREE.BoxGeometry(0.03, 0.012, 0.012).translate(-0.013, 0, -0.037)
-  return mergeGeometries([paint(chip.toNonIndexed(), 0x2c2a2e), paint(bar.toNonIndexed(), 0x8a9098), paint(hook.toNonIndexed(), 0x8a9098), paint(tip.toNonIndexed(), 0x8a9098)])
-}
-
 /** The click of steel on stone, synthesised: a burst of noise and three inharmonic partials, each dying away in a few milliseconds. Seeded, so two boots sound the same. */
 export function clickBuffer(ctx) {
   const sr = ctx.sampleRate
@@ -71,20 +54,29 @@ export function clickBuffer(ctx) {
   return buffer
 }
 
-/** The Hands source for the flint: nothing in the world hands one out, a dropped one lies loose until a hand lifts it. */
+/** The Hands source for the flint: nothing in the world hands one out, a dropped one lies loose until a hand lifts it. wear() gives it the shipped mesh before anything dresses one. */
 export class Flints {
   constructor() {
-    this.geometry = buildPlaceholder()
-    this.geometry.computeBoundingBox()
-    this.material = new THREE.MeshLambertMaterial({ vertexColors: true })
+    this.geometry = null
+    this.material = null
     this.size = SIZE_M
+  }
+
+  /** FLINT_GLB as critters.js loadCritterGlb hands it over, loaded with origin [0, 0, 0]. */
+  wear(asset) {
+    if (this.geometry) throw new Error('Flints.wear: already wearing its mesh')
+    this.geometry = wornGeometry(asset, SIZE_M)
+    this.material = new THREE.MeshLambertMaterial({ map: asset.map })
   }
 
   pickAt() { return null }
 
   take() { throw new Error('Flints.take: nothing in the world hands out a flint') }
 
-  dress() { return { geometry: this.geometry, material: this.material } }
+  dress() {
+    if (!this.geometry) throw new Error('Flints.dress: before wear()')
+    return { geometry: this.geometry, material: this.material }
+  }
 
   /** A new flint & steel, packed for a backpack slot. */
   slot() {
@@ -93,6 +85,7 @@ export class Flints {
 
   dispose() {
     this.geometry.dispose()
+    this.material.map.dispose()
     this.material.dispose()
   }
 }

@@ -2,7 +2,7 @@
 
 Ported from pocket-game (its `design/43-remesh.md`, where the findings below were made on its creatures). A generated mesh (Runware TRELLIS-2) arrives as a dense, leaky surface with baked colour and metal/rough maps. `tools/mesh/remesh.py` turns it into closed, evenly triangulated tiers at fixed triangle counts, and re-bakes the colour map from the dense original. `node tools/mesh/remesh.mjs <dense.glb> <out-dir> --tiers 500` runs it in Blender and writes `<out-dir>/<name>-<tris>.glb`; `--creature <id>` remeshes a creature's picked mesh to 2000/1000/500 and files the tiers as `meshes/<stem>-lod1/2/3.glb`.
 
-**This is the decimator to reuse, with the adaptive collapse and weighted texels below.** Several meshes look as good or better at 500 triangles than the source does, and none gains holes or bridges. Generated props and solid flora should go through it rather than growing their own; card foliage is the exception, as the seal would fill a crown of leaf cards into a blob. The items in `public/gen-props/items/` (design/42-valuables.md) ship its 500-triangle tier: concept art and Trellis meshes are made by pocket-game's `tools/concept/generate.mjs` and `tools/props/gen/batch-mesh.mjs` (manifest `aurora-items-mesh`), whose remesh phase runs this same script.
+**This is the decimator to reuse, with the adaptive collapse and weighted texels below.** Several meshes look as good or better at 500 triangles than the source does, and none gains holes or bridges. Generated props and solid flora should go through it rather than growing their own; card foliage is the exception, as the seal would fill a crown of leaf cards into a blob. The items in `public/gen-props/items/` (design/42-valuables.md) and the flint and steel ship from it as "Props" under the adaptive collapse says.
 
 ## Requirements
 
@@ -66,6 +66,18 @@ Every new TRELLIS creature gets its shipped mesh this way, and so does every rem
 | rumpus | 4000 | 33.5% → 9.3% | 0.78 → 0.27 | 1.18 → 0.61 | 25% → 55% |
 
 Surface error is the mean gap in percent of the dense mesh's longest side. The lithian ships at one tier, so its mouth cut (`lithian-mouth.mjs`) now adds its triangles to 2632 (was 2404). The bone-drake still rides `-lod1`. The other creatures are Tripo meshes with no dense source, so this step does not apply to them; they get only the head atlas. `tmp/headtex/compare.html` (gitignored) shows the original, texture-only and mesh+texture versions side by side.
+
+**Props.** A prop has no rig, so run `adaptive_lod.py` itself and ship its `both.glb`, whose texels it weights toward the faces with the most colour detail (no head atlas runs at ship time): `blender --background --factory-startup --python tools/mesh/adaptive/adaptive_lod.py -- --dense <0.glb> --current <closed tier> --tris <n> --out <dir> [--ship-tex 128]`. The closed tier comes from `remesh.mjs <dense.glb> <out-dir> --tiers <n>`. Its output keeps the closed tier's frame, embeds its texture as WebP, and is copied straight to `public/`. Each runs in a few seconds and peaks under 0.8 GB.
+
+| prop | source | tris, texture | volume error | mean surface error |
+|---|---|---|---|---|
+| sword | pocket-game `work/sword` | 500, 512 px | 61.7% → 9.8% | 0.52 → 0.10 |
+| shield | pocket-game `work/shield` | 500, 512 px | 35.8% → 9.1% | 0.57 → 0.17 |
+| pickaxe | pocket-game `work/pickaxe` | 500, 512 px | 25.5% → 9.5% | 0.56 → 0.18 |
+| knife | `tools/props/gen/work/knife` | 300, 128 px | 29.8% → 5.5% | 0.59 → 0.15 |
+| flint and steel | `tools/props/gen/work/flint` | 300, 128 px | 14.9% → 9.4% | 0.57 → 0.32 |
+
+The sword's closed tier stair-stepped its thin blade's edge; the snap onto the dense surface takes that out. The other ten items (gems, ores, coin, flare charges) and the storage chest still ship pocket-game's closed tier, and have dense meshes to rerun from. The knife and the flint's art is Nano Banana 2 in the items' studio style, and their meshes are TRELLIS.2 on Runware, both kept in Aurora's gitignored prop workspace. Their frames are as TRELLIS lays a thing on the floor, so `items.js` HOLDS turns the knife into the grip and `knife.js` gives its points in that frame. `tmp/itemshot` renders GLBs side by side and `tmp/gripshot?R=knife&L=flint` renders them in hand.
 
 ## Source density
 

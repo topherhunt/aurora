@@ -2,7 +2,7 @@ import THREE from '../three-instance.js'
 import { GRIP as KNIFE_GRIP } from './knife.js'
 
 // The valuables and the smith's tools (design/42-valuables.md): one Hands source for every kind in ITEMS, each
-// wearing its shipped mesh (public/gen-props/items/<kind>.glb, the 500-triangle tier), or a `built` one's mesh made in code. Small kinds stack: a record
+// wearing its shipped mesh (public/gen-props/items/<kind>.glb, design/43 "Adaptive collapse"), or a `built` one's mesh made in code. Small kinds stack: a record
 // of one carries `count`, a fistful, and the backpack keeps them as counts in its brown row (main.js purse). Loot
 // lying in the world -- a plinth's gem, a roost's hoard, a dead dragon's gems -- is a spot laid here against a
 // place in the loot ledger (loot.js), drawn while the ledger says it is still there.
@@ -22,7 +22,7 @@ export const ITEMS = {
   sword: { name: 'sword', small: false, size: 0.9 },
   shield: { name: 'shield', small: false, size: 0.6 },
   'flare-charges': { name: 'flare charges', small: false, size: 0.2 },
-  knife: { name: 'knife', small: false, size: 0.26, built: true },
+  knife: { name: 'knife', small: false, size: 0.26 },
   key: { name: 'iron key', small: false, size: 0.14, built: true },
 }
 export const SMALL = Object.keys(ITEMS).filter((k) => ITEMS[k].small)
@@ -35,16 +35,17 @@ export const TOOL_PITCH_DEG = 25
 const toolPitch = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), THREE.MathUtils.degToRad(-TOOL_PITCH_DEG))
 // The shipped pickaxe lies with its haft along +X to the head and its points along Z: the haft up the grip's -Z, the points fore and aft.
 const pickFrame = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3(0, 0, -1), new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, -1, 0)))
-// The shipped sword lies with its blade along -Z, its flat in XZ: the edges turned to the grip's Y, as the knife's are.
+// The shipped sword lies with its blade along -Z, its flat in XZ: the edges turned to the grip's Y.
 const swordFrame = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), Math.PI / 2)
+// The shipped knife lies with its point along -X and its edge +Z, its flat in XZ (knife.js): the point up the grip's -Z, the edge down.
+const knifeFrame = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3(0, 0, 1), new THREE.Vector3(-1, 0, 0), new THREE.Vector3(0, -1, 0)))
 // The shipped shield's face (its boss) is +Y and its bar runs along Z: the face turned down the pointing line (xr-hands.js RAY), out from her.
 const SHIELD_FACE = new THREE.Vector3(0, -0.6, -0.8)
 const shieldFrame = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3(1, 0, 0), SHIELD_FACE, new THREE.Vector3(1, 0, 0).cross(SHIELD_FACE)))
 export const HOLDS = {
   // A hand's width up from the butt of the 0.6 m haft.
   pickaxe: { at: new THREE.Vector3(-0.2, 0, 0), q: toolPitch.clone().multiply(pickFrame) },
-  // Built blade along -Z with the edge down, as the grip wants it.
-  knife: { at: KNIFE_GRIP, q: toolPitch.clone() },
+  knife: { at: KNIFE_GRIP, q: toolPitch.clone().multiply(knifeFrame) },
   // The middle of the hilt, between the crossguard (0.19) and the pommel (0.37).
   sword: { at: new THREE.Vector3(0, 0, 0.29), q: toolPitch.clone().multiply(swordFrame) },
   // The fist behind the boss, clear of the bar (-0.05) and the board.
@@ -95,6 +96,24 @@ function lookMaterial(map, look) {
   return material
 }
 
+/** A shipped mesh as critters.js loadCritterGlb hands it over (origin [0, 0, 0]), centred on its box and scaled to `size` along its longest side. */
+export function wornGeometry(asset, size) {
+  const geo = new THREE.BufferGeometry()
+  geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(asset.pos), 3))
+  geo.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(asset.nrm), 3))
+  geo.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(asset.uv), 2))
+  geo.setIndex(asset.idx)
+  geo.computeBoundingBox()
+  const box = geo.boundingBox
+  const c = box.getCenter(new THREE.Vector3())
+  const s = size / Math.max(box.max.x - box.min.x, box.max.y - box.min.y, box.max.z - box.min.z)
+  geo.translate(-c.x, -c.y, -c.z)
+  geo.scale(s, s, s)
+  geo.computeBoundingBox()
+  geo.computeBoundingSphere()
+  return geo
+}
+
 const PILE_MAX = 6
 // Metres past which a spot is not drawn: a coin is under a pixel well inside it.
 const SIGHT = 60
@@ -116,25 +135,12 @@ export class Items {
     this.spots = []
   }
 
-  /** A kind's mesh as critters.js loadCritterGlb hands it over: centred on its box and scaled to ITEMS[kind].size. */
+  /** A kind's mesh as critters.js loadCritterGlb hands it over, worn as wornGeometry makes it. */
   wear(kind, asset) {
     const def = ITEMS[kind]
     if (!def) throw new Error(`Items.wear: no item ${kind}`)
     if (this.worn.has(kind)) throw new Error(`Items.wear: ${kind} twice`)
-    const geo = new THREE.BufferGeometry()
-    geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(asset.pos), 3))
-    geo.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(asset.nrm), 3))
-    geo.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(asset.uv), 2))
-    geo.setIndex(asset.idx)
-    geo.computeBoundingBox()
-    const box = geo.boundingBox
-    const c = box.getCenter(new THREE.Vector3())
-    const s = def.size / Math.max(box.max.x - box.min.x, box.max.y - box.min.y, box.max.z - box.min.z)
-    geo.translate(-c.x, -c.y, -c.z)
-    geo.scale(s, s, s)
-    geo.computeBoundingBox()
-    geo.computeBoundingSphere()
-    this.wearBuilt(kind, geo, lookMaterial(asset.map, LOOKS[kind]))
+    this.wearBuilt(kind, wornGeometry(asset, def.size), lookMaterial(asset.map, LOOKS[kind]))
   }
 
   /** A kind's mesh, already centred and ITEMS[kind].size long. */

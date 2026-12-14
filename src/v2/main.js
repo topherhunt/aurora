@@ -72,7 +72,7 @@ import { Sticks, KIND as STICK, TIP as STICK_TIP } from './render/sticks.js'
 import { Bones, loadBonesBank } from './render/bones.js'
 import { Carrots, loadCarrotsBank } from './render/carrots.js'
 import { Pumpkins, KIND as PUMPKIN, LANTERN, FLAME, LIGHT_M as LANTERN_LIGHT_M, SIZE_M as PUMPKIN_SIZE, UNCUT, CARVE_BYTES, cutSweep, rayInto, encodeCarve, decodeCarve } from './render/pumpkins.js'
-import { buildKnife, TIP as KNIFE_TIP, HEEL as KNIFE_HEEL } from './knife.js'
+import { TIP as KNIFE_TIP, HEEL as KNIFE_HEEL } from './knife.js'
 import { buildKey } from './castle-key.js'
 import { Rowboats, loadRowboatsBank } from './render/rowboats.js'
 import { Boats } from './boats.js'
@@ -157,7 +157,7 @@ import { HoverGlow } from './render/hover-glow.js'
 import { HandsNet } from './hands-net.js'
 import { FLAREGUN_GLB, FlareGuns, GunWindows, ShotFlash, KIND as FLAREGUN, CHARGES as FLARE_CHARGES, PALETTE, MUZZLE, RECALL_M, RECALL_DEG, aimTarget, strikeAt, pressSafety, roomKey } from './flaregun.js'
 import { CAP as FLARE_CAP, FLARE, Flares, fromWire, toWire, recallFromWire, recallToWire, REST_M, GROUND_M, LIFT_M } from './render/flares.js'
-import { Flints, KIND as FLINT, SPARK, SPARK_CAP, SPARK_M, SPARK_S, STRIKE, clickBuffer, sparkColor, strikeCatches } from './flint.js'
+import { Flints, FLINT_GLB, KIND as FLINT, SPARK, SPARK_CAP, SPARK_M, SPARK_S, STRIKE, clickBuffer, sparkColor, strikeCatches } from './flint.js'
 import { CreatureNet } from './creature-net.js'
 import { taken } from './taken.js'
 import { Sky } from '../sky.js'
@@ -4374,7 +4374,6 @@ let sparks = null
 const flints = new Flints()
 // Every tool and valuable she can carry is lit as the world is, torches included: a cave has no sun or sky to light a stock Lambert.
 const patchTool = (m) => lighting.patch(m, { mode: 'vertex', cacheKey: 'v2-tools', torchFacing: true })
-patchTool(flints.material)
 // The valuables and the smith's tools (items.js), worn once at boot; their spots in the world are the room's.
 const items = new Items(loot, patchTool)
 // Resolves once every shipped item has worn its mesh (bootWorld).
@@ -4878,13 +4877,12 @@ async function propAtlas() {
 }
 
 async function bootWorld() {
-  // The flare gun's mesh, worn before the first room: a saved gun in a hand or the backpack is dressed as the room builds.
+  // The flare gun's and the flint's meshes, worn before the first room: a saved one in a hand or the backpack is dressed as the room builds.
   const flareGunMesh = loadCritterGlb(FLAREGUN_GLB, { origin: [0, 0, 0] })
+  const flintMesh = loadCritterGlb(FLINT_GLB, { origin: [0, 0, 0] })
   // The items' meshes land in the background; until one has, its kind dresses nothing (items.js), and a cave's veins wait for all of them.
   itemsLanded = Promise.all(Object.keys(ITEMS).filter((kind) => !ITEMS[kind].built).map((kind) => loadCritterGlb(itemUrl(kind), { origin: [0, 0, 0] }).then((asset) => { items.wear(kind, asset); if (paintBackpack) paintBackpack() })))
   itemsLanded.catch(reportRuntimeError)
-  const knife = buildKnife()
-  items.wearBuilt('knife', knife.geometry, knife.material)
   const key = buildKey()
   items.wearBuilt('key', key.geometry, key.material)
   scene.add(items.group)
@@ -4934,6 +4932,8 @@ async function bootWorld() {
   setupMark('world prep')
   flareGuns.wear(await flareGunMesh)
   patchTool(flareGuns.material)
+  flints.wear(await flintMesh)
+  patchTool(flints.material)
   setupMark('flare gun wait')
   await cardsLoad
   setupMark('cards wait')

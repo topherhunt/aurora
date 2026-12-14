@@ -326,7 +326,7 @@ export const PROPS = [
     id: 'flint',
     label: 'Flint & Steel',
     category: 'other',
-    // Held in her hand (flint.js): the striking edge points along the hand's -Z, and the spark leaves STRIKE metres in front of the origin. Until a pick is approved the world draws flint.js's boxes.
+    // Held in her hand (flint.js): the striking edge points along the hand's -Z, and the spark leaves STRIKE metres in front of the origin. The shipped public/gen-props/flint.glb came from TRELLIS, not this slot (design/43 "Adaptive collapse").
     sizeM: 0.1,
     aspectRatio: '4:3',
     description:
