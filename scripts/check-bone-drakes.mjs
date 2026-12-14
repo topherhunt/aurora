@@ -10,7 +10,7 @@
 
 import THREE from '../src/three-instance.js'
 import { Bones, bonesBankFrom } from '../src/v2/render/bones.js'
-import { BURIED, BoneDrakes, DOWN_S, DRAKE_URL, LEG_S, RESTS, RING_PER_M, TURN_RATE, WAKE_M, liftFor, overworld, sleepTint, wakeBit } from '../src/v2/render/bone-drakes.js'
+import { BURIED, BoneDrakes, DOWN_S, DOZE_S, DRAKE_URL, LEG_S, RESTS, RING_PER_M, TURN_RATE, WAKE_M, liftFor, overworld, sleepTint, wakeBit } from '../src/v2/render/bone-drakes.js'
 import { boneSites, caveWorld } from '../src/v2/render/cave-bones.js'
 import { planCave } from '../src/v2/caves/build.js'
 import { columnAt } from '../src/v2/caves/props.js'
@@ -151,11 +151,13 @@ check([...later.drakes.values()].filter((d) => d !== lc).every((d) => d.clip.sta
 console.log('\nthe wander')
 let jump = 0, turn = 0, far = 0, moved = 0, rested = 0, stood = 0, stand = 0, frames = 0
 const DT = 0.05
+// Her by day, near enough to see it: past its card's reach it would doze (DOZE_S), posed only once a beat.
+const WATCH = { x: home.x + 25, y: H + 1.6, z: home.z }
 // From the look's end, so the first leg is in it; the peer above left it at 4000, so it starts over.
 const T0 = 41 + wake + look
-drakes.update(DT, T0, FAR, 1)
+drakes.update(DT, T0, WATCH, 1)
 let px = c.x, pz = c.z, ph = c.heading
-run(drakes, T0 + DT, 3000, FAR, 1, DT, () => {
+run(drakes, T0 + DT, 3000, WATCH, 1, DT, () => {
   jump = Math.max(jump, Math.hypot(c.x - px, c.z - pz) / DT)
   turn = Math.max(turn, Math.abs(swing(ph, c.heading)) / DT)
   far = Math.max(far, Math.hypot(c.x - home.x, c.z - home.z))
@@ -174,24 +176,54 @@ check(Math.abs(c.off) < LEG_S, 'each on its own clock')
 
 console.log('\nknocked down')
 {
-  const tF = 3000.5, was = { x: c.x, z: c.z, h: c.heading }
+  const tF = 3000.5, struck = drakes._poseAt(c, tF), was = { x: struck.x, z: struck.z, h: struck.heading }
   drakes.fell(c.key, tF, 0)
   const owed = drakes.pending()
   check(owed.length === 1 && owed[0][7] === 'fell' && owed[0][1] === tF && owed[0][9] === 0, 'a blow tells the room it fell, when and facing what', JSON.stringify(owed[0]))
-  drakes.update(DT, tF + 0.1, FAR, 1)
+  drakes.update(DT, tF + 0.1, WATCH, 1)
   check(c.rise === 0 && c.clip === `wake-${c.rest}` && Math.hypot(c.x - was.x, c.z - was.z) < 1e-6, 'it lies where it was struck', `rise ${c.rise}`)
   check(drakes.awake([]).length === 0 || !drakes.awake([]).includes(c), 'and is no one\'s quarry while down')
   check(c.tint.equals(new THREE.Color(1, 1, 1)), 'keeping its own colour')
   const peer = make(drakes.loot)
-  peer.update(DT, tF + 1, FAR, 1)
+  peer.update(DT, tF + 1, WATCH, 1)
   peer.apply([c.key, 41, 0, 0, 0, 0, -1, 'wake', 'p'], tF + 1)
   peer.apply([...owed[0].slice(0, 8), 'p', 0], tF + 1)
   const pf = peer.drakes.get(c.key)
-  run(drakes, tF + 0.2, tF + DOWN_S + 30, FAR, 1, DT)
-  run(peer, tF + 1.05, tF + DOWN_S + 30, FAR, 1, DT)
+  run(drakes, tF + 0.2, tF + DOWN_S + 30, WATCH, 1, DT)
+  run(peer, tF + 1.05, tF + DOWN_S + 30, WATCH, 1, DT)
   check(c.rise === 1 && !c.clip.startsWith('rest') && !c.clip.startsWith('wake'), 'then gets up and walks on', c.clip)
   check(Math.hypot(c.x - was.x, c.z - was.z) <= c.ring + 1e-6, 'round the spot it fell')
   check(Math.hypot(pf.x - c.x, pf.z - c.z) < 1e-6 && pf.clip === c.clip, 'where a peer that heard of it sees it too', `${Math.hypot(pf.x - c.x, pf.z - c.z).toFixed(3)} m`)
+}
+
+console.log('\nout of her sight')
+{
+  let poses = 0, at = c.at
+  run(drakes, 3100, 3105 - 1e-6, FAR, 1, DT, () => { if (c.at !== at) poses++; at = c.at })
+  check(c.lod === LOD_RUNGS && poses >= 4 && poses <= 6, `past its card's reach it dozes, posed once a ${DOZE_S} s beat`, `${poses} poses in 5 s of ${DT} s frames`)
+  const b = Math.ceil(3110 + c.phase) - c.phase
+  run(drakes, b + 0.01, b + 0.4, FAR, 1, DT)
+  drakes.update(DT, b + 0.5, WATCH, 1)
+  const P = drakes._poseAt(c, b + 0.5)
+  check(c.lod < LOD_RUNGS && c.at === P.at && c.x === P.x && c.z === P.z, 'and is posed the frame she comes in sight of it, between its beats')
+  run(drakes, b + 0.55, b + 0.7, FAR, 1, DT)
+  const S = { ...drakes._poseAt(c, b + 0.9) }
+  drakes.fell(c.key, b + 0.9, 0)
+  const [a] = drakes.pending()
+  check(a[2] === S.x && a[4] === S.z && a[5] === S.heading, 'struck while dozing, it falls where it stands then, not where its last beat left it', `${Math.hypot(a[2] - S.x, a[4] - S.z).toFixed(3)} m off`)
+
+  // Asleep on its card: the pictures stand in for bakeCards, which needs a renderer.
+  const sd = make()
+  sd.pictures = { asleep: 0, standing: 1 }
+  sd.update(DT, 0, FAR, 1)
+  const s = [...sd.drakes.values()][0], eye = (m) => ({ x: s.home.x + m, y: H + 1.6, z: s.home.z })
+  let placed = 0, card = null, kept = true
+  const place = sd._place
+  sd._place = function (d, t) { if (d === s) placed++; return place.call(this, d, t) }
+  run(sd, 1, 4 - 1e-6, eye(8 * s.reach), 1, DT, () => { card ??= s.card; kept &&= s.card === card && card >= 0 })
+  check(s.lod === 3 && kept && placed <= 4, 'asleep on its card it dozes too, and keeps its card', `${placed} poses in 3 s, card ${card}`)
+  sd.update(DT, 4, eye(s.reach), 1)
+  check(s.lod < 3 && s.puppet !== null, 'and wakes from the doze the frame she comes near enough for its body')
 }
 
 console.log('\nin caves')

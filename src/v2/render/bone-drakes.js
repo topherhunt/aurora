@@ -67,9 +67,11 @@ const FADE_S = 0.4
 const STEPS = [1, LOD_STEP, LOD_STEP ** 2, LOD_STEP ** (CARD_RUNGS - 1)]
 const CARD_RUNG = 3
 const RUNGS = LOD_RUNGS
+// One past its card's reach, or asleep on its card, dozes: posed, cued and woken once a DOZE_S beat of the room's clock, each on its
+// own phase. Her eye cannot wake one that far, and a peer's anchor or a blow ends its doze at once (`_wake`).
+export const DOZE_S = 1
 
 const UP = new THREE.Vector3(0, 1, 0)
-const _n = new THREE.Vector3()
 const _q = new THREE.Quaternion()
 const _qt = new THREE.Quaternion()
 const _v = new THREE.Vector3()
@@ -227,6 +229,9 @@ export class BoneDrakes {
     if (!Array.isArray(h.ground)) throw new Error(`BoneDrakes: home ${h.key} has no ground colour`)
     return {
       key: h.key, home: h, hash, x: h.x, z: h.z, y: 0, heading: h.yaw, k, size: h.length, rest, place: p, bit,
+      restClip: `rest-${rest}`, wakeClip: `wake-${rest}`, reach: distAt(h.length, LOD_DEG), phase: (hash32(hash, 2, 9) / 4294967296) * DOZE_S, beat: null,
+      // The ground plane under `tiltOf`, the home it was measured at.
+      tilt: new THREE.Vector3(), tiltOf: null,
       speed: 0, clip: `rest-${rest}`, cycle: 1, at: 0, rise: 0,
       // The world second it woke, -Infinity woken before anyone here saw it, null asleep; `aim` the heading it turns to, `since` when this client learnt it.
       wakeT: null, aim: 0, since: 0, cued: 0, fallT: null,
@@ -242,6 +247,8 @@ export class BoneDrakes {
     c.aim = aim
     c.since = now
     c.cued = 0
+    // Posed on the next update, dozing or not.
+    c.beat = null
     const late = now - T
     while (c.cued < WAKE_CUES.length && late > WAKE_CUES[c.cued][0] + 0.3) c.cued++
   }
@@ -250,6 +257,8 @@ export class BoneDrakes {
   fell(key, now, aim) {
     const c = this.drakes.get(key)
     if (!c) throw new Error(`BoneDrakes.fell: no drake ${key} here`)
+    // A dozing one stands where its last beat put it.
+    this._place(c, now)
     const a = [key, now, c.x, c.y, c.z, c.heading, -1, 'fell', null, aim]
     this.outbox.push(a)
     this.falls.set(key, a)
@@ -369,12 +378,13 @@ export class BoneDrakes {
   }
 
   _poseAt(c, t) {
-    const P = _pose, D = this.durations, wake = D[`wake-${c.rest}`], look = D.look
+    const P = _pose
     P.speed = 0; P.rate = 1; P.x = c.home.x; P.z = c.home.z
-    if (c.wakeT === null) { P.clip = `rest-${c.rest}`; P.at = 0; P.heading = c.home.yaw; P.rise = 0; return P }
+    if (c.wakeT === null) { P.clip = c.restClip; P.at = 0; P.heading = c.home.yaw; P.rise = 0; return P }
+    const D = this.durations, wake = D[c.wakeClip], look = D.look
     const into = t - c.wakeT, hw = this._woke(c)
     if (into < wake) {
-      P.clip = `wake-${c.rest}`; P.at = Math.max(0, into); P.rise = smooth(into / wake)
+      P.clip = c.wakeClip; P.at = Math.max(0, into); P.rise = smooth(into / wake)
       const s = swing(c.home.yaw, hw)
       P.heading = c.home.yaw + Math.sign(s) * Math.min(Math.abs(s), TURN_RATE * Math.max(0, into - (wake - TURN_S)))
       return P
@@ -417,6 +427,15 @@ export class BoneDrakes {
     }
     const near = []
     for (const c of this.drakes.values()) {
+      const beat = Math.floor((now + c.phase) / DOZE_S)
+      if (beat === c.beat && (c.lod === RUNGS || (c.lod === CARD_RUNG && c.wakeT === null && c.card >= 0 && !c.puppet))) {
+        // Dozing between its beats: measured from where it last stood, it wakes from the doze the frame its rung changes.
+        if (her !== null) c.dist = Math.hypot(c.x - her.x, c.y - her.y, c.z - her.z)
+        if (ladderTier(c.reach, STEPS, RUNGS, c.dist, c.lod) === c.lod) {
+          if (c.card >= 0) c.drawn = this.frame
+          continue
+        }
+      }
       if (c.wakeT === null) {
         const a = this.anchored.get(c.key)
         if (a !== undefined) this._wake(c, a[0], a[1], now)
@@ -429,10 +448,11 @@ export class BoneDrakes {
         }
         if (c.wakeT !== null && this.falls.has(c.key)) this._fall(c, this.falls.get(c.key), now)
       }
+      c.beat = beat
       this._place(c, now)
       if (her !== null) c.dist = Math.hypot(c.x - her.x, c.y - her.y, c.z - her.z)
       this._cue(c, now)
-      c.lod = ladderTier(distAt(c.size, LOD_DEG), STEPS, RUNGS, c.dist, c.lod)
+      c.lod = ladderTier(c.reach, STEPS, RUNGS, c.dist, c.lod)
       if (c.lod < RUNGS) near.push(c)
       else this._release(c)
     }
@@ -484,9 +504,12 @@ export class BoneDrakes {
     _q.setFromAxisAngle(UP, c.heading)
     let y = c.y
     if (c.rise < 1) {
-      const g = this.ground, a = 0.4 * c.size, x = c.home.x, z = c.home.z
-      _n.set(g.heightAt(x - a, z) - g.heightAt(x + a, z), 2 * a, g.heightAt(x, z - a) - g.heightAt(x, z + a)).normalize()
-      _qt.setFromUnitVectors(UP, _n).slerp(IDENT, c.rise)
+      if (c.tiltOf !== c.home) {
+        const g = this.ground, a = 0.4 * c.size, x = c.home.x, z = c.home.z
+        c.tilt.set(g.heightAt(x - a, z) - g.heightAt(x + a, z), 2 * a, g.heightAt(x, z - a) - g.heightAt(x, z + a)).normalize()
+        c.tiltOf = c.home
+      }
+      _qt.setFromUnitVectors(UP, c.tilt).slerp(IDENT, c.rise)
       _q.premultiply(_qt)
       y += this.rests[c.rest].lift * c.k * (1 - c.rise)
     }
