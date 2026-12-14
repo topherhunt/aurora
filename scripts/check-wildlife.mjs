@@ -35,7 +35,7 @@ import * as THREE from 'three'
 import fs from 'node:fs'
 import {
   Wildlife, SPECIES, CLIPS, ONE_SHOT, PLANTED, GRIP, LAIN, TILE, RADIUS, DENSITY, MAX, NIGHT_REST, PUPPETS, MAX_SLOPE, SNOW_MARGIN, TETHER_M, TURN_RATE, CARD_BODY_M, PROBE_EVERY, CARD_EVERY,
-  LURE_M, LURE_FORGET_M, RESUME_M, FACE_M, SAMPLE_M, ANCHOR_S, ANCHOR_STALE_S, FLEE_M, STARTLE_S, FLEE_CLEAR_M, FLEE_S, SHY_M, FEAR, MAD, BUTT, LOST, WAIT, FOX_IDLE, CAVE_LEAD,
+  LURE_M, LURE_FORGET_M, RESUME_M, FACE_M, HAND_S, SAMPLE_M, ANCHOR_S, ANCHOR_STALE_S, FLEE_M, STARTLE_S, FLEE_CLEAR_M, FLEE_S, SHY_M, FEAR, MAD, BUTT, LOST, WAIT, FOX_IDLE, CAVE_LEAD,
 } from '../src/v2/render/wildlife.js'
 import { MEAL } from '../src/v2/eating.js'
 import { CARD_RUNGS, CRITTER_GLB, CULL_KEEP, LOD_DEG, LOD_HYSTERESIS, LOD_RUNGS, LOD_STEP, critterTier, cullRange, forgetRange, lodReach, setTierTint } from '../src/v2/render/critters.js'
@@ -927,9 +927,12 @@ const differ = (p, q) => {
     k.pending()
     toFace(carrot)
     seen = new Set()
+    const offered = timeOf(k)
     for (let f = 0; f < 8 * 60 && c.live?.mode !== 'tame'; f++) run(1 / 60, [carrot], seen)
     const said = k.voices([])
+    const waited = timeOf(k) - offered
     check(c.live?.mode === 'tame' && eaten.length === 1 && eaten[0] === carrot && c.act === 'eat' && c.lure === null, `${key}: her own carrot at its face, it eats it out of her hand and is tame`, `${c.act}/${c.clip}; ${eaten.length} eaten`)
+    check(seen.has('beg/eat-loop') && waited > HAND_S - TICK_S && waited < HAND_S + 0.5, `${key}: but only once she has held it there ${HAND_S} s, nosing it till then`, `${[...seen].join(' ')} in ${waited.toFixed(2)} s`)
     check(said.length === 1 && said[0].sound === sp.call.sound && said[0].rate >= sp.call.rate[0] && said[0].rate <= sp.call.rate[1] && Math.abs(said[0].x - c.sx) < 1, `${key}: with a contented ${sp.call.sound} from where it stands`, JSON.stringify(said))
     run(2 / 60, [])
     check(k.pending().some((a) => a[7] === 'tame' && a[8] === null), `${key}: and the room hears it tame at once`)
@@ -980,6 +983,18 @@ const differ = (p, q) => {
     k.dispose()
   }
 
+  // A fox runs from her, but not from her with a fish: she walks up from past FLEE_M and it comes to her.
+  {
+    const v = make(7, { walk: plain, water: noWater })
+    v.place(0, 0)
+    const f = beside(v, 'fox')
+    still(v, f, 'rest', 'lie')
+    const fish = { kind: 'fish', x: f.sx + FLEE_M + 1, y: f.y + 1, z: f.sz, by: null }
+    const modes = new Set()
+    for (let i = 0; i < 4 * 60; i++) { fish.x -= 1 / 60; step(v, fish.x, f.y + 1.6, fish.z, dt, [fish]); modes.add(f.live?.mode ?? 'score') }
+    check(!modes.has('flee') && f.live?.mode === 'lure', `a fox she walks up to from ${FLEE_M + 1} m with a fish in her hand is curious and does not run`, [...modes].join(' '))
+    v.dispose()
+  }
   // A fox is not wary: it wants a fish or a crab, and comes to its own standoff for one.
   const h = make(7, { walk: plain, water: noWater })
   h.place(0, 0)
@@ -1421,6 +1436,21 @@ const differ = (p, q) => {
     const hx = apron.x + 4 + 0.8 * 12
     check(worstY < 0.05 && Math.abs(fox.sx - (hx + CAVE_LEAD.ahead)) < 1.5 && Math.abs(hare.sx - (hx - CAVE_LEAD.ahead)) < 1.5 && calls >= 2, `under, they stand on the cave floor, the fox ${CAVE_LEAD.ahead} m on along the way to treasure and the hare ${CAVE_LEAD.ahead} m back along the way out, calling now and then`, `fox ${(fox.sx - hx).toFixed(1)} m, hare ${(hare.sx - hx).toFixed(1)} m off her; ${calls} fox calls; floor off by ${worstY.toFixed(2)}`)
     check(stag.live?.mode === 'tame' && !stag.under && Math.abs(stag.y - GROUND) < 0.05 && stagFar < KEEP_UP.m, 'her stag waits by the mouth, tame, on the ground above, never warped down to her', `${stag.live?.mode}, ${stagFar.toFixed(1)} m off the mouth at worst, y ${stag.y.toFixed(1)}`)
+    const pets = a.cavePets([])
+    check(pets.length === 2 && pets.some((p) => p.key === fox.key && p.kind === 'fox') && pets.some((p) => p.key === hare.key && p.kind === 'hare' && p.y === hare.y), 'under, her fox and hare are listed for the cave\'s Rumpuses to see, her stag not', pets.map((p) => p.kind).join(' '))
+    // A chimeskink by the hare it lets be; a Rumpus it bolts from.
+    let shunned = false
+    const stay = (s) => { shunned = false; for (let f = 0; f < s / dt; f++) { a.her.update(hx, apron.z, 1, 0, timeOf(a)); step(a, hx, CY + 1.6, apron.z, dt); shunned ||= hare.live.react === 'shun' } }
+    a.cavers = { prey: [{ x: hare.sx - 2, z: hare.sz }], curious: [], dread: [], spiders: [] }
+    stay(1)
+    const calm = !shunned
+    const rumpus = { x: hare.sx - 3, z: hare.sz }
+    a.cavers = { prey: [], curious: [rumpus], dread: [], spiders: [] }
+    const from = Math.hypot(hare.sx - rumpus.x, hare.sz - rumpus.z)
+    stay(2)
+    const to = Math.hypot(hare.sx - rumpus.x, hare.sz - rumpus.z)
+    check(calm && shunned && to > from + 1.5, 'under, her hare lets a chimeskink be and bolts from a Rumpus', `${calm ? 'calm' : 'shied'} by the chimeskink, ${shunned ? 'shied' : 'calm'} by the Rumpus, ${from.toFixed(1)} -> ${to.toFixed(1)} m`)
+    a.cavers = null
     a.goUp({ x: apron.x, y: GROUND, z: apron.z }, -1, 0, timeOf(a))
     for (let f = 0; f < 10; f++) step(a, apron.x, GROUND + 1.6, apron.z, dt)
     check(!fox.under && !hare.under && a.cave === null && [fox, hare].every((c) => Math.abs(c.y - GROUND) < 0.05 && Math.hypot(c.sx - apron.x, c.sz - apron.z) < CAVE_LEAD.door + 2), 'she surfaces and they come up behind her, on the ground again', `fox ${Math.hypot(fox.sx - apron.x, fox.sz - apron.z).toFixed(1)} m off at ${fox.y.toFixed(2)}`)

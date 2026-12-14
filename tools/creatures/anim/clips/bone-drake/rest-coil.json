@@ -1,0 +1,88 @@
+{
+  "kind": "pose",
+  "crouch": 0.04,
+  "limits": {
+    "hipLimit": 1.8,
+    "fold": 2.9
+  },
+  "note": "Dormant, perfectly still: wound tight with its snout under the tail tip, sunk deeper than the curl so only the arch of the spine and ribs shows. wake-coil starts from this pose; settle-coil ends on it.",
+  "samples": 2,
+  "keys": [
+    {
+      "t": 0,
+      "pose": {
+        "root": {
+          "lift": -0.72,
+          "roll": -0.08
+        },
+        "spine": {
+          "yaw": -1.6,
+          "pitch": 0.15
+        },
+        "head": {
+          "yaw": -1.9,
+          "pitch": 0.7
+        },
+        "tail": {
+          "yaw": 4,
+          "pitch": -0.2
+        },
+        "legs": {
+          "frontLeft": {
+            "fore": -0.3,
+            "lat": -0.3
+          },
+          "frontRight": {
+            "fore": -0.2,
+            "lat": -0.35
+          },
+          "hindLeft": {
+            "fore": 0.12,
+            "lat": -0.1
+          },
+          "hindRight": {
+            "lat": 0.05
+          }
+        }
+      }
+    },
+    {
+      "t": 2,
+      "pose": {
+        "root": {
+          "lift": -0.72,
+          "roll": -0.08
+        },
+        "spine": {
+          "yaw": -1.6,
+          "pitch": 0.15
+        },
+        "head": {
+          "yaw": -1.9,
+          "pitch": 0.7
+        },
+        "tail": {
+          "yaw": 4,
+          "pitch": -0.2
+        },
+        "legs": {
+          "frontLeft": {
+            "fore": -0.3,
+            "lat": -0.3
+          },
+          "frontRight": {
+            "fore": -0.2,
+            "lat": -0.35
+          },
+          "hindLeft": {
+            "fore": 0.12,
+            "lat": -0.1
+          },
+          "hindRight": {
+            "lat": 0.05
+          }
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,25 @@
+{
+  "note": "The prowl: a deliberate lateral-sequence walk, three feet down, head low and level, the long tail swinging opposite the hips.",
+  "duration": 1.4,
+  "samples": 32,
+  "stride": 0.5,
+  "stepHeight": 0.12,
+  "duty": 0.66,
+  "crouch": 0.04,
+  "toeOff": 0.3,
+  "phases": {
+    "hindLeft": 0,
+    "frontLeft": 0.25,
+    "hindRight": 0.5,
+    "frontRight": 0.75
+  },
+  "bodyBob": 0.015,
+  "bodySway": 0.015,
+  "spineYaw": 0.14,
+  "spineRoll": 0.04,
+  "headPitch": 0.05,
+  "headBob": 0.04,
+  "headYaw": 0.06,
+  "tailSway": 0.4,
+  "tailLift": 0.05
+}

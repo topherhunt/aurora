@@ -175,12 +175,12 @@ export const CLIPS = ['idle', 'walk', 'run', 'sit', 'idle-sit', 'wave', 'beckon'
 
 const LOD_TIERS = LOD_RUNGS
 // The scream each body's voice gives as it flees a dragon (ambience.js SOUNDS).
-const VOICE = {
+export const VOICE = {
   blacksmith: 'man', shepherd: 'man', woodcutter: 'man', hunter: 'man', miner: 'man', trapper: 'man', skald: 'man', guard: 'man', jarlsthane: 'man',
   alchemist: 'woman', innkeeper: 'woman', farmer: 'woman', fisherman: 'woman', herbalist: 'woman', thief: 'woman', healer: 'woman', shieldmaiden: 'woman', battlemage: 'woman',
   'child-villager-2': 'child',
 }
-const SCREAMS = { man: ['humanScreamMan1', 'humanScreamMan2'], woman: ['humanScreamWoman1', 'humanScreamWoman2'], child: ['humanScreamChild1', 'humanScreamChild2'] }
+export const SCREAMS = { man: ['humanScreamMan1', 'humanScreamMan2'], woman: ['humanScreamWoman1', 'humanScreamWoman2'], child: ['humanScreamChild1', 'humanScreamChild2'] }
 for (const b of TRADES.bodies) if (!VOICE[b]) throw new Error(`Townsfolk: ${b} has no scream voice`)
 const STEP_S = 2
 const ROSTER_URL = 'creatures/avatars.json'
@@ -1307,6 +1307,8 @@ export class Townsfolk {
     this.fed = new Map()
     // Her lure held to a townsperson's mouth, and for how long (_offer).
     this.offer = { lure: null, c: null, t: 0 }
+    // The folk of the town house she is in (TownResidents), fed as the drawn ones are; null outdoors.
+    this.inside = null
     // The meals eaten here and heard from the room since the last drainAte, `{ t, id, react, hurt, until }`.
     this.ate = []
     // Whether the tied striders near her strike at her from their rails (madden).
@@ -2265,13 +2267,14 @@ export class Townsfolk {
     return true
   }
 
-  /** Her lure in `lures` held to a drawn townsperson's mouth for TOWNSFOLK.meal.holdS, eaten (`feed`) and its meal had (_ate) and owed the room. */
+  /** Her lure in `lures` held to a drawn or indoor (this.inside) townsperson's mouth for TOWNSFOLK.meal.holdS, eaten (`feed`) and its meal had (_ate) and owed the room. */
   _offer(lures, dt) {
     const M = TOWNSFOLK.meal, o = this.offer
     let lure = null, to = null
     for (const l of lures) {
       if (l.by !== null || !MEAL_KINDS.has(l.kind)) continue
-      to = this.shown.find((c) => c.fedKey !== null && c.flee === null && Math.hypot(l.x - c.pose.x, l.y - c.pose.y - c.size * c.grow * M.mouthUp, l.z - c.pose.z) < M.mouth * c.grow) ?? null
+      const at = (c) => c.fedKey !== null && c.flee === null && Math.hypot(l.x - c.pose.x, l.y - c.pose.y - c.size * c.grow * M.mouthUp, l.z - c.pose.z) < M.mouth * c.grow
+      to = this.shown.find(at) ?? (this.inside === null ? null : this.inside.all.find(at) ?? null)
       if (to !== null) { lure = l; break }
     }
     if (to === null || to !== o.c || lure !== o.lure) {
@@ -2316,6 +2319,20 @@ export class Townsfolk {
     const u = t - s.at
     if (u < M.sizeS) return s.from * (s.to / s.from) ** clamp(u / M.easeS, 0, 1)
     return s.to * (1 / s.to) ** clamp((u - M.sizeS) / M.easeS, 0, 1)
+  }
+
+  /** Townsperson `key`'s meals as they show on it now, written into `into`: `grow`, `red`, `still` whether held in a flinch, `wonderAt` when its wonder began while it lasts else null, `scare` (_ate) while it lasts else null, and `now`; null when never fed. */
+  fedNow(key, into) {
+    const f = this.fed.get(key)
+    if (f === undefined) return null
+    const M = TOWNSFOLK.meal, now = this.now, flinch = this._flinched(f, now)
+    into.now = now
+    into.grow = this._grown(f, now)
+    into.red = redAt(flinch, now)
+    into.still = now - flinch < M.stillS
+    into.wonderAt = now - f.wonder < M.wonderS ? f.wonder : null
+    into.scare = f.scare !== null && now < f.scare.at + M.scareS ? f.scare : null
+    return into
   }
 
   /** When at or before `t` it last flinched: its hurt, or its poison's latest beat. */

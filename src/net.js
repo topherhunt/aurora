@@ -104,6 +104,8 @@ export class Netplay {
     this.flames = []
     // The cave caps' bursts peers have set off since the last drain, `[id, room, x, y, z, ageMs]` each.
     this.bursts = []
+    // The meals peers have held to her mouth since the last drain, `[id, to, kind, name, glow, ageMs]` each (v2/main.js feedPeers).
+    this.feeds = []
     // The trust peers have told since the last drain, `[village, villager, player]` each (v2/trust.js).
     this.trust = []
     // The chalk strokes peers have drawn since the last drain, `[system, id, player, points]` each (v2/caves/chalk.js).
@@ -147,6 +149,7 @@ export class Netplay {
       if (Array.isArray(message.recalls)) this.recalls.push(...message.recalls)
       if (Array.isArray(message.flames)) this.flames.push(...message.flames)
       if (Array.isArray(message.bursts)) this.bursts.push(...message.bursts)
+      if (Array.isArray(message.feeds)) this.feeds.push(...message.feeds)
       if (Array.isArray(message.trust)) this.trust.push(...message.trust)
       if (Array.isArray(message.chalk)) this.chalk.push(...message.chalk)
       if (Array.isArray(message.loot)) this.loot.push(...message.loot)
@@ -224,6 +227,13 @@ export class Netplay {
   sendBurst(burst) {
     if (!this.socket || this.socket.readyState !== WebSocket.OPEN) return false
     this.socket.send(JSON.stringify({ version: 1, type: 'burst', burst }))
+    return true
+  }
+
+  // A meal she held to a peer's mouth, for that peer to eat. False when there is no relay to tell, and she keeps it.
+  sendFeed(feed) {
+    if (!this.socket || this.socket.readyState !== WebSocket.OPEN) return false
+    this.socket.send(JSON.stringify({ version: 1, type: 'feed', feed }))
     return true
   }
 

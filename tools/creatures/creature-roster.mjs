@@ -415,6 +415,16 @@ const ANIMALS = [
     description:
       'a dog-sized sprawling salamander in sunset red-orange with teal spots, a wide grinning maw, a huge tropical-bird crest and a feathered tail fan',
   },
+  {
+    id: 'bone-drake',
+    label: 'Bone Drake',
+    rigType: 'quadruped',
+    sizeM: 4,
+    texPx: 256,
+    // Meshed by TRELLIS.2 (candidate 5) and rigged by hand (rig-bone-drake.mjs).
+    description:
+      'the walking skeleton of a wingless four-legged dragon, bare thick ivory bones, a long horned skull, a deep ribcage and a long tapering tail',
+  },
 ]
 
 // --- the village -------------------------------------------------------------

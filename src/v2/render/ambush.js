@@ -1,4 +1,4 @@
-// A cave cap's ambush eaten above ground (eating.js, main.js eatFrom): DREAPER.ambush.n dreapers called up pathM off from where she ate, closing on her over the ground, keeping by her until homeS, then walking off and fading. The eater's client relays a mark of where she stands every AMBUSH.markS (`da:<call>,<n>`, mode 'mark'); every client walks the same crew from the same marks at a fixed step (`_sim`), so the room sees one ambush. The look is the cave dreapers' own asset (render/dreapers.js), lent by `asset()`.
+// A cave cap's ambush eaten above ground (eating.js, main.js eatMeal): DREAPER.ambush.n dreapers called up pathM off from where she ate, closing on her over the ground, keeping by her until homeS, then walking off and fading. The eater's client relays a mark of where she stands every AMBUSH.markS (`da:<call>,<n>`, mode 'mark'); every client walks the same crew from the same marks at a fixed step (`_sim`), so the room sees one ambush. The look is the cave dreapers' own asset (render/dreapers.js), lent by `asset()`.
 
 import THREE from '../../three-instance.js'
 import { hash32, swing } from '../../sim/score.js'

@@ -543,7 +543,17 @@ export function exteriorGeometry(lay, { warp = true, full = true, glow = null } 
     if (e.flight) flight(m, e.flight, m.tint(STONE.wall))
     if (e.bridge) bridge(m, e.bridge, m.tint(STONE.wall))
     m.with(WOOD_SLOT, () => {
-      if (e.ladder) { const { x, z, k } = e.ladder, r = LADDER.lid; m.box(x - r, (k + 1) * H, z - r, x + r, (k + 1) * H + 0.2, z + r, m.tint(DARKWOOD)) }
+      if (!e.ladder) return
+      // The roof hatch: the trap door the ladder's inside shows (planks in a frame, two iron straps, a ring), turned to the ladder the same way.
+      const { x, z, k, ux, uz } = e.ladder, r = LADDER.lid, y = (k + 1) * H, i = r - 0.04
+      const bar = (u0, u1, w0, w1, y0, y1, col) => {
+        const q = [[u0, w0], [u1, w0], [u1, w1], [u0, w1]].map(([u, w]) => [x - u * uz - w * ux, z + u * ux - w * uz])
+        m.hexa(q.map(([a, b]) => [a, y0, b]).concat(q.map(([a, b]) => [a, y1, b])), col)
+      }
+      bar(-r, r, -r, r, y, y + 0.17, m.tint(DARKWOOD))
+      bar(-i, i, -i, i, y + 0.17, y + 0.2, PLANK)
+      for (const w of [-0.5, 0.5]) bar(-i, i, w * i - 0.03, w * i + 0.03, y + 0.2, y + 0.215, IRON)
+      bar(-0.05, 0.05, -0.07, -0.04, y + 0.2, y + 0.23, IRON)
     }, true)
   }
   // The summit chest, open: its lid stands up behind it.

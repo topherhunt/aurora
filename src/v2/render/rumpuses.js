@@ -1,9 +1,10 @@
-// The Rumpus (design/48-cave-creatures.md): at most one a cave, a dog-sized parrot of a salamander that patrols its gems, follows whoever it meets, badly, and every few seconds picks a beat: a lecture, a lap of the walls, play, a squawk, now and then a snap. A gem taken near it gets a glare, a second a headbutt and one grabbed back; a gem given, a gift fetched; a cut, a theatrical death, then a sulk overhead dropping pebbles. Stepped on the rock as chimeskinks.js steps its own, every TICK_S. The cave's host (cave-host.js) makes every choice that turns on a player, a gaze or a gem and sends its state; a peer steps it between anchors and tells the room of a cut or a gift itself, and the client whose player it strikes or robs takes the blow.
+// The Rumpus (design/48-cave-creatures.md): at most one a cave, a dog-sized parrot of a salamander that patrols its gems, follows whoever it meets, badly, and every few seconds picks a beat: a lecture, a lap of the walls, play, a squawk, now and then a snap. A tame fox it noses up to; a tame hare it chases, to play. A gem taken near it gets a glare, a second a headbutt and one grabbed back; a gem given, a gift fetched; a cut, a theatrical death, then a sulk overhead dropping pebbles. Stepped on the rock as chimeskinks.js steps its own, every TICK_S. The cave's host (cave-host.js) makes every choice that turns on a player, a gaze or a gem and sends its state; a peer steps it between anchors and tells the room of a cut or a gift itself, and the client whose player it strikes or robs takes the blow.
 
 import THREE from '../../three-instance.js'
 import { lazyLoad } from '../lazy-load.js'
 import { mulberry32, mulberry32s } from '../../sim/mathx.js'
 import { snap } from '../creature-net.js'
+import { keyHash } from '../../sim/score.js'
 import { CaveAnchors, CaveHost, FRESH_S, GUESS_S, LAG_MAX_S, RESEND_S, SNAP_M, caveKey, checkAnchor, easing, localPlayers, parseCaveKey } from '../cave-host.js'
 import { rayRock } from '../caves/chalk.js'
 import { columnAt } from '../caves/props.js'
@@ -52,6 +53,12 @@ export const RUMPUS = {
   hangS: 4,
   faceM: 1.5,
   playS: [5, 8],
+  // A tame fox in view within noticeM it walks to noseM of and stares at for noseS; a tame hare it runs after for rompS, a hop or a play whenever within playM of it. Then neither again for petRestS.
+  noseM: 1.5,
+  noseS: [16, 20],
+  playM: 1.2,
+  rompS: [8, 12],
+  petRestS: 20,
   // A gem in its player's hand within begM (more for a greedy one) draws it; within feedM of its head it is given, and a gift is fetched for fetchS.
   begM: 3,
   feedM: 0.4,
@@ -176,6 +183,7 @@ class Rumpus {
     this.met = false
     this.taken = 0
     this.takenAt = -Infinity
+    this.petFree = 0
     this.lastBeat = 0
     // Counters, mod 16, that every client compares: blows struck (the last a snap or not), gems grabbed, cuts and gifts.
     this.blows = 0
@@ -216,6 +224,8 @@ export class Rumpuses {
     this.cave = cave ?? new CaveHost()
     this.host = true
     this.players = []
+    // The tame foxes and hares in her cave this frame, cave-local: { who, kind, x, y, z }, `who` the keyHash of its key, held in a Rumpus's `who` while it is after one.
+    this.pets = []
     this.anchors = new CaveAnchors()
     // Every peer's [cuts, gifts] tally heard, by key; hers by key, and those she has not sent.
     this.tallies = new Map()
@@ -381,7 +391,8 @@ export class Rumpuses {
   // -- the sim ----------------------------------------------------------------
 
   /** `dt` seconds on: `eye` her eye and `feet` the height of her feet, world metres; `lures` the room's hands' things (Hands.lures, hers with `by` null), `feed(lure)` hands one of hers over, returning its record or null; `gazes` each player's head, world: [{ by (netplay id, null hers), x, y, z, fx, fy, fz, ux, uy, uz }]. */
-  update(dt, eye, feet, { lures, feed, gazes }) {
+  /** `pets` the tame foxes and hares in caves, world: [{ key, kind, x, y, z }], y its feet. */
+  update(dt, eye, feet, { lures, feed, gazes, pets }) {
     if (this.draw && !this.loaded) this.lazy.want()
     this.now += dt
     if (this.plan === null) return
@@ -393,6 +404,8 @@ export class Rumpuses {
     const players = localPlayers(this.cave, this.oy, this.players)
     this.lures = lures
     this.feed = feed
+    this.pets.length = 0
+    for (const p of pets) this.pets.push({ who: keyHash(p.key), kind: p.kind, x: p.x, y: p.y - this.oy, z: p.z })
     if (this.host) this._watch(gazes)
     const awake2 = RUMPUS.awakeM ** 2
     for (const s of this.list) {
@@ -448,6 +461,12 @@ export class Rumpuses {
     return null
   }
 
+  _pet(who) {
+    if (who === null) return null
+    for (const p of this.pets) if (p.who === who) return p
+    return null
+  }
+
   _owner(l) {
     return l.by === null ? this.cave.me : this.cave.whoOf(l.by)
   }
@@ -493,6 +512,20 @@ export class Rumpuses {
   _decide(s) {
     const C = RUMPUS, now = this.now
     if (s.taken > 0 && now - s.takenAt > C.takenS) s.taken = 0
+    if ((s.state === 'patrol' || s.state === 'rest' || s.state === 'follow') && now >= s.petFree) {
+      let pet = null, bd = C.noticeM
+      for (const p of this.pets) {
+        const d = Math.hypot(p.x - s.p[0], p.y - s.p[1], p.z - s.p[2])
+        if (d < bd && this._sees(s, { x: p.x, y: p.y + 0.3, z: p.z })) { bd = d; pet = p }
+      }
+      if (pet !== null) {
+        s.who = pet.who
+        s.state = pet.kind === 'hare' ? 'romp' : 'nose'
+        s.until = now + between(this.rand, pet.kind === 'hare' ? C.rompS : C.noseS)
+        this._go(s, pet.kind === 'hare' ? 'squawk' : 'tilt')
+        return
+      }
+    }
     if (s.state === 'patrol' || s.state === 'rest') {
       let seen = null, bd = C.noticeM
       for (const p of this.players) {
@@ -596,6 +629,25 @@ export class Rumpuses {
       case 'nodback':
         if (now >= s.until) this._follow(s)
         return
+      case 'nose':
+      case 'romp': {
+        const pet = this._pet(s.who)
+        if (pet === null || now >= s.until) {
+          if (host) { s.who = null; s.petFree = now + C.petRestS; this._patrol(s) }
+          return
+        }
+        s.face = this._toward(s, pet.x, pet.y, pet.z)
+        if (ONE_SHOT.has(s.clip) && now - s.clipAt < this._len(s.clip)) return
+        const nose = s.state === 'nose'
+        if (Math.hypot(pet.x - s.p[0], pet.y - s.p[1], pet.z - s.p[2]) <= (nose ? C.noseM : C.playM)) {
+          if (s.clip === 'walk' || s.clip === 'run' || ONE_SHOT.has(s.clip)) this._go(s, nose ? (s.rand() < 0.5 ? 'tilt' : 'stare') : (s.rand() < 0.6 ? 'play' : 'hop'))
+          return
+        }
+        s.h = s.face
+        this._go(s, nose ? 'walk' : 'run')
+        this._move(s, s.mps * TICK_S)
+        return
+      }
       default:
     }
     // Every state below is about its player.

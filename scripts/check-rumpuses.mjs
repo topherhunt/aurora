@@ -54,12 +54,12 @@ const make = (plan, cave = null) => {
 const plan = plans.find((p) => rumpusHomes(p).length > 0)
 const home = rumpusHomes(plan)[0]
 /** `seconds` of frames with her eye at `eye` (world) and `gaze(s, t)` her head's { fx, fy, fz, ux, uy, uz } or null for looking away; `each(s, t)` after every frame. */
-function run(r, seconds, eye, { gaze = null, lures = [], feed = () => null, each = null, until = null } = {}) {
+function run(r, seconds, eye, { gaze = null, lures = [], feed = () => null, each = null, until = null, pets = [] } = {}) {
   const s = r.list[0]
   for (let t = 0; t < seconds; t += DT) {
     const fx = s.p[0] - eye.x, fz = s.p[2] - eye.z, n = Math.hypot(fx, fz) || 1
     const g = gaze?.(s, t) ?? { fx: -fx / n, fy: 0, fz: -fz / n, ux: 0, uy: 1, uz: 0 }
-    r.update(DT, eye, eye.y - 1.6, { lures, feed, gazes: [{ by: null, x: eye.x, y: eye.y, z: eye.z, ...g }] })
+    r.update(DT, eye, eye.y - 1.6, { lures, feed, gazes: [{ by: null, x: eye.x, y: eye.y, z: eye.z, ...g }], pets })
     each?.(s, t)
     if (until?.(s, t)) return t
   }
@@ -168,6 +168,38 @@ const states = (r, seconds, eye, opts = {}) => { const seen = new Set(); run(r, 
   check(drops.length > 0 && drops.every((d) => d.kind === 'pebble'), 'sulking, it drops pebbles', `${drops.length}`)
 }
 
+// A tame fox in view: it walks up and stares. A tame hare: it runs after it and plays, then gives up and lets pets be a while. Each pet stands where the patrolling Rumpus walked a floor, so on its rock; a lump between them can stall it, so most of four spots must work.
+{
+  const away = at(home.x, home.z, home.y + 20)
+  const patrolled = () => { const r = make(plan); run(r, 40, away); run(r, 60, away, { until: (s) => s.n[1] > 0.9 }); return r }
+  const base = make(plan), trail = []
+  run(base, 40, away, { each: (s) => { if (s.n[1] > 0.9) trail.push([...s.p]) } })
+  run(base, 60, away, { until: (s) => s.n[1] > 0.9 })
+  const s0 = base.list[0], spots = trail.filter((p) => { const d = Math.hypot(p[0] - s0.p[0], p[1] - s0.p[1], p[2] - s0.p[2]); return d > 3 && d < 7 && base._sees(s0, { x: p[0], y: p[1] + 0.3, z: p[2] }) })
+  const picks = [0.2, 0.4, 0.6, 0.8].map((f) => spots[Math.floor(f * spots.length)])
+  for (const kind of ['fox', 'hare']) {
+    const want = kind === 'fox' ? 'nose' : 'romp', near = kind === 'fox' ? RUMPUS.noseM : RUMPUS.playM, end = (kind === 'fox' ? RUMPUS.noseS : RUMPUS.rompS)[1] + 1
+    let good = 0, rested = 0, last = ''
+    for (const spot of picks) {
+      const r = patrolled(), pet = { key: `${kind}:test`, kind, x: spot[0], y: spot[1] + OY, z: spot[2] }
+      const clips = new Set(), seen = new Set()
+      let closest = Infinity
+      run(r, end, away, { pets: [pet], each: (s) => {
+        seen.add(s.state); clips.add(s.clip)
+        closest = Math.min(closest, Math.hypot(spot[0] - s.p[0], spot[1] - s.p[1], spot[2] - s.p[2]))
+      } })
+      const did = kind === 'fox' ? clips.has('walk') && (clips.has('stare') || clips.has('tilt')) : clips.has('run') && (clips.has('play') || clips.has('hop'))
+      if (seen.has(want) && closest <= near + 0.3 && did) good++
+      last = `${[...seen].join(' ')}; ${[...clips].join(' ')}; ${closest.toFixed(2)} m`
+      const again = new Set()
+      run(r, RUMPUS.petRestS - 2, away, { pets: [pet], each: (s) => again.add(s.state) })
+      if (r.list[0].who === null && !again.has(want)) rested++
+    }
+    check(spots.length >= 4 && good >= 3, kind === 'fox' ? 'a tame fox in view: it walks up to it and stares' : 'a tame hare in view: it runs after it and plays', `${good} of 4; last ${last}`)
+    check(rested === 4, `after its time it gives the ${kind} up and lets it be for petRestS`, `${rested} of 4`)
+  }
+}
+
 // Two clients: A the host, B a peer.
 {
   const ids = { a: 'aaaa', b: 'bbbb' }
@@ -175,6 +207,7 @@ const states = (r, seconds, eye, opts = {}) => { const seen = new Set(); run(r, 
   const A = make(plan, new CaveHost()), B = make(plan, new CaveHost())
   let t = 0, longest = 0, fields = 0
   const lures = { a: [], b: [] }, fed = { a: 0, b: 0 }
+  let pets = []
   const drained = { a: [], b: [] }
   function frame(pa, pb) {
     t += DT
@@ -183,8 +216,8 @@ const states = (r, seconds, eye, opts = {}) => { const seen = new Set(); run(r, 
     B.cave.set(who.b, false, players, t)
     const look = { fx: 0, fy: 0, fz: 1, ux: 0, uy: 1, uz: 0 }
     const gazes = [{ by: null, ...pa, ...look }, { by: ids.b, ...pb, ...look }]
-    A.update(DT, pa, pa.y - 1.6, { lures: lures.a, feed: () => null, gazes })
-    B.update(DT, pb, pb.y - 1.6, { lures: lures.b, feed: (l) => { fed.b++; l.x = 1e4; return { kind: l.kind, count: 1 } }, gazes: [{ by: null, ...pb, ...look }] })
+    A.update(DT, pa, pa.y - 1.6, { lures: lures.a, feed: () => null, gazes, pets })
+    B.update(DT, pb, pb.y - 1.6, { lures: lures.b, feed: (l) => { fed.b++; l.x = 1e4; return { kind: l.kind, count: 1 } }, gazes: [{ by: null, ...pb, ...look }], pets })
     const sa = [], sb = []
     A.pending(sa); B.pending(sb)
     for (const a of [...sa, ...sb]) {
@@ -223,6 +256,16 @@ const states = (r, seconds, eye, opts = {}) => { const seen = new Set(); run(r, 
     fetched = A.list[0].state === 'fetch' || A.list[0].state === 'return'
   }
   check(fed.b === 1 && fetched && (A.list[0].gifts & 15) === 1, 'B\'s gem given is counted on A, which sends it fetching', `fed ${fed.b}, gifts ${A.list[0].gifts}`)
+  // B's hare at B's feet: A sends it romping, and B sees the same romp in the same place.
+  pets = [{ key: 'hare:b', kind: 'hare', x: pb.x, y: pb.y - 1.6, z: pb.z }]
+  let romped = false, apart = 0
+  for (let i = 0; i < 20 * 60 && !romped; i++) { frame(pa, pb); romped = A.list[0].state === 'romp' }
+  for (let i = 0; i < 20 * 6 && romped; i++) {
+    frame(pa, pb)
+    apart = Math.max(apart, Math.hypot(A.list[0].p[0] - B.list[0].p[0], A.list[0].p[1] - B.list[0].p[1], A.list[0].p[2] - B.list[0].p[2]))
+  }
+  check(romped && B.list[0].state === 'romp' && apart < 1, 'B\'s hare: A sends it romping, and B sees it romp within a metre of where A has it', `${A.list[0].state} ${B.list[0].state}, ${apart.toFixed(2)} m`)
+  pets = []
   // B's cut: counted on A, and both see it dead.
   B.hurt(B.list[0].id)
   for (let i = 0; i < 10; i++) frame(pa, pb)

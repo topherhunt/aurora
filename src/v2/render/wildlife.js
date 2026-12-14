@@ -64,11 +64,11 @@
 // within its notice range has it look up (`notice`) and face the lure. A fox
 // `follow`s it, off its tether and detouring round blocked ground, to its
 // standoff and courts it there; a WARY one (stag, hare) holds still and
-// `gaze`s. A lure at its face is `beg`ged at -- unless it is hers, which it
-// EATS (opts.eat takes it from her hand) with a contented call. TAME: from then
+// `gaze`s. A lure at its face is `beg`ged at -- unless it is hers and held
+// there HAND_S, which it EATS (opts.eat takes it from her hand) with a contented call. TAME: from then
 // on it is her pet, following her to its `heel` and gazing there, until she is
 // past LURE_FORGET_M; every meal she holds to its face grows and heals it
-// (MEAL), and a peer's pet she feeds is hers. FLEE: a wary animal with her head
+// (MEAL), and a peer's pet she feeds is hers. FLEE: an animal that flees, with her head
 // within FLEE_M and no lure looks up, turned to her (`startle`), and runs from
 // her until FLEE_CLEAR_M off or FLEE_S; a pet she singes or cuts only SHYs,
 // SHY_M off, and is at her heel again. The client that set it live is the
@@ -236,10 +236,10 @@ const WALK_M = 4
 // Seconds one clip takes to give way to the next. Nothing to do with the LOD dissolve, which is render/puppet.js's LOD_FADE_S.
 const FADE_S = 0.25
 
-// LURES. An animal notices a thing in a hand its species wants within LURE_M of it (a wary one within FLEE_M, where it would otherwise run) and forgets it past LURE_FORGET_M; a tame one with no Her to keep up with (keep-up.js) forgets her there too.
+// LURES. An animal notices a thing in a hand its species wants within LURE_M of it (one that flees her within FLEE_M, where it would otherwise run) and forgets it past LURE_FORGET_M; a tame one with no Her to keep up with (keep-up.js) forgets her there too.
 export const LURE_M = 3
 export const LURE_FORGET_M = 30
-// FRIGHT. Her head within FLEE_M across the ground (and as near in height) of a wary animal on its score startles it for STARTLE_S, then it runs until FLEE_CLEAR_M from her or FLEE_S, whichever is first.
+// FRIGHT. Her head within FLEE_M across the ground (and as near in height) of an animal on its score with a `flee` gait startles it for STARTLE_S, then it runs until FLEE_CLEAR_M from her or FLEE_S, whichever is first.
 export const FLEE_M = 6
 export const STARTLE_S = 0.8
 export const FLEE_CLEAR_M = 25
@@ -258,6 +258,8 @@ const DETOUR_S = 1
 // A lure within FACE_M body lengths of the nose, and no more than FACE_DY body lengths above or below the feet, is begged at: a stag reaches a carrot held at her waist, a hare one held at her shins.
 export const FACE_M = 0.7
 export const FACE_DY = 0.8
+// Her meal is eaten once it has been at the face HAND_S on end; till then the animal noses it (`beg`).
+export const HAND_S = 1.5
 // A gaze is an idle held GAZE_S, then one alert look.
 const GAZE_S = [1.5, 4]
 // A pet fox of hers, once she has stood still `waitS`, trots once round her `ring` m out, then turns to the nearest mark (this.marks), yips once a `yipS` alert, twice, and lies facing it; once each time she stops.
@@ -266,6 +268,8 @@ export const FOX_IDLE = { waitS: 2, ring: 1.6, yipS: 0.7 }
 export const CAVE_LEAD = { kinds: ['fox', 'hare'], door: 1.5, side: 0.7, ahead: 3, near: 0.6, callS: [4, 9] }
 // A pet fox under with her and the cave's creatures (this.cavers), none further than `leash` m from her: a lithian or dreaper within `dread` m sends it running `runM` m from it, whining every `whineS`; else a wild chimeskink within `prey` m it chases at a run, yipping every `yipS`; else a rumpus within `curious` m it creeps to `sniff` m of and gazes at.
 export const CAVE_FOX = { dread: 10, runM: 8, prey: 12, curious: 8, sniff: 2.5, leash: 15, whineS: [1.5, 3], yipS: [0.6, 1.4], whine: { sound: 'striderWhine', rule: 'alarm', rate: [1.5, 1.8] } }
+// A pet hare under with her runs `runM` m from any of the cave's creatures but a chimeskink (dread, curious and spiders) within `shy` m, none further than CAVE_FOX.leash from her.
+export const CAVE_HARE = { shy: 7, runM: 8 }
 // The authority publishes a live animal's anchor every ANCHOR_S; a peer's anchor older than ANCHOR_STALE_S with no hand in sight ends the lure here; a peer's animal is nudged onto each anchor over CORRECT_S.
 export const ANCHOR_S = 1
 // Tiles rolled for the dragons past the resident set, and the stags' free plans kept for them.
@@ -475,7 +479,7 @@ export class Wildlife {
     // The cave she is in ({ walk, apron }, goUnder), or null; and the ways from her feet a pet under it leads along ({ treasure, exit }, world polylines or null each), or null.
     this.cave = null
     this.leads = null
-    // The creatures of the cave she is in ({ prey, curious, dread }, world `{ x, z }` lists, CAVE_FOX), or null.
+    // The creatures of the cave she is in ({ prey, curious, dread, spiders }, world `{ x, z }` lists, CAVE_FOX and CAVE_HARE), or null.
     this.cavers = null
     // She is swimming (main.js): her pets will not follow her in.
     this.swimming = false
@@ -537,7 +541,7 @@ export class Wildlife {
           // The activity, the steps it has left, the clip playing, when that step began and the tick it ends on; `dur` is that step's whole length, so a puppet taken mid-step joins the clip where it already is, and `cycle` the clip's own length, for the ear's footfall clock. `cue` counts steps, and is how a puppet tells a fresh step from the one it is playing.
           act: 'stand', queue: [], clip: 'idle', stepStart: 0, stepEndTick: 0, dur: 0, cycle: 0, cue: 0, speed: 0, pace: 1,
           // Live: `{ mode, by, anchor, sendTick, rand }` while after a lure (hands.js lures: kind, x, y, z, by), the lure itself, and the ticks of detour left before it is re-aimed at it.
-          live: null, lure: null, detour: 0, lookedT: -Infinity,
+          live: null, lure: null, held: 0, detour: 0, lookedT: -Infinity,
           // Seconds her torch has been held in it without a break (SINGE); whether its puppet wears the hurt red.
           singe: 0, red: false,
           // What a live body faces and follows -- the lure, her head, or a peer's anchor (`mark`) -- and how near it stops.
@@ -1747,7 +1751,7 @@ export class Wildlife {
   // LIVE: after a lure, fleeing her, or tame at her heel.
   // -------------------------------------------------------------------------
 
-  /** The lure this animal is on this tick: the nearest of the frame's lures of a kind its species wants, noticed within LURE_M (FLEE_M for a wary one) and kept to LURE_FORGET_M; null for none. */
+  /** The lure this animal is on this tick: the nearest of the frame's lures of a kind its species wants, noticed within LURE_M (FLEE_M for one that flees her) and kept to LURE_FORGET_M; null for none. */
   _lure(c) {
     let lure = null
     let best = Infinity
@@ -1756,7 +1760,7 @@ export class Wildlife {
       const d = Math.hypot(l.x - c.sx, l.z - c.sz)
       if (d < best) { best = d; lure = l }
     }
-    return lure !== null && best <= (c.live ? LURE_FORGET_M : c.sp.wary ? FLEE_M : LURE_M) ? lure : null
+    return lure !== null && best <= (c.live ? LURE_FORGET_M : c.sp.flee !== undefined ? FLEE_M : LURE_M) ? lure : null
   }
 
   /** Maddened, and her head within MAD.m of this animal, across the ground and in height. */
@@ -1774,7 +1778,7 @@ export class Wildlife {
   /** Off the score in `mode`, live from `now`. `by` is the client that set it live, null for this client, which then owes the room the anchors. Its dice are the moment it went live. */
   _golive(c, mode, lure, by, now) {
     // `idle` is how far a pet fox is through FOX_IDLE since she last moved, `mark` what it points to; `callAt` when one leading her underground next calls (CAVE_LEAD).
-    // `react` and `dash` are a pet fox's in a cave (CAVE_FOX): what it is after, and whether it runs to it.
+    // `react` and `dash` are a cave pet's (CAVE_FOX, CAVE_HARE): what it is after or from, and whether it runs.
     c.live = { mode, by, anchor: null, sendTick: tickOf(now), rand: mulberry32(hash32(keyHash(c.key), tickOf(now))), idle: 0, mark: null, callAt: 0, react: null, dash: false }
     c.rejoin = null
     c.lure = lure
@@ -1803,13 +1807,17 @@ export class Wildlife {
    * there and then; a gazer whose goal has gone RESUME_M further sets off
    * after it -- unless it is wary and the goal is a lure, which it waits for
    * -- a beggar whose lure has left its face lifts its head, and one with a
-   * heel and a lure of hers at its face leaves off whatever it was doing to eat
-   * it. It faces the goal, a follower once its detour is over.
+   * heel and a lure of hers at its face leaves off whatever it was doing to
+   * nose it, and its begging to eat it once it has been there HAND_S. It faces
+   * the goal, a follower once its detour is over.
    */
   _heed(c, k) {
     const g = c.goal
     const dist = Math.hypot(g.x - c.sx, g.z - c.sz)
-    if (c.sp.heel !== undefined && c.lure !== null && c.lure.by === null && this._atFace(c)) {
+    const hers = c.sp.heel !== undefined && c.lure !== null && c.lure.by === null && this._atFace(c)
+    // A peer's pet counts hers in _step.
+    if (c.live.by === null) c.held = hers ? c.held + TICK_S : 0
+    if (hers && (c.act !== 'beg' || c.held >= HAND_S)) {
       c.queue.length = 0
       c.stepEndTick = k
     } else if (c.act === 'follow' && dist <= c.near) {
@@ -1843,13 +1851,13 @@ export class Wildlife {
 
   /**
    * The next activity after a lure or at her heel, when the last has run
-   * out: with a lure at its face, eating it (wary, and the carrot hers) or
-   * begging; following past `near` (or, once following, until it is at it)
+   * out: with a lure at its face, eating it (it has a heel, and the meal is
+   * hers and has been there HAND_S) or begging; following past `near` (or, once following, until it is at it)
    * if it roams; and otherwise its species' court.
    */
   _court(c, now) {
     const l = c.lure
-    if (l !== null && this._atFace(c)) { this._begin(c, c.sp.heel !== undefined && l.by === null ? 'eat' : 'beg', now); return }
+    if (l !== null && this._atFace(c)) { this._begin(c, c.sp.heel !== undefined && l.by === null && c.held >= HAND_S ? 'eat' : 'beg', now); return }
     const dist = Math.hypot(c.goal.x - c.sx, c.goal.z - c.sz)
     if (c.live.mode === 'mad' || c.live.mode === 'hunt' || c.live.mode === 'butt') { this._begin(c, dist > c.near + 0.3 * c.size ? 'follow' : 'strike', now); return }
     if (this._idles(c, now) && c.live.idle < 2 && dist <= FOX_IDLE.ring + RESUME_M) {
@@ -1964,6 +1972,7 @@ export class Wildlife {
     c.near = c.sp.heel
     if (c.under) this._lead(c, now)
     if (c.under && c.sp.key === 'fox') this._caveFox(c, k, now)
+    if (c.under && c.sp.key === 'hare') this._caveHare(c, k, now)
     // A meal of hers in reach is one it eats (_heed, _court).
     const l = this._lure(c)
     c.lure = l !== null && l.by === null ? l : null
@@ -2010,34 +2019,16 @@ export class Wildlife {
 
   /** A pet fox under with her, after the cave's creatures (CAVE_FOX): its goal, near and gait over its lead's, its whines and yips, and the room told at once when what it is after changes. */
   _caveFox(c, k, now) {
-    const F = CAVE_FOX, h = this.head, live = c.live
-    const nearest = (list, m) => {
-      let best = null
-      for (const o of list) {
-        const d = Math.hypot(o.x - c.sx, o.z - c.sz)
-        if (d < m && Math.hypot(o.x - h.x, o.z - h.z) < F.leash) { m = d; best = o }
-      }
-      return best
-    }
+    const F = CAVE_FOX, live = c.live
     const cv = this.cavers
-    const dread = cv === null ? null : nearest(cv.dread, F.dread)
-    const prey = dread !== null || cv === null ? null : nearest(cv.prey, F.prey)
-    const sniff = dread !== null || prey !== null || cv === null ? null : nearest(cv.curious, F.curious)
+    const dread = cv === null ? null : this._nearCaver(c, F.dread, cv.dread)
+    const prey = dread !== null || cv === null ? null : this._nearCaver(c, F.prey, cv.prey)
+    const sniff = dread !== null || prey !== null || cv === null ? null : this._nearCaver(c, F.curious, cv.curious)
     const react = dread !== null ? 'shun' : prey !== null ? 'chase' : sniff !== null ? 'sniff' : null
-    if (react !== live.react) {
-      live.react = react
-      live.callAt = react === null ? now + between(live.rand, CAVE_LEAD.callS) : now
-      live.sendTick = k
-    }
-    live.dash = react === 'shun' || react === 'chase'
+    this._react(c, k, now, react)
     if (react === null) return
-    if (react === 'shun') {
-      const dx = c.sx - dread.x, dz = c.sz - dread.z, d = Math.max(1e-3, Math.hypot(dx, dz))
-      c.mark.x = c.sx + (dx / d) * F.runM
-      c.mark.z = c.sz + (dz / d) * F.runM
-      c.goal = c.mark
-      c.near = CAVE_LEAD.near
-    } else {
+    if (react === 'shun') this._shun(c, dread, F.runM)
+    else {
       c.goal = react === 'chase' ? prey : sniff
       c.near = react === 'chase' ? CAVE_LEAD.near : F.sniff
     }
@@ -2045,6 +2036,57 @@ export class Wildlife {
     if (react === 'shun') this._say(c, F.whine)
     else this._say(c)
     live.callAt = now + between(live.rand, react === 'shun' ? F.whineS : F.yipS)
+  }
+
+  /** A pet hare under with her, from the cave's creatures (CAVE_HARE): its goal and gait over its lead's. */
+  _caveHare(c, k, now) {
+    const cv = this.cavers
+    const from = cv === null ? null : this._nearCaver(c, CAVE_HARE.shy, cv.dread, cv.curious, cv.spiders)
+    this._react(c, k, now, from === null ? null : 'shun')
+    if (from !== null) this._shun(c, from, CAVE_HARE.runM)
+  }
+
+  /** The nearest of `lists` to pet `c` within `m` m and CAVE_FOX.leash of her, or null. */
+  _nearCaver(c, m, ...lists) {
+    const h = this.head
+    let best = null
+    for (const list of lists) {
+      for (const o of list) {
+        const d = Math.hypot(o.x - c.sx, o.z - c.sz)
+        if (d < m && Math.hypot(o.x - h.x, o.z - h.z) < CAVE_FOX.leash) { m = d; best = o }
+      }
+    }
+    return best
+  }
+
+  /** A cave pet's `react` (CAVE_FOX), the room told at once when it changes; it runs to a shun or a chase. */
+  _react(c, k, now, react) {
+    const live = c.live
+    if (react !== live.react) {
+      live.react = react
+      live.callAt = react === null ? now + between(live.rand, CAVE_LEAD.callS) : now
+      live.sendTick = k
+    }
+    live.dash = react === 'shun' || react === 'chase'
+  }
+
+  /** Its goal `runM` m on from `o`, away. */
+  _shun(c, o, runM) {
+    const dx = c.sx - o.x, dz = c.sz - o.z, d = Math.max(1e-3, Math.hypot(dx, dz))
+    c.mark.x = c.sx + (dx / d) * runM
+    c.mark.z = c.sz + (dz / d) * runM
+    c.goal = c.mark
+    c.near = CAVE_LEAD.near
+  }
+
+  /** Every tame fox and hare in a cave this client knows of: [{ key, kind, x, y, z }] world, y its feet; hers under with her where it stands, a peer's where its last anchor has it (in a cave or not: a reader goes by distance). */
+  cavePets(into) {
+    for (const c of this.byKey.values()) {
+      if (!CAVE_LEAD.kinds.includes(c.sp.key) || c.live === null || c.live.mode !== 'tame') continue
+      if (c.live.by === null) { if (c.under) into.push({ key: c.key, kind: c.sp.key, x: c.sx, y: c.y, z: c.sz }) }
+      else if (c.live.anchor !== null) into.push({ key: c.key, kind: c.sp.key, x: c.live.anchor[2], y: c.live.anchor[3], z: c.live.anchor[4] })
+    }
+    return into
   }
 
   /** Maddened: after her to MAD.reach body lengths, striking there. Her past LURE_FORGET_M, or the chanterelle worn off, ends it. False once it is off. */
@@ -2301,10 +2343,11 @@ export class Wildlife {
       else if (this._slashed(c, now)) this._burn(c, now, SWORD.hp)
     }
     if (c.live && c.live.mode === 'tame' && c.live.by !== null && c.act !== 'eat') {
-      // A peer's pet with a meal of hers at its face eats it and is hers, this client its authority.
+      // A peer's pet with a meal of hers at its face HAND_S eats it and is hers, this client its authority.
       const l = this._lure(c)
       c.lure = l !== null && l.by === null ? l : null
-      if (c.lure !== null && this._atFace(c)) this._begin(c, 'eat', now)
+      c.held = c.lure !== null && this._atFace(c) ? c.held + TICK_S : 0
+      if (c.held >= HAND_S) this._begin(c, 'eat', now)
       else c.lure = null
     }
     if (c.live) {

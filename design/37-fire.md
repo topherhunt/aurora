@@ -4,7 +4,7 @@ Code: `src/v2/flint.js`, `src/v2/render/sticks.js`, `src/v2/render/wildfire.js`,
 
 ## Input
 
-Drop is the grip in the headset and `e` on the desktop (the physical key, so the Dvorak character 'e' still strafes). A trigger or a click never drops: with a thing in hand it stows over the backpack or does what the thing does (fire the gun, strike the flint).
+Drop is the backpack view's red Drop cell, at the end of the brown row (a press there lets go of what the pressing hand holds), and also `e` on the desktop (the physical key, so the Dvorak character 'e' still strafes). The grip never drops, because a hard swing squeezes it; it only holds a ladder's rung. Nothing is thrown: a thing let go falls from the hand. A trigger or a click in the world never drops: with a thing in hand it stows over the backpack or does what the thing does (fire the gun, strike the flint).
 
 ## Flint and steel
 

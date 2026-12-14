@@ -1,0 +1,88 @@
+{
+  "kind": "pose",
+  "crouch": 0.04,
+  "limits": {
+    "hipLimit": 1.8,
+    "fold": 2.9
+  },
+  "note": "Dormant, perfectly still: slumped over on its flank, curled, half sunk on the low side so the ribcage stands up out of the ground like a cage. wake-side starts from this pose; settle-side ends on it.",
+  "samples": 2,
+  "keys": [
+    {
+      "t": 0,
+      "pose": {
+        "root": {
+          "lift": -0.55,
+          "roll": 1.15
+        },
+        "spine": {
+          "yaw": 0.8
+        },
+        "head": {
+          "yaw": 1,
+          "pitch": 0.5,
+          "roll": -0.4
+        },
+        "tail": {
+          "yaw": -2.2
+        },
+        "legs": {
+          "frontLeft": {
+            "lat": 0.55,
+            "lift": 0.25
+          },
+          "frontRight": {
+            "lat": 0.4,
+            "lift": 0.5
+          },
+          "hindLeft": {
+            "lat": 0.5,
+            "lift": 0.2
+          },
+          "hindRight": {
+            "lat": 0.35,
+            "lift": 0.45
+          }
+        }
+      }
+    },
+    {
+      "t": 2,
+      "pose": {
+        "root": {
+          "lift": -0.55,
+          "roll": 1.15
+        },
+        "spine": {
+          "yaw": 0.8
+        },
+        "head": {
+          "yaw": 1,
+          "pitch": 0.5,
+          "roll": -0.4
+        },
+        "tail": {
+          "yaw": -2.2
+        },
+        "legs": {
+          "frontLeft": {
+            "lat": 0.55,
+            "lift": 0.25
+          },
+          "frontRight": {
+            "lat": 0.4,
+            "lift": 0.5
+          },
+          "hindLeft": {
+            "lat": 0.5,
+            "lift": 0.2
+          },
+          "hindRight": {
+            "lat": 0.35,
+            "lift": 0.45
+          }
+        }
+      }
+    }
+  ]
+}

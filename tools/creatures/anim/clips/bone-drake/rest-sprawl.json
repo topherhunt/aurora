@@ -1,0 +1,88 @@
+{
+  "kind": "pose",
+  "crouch": 0.04,
+  "limits": {
+    "hipLimit": 1.8,
+    "fold": 2.9
+  },
+  "note": "Dormant, perfectly still: flat out like a fossil in a dig, belly down and half sunk, legs splayed, chin on the ground and the tail in a lazy S. wake-sprawl starts from this pose; settle-sprawl ends on it.",
+  "samples": 2,
+  "keys": [
+    {
+      "t": 0,
+      "pose": {
+        "root": {
+          "lift": -0.6
+        },
+        "spine": {
+          "yaw": 0.25
+        },
+        "head": {
+          "yaw": -0.35,
+          "pitch": 0.35,
+          "roll": 0.15
+        },
+        "tail": {
+          "yaw": -1,
+          "pitch": -0.25
+        },
+        "legs": {
+          "frontLeft": {
+            "fore": 0.25,
+            "lat": 0.35
+          },
+          "frontRight": {
+            "fore": 0.15,
+            "lat": -0.35
+          },
+          "hindLeft": {
+            "fore": -0.25,
+            "lat": 0.3
+          },
+          "hindRight": {
+            "fore": -0.15,
+            "lat": -0.3
+          }
+        }
+      }
+    },
+    {
+      "t": 2,
+      "pose": {
+        "root": {
+          "lift": -0.6
+        },
+        "spine": {
+          "yaw": 0.25
+        },
+        "head": {
+          "yaw": -0.35,
+          "pitch": 0.35,
+          "roll": 0.15
+        },
+        "tail": {
+          "yaw": -1,
+          "pitch": -0.25
+        },
+        "legs": {
+          "frontLeft": {
+            "fore": 0.25,
+            "lat": 0.35
+          },
+          "frontRight": {
+            "fore": 0.15,
+            "lat": -0.35
+          },
+          "hindLeft": {
+            "fore": -0.25,
+            "lat": 0.3
+          },
+          "hindRight": {
+            "fore": -0.15,
+            "lat": -0.3
+          }
+        }
+      }
+    }
+  ]
+}

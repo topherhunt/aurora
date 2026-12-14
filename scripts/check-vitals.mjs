@@ -12,7 +12,7 @@ import { InteriorStone, flatField, rollInterior } from '../src/v2/rooms/interior
 import { celestial, CLOCK } from '../src/clock.js'
 import { WILD, WildStriders } from '../src/v2/render/wild-striders.js'
 import { BED_REACH_M, FALL, Health, MAX_HP, SLEEP, Sleep, besideBed, fallDamage, feetOnBed, hoursToBoundary, inBed, leadsSleep, liesOn, rayHitsBed } from '../src/v2/vitals.js'
-import { Bites, EAT, Effects, capPool, edible } from '../src/v2/eating.js'
+import { Bites, EAT, Effects, capPool, edible, fedRec, feedWire } from '../src/v2/eating.js'
 import { GLOWS } from '../src/v2/caves/regions.js'
 
 let failures = 0
@@ -331,6 +331,18 @@ console.log('eating')
     check(threw, 'a glow that is no cave glow throws')
   }
   {
+    // A meal held to a peer's mouth goes as a few words, and comes back a record that eats the same.
+    const cap = { ...capOf([...GLOWS[2]]), size: 0.1, geometry: {}, scale: [1, 1, 1] }
+    const wires = [feedWire('m1', 'peer', cap), feedWire('m2', 'peer', { kind: 'mushroom', name: 'parasol', color: [1, 0, 0] }), feedWire('m3', 'peer', { kind: 'carrot', name: 'carrot' })]
+    const back = wires.map(fedRec)
+    check(JSON.stringify(wires) === JSON.stringify([['m1', 'peer', 'cavecap', 'porcini', 2], ['m2', 'peer', 'mushroom', 'parasol', null], ['m3', 'peer', 'carrot', null, null]]) && capPool(back[0].glow) === 'strange' && back[1].name === 'parasol' && edible(back[2]), 'a meal for a peer goes as its kind, a mushroom\'s name and a cave cap\'s glow, and comes back as food with the same pool', JSON.stringify(wires))
+    const e = new Effects()
+    e.eat(back[1])
+    let threw = 0
+    for (const bad of [['x', 'p', 'stone', null, null], ['x', 'p', 'cavecap', 'porcini', 7]]) try { fedRec(bad) } catch { threw++ }
+    check(e.to === 2 && threw === 2, 'a relayed parasol grows its eater, and a meal that is no food or no glow throws')
+  }
+  {
     const seen = { harmful: new Set(), helpful: new Set(), strange: new Set() }
     for (const glow of [null, GLOWS[0], GLOWS[1], GLOWS[2]]) {
       const pool = capPool(glow)
@@ -404,12 +416,14 @@ console.log('eating')
   }
   {
     const p = new Effects(), her = new Health()
+    her.harm(MAX_HP - 10)
     p.eat(capOf(null), draws(at(K.harmful, 'poison'), 0.9))
     let taken = 0
-    for (let t = 0; t < 2 - 1e-9; t += 0.05) { p.update(0.05); const n = p.poisoned(); taken += n; her.harm(Math.min(n, her.hp - 1)) }
+    const live = (s) => { for (let t = 0; t < s - 1e-9; t += 0.05) { p.update(0.05); const n = p.poisoned(); taken += n; her.harm(Math.min(n, her.hp - 1)) } }
+    live(2)
     check(taken === 2 * K.poison.hp && p.tint[3] > 0, `poison takes ${K.poison.hp} HP a second under a sickly wash`, `taken ${taken}`)
-    for (let t = 0; t < K.poison.s; t += 0.05) { p.update(0.05); her.harm(Math.min(p.poisoned(), her.hp - 1)) }
-    check(K.poison.hp * K.poison.s >= MAX_HP && her.hp === 1 && !her.dead && p.poisoned() === 0 && p.tint[3] === 0, `for ${K.poison.s} s, enough to take her from full to her last HP and never past it`, `hp ${her.hp}`)
+    live(K.poison.s)
+    check(taken === K.poison.s * K.poison.hp && her.hp === 1 && !her.dead && p.tint[3] === 0, `for ${K.poison.s} s, and never her last HP`, `taken ${taken}, hp ${her.hp}`)
   }
   {
     const d = new Effects()

@@ -1,0 +1,22 @@
+{
+  "note": "Standing awake. Every foot planted; a slow sway as if something still breathed in the ribs, the head drifting and the tail tip stirring.",
+  "duration": 4,
+  "samples": 40,
+  "stride": 0,
+  "duty": 1,
+  "stepHeight": 0,
+  "toeOff": 0,
+  "crouch": 0.04,
+  "phases": {
+    "hindLeft": 0,
+    "frontLeft": 0,
+    "hindRight": 0,
+    "frontRight": 0
+  },
+  "bodyBob": 0.012,
+  "bobFreq": 1,
+  "tailSway": 0.2,
+  "tailLift": 0.04,
+  "headBob": 0.04,
+  "headYaw": 0.15
+}

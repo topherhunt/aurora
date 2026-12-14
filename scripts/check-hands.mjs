@@ -18,7 +18,7 @@
 // that keeps growing; a bed that regrows what she took.
 
 import * as THREE from 'three'
-import { Hands, sameThing, REACH_M, GRAB_MAX_M, STOW_MAX_M, LOOSE_MAX, ROLL_S, ROLL_MAX_S, ROLL_KICK, RAY_STEP, FLAP_S, FLAP_FADE_S, ZONE, ZONE_PULSE, EASE_S, POOL_CAP, OVER_CAP, CARRY_MAX, CARRIERS, UNPLACED_Y, KICK_S, KICK_BACK, KICK_FLIP, KICK_GROW, HOLD_OFFSET, THROW_MIN_MPS, THROW_GAIN, THROW_MAX_MPS, CURRENT_MPS } from '../src/v2/hands.js'
+import { Hands, sameThing, REACH_M, GRAB_MAX_M, STOW_MAX_M, LOOSE_MAX, ROLL_S, ROLL_MAX_S, ROLL_KICK, RAY_STEP, FLAP_S, FLAP_FADE_S, ZONE, ZONE_PULSE, EASE_S, POOL_CAP, OVER_CAP, CARRY_MAX, CARRIERS, UNPLACED_Y, KICK_S, KICK_BACK, KICK_FLIP, KICK_GROW, HOLD_OFFSET, CURRENT_MPS } from '../src/v2/hands.js'
 import { Taken } from '../src/v2/taken.js'
 
 let failures = 0
@@ -541,47 +541,23 @@ const build = (wet = water, flies = false) => {
   check(crab.state !== 'float' && Math.abs(crab.y - (groundAt(crab.x) + crab.r)) < 1e-6 && c.thuds.length === 1 && c.thuds[0].y < LEVEL, 'a crab refused at the surface sinks to the bed, and is heard there', `state ${crab.state} y ${crab.y.toFixed(2)} thuds ${c.thuds.length}`)
 }
 
-// --- a throw: a hand moving fast as it lets go ------------------------------------
+// --- no throw: a hand swung hard as it lets go only drops ------------------------------
 {
-  // The hand swung along -z on the flat at `mps` for six frames, then let go.
-  const swing = (w, mps) => {
-    w.at(0, 0.3, 0)
-    w.hands.press('right', w.head)
-    for (let i = 0; i <= 6; i++) { w.at(-5, 1.5, -mps * i / 60); w.hands.update(1 / 60, w.head) }
-    w.hands.drop('right', w.head)
-    return w.hands.loose[0]
-  }
   const w = build()
   const sent = []
   w.hands.sync = (e) => sent.push(e)
   w.hands.tag = '0123abcd'
-  const m = swing(w, 4)
-  check(w.src.releases.length === 0 && m.state === 'fall', 'thrown, it is not offered back at the hand but flies loose')
-  const thrownEvent = sent.find((e) => e.type === 'loose')
-  check(thrownEvent?.state === 2 && thrownEvent.vel[2] === m.vz && thrownEvent.vel[0] === m.vx, 'and the room is told the throw\'s velocity', JSON.stringify(thrownEvent?.vel))
-  check(Math.abs(m.vz + 4 * THROW_GAIN) < 0.05 && Math.abs(m.vx) < 1e-6, `it leaves at THROW_GAIN ${THROW_GAIN} times the hand's speed, the hand's way`, `vz ${m.vz.toFixed(2)}`)
+  w.at(0, 0.3, 0)
+  w.hands.press('right', w.head)
+  for (let i = 0; i <= 6; i++) { w.at(-5, 1.5, -20 * i / 60); w.hands.update(1 / 60, w.head) }
+  w.hands.drop('right', w.head)
+  const m = w.hands.loose[0]
+  check(m.state === 'fall' && m.vx === 0 && m.vy === 0 && m.vz === 0, 'a hand swung at 20 m/s as it lets go drops it straight down')
+  const event = sent.find((e) => e.type === 'loose')
+  check(event?.state === 2 && event.vel.every((v) => v === 0), 'and the room is told it fell from rest', JSON.stringify(event?.vel))
   const z0 = m.z
   w.run(1)
-  check(m.state !== 'fall' && z0 - m.z > 3 && w.thuds.length === 1, 'and lands metres off', `${(z0 - m.z).toFixed(2)} m`)
-  check(w.src.releases.length === 1 && w.src.releases[0].z < z0 - 3, 'its source offered it where it landed')
-  check(m.vz < -ROLL_KICK[1] * 0.5, 'rolling on the way it flew', `vz ${m.vz.toFixed(2)}`)
-  const slow = build()
-  const s = swing(slow, THROW_MIN_MPS * 0.5)
-  check(slow.src.releases.length === 0 && s.vx === 0 && s.vz === 0, `a hand slower than THROW_MIN_MPS ${THROW_MIN_MPS} drops it straight down`)
-  const fast = build()
-  const f = swing(fast, 200)
-  check(Math.abs(Math.hypot(f.vx, f.vy, f.vz) - THROW_MAX_MPS) < 1e-3, `a wild swing leaves at THROW_MAX_MPS ${THROW_MAX_MPS}`)
-  // The hand still in a rig that moves: her walking or flying is not a throw.
-  const r = build()
-  const rig = new THREE.Group()
-  r.scene.add(rig)
-  rig.add(r.node)
-  r.at(0, 0.3, 0)
-  r.hands.press('right', r.head)
-  r.at(0, 1.5, 0)
-  for (let i = 0; i <= 6; i++) { rig.position.set(-5, 0, -30 * i / 60); rig.updateMatrixWorld(true); r.hands.update(1 / 60, r.head) }
-  r.hands.drop('right', r.head)
-  check(r.src.releases.length === 0 && r.hands.loose[0].vz === 0, 'a hand carried by a moving rig only drops it')
+  check(m.state !== 'fall' && Math.abs(m.z - z0) < 1 && w.thuds.length === 1, 'landing under the hand', `${(m.z - z0).toFixed(2)} m`)
 }
 
 // --- a river carries what floats on it ------------------------------------------------

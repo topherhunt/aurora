@@ -2,13 +2,13 @@
 //
 //   node scripts/check-town-talk.mjs
 //
-// Over many houses under a stand-in body: her on its floor, a resident awake there is one she can talk with; sent to her, it walks the house's ways to `come` m of her and waves; held, it turns to her; released, it goes about its house again.
+// Over many houses under a stand-in body: her on its floor, a resident awake there is one she can talk with; sent to her, it walks the house's ways to `come` m of her and waves; held, it turns to her; released, it goes about its house again. Fed at home (Townsfolk._offer over `inside`), it eats and shows its meal as outdoors.
 
 import * as THREE from 'three'
 import { planBuilding } from '../src/buildings/plan.js'
 import { rollTownInterior } from '../src/v2/rooms/town-interior.js'
 import { TownResidents } from '../src/v2/render/town-residents.js'
-import { TOWNSFOLK } from '../src/v2/render/townsfolk.js'
+import { TOWNSFOLK, Townsfolk } from '../src/v2/render/townsfolk.js'
 import { houseUniforms } from '../src/v2/render/interior.js'
 import { TORCHES } from '../src/lighting.js'
 import { setPuppetMode } from '../src/v2/render/baked-puppet.js'
@@ -61,7 +61,7 @@ const tally = { houses: 0, talk: 0, came: 0, faced: 0, freed: 0 }
 const misses = []
 for (let s = 1; s <= 12; s++) {
   const room = rollTownInterior({ seed: 4242, index: s, plan: planBuilding({ seed: s * 7919, kind: 'cottage' }), wealth: 0.5 })
-  const res = new TownResidents(new THREE.Scene(), room, { bodies, who: [{ id: 1, body: 0, size: 1.7, pace: 1 }], seed: 4242, ox: 0, oy: 0, oz: 0 })
+  const res = new TownResidents(new THREE.Scene(), room, { bodies, who: [{ id: 1, body: 0, size: 1.7, pace: 1 }], town: 0, fed: () => null, seed: 4242, ox: 0, oy: 0, oz: 0 })
   const r = res.all[0]
   const clips = new Set()
   // Her stood at the door, inside it.
@@ -92,6 +92,47 @@ check(tally.houses >= 10 && all('talk'), 'her on its floor, a resident stood abo
 check(tally.houses >= 10 && all('came'), `sent to her, it walks the house's ways to ${COME} m of her and waves there`, `${tally.came} of ${tally.houses}`)
 check(tally.houses >= 10 && all('faced'), 'held, it turns to face her where she stands', `${tally.faced} of ${tally.houses}`)
 check(tally.houses >= 10 && all('freed'), 'released, it goes about its house again', `${tally.freed} of ${tally.houses}`)
+
+{
+  // A house's townsperson fed at home: the townsfolk layer only as far as a meal reads it, its clock kept with the house's.
+  const M = TOWNSFOLK.meal
+  const T = Object.create(Townsfolk.prototype)
+  Object.assign(T, { now: 0, fed: new Map(), ate: [], outbox: [], shown: [], offer: { lure: null, c: null, t: 0 }, inside: null, feet: null, feed: (l) => l.rec })
+  const room = rollTownInterior({ seed: 4242, index: 3, plan: planBuilding({ seed: 3 * 7919, kind: 'cottage' }), wealth: 0.5 })
+  const res = new TownResidents(new THREE.Scene(), room, { bodies, who: [{ id: 1, body: 0, size: 1.7, pace: 1 }], town: 0, fed: (key, into) => T.fedNow(key, into), seed: 4242, ox: 0, oy: 0, oz: 0 })
+  T.inside = res
+  const r = res.all[0]
+  const feet = T.feet = { x: room.doorIn.x, y: 0, z: room.doorIn.z }
+  const dt = 1 / 30
+  const run = (sec, each = () => {}, lures = []) => { for (let i = 0; i < sec / dt; i++) { T.now += dt; T._offer(lures, dt); res.update(dt, view, feet); each() } }
+  run(0.1)
+  for (let w = 0; w < 240 && !(r.level === 0 && res.free(r)); w++) run(1)
+  const mouth = (rec) => ({ by: null, kind: rec.kind, rec, x: r.pose.x, y: r.pose.y + r.size * r.grow * M.mouthUp, z: r.pose.z })
+  const lure = mouth({ kind: 'mushroom', name: 'parasol' })
+  run(M.holdS + 0.2, () => Object.assign(lure, mouth(lure.rec)), [lure])
+  check(T.fed.has('0:1') && T.outbox.length === 1 && T.outbox[0][0] === 'ts:f0,1' && T.drainAte([]).length === 1, 'a mushroom held to a resident\'s mouth at home is eaten, sent to the room and told to the talk', T.outbox.map((a) => a[0]).join(' '))
+  run(M.easeS + 0.5)
+  check(Math.abs(r.grow - 2) < 1e-6, 'a parasol eaten at home doubles it where it stands', r.grow.toFixed(3))
+  T._ate('0:1', T.now, { size: 1, react: 'wonder', hurt: false }, feet, T.now)
+  const at = { x: r.x, z: r.z }, heads = new Set()
+  run(20, () => heads.add(Math.round(r.heading * 4)))
+  check(r.state === 'meal' && Math.hypot(r.x - at.x, r.z - at.z) < 1e-6 && heads.size > 3 && res.talkers([]).includes(r), 'wondering at home, it stands where it was looking about and can still be talked with', `${r.state}, ${heads.size} headings`)
+  run(M.wonderS - 20 + 1)
+  check(r.state !== 'meal', `${M.wonderS} s on, it goes about its house again`, r.state)
+  for (let w = 0; w < 240 && !(r.level === 0 && res.free(r)); w++) run(1)
+  res.voices([])
+  const from = Math.hypot(r.x - feet.x, r.z - feet.z), clips = new Set()
+  T._ate('0:1', T.now, { size: 1, react: 'scare', hurt: true }, feet, T.now)
+  let talked = false
+  run(M.scareS - 1, () => { clips.add(r.clip); talked ||= res.talkers([]).includes(r) })
+  const to = Math.hypot(r.x - feet.x, r.z - feet.z), cries = res.voices([])
+  check(clips.has('run') && to > from + 1 && !talked && cries.length === 1 && cries[0].sound.startsWith('humanScream'), 'scared at home, it screams and runs from her, and will not talk meanwhile', `${from.toFixed(1)} -> ${to.toFixed(1)} m, ${cries.map((c) => c.sound).join(' ')}`)
+  let red = 0
+  T._ate('0:1', T.now, { size: 1, react: 'poison', hurt: true }, feet, T.now)
+  run(2, () => { red = Math.max(red, r.red) })
+  check(red > 0.5 && r.flee === null, 'poisoned at home, it flushes red', red.toFixed(2))
+  res.dispose()
+}
 
 console.log(failures === 0 ? '\nall ok' : `\n${failures} failing`)
 process.exit(failures === 0 ? 0 : 1)

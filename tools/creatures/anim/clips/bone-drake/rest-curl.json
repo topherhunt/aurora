@@ -1,0 +1,88 @@
+{
+  "kind": "pose",
+  "crouch": 0.04,
+  "limits": {
+    "hipLimit": 1.8,
+    "fold": 2.9
+  },
+  "note": "Dormant, perfectly still: curled nose to tail like a sleeping dog, belly sunk in the ground, the head laid back along its flank and the tail wrapped round the front. wake-curl starts from this pose; settle-curl ends on it.",
+  "samples": 2,
+  "keys": [
+    {
+      "t": 0,
+      "pose": {
+        "root": {
+          "lift": -0.62,
+          "roll": 0.06
+        },
+        "spine": {
+          "yaw": 1.2,
+          "pitch": 0.05
+        },
+        "head": {
+          "yaw": 1.5,
+          "pitch": 0.45
+        },
+        "tail": {
+          "yaw": -3.2,
+          "pitch": -0.35
+        },
+        "legs": {
+          "frontLeft": {
+            "fore": -0.15,
+            "lat": 0.35
+          },
+          "frontRight": {
+            "fore": -0.25,
+            "lat": 0.3
+          },
+          "hindLeft": {
+            "lat": -0.05
+          },
+          "hindRight": {
+            "fore": 0.1,
+            "lat": 0.1
+          }
+        }
+      }
+    },
+    {
+      "t": 2,
+      "pose": {
+        "root": {
+          "lift": -0.62,
+          "roll": 0.06
+        },
+        "spine": {
+          "yaw": 1.2,
+          "pitch": 0.05
+        },
+        "head": {
+          "yaw": 1.5,
+          "pitch": 0.45
+        },
+        "tail": {
+          "yaw": -3.2,
+          "pitch": -0.35
+        },
+        "legs": {
+          "frontLeft": {
+            "fore": -0.15,
+            "lat": 0.35
+          },
+          "frontRight": {
+            "fore": -0.25,
+            "lat": 0.3
+          },
+          "hindLeft": {
+            "lat": -0.05
+          },
+          "hindRight": {
+            "fore": 0.1,
+            "lat": 0.1
+          }
+        }
+      }
+    }
+  ]
+}

@@ -186,7 +186,7 @@ import { BufferSong, decoded } from './audio/buffer-song.js'
 import { BED_REACH_M, Health, MAX_HP, SLEEP, Sleep, besideBed, fallDamage, feetOnBed, hoursToBoundary, inBed, leadsSleep, liesOn, rayHitsBed } from './vitals.js'
 import { VitalsHud, heartbeatBuffer } from './render/vitals-hud.js'
 import { WarnMark } from './render/warn-mark.js'
-import { Bites, EAT, Effects, atMost, burstBuffer, buzzBuffer, edible, reversedBuffer } from './eating.js'
+import { Bites, EAT, Effects, atMost, buzzBuffer, edible, fedRec, feedWire, reversedBuffer } from './eating.js'
 import { siteCellars, groupSystems, caveEntries } from './caves/sites.js'
 import { planCave, EXIT_R } from './caves/build.js'
 import { CaveWalk } from './caves/walk.js'
@@ -1420,6 +1420,11 @@ const MOUTH = new THREE.Vector3(0, -0.07, -0.06)
 const mouthAt = new THREE.Vector3()
 const ambushAt = new THREE.Vector3()
 const biteHand = new THREE.Vector3()
+// A hand's meal held to a peer's mouth (feedPeer): its count, and which peer it counts for, so moving to another starts it again.
+const feeding = new Bites()
+const feedingTo = new Map()
+const peerMouth = new THREE.Vector3()
+const peerTurn = new THREE.Quaternion()
 // The fly agaric's sight: a green flare over each town, mouth and roost within EAT.agaric.m, VISION_UP m above it, the list re-found every VISION_EVERY_S.
 const VISION = { ...FLARE, sparks: 24, rate: 0.5, speed: 2.4, gravity: 0.1, gain: 2.4 }
 const VISION_COLOR = 0x60ff70
@@ -1456,7 +1461,7 @@ function startBuzz(sound) {
   return gain
 }
 
-/** Every frame, before the desk hand is placed: a hand of food at her mouth for EAT.holdS is eaten, and what she is under carried to the world. */
+/** Every frame, before the desk hand is placed: a hand of food at her mouth for EAT.holdS is eaten, one at a peer's is theirs (feedPeer), and what she is under carried to the world. */
 function stepEating(dt) {
   effects.update(dt)
   const mend = effects.mended()
@@ -1473,7 +1478,8 @@ function stepEating(dt) {
     const atMouth = key === 'desk'
       ? food && !xr && deskPress !== null && deskPress.food
       : food && xr && hands.pointOf(key, biteHand).distanceTo(mouthAt) < EAT.mouth * herScale()
-    if (bites.step(key, atMouth, dt)) eatFrom(key)
+    if (bites.step(key, atMouth, dt)) eatMeal(hands.eat(key))
+    feedPeer(key, food && xr && !atMouth && key !== 'desk', dt)
   }
   if (wildlife) { wildlife.madden(effects.maddened, effects.dread); wildlife.sized(effects.size) }
   if (crabs) crabs.sized(effects.size)
@@ -1507,9 +1513,38 @@ const CAP_SAYS = {
   dreaper: 'made her a dreaper',
 }
 const CAP_UNDER = new Set(['ripple', 'mouth'])
+// A cave cap's effects that reach out over the world, moot in a house: the ambush, the trails and the sparks (stepVisions).
+const CAP_OUT = new Set(['ambush', 'sparks', 'exit', 'gem'])
 
-function eatFrom(key) {
+/** A meal in hand `key` held to an awake peer's mouth (EAT.mouth times their size) for EAT.holdS goes to them to eat (drainFeeds there), and from her hand; with no relay to tell, she keeps it. */
+function feedPeer(key, can, dt) {
+  let to = null
+  if (can) {
+    hands.pointOf(key, biteHand)
+    for (const peer of netplay.peers.values()) {
+      if (!(peer.alpha > 0) || peer.asleep) continue
+      const p = peer.pose, k = peer.scale ?? 1
+      peerMouth.copy(MOUTH).multiplyScalar(k).applyQuaternion(peerTurn.set(p[3], p[4], p[5], p[6]))
+      peerMouth.x += p[0]; peerMouth.y += p[1]; peerMouth.z += p[2]
+      if (biteHand.distanceTo(peerMouth) < EAT.mouth * k) { to = peer.id; break }
+    }
+  }
+  if (feedingTo.get(key) !== to) { feeding.step(key, false, 0); feedingTo.set(key, to) }
+  if (!feeding.step(key, to !== null, dt)) return
+  if (!netplay.sendFeed(feedWire(Math.random().toString(36).slice(2, 12), to, hands.holding(key)))) return
   const rec = hands.eat(key)
+  if (ambience) sound.play('eat', { bus: 'near', gain: 0.5 })
+  console.log(`[vitals] fed a ${rec.kind === 'mushroom' ? rec.name : rec.kind} to ${to}`)
+}
+
+/** The meals peers held to her mouth since last frame, eaten as from her own hand; a dead one's are lost. */
+function drainFeeds() {
+  if (!health.dead) for (const feed of netplay.feeds) eatMeal(fedRec(feed))
+  netplay.feeds.length = 0
+}
+
+/** A meal eaten: from her own hand (stepEating) or a peer's (drainFeeds). */
+function eatMeal(rec) {
   const what = rec.kind === 'mushroom' ? rec.name : rec.kind === CAVECAP ? `cave ${rec.name}` : rec.kind
   const { heal, harm: hurt, sound: fx, effects: caps } = effects.eat(rec)
   if (ambience) {
@@ -1517,9 +1552,9 @@ function eatFrom(key) {
     if (fx !== null) sound.play(fx, { bus: 'near', gain: 0.8 })
   }
   for (const e of caps) {
-    let but = cave === null && CAP_UNDER.has(e) ? ', but she is outside' : ''
+    let but = cave === null && CAP_UNDER.has(e) ? ', but she is outside' : indoors !== null && CAP_OUT.has(e) ? ', but she is indoors' : ''
     if (e === 'douse') douseHer()
-    if (e === 'ambush') {
+    if (e === 'ambush' && but === '') {
       const { n, pathM } = DREAPER.ambush
       camera.getWorldPosition(ambushAt)
       if (cave !== null) dreapers.summon(ambushAt.x, player.originPosition().y, ambushAt.z, n, pathM)
@@ -1556,15 +1591,16 @@ function douseHer() {
   }
 }
 
-/** A cave cap's burst at (x, y, z), `age` s ago: its light, and its bang, as far off as it is; hers (`mine`) flashes over her sight. */
+/** A cave cap's burst at (x, y, z), `age` s ago: its light, and the flare gun's bang, as far off as it is; hers (`mine`) flashes over her sight. */
 function burst(x, y, z, age, mine) {
   bursts.push({ x, y, z, at: performance.now() / 1000 - age })
   if (mine) shotFlash.fire(BURST.color)
   if (!ambience || age > 0.5) return
-  if (mine) { sound.play('burst', { bus: 'near', gain: 1 }); return }
+  const rate = FLARE_RATE * THREE.MathUtils.randFloat(RATE[0], RATE[1])
+  if (mine) { sound.play('flaregun', { bus: 'near', rate, gain: 1 }); return }
   player.headPosition(headTmp)
   const d = Math.hypot(x - headTmp.x, y - headTmp.y, z - headTmp.z)
-  if (d < BURST.heardM) sound.play('burst', { gain: (1 - d / BURST.heardM) ** 2, at: { x, y, z }, distance: d, cave: cave === null ? 0 : 0.5 })
+  if (d < BURST.heardM) sound.play('flaregun', { rate, gain: (1 - d / BURST.heardM) ** 2, at: { x, y, z }, distance: d, cave: cave === null ? 0 : 0.5 })
 }
 
 /** The bursts peers set off since last frame, in her room. */
@@ -1619,11 +1655,11 @@ function trailMarks(pts, color) {
   return out
 }
 
-/** Every frame: the fly agaric's flares over what is near, or a cave cap's trails and sparks, each fading on its own by its colour under the pool's one gain. */
+/** Every frame: the fly agaric's flares over what is near, or a cave cap's trails and sparks (none in a house, CAP_OUT), each fading on its own by its colour under the pool's one gain. */
 function stepVisions(dt) {
-  const under = cave !== null
-  const seeing = effects.seeing, sparking = effects.sparking, exit = effects.exitTrail
-  const gem = !under || (capGem !== null && capGem.sys === caveBuild.sys.id) ? effects.gemTrail : 0
+  const under = cave !== null, out = indoors === null
+  const seeing = effects.seeing, sparking = out ? effects.sparking : 0, exit = out ? effects.exitTrail : 0
+  const gem = !out ? 0 : !under || (capGem !== null && capGem.sys === caveBuild.sys.id) ? effects.gemTrail : 0
   const cap = Math.max(sparking, exit, gem)
   visions.material.uniforms.uGain.value = VISION.gain * Math.max(seeing, cap)
   visionsIn -= dt
@@ -2139,23 +2175,22 @@ const QUEST_SETTING_GAP = 0.10
 const QUEST_SETTING_ROW_H = 0.34
 const QUEST_SETTING_BTN_H = 0.26
 const QUEST_SETTING_TOP = 0.78
-// The backpack view: the purse's 5 brown cells in a row as wide as the 4
-// columns of large slots under it, all on one canvas plane with half a gap of
-// margin inside each edge, a row's height under the tabs with as much plate
-// again below, so the slots sit where a look down at the ground finds them.
+// The backpack view: the purse's 5 brown cells and the red Drop cell in a row
+// the panel's full width, over the 4 columns of large slots, all on one canvas
+// plane from the view's top with half a gap of margin inside each edge.
 const QUEST_SLOT = 0.40
 const QUEST_SLOT_GAP = 0.08
 const QUEST_SLOT_COLS = 4
-const QUEST_PURSE_SLOT = (QUEST_SLOT_COLS * (QUEST_SLOT + QUEST_SLOT_GAP)) / SMALL.length - QUEST_SLOT_GAP
+const QUEST_PURSE_SLOT = PANEL_W / (SMALL.length + 1) - QUEST_SLOT_GAP
 const QUEST_SLOTS_H = QUEST_PURSE_SLOT + QUEST_SLOT_GAP + (BACKPACK_SLOTS / QUEST_SLOT_COLS) * (QUEST_SLOT + QUEST_SLOT_GAP)
-const QUEST_SLOTS_TOP = QUEST_VIEW_TOP - (QUEST_SLOT + QUEST_SLOT_GAP)
+const QUEST_SLOTS_TOP = QUEST_VIEW_TOP
 // The help view: one canvas plane of text, QUEST_HELP_H tall, from QUEST_VIEW_TOP.
 const QUEST_HELP_H = 1.40
 // Where a view's plate ends: a grid's last row with 5 cm to spare.
 const questGridBottom = (top, rows, rowH, btnH) => top - (rows - 1) * rowH - btnH / 2 - 0.05
 const questDebugBottom = () => questGridBottom(QUEST_ROW_TOP, questRowsPerCol(), QUEST_ROW_H, QUEST_BTN_H)
 const QUEST_SETTINGS_BOTTOM = questGridBottom(QUEST_SETTING_TOP, Math.ceil(QUEST_SETTING_ROWS.length / QUEST_SETTING_COLS), QUEST_SETTING_ROW_H, QUEST_SETTING_BTN_H)
-const QUEST_BACKPACK_BOTTOM = QUEST_SLOTS_TOP - QUEST_SLOTS_H - (QUEST_SLOT + QUEST_SLOT_GAP)
+const QUEST_BACKPACK_BOTTOM = QUEST_SLOTS_TOP - QUEST_SLOTS_H - 0.05
 const QUEST_HELP_BOTTOM = QUEST_VIEW_TOP - QUEST_HELP_H - 0.05
 // Canvas pixels per metre of panel, so every button's type is the same size
 // whatever its shape: 96 px for the 18 cm button the debug rows were tuned on.
@@ -2444,17 +2479,19 @@ function buildQuestPlate(bottom) {
 }
 
 // The backpack's cells, top to bottom: the purse's brown row, each with its
-// `kind`, then the large slots, each with its backpack index `i`; centres and
-// sides in panel metres.
+// `kind`, ending in the Drop cell (`drop`), then the large slots, each with its
+// backpack index `i`; centres and sides in panel metres.
 function backpackCells() {
   const cells = []
   const pitch = QUEST_PURSE_SLOT + QUEST_SLOT_GAP
-  SMALL.forEach((kind, c) => cells.push({ kind, i: -1, side: QUEST_PURSE_SLOT, x: (c - (SMALL.length - 1) / 2) * pitch, y: QUEST_SLOTS_TOP - pitch / 2 }))
+  const top = (c) => ({ i: -1, drop: false, side: QUEST_PURSE_SLOT, x: (c - SMALL.length / 2) * pitch, y: QUEST_SLOTS_TOP - pitch / 2 })
+  SMALL.forEach((kind, c) => cells.push({ ...top(c), kind }))
+  cells.push({ ...top(SMALL.length), kind: null, drop: true })
   const big = QUEST_SLOT + QUEST_SLOT_GAP
   for (let i = 0; i < BACKPACK_SLOTS; i++) {
     const col = i % QUEST_SLOT_COLS
     const row = Math.floor(i / QUEST_SLOT_COLS)
-    cells.push({ kind: null, i, side: QUEST_SLOT, x: (col - (QUEST_SLOT_COLS - 1) / 2) * big, y: QUEST_SLOTS_TOP - pitch - row * big - big / 2 })
+    cells.push({ kind: null, i, drop: false, side: QUEST_SLOT, x: (col - (QUEST_SLOT_COLS - 1) / 2) * big, y: QUEST_SLOTS_TOP - pitch - row * big - big / 2 })
   }
   return cells
 }
@@ -2482,7 +2519,7 @@ function buildBackpackView() {
   const rectOf = (n) => ({ x: (n % cols) * PX, y: (rows - 1 - Math.floor(n / cols)) * PX, w: PX, h: PX })
   // One unchanging slot a small kind, so a brown cell is photographed once.
   const one = Object.fromEntries(SMALL.map((k) => [k, items.slot(k, 1)]))
-  const shown = (cell) => (cell.kind === null ? backpack[cell.i] : purse[cell.kind] > 0 ? one[cell.kind] : null)
+  const shown = (cell) => (cell.drop ? null : cell.kind === null ? backpack[cell.i] : purse[cell.kind] > 0 ? one[cell.kind] : null)
   // The packed slot each cell is a photograph of, so a repaint photographs only what changed -- and a slot whose source has not landed its asset stays unshot until the next paint.
   const shot = new Array(cells.length).fill(null)
   paintBackpack = () => {
@@ -2492,11 +2529,18 @@ function buildBackpackView() {
       const y = (QUEST_SLOTS_TOP - cell.y - cell.side / 2) * px
       ctx.beginPath()
       ctx.roundRect(x, y, cell.side * px, cell.side * px, 0.08 * px)
-      ctx.fillStyle = cell.kind === null ? '#173154' : '#3d2a17'
+      ctx.fillStyle = cell.drop ? '#401424' : cell.kind === null ? '#173154' : '#3d2a17'
       ctx.fill()
       ctx.lineWidth = 4
-      ctx.strokeStyle = cell.kind === null ? '#2f5f95' : '#8a6234'
+      ctx.strokeStyle = cell.drop ? '#86324a' : cell.kind === null ? '#2f5f95' : '#8a6234'
       ctx.stroke()
+      if (cell.drop) {
+        setQuestFont(ctx, QUEST_SERIF(40))
+        ctx.textAlign = 'center'
+        ctx.textBaseline = 'middle'
+        ctx.fillStyle = '#e6c3cb'
+        ctx.fillText('Drop', x + (cell.side * px) / 2, y + (cell.side * px) / 2)
+      }
       const slot = shown(cell)
       if (shot[n] !== slot) {
         const taken = hands.photograph(renderer, slot, photos, rectOf(n))
@@ -2579,6 +2623,11 @@ function pressBackpackSlot(i) {
   }
   if (was !== null) { hands.give(key, was, handsHead()); playPick() }
   paintBackpack()
+}
+
+/** A press on the Drop cell: what the pressing hand holds, a whole fistful, let fall where the hand is. The headset's only way to let go. */
+function pressDrop() {
+  hands.drop(pressKey(), handsHead())
 }
 
 // A press on a brown cell (design/42-valuables.md, A fistful): one more of its
@@ -3666,7 +3715,7 @@ function buildQuestPanel() {
       if (pullRope(key, ray.origin, ray.direction)) return
       if (holdsGun(key) && !hands.wouldStow(key, handsHead())) fireFlare(key)
       else if (holdsFlint(key) && !hands.wouldStow(key, handsHead())) strikeFlint(key)
-      // Chalk keeps to the hand: its trigger draws along the beam (stepChalk), and the grip lets it go.
+      // Chalk keeps to the hand: its trigger draws along the beam (stepChalk), and the backpack's Drop cell lets it go.
       else if (hands.holding(key)?.kind === CHALK && !hands.wouldStow(key, handsHead())) return
       else {
         const empty = hands.holding(key) === null
@@ -3816,7 +3865,7 @@ function questActionAt(hit) {
   const t = questTabs.indexAt(hit)
   if (t >= 0) return () => setQuestView(QUEST_VIEWS[t])
   const cell = questBackpackSlots.cellAt(hit)
-  if (cell !== null) return cell.kind === null ? () => pressBackpackSlot(cell.i) : () => pressPurse(cell.kind)
+  if (cell !== null) return cell.drop ? pressDrop : cell.kind === null ? () => pressBackpackSlot(cell.i) : () => pressPurse(cell.kind)
   const s = questSettingsGrid.indexAt(hit)
   if (s >= 0) return () => activateQuestButton(QUEST_SETTING_ROWS[s].key)
   const d = questDebugGrid.indexAt(hit)
@@ -4854,7 +4903,6 @@ async function bootWorld() {
       sound.buffers.set('heartbeat', heartbeatBuffer(sound.ctx)); sound.buffers.set('flintClick', clickBuffer(sound.ctx))
       sound.buffers.set('zoomBack', reversedBuffer(sound.ctx, sound.buffers.get('zoom')))
       sound.buffers.set('flaregunBack', reversedBuffer(sound.ctx, sound.buffers.get('flaregun')))
-      sound.buffers.set('burst', burstBuffer(sound.ctx))
       buzz = startBuzz(sound)
       music = new Music({ engine: sound, createElement: SONG_ELEMENTS ? (url) => new Audio(encodeURI(url)) : (url) => new BufferSong({ engine: sound, url: encodeURI(url), report: reportWarning }), volume: MUSIC_VOLUMES[musicVolume].gain, report: reportWarning })
       window.v2music = music
@@ -5288,7 +5336,8 @@ async function openTownHouse(t, i) {
   const inner = new WalkSurface({ heightAt: (x, z) => oy + townFloorAt(room, x - ox, z - oz) }, new TownInteriorStone(room, ox, oy, oz), { trunkAt: () => null }, { scale: herScale() })
   inner.flyThrough = true
   const who = [...townInside(t, i).values()].map((c) => ({ id: c.id, body: c.body, size: c.size, pace: c.pace }))
-  const residents = new TownResidents(scene, room, { bodies: townsfolk.bodies, who, seed: SEED, ox, oy, oz, hour: () => clock.hour })
+  const residents = new TownResidents(scene, room, { bodies: townsfolk.bodies, who, town: t, fed: (key, into) => townsfolk.fedNow(key, into), seed: SEED, ox, oy, oz, hour: () => clock.hour })
+  townsfolk.inside = residents
   const e = townDoor(t, i)
   indoors = { town: { t, i }, e, back: e.back, room, view, chest: chestMesh, residents, talk: { residents, t }, door: { x: ox + room.door.x, y: oy, z: oz + room.door.z, nx: room.door.nx, nz: room.door.nz }, cellar, outside: walk }
   if (sound) sound.setIndoors(true)
@@ -5322,6 +5371,7 @@ function closeHouse() {
   if (indoors.chest !== null) indoors.chest.removeFromParent()
   indoors.view.dispose()
   indoors.residents.dispose()
+  if (indoors.town) townsfolk.inside = null
   for (const o of houseHidden) o.visible = true
   houseHidden.clear()
   if (sound) sound.setIndoors(false)
@@ -5896,7 +5946,7 @@ function stepCave(head, t) {
   // The cave's creatures as a pet fox under with her sees them (wildlife.js CAVE_FOX), four times a second.
   if (t >= caveFoxAt) {
     caveFoxAt = t + 0.25
-    wildlife.cavers = { prey: chimeskinks.alive().filter((s) => !s.tame), curious: rumpuses.alive(), dread: [...dreapers.alive(), ...lithians.alive()] }
+    wildlife.cavers = { prey: chimeskinks.alive().filter((s) => !s.tame), curious: rumpuses.alive(), dread: [...dreapers.alive(), ...lithians.alive()], spiders: caveBuild.room.spiders.list().filter((s) => s.state !== 'dead') }
   }
   // A headset set down, or on a badly set floor, has her eye under her feet.
   const feet = Math.min(head.y, player.originPosition().y), stalkDt = Math.min(0.1, Math.max(0, t - caveReflectAt))
@@ -5950,6 +6000,8 @@ const feedRumpus = (lure) => handGem(lure, 'rumpus')
 
 // Each player's head for the Rumpus's read of a nod or a tilt: a pool, as peerHeads.
 const rumpusGazes = []
+// The tame foxes and hares the Rumpus may see (Wildlife.cavePets).
+const rumpusPets = []
 const rumpusGazePool = []
 const _gazeQ = new THREE.Quaternion()
 const _gazeV = new THREE.Vector3()
@@ -5986,7 +6038,8 @@ function stepRumpuses(dt, t) {
     _gazeQ.set(peer.pose[3], peer.pose[4], peer.pose[5], peer.pose[6])
     gazeOf(rumpusGazes.length, peer.id, peer.pose[0], peer.pose[1], peer.pose[2], _gazeQ)
   }
-  rumpuses.update(dt, head, feet, { lures, feed: feedRumpus, gazes: rumpusGazes })
+  rumpusPets.length = 0
+  rumpuses.update(dt, head, feet, { lures, feed: feedRumpus, gazes: rumpusGazes, pets: wildlife.cavePets(rumpusPets) })
   for (const d of rumpuses.drainDrops()) hands.toss(rumpusGift(d.kind), d.x, d.y, d.z, d.vx, d.vy, d.vz)
   for (const b of rumpuses.drainBlows()) harm(b.hp, 'the Rumpus', { x: b.x, z: b.z })
   for (let n = rumpuses.drainGrabs().length; n > 0; n--) {
@@ -7716,7 +7769,7 @@ const HOTKEYS = [
       { keys: 'shift', what: 'fly down while flying' },
       { keys: 't', what: 'hold to lob a teleport arc at the cursor, release to go -- the same throw the headset makes' },
       { keys: 'u', what: 'unstick: hop to the nearest walkable ground when wedged on a slope' },
-      { keys: 'g', what: 'take the nearest thing under two metres within reach of a hand under the camera -- a mushroom, carrot, fern, stone, skull, dragon egg, spider, butterfly, grasshopper, fish or crab -- and stow what it holds if the hand is over the backpack; the trigger in the headset, and a grip lets go of what a hand holds' },
+      { keys: 'g', what: 'take the nearest thing under two metres within reach of a hand under the camera -- a mushroom, carrot, fern, stone, skull, dragon egg, spider, butterfly, grasshopper, fish or crab -- and stow what it holds if the hand is over the backpack; the trigger in the headset, and the backpack\'s Drop cell lets go of what a hand holds' },
       { keys: 'click', what: `take the thing under the cursor -- the centre of the view while the mouse is captured -- within ${DESK_CLICK_M} m, or with an empty hand hail the townsperson or leafkin under it within a few metres, or fire the flare gun or strike the flint it holds, or stow what it holds over the backpack; with the backpack open, press a slot to stow, take or swap, and a click past the menu still reaches the world` },
       { keys: 'hold click', what: `with a carrot, fish or mushroom in the hand, hold for ${EAT.holdS} s to eat it; in the headset, hold it to your mouth` },
       { keys: 'drag', what: `with chalk in the hand in a cave, draw on the rock under the cursor within ${DESK_CLICK_M} m; in the headset, hold the chalk to the rock` },
@@ -8642,11 +8695,11 @@ function dreapersNow(head) {
 //   either stick  click   recentre
 //   B / Y             recall the toggle panel to where you are standing
 //   A / X             the next flare colour, on a hand holding the flare gun
-//   grips             drop what that hand holds, anywhere -- the only way to let go
+//   grips             hold a ladder's rung
 //
-// A grip is the button a hand presses by accident just holding a controller, so
-// it carries only a drop, which costs a stoop to undo; nothing that moves the
-// sky or the player belongs on it. There is no one-press fly: it would make the
+// A grip is the button a hand presses by accident just holding a controller (a
+// sword swing squeezes it), so it carries nothing that cannot be pressed by
+// accident: not even a drop, which is the backpack's Drop cell. There is no one-press fly: it would make the
 // far side of the map a snap of the fingers. Flight in the headset lives on the
 // debug view's `fly` row, reached by opening the menu on purpose. Flying still
 // steers off whichever HAND is pushing its stick, wherever that hand points. A
@@ -9316,8 +9369,7 @@ function readInput(dt) {
     if (hands) {
       for (const hand of ['left', 'right']) {
         const grip = st[hand].buttons.GRIP
-        const rung = climb !== null && player.th === walk && climb.grip(hand, !!grip?.pressed, !!grip?.justPressed, hands.holding(hand) === null, (hand === 'left' ? leftGrip : rightGrip).getWorldPosition(climbHand))
-        if (grip?.justPressed && !rung) hands.drop(hand, handsHead())
+        if (climb !== null && player.th === walk) climb.grip(hand, !!grip?.pressed, !!grip?.justPressed, hands.holding(hand) === null, (hand === 'left' ? leftGrip : rightGrip).getWorldPosition(climbHand))
         if (st[hand].buttons.PRIMARY?.justPressed && holdsGun(hand)) cycleFlareColor(hand)
         else if (st[hand].buttons.PRIMARY?.justPressed && hands.holding(hand) === null && wildStriders && wildStriders.riding) wildStriders.dismount(player)
       }
@@ -9817,6 +9869,7 @@ function tick() {
   shotFlash.update(dt, headTmp)
   drainFlares()
   drainBursts()
+  drainFeeds()
   syncTrust()
   layLoot()
   flares.update(dt, renderer.getDrawingBufferSize(flarePx).y)

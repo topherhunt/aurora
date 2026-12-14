@@ -3,12 +3,13 @@
 import THREE from '../../three-instance.js'
 import { mulberry32 } from '../../sim/mathx.js'
 import { hash32 } from '../../sim/score.js'
+import { reddened } from '../singe.js'
 import { makePuppetMaterials, makeSettledMaterial } from './puppet.js'
 import { makePuppet } from './baked-puppet.js'
 import { residentLight, residentLightAt, roomLit } from './residents.js'
 import { heldTorchAt } from './interior.js'
 import { townLight } from './town-interior.js'
-import { TOWNSFOLK } from './townsfolk.js'
+import { SCREAMS, TOWNSFOLK, VOICE } from './townsfolk.js'
 import { SIT, SIT_CUT, TALKS, TURN_RATE, pickIndoors } from './villagers.js'
 import { navRoute } from '../rooms/town-interior.js'
 
@@ -29,15 +30,20 @@ const UP = new THREE.Vector3(0, 1, 0)
 const _pos = new THREE.Vector3()
 const _quat = new THREE.Quaternion()
 const _scl = new THREE.Vector3()
+const _meal = {}
 
 export class TownResidents {
   /**
    * @param room     rollTownInterior's room, set down at (ox, oy, oz)
    * @param bodies   the townsfolk's loaded bodies (Townsfolk.bodies)
    * @param who      the house's folk indoors, `[{ id, body, size, pace }]`
+   * @param town     the town's index, whose folk's meals `fed(key, into)` gives (Townsfolk.fedNow)
    */
-  constructor(scene, room, { bodies, who, seed, ox, oy, oz, hour = () => 12 }) {
+  constructor(scene, room, { bodies, who, town, fed, seed, ox, oy, oz, hour = () => 12 }) {
     if (!bodies) throw new Error('TownResidents: need the townsfolk\'s loaded bodies')
+    if (!Number.isInteger(town) || typeof fed !== 'function') throw new Error('TownResidents: need the town and its meals')
+    this.town = town
+    this.fed = fed
     this.room = room
     this.hour = hour
     // Not `this.bodies`: that would shadow bodies(into), which ambience calls.
@@ -84,6 +90,7 @@ export class TownResidents {
     const r = {
       id, kind: body, b, size, pace, k: size / b.height, puppet, x: d.x, z: d.z, y: 0, heading: Math.PI, level: 0,
       state: 'walk', spot: null, phase: '', hold: 0, clip: 'idle', from: -1, cue: 0, left: 0, route: [], slide: 0, on: 0, partner: null, leaving: false, her: null,
+      fedKey: `${this.town}:${id}`, grow: 1, red: 0, flee: null,
       pose: { x: this.group.position.x + d.x, y: this.group.position.y, z: this.group.position.z + d.z },
       body: { x: 0, y: 0, z: 0, size, speed: 0, clip: 'walk', cycle: b.durations.walk / pace },
     }
@@ -240,11 +247,11 @@ export class TownResidents {
 
   // -- her conversation (conversations.js), the same calls as residents.js's: `r.her` is `{ at, seat, toward }` while she holds it, `at` Infinity while it comes to her.
 
-  /** Who she can talk with: awake, staying, and stood on her floor, not on the stair. */
+  /** Who she can talk with: awake, staying, not fleeing a meal, and stood on her floor, not on the stair. */
   talkers(into) {
     const f = this.room.nav.floors
     for (const r of this.all) {
-      if (r.state === 'leave' || r.state === 'gone' || r.leaving || r.phase === 'lie' || r.phase === 'sleep' || r.phase === 'rise') continue
+      if (r.state === 'leave' || r.state === 'gone' || r.leaving || r.flee !== null || r.phase === 'lie' || r.phase === 'sleep' || r.phase === 'rise') continue
       if (Math.abs(r.y - f[r.level]) < 0.05 && Math.abs(r.y - this.hy) < 1) into.push(r)
     }
     return into
@@ -337,7 +344,7 @@ export class TownResidents {
     const g = this.group.position
     for (const r of this.all) {
       if (r.state !== 'walk' && r.state !== 'leave' && !(r.state === 'her' && r.route.length > 0)) continue
-      Object.assign(r.body, { x: g.x + r.x, y: g.y + r.y, z: g.z + r.z, speed: r.b.gait.walk * r.k * r.pace })
+      Object.assign(r.body, { x: g.x + r.x, y: g.y + r.y, z: g.z + r.z, speed: r.b.gait[r.flee !== null ? 'run' : 'walk'] * r.k * r.grow * r.pace })
       into.push(r.body)
     }
     return into
@@ -356,10 +363,11 @@ export class TownResidents {
   }
 
   _step(r, dt) {
+    if (r.state !== 'gone' && this._meal(r, dt)) { this._draw(r, dt); return }
     if (r.state === 'walk' || r.state === 'leave' || (r.state === 'her' && r.route.length > 0)) {
       const p = r.route[0]
       const dx = p.x - r.x, dz = p.z - r.z, d = Math.hypot(dx, dz)
-      const v = r.b.gait.walk * r.k * r.pace
+      const v = r.b.gait[r.flee !== null ? 'run' : 'walk'] * r.k * r.grow * r.pace
       if (d <= Math.max(NEAR_M, v * dt)) {
         r.x = p.x; r.z = p.z; r.y = p.y
         r.route.shift()
@@ -407,6 +415,64 @@ export class TownResidents {
     this._draw(r, dt)
   }
 
+  /**
+   * What its meals (Townsfolk.fedNow) do to it this frame, as outdoors: its size and red; a scare's scream and run to the far side of its floor
+   * from where it was fed, to stand there and not talk until the scare is over; standing still in a flinch, or looking about in wonder. Whether it is posed so,
+   * off its routine. One seated, leaving, or held by her (unless scared) is left at what it is doing.
+   */
+  _meal(r, dt) {
+    const m = this.fed(r.fedKey, _meal)
+    r.grow = m === null ? 1 : m.grow
+    r.red = m === null ? 0 : m.red
+    if (m === null || r.state === 'leave' || r.leaving) return false
+    if (m.scare === null) {
+      if (r.flee !== null && r.state === 'act') { this._release(r); this._choose(r, false) }
+      r.flee = null
+    } else if (r.flee !== m.scare.at) {
+      r.flee = m.scare.at
+      this._scare(r, m.scare)
+      return false
+    } else if (r.state === 'act') return true
+    const sat = r.state === 'act' && r.on > 0
+    const want = r.flee === null && r.her === null && !sat && (m.still || m.wonderAt !== null)
+    if (!want) {
+      if (r.state === 'meal') this._choose(r, false)
+      return false
+    }
+    if (r.state !== 'meal') {
+      this._unpair(r)
+      this._release(r)
+      r.route.length = 0
+      r.state = 'meal'
+      this._play(r, 'idle', Infinity)
+    }
+    if (m.wonderAt !== null) {
+      const n = Math.floor((m.now - m.wonderAt) / TOWNSFOLK.meal.lookS)
+      const look = (hash32(r.id, n, Math.round(m.wonderAt * 1000)) / 4294967296) * 2 * Math.PI
+      r.heading += Math.atan2(Math.sin(look - r.heading), Math.cos(look - r.heading)) * Math.min(1, TURN_RATE * 0.5 * dt)
+    }
+    return true
+  }
+
+  /** A scream, and a run to the cell of its floor furthest from `from` (world), to turn and face it. */
+  _scare(r, from) {
+    const g = this.group.position, fx = from.x - g.x, fz = from.z - g.z
+    const cries = SCREAMS[VOICE[TOWNSFOLK.bodies[r.kind]]]
+    this.calls.push({ sound: cries[Math.floor(Math.random() * cries.length)], x: g.x + r.x, y: g.y + r.y + r.size * 0.9, z: g.z + r.z })
+    r.her = null
+    this._unpair(r)
+    this._release(r)
+    const n = this.room.nav, reach = n.reach[r.level]
+    let x = r.x, z = r.z, far = -1
+    for (let c = 0; c < reach.length; c++) {
+      if (!reach[c]) continue
+      const cx = n.X0 + ((c % n.nx) + 0.5) * n.cell, cz = n.Z0 + (Math.floor(c / n.nx) + 0.5) * n.cell, d = Math.hypot(cx - fx, cz - fz)
+      if (d > far) { far = d; x = cx; z = cz }
+    }
+    this._goTo(r, { kind: 'wander', x, z, lookX: fx - x, lookZ: fz - z, level: r.level }, false)
+    this._play(r, 'run', Infinity)
+  }
+
   _len(r) {
     const d = r.b.durations
     if (r.phase === 'down') return SIT_CUT[0]
@@ -420,7 +486,7 @@ export class TownResidents {
     const s = r.spot
     let x = r.x, y = r.y, z = r.z
     if (s && r.state === 'act' && (s.kind === 'seat' || s.kind === 'read' || s.kind === 'bed')) {
-      y += r.on * (s.top - r.b.sitY * r.k - y)
+      y += r.on * (s.top - r.b.sitY * r.k * r.grow - y)
       x -= Math.sin(r.heading) * r.slide
       z -= Math.cos(r.heading) * r.slide
     }
@@ -430,7 +496,7 @@ export class TownResidents {
     _pos.set(x, y, z)
     // The townsfolk mesh looks down its +X (townsfolk.js walks along (cos h, -sin h)); a heading here looks along (sin h, cos h).
     _quat.setFromAxisAngle(UP, r.heading - Math.PI / 2)
-    _scl.setScalar(r.k)
+    _scl.setScalar(r.k * r.grow)
     p.group.matrix.compose(_pos, _quat, _scl)
     p.group.matrixWorldNeedsUpdate = true
     const o = this.group.position
@@ -440,6 +506,7 @@ export class TownResidents {
       const cy = y + CHEST * r.size, L = this.light.value
       residentLightAt(this.u, this.lightAt(x, cy, z), heldTorchAt(this.u.uTorch.value, o, x, cy, z, 0, 0, 0), p.tint)
       p.tint.setRGB(p.tint.r / L.x, p.tint.g / L.y, p.tint.b / L.z)
+      if (r.red > 0) reddened(p.tint, r.red)
     }
   }
 

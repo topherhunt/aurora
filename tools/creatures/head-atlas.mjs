@@ -23,7 +23,7 @@ function blenderBinary() {
  * it. The roster's `headAtlas.joints` overrides this where the chain stops short of the head, as the stag's stops
  * at its neck.
  */
-function headJoints(json, whole, map) {
+export function headJoints(json, whole, map) {
   const joints = json.skins[0].joints
   const names = joints.map((n) => json.nodes[n].name)
   const under = (n) => [n, ...(json.nodes[n].children ?? []).filter((c) => joints.includes(c)).flatMap(under)]
@@ -84,7 +84,7 @@ export function headAtlas(id, file, json, whole, map, texPx, meta) {
 }
 
 /** A sealed-remesh pick's dense TRELLIS mesh and the tier its rig was built from, or null for a Tripo pick. */
-function denseSource(id) {
+export function denseSource(id) {
   const work = path.join(ROOT, 'tools/creatures/work', id)
   const state = JSON.parse(fs.readFileSync(path.join(work, 'state.json'), 'utf8'))
   const picked = (state.meshes ?? []).find((m) => m.file === state.pickedMesh)

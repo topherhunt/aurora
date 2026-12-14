@@ -18,14 +18,13 @@ import THREE from '../three-instance.js'
 // A hand may draw what it holds smaller than it is (`draw`), for the desktop
 // corner; the thing itself, its size and its lure, are unchanged.
 //
-// A press with a full hand lets go. Over the shoulder -- the BACKPACK ZONE,
-// behind and above her head -- the thing goes in the backpack instead, and the
-// controller buzzes as the hand enters that zone, only while it holds
-// something that will fit. Anywhere else the source is offered it first: a
-// creature let go of runs, swims or flies off in its own layer, and the source
-// says so. A hand moving fast as it lets go THROWS instead (THROW_*): the
-// thing flies loose from the hand, and its source is offered it where it
-// lands. A thing no source takes back -- flora, a fish out of water -- is
+// A press with a full hand over the shoulder -- the BACKPACK ZONE, behind and
+// above her head -- puts the thing in the backpack, and the controller buzzes
+// as the hand enters that zone, only while it holds something that will fit.
+// Letting go is drop() (the backpack's Drop cell, the desktop's E): the thing
+// falls from the hand, and a flier's source is offered it first, so a
+// creature let go of flies off in its own layer. Anything else is offered to
+// its source where it lands. A thing no source takes back -- flora, a fish out of water -- is
 // simulated here for a moment: a fall to the ground, a roll off in a random
 // direction leaning downhill that slows to a stop, or a fish flapping itself
 // still, and then it is frozen
@@ -115,15 +114,8 @@ const DRIFT_EASE_S = 1.5
 export const CURRENT_MPS = 1.2
 // Against a bank, the drift tries headings this many radians either side of its own, widest last, before it turns back: a river's outer bend would otherwise pin a thing for good.
 const BANK_TURNS = [0.5, 1, 1.5]
-// A throw: hand speed over the last THROW_WINDOW_S, measured against the rig the hand hangs from so walking or flying adds nothing; under THROW_MIN_MPS it is a plain drop, over it the thing leaves at THROW_GAIN times the hand's speed, at most THROW_MAX_MPS. All at her full size.
-const THROW_WINDOW_S = 0.05
-export const THROW_MIN_MPS = 0.8
-export const THROW_GAIN = 1.75
-export const THROW_MAX_MPS = 25
-// A thrown thing landing keeps this fraction of its ground speed in the roll.
+// A tossed thing landing (Hands.toss) keeps this fraction of its ground speed in the roll.
 const ROLL_CARRY = 0.25
-// Hand positions a hand keeps for the throw: enough frames to span THROW_WINDOW_S at 120 Hz.
-const TRAIL_N = 8
 // Two spots on one lake read the same level to this, in metres; a river's runs down its course.
 const LEVEL_EPS = 0.05
 // Where a held thing's centre sits in the hand's frame, a little under and ahead of the grip, unless a controller grips a kind with a hold (gripHold).
@@ -167,7 +159,6 @@ const _q = new THREE.Quaternion()
 const _dq = new THREE.Quaternion()
 const _s = new THREE.Vector3()
 const _m = new THREE.Matrix4()
-const _m3 = new THREE.Matrix3()
 const _tv = new THREE.Vector3()
 const _f = { x: 0, z: 0 }
 const _col = new THREE.Color()
@@ -340,9 +331,7 @@ export class Hands {
   addHand(key, node, { reach = REACH_M, grip = false } = {}) {
     if (this.hands.has(key)) throw new Error(`Hands.addHand: ${key} twice`)
     if (!node || !node.isObject3D) throw new Error(`Hands.addHand: ${key} needs an Object3D`)
-    // `trail`: a ring of the hand's last positions in its parent's frame, newest at `trailAt`, `trailN` of them since it last took something, timed by `clock`.
-    const trail = Array.from({ length: TRAIL_N }, () => ({ x: 0, y: 0, z: 0, t: 0 }))
-    this.hands.set(key, { key, node, reach, grip, held: null, inZone: false, draw: 1, kick: Infinity, lure: { kind: null, x: 0, y: 0, z: 0, by: null }, trail, trailAt: 0, trailN: 0, clock: 0, self: { key, rec: null, frame: new THREE.Matrix4(), drawn: false } })
+    this.hands.set(key, { key, node, reach, grip, held: null, inZone: false, draw: 1, kick: Infinity, lure: { kind: null, x: 0, y: 0, z: 0, by: null }, self: { key, rec: null, frame: new THREE.Matrix4(), drawn: false } })
   }
 
   /** The record the hand holds, or null. */
@@ -672,7 +661,6 @@ export class Hands {
       hand.held = this._item(rec, best.src)
     }
     hand.inZone = false
-    hand.trailN = 0
     this.taken++
     this._emit({ type: 'hold', hand: hand.key, slot: this.pack(hand.held.rec) })
   }
@@ -713,7 +701,6 @@ export class Hands {
     }
     hand.held = this._item(rec, this.byKind.get(slot.kind))
     hand.inZone = false
-    hand.trailN = 0
     this._emit({ type: 'hold', hand: key, slot: this.pack(rec) })
   }
 
@@ -1002,7 +989,7 @@ export class Hands {
     return this.tag === null ? null : `${this.tag}-${(this.looseN++).toString(36)}`
   }
 
-  /** A loose thing as the room hears of it: in motion, with its velocity, so a peer's copy flies the same throw. */
+  /** A loose thing as the room hears of it: in motion, with its velocity, so a peer's copy flies the same path. */
   _looseEvent(item) {
     const state = item.state === 'still' ? 0 : item.state === 'float' ? 1 : 2
     return { type: 'loose', id: item.netId, slot: this.pack(item.rec), pose: [item.x, item.y, item.z, item.q.x, item.q.y, item.q.z, item.q.w], vel: state === 2 ? [item.vx, item.vy, item.vz] : [0, 0, 0], state }
@@ -1010,43 +997,22 @@ export class Hands {
 
   // -- letting go --------------------------------------------------------------
 
-  /** What a throw from this hand leaves at, into `out` in world axes: the hand's speed against its parent over THROW_WINDOW_S, scaled up (see THROW_*); zero for a drop. */
-  _thrown(hand, out) {
-    out.set(0, 0, 0)
-    if (hand.trailN < 2) return out
-    const now = hand.trail[hand.trailAt]
-    let then = null
-    for (let i = 1; i < hand.trailN; i++) {
-      then = hand.trail[(hand.trailAt - i + TRAIL_N) % TRAIL_N]
-      if (now.t - then.t >= THROW_WINDOW_S) break
-    }
-    const dt = now.t - then.t
-    if (!(dt > 0)) return out
-    out.set(now.x - then.x, now.y - then.y, now.z - then.z).divideScalar(dt)
-    if (hand.node.parent) out.applyMatrix3(_m3.setFromMatrix4(hand.node.parent.matrixWorld))
-    const speed = out.length()
-    if (speed < THROW_MIN_MPS * this.scale) return out.set(0, 0, 0)
-    return out.multiplyScalar(Math.min(THROW_GAIN, (THROW_MAX_MPS * this.scale) / speed))
-  }
-
-  /** Loose here, falling or flying from the hand, and offered back to its source where it lands; a flier dropped is offered back where the hand is. */
+  /** Loose here, falling from the hand, and offered back to its source where it lands; a flier dropped is offered back where the hand is. */
   _drop(hand, head) {
     const item = hand.held
-    const thrown = this._thrown(hand, _tv).lengthSq() > 0
     const p = this._point(hand)
     const cx = p.x + HOLD_OFFSET.x, cy = p.y + HOLD_OFFSET.y, cz = p.z + HOLD_OFFSET.z
     hand.held = null
     hand.inZone = false
-    hand.trailN = 0
     this._emit({ type: 'hold', hand: hand.key, slot: null })
-    if (!thrown && this.flying.has(item.rec.kind) && this._giveBack(item, cx, cy, cz, head)) return
+    if (this.flying.has(item.rec.kind) && this._giveBack(item, cx, cy, cz, head)) return
     item.x = cx; item.y = cy; item.z = cz
     // Held level; let go level -- or, for a thing that lies or sits, turned flat about the way it pointed.
     if (this.lying.has(item.rec.kind) || this.sitting.has(item.rec.kind)) {
       _c.set(0, 0, -1).applyQuaternion(item.q)
       item.q.setFromAxisAngle(_axis.set(0, 1, 0), Math.atan2(-_c.x, -_c.z))
     } else item.q.identity()
-    item.vx = _tv.x; item.vy = _tv.y; item.vz = _tv.z
+    item.vx = 0; item.vy = 0; item.vz = 0
     this._letGo(item, head)
   }
 
@@ -1103,12 +1069,6 @@ export class Hands {
       if (!hand.held) continue
       const item = hand.held
       hand.node.updateWorldMatrix(true, false)
-      hand.clock += dt
-      hand.trailAt = (hand.trailAt + 1) % TRAIL_N
-      hand.trailN = Math.min(TRAIL_N, hand.trailN + 1)
-      const s = hand.trail[hand.trailAt]
-      _v.setFromMatrixPosition(hand.node.matrix)
-      s.x = _v.x; s.y = _v.y; s.z = _v.z; s.t = hand.clock
       _m.copy(hand.node.matrixWorld)
       // Decomposed, not setFromRotationMatrix: the hand hangs under her rig, scaled to her size, and a scaled matrix read as a
       // rotation is a quaternion off unit length, which draws the thing stretched differently at every angle of the hand.
@@ -1203,7 +1163,7 @@ export class Hands {
         item.vx = item.vy = item.vz = 0
         return true
       }
-      // Off in a random direction, leaning downhill with the ground's tilt, plus what a throw carried in.
+      // Off in a random direction, leaning downhill with the ground's tilt, plus what a toss carried in.
       item.state = 'roll'
       const n = this.walk.normalAt(item.x, item.z, SLOPE_EPS, _n)
       const a = this.rand() * Math.PI * 2

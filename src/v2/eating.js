@@ -3,7 +3,7 @@
 import { GLOWS } from './caves/regions.js'
 
 export const EAT = {
-  // Held within `mouth` m (times her size) of her mouth for `holdS` s, and it is eaten.
+  // Held within `mouth` m (times her size) of her mouth, or a peer's (theirs), for `holdS` s, and it is eaten.
   holdS: 2,
   mouth: 0.16,
   heal: 10,
@@ -24,7 +24,7 @@ export const EAT = {
     strange: ['ripple', 'shrink', 'grow', 'burst', 'mouth', 'dreaper'],
     second: 0.5, spare: 0.5, inS: 3, fadeS: 120,
     mend: { s: 60, hp: 2 },
-    poison: { s: 30, hp: 4, rgba: [0.45, 0.55, 0.08, 0.2] },
+    poison: { s: 30, hp: 1, rgba: [0.45, 0.55, 0.08, 0.2] },
     ripple: { s: 120, inS: 3, outS: 3 },
     slow: 0.4,
     dreaper: 1.15,
@@ -44,10 +44,27 @@ const clashes = (a, b) => a === b || CLASHES.some(([x, y]) => (a === x && b === 
 
 /** The pool ('harmful', 'helpful' or 'strange') a cave cap glowing `glow` (a GLOWS colour, matched by value since a relayed record carries a copy, or null) draws its first effect from. */
 export function capPool(glow) {
-  if (glow === null) return 'harmful'
+  return glow === null ? 'harmful' : POOL_OF_GLOW[glowIndex(glow)]
+}
+
+function glowIndex(glow) {
   const i = GLOWS.findIndex((g) => g.every((c, n) => c === glow[n]))
   if (i < 0) throw new Error(`capPool: ${JSON.stringify(glow)} is no cave glow`)
-  return POOL_OF_GLOW[i]
+  return i
+}
+
+/** A meal she held to peer `to`'s mouth, as the relay carries it (server/src/main.js FEEDS). */
+export function feedWire(id, to, rec) {
+  if (!edible(rec)) throw new Error(`feedWire: ${rec && rec.kind} is not food`)
+  const named = rec.kind === 'mushroom' || rec.kind === 'cavecap'
+  return [id, to, rec.kind, named ? rec.name : null, rec.kind === 'cavecap' && rec.glow !== null ? glowIndex(rec.glow) : null]
+}
+
+/** The record a relayed meal stands for: as much of one as Effects.eat and the log read. */
+export function fedRec(feed) {
+  const rec = { kind: feed[2], name: feed[3], glow: feed[4] === null ? null : GLOWS[feed[4]] }
+  if (!edible(rec) || rec.glow === undefined) throw new Error(`fedRec: ${JSON.stringify(feed)} is no meal`)
+  return rec
 }
 
 /** A cave cap's effects and harm drawn by `rand`: its first effect from the pool its glow names, a second from all three EAT.cavecap.second of the time. */
@@ -330,25 +347,6 @@ export function buzzBuffer(ctx) {
     for (let h = 1; h <= 9; h += 2) v += Math.sin(h * ph) / h
     out[i] = 0.5 * v * (0.75 + 0.25 * Math.sin(2 * Math.PI * 7 * t))
   }
-  return buf
-}
-
-/** A cave cap's burst, two seconds: a thump falling from 110 Hz to 35 Hz under a crack of noise, the noise darkening as it rumbles away. */
-export function burstBuffer(ctx) {
-  const rate = ctx.sampleRate
-  const buf = ctx.createBuffer(1, 2 * rate, rate)
-  const out = buf.getChannelData(0)
-  let ph = 0, low = 0, seed = 1
-  for (let i = 0; i < out.length; i++) {
-    const t = i / rate
-    ph += (2 * Math.PI * (35 + 75 * Math.exp(-t * 6))) / rate
-    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
-    const k = 0.02 + 0.5 * Math.exp(-t * 12)
-    low += k * (seed / 2 ** 31 - 1 - low)
-    out[i] = Math.min(1, t * 400) * (0.8 * Math.sin(ph) * Math.exp(-t * 3) + 1.6 * low * Math.exp(-t * 2.2))
-  }
-  const peak = out.reduce((m, v) => Math.max(m, Math.abs(v)), 0)
-  for (let i = 0; i < out.length; i++) out[i] *= 0.9 / peak
   return buf
 }
 
