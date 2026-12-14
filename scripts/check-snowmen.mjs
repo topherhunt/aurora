@@ -33,6 +33,7 @@ import fs from 'node:fs'
 import {
   Snowmen, CLIPS, PLANTED, TILE, RADIUS, DENSITY, LOD_TIERS, MAX, PUPPETS, SIZE_M, MAX_SLOPE, FOLLOW_SLOPE,
   NOTICE_M, AWAY_M, STANDOFF_M, RESUME_M, RUN_M, FORGET_M, HOME_M, TURN_RATE, ANCHOR_S, ANCHOR_STALE_S, COWER_ACTS, WATCH_ACTS,
+  DREAD_M, DREAD_RUN_M,
 } from '../src/v2/render/snowmen.js'
 import { CATCH_UP_TICKS, CHAPTER_S, TICK_HZ, TICK_S, chapterOf, tickOf } from '../src/sim/score.js'
 import { CRITTER_GLB, LOD_HYSTERESIS, critterTier, cullRange, lodReach } from '../src/v2/render/critters.js'
@@ -891,6 +892,43 @@ const chainOf = (k, c, table, from, to) => {
   check(!c.puppet, `past FELL.lie it has dissolved out`)
   A.k.place(0, 0, A.k.t)
   check(!alive(A.k).some((s) => s.key === last[0][0]), 'and laid afresh, its tile leaves it out')
+  A.k.dispose()
+  B.k.dispose()
+}
+
+// --- a woken bone drake --------------------------------------------------------------
+//
+// One within DREAD_M, even while it follows her, and it screams and runs
+// DREAD_RUN_M straight from it, forgetting her, then cowers where it stopped;
+// a peer runs the same flight from the dread anchor. One past DREAD_M is not
+// minded.
+{
+  const A = lone(), B = lone()
+  const { c } = A
+  face(c, Math.PI / 2 - 0.05)
+  A.at(NOTICE_M - 1, 1, TICK)
+  A.at(6, 5)
+  A.at(6 + AWAY_M + 0.5, 1, TICK)
+  check(c.state === 'follow', 'set up: it follows her')
+  A.k.pending([])
+  A.k.dreads = [{ x: c.sx + DREAD_M + 1, z: c.sz }]
+  A.at(6, 4, TICK)
+  check(c.state === 'follow', `a drake past DREAD_M is not minded`)
+  const start = { x: c.sx, z: c.sz }
+  A.k.dreads = [{ x: c.sx - DREAD_M + 1, z: c.sz }]
+  A.k.voices([])
+  A.at(6, 1, TICK)
+  const owed = A.k.pending([]).filter((a) => a[7] === 'dread')
+  check(c.state === 'dread' && c.live === null && c.clip === 'run' && A.k.voices([]).length === 1 && owed.length === 1, 'a drake within DREAD_M: it screams, forgets her and runs, owing a dread anchor', c.state)
+  owed[0][8] = 'a'
+  frame(B.k, B.c.x, GROUND + HEAD, B.c.z, A.k.t - B.k.t)
+  B.k.apply(owed[0], B.k.t)
+  check(B.c.state === 'dread' && B.c.live === null && B.c.clip === 'run', 'a peer runs it on the anchor')
+  for (let f = 0; f < 64 * 60 && c.state === 'dread'; f++) { A.at(6); frame(B.k, B.c.x + 6, GROUND + HEAD, B.c.z) }
+  const ran = Math.hypot(c.sx - start.x, c.sz - start.z)
+  check(c.state === 'cower' && c.live === null && ran > DREAD_RUN_M * 0.9 && ran < DREAD_RUN_M * 1.15 && c.sx > start.x, `it runs about DREAD_RUN_M straight from the drake, then cowers where it stopped`, `${ran.toFixed(1)} m`)
+  for (let f = 0; f < 64 * 2; f++) { A.at(NOTICE_M + 5); frame(B.k, B.c.x + NOTICE_M + 5, GROUND + HEAD, B.c.z) }
+  check(B.c.state === 'cower' && Math.hypot(B.c.sx - c.sx, B.c.sz - c.sz) < 0.5, 'the peer\'s stops where A\'s did', `${B.c.state} ${Math.hypot(B.c.sx - c.sx, B.c.sz - c.sz).toFixed(2)} m apart`)
   A.k.dispose()
   B.k.dispose()
 }

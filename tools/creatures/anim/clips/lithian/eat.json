@@ -1,0 +1,200 @@
+{
+  "kind": "pose",
+  "crouch": 0.03,
+  "limits": {
+    "hipLimit": 1.7,
+    "fold": 2.9
+  },
+  "note": "Fed from a hand: it reaches its head up to the stone, takes it, chews it three times with the head held up, then swallows with the chin raised. Starts and ends standing.",
+  "samples": 60,
+  "keys": [
+    {
+      "t": 0,
+      "pose": {}
+    },
+    {
+      "t": 0.8,
+      "pose": {
+        "root": {
+          "lift": 0.04,
+          "fore": 0.04
+        },
+        "spine": {
+          "pitch": -0.12
+        },
+        "head": {
+          "pitch": -0.4
+        },
+        "joints": {
+          "Jaw": {
+            "pitch": 0.4
+          }
+        }
+      }
+    },
+    {
+      "t": 1.15,
+      "pose": {
+        "root": {
+          "lift": 0.04,
+          "fore": 0.05
+        },
+        "spine": {
+          "pitch": -0.12
+        },
+        "head": {
+          "pitch": -0.42
+        },
+        "joints": {
+          "Jaw": {
+            "pitch": 0.05
+          }
+        }
+      }
+    },
+    {
+      "t": 1.45,
+      "pose": {
+        "root": {
+          "lift": 0.03,
+          "fore": 0.03
+        },
+        "spine": {
+          "pitch": -0.08
+        },
+        "head": {
+          "pitch": -0.28
+        },
+        "joints": {
+          "Jaw": {
+            "pitch": 0.3
+          }
+        }
+      }
+    },
+    {
+      "t": 1.75,
+      "pose": {
+        "root": {
+          "lift": 0.03,
+          "fore": 0.03
+        },
+        "spine": {
+          "pitch": -0.08
+        },
+        "head": {
+          "pitch": -0.25
+        },
+        "joints": {
+          "Jaw": {
+            "pitch": 0.04
+          }
+        }
+      }
+    },
+    {
+      "t": 2.05,
+      "pose": {
+        "root": {
+          "lift": 0.03,
+          "fore": 0.03
+        },
+        "spine": {
+          "pitch": -0.08
+        },
+        "head": {
+          "pitch": -0.28
+        },
+        "joints": {
+          "Jaw": {
+            "pitch": 0.3
+          }
+        }
+      }
+    },
+    {
+      "t": 2.35,
+      "pose": {
+        "root": {
+          "lift": 0.03,
+          "fore": 0.03
+        },
+        "spine": {
+          "pitch": -0.08
+        },
+        "head": {
+          "pitch": -0.25
+        },
+        "joints": {
+          "Jaw": {
+            "pitch": 0.04
+          }
+        }
+      }
+    },
+    {
+      "t": 2.65,
+      "pose": {
+        "root": {
+          "lift": 0.03,
+          "fore": 0.03
+        },
+        "spine": {
+          "pitch": -0.08
+        },
+        "head": {
+          "pitch": -0.28
+        },
+        "joints": {
+          "Jaw": {
+            "pitch": 0.3
+          }
+        }
+      }
+    },
+    {
+      "t": 2.95,
+      "pose": {
+        "root": {
+          "lift": 0.03,
+          "fore": 0.03
+        },
+        "spine": {
+          "pitch": -0.08
+        },
+        "head": {
+          "pitch": -0.25
+        },
+        "joints": {
+          "Jaw": {
+            "pitch": 0.04
+          }
+        }
+      }
+    },
+    {
+      "t": 3.45,
+      "pose": {
+        "root": {
+          "lift": 0.04,
+          "fore": 0.02
+        },
+        "spine": {
+          "pitch": -0.1
+        },
+        "head": {
+          "pitch": -0.45
+        },
+        "joints": {
+          "Jaw": {
+            "pitch": 0.08
+          }
+        }
+      }
+    },
+    {
+      "t": 4.15,
+      "pose": {}
+    }
+  ]
+}

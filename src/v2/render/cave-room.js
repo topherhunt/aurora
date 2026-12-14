@@ -504,6 +504,10 @@ function bandTier(bands, h, d, prev) {
 }
 // placeProps kinds drawn without a ladder: a torch is a light she steers by and chalk a lump she hunts for, both few; obstacles and lights are not drawn. _props throws on any other kind no _ladder draws.
 const UNLADDERED = ['torches', 'chalk', 'obstacles', 'lights']
+// A cave skeleton's bone, linear, BONE_FLOOR of the way to the floor's colour; sunk BONE_BED of its height, as bones.js beds one.
+const BONE_TINT = [0.42, 0.37, 0.29]
+const BONE_FLOOR = 0.35
+const BONE_BED = 0.1
 
 const tmpM = new THREE.Matrix4()
 const tmpQ = new THREE.Quaternion()
@@ -575,7 +579,7 @@ export class CaveRoom {
       const c = this.chunks.get(key)
       return c === undefined ? null : c.surface
     })
-    // Every chunk's rock in one multi-draw. Its instance matrices stay identity: VERT reads modelMatrix only, so a transform set here would cull but not move. `rockUsed`: the next free vertex and index (v, i), those held by live tiers (lv, li), and the buffers' sizes (mv, mi).
+    // Every chunk's rock in one multi-draw, never measured on a headset (design/05 §5, the Quest 2 crossover). Its instance matrices stay identity: VERT reads modelMatrix only, so a transform set here would cull but not move. `rockUsed`: the next free vertex and index (v, i), those held by live tiers (lv, li), and the buffers' sizes (mv, mi).
     this.rockUsed = { v: 0, i: 0, lv: 0, li: 0, mv: 1 << 18, mi: 1 << 19 }
     // The worker's feed (main.js): stream(at, drops) with her cave-local position and the [key, lod]s dropped since, called once she has moved STREAM_STEP or a tier is dropped. Null when nothing streams (the gate).
     this.stream = null
@@ -965,6 +969,25 @@ export class CaveRoom {
     })
 
     for (const k in props) if (!this.ladderKinds.includes(k) && !UNLADDERED.includes(k)) throw new Error(`CaveRoom: props.${k} is on no LOD ladder: draw it through _ladder, or list it in UNLADDERED`)
+  }
+
+  /** Deer skeletons on the floor (cave-bones.js): `rows` cave-local { x, y, z, yaw, length }, on the overworld bones' mesh tiers (bones.js's `bank`), in bone pulled toward the floor's colour. */
+  layBones(rows, bank) {
+    const v = bank.variants.findIndex((b) => b.kind === 'skeleton')
+    if (v < 0) throw new Error('CaveRoom.layBones: the bones\' bank has no skeleton')
+    const { long, height } = bank.variants[v]
+    this._ladder(['bones'], bank.tiers.map((t) => [t.geometries[v].clone(), this.propMaterial]), rows, (b, m) => {
+      const k = b.length / long
+      m.compose(tmpP.set(b.x, b.y - BONE_BED * height * k, b.z), tmpQ.setFromAxisAngle(tmpV.set(0, 1, 0), b.yaw), tmpS.setScalar(k))
+      const lit = this._rock(b.x, b.y + 0.3, b.z)
+      return { color: BONE_TINT.map((c, i) => c + (lit[3 + i] - c) * BONE_FLOOR), lit }
+    }, (i, s, d, prev) => Math.min(bank.tiers.length - 1, ladderTier(distAt(s, LOD_DEG), PROP_STEPS, PROP_STEPS.length, d, prev)))
+  }
+
+  /** The floor's own linear colour at cave-local (x, y, z), a new array. */
+  rockColour(x, y, z) {
+    const lit = this._rock(x, y + 0.3, z)
+    return [lit[3], lit[4], lit[5]]
   }
 
   _water(waters) {

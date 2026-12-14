@@ -85,6 +85,7 @@ export const LOCOMOTION = {
   flyHighAlt: 500,
   flyHighSpeed: 1000,
   flyClearance: 2.0, // stay this far above ground, so she cannot fly inside a mountain
+  caveFlySpeed: 20, // the caves' one fly speed (flySpeedAt)
   caveFlyClearance: 0.5, // over a cave or room floor, where 2 m would put her head in the roof of most passages
   landDepth: 100, // a flight ends only over a floor within this far under her (_landingFloor)
 
@@ -723,11 +724,11 @@ export class Player {
   // directly below. The HUD already shows both halves of this -- `agl` and
   // `speed` on the position block -- which is what makes a speed that changes on
   // its own legible rather than mysterious. Where floors stack (solidAt, the
-  // caves) it is a steady flyLowSpeed: a speed that follows the floors and
+  // caves) it is a steady caveFlySpeed: a speed that follows the floors and
   // roofs she passes over and through is too jumpy in a cave.
   flySpeedAt(origin) {
     const L = LOCOMOTION
-    if (typeof this.th.solidAt === 'function') return L.flyLowSpeed * this.scale
+    if (typeof this.th.solidAt === 'function') return L.caveFlySpeed * this.scale
     const alt = (origin.y - this.th.heightAt(origin.x, origin.z)) / this.scale
     const t = THREE.MathUtils.clamp((alt - L.flyLowAlt) / (L.flyHighAlt - L.flyLowAlt), 0, 1)
     return (L.flyLowSpeed + (L.flyHighSpeed - L.flyLowSpeed) * t) * this.scale

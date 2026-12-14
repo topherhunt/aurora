@@ -1,11 +1,11 @@
 // Surface nets over the cave field (design/39-caves.md §4): one vertex per sign-changing voxel, one quad per sign-changing edge. Pure; runs in the cave worker.
 //
-// A chunk samples one voxel past each face but emits quads only for the edges it owns, so neighbouring chunks share their seam vertices exactly and the walls close without cracks. Every LOD is the finest mesh vertex-clustered, the seam rows (cells -1 and CELLS-1 on any axis) clustered at 1 m in every tier: a chunk's seam is the same at every tier, so a coarse chunk meets a finer neighbour without a crack.
+// Each tier samples the field at its own voxel, the field told that spacing (setRes) so it skips noise too fine to show. A chunk samples past its faces and emits quads for the edges it owns, so same-tier neighbours share their seam vertices exactly (the lattice is global). Past tier 0 it also emits a skirt, one more row of cells round every face with its outer vertices pushed SKIRT_IN voxels into the rock: where tiers meet, the coarser side's skirt closes the gap behind the finer wall.
 
 import { PALETTES } from './regions.js'
 
 export const CHUNK = 16
-// Each LOD's cluster size and the chunk gap CaveRoom draws it out to; all tile the same chunks. Past the last nothing is drawn, and only her region and those it touches ever are. The 2 m and 4 m tiers can drop a thin wall or close a narrow passage, which the black fog past 25 m hides.
+// Each LOD's voxel and the chunk gap CaveRoom draws it out to; all tile the same chunks. Past the last nothing is drawn, and only her region and those it touches ever are. The 2 m and 4 m tiers can drop a thin wall or close a narrow passage, which the black fog past 25 m hides.
 export const LODS = [{ voxel: 0.5, to: 10 }, { voxel: 1, to: 25 }, { voxel: 2, to: 50 }, { voxel: 4, to: 80 }]
 export const CULL_M = LODS[LODS.length - 1].to
 
@@ -41,21 +41,23 @@ export function chunkList(field) {
   return [...out].map((s) => s.split(',').map(Number))
 }
 
-// The finest surface-nets mesh of a chunk, before clustering: { list, pos, cell, index, CELLS }, or null where the chunk holds no surface.
-function fineMesh(field, ci, cj, ck) {
-  const voxel = LODS[0].voxel
+// How far a skirt's outer vertices are pushed into the rock, in voxels of its tier.
+const SKIRT_IN = 0.5
+
+// Chunk [ci, cj, ck]'s surface-nets mesh at `voxel`, sampled `P` voxels past each face (2 for a skirt): { list (primsIn), pos, index, skirt (1 per vertex in the skirt's outer row) }, or null where the chunk holds no surface.
+function surfaceNets(field, ci, cj, ck, voxel, P) {
   const CELLS = Math.round(CHUNK / voxel)
-  const S = CELLS + 3
-  const idx = (i, j, k) => ((k + 1) * S + (j + 1)) * S + (i + 1)
+  const S = CELLS + 2 * P + 1
+  const idx = (i, j, k) => ((k + P) * S + (j + P)) * S + (i + P)
   const ox = ci * CHUNK, oy = cj * CHUNK, oz = ck * CHUNK
-  const pad = voxel * 2
+  const pad = voxel * (P + 1)
   const list = field.primsIn(ox - pad, oy - pad, oz - pad, ox + CHUNK + pad, oy + CHUNK + pad, oz + CHUNK + pad)
   if (list.length === 0) return null
   const f = new Float32Array(S * S * S)
   let air = false, rock = false
-  for (let k = -1; k <= CELLS + 1; k++) {
-    for (let j = -1; j <= CELLS + 1; j++) {
-      for (let i = -1; i <= CELLS + 1; i++) {
+  for (let k = -P; k <= CELLS + P; k++) {
+    for (let j = -P; j <= CELLS + P; j++) {
+      for (let i = -P; i <= CELLS + P; i++) {
         const v = field.at(ox + i * voxel, oy + j * voxel, oz + k * voxel, list)
         f[idx(i, j, k)] = v
         if (v < 0) air = true; else rock = true
@@ -64,13 +66,14 @@ function fineMesh(field, ci, cj, ck) {
   }
   if (!air || !rock) return null
 
-  // A vertex in every cell (-1..CELLS) whose corners disagree, at the mean of its edge crossings.
+  // A vertex in every cell (-P..CELLS+P-1) whose corners disagree, at the mean of its edge crossings.
   const vid = new Int32Array(S * S * S).fill(-1)
-  const pos = [], cell = []
+  const pos = [], skirt = []
   const corner = new Float32Array(8)
-  for (let k = -1; k <= CELLS; k++) {
-    for (let j = -1; j <= CELLS; j++) {
-      for (let i = -1; i <= CELLS; i++) {
+  const outer = (c) => P > 1 && (c === -P || c === CELLS + P - 1)
+  for (let k = -P; k < CELLS + P; k++) {
+    for (let j = -P; j < CELLS + P; j++) {
+      for (let i = -P; i < CELLS + P; i++) {
         let mask = 0
         for (let c = 0; c < 8; c++) {
           const v = f[idx(i + (c & 1), j + ((c >> 1) & 1), k + (c >> 2))]
@@ -94,20 +97,20 @@ function fineMesh(field, ci, cj, ck) {
         }
         vid[idx(i, j, k)] = pos.length / 3
         pos.push(ox + (i + sx / n) * voxel, oy + (j + sy / n) * voxel, oz + (k + sz / n) * voxel)
-        cell.push(i, j, k)
+        skirt.push(outer(i) || outer(j) || outer(k) ? 1 : 0)
       }
     }
   }
 
-  // A quad across every owned edge whose ends disagree, wound to face the air.
+  // A quad across every edge whose ends disagree, from the owned ones (0..CELLS-1) out through the skirt's row, wound to face the air.
   const index = []
   const quad = (a, b, c, d, flip) => {
     if (a < 0 || b < 0 || c < 0 || d < 0) return
     if (flip) index.push(a, c, b, a, d, c); else index.push(a, b, c, a, c, d)
   }
-  for (let k = 0; k < CELLS; k++) {
-    for (let j = 0; j < CELLS; j++) {
-      for (let i = 0; i < CELLS; i++) {
+  for (let k = 1 - P; k < CELLS + P - 1; k++) {
+    for (let j = 1 - P; j < CELLS + P - 1; j++) {
+      for (let i = 1 - P; i < CELLS + P - 1; i++) {
         const v = f[idx(i, j, k)]
         const air0 = v < 0
         if (air0 !== (f[idx(i + 1, j, k)] < 0)) quad(vid[idx(i, j - 1, k - 1)], vid[idx(i, j, k - 1)], vid[idx(i, j, k)], vid[idx(i, j - 1, k)], air0)
@@ -117,78 +120,39 @@ function fineMesh(field, ci, cj, ck) {
     }
   }
   if (index.length === 0) return null
-  return { list, pos, cell, index, CELLS }
+  return { list, pos, index, skirt }
 }
 
 /**
- * Meshes chunk [ci, cj, ck] at every LOD, an array with one entry per LODS tier. `lights` are [{ x, y, z, color, reach, power }] baked into the glow attribute where they can see the wall, or into the `day` scalar for a light with `day` set, which the room tints by the hour.
- * Each entry is null where the tier has no surface, else { position, normal, color, glow, day, index, parts } typed arrays, the triangles grouped by region and `parts` holding [region, first index, index count] for each group.
+ * Meshes tier `lod` of chunk [ci, cj, ck]. `lights` are [{ x, y, z, color, reach, power }] baked into the glow attribute where they can see the wall, or into the `day` scalar for a light with `day` set, which the room tints by the hour.
+ * Null where the tier has no surface, else { position, normal, color, glow, day, index, parts } typed arrays, the triangles grouped by region and `parts` holding [region, first index, index count] for each group.
  */
+export function meshTier(field, ci, cj, ck, lights, lod) {
+  return tierNets(field, ci, cj, ck, lod, (m) => shade(field, m.list, lights, ci * CHUNK, cj * CHUNK, ck * CHUNK, m.pos, m.index, m.skirt, SKIRT_IN * LODS[lod].voxel))
+}
+
+/** Tier `lod`'s lattice of chunk [ci, cj, ck] before shading, { list, pos, index, skirt (a flag per vertex) }, handed to `then` with the field still read at the tier's spacing; null where it has no surface. */
+export function tierNets(field, ci, cj, ck, lod, then = (m) => m) {
+  const voxel = LODS[lod].voxel
+  // Tier 0 reads the full field, which she walks on and the chalk is drawn on.
+  field.setRes(lod === 0 ? 0 : voxel)
+  try {
+    const m = surfaceNets(field, ci, cj, ck, voxel, lod === 0 ? 1 : 2)
+    return m === null ? null : then(m)
+  } finally {
+    field.setRes(0)
+  }
+}
+
+/** Every tier of chunk [ci, cj, ck], one meshTier entry per LODS tier. */
 export function meshChunk(field, ci, cj, ck, lights) {
-  const fine = fineMesh(field, ci, cj, ck)
-  if (fine === null) return LODS.map(() => null)
-  const ox = ci * CHUNK, oy = cj * CHUNK, oz = ck * CHUNK
-  return LODS.map((l) => {
-    const m = cluster(fine.pos, fine.cell, fine.index, Math.round(l.voxel / LODS[0].voxel), fine.CELLS)
-    return m.index.length === 0 ? null : shade(field, fine.list, lights, ox, oy, oz, m.pos, m.index)
-  })
+  return LODS.map((_, lod) => meshTier(field, ci, cj, ck, lights, lod))
 }
 
 /** The triangles tier 0 draws for chunk [ci, cj, ck], { pos, index } plain arrays in cave-local metres, or null where it draws none. */
 export function drawnSurface(field, ci, cj, ck) {
-  const fine = fineMesh(field, ci, cj, ck)
-  if (fine === null) return null
-  const m = cluster(fine.pos, fine.cell, fine.index, 1, fine.CELLS)
-  return m.index.length === 0 ? null : m
-}
-
-// The fine mesh with every vertex merged into one per `k`-cell cube, at their mean, and the triangles that collapse dropped. A seam row's vertices merge in pairs along the face instead, the same at every tier. Cell CELLS's vertices belong to no triangle and are skipped: their cube slot would spill into the next row's. A seam vertex whose every triangle the cubes collapse keeps those triangles with their fine corners, or it would vanish from this tier only and open a crack.
-function cluster(pos, cell, index, k, CELLS) {
-  const H = 2
-  const G = Math.ceil(CELLS / k), K = CELLS / H + 3
-  const axis = (c) => (c === -1 ? -1 : c === CELLS - 1 ? -2 : Math.floor(c / H))
-  const slot = new Int32Array(G * G * G).fill(-1)
-  const seams = new Map()
-  const rep = new Int32Array(pos.length / 3)
-  const onSeam = new Uint8Array(rep.length)
-  const out = [], sum = []
-  for (let v = 0; v < rep.length; v++) {
-    const i = cell[v * 3], j = cell[v * 3 + 1], q = cell[v * 3 + 2]
-    let o
-    if (i === CELLS || j === CELLS || q === CELLS) continue
-    if (i === -1 || j === -1 || q === -1 || i === CELLS - 1 || j === CELLS - 1 || q === CELLS - 1) {
-      const key = ((axis(q) + 2) * K + axis(j) + 2) * K + axis(i) + 2
-      o = seams.get(key)
-      onSeam[v] = 1
-      if (o === undefined) { o = out.length / 3; seams.set(key, o); out.push(0, 0, 0); sum.push(0) }
-    } else {
-      const g = (Math.floor(q / k) * G + Math.floor(j / k)) * G + Math.floor(i / k)
-      if (slot[g] < 0) { slot[g] = out.length / 3; out.push(0, 0, 0); sum.push(0) }
-      o = slot[g]
-    }
-    out[o * 3] += pos[v * 3]; out[o * 3 + 1] += pos[v * 3 + 1]; out[o * 3 + 2] += pos[v * 3 + 2]
-    sum[o]++
-    rep[v] = o
-  }
-  for (let o = 0; o < sum.length; o++) if (sum[o] > 1) { out[o * 3] /= sum[o]; out[o * 3 + 1] /= sum[o]; out[o * 3 + 2] /= sum[o] }
-  const tris = []
-  for (let t = 0; t < index.length; t += 3) {
-    const a = rep[index[t]], b = rep[index[t + 1]], c = rep[index[t + 2]]
-    if (a !== b && b !== c && a !== c) tris.push(a, b, c)
-  }
-  const used = new Set(tris)
-  for (let t = 0; t < index.length; t += 3) {
-    const corners = [index[t], index[t + 1], index[t + 2]]
-    if (!corners.some((v) => onSeam[v] && !used.has(rep[v]))) continue
-    const own = corners.map((v) => (onSeam[v] ? rep[v] : -1 - v))
-    if (own[0] === own[1] || own[1] === own[2] || own[0] === own[2]) continue
-    for (const v of corners) {
-      if (onSeam[v]) { used.add(rep[v]); tris.push(rep[v]); continue }
-      tris.push(out.length / 3)
-      out.push(pos[v * 3], pos[v * 3 + 1], pos[v * 3 + 2])
-    }
-  }
-  return { pos: out, index: tris }
+  const m = surfaceNets(field, ci, cj, ck, LODS[0].voxel, 1)
+  return m === null ? null : { pos: m.pos, index: m.index }
 }
 
 /** The lights whose reach touches the CHUNK cube at (ox, oy, oz). */
@@ -240,8 +204,8 @@ export function rockAt(field, x, y, z, near, out, list) {
   return region
 }
 
-// Keeps only the vertices a triangle uses, then shades them (rockAt).
-function shade(field, list, lights, ox, oy, oz, pos, index) {
+// Keeps only the vertices a triangle uses, shades them (rockAt), and pushes the skirt's outer ones `push` metres into the rock.
+function shade(field, list, lights, ox, oy, oz, pos, index, skirt, push) {
   const used = new Uint8Array(pos.length / 3)
   for (const v of index) used[v] = 1
   const remap = new Int32Array(used.length).fill(-1)
@@ -262,6 +226,7 @@ function shade(field, list, lights, ox, oy, oz, pos, index) {
     position[o * 3] = x; position[o * 3 + 1] = y; position[o * 3 + 2] = z
     regionOf[o] = rockAt(field, x, y, z, near, rock, list)
     normal.set(rock.subarray(0, 3), o * 3)
+    if (skirt[v]) { position[o * 3] -= rock[0] * push; position[o * 3 + 1] -= rock[1] * push; position[o * 3 + 2] -= rock[2] * push }
     color.set(rock.subarray(3, 6), o * 3)
     glow.set(rock.subarray(6, 9), o * 3)
     day[o] = rock[9]

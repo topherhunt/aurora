@@ -490,9 +490,10 @@ export class Bones {
     const river = drowned ? null : this.paths.nearest(x, z, 'river')
     if (river && river.dist < river.halfWidth + PLACEMENT.pathClearance) { this.rejected.path++; return }
 
+    const gc = this._ground(h, tan, snowLine, road, x, z)
     if (this.isSkeleton[variant] && !drowned && drake < DRAKE_SHARE) {
       tile.drake = `bd:${tx},${tz}`
-      this.drakes.set(tile.drake, { key: tile.drake, tx, tz, x, z, yaw, length: this._scaleFor(variant, size, h > snowLine) * this.vLong[variant], rest })
+      this.drakes.set(tile.drake, { key: tile.drake, tx, tz, x, z, yaw, length: this._scaleFor(variant, size, h > snowLine) * this.vLong[variant], rest, ground: [gc[0], gc[1], gc[2]] })
       return
     }
     if (this.freeCount === 0) {
@@ -524,11 +525,7 @@ export class Bones {
     this._s.set(scale, scale, scale)
     this.batch.setMatrixAt(id, this._m.compose(this._p, this._q, this._s))
 
-    // The terrain's own colour underfoot, renormalised to unit luminance so only
-    // the hue survives (ferns.js), and a value swing so two finds differ.
-    const { altLo, altSpan } = this.field.bands
-    const gc = this._gc
-    shade(h, 1 / Math.hypot(tan, 1), snowLine, this.layers.snow.band, road ? this.layers.dirtAt(x, z) : 0, 0, altLo, altSpan, x, z, gc, 0)
+    // The terrain's colour underfoot renormalised to unit luminance, so only the hue survives (ferns.js), and a value swing so two finds differ.
     const gl = 0.2126 * gc[0] + 0.7152 * gc[1] + 0.0722 * gc[2]
     const k1 = gl > 1e-5 ? GROUND_CUE / gl : 0
     const k0 = gl > 1e-5 ? 1 - GROUND_CUE : 1
@@ -545,6 +542,13 @@ export class Bones {
     this.batch.setLayerShiftAt(id, this.cardPicture[variant])
     this.rim.place(id, Math.min(this.radius, propCull(this.instSize[id])))
     this.rim.markDue(tile)
+  }
+
+  /** The terrain's own linear colour at (x, z), into this._gc. */
+  _ground(h, tan, snowLine, road, x, z) {
+    const { altLo, altSpan } = this.field.bands
+    shade(h, 1 / Math.hypot(tan, 1), snowLine, this.layers.snow.band, road ? this.layers.dirtAt(x, z) : 0, 0, altLo, altSpan, x, z, this._gc, 0)
+    return this._gc
   }
 
   /** The kinds a hand can take from here: each variant's, so a source registers them all. For hands.js. */

@@ -6,9 +6,9 @@ import { wornGeometry } from './items.js'
 // Flint & steel: a thing her hands hold (hands.js kind 'flint') that strikes a
 // spark (render/flares.js in its spark mode) a hand's width in front of it. It
 // starts in the backpack, like the flare gun, and nothing in the world hands
-// one out. It wears its shipped mesh (FLINT_GLB), a C-shaped steel with the
-// flint bound in it, the flint's striking edge along the hand's -Z, so STRIKE
-// is where the spark appears in its frame.
+// one out. It wears its shipped mesh (FLINT_GLB): a C-shaped steel toward -Z
+// and a separate flint beside it toward +Z, so STRIKE, past the steel's end, is
+// where the spark appears in its frame.
 // Design: design/37-fire.md.
 // ---------------------------------------------------------------------------
 

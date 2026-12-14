@@ -14,7 +14,7 @@
 import * as THREE from 'three'
 import { reportWarning } from './log-ship.js'
 import { SPIKES } from './spikes.js'
-import { SETTLE_MS, MEASURE_MS, BASELINE_EVERY, DRILL_MIN_MS, MAX_DRILL, ALWAYS_DRAWN, GROUPS } from './perf-suite.js'
+import { SETTLE_MS, MEASURE_MS, BASELINE_EVERY, DRILL_MIN_MS, MAX_DRILL, ALWAYS_DRAWN, BALLAST_MS, GROUPS } from './perf-suite.js'
 
 const ENDPOINT = import.meta.env.DEV ? '/__trace' : '/trace'
 // Presses this soon after the start are the press that started it (the trigger is still down).
@@ -25,6 +25,14 @@ const MAX_FRAMES = 1024
 const MIN_FRAMES = 30
 // A stage's mean lap under this many ms is left out of its sample.
 const STAGE_FLOOR = 0.1
+// The ballast is sized before the first step: its loop count doubles from CAL_FIRST until the frame is BALLAST_MS over the
+// bare one, then is bisected CAL_BISECTS times. Each count is measured for CAL_MS after CAL_SETTLE_MS.
+const CAL_FIRST = 4
+const CAL_MAX = 4096
+const CAL_BISECTS = 3
+const CAL_SETTLE_MS = 200
+const CAL_MS = 400
+const CAL_MIN_FRAMES = 12
 
 const _pos = new THREE.Vector3()
 const _quat = new THREE.Quaternion()
@@ -84,6 +92,50 @@ export class TraceHud {
   hide() { this.mesh.visible = false }
 }
 
+/**
+ * A fixed dose of GPU work: one triangle over each eye that runs `steps` rounds of trigonometry a pixel and blends in
+ * nothing. It tests no depth, so it costs the same whatever else is drawn.
+ */
+export class Ballast {
+  constructor(camera) {
+    this.steps = 0
+    const geo = new THREE.BufferGeometry()
+    geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3))
+    const uSteps = { value: 0 }
+    this.mesh = new THREE.Mesh(geo, new THREE.ShaderMaterial({
+      uniforms: { uSteps },
+      vertexShader: 'void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }',
+      fragmentShader: `
+        uniform int uSteps;
+        void main() {
+          vec2 p = gl_FragCoord.xy * 0.013;
+          float a = 0.0;
+          for (int i = 0; i < uSteps; i++) {
+            p = vec2(sin(p.y * 1.7 + a), cos(p.x * 1.3 - a));
+            a += p.x * p.y;
+          }
+          gl_FragColor = vec4(vec3(fract(a)), 0.0);
+        }`,
+      transparent: true, depthTest: false, depthWrite: false,
+    }))
+    this.mesh.name = 'ballast'
+    this.mesh.frustumCulled = false
+    this.mesh.renderOrder = 998
+    this.mesh.visible = false
+    // An offscreen pass draws it too, where it must cost nothing a row could take away.
+    this.mesh.onBeforeRender = (renderer, scene, cam) => {
+      const main = renderer.xr.isPresenting ? renderer.xr.getCamera().cameras.includes(cam) : renderer.getRenderTarget() === null
+      uSteps.value = main ? this.steps : 0
+    }
+    camera.add(this.mesh)
+  }
+
+  set(steps) {
+    this.steps = steps
+    this.mesh.visible = steps > 0
+  }
+}
+
 /** Baselines on either side of `t`, linearly interpolated; one side alone when the other does not exist. */
 function baselineAt(bases, t, field) {
   let before = null
@@ -125,6 +177,7 @@ export class PerfTrace {
     this.trace = null
     this.frameMs = new Float32Array(MAX_FRAMES)
     this.hud = new TraceHud(host.camera)
+    this.ballast = new Ballast(host.camera)
     this.lastAt = 0
   }
 
@@ -152,16 +205,58 @@ export class PerfTrace {
       startedAt: new Date().toISOString(),
       suite: { SETTLE_MS, MEASURE_MS, BASELINE_EVERY, DRILL_MIN_MS, MAX_DRILL, ALWAYS_DRAWN },
       context: this.host.context(),
+      // { targetMs, bareMs, steps, ms, ladder: [[steps, frame ms]] } once sized: `steps` is the count every loaded step ran, `ms` the frame it gave.
+      ballast: null,
       samples: [],
     }
-    this.queue = this.withBaselines(GROUPS.map((g) => ({ kind: 'group', name: g.name, off: g.off, round: 1 })), true)
+    const groups = GROUPS.filter((g) => !g.bare || BALLAST_MS > 0)
+    const step = (round) => (g) => ({ kind: 'group', name: g.name, off: g.off, bare: g.bare === true, round })
+    this.queue = this.withBaselines(groups.map(step(1)), true)
     this.queue.splice(1, 0, { kind: 'census', name: 'census', off: [] })
-    this.queue.push(...this.withBaselines(GROUPS.filter((g) => !g.once).map((g) => ({ kind: 'group', name: g.name, off: g.off, round: 2 })).reverse(), false))
+    this.queue.push(...this.withBaselines(groups.filter((g) => !g.once).map(step(2)).reverse(), false))
     this.drilled = false
     this.state = 'running'
     this.host.play('uiPop', 1, 0.4)
     this.lastAt = now
-    this.begin(now)
+    this.load = 0
+    this.cal = BALLAST_MS > 0 ? { at: now, n: 0, sum: 0, bareMs: null, lo: 0, hi: null, bisects: 0, ladder: [] } : null
+    if (!this.cal) this.begin(now)
+  }
+
+  /** Measures the bare frame, then one ballast count a call until the count is found, and starts the first step. */
+  calibrate(now, ms) {
+    const c = this.cal
+    this.hud.show('TRACE  sizing the load  hold still', '#ffd27a')
+    const settle = c.bareMs === null ? SETTLE_MS : CAL_SETTLE_MS
+    if (now - c.at < settle) return
+    c.sum += ms
+    c.n++
+    if (now - c.at < settle + CAL_MS || c.n < CAL_MIN_FRAMES) return
+    const mean = c.sum / c.n
+    let steps = CAL_FIRST
+    if (c.bareMs === null) c.bareMs = mean
+    else {
+      const tried = this.ballast.steps
+      c.ladder.push([tried, r2(mean)])
+      if (mean - c.bareMs >= BALLAST_MS) c.hi = tried
+      else c.lo = tried
+      if (c.hi === null) {
+        if (tried >= CAL_MAX) throw new Error(`the ballast at ${tried} steps added ${r2(mean - c.bareMs)} ms, short of ${BALLAST_MS}`)
+        steps = tried * 2
+      } else if (c.hi - c.lo <= 1 || c.bisects === CAL_BISECTS) {
+        this.trace.ballast = { targetMs: BALLAST_MS, bareMs: r2(c.bareMs), steps: tried, ms: r2(mean), ladder: c.ladder }
+        this.load = tried
+        this.cal = null
+        this.begin(now)
+        return
+      } else {
+        c.bisects++
+        steps = Math.round((c.lo + c.hi) / 2)
+      }
+    }
+    this.ballast.set(steps)
+    c.at = now
+    c.n = c.sum = 0
   }
 
   /** `steps` with a baseline after every BASELINE_EVERY of them and at the end, and at the start when `lead`. */
@@ -177,6 +272,8 @@ export class PerfTrace {
   begin(now) {
     this.step = this.queue.shift()
     this.applyState(this.step.off)
+    // The census counts the frame's draws and GL calls, which the ballast would add to.
+    this.ballast.set(this.step.bare || this.step.kind === 'census' ? 0 : this.load)
     this.stepAt = now
     this.n = 0
     this.js = this.render = this.calls = this.tris = this.uploadCalls = this.uploadBytes = 0
@@ -204,6 +301,7 @@ export class PerfTrace {
     } catch (err) {
       // Once, not every frame: the run is over and the world is put back.
       this.unhook()
+      this.unload()
       if (this.state === 'running') this.applyState([])
       this.end('failed', 'FAILED', `TRACE FAILED: ${err.message}`.slice(0, 44), '#ff6b6b')
       throw err
@@ -221,6 +319,10 @@ export class PerfTrace {
     if (this.state !== 'running') return
     if (now - this.startedAt > ABORT_GRACE_MS && this.host.anyPress()) {
       this.finish(now, true)
+      return
+    }
+    if (this.cal) {
+      this.calibrate(now, ms)
       return
     }
     const into = now - this.stepAt
@@ -276,6 +378,12 @@ export class PerfTrace {
     if (this.host.audit.armed) this.host.audit.disarm()
   }
 
+  /** Takes the ballast away and ends its sizing. */
+  unload() {
+    this.cal = null
+    this.ballast.set(0)
+  }
+
   bank(now, drawn) {
     const { n } = this
     const sorted = Array.from(this.frameMs.subarray(0, n)).sort((a, b) => a - b)
@@ -287,6 +395,7 @@ export class PerfTrace {
       // One frame's draws by layer and name, taken after the measured frames (perf-audit.js).
       drawn,
       kind: this.step.kind, name: this.step.name, round: this.step.round ?? null,
+      ballast: this.ballast.steps,
       off: this.step.off.filter((k) => this.baseline[k]),
       alreadyOff: this.step.off.filter((k) => !this.baseline[k]),
       t: r2(now - this.startedAt - MEASURE_MS / 2),
@@ -353,6 +462,7 @@ export class PerfTrace {
 
   finish(now, aborted) {
     this.unhook()
+    this.unload()
     this.applyState([])
     this.trace.aborted = aborted
     this.trace.seconds = r2((now - this.startedAt) / 1000)

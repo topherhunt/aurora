@@ -1,4 +1,4 @@
-// The Lithians (render/lithians.js): about ten to a cave, asleep about its rooms at 3-10 m, each on dry floor with ways wide enough for it; one wakes only when she comes within a couple of metres, turns to her, growls and wanders within its leash; a cave keeps its wakers, awake or asleep where they lay, across her leaving and coming back; left alone LITHIAN.sleepS one lies down again.
+// The Lithians (render/lithians.js): about ten to a cave, asleep about its rooms at 3-10 m, each on dry floor with ways wide enough for it; one wakes only when she comes within a couple of metres, turns to her, growls and wanders within its leash; awake, it roars at and strikes down a woken bone drake in view, and an ore or gem held out draws it to be fed and then to follow, host and peer alike; a cave keeps its wakers, awake or asleep where they lay, across her leaving and coming back; left alone LITHIAN.sleepS one lies down again.
 //
 //   node scripts/check-lithians.mjs
 //
@@ -8,7 +8,8 @@ import fs from 'node:fs'
 import THREE from '../src/three-instance.js'
 import { planCave } from '../src/v2/caves/build.js'
 import { MOUTH_CLEAR_M, buildNet, pastMouths } from '../src/v2/caves/route.js'
-import { swing } from '../src/sim/score.js'
+import { keyHash, swing } from '../src/sim/score.js'
+import { CaveHost } from '../src/v2/cave-host.js'
 import { CLIPS, LITHIAN, Lithians, MAX_DRAWN, lithianHomes } from '../src/v2/render/lithians.js'
 import { dryWays, wet } from '../src/v2/render/stalkers.js'
 import { readAccessor, readGlb } from '../tools/creatures/apply-rig-edit.mjs'
@@ -128,6 +129,101 @@ check(slept.state === 'settle', 'with her kept away the time out, it lies down',
 step(DURATIONS[`settle-${slept.rest}`] + 0.5, { x: slept.x + LITHIAN.stirM + slept.size + 5, y: slept.y, z: slept.z })
 check(slept.state === 'rest' && slept.clip === `rest-${slept.rest}`, 'into its own rest pose')
 
+// A woken bone drake, and an ore or gem held out: a host and a peer, the peer landing the host's anchors and the host the peer's gifts. Player A is the host, B the peer.
+{
+  const A = keyHash('a'), B = keyHash('b')
+  const host = new Lithians({ draw: false, wall: () => wallS, cave: new CaveHost() })
+  const peer = new Lithians({ draw: false, wall: () => wallS, cave: new CaveHost() })
+  for (const l of [host, peer]) { l.durations = DURATIONS; l.setCave(room(plan)) }
+  let clockS = 0
+  const duo = (seconds, at, opts = {}) => {
+    const p = { x: at.x, y: at.y + 1.6 + OY, z: at.z, feet: at.y + OY }, players = [{ ...p, who: A }, { ...p, who: B }]
+    for (let t = 0; t < seconds; t += DT) {
+      wallS += DT
+      clockS += DT
+      host.cave.set(A, true, players, clockS)
+      peer.cave.set(B, false, players, clockS)
+      host.update(DT, p, p.feet, opts.host ?? opts)
+      peer.update(DT, p, p.feet, opts.peer ?? opts)
+      const sent = []
+      host.pending(sent)
+      for (const a of sent) peer.apply(a)
+      sent.length = 0
+      peer.pending(sent)
+      for (const a of sent) host.apply(a)
+    }
+  }
+  const h = host.list[0], q = peer.list[0]
+  duo(0.2, { x: h.x + LITHIAN.wakeM, y: h.y, z: h.z })
+  duo(DURATIONS[`wake-${h.rest}`] + DURATIONS.look + DURATIONS.growl + 1.5, { x: h.x + LITHIAN.wakeM, y: h.y, z: h.z })
+  check(h.state === 'wander', 'a host and a peer: it wakes and wanders', h.state)
+  // A spot of its leash it sees 6-16 m off, for the drake or the stone.
+  const spot = (lo, hi) => {
+    for (const v of h.leash) {
+      const x = host.net.x[v], y = host.net.y[v], z = host.net.z[v], dist = Math.hypot(x - h.x, z - h.z)
+      if (dist >= lo && dist <= hi && host._clear(h, x, y + 1, z)) return { x, y, z }
+    }
+    throw new Error(`no spot of its leash in view ${lo}-${hi} m off`)
+  }
+  const drakeAt = (at) => [{ key: 'bd:ctest-0', x: at.x, y: at.y + OY, z: at.z, size: 3, home: { i: 0 } }]
+  const herAt = { x: h.x, y: h.y, z: h.z + 0.5 * h.size + 4 }
+  duo(3, herAt, { foes: drakeAt({ x: h.x + LITHIAN.rageM + 2, y: h.y, z: h.z }) })
+  check(h.state !== 'rage' && h.state !== 'charge', `a woken drake past ${LITHIAN.rageM} m it leaves be`, h.state)
+  const at = spot(6, 16)
+  host.said.length = 0
+  duo(1.1, herAt, { foes: drakeAt(at) })
+  check(h.state === 'rage' && h.foe === 0 && q.state === 'rage' && q.foe === 0, 'one in view within range it rages at, the peer too', `${h.state} ${h.foe} / ${q.state} ${q.foe}`)
+  duo(DURATIONS.growl, herAt, { foes: drakeAt(at) })
+  const roar = host.said.find((v) => v.sound === 'roar')
+  check(roar !== undefined && roar.rule === 'lithianRoar' && roar.rate < 0.7 && host.said.some((v) => v.sound === 'lithianGrowl'), 'it grumbles and roars, the dragon roar played low', host.said.map((v) => `${v.sound}@${v.rate}`).join(' '))
+  check(h.state === 'charge' && Math.abs(h.speed - LITHIAN.chargeK * h.mps) < 1e-9, 'then charges it, faster than it wanders', `${h.state} ${h.speed.toFixed(2)} m/s`)
+  let blows = [], peerBlows = 0
+  for (let i = 0; i < 300 && blows.length === 0; i++) {
+    duo(0.1, herAt, { foes: drakeAt(at) })
+    blows = blows.concat(host.blows)
+    peerBlows += peer.blows.length
+    host.blows.length = 0
+  }
+  check(peerBlows === 0, 'a peer strikes no blow of its own', `${peerBlows}`)
+  check(blows.length === 1 && blows[0].key === 'bd:ctest-0' && Number.isFinite(blows[0].aim) && Math.hypot(at.x - h.x, at.z - h.z) < 0.5 * h.size + 3, 'reaching it, it strikes it once', `${blows.length} blows, ${Math.hypot(at.x - h.x, at.z - h.z).toFixed(1)} m off`)
+  duo(DURATIONS.growl, herAt, { foes: drakeAt(at) })
+  check((h.state === 'return' || h.state === 'wander' || h.state === 'pause') && h.foe === -1, 'then goes back to its wandering', h.state)
+  duo(10, herAt, { foes: drakeAt(at) })
+  check(h.state !== 'rage' && h.state !== 'charge' && host.blows.length === 0, `the drake it struck it spares ${LITHIAN.spareS} s`, h.state)
+
+  const stoneAt = (kind, s, by) => [{ kind, by, x: s.x, y: s.y + 1.1 + OY, z: s.z }]
+  const hand = spot(6, 14), stand = { x: hand.x, y: hand.y, z: hand.z }
+  duo(3, stand, { lures: stoneAt('flint', hand, null) })
+  check(h.state !== 'lure', 'flint in her hand does not draw it', h.state)
+  host.said.length = 0
+  let fed = 0
+  const feed = (l) => { fed++; return { kind: l.kind, count: 1 } }
+  duo(1.1, stand, { host: { lures: stoneAt('ruby', hand, null) }, peer: { lures: stoneAt('ruby', hand, 'a') } })
+  check(h.state === 'lure' && h.prey === A && q.state === 'lure' && q.prey === A, 'a ruby in her hand within range draws it to her, the peer too', `${h.state} ${h.prey === A} / ${q.state}`)
+  check(Math.abs(h.speed - LITHIAN.lureK * h.mps) < 1e-9, 'walking gently, slower than it wanders', `${h.speed.toFixed(2)} m/s`)
+  duo(LITHIAN.purrS[1], stand, { host: { lures: stoneAt('ruby', hand, null) }, peer: { lures: stoneAt('ruby', hand, 'a') } })
+  const purrs = host.said.filter((v) => v.sound === 'lithianGrowl')
+  check(purrs.length > 0 && purrs.every((v) => v.rate >= LITHIAN.purr[0] && v.rate <= LITHIAN.purr[1]), `growling contentedly, at ${LITHIAN.purr.join('-')}x`, purrs.map((v) => v.rate.toFixed(2)).join(' '))
+  for (let i = 0; i < 300 && fed === 0; i++) duo(0.1, stand, { host: { lures: stoneAt('ruby', hand, null), feed }, peer: { lures: stoneAt('ruby', hand, 'a') } })
+  check(fed === 1 && h.state === 'eat' && h.clip === 'eat', 'come up to her hand, it takes the ruby and eats it', `${fed} fed, ${h.state} ${h.clip}`)
+  duo(DURATIONS.eat + 0.2, stand)
+  check(h.state === 'tame' && h.tamed && h.prey === A && q.state === 'tame' && q.tamed, 'then follows her, on the peer too', `${h.state} / ${q.state}`)
+  const walk = spot(4, 30)
+  let near = Infinity
+  for (let i = 0; i < 40; i++) { duo(1, walk); near = Math.hypot(walk.x - h.x, walk.z - h.z) }
+  check(near <= LITHIAN.followM + 0.5 * h.size + 1, 'where she walks off to, it comes after her', `${near.toFixed(1)} m off`)
+
+  // A peer's own: the peer feeds it from its hand, and the host is told.
+  const p2 = host.list.find((o) => o !== h && o.state === 'rest')
+  const p2q = peer.list[p2.id]
+  duo(0.2, { x: p2.x + LITHIAN.wakeM, y: p2.y, z: p2.z })
+  duo(DURATIONS[`wake-${p2.rest}`] + DURATIONS.look + DURATIONS.growl + 1.5, { x: p2.x + LITHIAN.wakeM, y: p2.y, z: p2.z })
+  const by = { x: p2.x + 0.5 * p2.size + 3, y: p2.y, z: p2.z }
+  let peerFed = 0
+  for (let i = 0; i < 400 && p2.state !== 'eat'; i++) duo(0.1, by, { host: { lures: stoneAt('lodestone', by, 'b') }, peer: { lures: stoneAt('lodestone', by, null), feed: (l) => { peerFed++; return { kind: l.kind, count: 1 } } } })
+  check(peerFed === 1 && p2.state === 'eat' && p2.prey === B && p2q.prey === B, 'lodestone from a peer\'s hand: the peer feeds it, and the host has it eat and follow them', `${peerFed} fed, host ${p2.state}`)
+}
+
 // Bodies: the nearest MAX_DRAWN drawn, each told to the ear as it stomps; one far off is not. Asleep it wears its room's stone, waking its own skin comes through, up its own material alone.
 {
   const played = []
@@ -196,7 +292,7 @@ lith.dispose()
     return Math.min(...which.map((i) => mesh.applyBoneTransform(i, v.fromBufferAttribute(geo.attributes.position, i)).applyMatrix4(mesh.matrixWorld).y))
   }
   const floor = lowest('idle', 0, [...Array(geo.attributes.position.count).keys()])
-  for (const c of ['growl', 'look', 'idle', 'stomp']) {
+  for (const c of ['growl', 'look', 'idle', 'stomp', 'eat']) {
     const dip = Math.min(...Array.from({ length: 41 }, (_, k) => lowest(c, (k / 40) * DURATIONS[c], heady))) - floor
     check(dip > 0, `its ${c} keeps its head and jaw off the floor`, `lowest of ${heady.length} head vertices ${dip.toFixed(4)} above the feet`)
   }

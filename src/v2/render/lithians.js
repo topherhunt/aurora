@@ -1,4 +1,4 @@
-// The Lithians (design/48-cave-creatures.md): rock-skinned giants 3-10 m long asleep as boulders about a cave's rooms. One wakes when a player comes within a couple of metres, looks them over and growls, then wanders the passages wide enough for it, never after anyone. Stalkers (stalkers.js) gives the walking and the room's sync; a cave keeps its wakers between visits (`woken`).
+// The Lithians (design/48-cave-creatures.md): rock-skinned giants 3-10 m long asleep as boulders about a cave's rooms. One wakes when a player comes within a couple of metres, looks them over and growls, then wanders the passages wide enough for it, never after anyone. Awake, it roars at a woken bone drake it sees and charges it down (`foes` in, `blows` out); and an ore or gem in a player's hand draws it gently up to be fed, after which it eats and follows them (`tame`) while they stay in the cave. Stalkers (stalkers.js) gives the walking and the room's sync; a cave keeps its wakers between visits (`woken`), though not their taming.
 
 import THREE from '../../three-instance.js'
 import { lazyLoad } from '../lazy-load.js'
@@ -6,6 +6,9 @@ import { mulberry32 } from '../../sim/mathx.js'
 import { swing } from '../../sim/score.js'
 import { buildNet, pastMouths } from '../caves/route.js'
 import { columnAt } from '../caves/props.js'
+import { rayRock } from '../caves/chalk.js'
+import { GEMS, ORES } from '../caves/veins.js'
+import { FRESH_S, caveKey, checkAnchor, parseCaveKey } from '../cave-host.js'
 import { PALETTES } from '../caves/regions.js'
 import { ROCK_TILE_MEAN } from '../../textures.js'
 import { CRITTER_GLB } from './critters.js'
@@ -48,20 +51,42 @@ export const LITHIAN = {
   stoneM: 2.2,
   skinWake: [1.6, 5.2],
   skinSettle: [0.4, 3.6],
+  // A woken bone drake it sees within rageM it roars at, then charges at chargeK of its stomp's pace for up to chargeS; struck down, the drake is spared spareS.
+  rageM: 20,
+  chargeK: 1.8,
+  chargeS: 20,
+  spareS: 30,
+  // An ore or gem in a player's hand it sees within lureM draws it at lureK of its pace, rumbling at a rate in purr every purrS, until its head is within feedM plus feedK of its length of the stone; fed, it follows its feeder to within followM plus half its length.
+  lureM: 15,
+  lureK: 0.6,
+  purr: [1.1, 1.2],
+  purrS: [3, 6],
+  feedM: 0.6,
+  feedK: 0.1,
+  followM: 3,
 }
 export const RESTS = ['curl', 'mound', 'slab']
 export const MAX_DRAWN = 6
 // How often a drawn one samples its rock's baked light (CaveRoom.lightAt), and over how long it eases to the new sample.
 const LIT_S = 0.5
-export const CLIPS = ['idle', 'look', 'growl', 'stomp', ...RESTS.flatMap((r) => [`rest-${r}`, `wake-${r}`, `settle-${r}`])]
-const ONE_SHOT = new Set(['look', 'growl', ...RESTS.flatMap((r) => [`wake-${r}`, `settle-${r}`])])
-// What it says through a clip, [seconds in, sound, gain, rate], under ambience.js's lithianGrowl rule. Played on the wake: a grind as it shifts, the heave of stone as it stands, a growl as it turns its head.
+export const CLIPS = ['idle', 'look', 'growl', 'stomp', 'eat', ...RESTS.flatMap((r) => [`rest-${r}`, `wake-${r}`, `settle-${r}`])]
+const ONE_SHOT = new Set(['look', 'growl', 'eat', ...RESTS.flatMap((r) => [`wake-${r}`, `settle-${r}`])])
+// What it says through a clip, [seconds in, sound, gain, rate, rule], under ambience.js's lithianGrowl rule unless the cue names one. Played on the wake: a grind as it shifts, the heave of stone as it stands, a growl as it turns its head.
 export const WAKE_CUES = [[0.1, 'rockslide2', 0.55, 0.6], [2.35, 'rockslide1', 0.7, 0.5], [4.7, 'lithianGrowl', 0.35, 0.75]]
 const CUES = {
   ...Object.fromEntries(RESTS.map((r) => [`wake-${r}`, WAKE_CUES])),
   ...Object.fromEntries(RESTS.map((r) => [`settle-${r}`, [[1.2, 'rockslide1', 0.45, 0.55]]])),
   growl: [[0.85, 'lithianGrowl', 1, 1]],
+  eat: [[1.7, 'rockslide2', 0.35, 1.6], [2.3, 'rockslide2', 0.3, 1.7], [2.9, 'rockslide2', 0.3, 1.6]],
 }
+// The growl clip as its roar at a drake, and as its blow, which lands STRIKE_S in, at the lunge.
+const RAGE_CUES = [[0.1, 'lithianGrowl', 0.8, 0.6], [0.85, 'roar', 1, 0.62, 'lithianRoar']]
+const STRIKE_S = 1.2
+const STRIKE_CUES = [[STRIKE_S, 'rockslide1', 0.9, 0.8]]
+const cuesOf = (d) => (d.state === 'rage' ? RAGE_CUES : d.state === 'strike' ? STRIKE_CUES : CUES[d.clip] ?? null)
+// States in which it notices a drake or a stone held out.
+const NOTICING = new Set(['wander', 'pause', 'return', 'tame'])
+const LURES = new Set([...GEMS, ...ORES])
 // The wake's last seconds, in which its body comes round to her.
 const TURN_S = 2.2
 const SHADE = [0.85, 1.12]
@@ -221,6 +246,16 @@ export class Lithians extends Stalkers {
     if (draw && stone === null) throw new Error('Lithians: drawn, it needs the stone tile')
     super('lithians', LITHIAN, { prefix: 'lt', tallyPrefix: null, clips: CLIPS, cave })
     this.wall = wall
+    // The woken bone drakes of this cave this frame (BoneDrakes.awake: world x, y, z, size, key, home.i its site); the blows struck on them since main.js last took them, [{ key, aim }].
+    this.foes = []
+    this.blows = []
+    // The room's hands' things (Hands.lures) and the feeding of one of hers (main.js), returning its record or null.
+    this.lures = []
+    this.feed = null
+    // Her feedings sent to the host, by key ('lg' tallies), and every one heard.
+    this.gifts = new Map()
+    this.owedGifts = new Set()
+    this.giftsHeard = new Map()
     // Each cave's wakers by plan seed: id -> where it was and how, as _keep has it.
     this.woken = new Map()
     this.plain = makeSettledMaterial('lithians')
@@ -302,6 +337,8 @@ export class Lithians extends Stalkers {
       size: home.size, rest: home.rest, palette: home.palette, state: 'rest', clip: `rest-${home.rest}`, clipAt: 0,
       from: -1, to: home.at, path: [this._post(home.at)],
       mps: 0, woke: false, stirredAt: 0, cues: null, cued: 0,
+      // The drake it is after (its site's index, -1 none) and those it has struck lately, by index; whether it was fed, and follows d.prey; seconds to its next contented rumble.
+      foe: -1, spared: new Map(), tamed: false, purr: 0,
       mutter: L.mutterS[0] + (L.mutterS[1] - L.mutterS[0]) * rand(),
       shade: SHADE[0] + (SHADE[1] - SHADE[0]) * rand(),
       puppet: null, lit: [0, 0, 0], litTo: [0, 0, 0], litAt: -Infinity, body: { x, y, z, size: home.size, clip: 'stomp', cycle: 1, speed: 0 },
@@ -341,8 +378,12 @@ export class Lithians extends Stalkers {
     return into
   }
 
-  update(dt, eye, feet) {
+  /** `foes`, `lures` and `feed` as the constructor's fields say. */
+  update(dt, eye, feet, { foes = [], lures = [], feed = null } = {}) {
     if (this.draw && !this.loaded) this.lazy.want()
+    this.foes = foes
+    this.lures = lures
+    this.feed = feed
     this.simulate(dt, eye, feet)
     if (this.loaded && this.plan !== null) this._draw(dt)
   }
@@ -442,7 +483,7 @@ export class Lithians extends Stalkers {
     if (d.clip === clip && d.speed === speed && seconds === 0) return
     super._play(d, clip, speed, seconds)
     d.clipAt = this.now
-    d.cues = CUES[clip] === undefined ? null : CUES[clip]
+    d.cues = cuesOf(d)
     d.cued = 0
   }
 
@@ -454,8 +495,8 @@ export class Lithians extends Stalkers {
   _cue(d) {
     if (d.cues === null) return
     while (d.cued < d.cues.length && this.now - d.clipAt >= d.cues[d.cued][0]) {
-      const [, sound, gain, rate] = d.cues[d.cued++]
-      this._say(d, sound, 'lithianGrowl', rate, gain)
+      const [, sound, gain, rate, rule = 'lithianGrowl'] = d.cues[d.cued++]
+      this._say(d, sound, rule, rate, gain)
     }
   }
 
@@ -481,14 +522,17 @@ export class Lithians extends Stalkers {
   }
 
   _quiet(d) { return d.state === 'rest' && !d.woke }
-  _sig(d) { return d.woke ? ' w' : '' }
-  _fields(d) { return [snap(this.wall() - d.stirredAt), d.woke ? 1 : 0] }
+  _sig(d) { return `${d.woke ? ' w' : ''} ${d.foe} ${d.tamed}` }
+  // The last field packs the foe and the taming: (foe + 1) * 2 + tamed, since an anchor holds 24 fields at most.
+  _fields(d) { return [snap(this.wall() - d.stirredAt), d.woke ? 1 : 0, (d.foe + 1) * 2 + (d.tamed ? 1 : 0)] }
   _landKind(d, a, restart) {
     d.stirredAt = this.wall() - a[21]
     d.woke = a[22] === 1
+    d.foe = (a[23] >> 1) - 1
+    d.tamed = (a[23] & 1) === 1
     d.mps = LITHIAN.stompPerM * d.size
     if (!restart) return
-    d.cues = CUES[d.clip] === undefined ? null : CUES[d.clip]
+    d.cues = cuesOf(d)
     d.cued = 0
     // A cue the anchor came in too late for is not said.
     while (d.cues !== null && d.cued < d.cues.length && this.now - d.clipAt > d.cues[d.cued][0] + 0.3) d.cued++
@@ -516,6 +560,17 @@ export class Lithians extends Stalkers {
         d.state = 'settle'
         d.until = now + this._len(`settle-${d.rest}`)
         this._play(d, `settle-${d.rest}`, 0, this._len(`settle-${d.rest}`))
+        return
+      }
+    }
+    if (this.host && NOTICING.has(d.state)) {
+      const f = this._foeSeen(d)
+      if (f !== null) { this._rage(d, f); return }
+      const who = this._lureSeen(d)
+      if (who !== null && !(d.state === 'tame' && d.prey !== who)) {
+        d.prey = who
+        d.state = 'lure'
+        d.path = []
         return
       }
     }
@@ -561,8 +616,229 @@ export class Lithians extends Stalkers {
       case 'wander':
         this._stroll(d, d.mps, 'stomp')
         return
+      case 'return':
+        if (d.path.length === 0) d.state = 'wander'
+        this._stroll(d, d.mps, 'stomp')
+        return
+      case 'rage': {
+        const f = this._foe(d)
+        if (f !== null) this._face(d, f.x, f.z)
+        if (now >= d.until) {
+          d.state = 'charge'
+          d.until = now + L.chargeS
+          this._play(d, 'stomp', L.chargeK * d.mps)
+        }
+        return
+      }
+      case 'charge': {
+        const f = this._foe(d)
+        if (f === null || now >= d.until) { if (this.host) this._calm(d); return }
+        if (Math.hypot(f.x - d.x, f.z - d.z) <= 0.5 * d.size + 0.4 * f.length) {
+          this._face(d, f.x, f.z)
+          if (this.host) {
+            d.state = 'strike'
+            d.until = now + this._len('growl')
+            d.struck = false
+            this._play(d, 'growl', 0, this._len('growl'))
+          }
+          return
+        }
+        d.held = false
+        this._toward(d, f.x, f.y, f.z, L.chargeK * d.mps)
+        if (d.held && this.host) this._calm(d)
+        return
+      }
+      case 'strike': {
+        const f = this._foe(d)
+        if (f !== null) this._face(d, f.x, f.z)
+        if (this.host && !d.struck && now - d.clipAt >= STRIKE_S) {
+          d.struck = true
+          if (f !== null) {
+            this.blows.push({ key: f.key, aim: Math.atan2(-(d.z - f.z), d.x - f.x) })
+            d.spared.set(f.i, now + L.spareS)
+          }
+        }
+        if (now >= d.until && this.host) this._calm(d)
+        return
+      }
+      case 'lure':
+        this._lured(d)
+        return
+      case 'eat':
+        if (now >= d.until) d.state = 'tame'
+        return
+      case 'tame':
+        this._tail(d)
+        return
       default:
         throw new Error(`${this.name}: no state ${d.state}`)
     }
+  }
+
+  /** Its foe as it stands this frame, cave-local, or null when it is down, gone or not woken. */
+  _foe(d) {
+    if (d.foe === -1) return null
+    for (const f of this.foes) if (f.home.i === d.foe) return { i: d.foe, key: f.key, x: f.x, y: f.y - this.oy, z: f.z, length: f.size }
+    return null
+  }
+
+  /** Whether its eye has cave-local (x, y, z) in view, nothing between. */
+  _clear(d, x, y, z) {
+    const ey = d.y + 0.2 * d.size, dx = x - d.x, dy = y - ey, dz = z - d.z, dist = Math.hypot(dx, dy, dz)
+    return dist < 0.5 || !rayRock(this.field, d.x, ey, d.z, dx / dist, dy / dist, dz / dist, dist - 0.3, [0, 0, 0])
+  }
+
+  /** A woken drake it sees within rageM and has not struck lately, or null. */
+  _foeSeen(d) {
+    const L = LITHIAN
+    for (const f of this.foes) {
+      const y = f.y - this.oy + 0.5
+      if (d.spared.get(f.home.i) > this.now || Math.hypot(f.x - d.x, y - d.y, f.z - d.z) > L.rageM) continue
+      if (this._clear(d, f.x, y, f.z)) return f
+    }
+    return null
+  }
+
+  /** The player in the cave holding an ore or gem it sees within lureM, or null. */
+  _lureSeen(d) {
+    for (const l of this.lures) {
+      if (!LURES.has(l.kind) || Math.hypot(l.x - d.x, l.y - this.oy - d.y, l.z - d.z) > LITHIAN.lureM) continue
+      const who = l.by === null ? this.cave.me : this.cave.whoOf(l.by)
+      if (this.players.some((p) => p.who === who) && this._clear(d, l.x, l.y - this.oy, l.z)) return who
+    }
+    return null
+  }
+
+  /** Player `who`'s held ore or gem nearest it, or null. */
+  _lureOf(d, who) {
+    let best = null, bd = Infinity
+    for (const l of this.lures) {
+      if (!LURES.has(l.kind) || (l.by === null ? this.cave.me : this.cave.whoOf(l.by)) !== who) continue
+      const dist = Math.hypot(l.x - d.x, l.z - d.z)
+      if (dist < bd) { bd = dist; best = l }
+    }
+    return best
+  }
+
+  _rage(d, f) {
+    d.foe = f.home.i
+    d.path = []
+    d.state = 'rage'
+    d.until = this.now + this._len('growl')
+    this._play(d, 'growl', 0, this._len('growl'))
+  }
+
+  /** Done with a drake or a lure: back to its feeder if it has one in the cave, else to its wandering. */
+  _calm(d) {
+    d.foe = -1
+    if (d.tamed && this._prey(d) !== null) { d.state = 'tame'; d.path = []; return }
+    d.tamed = false
+    this._toPatrol(d)
+  }
+
+  /** Drawn gently to its player's stone, rumbling content; her own, its head near enough, she gives it. */
+  _lured(d) {
+    const L = LITHIAN, l = this._lureOf(d, d.prey)
+    if (l === null || Math.hypot(l.x - d.x, l.z - d.z) > 1.3 * L.lureM) { if (this.host) this._calm(d); return }
+    d.purr -= TICK_S
+    if (d.purr <= 0) {
+      d.purr = L.purrS[0] + (L.purrS[1] - L.purrS[0]) * this.voice()
+      this._say(d, 'lithianGrowl', 'lithianGrowl', L.purr[0] + (L.purr[1] - L.purr[0]) * this.voice(), 0.7)
+    }
+    const fore = 0.42 * d.size, hx = d.x + Math.cos(d.h) * fore, hz = d.z - Math.sin(d.h) * fore, hy = d.y + 0.2 * d.size
+    const off = Math.hypot(l.x - hx, l.y - this.oy - hy, l.z - hz), reach = L.feedM + L.feedK * d.size
+    if (off > 0.8 * reach) {
+      this._play(d, 'stomp', L.lureK * d.mps)
+      d.held = false
+      this._toward(d, l.x, l.y - this.oy, l.z, L.lureK * d.mps)
+    } else {
+      this._play(d, 'idle', 0)
+      this._face(d, l.x, l.z)
+    }
+    // Her own stone alone she can hand over; a peer's is given on the peer's client.
+    if (l.by !== null || off > reach || this.feed === null) return
+    if (this.feed(l) === null) return
+    if (!this.host) {
+      const key = caveKey('lg', this.plan.seed, d.id, this.cave.me)
+      this.gifts.set(key, (this.gifts.get(key) ?? 0) + 1)
+      this.owedGifts.add(key)
+    }
+    this._fed(d, this.cave.me)
+  }
+
+  /** Fed by player `who`: it eats, then follows them. */
+  _fed(d, who) {
+    d.prey = who
+    d.tamed = true
+    d.foe = -1
+    d.path = []
+    d.state = 'eat'
+    d.until = this.now + this._len('eat')
+    this._play(d, 'eat', 0, this._len('eat'))
+  }
+
+  /** At its feeder's heels: straight at them in view, else by the ways of its leash; it stands and faces them within followM. Its feeder gone from the cave, it goes back to its wandering. */
+  _tail(d) {
+    const L = LITHIAN, p = this._prey(d)
+    if (p === null) { if (this.host) this._calm(d); return }
+    d.purr -= TICK_S
+    if (d.purr <= 0) {
+      d.purr = 3 * (L.purrS[0] + (L.purrS[1] - L.purrS[0]) * this.voice())
+      this._say(d, 'lithianGrowl', 'lithianGrowl', L.purr[0] + (L.purr[1] - L.purr[0]) * this.voice(), 0.5)
+    }
+    if (Math.hypot(p.x - d.x, p.z - d.z) <= L.followM + 0.5 * d.size) {
+      d.path = []
+      this._play(d, 'idle', 0)
+      this._face(d, p.x, p.z)
+      return
+    }
+    this._play(d, 'stomp', d.mps)
+    if (this._clear(d, p.x, p.feet + 1, p.z)) {
+      d.path = []
+      d.held = false
+      this._toward(d, p.x, p.feet, p.z, d.mps)
+      if (!d.held) return
+    }
+    if (d.path.length === 0 || this.now >= d.repath) {
+      if (this.routes <= 0) return
+      this.routes--
+      d.repath = this.now + 1
+      const r = this._route(d, (cost) => {
+        let best = -1, bd = Infinity
+        for (const v of d.leash) {
+          const dist = Math.hypot(this.net.x[v] - p.x, this.net.z[v] - p.z)
+          if (cost[v] < Infinity && dist < bd) { bd = dist; best = v }
+        }
+        return best
+      })
+      d.path = r === null ? [] : r.path
+    }
+    this._follow(d, d.mps)
+  }
+
+  // ---------------------------------------------------------------- the room
+
+  /** For CreatureNet: her feedings owed to the host, then the shared anchors. */
+  pending(into) {
+    if (this.plan !== null) {
+      for (const key of this.owedGifts) {
+        const id = parseCaveKey(key)[1], d = this.list.find((q) => q.id === id)
+        into.push(checkAnchor([key, this.cave.seconds, snap(d.x), snap(d.y), snap(d.z), 0, 0, 'gift', null, this.gifts.get(key)], this.name))
+      }
+    }
+    this.owedGifts.clear()
+    return super.pending(into)
+  }
+
+  /** A peer's feeding tally: as the host, a fresh one feeds its Lithian from that peer; anything else is the shared anchor. */
+  _land(a, replay) {
+    if (a[7] !== 'gift') return super._land(a, replay)
+    const [seed, id, who] = parseCaveKey(a[0])
+    if (seed !== this.plan.seed.toString(36)) return
+    const delta = a[9] - (this.giftsHeard.get(a[0]) ?? 0)
+    this.giftsHeard.set(a[0], a[9])
+    const d = this.list.find((q) => q.id === id)
+    if (d === undefined || delta <= 0 || !this.host || replay || Math.max(0, this.cave.seconds - a[1]) > FRESH_S) return
+    this._fed(d, who)
   }
 }

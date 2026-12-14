@@ -16,6 +16,15 @@ export const DRILL_MIN_MS = 0.7
 /** Cap on drilled states, so a run with many guilty groups still ends inside two minutes. */
 export const MAX_DRILL = 10
 
+/**
+ * Frame ms of GPU ballast (perf-trace.js Ballast) every step carries but the census and a `bare` group. A frame cannot
+ * read below vsync or the main thread's floor, so a GPU cut larger than the bare frame's margin over them is clipped;
+ * under the ballast the same cut reads whole. `?ballast=0` runs without it.
+ */
+const ballast = new URLSearchParams(location.search).get('ballast')
+export const BALLAST_MS = ballast === null ? 5 : Number(ballast)
+if (!(BALLAST_MS >= 0)) throw new Error(`?ballast=${ballast} is not a number of ms`)
+
 const VILLAGE = ['huts', 'towns', 'townsfolk']
 const ROWS = ['terrain', 'trees', 'boulders', 'grass', 'ferns', 'litter', 'animals', 'aurora', 'clouds', 'precip', 'water', 'reflections', 'fire', ...VILLAGE]
 
@@ -48,10 +57,11 @@ const ANIMALS = {
   ],
 }
 
-// The default battery (27 steps, just under two minutes): each GPU cut priced with the animals off, where the main thread's floor
-// (_notes/perf-ledger.md) is at vsync and so caps nothing; a `+animals` row less the `animals` row is that cut's GPU cost.
-// `trees` and `gpu stack` alone say which of the two holds the frame as it ships.
+// The default battery (27 steps, just under two minutes), every step under the ballast: a row's saving is its GPU cost down to
+// the main thread's floor (_notes/perf-ledger.md), which the `+animals` rows lower to vsync; a `+animals` row less the `animals`
+// row is that cut's GPU cost. `bare` is the frame as it ships, and its saving is the ballast.
 const GPU_GROUPS = [
+  { name: 'bare', off: [], bare: true, drill: [] },
   { name: 'animals', off: ['animals'], drill: [] },
   { name: 'trees', off: ['trees'], drill: [] },
   { name: 'trees+animals', off: ['trees', 'animals'], drill: [] },
@@ -59,7 +69,6 @@ const GPU_GROUPS = [
   { name: 'trees as cards+animals', off: ['treeMeshes', 'animals'], drill: [] },
   { name: 'water+animals', off: ['water', 'reflections', 'animals'], drill: [] },
   { name: 'gpu stack', off: STACK, drill: [] },
-  { name: 'gpu stack+animals', off: [...STACK, 'animals'], drill: [] },
   { name: 'rows', off: ROWS, drill: [], once: true },
   { name: 'everything', off: [...ROWS, 'world'], drill: [], once: true },
 ]

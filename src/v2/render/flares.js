@@ -242,6 +242,14 @@ const FRAG = /* glsl */ `
 const _v = new THREE.Vector3()
 const _c = new THREE.Color()
 
+// A flare at rest writes what its slot already holds, and `update` sends only a buffer some write changed.
+function put(attr, i, v) {
+  v = Math.fround(v)
+  if (attr.array[i] === v) return
+  attr.array[i] = v
+  attr.stale = true
+}
+
 export class Flares {
   /**
    * @param opts  `look` a FLARE-shaped look (default FLARE); `cap` the most drawn; with `fadeS` and `size` every flare is a
@@ -282,6 +290,7 @@ export class Flares {
     geo.setAttribute('aPos', this.aPos)
     geo.setAttribute('aColor', this.aColor)
     geo.setAttribute('aSize', this.aSize)
+    this.attrs = [this.aPos, this.aColor, this.aSize]
     geo.instanceCount = 0
     this.mesh = new THREE.Mesh(geo, this.material)
     this.mesh.name = 'v2-flares'
@@ -388,29 +397,31 @@ export class Flares {
     for (const f of this.list) {
       if (f.room !== this.room) continue
       const age = this.now - f.born
-      let size = 1
+      let size = 1, life = 1
       if (this.fadeS !== null) {
         _v.set(f.ox, f.oy, f.oz)
         size = this.sparkSize
-        this.aSize.array[n * 3 + 2] = 1 - age / this.fadeS
+        life = 1 - age / this.fadeS
       } else if (f.recalled !== undefined) {
         const u = 1 - (this.now - f.recalled) / FLIGHT_S
         flightAt(f, u, _v)
         size = MUZZLE_M + (f.size - MUZZLE_M) * u
-        this.aSize.array[n * 3 + 2] = 1
       } else {
         if (age < FLIGHT_S) flightAt(f, age / FLIGHT_S, _v)
         else _v.set(f.tx, f.ty, f.tz)
         size = sizeAt(age, f.rest)
-        this.aSize.array[n * 3 + 2] = 1
       }
-      _v.toArray(this.aPos.array, n * 3)
-      _c.setHex(f.color).toArray(this.aColor.array, n * 3)
-      this.aSize.array[n * 3] = size
-      this.aSize.array[n * 3 + 1] = f.seed
+      _c.setHex(f.color)
+      put(this.aPos, n * 3, _v.x); put(this.aPos, n * 3 + 1, _v.y); put(this.aPos, n * 3 + 2, _v.z)
+      put(this.aColor, n * 3, _c.r); put(this.aColor, n * 3 + 1, _c.g); put(this.aColor, n * 3 + 2, _c.b)
+      put(this.aSize, n * 3, size); put(this.aSize, n * 3 + 1, f.seed); put(this.aSize, n * 3 + 2, life)
       n++
     }
-    this.aPos.needsUpdate = this.aColor.needsUpdate = this.aSize.needsUpdate = true
+    for (const a of this.attrs) {
+      if (!a.stale) continue
+      a.stale = false
+      a.needsUpdate = true
+    }
     this.mesh.geometry.instanceCount = n
     this.mesh.visible = n > 0
   }

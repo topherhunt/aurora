@@ -36,6 +36,10 @@ function passageForm(seed, e, plain) {
 }
 const rr = (rand, a, b) => a + (b - a) * rand()
 
+// E|noise| in 3D and 2D: what a ridged term too fine for the sample spacing (setRes) is replaced by.
+const ABS3 = (() => { const n = new Noise3(1); let s = 0; for (let i = 0; i < 20000; i++) s += Math.abs(n.at3(i * 0.737, i * 0.311, i * 0.529)); return s / 20000 })()
+const ABS2 = (() => { const n = new Noise3(2); let s = 0; for (let i = 0; i < 20000; i++) s += Math.abs(n.at2(i * 0.737, i * 0.529)); return s / 20000 })()
+
 const lowOf = (n) => (n.relief === undefined ? 0 : n.relief.lo)
 
 // Metres a sky mouth's flare runs on past the exit before the sky plane, in steps of FLARE_STEP.
@@ -139,6 +143,16 @@ export class CaveField {
     this.owner = -1
     this._oct = new Float64Array(SHAPE_OCT)
     this._octN = 0
+    this.setRes(0)
+  }
+
+  /** The sample spacing (m) at() is read at: noise with features under twice it, which the samples would alias, is replaced by its mean. 0 is full detail, which everything but a coarse mesh tier reads. */
+  setRes(res) {
+    this.res = res
+    const keep = (freq) => 1 / freq >= 2 * res
+    this._lo = 0
+    while (this._lo < SHAPE_OCT && SHAPE_BASE * 2 ** this._lo < 2 * res) this._lo++
+    this._k = { f09: keep(0.9), f055: keep(0.55), f03: keep(0.3), f015: keep(0.15), b045: keep(0.45), b11: keep(1.1), b3: keep(3), b016: keep(0.16), b075: keep(0.75) }
   }
 
   /** The prims whose padded boxes overlap a box: the mesher's per-chunk short list. */
@@ -160,7 +174,7 @@ export class CaveField {
     this.owner = -1
     this._crumple = NaN
     this._bump = NaN
-    this._octN = 0
+    this._octN = this._lo
     if (ids === null) return FAR
     // ids ascend, so a passage's segments arrive together: a hard min within the group, the smooth min between groups.
     // sw, sWall: each prim's wall weight blended by its nearness, so the carve has no seam where the nearest prim changes.
@@ -187,20 +201,20 @@ export class CaveField {
     if (d > ROUGH || d < -AIRY) return d
     // Roughness only ever carves, so no lump of rock comes lower than the shape a passage's headroom was rolled for. It fades out toward each prim's floor, which bump() roughens instead: carved, a floor would pit past her step.
     const wall = sWall / sw
-    const n = this.noise
+    const n = this.noise, K = this._k
     // `crease` is ridged (an absolute value), so the rock between its grooves stands in sharp edges.
-    const fine = 0.14 * (1 + n.at3(x * 0.9, y * 1.1, z * 0.9)) + 0.18 * Math.abs(n.at3(x * 0.55 + 23, y * 0.7, z * 0.55))
+    const fine = 0.14 * (1 + (K.f09 ? n.at3(x * 0.9, y * 1.1, z * 0.9) : 0)) + 0.18 * (K.f055 ? Math.abs(n.at3(x * 0.55 + 23, y * 0.7, z * 0.55)) : ABS3)
     if (wall === 0) return d - 0.25 * fine
     // Big lumps warped along the wall, so it bellies and folds rather than ripples, over the warp's own broader swell.
-    const warp = n.at3(z * 0.15, y * 0.2, x * 0.15)
-    const lump = 0.32 * (1 + n.at3((x + 1.5 * warp) * 0.3, y * 0.36, z * 0.3)) + 0.08 * (1 + warp)
+    const warp = K.f015 ? n.at3(z * 0.15, y * 0.2, x * 0.15) : 0
+    const lump = 0.32 * (1 + (K.f03 ? n.at3((x + 1.5 * warp) * 0.3, y * 0.36, z * 0.3) : 0)) + 0.08 * (1 + warp)
     return d - wall * (lump + fine) - (1 - wall) * 0.25 * fine
   }
 
   /** The floor bump shared by every floor, so a passage meets its chamber without a step: broad swells and sharp ridged ledges. Never above the nominal floor, for the same reason. */
   bump(x, z) {
-    const f = this.floorNoise
-    return 0.18 * f.at2(x * 0.45, z * 0.45) + 0.1 * (1 - 2 * Math.abs(f.at2(x * 1.1 + 7, z * 1.1))) + 0.04 * f.at2(x * 3, z * 3) + 0.12 * (f.at2(x * 0.16 + 31, z * 0.16) - 1) + 0.06 * (Math.abs(f.at2(x * 0.75, z * 0.75 + 19)) - 1) - 0.32
+    const f = this.floorNoise, K = this._k
+    return (K.b045 ? 0.18 * f.at2(x * 0.45, z * 0.45) : 0) + 0.1 * (1 - 2 * (K.b11 ? Math.abs(f.at2(x * 1.1 + 7, z * 1.1)) : ABS2)) + (K.b3 ? 0.04 * f.at2(x * 3, z * 3) : 0) + 0.12 * ((K.b016 ? f.at2(x * 0.16 + 31, z * 0.16) : 0) - 1) + 0.06 * ((K.b075 ? Math.abs(f.at2(x * 0.75, z * 0.75 + 19)) : ABS2) - 1) - 0.32
   }
 
   // bump() at this at()'s point, read once however many prims ask: it is most of a prim's cost.
@@ -209,7 +223,7 @@ export class CaveField {
     return this._bump
   }
 
-  // The first `oct` shape octaves summed at this at()'s point, each octave's noise read once however many prims ask.
+  // The shape octaves from the first setRes keeps up to `oct`, summed at this at()'s point, each octave's noise read once however many prims ask.
   _shape(x, y, z, oct) {
     const o = this._oct
     for (; this._octN < oct; this._octN++) {
@@ -217,7 +231,7 @@ export class CaveField {
       o[k] = SHAPE_AMP * SHAPE_BASE * 2 ** k * this.noise.at3(x * f + 61.3 * k + 90, y * f * 1.2 + 17.9 * k, z * f - 43.7 * k)
     }
     let sum = 0
-    for (let k = 0; k < oct; k++) sum += o[k]
+    for (let k = this._lo; k < oct; k++) sum += o[k]
     return sum
   }
 

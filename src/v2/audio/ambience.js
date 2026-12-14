@@ -268,9 +268,10 @@ export const RULES = {
   // A dreaper's feet, chatter and scream (render/dreapers.js), heard down the passages, `cave` of each into the cave's echo. All but the scream are mastered 5-10 dB hotter than it.
   dreaperThud: { reach: 30, near: 4, edge: 15, size: 1.2, level: 0.9, max: 1.2, deep: 0.95, jitter: 0.05, gain: [0.85, 1.0], cave: 0.5 },
   dreaperChatter: { reach: 30, near: 4, edge: 12, level: 0.5, gain: [0.8, 1.0], cave: 0.5 },
-  // A Lithian's (render/lithians.js) dinosaur stomp, mastered for a 5 m body: a 3 m one plays it a fifth faster, a 10 m one a quarter slower. And its growl, which also carries its wake and settle grinds. Both dry: no `cave`, since the takes were picked by ear without the cave's echo and smear under it.
+  // A Lithian's (render/lithians.js) dinosaur stomp, mastered for a 5 m body: a 3 m one plays it a fifth faster, a 10 m one a quarter slower. And its growl, which also carries its wake and settle grinds, and its roar at a bone drake, the dragon's roar played low. All dry: no `cave`, since the takes were picked by ear without the cave's echo and smear under it.
   lithianStep: { reach: 45, near: 4, edge: 20, size: 5, level: 0.35, max: 1.4, deep: 0.4, jitter: 0.04, gain: [0.85, 1.0] },
   lithianGrowl: { reach: 40, near: 5, edge: 15, level: 0.9, gain: [0.85, 1.0] },
+  lithianRoar: { reach: 80, near: 8, edge: 25, level: 0.35, gain: [0.9, 1.0] },
   // A Chimeskink's (render/chimeskinks.js) chimes, carrying through a cave ahead of it, and its other voices.
   chimeskinkChime: { reach: 40, near: 2, edge: 20, level: 0.5, gain: [0.85, 1.0], cave: 0.5 },
   chimeskinkVoice: { reach: 30, near: 2, edge: 12, level: 0.8, gain: [0.85, 1.0], cave: 0.5 },

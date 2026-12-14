@@ -71,13 +71,13 @@ Surface error is the mean gap in percent of the dense mesh's longest side. The l
 
 | prop | source | tris, texture | volume error | mean surface error |
 |---|---|---|---|---|
-| sword | pocket-game `work/sword` | 500, 512 px | 61.7% → 9.8% | 0.52 → 0.10 |
-| shield | pocket-game `work/shield` | 500, 512 px | 35.8% → 9.1% | 0.57 → 0.17 |
-| pickaxe | pocket-game `work/pickaxe` | 500, 512 px | 25.5% → 9.5% | 0.56 → 0.18 |
+| sword | pocket-game `work/sword` | 500, 256 px | 61.7% → 9.8% | 0.52 → 0.10 |
+| shield | pocket-game `work/shield` | 500, 256 px | 35.8% → 9.1% | 0.57 → 0.17 |
+| pickaxe | pocket-game `work/pickaxe` | 500, 256 px | 25.5% → 9.5% | 0.56 → 0.18 |
 | knife | `tools/props/gen/work/knife` | 300, 128 px | 29.8% → 5.5% | 0.59 → 0.15 |
-| flint and steel | `tools/props/gen/work/flint` | 300, 128 px | 14.9% → 9.4% | 0.57 → 0.32 |
+| flint and steel | `tools/props/gen/work/flint` | 300, 128 px | 21.1% → 10.5% | 0.45 → 0.18 |
 
-The sword's closed tier stair-stepped its thin blade's edge; the snap onto the dense surface takes that out. The other ten items (gems, ores, coin, flare charges) and the storage chest still ship pocket-game's closed tier, and have dense meshes to rerun from. The knife and the flint's art is Nano Banana 2 in the items' studio style, and their meshes are TRELLIS.2 on Runware, both kept in Aurora's gitignored prop workspace. Their frames are as TRELLIS lays a thing on the floor, so `items.js` HOLDS turns the knife into the grip and `knife.js` gives its points in that frame. `tmp/itemshot` renders GLBs side by side and `tmp/gripshot?R=knife&L=flint` renders them in hand.
+The sword's closed tier stair-stepped its thin blade's edge; the snap onto the dense surface takes that out. The other ten items (gems, ores, coin, flare charges) and the storage chest still ship pocket-game's closed tier, and have dense meshes to rerun from. The knife and the flint's art is Nano Banana 2 in the items' studio style (the flint and steel drawn as two separate pieces just touching, a C-shaped steel and a pale knapped flint, so neither melds into the other), and their meshes are TRELLIS.2 on Runware, both kept in Aurora's gitignored prop workspace. Their frames are as TRELLIS lays a thing on the floor, so `items.js` HOLDS turns the knife into the grip and `knife.js` gives its points in that frame. `tmp/item-compare` shows each before and after and `tmp/gripshot?R=knife&L=flint` renders them in hand.
 
 ## Source density
 

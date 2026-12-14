@@ -5,11 +5,16 @@
 //
 // Placement: one per drake home, at the skeleton's length, asleep on its rest. Waking: not by day, not past WAKE_M, by night within
 // it, with the lithians' rumble, a wake anchor and a ledger bit. The room: a peer told by the anchor poses it as the waker does,
-// and a client that only has the ledger finds it already wandering. The wander: smooth, near home, and never back to sleep.
+// and a client that only has the ledger finds it already wandering. The wander: smooth, near home, hardly ever standing, and never
+// back to sleep. Its colour: the ground's asleep, its own once woken.
 
 import THREE from '../src/three-instance.js'
 import { Bones, bonesBankFrom } from '../src/v2/render/bones.js'
-import { BURIED, BoneDrakes, DRAKE_URL, RESTS, SEG_S, TURN_RATE, WAKE_M, liftFor, wakeBit } from '../src/v2/render/bone-drakes.js'
+import { BURIED, BoneDrakes, DOWN_S, DRAKE_URL, LEG_S, RESTS, RING_PER_M, TURN_RATE, WAKE_M, liftFor, overworld, sleepTint, wakeBit } from '../src/v2/render/bone-drakes.js'
+import { boneSites, caveWorld } from '../src/v2/render/cave-bones.js'
+import { planCave } from '../src/v2/caves/build.js'
+import { columnAt } from '../src/v2/caves/props.js'
+import { wet } from '../src/v2/render/stalkers.js'
 import { WAKE_CUES } from '../src/v2/render/lithians.js'
 import { NIGHT_DAY } from '../src/v2/render/fireflies.js'
 import { LitterCards } from '../src/v2/render/litter-cards.js'
@@ -65,7 +70,7 @@ function makeAsset() {
   })
   return { root, skeleton, tiers, clips, map: null, extras: ex, ...ex }
 }
-const make = (loot = new Loot()) => new BoneDrakes(new THREE.Scene(), { bones, ground: field, water: DRY, cards: new LitterCards(4096), loot, asset: makeAsset() })
+const make = (loot = new Loot()) => new BoneDrakes(new THREE.Scene(), { world: overworld(bones, field, DRY), cards: new LitterCards(4096), loot, asset: makeAsset() })
 const FAR = { x: 1e5, y: H + 1.6, z: 1e5 }
 const run = (d, t0, t1, her, dayness, dt = 0.05, each = null) => {
   for (let t = t0; t <= t1 + 1e-9; t += dt) { d.update(dt, t, her, dayness); if (each) each(t) }
@@ -79,6 +84,9 @@ check([...drakes.drakes.values()].every((c) => Math.abs(c.size - c.home.length) 
 check([...drakes.drakes.values()].every((c) => c.clip === `rest-${c.rest}` && c.wakeT === null && c.y === H), 'each asleep on its rest pose, on the ground')
 const rests = new Set([...drakes.drakes.values()].map((c) => c.rest))
 check(rests.size === RESTS.length, 'lying every way it can', [...rests].join(' '))
+const ground = new THREE.Color().fromArray([...drakes.drakes.values()][0].home.ground)
+const asleep = [...drakes.drakes.values()][0].tint
+check(ground.g > ground.r && asleep.g > 1.3 * asleep.r && asleep.equals(sleepTint([ground.r, ground.g, ground.b], new THREE.Color())), 'asleep, tinted toward the grass it lies on', `${asleep.toArray().map((v) => v.toFixed(2)).join(' ')}`)
 
 console.log('\nno more than half of it under the ground')
 const box = (lo, hi) => ({ min: { y: lo }, max: { y: hi } })
@@ -117,7 +125,8 @@ check(heard.length === WAKE_CUES.length && heard.every((v, i) => v.sound === WAK
 const aim = Math.atan2(-(herAt.z - home.z), herAt.x - home.x)
 check(c.clip === 'look' && Math.abs(swing(c.heading, aim)) <= Math.max(0, Math.abs(swing(home.yaw, aim)) - TURN_RATE * 2.2) + 1e-6, 'it rises turned toward her and looks', `${c.clip}, ${Math.abs(swing(c.heading, aim)).toFixed(2)} rad off her`)
 run(drakes, 41 + wake + 0.15, 41 + wake + look + 0.2, herAt, 0)
-check(c.clip === 'idle' && c.rise === 1, 'then stands')
+check(c.clip === 'walk' && c.rise === 1, 'then sets off at once')
+check(c.tint.equals(new THREE.Color(1, 1, 1)), 'in its own colour by then')
 
 console.log('\nthe room')
 const peer = make()
@@ -140,22 +149,93 @@ check(lc.wakeT === -Infinity && !lc.clip.startsWith('rest') && !lc.clip.startsWi
 check([...later.drakes.values()].filter((d) => d !== lc).every((d) => d.clip.startsWith('rest')), 'while the rest still sleep')
 
 console.log('\nthe wander')
-let jump = 0, turn = 0, far = 0, moved = 0, rested = 0
+let jump = 0, turn = 0, far = 0, moved = 0, rested = 0, stood = 0, stand = 0, frames = 0
 const DT = 0.05
-drakes.update(DT, 4000, FAR, 1)
+// From the look's end, so the first leg is in it; the peer above left it at 4000, so it starts over.
+const T0 = 41 + wake + look
+drakes.update(DT, T0, FAR, 1)
 let px = c.x, pz = c.z, ph = c.heading
-run(drakes, 4000 + DT, 7000, FAR, 1, DT, () => {
+run(drakes, T0 + DT, 3000, FAR, 1, DT, () => {
   jump = Math.max(jump, Math.hypot(c.x - px, c.z - pz) / DT)
   turn = Math.max(turn, Math.abs(swing(ph, c.heading)) / DT)
   far = Math.max(far, Math.hypot(c.x - home.x, c.z - home.z))
   moved += Math.hypot(c.x - px, c.z - pz)
   if (c.clip.startsWith('rest')) rested++
+  stand = c.clip === 'idle' ? stand + DT : 0
+  stood = Math.max(stood, stand)
+  frames++
   px = c.x; pz = c.z; ph = c.heading
 })
-check(jump <= c.v + 1e-6 && turn <= TURN_RATE + 1e-6, 'it walks and turns without a jump', `${jump.toFixed(3)} m/s against ${c.v.toFixed(3)}, ${turn.toFixed(3)} rad/s`)
-check(far <= c.reach + 1e-6 && moved > 10 * c.reach, `it wanders about its home, never more than ${c.reach.toFixed(1)} m off`, `${moved.toFixed(0)} m walked, ${far.toFixed(1)} m at most from home`)
+check(jump <= 2.5 * c.v && turn <= TURN_RATE + 1e-6, 'it walks and turns without a jump', `${jump.toFixed(3)} m/s against its gait's ${c.v.toFixed(3)}, ${turn.toFixed(3)} rad/s`)
+check(far <= c.ring + 1e-6 && moved > 20 * c.ring, `it walks about its home, never more than ${c.ring.toFixed(1)} m off`, `${moved.toFixed(0)} m walked, ${far.toFixed(1)} m at most from home`)
+check(stood <= 2 + 1e-6, 'never standing more than two seconds at a time', `${stood.toFixed(2)} s at most`)
 check(rested === 0, 'and never lies down again')
-check(Math.abs(c.off) < SEG_S, 'each on its own clock')
+check(Math.abs(c.off) < LEG_S, 'each on its own clock')
+
+console.log('\nknocked down')
+{
+  const tF = 3000.5, was = { x: c.x, z: c.z, h: c.heading }
+  drakes.fell(c.key, tF, 0)
+  const owed = drakes.pending()
+  check(owed.length === 1 && owed[0][7] === 'fell' && owed[0][1] === tF && owed[0][9] === 0, 'a blow tells the room it fell, when and facing what', JSON.stringify(owed[0]))
+  drakes.update(DT, tF + 0.1, FAR, 1)
+  check(c.rise === 0 && c.clip === `wake-${c.rest}` && Math.hypot(c.x - was.x, c.z - was.z) < 1e-6, 'it lies where it was struck', `rise ${c.rise}`)
+  check(drakes.awake([]).length === 0 || !drakes.awake([]).includes(c), 'and is no one\'s quarry while down')
+  check(c.tint.equals(new THREE.Color(1, 1, 1)), 'keeping its own colour')
+  const peer = make(drakes.loot)
+  peer.update(DT, tF + 1, FAR, 1)
+  peer.apply([c.key, 41, 0, 0, 0, 0, -1, 'wake', 'p'], tF + 1)
+  peer.apply([...owed[0].slice(0, 8), 'p', 0], tF + 1)
+  const pf = peer.drakes.get(c.key)
+  run(drakes, tF + 0.2, tF + DOWN_S + 30, FAR, 1, DT)
+  run(peer, tF + 1.05, tF + DOWN_S + 30, FAR, 1, DT)
+  check(c.rise === 1 && !c.clip.startsWith('rest') && !c.clip.startsWith('wake'), 'then gets up and walks on', c.clip)
+  check(Math.hypot(c.x - was.x, c.z - was.z) <= c.ring + 1e-6, 'round the spot it fell')
+  check(Math.hypot(pf.x - c.x, pf.z - c.z) < 1e-6 && pf.clip === c.clip, 'where a peer that heard of it sees it too', `${Math.hypot(pf.x - c.x, pf.z - c.z).toFixed(3)} m`)
+}
+
+console.log('\nin caves')
+{
+  const OY = -2000
+  const caves = [11, 12, 13, 14, 15, 16, 17, 18].map((seed) => planCave({ seed, entries: [{ x: 0, z: 0, dx: 1, dz: 0 }] }))
+  let sites = 0, drakeSites = 0, worst = 0, spaced = true, wetOnes = 0
+  for (const plan of caves) {
+    const list = boneSites(plan)
+    check(JSON.stringify(list) === JSON.stringify(boneSites(plan)), `seed ${plan.seed}: the same bones every time`, `${list.length} sites`)
+    sites += list.length
+    drakeSites += list.filter((s) => s.drake).length
+    for (const s of list) {
+      for (const t of list) if (t !== s && Math.hypot(t.x - s.x, t.z - s.z) < 2 * (RING_PER_M + 0.5) * 5) spaced = false
+      if (wet(plan, s.x, s.y, s.z)) wetOnes++
+      for (let k = 0; k < 24 && s.drake; k++) {
+        const r = RING_PER_M * s.length * ((k % 3) + 1) / 3, a = k * 0.9
+        const p = columnAt(plan.field, s.x + Math.cos(a) * r, s.z + Math.sin(a) * r, s.y + 1.2)
+        worst = Math.max(worst, p === null ? Infinity : Math.abs(p.floor - s.y))
+      }
+    }
+  }
+  check(sites >= 4 * caves.length && sites <= 6 * caves.length, 'a few bones to a cave', `${sites} in ${caves.length} caves`)
+  check(Math.abs(drakeSites / sites - 0.5) <= 0.1, 'about as many drakes as skeletons', `${drakeSites} of ${sites}`)
+  check(worst <= 0.6 && spaced && wetOnes === 0, 'each on dry, level floor its ring keeps to, apart from the rest', `${worst.toFixed(2)} m out of level at most`)
+  const plan = caves[0]
+  const list = boneSites(plan), site = list.find((s) => s.drake)
+  const world = caveWorld(plan, OY, list, () => [0.05, 0.05, 0.05])
+  check([...world.homes.keys()].every((k) => /^[a-z0-9:,-]{1,32}$/.test(k) && k.startsWith('bd:')), 'keyed as the room carries a drake\'s anchor', [...world.homes.keys()].join(' '))
+  check(Math.abs(world.ground.heightAt(site.x, site.z) - (site.y + OY)) < 0.11, 'its ground the cave floor, at the cave\'s height')
+  const cd = new BoneDrakes(new THREE.Scene(), { world, cards: new LitterCards(4096), loot: new Loot(), asset: makeAsset() })
+  const ck = [...world.homes.values()].find((h) => h.i === site.i).key
+  const eye = (up) => ({ x: site.x, y: site.y + OY + up, z: site.z })
+  run(cd, 0, 2, eye(12), 0)
+  check(cd.drakes.get(ck).wakeT === null, 'her eye on a floor over it does not wake it')
+  run(cd, 2.05, 3, eye(1.6), 0)
+  const cc = cd.drakes.get(ck)
+  check(cc.wakeT !== null && cd.pending().some((a) => a[0] === ck && a[7] === 'wake'), 'her eye beside it, in the dark of the cave, wakes it and tells the room')
+  run(cd, 3.05, 200, eye(1.6), 0)
+  check(cc.rise === 1 && Number.isFinite(cc.y) && Math.abs(cc.y - (site.y + OY)) < 0.6, 'it walks the cave floor', `${(cc.y - OY).toFixed(2)} against ${site.y.toFixed(2)}`)
+  cd.setWorld(overworld(bones, field, DRY))
+  cd.update(DT, 201, FAR, 1)
+  check(!cd.drakes.has(ck) && cd.drakes.size === bones.drakes.size, 'out of the cave, the overworld\'s are drawn and the cave\'s let go')
+}
 
 if (failures) {
   console.log(`\n${failures} bone drake check(s) failed`)

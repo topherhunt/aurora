@@ -10,7 +10,7 @@ import { columnAt, MUSH_FOOT } from '../src/v2/caves/props.js'
 import { CaveWalk } from '../src/v2/caves/walk.js'
 import { streamAt } from '../src/v2/caves/water.js'
 import { WalkSurface } from '../src/v2/walk.js'
-import { chunkList, meshChunk, drawnSurface, CHUNK, LODS, CULL_M, drawnLod, drawnRegions, chunkGap } from '../src/v2/caves/mesh.js'
+import { chunkList, meshChunk, meshTier, tierNets, drawnSurface, CHUNK, LODS, CULL_M, drawnLod, drawnRegions, chunkGap } from '../src/v2/caves/mesh.js'
 import { CaveRoom } from '../src/v2/render/cave-room.js'
 import { mulberry32 } from '../src/sim/mathx.js'
 import { Surface } from '../src/v2/caves/surface.js'
@@ -38,17 +38,43 @@ const check = (ok, label, detail = '') => {
   console.log(`${ok ? '  ok  ' : ' FAIL '} ${label}${detail ? `   ${detail}` : ''}`)
 }
 
-// A chunk's seam vertices (those in the half-metre band outside its low faces or inside its high ones), sorted, as one string.
-function seamOf(position, ox, oy, oz) {
-  const out = []
-  const o = [ox, oy, oz]
-  for (let v = 0; v < position.length; v += 3) {
-    if ([0, 1, 2].some((a) => position[v + a] < o[a] || position[v + a] > o[a] + CHUNK - LODS[0].voxel)) out.push(`${position[v]},${position[v + 1]},${position[v + 2]}`)
+// tierNets' lattice vertices, the skirt's left out, in the layer of cells just below plane `face` on axis `ax`, keyed by cell and as drawn (float32); a vertex on a cell boundary, whose cell is ambiguous, is left out too.
+function seamCells(m, ax, face, lod) {
+  const voxel = LODS[lod].voxel, out = new Map()
+  for (let v = 0; v < m.pos.length; v += 3) {
+    const c = [0, 1, 2].map((a) => m.pos[v + a] / voxel)
+    if (m.skirt[v / 3] || c.some((q) => Math.abs(q - Math.round(q)) < 1e-4) || Math.floor(c[ax]) !== face / voxel - 1) continue
+    out.set(c.map(Math.floor).join(','), [0, 1, 2].map((a) => Math.fround(m.pos[v + a])).join(','))
   }
-  return out.sort().join(';')
+  return out
 }
 
-// Structural equality over plain objects, arrays and typed arrays (a planned graph is too big to compare as JSON).
+// Whether a ray from `o` along unit `d` meets one of the triangles in `T` (flat xyz, nine to a triangle) within `tmax`.
+function rayHits(T, o, d, tmax) {
+  for (let t = 0; t < T.length; t += 9) {
+    const e1x = T[t + 3] - T[t], e1y = T[t + 4] - T[t + 1], e1z = T[t + 5] - T[t + 2]
+    const e2x = T[t + 6] - T[t], e2y = T[t + 7] - T[t + 1], e2z = T[t + 8] - T[t + 2]
+    const px = d[1] * e2z - d[2] * e2y, py = d[2] * e2x - d[0] * e2z, pz = d[0] * e2y - d[1] * e2x
+    const det = e1x * px + e1y * py + e1z * pz
+    if (Math.abs(det) < 1e-12) continue
+    const inv = 1 / det, sx = o[0] - T[t], sy = o[1] - T[t + 1], sz = o[2] - T[t + 2]
+    const u = (sx * px + sy * py + sz * pz) * inv
+    if (u < 0 || u > 1) continue
+    const qx = sy * e1z - sz * e1y, qy = sz * e1x - sx * e1z, qz = sx * e1y - sy * e1x
+    const w = (d[0] * qx + d[1] * qy + d[2] * qz) * inv
+    if (w < 0 || u + w > 1) continue
+    const s = (e2x * qx + e2y * qy + e2z * qz) * inv
+    if (s > 0 && s < tmax) return true
+  }
+  return false
+}
+
+const flatTris = (m, out) => {
+  if (m === null) return out
+  for (let t = 0; t < m.index.length; t++) { const v = m.index[t] * 3; out.push(m.position[v], m.position[v + 1], m.position[v + 2]) }
+  return out
+}
+
 function deepEqual(a, b) {
   if (a === b) return true
   if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return Number.isNaN(a) && Number.isNaN(b)
@@ -189,7 +215,7 @@ for (const sys of SYSTEMS) {
     check(gap > 0 && gap <= 0.5, `${tag}: walking at cellar ${doors.indexOf(d)}'s door she stops at its face, near enough to touch it`, `${gap.toFixed(2)} m in front of it`)
   }
 
-  // Flight in a cave is a steady flyLowSpeed. In rock heightAt answers its WALL sentinel, a kilometre over her: read as a floor it threw her up there in a frame.
+  // Flight in a cave is a steady caveFlySpeed. In rock heightAt answers its WALL sentinel, a kilometre over her: read as a floor it threw her up there in a frame.
   {
     const d = doors[0]
     walk.hintY = d.y
@@ -201,7 +227,7 @@ for (const sys of SYSTEMS) {
     const o = player.originPosition(), up = o.clone()
     up.y += 50
     const low = player.flySpeedAt(o), high = player.flySpeedAt(up)
-    check(low === LOCOMOTION.flyLowSpeed && high === low, `${tag}: she flies at flyLowSpeed by a cave floor and 50 m over it`, `${low.toFixed(0)} vs ${high.toFixed(0)} m/s`)
+    check(low === LOCOMOTION.caveFlySpeed && high === low, `${tag}: she flies at caveFlySpeed by a cave floor and 50 m over it`, `${low.toFixed(0)} vs ${high.toFixed(0)} m/s`)
     const y0 = rig.position.y
     for (let f = 0; f < 144; f++) {
       walk.hintY = player.originPosition().y
@@ -210,7 +236,7 @@ for (const sys of SYSTEMS) {
     }
     const rise = rig.position.y - y0
     // Plus her takeoff, which seats her a flight clearance over the floor.
-    check(rise <= 2 * LOCOMOTION.flyLowSpeed + 2.5, `${tag}: two seconds of lift from a door climb no more than two seconds at that speed and her takeoff`, `${rise.toFixed(1)} m`)
+    check(rise <= 2 * LOCOMOTION.caveFlySpeed + 2.5, `${tag}: two seconds of lift from a door climb no more than two seconds at that speed and her takeoff`, `${rise.toFixed(1)} m`)
   }
 
   const drowned = props.mush.filter((m) => { const l = walk.trueWaterAt(m.x, m.z, m.y); return l !== null && m.y < l })
@@ -381,13 +407,12 @@ for (const sys of SYSTEMS) {
 
   // The mesh: every chunk at every LOD, timed; then the triangles CaveRoom draws standing at each node, within a budget.
   const t2 = performance.now()
-  let tris = 0, cracked = 0
-  const chunks = []
+  let tris = 0
+  const chunks = [], held = new Map()
   for (const [i, j, k] of chunkList(field)) {
     const c = { x: (i + 0.5) * CHUNK, y: (j + 0.5) * CHUNK, z: (k + 0.5) * CHUNK, lods: LODS.map(() => null) }
     const tiers = meshChunk(field, i, j, k, cave.lights)
-    const seams = tiers.map((m) => (m === null ? '' : seamOf(m.position, i * CHUNK, j * CHUNK, k * CHUNK)))
-    if (seams.some((q) => q !== seams[0])) cracked++
+    held.set(`${i},${j},${k}`, tiers.map((m) => m !== null))
     tiers.forEach((m, lod) => {
       if (m === null) return
       c.lods[lod] = new Map()
@@ -397,7 +422,62 @@ for (const sys of SYSTEMS) {
     chunks.push(c)
   }
   const meshMs = performance.now() - t2
-  check(cracked === 0, `${tag}: every chunk's seam vertices are the same at every LOD`, `${cracked} cracked chunks`)
+  {
+    // Same-tier neighbours sample one lattice, so a seam cell both place a vertex in holds the same vertex in each: over a sample of neighbouring pairs.
+    const rand = mulberry32(sys.seed + 1)
+    const keys = [...held.keys()]
+    let shared = 0, split = 0
+    for (let tries = 0; tries < 120; tries++) {
+      const a = keys[Math.floor(rand() * keys.length)].split(',').map(Number), ax = Math.floor(rand() * 3), b = [...a]
+      b[ax]++
+      if (!held.has(b.join(','))) continue
+      for (let lod = 0; lod < LODS.length; lod++) {
+        const ma = tierNets(field, ...a, lod), mb = tierNets(field, ...b, lod)
+        if (ma === null || mb === null) continue
+        const mine = seamCells(ma, ax, b[ax] * CHUNK, lod), theirs = seamCells(mb, ax, b[ax] * CHUNK, lod)
+        for (const [cell, v] of mine) if (theirs.has(cell)) { shared++; if (theirs.get(cell) !== v) split++ }
+      }
+    }
+    check(shared > 1000 && split === 0, `${tag}: neighbouring chunks at one tier share every seam vertex exactly`, `${split} of ${shared} differ`)
+  }
+  {
+    // Rays from the air that meet the true wall at a seam, through both chunks' meshes: where tiers meet, the coarser side's skirt lets no more slip through than a seam of the coarser tier alone does (what slips there is its own coarseness, not a crack), give or take SLACK rays of sampling noise. Unskirted, a mixed seam let about 30 more of every 500 through.
+    const rand = mulberry32(sys.seed)
+    const keys = [...held.keys()], pairs = []
+    for (let tries = 0; tries < 4000 && pairs.length < 12; tries++) {
+      const a = keys[Math.floor(rand() * keys.length)].split(',').map(Number), ax = Math.floor(rand() * 3), b = [...a]
+      b[ax]++
+      if (!held.has(b.join(',')) || !held.get(a.join(','))[0] || !held.get(b.join(','))[0]) continue
+      const face = b[ax] * CHUNK, lo = a.map((q) => q * CHUNK), rays = []
+      for (let r = 0; r < 3000 && rays.length < 40; r++) {
+        const o = [0, 1, 2].map((q) => (q === ax ? face + (rand() * 2 - 1) * 3 : lo[q] + 1 + rand() * (CHUNK - 2)))
+        if (field.at(o[0], o[1], o[2]) > -0.3) continue
+        const d = [rand() * 2 - 1, rand() * 2 - 1, rand() * 2 - 1], l = Math.hypot(d[0], d[1], d[2])
+        for (let q = 0; q < 3; q++) d[q] /= l
+        let s = 0.05
+        while (s < 8 && field.at(o[0] + d[0] * s, o[1] + d[1] * s, o[2] + d[2] * s) <= 0) s += 0.05
+        const w = o.map((q, x) => q + d[x] * s)
+        if (s >= 8 || Math.abs(w[ax] - face) > 1 || [0, 1, 2].some((q) => q !== ax && (w[q] < lo[q] + 2 || w[q] > lo[q] + CHUNK - 2))) continue
+        rays.push({ o, d, s })
+      }
+      if (rays.length >= 20) pairs.push({ a, b, rays })
+    }
+    const slipped = (ta, tb) => {
+      let n = 0
+      for (const p of pairs) {
+        const T = flatTris(meshTier(field, ...p.b, cave.lights, tb), flatTris(meshTier(field, ...p.a, cave.lights, ta), []))
+        for (const r of p.rays) if (!rayHits(T, r.o, r.d, r.s + 12)) n++
+      }
+      return n
+    }
+    const SLACK = 3
+    const worse = []
+    for (let l = 1; l < LODS.length; l++) {
+      const alone = slipped(l, l)
+      for (const [ta, tb] of [[l - 1, l], [l, l - 1]]) { const mixed = slipped(ta, tb); if (mixed > alone + SLACK) worse.push(`${ta}|${tb} ${mixed} > ${l}|${l} ${alone} rays`) }
+    }
+    check(pairs.length >= 6 && worse.length === 0, `${tag}: where tiers meet, rays slip through no more than at a seam of the coarser tier alone`, worse.length > 0 ? worse.join('; ') : `${pairs.length} seams, ${pairs.reduce((a, p) => a + p.rays.length, 0)} rays`)
+  }
   let worst = 0, at = -1
   for (const n of graph.nodes) {
     const shown = drawnRegions(graph, n.region)

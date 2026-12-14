@@ -3,7 +3,7 @@
 
 import * as THREE from 'three'
 import { planCave } from '../src/v2/caves/build.js'
-import { chunkList, chunkGap, LODS } from '../src/v2/caves/mesh.js'
+import { chunkList, chunkGap, LODS, CULL_M } from '../src/v2/caves/mesh.js'
 import { ChunkStream, DROP_M } from '../src/v2/caves/stream.js'
 import { CaveRoom } from '../src/v2/render/cave-room.js'
 
@@ -37,12 +37,14 @@ room.stream = (at, drop) => {
   stream.setAt(at)
 }
 const region = cave.graph.nodes[cave.doors[0].node].region
-// Everything the stream wants now, meshed and handed to the room.
-const pump = () => {
+// Everything the stream wants now, meshed and handed to the room; `order` collects what came, in order.
+const pump = (order = []) => {
   for (let w = stream.next(); w !== null; w = stream.next()) {
+    order.push(w)
     for (let lod = 0; lod < LODS.length; lod++) if ((w.tiers >> lod) & 1) room.addChunk({ key: w.chunk.key, ...fakeTier(region, w.chunk.key, lod) })
     stream.sent(w.chunk, w.tiers)
   }
+  return order
 }
 
 // Her walk: the graph's nodes in order (through rock between some, which the stream does not mind), 4 m steps, WALK_M of it.
@@ -60,7 +62,13 @@ let peak = 0, missing = 0, stale = 0
 for (const p of path) {
   const eye = { x: p.x, y: p.y + 1.6, z: p.z }
   room.update(eye, false, 0, 0, 0, p.y)
-  pump()
+  const order = pump()
+  if (p === path[0]) {
+    // On entry: the coarsest tier of all the rock in view before any finer tier, then the tier drawn at each chunk, nearest first.
+    const shell = order.filter((w) => w.lod === LODS.length - 1 && w.gap < CULL_M).length
+    const drawn = order.slice(shell).filter((w) => w.rank === 1)
+    check(order.slice(0, shell).every((w) => w.rank === 0) && drawn.every((w, n) => n === 0 || w.gap >= drawn[n - 1].gap) && order.slice(shell, shell + drawn.length).every((w) => w.rank === 1), 'entering, the rock in view comes at its coarsest tier first, then each chunk at its drawn tier nearest first', `${shell} coarsest, then ${drawn.length} drawn of ${order.length}`)
+  }
   room.update(eye, false, 0, 0, 0, p.y)
   const u = room.rockUsed
   peak = Math.max(peak, u.mv * 52 + u.mi * 4)

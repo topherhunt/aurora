@@ -1,10 +1,10 @@
-// Meshes one cave system off the main thread (design/39-caves.md §4): plans it from { seed, entries }, then streams the tiers ChunkStream wants round her, nearest first, each chunk's tiers in one message, and 'near' once every chunk within NEAR_M of her is out; 'bad' for one that would not mesh. { id, at, drop, near } moves her, hands back the tiers the room dropped, and with `near` asks for 'near' again.
+// Meshes one cave system off the main thread (design/39-caves.md §4): plans it from { seed, entries }, then streams the tiers ChunkStream wants round her in its order, one tier a message, and 'near' once the rock in view has its coarsest tier and every chunk within NEAR_M of her the tier drawn there; 'bad' for one that would not mesh. { id, at, drop, near } moves her, hands back the tiers the room dropped, and with `near` asks for 'near' again.
 
 import { planCave } from './build.js'
-import { chunkList, meshChunk } from './mesh.js'
+import { LODS, chunkList, meshTier } from './mesh.js'
 import { ChunkStream } from './stream.js'
 
-const NEAR_M = 28
+const NEAR_M = LODS[1].to
 // The current job: { id, cave, stream, near (a 'near' owed), done (its first idle logged) }, or null.
 let cur = null
 let running = false
@@ -31,7 +31,7 @@ function next() {
   const t0 = performance.now()
   while (performance.now() - t0 < 30) {
     const w = s.stream.next()
-    if (s.near && (w === null || w.dist > NEAR_M)) {
+    if (s.near && (w === null || w.rank > 1 || (w.rank === 1 && w.gap >= NEAR_M))) {
       s.near = false
       self.postMessage({ id: s.id, type: 'near' })
     }
@@ -41,21 +41,15 @@ function next() {
       return
     }
     const { i, j, k, key } = w.chunk
-    let meshed = []
+    let m = null
     try {
-      meshed = meshChunk(s.cave.field, i, j, k, s.cave.lights)
+      m = meshTier(s.cave.field, i, j, k, s.cave.lights, w.lod)
     } catch (err) {
       // One hole in the drawn rock, said out loud, not the end of her cave: she walks on the field.
       self.postMessage({ id: s.id, type: 'bad', key, message: String(err.stack) })
     }
-    const tiers = [], transfer = []
-    meshed.forEach((m, lod) => {
-      if (m === null || ((w.tiers >> lod) & 1) === 0) return
-      tiers.push({ lod, ...m })
-      transfer.push(m.position.buffer, m.normal.buffer, m.color.buffer, m.glow.buffer, m.day.buffer, m.index.buffer, m.parts.buffer)
-    })
     s.stream.sent(w.chunk, w.tiers)
-    if (tiers.length > 0) self.postMessage({ id: s.id, type: 'chunk', key, tiers }, transfer)
+    if (m !== null) self.postMessage({ id: s.id, type: 'chunk', key, tiers: [{ lod: w.lod, ...m }] }, [m.position.buffer, m.normal.buffer, m.color.buffer, m.glow.buffer, m.day.buffer, m.index.buffer, m.parts.buffer])
   }
   setTimeout(next, 0)
 }

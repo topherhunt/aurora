@@ -92,6 +92,8 @@ export class Census {
     for (const name of Object.getOwnPropertyNames(Object.getPrototypeOf(gl))) {
       if (name.startsWith('get') || name.startsWith('is') || name === 'constructor' || typeof gl[name] !== 'function') continue
       const f = gl[name]
+      // An own property is another meter's wrapper (gl-uploads.js), which `end` must put back, not delete.
+      this.glWrapped.push({ name, own: Object.prototype.hasOwnProperty.call(gl, name), f })
       const kind = glKind(name)
       gl[name] = (...a) => {
         if (this.glNow) this.glNow.gl++
@@ -101,7 +103,6 @@ export class Census {
         else if (name === 'bufferData') this.sentBytes += typeof a[1] === 'number' ? a[1] : a[1].byteLength
         return f.apply(gl, a)
       }
-      this.glWrapped.push(name)
     }
   }
 
@@ -177,7 +178,10 @@ export class Census {
   /** Removes every hook and returns per-frame figures by layer name, costliest JS then draws first. */
   end() {
     this.active = false
-    for (const name of this.glWrapped) delete this.gl[name]
+    for (const { name, own, f } of this.glWrapped) {
+      if (own) this.gl[name] = f
+      else delete this.gl[name]
+    }
     this.glWrapped = null
     const n = Math.max(1, this.frames)
     for (const [obj, h] of this.hooked) {

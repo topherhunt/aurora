@@ -5,7 +5,7 @@
 
 ### The load-bearing decisions
 
-1. `THREE.BatchedMesh` **for props,** `InstancedMesh` **for the far card bands.** `InstancedMesh` draws N copies of one geometry. `BatchedMesh` uses `WEBGL_multi_draw` to draw many *different* geometries in one call, provided they share a material. The entire prop library -- every tree variant, rock, building, and LOD tier -- collapses into a handful of draw calls. Per-object frustum culling is built in. LOD switching is `setGeometryIdAt(instanceId, geometryId)`: one call, no rebuild, no change in draw call count. **But** `BatchedMesh` **charges for that culling every frame, per instance, on the CPU** -- see "the crossover" below, which is why the far foliage bands do not use it.
+1. `InstancedMesh` **for everything scattered,** `BatchedMesh` **only where a few tens of pieces would otherwise each be a draw** (the terrain's chunks). `InstancedMesh` draws N copies of one geometry. `BatchedMesh` uses `WEBGL_multi_draw` to submit many *different* geometries sharing a material as one call to three, with per-instance culling and `setGeometryIdAt` LOD swaps. **On the Quest 2 its cost scales with its piece count:** about free at the terrain's ~70, ruinous at the grass bed's 21,000, unmeasured between. See the two crossover sections below.
 2. **One material for all props**, backed by one `sampler2DArray`. See §9.
 3. **Alpha test, never alpha blend, for anything batched.** See §7.
 
@@ -17,7 +17,7 @@ Water, sky, and weather each get their own material and their own draw calls. Th
 
 The first draft of this section said terrain "gets its own material and its own draw calls. That is expected and budgeted," on the assumption that a quadtree produces a handful of chunks. It does not. At the shipped step-2 parameters the selector returned **502 leaves**, which as one `THREE.Mesh` per chunk is 502 draw calls against the 60 the §0 measurements allow -- before a single tree exists.
 
-So terrain uses one `BatchedMesh` with a pre-allocated pool of fixed-size geometry slots, and streaming a chunk in is `setGeometryAt()` on a recycled slot rather than an add/remove from the scene graph. **The whole 16 km world is one draw call.**
+So terrain uses one `BatchedMesh` with a pre-allocated pool of fixed-size geometry slots, and streaming a chunk in is `setGeometryAt()` on a recycled slot rather than an add/remove from the scene graph. **The whole 16 km world is one draw call** to three. On the Quest 2 at the spawn spot that is 68 sub-draws, and the terrain's whole measured cost is its stipple shading (`_notes/perf-ledger.md`, the 2026-12-13 batteries). As 68 plain meshes it would pay three's per-draw cost, about 0.12 ms a two-eye draw, so roughly 8 ms: an inference from that slope, never A/B'd on the terrain itself.
 
 This is legal only because every chunk has identical topology -- same `CHUNK_RES`, therefore the same vertex and index count -- so a freed slot always fits whatever arrives next. **If chunk resolution ever varies by LOD level, the slot pool has to become size-classed.** That is the constraint to remember before "optimising" coarse rings to a lower resolution.
 
@@ -69,11 +69,13 @@ The near bands are hundreds of instances across dozens of variants: `BatchedMesh
 
 This is the regime §0 flagged as untested and guessed wrong about: it assumed batching's win was "thousands of cheap objects", and thousands of cheap objects is precisely where batching loses.
 
-### And on a Quest 2 the crossover is not a crossover -- it is at zero
+### On a Quest 2 the crossover is far lower, and where it falls is unmeasured
 
 **Measured in the headset, on the grass bed, with nothing else in the scene and nothing else changed: 5 fps as a `BatchedMesh`, 50-60 fps as an `InstancedMesh` at three times the triangles.** That is not the 37 ns argument above scaled up. It is a different finding, and it overrides the rule for anything that ships to the headset:
 
-> **On Quest 2, a** `BatchedMesh` **buys nothing.** Individual meshes for the handful of things the player is close to, `InstancedMesh` for everything scattered. Do not spend effort tuning a `BatchedMesh`, and do not treat a multi-geometry LOD ladder as a reason to keep one -- the ladder is the cheaper thing to give up.
+> **On Quest 2, a** `BatchedMesh`**'s cost scales with its piece count:** about free at the terrain's ~70 chunks (above), ruinous at the grass bed's 21,000, unmeasured between. Everything scattered is an `InstancedMesh`, and a multi-geometry LOD ladder is no reason to keep a `BatchedMesh` -- the ladder is the cheaper thing to give up. A new `BatchedMesh` ships only after a headset A/B against plain meshes. `WEBGL_multi_draw` reading present and `renderer.info` reading one call prove nothing: three counts a multi-draw as one call whatever the driver does with it.
+>
+> **Unmeasured and at risk:** the cave rock (`render/cave-room.js`), one `BatchedMesh` of hundreds of (chunk, LOD, region) pieces, drawn again into the reflection cube face. The ledger names its fallback.
 
 **`MDRAW` reads `yes` on the Quest browser, so the fallback loop is not the explanation** -- that was the first suspect and it was wrong. `WEBGL_multi_draw` being *present* does not promise a *hardware* path: `glMultiDrawElements` is free to be a driver-side loop over the same tens of thousands of descriptors, and on a mobile tiler it evidently is. Two further costs are `BatchedMesh`'s alone and survive even a hardware multi-draw: the vertex stage resolves `getIndirectIndex(gl_DrawID)` and then fetches its matrix and colour out of data **textures**, which is vertex texture fetch on a chip that hates it; and `onBeforeRender` rebuilds the multi-draw arrays on the CPU **twice per frame in XR**, because `WebGLRenderer`'s XR path calls `renderScene` once per eye. The A/B could not separate which of the three dominates and did not need to: all three are gone together on the instanced path.
 

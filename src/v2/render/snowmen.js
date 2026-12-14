@@ -110,6 +110,10 @@ export const FORGET_M = 80
 export const HOME_M = 1
 // Her carrying a lit lantern (`glow`) within NOTICE_M, on any side, it screams and runs from her FLEE_S, then walks home.
 export const FLEE_S = 10
+// A woken bone drake (bone-drakes.js `awake`, in `dreads`) within DREAD_M, on any side, and it screams and runs DREAD_RUN_M straight
+// from it, forgetting her, then cowers where it stopped. Closed in the tick sim from its 'dread' anchor, whose `near` is the bearing.
+export const DREAD_M = 15
+export const DREAD_RUN_M = 80
 const SCREAM_RATE = 0.55
 // How long a blocked probe turns it off its line before it aims at its mark again, and how long a clear line must run before it may pick the other side to skirt by -- so a lake is gone round one way, not dithered at.
 const DETOUR_S = 1.5
@@ -140,7 +144,7 @@ const STARE_S = [2, 5]
 const GESTURE_SEG_S = 60
 const GRID_TICKS = GESTURE_SEG_S * TICK_HZ
 // The modes an anchor may carry.
-const MODES = new Set(['watch', 'follow', 'flee', 'rejoin', 'dead'])
+const MODES = new Set(['watch', 'follow', 'flee', 'rejoin', 'dead', 'dread'])
 const ANCHOR_LEN = 12
 const TABLE_ID = new Map([[COWER_ACTS, 1], [WATCH_ACTS, 2]])
 
@@ -203,6 +207,8 @@ export class Snowmen {
     this.walk = walk
     this.seed = seed
     this.glow = false
+    // The woken bone drakes this frame, each with x and z: what it dreads.
+    this.dreads = []
     // Its scream as it flees, for the ear: { sound, rule, rate, x, y, z } (voices).
     this.said = []
 
@@ -456,6 +462,11 @@ export class Snowmen {
       this._dead(c, at, now)
       return
     }
+    if (mode === 'dread') {
+      c.rec.tick = Math.min(tickOf(T), tickOf(now))
+      this._dread(c, c.rec.tick, near, now - T < ANCHOR_STALE_S)
+      return
+    }
     if (mode !== 'rejoin' && now - T < ANCHOR_STALE_S) {
       c.rec.tick = tickOf(T)
       this._golive(c, mode, by, c.rec.tick, near)
@@ -474,7 +485,8 @@ export class Snowmen {
    * On one that is, a live anchor puts a snowman not yet live where the anchor
    * has it, live on that client's player, and nudges one already live; a follow
    * anchor sets a watcher after them; a rejoin anchor sets it walking home from
-   * the anchor's pose and time; a dead one lays it down there. One this client
+   * the anchor's pose and time; a dead one lays it down there; a dread one
+   * (`near` its bearing) runs it from there, the earlier of two dreads winning. One this client
    * is the authority for (two players stepped in front of it in the same
    * instant) keeps its own player, unless the anchor brings a newer hurt: the
    * cutter takes it.
@@ -491,10 +503,16 @@ export class Snowmen {
     const hurt = at !== null && !(was && was.at >= at)
     if (hurt) this.scars.set(key, { hp, at })
     const c = this.slots.find((s) => s.key === key && (s.tile !== null || s.loose))
-    if (!c || c.state === 'dead' || (c.live && c.live.by === null && !hurt)) return
+    if (!c || c.state === 'dead' || (c.live && c.live.by === null && !hurt && mode !== 'dread')) return
     if (mode === 'dead') { this._fromAnchor(c, anchor, now); return }
     // From a chapter gone: the snowman has been home since its turn.
     if (T < chapterOf(now, key).start) return
+    // Two clients' dreads of one drake: the earlier is the room's.
+    if (mode === 'dread') {
+      if (c.state === 'dread' && c.dreadAt <= T) return
+      this._fromAnchor(c, anchor, now)
+      return
+    }
     if (!c.live || mode === 'rejoin' || c.live.by === null) {
       c.live = null
       this._fromAnchor(c, anchor, now)
@@ -527,9 +545,9 @@ export class Snowmen {
   }
 
   /** This snowman's anchor at tick `k`, owed to the room, and kept as the room's latest for it, so that put to sleep and woken again it resumes as its peers have it. */
-  _owe(c, k, mode) {
+  _owe(c, k, mode, near = c.live ? c.live.near : 0) {
     const scar = this.scars.get(c.key)
-    const anchor = [c.key, k * TICK_S, c.sx, c.sy, c.sz, c.sh, -1, mode, null, c.live ? c.live.near : 0, scar ? scar.hp : SINGE.max, scar ? scar.at : null]
+    const anchor = [c.key, k * TICK_S, c.sx, c.sy, c.sz, c.sh, -1, mode, null, near, scar ? scar.hp : SINGE.max, scar ? scar.at : null]
     this.outbox.push(anchor)
     this.anchored.set(c.key, anchor)
   }
@@ -577,6 +595,29 @@ export class Snowmen {
     this._clearDetour(c)
     this._play(c, 'run', k, Infinity)
     this._scream(c)
+  }
+
+  /** Running DREAD_RUN_M along `bearing` from tick `k`, its player forgotten, screaming as it starts if `cry`. */
+  _dread(c, k, bearing, cry) {
+    c.state = 'dread'
+    c.live = null
+    c.dreadAt = k * TICK_S
+    c.dreadH = bearing
+    c.rand = mulberry32(hash32(c.hash, k, 4))
+    this._clearDetour(c)
+    this._play(c, 'run', k, Infinity)
+    c.dreadEnd = k + ticksOf(DREAD_RUN_M / c.speed)
+    if (cry) this._scream(c)
+  }
+
+  /** The nearest woken drake within DREAD_M of it, flat, or null. */
+  _dreaded(c) {
+    let best = null, bd = DREAD_M * DREAD_M
+    for (const d of this.dreads) {
+      const d2 = (d.x - c.sx) ** 2 + (d.z - c.sz) ** 2
+      if (d2 <= bd) { bd = d2; best = d }
+    }
+    return best
   }
 
   _scream(c) {
@@ -815,7 +856,19 @@ export class Snowmen {
     if (k >= c.turnTick) {
       // At the chapter turn every snowman not live is home: one still walking there is put there. A live one goes on, its rejoin anchor the pose the room walks it home from.
       c.turnTick += CHAPTER_S * TICK_HZ
-      if (c.state === 'home') { this._place(c, c.homeX, c.homeZ, c.homeHeading); this._cower(c, k) }
+      if (c.state === 'home' || (c.state === 'cower' && Math.hypot(c.homeX - c.sx, c.homeZ - c.sz) > HOME_M)) { this._place(c, c.homeX, c.homeZ, c.homeHeading); this._cower(c, k) }
+    }
+    if (c.state === 'dread') {
+      this._walk(c, c.sx + Math.cos(c.dreadH) * 10, c.sz - Math.sin(c.dreadH) * 10, k)
+      if (k >= c.dreadEnd) this._cower(c, k)
+      return
+    }
+    // A peer's live one is its authority's to dread.
+    const drake = !c.live || c.live.by === null ? this._dreaded(c) : null
+    if (drake !== null) {
+      this._dread(c, k, Math.atan2(-(c.sz - drake.z), c.sx - drake.x), true)
+      this._owe(c, k, 'dread', c.dreadH)
+      return
     }
     if (c.live) { this._stepLive(c, k); return }
     if (c.state === 'home') {

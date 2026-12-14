@@ -12,7 +12,7 @@
 
 ## 16. Open questions
 
-- ~~Does Quest Browser expose~~ `WEBGL_multi_draw`~~?~~ **Yes** (§0)
+- ~~Does Quest Browser expose~~ `WEBGL_multi_draw`~~?~~ **Yes** (§0), which does not make it cheap (§5)
 - ~~What are the real draw call and triangle ceilings?~~ **6 draw calls flat**; the triangle ceiling still needs a Quest 2 reading -- ~350k is derived (§0)
 - ~~Is 64×64 the right base texture size?~~ **No -- 128×128, in two arrays** (§9)
 - Is 60° the right snap angle, or does it want to be 45°? (§12 -- try it)

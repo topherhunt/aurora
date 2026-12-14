@@ -25,9 +25,9 @@ Note the HUD-not-console requirement: you cannot see a JS console while wearing 
 
 ### RESULTS -- 2026-08-04, on a Quest 3 (NOT quest 2)
 
-`WEBGL_multi_draw` **is present.** `BatchedMesh` **batches. The core thesis holds.**
+`WEBGL_multi_draw` **is present, and `renderer.info` counts a** `BatchedMesh` **as one call.** It does that whatever the driver does with a multi-draw, so this spike could not show whether batching saves anything. The Quest 2 A/Bs in §5 answer it: the cost scales with the piece count.
 
-⚠️ **The framerate column below was not read off a Quest 2 and does not apply to one.** The draw-call finding is device-independent and stands; the triangle ceiling is not, and the whole point of the table now is the shape of the curve rather than the numbers on it. **Re-run this spike on the Quest 2** -- it is the single highest-value half hour available, and it retires every derived figure in this document.
+⚠️ **The framerate column below was not read off a Quest 2 and does not apply to one.** The draw-call column is three's count, not the driver's; the triangle ceiling is device-bound too, and the whole point of the table now is the shape of the curve rather than the numbers on it. **Re-run this spike on the Quest 2** -- it is the single highest-value half hour available, and it retires every derived figure in this document.
 
 | Instances (BATCHED) | Draw calls | Triangles (`renderer.info`) | Framerate |
 | --- | --- | --- | --- |
