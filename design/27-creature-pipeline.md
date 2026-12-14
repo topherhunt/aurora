@@ -15,7 +15,15 @@ Both work because their subjects are approximately extrusions of a silhouette. A
 
 ## New meshes come from TRELLIS.2
 
-**Image to mesh is TRELLIS.2 on Runware (`microsoft:trellis-2@4b`), about $0.03 a mesh, then the sealed remesh (§43). Do not buy from Tripo.** This repo has no TRELLIS.2 client: pocket-game's `tools/props/gen/batch-mesh.mjs` makes the mesh and runs the same remesh. TRELLIS.2 returns no skeleton, so a new creature's is authored here (Stage 4) and its clips are solved here (Stage 5).
+**Image to mesh is TRELLIS.2 on Runware (`microsoft:trellis-2@4b`), $0.01-0.13 a mesh, then the sealed remesh and the adaptive tier (§43). Do not buy from Tripo.** A new creature runs, in order:
+
+1. `node --env-file=.env tools/creatures/trellis.mjs <id>` (paid) meshes the picked candidate densely to `meshes/<n>.glb`.
+2. `node tools/mesh/remesh.mjs --creature <id>` files the sealed tiers `-lod1/2/3`.
+3. `node tools/mesh/adaptive/build.mjs <id>` installs `meshes/<n>-adaptive.glb`.
+4. `rig-<id>.mjs` states the skeleton on `rigTier(ID)` (Stage 4), then `node tools/creatures/anim/build.mjs <id>` solves the clips (Stage 5).
+5. `ship-<id>.mjs` ships it through `shipSkinned`, which lays out the head atlas.
+
+TRELLIS.2 returns no skeleton, hence steps 4 and 5. Props are meshed in pocket-game (`tools/props/gen/batch-mesh.mjs`), whose own adaptive build applies there.
 
 The bench's mesh, rig and retarget buttons call Tripo (`tools/creatures/tripo.mjs`), which has no key, so they fail; its image, LOD, rig-edit and clip steps work. Most shipped creatures are Tripo P1 meshes, many on Tripo skeletons, and what is said of Tripo below describes those files.
 
@@ -29,7 +37,7 @@ A high-fidelity model that is decimated down to budget gets its UVs re-solved af
 
 The shipped Tripo meshes avoid this because P1 generates native quads with coherent edge flow, so the unwrap yields fewer and larger islands. A TRELLIS.2 mesh avoids it through §43's xatlas unwrap of the remeshed tier.
 
-**Every skinned creature ships a head atlas** (`tools/creatures/head-atlas.mjs`, called by `shipSkinned`): the face is what a player looks at, so the same 512 or 256 square spends more on it. The rig's own islands are kept (Tripo's pack tighter than any re-unwrap), split at the neck, and each head island is scaled by k about its centre before xatlas repacks them. k is 2 (four times the texels) unless that would push the head past half the map, as on the big-headed rumpus and the stag; below 1.2 the gain would not pay for the repack's gutters, and the rig's layout and map ship as they are (the lithian, at 1.01). The new map is resampled from the 2048 source through the old UVs, or, for a sealed-remesh pick, baked afresh from the dense TRELLIS mesh, which must sit where the rig does: the tier's own positions when the rig keeps its index array (the rumpus's turned head), else a rigid fit over the tier's vertices (the lithian). A pick whose tiers were palette-snapped gets the same shift (the roster's `paletteSnap`), or the fresh bake comes out dark. Head means the deepest joint of the rig map's head chain that holds some triangle at half its weight, and every joint under it; a triangle is head when those joints hold it at half its weight or more. A roster entry's `headAtlas` corrects that where the chain stops at the neck or takes in antlers (the stag). The triangle order is kept, so `tackFrom` still splits the mesh, and the ship log prints k and the head and body texel densities before and after. The body gives up about a fifth of its linear density; side by side the trade reads as a sharper face and no visible loss on the flanks.
+**Every skinned creature ships a head atlas** (`tools/creatures/head-atlas.mjs`, called by `shipSkinned`): the face is what a player looks at, so the same 512 or 256 square spends more on it. The rig's own islands are kept (Tripo's pack tighter than any re-unwrap), split at the neck, and each head island is scaled by k about its centre before xatlas repacks them. k is 2 (four times the texels) unless that would push the head past half the map, as on the big-headed rumpus and the stag; below 1.2 the gain would not pay for the repack's gutters, and the rig's layout and map ship as they are (the lithian, at 1.01). The new map is resampled from the 2048 source through the old UVs, or, for a sealed-remesh pick, baked afresh from the dense TRELLIS mesh against the tier the rig was bound to (`rigTier`), which must sit where the rig does: the tier's own positions when the rig keeps its index array (the rumpus's turned head), else a rigid fit over the tier's vertices (the lithian). A pick whose tiers were palette-snapped gets the same shift (the roster's `paletteSnap`), or the fresh bake comes out dark. Head means the deepest joint of the rig map's head chain that holds some triangle at half its weight, and every joint under it; a triangle is head when those joints hold it at half its weight or more. A roster entry's `headAtlas` corrects that where the chain stops at the neck or takes in antlers (the stag). The triangle order is kept, so `tackFrom` still splits the mesh, and the ship log prints k and the head and body texel densities before and after. The body gives up about a fifth of its linear density; side by side the trade reads as a sharper face and no visible loss on the flanks.
 
 The bench is built around checking this and nothing else is as important: `#texRow` draws the same texture into 512px, 256px and 128px canvases side by side, `image-rendering: pixelated` so the browser's smoothing does not flatter it. **Judge a candidate on the panel it ships at** -- the preview mesh wears the creature's designated size by default and never the 2048 source, because a creature evaluated under a 2k texture is a creature evaluated as it will never ship. Clicking a panel puts that size on the model, so the comparison is one click rather than a rebuild. `rotate light` turns a drag into swinging the sun instead of the camera, so the light sweeps across a still creature.
 
@@ -41,8 +49,8 @@ The bench is built around checking this and nothing else is as important: `#texR
 |---|---|---|---|---|
 | 1 | species | -- | free | (form state) |
 | 2 | candidate image | OpenRouter, Nano Banana 2 or FLUX 3.1 (see Stage 2) | $0.015-$0.07 | `candidates/<n>.png` |
-| 3 | mesh + texture | Runware, TRELLIS.2 | ~$0.03 | a dense `.glb` |
-| 3b | closed LOD tiers | **ours** (`tools/mesh/remesh.mjs`, §43) | free | `<name>-<tris>.glb` |
+| 3 | mesh + texture | Runware, TRELLIS.2 (`tools/creatures/trellis.mjs`) | $0.01-0.13 | a dense `meshes/<n>.glb` |
+| 3b | closed LOD tiers, then the adaptive tier | **ours** (`tools/mesh/remesh.mjs`, `tools/mesh/adaptive/build.mjs`, §43) | free | `<stem>-lod<k>.glb`, `<stem>-adaptive.glb` |
 | 4 | skeleton | **ours** (Stage 4) | free | `rig-fixed.glb`, `rig-map.json` |
 | 5 | animations | **ours** (`tools/creatures/anim/`) | free | `anim-<clip>.glb` |
 
@@ -334,7 +342,9 @@ The bench's stage buttons gate on `/__creature-assets`, which reads that directo
 ## Where the pieces live
 
 ```
-tools/creatures/tripo.mjs            v3 API client: upload, mesh, rig-check, rig, retarget, poll, and the credit table
+tools/creatures/tripo.mjs            v3 API client: upload, mesh, rig-check, rig, retarget, poll, and the credit table (retired: no key)
+tools/creatures/runware.mjs          TRELLIS.2 client, a copy of pocket-game's; trellis.mjs is its CLI over workspace.mjs's runTrellis
+tools/mesh/adaptive/build.mjs        the adaptive tier (§43) for each id, installed as meshes/<stem>-adaptive.glb; rigTier picks it
 tools/creatures/creature-prompt.mjs  the image prompt and its per-rig-type pose clause
 tools/creatures/creature-roster.mjs  the starter roster (15 creatures)
 tools/creatures/workspace.mjs        disk layout, the library index, the prompt store, the orchestrated steps

@@ -8,7 +8,7 @@ small graphics such as pixel art, generate them deterministically in code instea
 assets appropriate to their runtime use: small, stylized, and cheap to load when they are intended
 for the Quest client.
 
-For 3D meshes use TRELLIS.2 on Runware, then the sealed remesh (`design/27-creature-pipeline.md`, `design/43-remesh.md`). Never Tripo.
+For 3D meshes use TRELLIS.2 on Runware, then the sealed remesh and the adaptive tier, then rig on `rigTier` and ship through `shipSkinned`, whose head atlas weights the texels toward the face. The commands, in order, are in `design/27-creature-pipeline.md` "New meshes come from TRELLIS.2"; why each step is there is in `design/43-remesh.md`. Props are meshed in pocket-game, whose own adaptive build applies. Never Tripo.
 
 ## Target: the Quest 2
 

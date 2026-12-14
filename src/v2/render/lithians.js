@@ -56,7 +56,7 @@ const LIT_S = 0.5
 export const CLIPS = ['idle', 'look', 'growl', 'stomp', ...RESTS.flatMap((r) => [`rest-${r}`, `wake-${r}`, `settle-${r}`])]
 const ONE_SHOT = new Set(['look', 'growl', ...RESTS.flatMap((r) => [`wake-${r}`, `settle-${r}`])])
 // What it says through a clip, [seconds in, sound, gain, rate], under ambience.js's lithianGrowl rule. Played on the wake: a grind as it shifts, the heave of stone as it stands, a growl as it turns its head.
-const WAKE_CUES = [[0.1, 'rockslide2', 0.55, 0.6], [2.35, 'rockslide1', 0.7, 0.5], [4.7, 'lithianGrowl', 0.35, 0.75]]
+export const WAKE_CUES = [[0.1, 'rockslide2', 0.55, 0.6], [2.35, 'rockslide1', 0.7, 0.5], [4.7, 'lithianGrowl', 0.35, 0.75]]
 const CUES = {
   ...Object.fromEntries(RESTS.map((r) => [`wake-${r}`, WAKE_CUES])),
   ...Object.fromEntries(RESTS.map((r) => [`settle-${r}`, [[1.2, 'rockslide1', 0.45, 0.55]]])),

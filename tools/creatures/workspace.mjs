@@ -39,6 +39,7 @@ import {
   MODELS, PRESETS, createMeshTask, createRigCheckTask, createRigTask, createRetargetTask,
   waitForTask, download, estimateCredits, uploadImage,
 } from './tripo.mjs'
+import { TRELLIS, createTrellisTask, waitForTask as waitForTrellis } from './runware.mjs'
 import { CREATURES } from './creature-roster.mjs'
 import { blendRig } from './blend-rig.mjs'
 import { buildClip, clipNames, planOf, rigFile } from './anim/build.mjs'
@@ -57,6 +58,13 @@ export function workDir(id) {
 export function readState(id) {
   const file = path.join(workDir(id), 'state.json')
   return fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : { candidates: [], picked: null, tasks: {}, creditsSpent: 0 }
+}
+
+/** The tier a TRELLIS pick is rigged from, relative to its work dir: its adaptive tier once tools/mesh/adaptive/build.mjs has made one (design/43-remesh.md), else its sealed remesh level 1. */
+export function rigTier(id) {
+  const stem = readState(id).pickedMesh.replace(/\.glb$/, '')
+  const adaptive = `meshes/${stem}-adaptive.glb`
+  return fs.existsSync(path.join(workDir(id), adaptive)) ? adaptive : `meshes/${stem}-lod1.glb`
 }
 
 export function writeState(id, state) {
@@ -298,6 +306,28 @@ export async function runMesh(id, opts = {}) {
 
   const file = claimMeshSlot(id, containerOf(body), body, preview)
   return fileMesh(id, { file, taskId, credits, at: Date.now(), params })
+}
+
+/**
+ * TRELLIS.2 on Runware from source.png, filed as a new meshes/<n>.glb (design/27 "New meshes come from TRELLIS.2").
+ * Dense by default, as design/43 "Source density" wants. The task id is charged at an estimate before the wait;
+ * `resume` collects a task that timed out instead of paying for it again.
+ */
+export async function runTrellis(id, settings = {}, { resume = null } = {}) {
+  const state = readState(id)
+  const source = path.join(workDir(id), 'source.png')
+  if (!fs.existsSync(source)) throw new Error(`no source.png for "${id}" -- pick a candidate image first`)
+  const params = { vendor: 'runware', model: TRELLIS, source: state.picked, resolution: 1024, textureSize: 2048, decimationTarget: 300000, ...settings }
+  const { vendor, model, source: _, ...trellisSettings } = params
+  const taskId = resume ?? await createTrellisTask(fs.readFileSync(source), trellisSettings)
+  if (!resume) charge(id, 'trellis', taskId, 4)
+  console.log(`trellis task ${taskId} -- resume with --resume ${taskId} if this wait times out`)
+  const item = await waitForTrellis(taskId)
+  const url = item.outputs?.files?.[0]?.url
+  if (!url) throw new Error(`Runware task ${taskId} succeeded with no file: ${JSON.stringify(item).slice(0, 300)}`)
+  if (typeof item.cost !== 'number') throw new Error(`Runware task ${taskId} reported no cost: ${JSON.stringify(item).slice(0, 300)}`)
+  const body = await download(url)
+  return { usd: item.cost, ...fileMesh(id, { file: claimMeshSlot(id, containerOf(body), body, null), taskId, usd: item.cost, at: Date.now(), params }) }
 }
 
 /**

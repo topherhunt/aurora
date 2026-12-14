@@ -8,6 +8,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parsePairs, snapRgb } from '../mesh/palette-snap.mjs'
+import { readState, rigTier, workDir } from './workspace.mjs'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 
@@ -83,15 +84,12 @@ export function headAtlas(id, file, json, whole, map, texPx, meta) {
   }
 }
 
-/** A sealed-remesh pick's dense TRELLIS mesh and the tier its rig was built from, or null for a Tripo pick. */
+/** A sealed-remesh pick's dense TRELLIS mesh and the tier its rig was built from (rigTier), or null for a Tripo pick. */
 export function denseSource(id) {
-  const work = path.join(ROOT, 'tools/creatures/work', id)
-  const state = JSON.parse(fs.readFileSync(path.join(work, 'state.json'), 'utf8'))
+  const state = readState(id)
   const picked = (state.meshes ?? []).find((m) => m.file === state.pickedMesh)
-  const tier = picked?.lods?.find((l) => l.kind === 'remesh' && l.level === 1)
-  if (!tier) return null
-  const stem = state.pickedMesh.replace(/\.glb$/, '')
-  return { dense: path.join(work, 'meshes', state.pickedMesh), tier: path.join(work, 'meshes', `${stem}-lod1.glb`) }
+  if (!picked?.lods?.some((l) => l.kind === 'remesh' && l.level === 1)) return null
+  return { dense: path.join(workDir(id), 'meshes', state.pickedMesh), tier: path.join(workDir(id), rigTier(id)) }
 }
 
 /** A PNG through palette-snap's colour shift, as PNG bytes. */

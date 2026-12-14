@@ -86,6 +86,8 @@ export const SKELETON_LENGTH = [2.0, 5.0]
 export const SKELETON_LENGTH_CAP = 10.0
 export const SKULL_SIZE = [0.5, 3.0]
 const SIZE_SKEW = 2.0
+// The share of dry skeleton sites that hold a sleeping bone drake (bone-drakes.js) instead, at the length the skeleton would have had.
+export const DRAKE_SHARE = 0.5
 
 // How far the tint is pulled toward the terrain colour underfoot, luminance-
 // renormalised so only the hue survives (ferns.js). Mild: bone is bone.
@@ -305,6 +307,9 @@ export class Bones {
     this._gc = new Float32Array(3)
     this._seated = { y: 0, pitch: 0 }
 
+    // The bone drakes' homes, `bd:tx,tz` -> { key, tx, tz, x, z, yaw, length, rest }; `rest` a 0-1 roll for its sleeping pose.
+    this.drakes = new Map()
+
     this.placed = 0
     this.skeletons = 0
     this.tris = 0
@@ -433,6 +438,7 @@ export class Bones {
       const dx = (tile.tx + 0.5) * TILE - cx
       const dz = (tile.tz + 0.5) * TILE - cz
       if (dx * dx + dz * dz + lift2 > this.evictSq) {
+        if (tile.drake) this.drakes.delete(tile.drake)
         this._release(tile)
         this.tiles.delete(key)
       }
@@ -468,6 +474,8 @@ export class Bones {
     const yaw = rand() * Math.PI * 2
     const size = rand()
     const tintV = rand()
+    const drake = rand()
+    const rest = rand()
     if (keep >= KEEP) return
     // A find she carried off (hands.js) is not lying here again.
     if (taken.has(this.bank.variants[variant].kind, x, z)) return
@@ -482,6 +490,11 @@ export class Bones {
     const river = drowned ? null : this.paths.nearest(x, z, 'river')
     if (river && river.dist < river.halfWidth + PLACEMENT.pathClearance) { this.rejected.path++; return }
 
+    if (this.isSkeleton[variant] && !drowned && drake < DRAKE_SHARE) {
+      tile.drake = `bd:${tx},${tz}`
+      this.drakes.set(tile.drake, { key: tile.drake, tx, tz, x, z, yaw, length: this._scaleFor(variant, size, h > snowLine) * this.vLong[variant], rest })
+      return
+    }
     if (this.freeCount === 0) {
       throw new Error(`Bones: instance pool exhausted at ${this.maxInstances} (${this.tiles.size} tiles resident)`)
     }
@@ -712,6 +725,7 @@ export class Bones {
       placed: this.placed,
       skeletons: this.skeletons,
       skulls: this.placed - this.skeletons,
+      drakes: this.drakes.size,
       rimHidden: this.rim.hiddenCount,
       rimFading: this.rim.flightN,
       fading: this.fades.length,

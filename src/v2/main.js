@@ -99,6 +99,7 @@ import { WardHum } from './audio/ward-hum.js'
 import { Sheets } from './render/sheets.js'
 import { TREAT, Treats, doorOnRay, nightOf } from './treats.js'
 import { Giants } from './render/giants.js'
+import { BoneDrakes } from './render/bone-drakes.js'
 import { COAT_BASE, DREAPER, Dreapers } from './render/dreapers.js'
 import { Ambush } from './render/ambush.js'
 import { Lithians } from './render/lithians.js'
@@ -4434,6 +4435,7 @@ let castleFolk = null
 let castleTrails = []
 let inCastle = null
 let giants = null
+let boneDrakes = null
 // The watchtowers' ladders and the scaffolds' and castles' ropes, while there are either and she is on the overworld's walk.
 let climb = null
 let roadLines = null
@@ -4694,6 +4696,7 @@ function applyAnimalVisibility() {
   if (wildStriders) wildStriders.inner.setShown(animalOn('wildlife'))
   snowmen.batch.visible = animalOn('snowmen')
   if (giants) giants.batch.visible = animalOn('snowmen')
+  if (boneDrakes) boneDrakes.setShown(animalOn('wildlife'))
   if (leafkin) leafkin.batch.visible = animalOn('leafkin')
   if (villagers) villagers.batch.visible = animalOn('leafkin')
   if (hobs) hobs.batch.visible = animalOn('leafkin')
@@ -5112,6 +5115,7 @@ function disposeRoom() {
   if (castles) { closeCastle(); castleFolk.dispose(); castleFolk = window.v2castleFolk = null; castles.dispose(); castles = null; window.v2castles = null }
   climb = null
   if (giants) { giants.dispose(); giants = null }
+  if (boneDrakes) { boneDrakes.dispose(); boneDrakes = window.v2boneDrakes = null }
   if (roadLines) { roadLines.removeFromParent(); for (const part of roadLines.children) { part.geometry.dispose(); part.material.dispose() } roadLines = null }
   townPlan = null
   roadPlan = null
@@ -6975,6 +6979,12 @@ async function buildRoom(room, at) {
     for (const m of giants.materials) lighting.patch(m, { mode: 'vertex', cacheKey: 'v2-giants' })
     creatureNet.add(giants, ['gg'])
   }
+  // The bone drakes asleep on half the dry skeleton sites (render/bone-drakes.js).
+  boneDrakes = new BoneDrakes(scene, { bones, ground: height, water: waterSurfaces, cards: litterCards, loot })
+  for (const m of boneDrakes.materials) lighting.patch(m, { mode: 'vertex', cacheKey: 'v2-bone-drakes' })
+  creatureNet.add(boneDrakes, ['bd'])
+  boneDrakes.ready.then(() => { if (build === roomBuild) boneDrakes.bakeCards(renderer) })
+  window.v2boneDrakes = boneDrakes
 
   // Her hands (hands.js): what a controller takes from the beds, the ground
   // and the creature layers, holds, drops and stows, so after every layer it
@@ -7175,8 +7185,8 @@ async function buildRoom(room, at) {
       engine: sound,
       sense: new WorldSense({ field: height, water: waterSurfaces, rocks, frogs, biome: trees.biome }),
       // Whose feet are heard: each herd's walking bodies against the footfalls of its clip library, the fox's yip and the stag's grunt on top; the crabs together hold one loop and a startled spider fires it once; the dragons beat, roar and growl; the fish swoosh as they set off.
-      herds: [{ layer: wildlife, clips: 'quadruped', calls: { fox: 'foxYip', stag: 'deerGrunt' }, steps: { stag: { sound: 'tread', rule: 'hoof' } } }, { layer: snowmen, clips: 'human', sound: 'tread', rule: 'thud' }, { layer: bonesWithHer(skeletons, true), clips: 'human', bus: 'near', sound: 'footstep', rule: 'villagerStep' }, { layer: bonesWithHer(skeletons, false), clips: 'human', sound: 'footstep', rule: 'villagerStep' }, giants && { layer: giants, clips: 'human', sound: 'tread', rule: 'giantThud' }, { layer: dreapers, clips: 'human', bus: 'near', cave: true, sound: 'tread', rule: 'dreaperThud' }, { layer: lithians, clips: 'lithian', bus: 'near', cave: true, sound: 'lithianStep', rule: 'lithianStep' }, { layer: rumpuses, clips: 'rumpus', bus: 'near', cave: true, sound: 'footfall', rule: 'rumpusPatter' }, leafkin && { layer: leafkin, clips: 'human' }, villagers && { layer: villagers, clips: 'human', sound: 'footstep', rule: 'villagerStep' }, folk && { layer: { bodies: (into) => folk.walkers(into) }, clips: 'human', sound: 'footstep', rule: 'villagerStep' }, { layer: atHome, clips: 'human', bus: 'near', sound: 'footstep', rule: 'villagerStep' }, townsfolk && townsfolk.striders && { layer: townsfolk.striders, clips: 'bird', sound: 'tread', rule: 'stride' }, wildStriders && { layer: wildStriders, clips: 'bird', sound: 'tread', rule: 'stride' }].filter(Boolean),
-      voiced: [leafkin && { layer: leafkin, rule: 'voice' }, villagers && { layer: villagers, rule: 'villagerVoice' }, hobs && { layer: hobs, rule: 'hobCry' }, giants && { layer: giants, rule: 'giantScream' }, { layer: dreapers, rule: 'dreaperChatter', bus: 'near', cave: true }, { layer: ambush, rule: 'dreaperChatter' }, { layer: lithians, rule: 'lithianGrowl', bus: 'near', cave: true }, { layer: chimeskinks, rule: 'chimeskinkChime', bus: 'near', cave: true }, { layer: rumpuses, rule: 'rumpusVoice', bus: 'near', cave: true }, { layer: { voices: (into) => (caveBuild === null ? into : caveBuild.room.spiders.voices(into)) }, rule: 'caveSpider', bus: 'near', cave: true }, snowmen && { layer: snowmen, rule: 'giantScream' }, { layer: bonesWithHer(skeletons, true), rule: 'villagerVoice', bus: 'near' }, { layer: bonesWithHer(skeletons, false), rule: 'villagerVoice' }, { layer: castleGhost, rule: 'villagerVoice', bus: 'near' }, townsfolk && { layer: { voices: (into) => townsfolk.screams(into) }, rule: 'humanScream' }, { layer: atHome, rule: 'villagerVoice', bus: 'near' }, townDoors && { layer: townDoors, rule: 'door' }, { layer: frogs, rule: 'frogHop' }, { layer: fishLeap, rule: 'splash' }, townsfolk && townsfolk.striders && { layer: townsfolk.striders, rule: 'striderCall' }, wildStriders && { layer: wildStriders, rule: 'striderCall' }, { layer: wildlife, rule: 'contented' }].filter(Boolean),
+      herds: [{ layer: wildlife, clips: 'quadruped', calls: { fox: 'foxYip', stag: 'deerGrunt' }, steps: { stag: { sound: 'tread', rule: 'hoof' } } }, { layer: snowmen, clips: 'human', sound: 'tread', rule: 'thud' }, { layer: bonesWithHer(skeletons, true), clips: 'human', bus: 'near', sound: 'footstep', rule: 'villagerStep' }, { layer: bonesWithHer(skeletons, false), clips: 'human', sound: 'footstep', rule: 'villagerStep' }, giants && { layer: giants, clips: 'human', sound: 'tread', rule: 'giantThud' }, boneDrakes && { layer: boneDrakes, clips: 'quadruped', sound: 'tread', rule: 'hoof' }, { layer: dreapers, clips: 'human', bus: 'near', cave: true, sound: 'tread', rule: 'dreaperThud' }, { layer: lithians, clips: 'lithian', bus: 'near', cave: true, sound: 'lithianStep', rule: 'lithianStep' }, { layer: rumpuses, clips: 'rumpus', bus: 'near', cave: true, sound: 'footfall', rule: 'rumpusPatter' }, leafkin && { layer: leafkin, clips: 'human' }, villagers && { layer: villagers, clips: 'human', sound: 'footstep', rule: 'villagerStep' }, folk && { layer: { bodies: (into) => folk.walkers(into) }, clips: 'human', sound: 'footstep', rule: 'villagerStep' }, { layer: atHome, clips: 'human', bus: 'near', sound: 'footstep', rule: 'villagerStep' }, townsfolk && townsfolk.striders && { layer: townsfolk.striders, clips: 'bird', sound: 'tread', rule: 'stride' }, wildStriders && { layer: wildStriders, clips: 'bird', sound: 'tread', rule: 'stride' }].filter(Boolean),
+      voiced: [leafkin && { layer: leafkin, rule: 'voice' }, villagers && { layer: villagers, rule: 'villagerVoice' }, hobs && { layer: hobs, rule: 'hobCry' }, giants && { layer: giants, rule: 'giantScream' }, boneDrakes && { layer: boneDrakes, rule: 'lithianGrowl' }, { layer: dreapers, rule: 'dreaperChatter', bus: 'near', cave: true }, { layer: ambush, rule: 'dreaperChatter' }, { layer: lithians, rule: 'lithianGrowl', bus: 'near', cave: true }, { layer: chimeskinks, rule: 'chimeskinkChime', bus: 'near', cave: true }, { layer: rumpuses, rule: 'rumpusVoice', bus: 'near', cave: true }, { layer: { voices: (into) => (caveBuild === null ? into : caveBuild.room.spiders.voices(into)) }, rule: 'caveSpider', bus: 'near', cave: true }, snowmen && { layer: snowmen, rule: 'giantScream' }, { layer: bonesWithHer(skeletons, true), rule: 'villagerVoice', bus: 'near' }, { layer: bonesWithHer(skeletons, false), rule: 'villagerVoice' }, { layer: castleGhost, rule: 'villagerVoice', bus: 'near' }, townsfolk && { layer: { voices: (into) => townsfolk.screams(into) }, rule: 'humanScream' }, { layer: atHome, rule: 'villagerVoice', bus: 'near' }, townDoors && { layer: townDoors, rule: 'door' }, { layer: frogs, rule: 'frogHop' }, { layer: fishLeap, rule: 'splash' }, townsfolk && townsfolk.striders && { layer: townsfolk.striders, rule: 'striderCall' }, wildStriders && { layer: wildStriders, rule: 'striderCall' }, { layer: wildlife, rule: 'contented' }].filter(Boolean),
       crawlers: [crabs],
       startlers: [spiders],
       dragons,
@@ -10159,6 +10169,8 @@ function stepOverworld(dt, now) {
     if (blades.length > 0) giants.cut(blades, clock.seconds)
     for (const b of giants.drainBlows()) harm(b.hp, 'the green giant', { x: b.x, z: b.z })
   }
+  // Only her eye on the overworld's open ground wakes a bone drake.
+  if (boneDrakes) stepAnimal('wildlife', () => boneDrakes.update(dt, clock.seconds, cave === null && inCastle === null && indoors === null ? headTmp : null, dayness))
   // The leafkin is startled by her feet (peers at them, she small: sized above) and steps on the room's clock (sim/score.js), last frame's reading.
   if (leafkin) stepAnimal('leafkin', () => leafkin.update(player.originPosition(), headTmp, clock.seconds, dt))
   // The villagers likewise, under the leafkin's row.

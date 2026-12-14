@@ -13,7 +13,7 @@
 
 import * as THREE from 'three'
 import {
-  Bones, RUNGS, SKELETON_LENGTH, SKELETON_LENGTH_CAP, SKULL_SIZE, bonesBankFrom,
+  Bones, DRAKE_SHARE, RUNGS, SKELETON_LENGTH, SKELETON_LENGTH_CAP, SKULL_SIZE, bonesBankFrom,
 } from '../src/v2/render/bones.js'
 import { LitterCards } from '../src/v2/render/litter-cards.js'
 import { GEN_PROP_LODS, PROP_MESH_TIERS, PROP_STEPS, propCull, propReach } from '../src/v2/render/gen-props.js'
@@ -47,12 +47,13 @@ const place = (field, water, seed = 5) => {
   b.place(0, 0)
   return b
 }
-/** Every placed instance's world size along the axis its band measures, by kind. */
+/** Every placed instance's world size along the axis its band measures, by kind; a bone drake's home counts as the skeleton it stands in for. */
 const sizesOf = (b) => {
   const m = new THREE.Matrix4()
   const s = new THREE.Vector3()
-  const out = { skeleton: [], skull: [] }
+  const out = { skeleton: [], skull: [], drakes: 0 }
   for (const tile of b.tiles.values()) {
+    if (tile.drake) { out.skeleton.push(b.drakes.get(tile.drake).length); out.drakes++ }
     for (let k = 0; k < tile.n; k++) {
       const id = tile.ids[k]
       const v = b.variantAt[id]
@@ -136,6 +137,9 @@ const range = (a) => `${Math.min(...a).toFixed(2)}-${Math.max(...a).toFixed(2)} 
     'every skull lands inside its band by longest axis', `${range(sz.skull)} against ${SKULL_SIZE.join('-')} m`)
   check(new Set(sz.skeleton.map((s) => s.toFixed(2))).size > 1 && new Set(sz.skull.map((s) => s.toFixed(2))).size > 1,
     'and the sizes vary rather than sitting at one value')
+  const share = sz.drakes / sz.skeleton.length
+  check(sz.drakes > 0 && Math.abs(share - DRAKE_SHARE) < 0.25, `about ${DRAKE_SHARE * 100}% of the dry skeleton sites hold a bone drake, at the skeleton's length`,
+    `${sz.drakes} of ${sz.skeleton.length}`)
 
   const wet = place(flatField(40), WET)
   const wsz = sizesOf(wet)
@@ -148,6 +152,7 @@ const range = (a) => `${Math.min(...a).toFixed(2)}-${Math.max(...a).toFixed(2)} 
       `and the skeletons run past ${SKELETON_LENGTH[1]} m to the cap`, `${range(w.skeleton)} against ${SKELETON_LENGTH[0]}-${SKELETON_LENGTH_CAP} m`)
     check(w.skeleton.every((s, i) => s >= sz.skeleton[i] - 1e-3), 'every one of them at least its dry size')
     check(w.skull.every((s, i) => Math.abs(s - sz.skull[i]) < 1e-3), 'and the skulls are exactly their dry size')
+    check(name === 'under water' ? w.drakes === 0 : w.drakes === sz.drakes, name === 'under water' ? 'and no bone drake sleeps under water' : 'and the same bone drakes sleep there', `${w.drakes} drakes`)
   }
   dry.dispose(); wet.dispose(); high.dispose()
 }

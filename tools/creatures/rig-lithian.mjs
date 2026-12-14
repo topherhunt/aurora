@@ -19,11 +19,12 @@ import { fileURLToPath } from 'node:url'
 import { readAccessor } from './apply-rig-edit.mjs'
 import { cutMouth, jawShare } from './lithian-mouth.mjs'
 import { loadMesh, skinWeights, writeRig } from './rig-spider.mjs'
-import { workDir } from './workspace.mjs'
+import { rigTier, workDir } from './workspace.mjs'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 export const ID = 'lithian'
-const SOURCE = 'meshes/0-lod1.glb'
+// Bound to the adaptive tier once built: it shares the sealed tier's frame, so the stated joints hold.
+const SOURCE = rigTier(ID)
 
 // --- what is stated ---------------------------------------------------------
 
