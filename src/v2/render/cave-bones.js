@@ -10,6 +10,8 @@ import { place } from '../loot.js'
 import { RING_PER_M } from './bone-drakes.js'
 import { SKELETON_LENGTH } from './bones.js'
 import { wet } from './stalkers.js'
+import { CaveWalk } from '../caves/walk.js'
+import { Pather } from '../pathing.js'
 
 const PER_CAVE = 3
 // Spots tried in a room for one kind.
@@ -94,6 +96,7 @@ export function caveWorld(plan, oy, sites, colour) {
   const tag = (plan.seed >>> 0).toString(36)
   const at = place('b', keyHash(`bc:${tag}`))
   const homes = new Map()
+  let pather = null
   for (const s of drakes) {
     const key = `bd:c${tag}-${s.i}`
     homes.set(key, { key, i: s.i, x: s.x, z: s.z, yaw: s.yaw, length: s.length, rest: s.rest, ground: colour(s) })
@@ -117,5 +120,10 @@ export function caveWorld(plan, oy, sites, colour) {
     },
     water: { isSubmerged: (x, z, y) => wet(plan, x, y - oy, z) },
     wakeBit: (h) => ({ place: at, bit: h.i }),
+    // Its own walk, whose hintY is the pather's to set; made for the first drake a player leads.
+    get pather() {
+      if (pather === null) pather = new Pather(new CaveWalk(plan.field, plan.graph, plan.props.obstacles, oy), { wet: (x, z, y) => wet(plan, x, y - oy, z) })
+      return pather
+    },
   }
 }

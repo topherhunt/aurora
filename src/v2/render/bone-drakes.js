@@ -1,7 +1,7 @@
 // The bone drakes (design/48-cave-creatures.md "Bone drakes"). The wake is a bit of the loot ledger (loot.js, kind 'b', one place
 // per REGION of bone tiles) and an anchor `[bd:tx,tz, T, x, y, z, aim, -1, 'wake', null]`; after it the wander is closed form in the
-// room's clock, with no authority. A lithian's blow: `[key, T, x, y, z, heading, -1, 'fell', null, aim]`, the latest fall winning.
-// One she lures (LIVE) has her client for its authority, sending `[key:t, T, x, y, z, heading, -1, 'live', null, sub, speed, glow,
+// room's clock, with no authority. A lithian's blow, a player's drake or not: `[key, T, x, y, z, heading, -1, 'fell', null, aim]`, the
+// latest fall winning, and over any claim made before it. One she lures (LIVE) has her client for its authority, walking it by pathing.js, sending `[key:t, T, x, y, z, heading, -1, 'live', null, sub, speed, glow,
 // claimT, eatT]` and a 'loose' one where she lets it go. One layer serves the overworld or her cave (`setWorld`; cave-bones.js).
 
 import THREE from '../../three-instance.js'
@@ -16,7 +16,9 @@ import { cardPicture } from './litter-cards.js'
 import { PropArena } from './prop-arena.js'
 import { LITHIAN, WAKE_CUES } from './lithians.js'
 import { NIGHT_DAY } from './fireflies.js'
-import { GLOW, STONES, bodyGlow, breath, easeGlow, glowOf, glowSlots } from './body-glow.js'
+import { GEMS } from '../caves/veins.js'
+import { Pather } from '../pathing.js'
+import { GLOW, bodyGlow, breath, easeGlow, glowOf, glowSlots } from './body-glow.js'
 
 export const DRAKE_URL = 'creatures/bone-drake.glb'
 export const RESTS = ['curl', 'coil', 'sprawl', 'side']
@@ -67,11 +69,13 @@ const RUNGS = LOD_RUNGS
 // One past its card's reach, or asleep on its card, dozes: posed, cued and woken once a DOZE_S beat of the room's clock, each on its
 // own phase. Her eye cannot wake one that far, and a peer's anchor or a blow ends its doze at once (`_wake`).
 export const DOZE_S = 1
-// Her own stone (body-glow.js STONES) within lureM of a woken one, flat, draws it at its walk until its snout is snoutM from her,
+// Her own gem (caves/veins.js GEMS; ore is nothing to it) within lureM of a woken one, flat, draws it at its walk until its snout is snoutM from her,
 // turning at `turn` rad/s; held within feedM plus feedK of its length of its snout feedS on end, it eats it and follows her to within
-// followM plus half its length, rumbling at a rate in `purr` every purrS while it wants one. Unfed with no stone in sight (1.3
+// followM plus half its length, rumbling at a rate in `purr` every purrS while it wants one. Unfed with no gem in sight (1.3
 // lureM), or leashM from her, it is let go. Her client sends an anchor every anchorS; one not heard from for staleS is let go there.
-export const LIVE = { lureM: 15, snoutM: 1, feedM: 0.6, feedK: 0.1, feedS: 2, followM: 3, leashM: 40, turn: 1.6, anchorS: 0.5, staleS: 3, purr: [1.1, 1.2], purrS: [1.5, 3] }
+// Its way to her is pathed (pathing.js) for a capsule its width and height, stepping `step` and climbing `slope`, giving up past
+// leashM or after persistS with no progressM nearer; one felled while hers follows her again once up, if she is within leashM.
+export const LIVE = { lureM: 15, snoutM: 1, feedM: 0.6, feedK: 0.1, feedS: 2, followM: 3, leashM: 40, turn: 1.6, anchorS: 0.5, staleS: 3, purr: [1.1, 1.2], purrS: [1.5, 3], step: 0.05, slope: 1, persistS: 20, progressM: 1 }
 const SUBS = ['lure', 'eat', 'tame']
 // [second into the eat clip, sound, gain, rate], as lithians.js CUES.
 const EAT_CUES = [[1.0, 'rockslide2', 0.4, 1.3], [1.6, 'rockslide2', 0.35, 1.4], [2.2, 'rockslide2', 0.35, 1.3], [3.4, 'lithianGrowl', 0.6, 1.25], [3.8, 'lithianGrowl', 0.5, 1.35]]
@@ -85,6 +89,7 @@ const _m = new THREE.Matrix4()
 const IDENT = new THREE.Quaternion()
 const WHITE = new THREE.Color(1, 1, 1)
 const _glow = new THREE.Color()
+const _way = { x: 0, z: 0 }
 const _pose = { clip: 'idle', at: 0, x: 0, z: 0, heading: 0, speed: 0, rate: 1, rise: 1 }
 const smooth = (u) => (u <= 0 ? 0 : u >= 1 ? 1 : u * u * (3 - 2 * u))
 
@@ -101,8 +106,8 @@ export function wakeBit(tx, tz) {
 }
 
 /** The overworld's: the Bones layer's drake homes on the terrain. */
-export function overworld(bones, ground, water) {
-  return { homes: bones.drakes, ground, water, wakeBit: (h) => wakeBit(h.tx, h.tz) }
+export function overworld(bones, ground, water, walk) {
+  return { homes: bones.drakes, ground, water, wakeBit: (h) => wakeBit(h.tx, h.tz), pather: new Pather(walk, { wet: (x, z, y) => water.isSubmerged(x, z, y) }) }
 }
 
 /** How far to raise rest pose `bounds` so no more than BURIED of its height lies under y = 0. */
@@ -129,9 +134,10 @@ export class BoneDrakes {
     // The earliest wake second the room has told of each key, and its latest fall's anchor.
     this.anchored = new Map()
     this.falls = new Map()
-    // The latest 'live' or 'loose' anchor of each key, and what each has eaten, [STONES index, count].
+    // The latest 'live' or 'loose' anchor of each key, and what each has eaten, [GEMS index, count]; the keys felled while hers.
     this.lives = new Map()
     this.fed = new Map()
+    this.felled = new Set()
     this.lures = []
     this.feed = null
     this.outbox = []
@@ -159,13 +165,14 @@ export class BoneDrakes {
     }
   }
 
-  /** Where it draws from now: `{ homes (key -> home), ground (heightAt), water (isSubmerged), wakeBit(home) -> { place, bit } }`. A home not in it is let go on the next update. */
+  /** Where it draws from now: `{ homes (key -> home), ground (heightAt), water (isSubmerged), wakeBit(home) -> { place, bit }, pather }`. A home not in it is let go on the next update. */
   setWorld(world) {
     if (world === this.world) return
     if (!(world?.homes instanceof Map)) throw new Error('BoneDrakes: a world needs its homes')
     if (typeof world.ground?.heightAt !== 'function') throw new Error('BoneDrakes: a world needs the ground, for heightAt')
     if (typeof world.water?.isSubmerged !== 'function') throw new Error('BoneDrakes: a world needs the water, for isSubmerged')
     if (typeof world.wakeBit !== 'function') throw new Error('BoneDrakes: a world needs wakeBit')
+    if (!('pather' in world)) throw new Error('BoneDrakes: a world needs a pather (pathing.js)')
     this.world = world
     this.ground = world.ground
     this.water = world.water
@@ -273,9 +280,10 @@ export class BoneDrakes {
   fell(key, now, aim) {
     const c = this.drakes.get(key)
     if (!c) throw new Error(`BoneDrakes.fell: no drake ${key} here`)
-    if (c.live !== null) throw new Error(`BoneDrakes.fell: ${key} is a player's, which no lithian goes for (awake)`)
-    // A dozing one stands where its last beat put it.
-    this._place(c, now)
+    if (c.live !== null) {
+      if (c.live.mine) this.felled.add(key)
+      c.live = null
+    } else this._place(c, now)
     const a = [key, now, c.x, c.y, c.z, c.heading, -1, 'fell', null, aim]
     this.outbox.push(a)
     this.falls.set(key, a)
@@ -301,6 +309,7 @@ export class BoneDrakes {
       this.falls.set(key, anchor)
       const c = this.drakes.get(key)
       if (c && c.wakeT !== null) {
+        if (c.live !== null && c.live.mine) this.felled.add(key)
         c.live = null
         this._fall(c, anchor, now)
       }
@@ -328,15 +337,11 @@ export class BoneDrakes {
     if (c && c.wakeT !== null) this._adopt(c, a, now)
   }
 
-  /** A 'live' or 'loose' anchor on drake `c`: the earliest claim wins one held here; a loose one gives way to a later fall. */
+  /** A 'live' or 'loose' anchor on drake `c`: the earliest claim wins one held here, and a fall any claim made before it. */
   _adopt(c, a, now) {
-    const L = c.live
-    if (L !== null && L.mine && (a[7] === 'loose' || a[12] >= L.T0)) return
-    if (a[7] === 'loose') {
-      const f = this.falls.get(c.key)
-      if (f === undefined || f[1] < a[1]) this._loose(c, a, now)
-      return
-    }
+    const L = c.live, f = this.falls.get(c.key)
+    if ((L !== null && L.mine && (a[7] === 'loose' || a[12] >= L.T0)) || (f !== undefined && f[1] >= a[12])) return
+    if (a[7] === 'loose') return this._loose(c, a, now)
     const mode = SUBS[a[9]]
     if (mode === undefined) throw new Error(`BoneDrakes: no live mode ${a[9]} on ${a[0]}`)
     const was = L !== null && !L.mine ? L : null
@@ -369,7 +374,7 @@ export class BoneDrakes {
   /** Its latest fall or player's anchor, whichever came last, once it is awake. */
   _settle(c, now) {
     const f = this.falls.get(c.key), l = this.lives.get(c.key)
-    if (l !== undefined && (f === undefined || l[1] > f[1])) this._adopt(c, l, now)
+    if (l !== undefined && (f === undefined || l[12] > f[1])) this._adopt(c, l, now)
     else if (f !== undefined) this._fall(c, f, now)
   }
 
@@ -391,9 +396,9 @@ export class BoneDrakes {
     return into
   }
 
-  /** Every drake woken and on its feet, records with key, x, y and z, into `into`: what a yeti or a dreaper dreads (snowmen.js, dreapers.js); without `tame` none a player has or fed, as a lithian goes for (lithians.js). */
-  awake(into, { tame = true } = {}) {
-    for (const c of this.drakes.values()) if (c.wakeT !== null && c.rise >= 1 && (tame || (c.live === null && c.stones === 0))) into.push(c)
+  /** Every drake woken and on its feet, a player's or not, records with key, x, y and z, into `into`: what a yeti or a dreaper dreads (snowmen.js, dreapers.js) and a lithian goes for (lithians.js). */
+  awake(into) {
+    for (const c of this.drakes.values()) if (c.wakeT !== null && c.rise >= 1) into.push(c)
     return into
   }
 
@@ -537,9 +542,9 @@ export class BoneDrakes {
         if (c.wakeT !== null) this._settle(c, now)
       }
       c.beat = beat
-      if (c.live === null && c.wakeT !== null && her !== null) this._claim(c, now)
+      if (c.live === null) this._place(c, now)
+      if (c.live === null && c.wakeT !== null && her !== null) this._claim(c, now, her)
       if (c.live !== null) this._live(c, dt, now, her)
-      else this._place(c, now)
       if (her !== null) c.dist = Math.hypot(c.x - her.x, c.y - her.y, c.z - her.z)
       this._cue(c, now)
       if (c.live !== null) this._liveVoice(c, dt, now)
@@ -594,21 +599,24 @@ export class BoneDrakes {
   // A player's: lured, fed and following (LIVE).
   // -------------------------------------------------------------------------
 
-  /** Her own stone in a hand within `m` of it, flat, on its floor; the nearest, or null. */
+  /** Her own gem in a hand within `m` of it, flat, on its floor; the nearest, or null. */
   _lureNear(c, m) {
     let best = null, bd = m
     for (const l of this.lures) {
-      if (l.by !== null || !STONES.includes(l.kind) || Math.abs(l.y - c.y) > EYE_ABOVE[1]) continue
+      if (l.by !== null || !GEMS.includes(l.kind) || Math.abs(l.y - c.y) > EYE_ABOVE[1]) continue
       const d = Math.hypot(l.x - c.x, l.z - c.z)
       if (d <= bd) { best = l; bd = d }
     }
     return best
   }
 
-  /** On its feet and free, it takes to her stone within lureM: her client its authority from now. */
-  _claim(c, now) {
-    if (c.rise < 1 || this.feed === null || this._lureNear(c, LIVE.lureM) === null) return
-    c.live = { mine: true, mode: 'lure', T0: now, sent: -Infinity, eatT: 0, eatCued: 0, offer: 0, purr: 0, moving: true }
+  /** On its feet and free, it takes to her gem within lureM, or back to her once up from a fall while hers: her client its authority from now. */
+  _claim(c, now, her) {
+    if (c.rise < 1 || this.feed === null) return
+    const back = this.felled.delete(c.key) && Math.hypot(her.x - c.x, her.z - c.z) <= LIVE.leashM
+    if (!back && this._lureNear(c, LIVE.lureM) === null) return
+    const gait = { radius: 0.5 * this.asset.width * c.k, height: this.asset.height * c.k, step: LIVE.step, slope: LIVE.slope, giveUpM: LIVE.leashM, persistS: LIVE.persistS, progressM: LIVE.progressM }
+    c.live = { mine: true, mode: back ? 'tame' : 'lure', T0: now, sent: -Infinity, eatT: 0, eatCued: 0, offer: 0, purr: 0, moving: true, route: this.world.pather.route(gait) }
     this._send(c, now)
   }
 
@@ -657,21 +665,21 @@ export class BoneDrakes {
       if (L.mode === 'lure') {
         const fore = 0.5 * c.size, hx = c.x + Math.cos(c.heading) * fore, hz = c.z - Math.sin(c.heading) * fore, hy = c.y + 0.6 * this.asset.height * c.k
         const off = Math.hypot(l.x - hx, l.y - hy, l.z - hz), reach = LIVE.feedM + LIVE.feedK * c.size
-        this._walkTo(c, dt, her.x, her.z, Math.hypot(her.x - hx, her.z - hz) > LIVE.snoutM)
+        this._seek(c, dt, now, her, LIVE.snoutM + 0.5 * c.size, Math.hypot(her.x - hx, her.z - hz) > LIVE.snoutM)
         L.offer = off <= reach ? L.offer + dt : 0
         if (L.offer >= LIVE.feedS) this._eat(c, l, now)
       } else {
         const d = Math.hypot(her.x - c.x, her.z - c.z), stop = LIVE.followM + 0.5 * c.size
         L.moving = d > (L.moving ? stop : stop + 1)
-        this._walkTo(c, dt, her.x, her.z, L.moving)
+        this._seek(c, dt, now, her, stop, L.moving)
       }
     }
     if (L.mode !== was || now - L.sent >= LIVE.anchorS) this._send(c, now)
   }
 
-  /** Her stone held at its snout feedS: it is handed over, and it eats. */
+  /** Her gem held at its snout feedS: it is handed over, and it eats. */
   _eat(c, l, now) {
-    const L = c.live, kind = STONES.indexOf(l.kind)
+    const L = c.live, kind = GEMS.indexOf(l.kind)
     L.offer = 0
     if (this.feed(l) === null) return
     c.stone = kind
@@ -681,6 +689,13 @@ export class BoneDrakes {
     L.eatT = now
     L.eatCued = 0
     this._pose(c, 0, 'eat', 1, 0, 0)
+  }
+
+  /** Toward her by its route, walking while `go` and the route has a way to within `near` of her; else turned to her where it stands. */
+  _seek(c, dt, now, her, near, go) {
+    const w = go ? this.world.pather.steer(c.live.route, c, her.x, her.z, near, now, _way) : null
+    if (w === null) this._walkTo(c, dt, her.x, her.z, false)
+    else this._walkTo(c, dt, w.x, w.z, true)
   }
 
   /** Turned toward (tx, tz) at LIVE.turn, and if `go` and near enough facing it, a walk's step on dry ground no steeper than its stride climbs. */
@@ -709,7 +724,7 @@ export class BoneDrakes {
     c.tint.copy(WHITE)
   }
 
-  /** The eat clip's crunches and contented rumbles, and while it wants her stone a rumble every LIVE.purrS, heard within 60 m. */
+  /** The eat clip's crunches and contented rumbles, and while it wants her gem a rumble every LIVE.purrS, heard within 60 m. */
   _liveVoice(c, dt, now) {
     const L = c.live
     if (L === null || c.dist >= 60) return

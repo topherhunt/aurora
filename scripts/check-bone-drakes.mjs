@@ -6,13 +6,15 @@
 // Placement: one per drake home, at the skeleton's length, asleep on its rest. Waking: not by day, not past WAKE_M, by night within
 // it, with the lithians' rumble, a wake anchor and a ledger bit. The room: a peer told by the anchor poses it as the waker does,
 // and a client that only has the ledger finds it already wandering. The wander: smooth, near home, hardly ever standing, and never
-// back to sleep. Its colour: the ground's asleep, its own once woken. Her stone: it comes to her, eats it from her hand, glows its
-// colour, follows her, and is let go where she leaves it, as a peer sees it too.
+// back to sleep. Its colour: the ground's asleep, its own once woken. Her gem (never ore): it comes to her, round a wall by its path,
+// eats it from her hand, glows its colour, follows her, gets up after a lithian's blow to follow her again, and is let go where she
+// leaves it, as a peer sees it too.
 
 import THREE from '../src/three-instance.js'
 import { Bones, bonesBankFrom } from '../src/v2/render/bones.js'
 import { BURIED, BoneDrakes, DOWN_S, DOZE_S, DRAKE_URL, LEG_S, LIVE, RESTS, RING_PER_M, TURN_RATE, WAKE_M, liftFor, overworld, sleepTint, wakeBit } from '../src/v2/render/bone-drakes.js'
-import { GLOW, STONES, glowOf } from '../src/v2/render/body-glow.js'
+import { GLOW, glowOf } from '../src/v2/render/body-glow.js'
+import { GEMS } from '../src/v2/caves/veins.js'
 import { boneSites, caveWorld } from '../src/v2/render/cave-bones.js'
 import { planCave } from '../src/v2/caves/build.js'
 import { columnAt } from '../src/v2/caves/props.js'
@@ -72,7 +74,11 @@ function makeAsset() {
   })
   return { root, skeleton, tiers, clips, map: null, extras: ex, ...ex }
 }
-const make = (loot = new Loot()) => new BoneDrakes(new THREE.Scene(), { world: overworld(bones, field, DRY), cards: new LitterCards(4096), loot, asset: makeAsset() })
+// The walk its path is read off: open ground at H, but for `wall`, a box of rock 3 m high.
+const wall = { x0: 0, x1: 0, z0: 0, z1: 0 }
+const inWall = (x, z) => x >= wall.x0 && x <= wall.x1 && z >= wall.z0 && z <= wall.z1
+const WALK = { heightAt: (x, z) => (inWall(x, z) ? H + 3 : H), obstacleAt: () => null }
+const make = (loot = new Loot()) => new BoneDrakes(new THREE.Scene(), { world: overworld(bones, field, DRY, WALK), cards: new LitterCards(4096), loot, asset: makeAsset() })
 const FAR = { x: 1e5, y: H + 1.6, z: 1e5 }
 const run = (d, t0, t1, her, dayness, dt = 0.05, each = null) => {
   for (let t = t0; t <= t1 + 1e-9; t += dt) { d.update(dt, t, her, dayness); if (each) each(t) }
@@ -274,23 +280,20 @@ console.log('\nlured, fed and following')
   const t0 = t
   step(4, () => lc.live.mode === 'eat')
   check(Math.abs(t - t0 - LIVE.feedS) < 0.15 && fed.join() === 'ruby', `held to its snout ${LIVE.feedS} s, the stone is fed to it`, `after ${(t - t0).toFixed(2)} s: ${fed.join()}`)
-  check(lc.clip === 'eat' && lc.stone === STONES.indexOf('ruby') && lc.stones === 1, 'it eats it', `${lc.clip}, ${lc.stone}/${lc.stones}`)
+  check(lc.clip === 'eat' && lc.stone === GEMS.indexOf('ruby') && lc.stones === 1, 'it eats it', `${lc.clip}, ${lc.stone}/${lc.stones}`)
   lures = []
   step(ld.durations.eat + 0.2)
   const happy = said.filter((v) => v.sound === 'lithianGrowl' && v.rate > LIVE.purr[1])
   check(said.some((v) => v.sound === 'rockslide2') && happy.length >= 2, 'crunching, then rumbling happily', said.map((v) => `${v.sound} ${v.rate}`).join(', '))
   check(lc.live.mode === 'tame' && pc.live.mode === 'tame' && pc.stone === lc.stone && pc.stones === 1, 'then it is hers, the peer told what it ate', `${lc.live.mode} / ${pc.live.mode}, peer ${pc.stone}/${pc.stones}`)
-  check(ld.awake([]).includes(lc) && !ld.awake([], { tame: false }).includes(lc), 'a lithian\'s quarry no longer, still a yeti\'s dread')
-  let threw = false
-  try { ld.fell(lc.key, t, 0) } catch { threw = true }
-  check(threw, 'a blow on one a player has is an error')
+  check(ld.awake([]).includes(lc), 'hers, still a lithian\'s quarry and a yeti\'s dread')
 
   me.x += 12
   step(12 / lc.v + 10)
   const stop = LIVE.followM + 0.5 * lc.size
   check(flat(lc, me) <= stop + 0.3 && lc.clip === 'idle', `it follows her and stands by, ${stop.toFixed(1)} m off`, `${flat(lc, me).toFixed(2)} m, ${lc.clip}`)
   check(flat(pc, lc) < 0.05, 'where the peer sees it too', `${flat(pc, lc).toFixed(3)} m apart`)
-  const ruby = new THREE.Color().fromArray(lc.glow), want = glowOf(STONES.indexOf('ruby'), 1, new THREE.Color())
+  const ruby = new THREE.Color().fromArray(lc.glow), want = glowOf(GEMS.indexOf('ruby'), 1, new THREE.Color())
   check(ruby.r > 2 * ruby.b && Math.abs(ruby.r - want.r) < 0.05 * want.r + 0.02, 'glowing red by now', ruby.toArray().map((v) => v.toFixed(3)).join(' '))
 
   lures = [held('sapphire', me.x + 1, me.z)]
@@ -301,9 +304,19 @@ console.log('\nlured, fed and following')
   step(4, () => lc.live.mode === 'eat')
   lures = []
   step(ld.durations.eat + GLOW.easeS * 2)
-  const blue = new THREE.Color().fromArray(lc.glow), more = glowOf(STONES.indexOf('sapphire'), 2, new THREE.Color())
-  check(lc.stones === 2 && lc.stone === STONES.indexOf('sapphire') && pc.stones === 2 && pc.stone === lc.stone, 'another stone fed, it is the peer\'s and her two', `${lc.stone}/${lc.stones}, peer ${pc.stone}/${pc.stones}`)
+  const blue = new THREE.Color().fromArray(lc.glow), more = glowOf(GEMS.indexOf('sapphire'), 2, new THREE.Color())
+  check(lc.stones === 2 && lc.stone === GEMS.indexOf('sapphire') && pc.stones === 2 && pc.stone === lc.stone, 'another stone fed, it is the peer\'s and her two', `${lc.stone}/${lc.stones}, peer ${pc.stone}/${pc.stones}`)
   check(blue.b > 2 * blue.r && Math.abs(blue.b - more.b) < 0.05 * more.b + 0.02 && more.b > want.r, 'glowing blue now, and brighter', blue.toArray().map((v) => v.toFixed(3)).join(' '))
+
+  const claim = sent.findLast((a) => a[7] === 'live')
+  ld.fell(lc.key, t, 0)
+  step(DT)
+  check(lc.live === null && pc.live === null && lc.fallT === pc.fallT && lc.fallT !== null, 'a lithian\'s blow knocks her drake down, for the peer too')
+  pd.apply([...claim.slice(0, 8), 'p1', ...claim.slice(9)], t)
+  check(pc.live === null, 'a claim made before the blow, heard after it, does not stand it back up')
+  me.x += 6
+  step(DOWN_S + ld.durations[lc.wakeClip] + ld.durations.look + 12 / lc.v + 10)
+  check(lc.live !== null && lc.live.mode === 'tame' && pc.live !== null && flat(lc, me) <= stop + 0.3 && flat(pc, lc) < 0.05, 'up again, it follows her as before, the peer told', `${lc.live && lc.live.mode}, ${flat(lc, me).toFixed(2)} m from her`)
 
   sent.length = 0
   me.x += LIVE.leashM + 5
@@ -313,7 +326,7 @@ console.log('\nlured, fed and following')
   const there = { x: lc.x, z: lc.z }
   step(60)
   check(lc.live === null && pc.live === null && flat(lc, there) <= lc.ring + 1e-6 && flat(pc, lc) < 1e-6, 'it wanders round the spot she left it, for the peer too', `${flat(lc, there).toFixed(1)} m off it, ${flat(pc, lc).toFixed(3)} m apart`)
-  check(lc.stones === 2 && ld.awake([]).includes(lc) && !ld.awake([], { tame: false }).includes(lc), 'still lit, and still no lithian\'s quarry')
+  check(lc.stones === 2 && ld.awake([]).includes(lc), 'still lit, and a lithian\'s quarry')
 }
 {
   // Unfed: her stone put away, it is let go; a peer that stops hearing of one lets it go where it was last told of.
@@ -325,20 +338,49 @@ console.log('\nlured, fed and following')
   const me = { x: lc.x + 8, y: H + 1.6, z: lc.z }
   const opts = { lures: [{ kind: 'lodestone', x: me.x + 1, y: H + 1.2, z: me.z, by: null }], feed: () => ({}) }
   let last = null
-  for (let i = 0; i < 40; i++) {
-    t += DT
-    ld.update(DT, t, me, 1, opts)
-    for (const a of ld.pending()) { last = a; pd.apply([...a.slice(0, 8), 'p1', ...a.slice(9)], t) }
-    pd.update(DT, t, WATCH, 1)
+  const frames = (n) => {
+    for (let i = 0; i < n; i++) {
+      t += DT
+      ld.update(DT, t, me, 1, opts)
+      for (const a of ld.pending()) { last = a; pd.apply([...a.slice(0, 8), 'p1', ...a.slice(9)], t) }
+      pd.update(DT, t, WATCH, 1)
+    }
   }
-  check(lc.live !== null && pc.live !== null && lc.stones === 0, 'an ore draws it too')
+  frames(40)
+  check(lc.live === null && last === null, 'an ore in her hand is nothing to it')
+  opts.lures[0].kind = 'jade'
+  frames(40)
+  check(lc.live !== null && pc.live !== null && lc.stones === 0, 'a gem draws it')
   opts.lures = []
   t += DT
   ld.update(DT, t, me, 1, opts)
   const [a] = ld.pending()
-  check(lc.live === null && a !== undefined && a[7] === 'loose', 'her stone put away unfed, it is let go', JSON.stringify(a))
+  check(lc.live === null && a !== undefined && a[7] === 'loose', 'her gem put away unfed, it is let go', JSON.stringify(a))
   for (let i = 0; i < Math.ceil(LIVE.staleS / DT) + 2; i++) { t += DT; pd.update(DT, t, WATCH, 1) }
   check(pc.live === null && Math.abs(pc.home.x - last[2]) < 1e-9 && Math.abs(pc.home.z - last[4]) < 1e-9, `a peer that hears nothing for ${LIVE.staleS} s lets it go where it was last told of`, `${pc.live && pc.live.mode}`)
+}
+{
+  // A wall of rock 3 m high and 14 m long across her way: it goes round, its body (as wide as its path's capsule) never a hand's breadth into it.
+  const ld = make(drakes.loot)
+  let t = 8000
+  ld.update(DT, t, WATCH, 1)
+  const lc = ld.drakes.get(home.key)
+  const me = { x: lc.x + 12, y: H + 1.6, z: lc.z }
+  Object.assign(wall, { x0: lc.x + 5, x1: lc.x + 6, z0: lc.z - 7, z1: lc.z + 7 })
+  const opts = { lures: [{ kind: 'ruby', x: me.x + 1, y: H + 1.2, z: me.z, by: null }], feed: () => ({}) }
+  const r = 0.5 * ex.width * lc.k - 0.1
+  let inside = 0, wide = 0
+  for (let i = 0; i < 120 / DT && !(lc.live !== null && lc.clip === 'idle' && i > 10); i++) {
+    t += DT
+    ld.update(DT, t, me, 1, opts)
+    if (inWall(lc.x, lc.z) || inWall(lc.x + r, lc.z) || inWall(lc.x - r, lc.z) || inWall(lc.x, lc.z + r) || inWall(lc.x, lc.z - r)) inside++
+    wide = Math.max(wide, Math.abs(lc.z - me.z))
+  }
+  const fore = { x: lc.x + Math.cos(lc.heading) * 0.5 * lc.size, z: lc.z - Math.sin(lc.heading) * 0.5 * lc.size }
+  const gap = Math.hypot(fore.x - me.x, fore.z - me.z), S = ld.world.pather.stats
+  check(inside === 0 && wide > 7 && gap < LIVE.snoutM + 0.2, 'round a wall across her way by its path, and up to her', `${gap.toFixed(2)} m snout to her, ${wide.toFixed(1)} m out round the wall, ${inside} frames in it`)
+  check(S.plans > 0 && S.ms / S.plans < 20, 'its plans are cheap', `${S.plans} plans, ${(S.ms / S.plans).toFixed(2)} ms and ${(S.frames / S.plans).toFixed(0)} frames each, ${(S.probes / S.plans).toFixed(0)} cells read`)
+  Object.assign(wall, { x0: 0, x1: 0, z0: 0, z1: 0 })
 }
 
 console.log('\nin caves')
@@ -379,8 +421,15 @@ console.log('\nin caves')
   check(cc.wakeT !== null && cd.pending().some((a) => a[0] === ck && a[7] === 'wake'), 'her eye beside it, in the dark of the cave, wakes it and tells the room')
   run(cd, 3.05, 200, eye(1.6), 0)
   check(cc.rise === 1 && Number.isFinite(cc.y) && Math.abs(cc.y - (site.y + OY)) < 0.6, 'it walks the cave floor', `${(cc.y - OY).toFixed(2)} against ${site.y.toFixed(2)}`)
-  cd.setWorld(overworld(bones, field, DRY))
-  cd.update(DT, 201, FAR, 1)
+  // Her gem held out where its bones lay: it comes to her across the cave floor by its own pather there.
+  const herAt = eye(1.6), lure = { lures: [{ kind: 'ruby', x: site.x + 1, y: herAt.y - 0.4, z: site.z, by: null }], feed: () => ({}) }
+  const off = Math.hypot(cc.x - site.x, cc.z - site.z)
+  let t = 200
+  for (let i = 0; i < 60 / DT && !(cc.live !== null && cc.clip === 'idle' && i > 10); i++) cd.update(DT, t += DT, herAt, 0, lure)
+  const caveGap = Math.hypot(cc.x - site.x, cc.z - site.z) - 0.5 * cc.size
+  check(cc.live !== null && caveGap < LIVE.snoutM + 0.3 && world.pather.stats.plans > 0 && Math.abs(cc.y - (site.y + OY)) < 0.6, 'a gem draws it to her over the cave floor', `from ${off.toFixed(1)} m to ${caveGap.toFixed(2)} m snout to her, ${world.pather.stats.plans} plans`)
+  cd.setWorld(overworld(bones, field, DRY, WALK))
+  cd.update(DT, t + DT, FAR, 1)
   check(!cd.drakes.has(ck) && cd.drakes.size === bones.drakes.size, 'out of the cave, the overworld\'s are drawn and the cave\'s let go')
 }
 

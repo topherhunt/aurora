@@ -5977,7 +5977,7 @@ function stepCave(head, t) {
     stepStalkers(dreapers, 2, dreaperCuts, stalkDt, head, feet, t)
   }, () => dreapers.setCave(null))
   cavePart('lithians', () => {
-    lithians.update(stalkDt, head, feet, { foes: drakesHere ? boneDrakes.awake([], { tame: false }) : [], lures, feed: (l) => handGem(l, 'lithian') })
+    lithians.update(stalkDt, head, feet, { foes: drakesHere ? boneDrakes.awake([]) : [], lures, feed: (l) => handGem(l, 'lithian') })
     for (const b of lithians.blows) boneDrakes.fell(b.key, clock.seconds, b.aim)
     lithians.blows.length = 0
   }, () => lithians.setCave(null))
@@ -7006,7 +7006,7 @@ async function buildRoom(room, at) {
     creatureNet.add(giants, ['gg'])
   }
   // The bone drakes asleep on half the dry skeleton sites (render/bone-drakes.js).
-  drakeWorld = drakeOverworld(bones, height, waterSurfaces)
+  drakeWorld = drakeOverworld(bones, height, waterSurfaces, walk)
   boneDrakes = new BoneDrakes(scene, { world: drakeWorld, cards: litterCards, loot })
   for (const m of boneDrakes.materials) lighting.patch(m, { mode: 'vertex', cacheKey: 'v2-bone-drakes' })
   creatureNet.add(boneDrakes, ['bd'])

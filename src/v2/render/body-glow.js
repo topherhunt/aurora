@@ -1,21 +1,19 @@
-// The glow of a creature fed stones from a hand (lithians.js, bone-drakes.js): its body lit in the colour of the last stone, the brighter the more it has eaten.
+// The glow of a creature fed gems from a hand (lithians.js, bone-drakes.js): its body lit in the colour of the last gem, the brighter the more it has eaten. Ore lights nothing.
 
 import THREE from '../../three-instance.js'
 import { LOOKS } from '../items.js'
-import { GEMS, ORES } from '../caves/veins.js'
+import { GEMS } from '../caves/veins.js'
 
-// What it eats, and the kind index an anchor carries.
-export const STONES = [...GEMS, ...ORES]
-// The first stone lights it `first`, each after it `more` brighter, up to `most` stones; it breathes by `breath` of that over `breathS`, and eases to a new glow over `easeS`.
+// The first gem lights it `first`, each after it `more` brighter, up to `most` gems; it breathes by `breath` of that over `breathS`, and eases to a new glow over `easeS`.
 export const GLOW = { first: 0.3, more: 0.15, most: 7, breath: 0.15, breathS: 4, easeS: 3 }
 
 const _c = new THREE.Color()
 
-/** The glow of `count` stones eaten, the last of STONES index `kind`, into `out`: that stone's light colour (items.js LOOKS) at its strongest channel 1, times its brightness. */
+/** The glow of `count` gems eaten, the last of GEMS index `kind`, into `out`: that gem's light colour (items.js LOOKS) at its strongest channel 1, times its brightness. */
 export function glowOf(kind, count, out) {
   if (count === 0) return out.setRGB(0, 0, 0)
-  const look = LOOKS[STONES[kind]]
-  if (!look) throw new Error(`glowOf: no stone ${kind}`)
+  const look = LOOKS[GEMS[kind]]
+  if (!look) throw new Error(`glowOf: no gem ${kind}`)
   const c = look.ramp[1], n = Math.min(count, GLOW.most)
   return out.setRGB(c[0], c[1], c[2]).multiplyScalar((GLOW.first + GLOW.more * (n - 1)) / Math.max(c[0], c[1], c[2]))
 }

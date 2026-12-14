@@ -1,4 +1,4 @@
-// The Lithians (design/48-cave-creatures.md): rock-skinned giants 3-10 m long asleep as boulders about a cave's rooms. One wakes when a player comes within a couple of metres, looks them over and growls, then wanders the passages wide enough for it, never after anyone. Awake, it roars at a woken bone drake it sees and charges it down (`foes` in, `blows` out); and an ore or gem in a player's hand draws it gently up to be fed, after which it eats and follows them (`tame`) while they stay in the cave. Stalkers (stalkers.js) gives the walking and the room's sync; a cave keeps its wakers between visits (`woken`), though not their taming.
+// The Lithians (design/48-cave-creatures.md): rock-skinned giants 3-10 m long asleep as boulders about a cave's rooms. One wakes when a player comes within a couple of metres, looks them over and growls, then wanders the passages wide enough for it, never after anyone. Awake, it roars at a woken bone drake it sees, a player's pet or not, and charges it down (`foes` in, `blows` out); and an ore or gem in a player's hand draws it gently up to be fed, after which it eats and follows them (`tame`) while they stay in the cave. Stalkers (stalkers.js) gives the walking and the room's sync; a cave keeps its wakers between visits (`woken`), though not their taming.
 
 import THREE from '../../three-instance.js'
 import { lazyLoad } from '../lazy-load.js'
@@ -9,11 +9,12 @@ import { columnAt } from '../caves/props.js'
 import { rayRock } from '../caves/chalk.js'
 import { FRESH_S, caveKey, checkAnchor, parseCaveKey } from '../cave-host.js'
 import { PALETTES } from '../caves/regions.js'
+import { GEMS, ORES } from '../caves/veins.js'
 import { ROCK_TILE_MEAN } from '../../textures.js'
 import { CRITTER_GLB } from './critters.js'
 import { loadSkinnedAsset, makePuppetMaterials, makeSettledMaterial } from './puppet.js'
 import { makePuppet } from './baked-puppet.js'
-import { GLOW, STONES, bodyGlow, breath, easeGlow, glowOf, glowSlots } from './body-glow.js'
+import { GLOW, bodyGlow, breath, easeGlow, glowOf, glowSlots } from './body-glow.js'
 import { snap } from '../creature-net.js'
 import { Stalkers, TICK_S, dryWays, nearWay, wet, within } from './stalkers.js'
 
@@ -56,8 +57,8 @@ export const LITHIAN = {
   chargeK: 1.8,
   chargeS: 20,
   spareS: 30,
-  // A stone (body-glow.js STONES) in a player's hand it sees within lureM has it make for them at its pace, rumbling at a rate in purr every purrS, until its snout is snoutM from them;
-  // held within feedM plus feedK of its length of its snout feedS on end, it eats it, glows (body-glow.js) and follows its feeder to within followM plus half its length.
+  // A gem or ore (FOODS) in a player's hand it sees within lureM has it make for them at its pace, rumbling at a rate in purr every purrS, until its snout is snoutM from them;
+  // held within feedM plus feedK of its length of its snout feedS on end, it eats it, glows if a gem (body-glow.js), and follows its feeder to within followM plus half its length.
   lureM: 15,
   purr: [1.1, 1.2],
   purrS: [1.5, 3],
@@ -88,7 +89,8 @@ const STRIKE_CUES = [[STRIKE_S, 'rockslide1', 0.9, 0.8]]
 const cuesOf = (d) => (d.state === 'rage' ? RAGE_CUES : d.state === 'strike' ? STRIKE_CUES : CUES[d.clip] ?? null)
 // States in which it notices a drake or a stone held out.
 const NOTICING = new Set(['wander', 'pause', 'return', 'tame'])
-const LURES = new Set(STONES)
+// What it eats from a hand: the gems first, so a gem's index here is its body-glow.js glowOf index.
+const FOODS = new Set([...GEMS, ...ORES])
 // The wake's last seconds, in which its body comes round to her.
 const TURN_S = 2.2
 const SHADE = [0.85, 1.12]
@@ -261,7 +263,7 @@ export class Lithians extends Stalkers {
     // The room's hands' things (Hands.lures) and the feeding of one of hers (main.js), returning its record or null.
     this.lures = []
     this.feed = null
-    // Her feedings sent to the host, by key ('lg' tallies), and every one heard.
+    // Her feedings sent to the host, by key ('lg' tallies of [fed, gems of them, last gem]), and every one heard ([fed, gems]).
     this.gifts = new Map()
     this.owedGifts = new Set()
     this.giftsHeard = new Map()
@@ -348,7 +350,7 @@ export class Lithians extends Stalkers {
       from: -1, to: home.at, path: [this._post(home.at)],
       mps: 0, woke: false, stirredAt: 0, cues: null, cued: 0,
       // The drake it is after (its site's index, -1 none) and those it has struck lately, by index; whether it was fed, and follows d.prey; seconds to its next contented rumble;
-      // the stones it has eaten and the last one's STONES index (-1 none), its glow as drawn, and how long her stone has been held at its snout.
+      // the gems it has eaten and the last one's GEMS index (-1 none), its glow as drawn, and how long her stone has been held at its snout.
       foe: -1, spared: new Map(), tamed: false, purr: 0, stones: 0, stone: -1, glow: [0, 0, 0], offer: 0,
       mutter: L.mutterS[0] + (L.mutterS[1] - L.mutterS[0]) * rand(),
       shade: SHADE[0] + (SHADE[1] - SHADE[0]) * rand(),
@@ -725,7 +727,7 @@ export class Lithians extends Stalkers {
   /** The player in the cave holding an ore or gem it sees within lureM, or null. */
   _lureSeen(d) {
     for (const l of this.lures) {
-      if (!LURES.has(l.kind) || Math.hypot(l.x - d.x, l.y - this.oy - d.y, l.z - d.z) > LITHIAN.lureM) continue
+      if (!FOODS.has(l.kind) || Math.hypot(l.x - d.x, l.y - this.oy - d.y, l.z - d.z) > LITHIAN.lureM) continue
       const who = l.by === null ? this.cave.me : this.cave.whoOf(l.by)
       if (this.players.some((p) => p.who === who) && this._clear(d, l.x, l.y - this.oy, l.z)) return who
     }
@@ -736,7 +738,7 @@ export class Lithians extends Stalkers {
   _lureOf(d, who) {
     let best = null, bd = Infinity
     for (const l of this.lures) {
-      if (!LURES.has(l.kind) || (l.by === null ? this.cave.me : this.cave.whoOf(l.by)) !== who) continue
+      if (!FOODS.has(l.kind) || (l.by === null ? this.cave.me : this.cave.whoOf(l.by)) !== who) continue
       const dist = Math.hypot(l.x - d.x, l.z - d.z)
       if (dist < bd) { bd = dist; best = l }
     }
@@ -782,22 +784,24 @@ export class Lithians extends Stalkers {
     d.offer = l.by === null && off <= reach ? d.offer + TICK_S : 0
     if (d.offer < L.feedS || this.feed === null) return
     d.offer = 0
-    const kind = STONES.indexOf(l.kind)
+    const gem = GEMS.indexOf(l.kind)
     if (this.feed(l) === null) return
     if (!this.host) {
       const key = caveKey('lg', this.plan.seed, d.id, this.cave.me)
-      const was = this.gifts.get(key) ?? [0, kind]
-      this.gifts.set(key, [was[0] + 1, kind])
+      const [count, gems, last] = this.gifts.get(key) ?? [0, 0, -1]
+      this.gifts.set(key, [count + 1, gems + (gem >= 0 ? 1 : 0), gem >= 0 ? gem : last])
       this.owedGifts.add(key)
     }
-    this._fed(d, this.cave.me, kind, 1)
+    this._fed(d, this.cave.me, gem, gem >= 0 ? 1 : 0)
   }
 
-  /** Fed `n` stones by player `who`, the last of STONES index `kind`: it eats, glows the brighter in that stone's colour, then follows them. */
-  _fed(d, who, kind, n) {
-    if (!(kind >= 0 && kind < STONES.length)) throw new Error(`Lithians: fed no stone ${kind}`)
-    d.stone = kind
-    d.stones = Math.min(GLOW.most, d.stones + n)
+  /** Fed by player `who`, `gems` of them gems, the last of GEMS index `gem` (-1 with none): it eats, glows the brighter in that gem's colour, then follows them. */
+  _fed(d, who, gem, gems) {
+    if (gems > 0) {
+      if (!(gem >= 0 && gem < GEMS.length)) throw new Error(`Lithians: fed no gem ${gem}`)
+      d.stone = gem
+      d.stones = Math.min(GLOW.most, d.stones + gems)
+    }
     d.prey = who
     d.tamed = true
     d.foe = -1
@@ -853,8 +857,8 @@ export class Lithians extends Stalkers {
     if (this.plan !== null) {
       for (const key of this.owedGifts) {
         const id = parseCaveKey(key)[1], d = this.list.find((q) => q.id === id)
-        const [count, kind] = this.gifts.get(key)
-        into.push(checkAnchor([key, this.cave.seconds, snap(d.x), snap(d.y), snap(d.z), 0, 0, 'gift', null, count, kind], this.name))
+        const [count, gems, last] = this.gifts.get(key)
+        into.push(checkAnchor([key, this.cave.seconds, snap(d.x), snap(d.y), snap(d.z), 0, 0, 'gift', null, count, gems, last], this.name))
       }
     }
     this.owedGifts.clear()
@@ -866,10 +870,10 @@ export class Lithians extends Stalkers {
     if (a[7] !== 'gift') return super._land(a, replay)
     const [seed, id, who] = parseCaveKey(a[0])
     if (seed !== this.plan.seed.toString(36)) return
-    const delta = a[9] - (this.giftsHeard.get(a[0]) ?? 0)
-    this.giftsHeard.set(a[0], a[9])
+    const [count, gems] = this.giftsHeard.get(a[0]) ?? [0, 0]
+    this.giftsHeard.set(a[0], [a[9], a[10]])
     const d = this.list.find((q) => q.id === id)
-    if (d === undefined || delta <= 0 || !this.host || replay || Math.max(0, this.cave.seconds - a[1]) > FRESH_S) return
-    this._fed(d, who, a[10], delta)
+    if (d === undefined || a[9] <= count || !this.host || replay || Math.max(0, this.cave.seconds - a[1]) > FRESH_S) return
+    this._fed(d, who, a[11], a[10] - gems)
   }
 }

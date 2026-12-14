@@ -12,7 +12,8 @@ import { keyHash, swing } from '../src/sim/score.js'
 import { CaveHost } from '../src/v2/cave-host.js'
 import { CLIPS, LITHIAN, Lithians, MAX_DRAWN, checkGait, lithianHomes } from '../src/v2/render/lithians.js'
 import { dryWays, wet } from '../src/v2/render/stalkers.js'
-import { STONES, bodyGlow, glowOf, glowSlots } from '../src/v2/render/body-glow.js'
+import { bodyGlow, glowOf, glowSlots } from '../src/v2/render/body-glow.js'
+import { GEMS } from '../src/v2/caves/veins.js'
 import { readAccessor, readGlb } from '../tools/creatures/apply-rig-edit.mjs'
 
 let failures = 0
@@ -224,7 +225,7 @@ check(slept.state === 'rest' && slept.clip === `rest-${slept.rest}`, 'into its o
   const happy = host.said.filter((v) => v.sound === 'lithianGrowl')
   check(happy.length >= 2 && happy.every((v) => v.rate > 1.2), 'eating, it rumbles happily', happy.map((v) => v.rate).join(' '))
   check(h.state === 'tame' && h.tamed && h.prey === A && q.state === 'tame' && q.tamed, 'then follows her, on the peer too', `${h.state} / ${q.state}`)
-  const ruby = STONES.indexOf('ruby'), sapphire = STONES.indexOf('sapphire')
+  const ruby = GEMS.indexOf('ruby'), sapphire = GEMS.indexOf('sapphire')
   check(h.stone === ruby && h.stones === 1 && q.stone === ruby && q.stones === 1, 'it glows the ruby\'s colour, on the peer too', `${h.stone}x${h.stones} / ${q.stone}x${q.stones}`)
   fed = 0
   for (let i = 0; i < 300 && fed === 0; i++) duo(0.1, stand, { host: { lures: stoneAt('sapphire', snout(h), null), feed }, peer: { lures: stoneAt('sapphire', snout(q), 'a') } })
@@ -243,7 +244,7 @@ check(slept.state === 'rest' && slept.clip === `rest-${slept.rest}`, 'into its o
   const by = { x: p2.x + 0.5 * p2.size + 3, y: p2.y, z: p2.z }
   let peerFed = 0
   for (let i = 0; i < 400 && p2.state !== 'eat'; i++) duo(0.1, by, { host: { lures: stoneAt('lodestone', snout(p2q), 'b') }, peer: { lures: stoneAt('lodestone', snout(p2q), null), feed: (l) => { peerFed++; return { kind: l.kind, count: 1 } } } })
-  check(peerFed === 1 && p2.state === 'eat' && p2.prey === B && p2q.prey === B && p2.stone === STONES.indexOf('lodestone') && p2.stones === 1, 'lodestone from a peer\'s hand: the peer feeds it, and the host has it eat, glow and follow them', `${peerFed} fed, host ${p2.state} ${p2.stone}x${p2.stones}`)
+  check(peerFed === 1 && p2.state === 'eat' && p2.prey === B && p2q.prey === B && p2.stones === 0 && p2q.stones === 0, 'lodestone from a peer\'s hand: the peer feeds it, and the host has it eat and follow them, unlit, as ore lights nothing', `${peerFed} fed, host ${p2.state} ${p2.stone}x${p2.stones}`)
 }
 
 // The glow's shader: each body's glow picked by the slot nearest its instance, added to the emissive light; a shader without the hooks throws.

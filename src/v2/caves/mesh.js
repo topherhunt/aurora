@@ -2,6 +2,7 @@
 //
 // Each tier samples the field at its own voxel, the field told that spacing (setRes) so it skips noise too fine to show. A chunk meshes a cell past its faces and cuts the mesh at its box, so same-tier neighbours meet at the same points (the lattice is global). Where tiers meet, the two cut the wall at different places in the face plane; past tier 0 a chunk hangs a curtain from its cut edge into the rock in that plane, which fills the gap and is hidden everywhere else.
 
+import { Earcut } from 'three/src/extras/Earcut.js'
 import { PALETTES } from './regions.js'
 
 export const CHUNK = 16
@@ -166,7 +167,7 @@ function clipToBox(m, ci, cj, ck) {
   return { list: m.list, pos, index, rim, lo }
 }
 
-// Hangs a curtain from every rim edge of `m` into `m.pos` and `m.index`: a strip in the face plane, from the cut edge into the tier's own rock, which the rim bounds there (rock lies on each edge's e × outward side, as its triangle is wound to face the air). Each strip hangs CURTAIN_M or until it meets another rim edge, clipped to the face's square, whose outside belongs to other chunks. It faces out of the chunk, so it shows only through the gap where a neighbour meshed at another tier cuts the wall elsewhere. Returns, per vertex, the rim vertex whose shading it wears (-1 for its own).
+// Hangs a curtain from every rim edge of `m` into `m.pos` and `m.index`: a strip in the face plane, from the cut edge into the tier's own rock, which the rim bounds there (rock lies on each edge's e × outward side, as its triangle is wound to face the air). Each strip hangs CURTAIN_M or until it meets another rim edge; neighbouring strips share their far edge in runs, and all is cut to the face's square, whose outside belongs to other chunks. It faces out of the chunk, so it shows only through the gap where a neighbour meshed at another tier cuts the wall elsewhere. Returns, per vertex, the rim vertex whose shading it wears (-1 for its own).
 export function hangCurtains(m) {
   const pos = m.pos, rim = m.rim, lo = m.lo, tops = []
   const cross = (ax, ay, bx, by) => ax * by - ay * bx
@@ -184,11 +185,14 @@ export function hangCurtains(m) {
       for (const v of [edges[e], edges[e + 1]]) { const q = sum.get(v) ?? [0, 0, 0]; q[0] += p[0]; q[1] += p[1]; q[2]++; sum.set(v, q) }
     }
     // A strip's side at a joint of two edges runs along their mean, so neighbouring strips share it; at a pinch where more edges meet, the mean can point into the air, so each strip there runs square off its own edge.
+    const mean = new Map()
     const side = (v, p) => {
       const q = sum.get(v), l = Math.hypot(q[0], q[1])
       if (q[2] !== 2 || l < 1e-6 || (q[0] * p[0] + q[1] * p[1]) / l < 0.3) return p
-      return [q[0] / l, q[1] / l]
+      if (!mean.has(v)) mean.set(v, [q[0] / l, q[1] / l])
+      return mean.get(v)
     }
+    const strips = []
     for (let e = 0; e < edges.length; e += 2) {
       const u = edges[e], w = edges[e + 1], p = perp(u, w)
       if (p === null) continue
@@ -227,29 +231,91 @@ export function hangCurtains(m) {
         if (a1 !== u && a1 !== w) D = Math.min(D, endHit(a1))
         D = Math.min(D, sideHit(ux, uy, du[0], du[1], px, py, qx, qy), sideHit(wx, wy, dw[0], dw[1], px, py, qx, qy))
       }
-      if (D < 0.05) continue
-      // Wound so the strip faces out through its face.
-      let poly = [[ux, uy, u], [wx, wy, w], [wx + dw[0] * D, wy + dw[1] * D, -1], [ux + du[0] * D, uy + du[1] * D, -1]]
-      if (cross(ex, ey, du[0], du[1]) * sign <= 0) poly.reverse()
-      for (const [k, lim, hi] of [[0, lo[b], 0], [0, lo[b] + CHUNK, 1], [1, lo[c], 0], [1, lo[c] + CHUNK, 1]]) {
-        const keep = (q) => (hi ? q[k] <= lim : q[k] >= lim), next = []
-        for (let s = 0; s < poly.length; s++) {
-          const q = poly[s], r = poly[(s + 1) % poly.length]
-          if (keep(q)) next.push(q)
-          if (keep(q) !== keep(r)) { const f = (lim - q[k]) / (r[k] - q[k]), x = [q[0] + (r[0] - q[0]) * f, q[1] + (r[1] - q[1]) * f, -1]; x[k] = lim; next.push(x) }
-        }
-        poly = next
-      }
-      if (poly.length < 3) continue
-      const ids = poly.map(([x, y, v]) => {
-        if (v >= 0) return v
-        tops.push(Math.hypot(x - ux, y - uy) <= Math.hypot(x - wx, y - wy) ? u : w)
-        const q = [0, 0, 0]
-        q[ax] = pos[u * 3 + ax]; q[b] = x; q[c] = y
-        pos.push(...q)
-        return pos.length / 3 - 1
+      if (D >= 0.05) strips.push({ u, w, du, dw, D, rock: Math.sign(cross(ex, ey, du[0], du[1])) })
+    }
+    // Strips sharing a joint's side chain along the rim, and a run of up to RUN of them hangs from one far edge: k rim edges cost k + 1 triangles, not 2k. A run grows only while every joint inside it hangs at least as deep as its far edge (less EPS) and none of its triangles folds, so it stays within its strips, which stay out of other rim edges.
+    const EPS = 0.05, RUN = 12
+    const from = new Map()
+    for (const s of strips) from.set(s.u, s)
+    const next = (s) => { const n = from.get(s.w); return n !== undefined && n !== s && n.du === s.dw && n.rock === s.rock ? n : null }
+    const prev = new Map()
+    for (const s of strips) { const n = next(s); if (n !== null) prev.set(n, s) }
+    const done = new Set()
+    const chains = []
+    for (const s0 of strips) {
+      if (done.has(s0)) continue
+      let s = s0
+      while (prev.has(s) && prev.get(s) !== s0 && !done.has(prev.get(s))) s = prev.get(s)
+      const chain = []
+      for (let t = s; t !== null && !done.has(t); t = next(t)) { done.add(t); chain.push(t) }
+      chains.push(chain)
+    }
+    const square = [[0, lo[b], 0], [0, lo[b] + CHUNK, 1], [1, lo[c], 0], [1, lo[c] + CHUNK, 1]]
+    const inSquare = (q) => q[0] >= lo[b] && q[0] <= lo[b] + CHUNK && q[1] >= lo[c] && q[1] <= lo[c] + CHUNK
+    const vid = (q) => {
+      if (q[2] >= 0) return q[2]
+      tops.push(q[3])
+      const p = [0, 0, 0]
+      p[ax] = pos[q[3] * 3 + ax]; p[b] = q[0]; p[c] = q[1]
+      pos.push(...p)
+      q[2] = pos.length / 3 - 1
+      return q[2]
+    }
+    for (const chain of chains) {
+      const n = chain.length, rock = chain[0].rock, flip = rock * sign <= 0
+      // Near points P[0..n] are rim vertices; far points F[0..n] hang at each joint, as deep as both strips there allow.
+      const P = [chain[0].u, ...chain.map((s) => s.w)].map((v) => [X(v), Y(v), v, v])
+      const F = P.map((p, i) => {
+        const d = i < n ? chain[i].du : chain[n - 1].dw, D = Math.min(i > 0 ? chain[i - 1].D : Infinity, i < n ? chain[i].D : Infinity)
+        return [p[0] + d[0] * D, p[1] + d[1] * D, -1, p[3]]
       })
-      for (let s = 1; s + 1 < ids.length; s++) m.index.push(ids[0], ids[s], ids[s + 1])
+      const area = (A, B, C) => cross(B[0] - A[0], B[1] - A[1], C[0] - A[0], C[1] - A[1]) * rock
+      // The run a..z's triangles, near edges before `k` fanned from F[a] and the rest from F[z]; null if any folds.
+      const zip = (a, z) => {
+        const fx = F[z][0] - F[a][0], fy = F[z][1] - F[a][1], fl = Math.hypot(fx, fy)
+        for (let i = a + 1; i < z; i++) if (fl > 1e-9 && cross(fx, fy, F[i][0] - F[a][0], F[i][1] - F[a][1]) * rock / fl < -EPS) return null
+        for (let k = Math.round((a + z) / 2), tries = 0; tries <= z - a; tries++, k = a + ((k - a + 1) % (z - a + 1))) {
+          const tris = []
+          for (let i = a; i < z; i++) tris.push([P[i], P[i + 1], i < k ? F[a] : F[z]])
+          tris.push([P[k], F[z], F[a]])
+          if (tris.every((t) => area(...t) > 1e-6)) return tris
+        }
+        return null
+      }
+      for (let a = 0; a < n; ) {
+        let z = a + 1, best = zip(a, z)
+        if (best === null) { best = [[P[a], P[a + 1], F[a + 1]], [P[a], F[a + 1], F[a]]].filter((t) => area(...t) > 1e-9) }
+        for (let y = z + 1; y <= n && y - a <= RUN; y++) { const t = zip(a, y); if (t === null) break; best = t; z = y }
+        const poly0 = [...P.slice(a, z + 1), F[z], F[a]]
+        if (poly0.every(inSquare)) {
+          for (const tri of best) { const ids = tri.map(vid); if (flip) ids.reverse(); m.index.push(...ids) }
+        } else {
+          // A run past the square is cut to it whole and triangulated again: cutting each of its fan triangles costs about a third more.
+          let poly = poly0
+          for (const [k, lim, hi] of square) {
+            const keep = (q) => (hi ? q[k] <= lim : q[k] >= lim), out = []
+            for (let s = 0; s < poly.length; s++) {
+              const q = poly[s], r = poly[(s + 1) % poly.length]
+              if (keep(q)) out.push(q)
+              if (keep(q) !== keep(r)) { const f = (lim - q[k]) / (r[k] - q[k]), x = [q[0] + (r[0] - q[0]) * f, q[1] + (r[1] - q[1]) * f, -1, q[3]]; x[k] = lim; out.push(x) }
+            }
+            poly = out
+          }
+          poly = poly.filter((q, s) => Math.hypot(q[0] - poly[(s + 1) % poly.length][0], q[1] - poly[(s + 1) % poly.length][1]) > 1e-6)
+          if (poly.length >= 3) {
+            const tris = Earcut.triangulate(poly.flatMap((q) => [q[0], q[1]]))
+            const ids = poly.map(vid)
+            for (let t = 0; t < tris.length; t += 3) {
+              const A = poly[tris[t]], B = poly[tris[t + 1]], C = poly[tris[t + 2]], o = area(A, B, C)
+              if (Math.abs(o) < 1e-9) continue
+              const tri = o > 0 ? [ids[tris[t]], ids[tris[t + 1]], ids[tris[t + 2]]] : [ids[tris[t]], ids[tris[t + 2]], ids[tris[t + 1]]]
+              if (flip) tri.reverse()
+              m.index.push(...tri)
+            }
+          }
+        }
+        a = z
+      }
     }
   }
   const top = new Int32Array(pos.length / 3).fill(-1)

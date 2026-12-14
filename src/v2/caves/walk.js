@@ -71,15 +71,15 @@ export class CaveWalk {
     return this.field.at(x, y, z) > 0
   }
 
-  /** The rock over (x, z) from `y` up, or -Infinity when `y` is in rock. */
-  ceilingAt(x, z, y) {
+  /** The rock over (x, z) from `y` up, or -Infinity when `y` is in rock; `top` where it stops looking, answered when there is none below it. */
+  ceilingAt(x, z, y, top = y + DEEP) {
     const f = this.field
     let v = f.at(x, y, z)
     if (v > 0) return -Infinity
     let yy = y
     for (;;) {
       const y2 = yy + Math.max(0.08, -v * 0.6)
-      if (y2 > y + DEEP) return y + DEEP
+      if (y2 > top) return top
       const v2 = f.at(x, y2, z)
       if (v2 > 0) return crossing(f, x, z, yy, y2)
       yy = y2
