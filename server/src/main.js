@@ -626,9 +626,10 @@ wss.on('connection', (ws, request) => {
     // How far through the room's chalk it has been told.
     seenKrev: 0,
     seenLrev: 0,
-    // Who it is in this relay's log, and the diag lines it has said.
+    // Who it is in this relay's log, the diag lines it has said, and the message types it has sent malformed.
     tag: '',
     diags: 0,
+    refused: new Set(),
   }
   // Its address (Caddy's X-Forwarded-For, else the socket's) and its id's head.
   client.tag = `${String(request.headers['x-forwarded-for'] || request.socket.remoteAddress).split(',')[0].trim()} ${client.id.slice(0, 8)}`
@@ -637,8 +638,14 @@ wss.on('connection', (ws, request) => {
   ws.isAlive = true
   ws.on('pong', () => { ws.isAlive = true; client.lastSeen = Date.now() })
   ws.on('message', (raw) => {
+    // A malformed message is dropped, its type logged the first time this client sends one: a client and relay out of step drop silently otherwise.
+    const refuse = (type) => {
+      if (client.refused.has(type)) return
+      client.refused.add(type)
+      console.log(`[refused] ${client.tag} ${type} ${raw.toString().slice(0, DIAG_MAX)}`)
+    }
     let message
-    try { message = JSON.parse(raw.toString()) } catch { return }
+    try { message = JSON.parse(raw.toString()) } catch { refuse('json'); return }
     const now = Date.now()
     // A client measures its clock against this one (net.js Netplay._pong): its own stamp back, and ours.
     if (message && message.type === 'ping' && Number.isFinite(message.t)) {
@@ -664,56 +671,57 @@ wss.on('connection', (ws, request) => {
       if (validThing(message)) {
         applyThing(room, client, message, now)
         client.lastSeen = now
-      }
+      } else refuse(message.type)
       return
     }
     if (message && message.type === 'flare') {
       if (validFlare(message.flare)) {
         applyFlare(room, client, message.flare, now)
         client.lastSeen = now
-      }
+      } else refuse(message.type)
       return
     }
     if (message && message.type === 'recall') {
       if (validRecall(message.recall)) {
         applyRecall(room, client, message.recall, now)
         client.lastSeen = now
-      }
+      } else refuse(message.type)
       return
     }
     if (message && message.type === 'flame') {
       if (validFlame(message.flame)) {
         applyFlame(room, client, message.flame, now)
         client.lastSeen = now
-      }
+      } else refuse(message.type)
       return
     }
     if (message && message.type === 'trust') {
       if (Array.isArray(message.trust) && message.trust.length <= TRUST_BATCH && message.trust.every(validTrust)) {
         applyTrust(room, client, message.trust)
         client.lastSeen = now
-      }
+      } else refuse(message.type)
       return
     }
     if (message && message.type === 'loot') {
       if (Array.isArray(message.loot) && message.loot.length <= LOOT_BATCH && message.loot.every(validLoot)) {
         applyLoot(room, client, message.loot)
         client.lastSeen = now
-      }
+      } else refuse(message.type)
       return
     }
     if (message && message.type === 'chalk') {
       if (Array.isArray(message.chalk) && message.chalk.length <= CHALK_BATCH && message.chalk.every(validChalk)) {
         applyChalk(room, client, message.chalk)
         client.lastSeen = now
-      }
+      } else refuse(message.type)
       return
     }
     if (message && (message.type === 'anchor' || message.type === 'lured')) {
       if (applyCreature(room, client, message, now)) client.lastSeen = now
+      else refuse(message.type)
       return
     }
-    if (!validPose(message) || !validBoats(message)) return
+    if (!validPose(message) || !validBoats(message)) { refuse(String(message?.type).slice(0, 24)); return }
     if (now - client.lastPoseAt < 20) return
     client.pose = message.pose
     client.hands = message.hands

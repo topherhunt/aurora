@@ -1,0 +1,294 @@
+{
+  "kind": "pose",
+  "note": "Struck: the body snaps back and up off the blow, head thrown high and twisted away, wings flared and forelimbs up, the tail lashing; then it steps back, right hind foot first, the left after it, and settles to the alert stance. A one-shot. The game moves the dragon back 0.3 wheelbase (dragons.js FLINCH.back) on a smoothstep over t 0.1-0.55, and a planted foot's `fore` here advances by exactly that, so in the world it stays put: the build's slide stat reads that advance, not a skate. Head pitch NEGATIVE is up.",
+  "samples": 36,
+  "crouch": 0.015,
+  "limits": {
+    "hipLimit": 1.4,
+    "fold": 2.2
+  },
+  "keys": [
+    {
+      "t": 0.0,
+      "pose": {
+        "spine": {
+          "pitch": -0.08
+        },
+        "head": {
+          "pitch": -0.12
+        },
+        "tail": {
+          "pitch": 0.5
+        },
+        "wings": {
+          "spread": 0.14,
+          "sweep": 0.06
+        },
+        "arms": {
+          "pitch": -0.2,
+          "spread": 0.1
+        }
+      }
+    },
+    {
+      "t": 0.12,
+      "pose": {
+        "root": {
+          "lift": 0.02,
+          "fore": -0.02
+        },
+        "spine": {
+          "pitch": -0.38,
+          "yaw": 0.12
+        },
+        "head": {
+          "pitch": -0.75,
+          "yaw": 0.3,
+          "roll": 0.22
+        },
+        "tail": {
+          "pitch": 0.3,
+          "yaw": -0.35
+        },
+        "wings": {
+          "spread": 0.6,
+          "sweep": -0.2
+        },
+        "arms": {
+          "pitch": -0.55,
+          "spread": 0.25
+        },
+        "legs": {
+          "hindLeft": {
+            "fore": 0.002
+          },
+          "hindRight": {
+            "fore": -0.02,
+            "lift": 0.1
+          }
+        }
+      }
+    },
+    {
+      "t": 0.25,
+      "pose": {
+        "root": {
+          "lift": 0.02,
+          "fore": -0.04
+        },
+        "spine": {
+          "pitch": -0.34,
+          "yaw": 0.1
+        },
+        "head": {
+          "pitch": -0.65,
+          "yaw": 0.24,
+          "roll": 0.16
+        },
+        "tail": {
+          "pitch": 0.32,
+          "yaw": -0.05
+        },
+        "wings": {
+          "spread": 0.55,
+          "sweep": -0.16
+        },
+        "arms": {
+          "pitch": -0.5,
+          "spread": 0.22
+        },
+        "legs": {
+          "hindLeft": {
+            "fore": 0.078
+          },
+          "hindRight": {
+            "fore": -0.15,
+            "lift": 0.12
+          }
+        }
+      }
+    },
+    {
+      "t": 0.35,
+      "pose": {
+        "root": {
+          "fore": -0.04
+        },
+        "spine": {
+          "pitch": -0.28,
+          "yaw": 0.06
+        },
+        "head": {
+          "pitch": -0.5,
+          "yaw": 0.16,
+          "roll": 0.1
+        },
+        "tail": {
+          "pitch": 0.38,
+          "yaw": 0.2
+        },
+        "wings": {
+          "spread": 0.48,
+          "sweep": -0.1
+        },
+        "arms": {
+          "pitch": -0.42,
+          "spread": 0.2
+        },
+        "legs": {
+          "hindLeft": {
+            "fore": 0.175
+          },
+          "hindRight": {
+            "fore": -0.125
+          }
+        }
+      }
+    },
+    {
+      "t": 0.45,
+      "pose": {
+        "root": {
+          "lift": -0.03,
+          "fore": -0.024
+        },
+        "spine": {
+          "pitch": -0.2,
+          "yaw": 0.03
+        },
+        "head": {
+          "pitch": -0.38,
+          "yaw": 0.1
+        },
+        "tail": {
+          "pitch": 0.42,
+          "yaw": 0.12
+        },
+        "wings": {
+          "spread": 0.4,
+          "sweep": -0.06
+        },
+        "arms": {
+          "pitch": -0.35,
+          "spread": 0.16
+        },
+        "legs": {
+          "hindLeft": {
+            "fore": 0.262
+          },
+          "hindRight": {
+            "fore": -0.038
+          }
+        }
+      }
+    },
+    {
+      "t": 0.55,
+      "pose": {
+        "root": {
+          "lift": -0.03,
+          "fore": -0.012
+        },
+        "spine": {
+          "pitch": -0.15
+        },
+        "head": {
+          "pitch": -0.3,
+          "yaw": 0.06
+        },
+        "tail": {
+          "pitch": 0.45,
+          "yaw": 0.05
+        },
+        "wings": {
+          "spread": 0.35,
+          "sweep": -0.04
+        },
+        "arms": {
+          "pitch": -0.3,
+          "spread": 0.15
+        },
+        "legs": {
+          "hindLeft": {
+            "fore": 0.3
+          }
+        }
+      }
+    },
+    {
+      "t": 0.7,
+      "pose": {
+        "root": {
+          "lift": -0.01
+        },
+        "spine": {
+          "pitch": -0.11
+        },
+        "head": {
+          "pitch": -0.2
+        },
+        "tail": {
+          "pitch": 0.48
+        },
+        "wings": {
+          "spread": 0.24,
+          "sweep": 0.0
+        },
+        "arms": {
+          "pitch": -0.25,
+          "spread": 0.12
+        },
+        "legs": {
+          "hindLeft": {
+            "fore": 0.15,
+            "lift": 0.08
+          }
+        }
+      }
+    },
+    {
+      "t": 0.85,
+      "pose": {
+        "spine": {
+          "pitch": -0.08
+        },
+        "head": {
+          "pitch": -0.14
+        },
+        "tail": {
+          "pitch": 0.5
+        },
+        "wings": {
+          "spread": 0.16,
+          "sweep": 0.05
+        },
+        "arms": {
+          "pitch": -0.2,
+          "spread": 0.1
+        }
+      }
+    },
+    {
+      "t": 1.0,
+      "pose": {
+        "spine": {
+          "pitch": -0.08
+        },
+        "head": {
+          "pitch": -0.12
+        },
+        "tail": {
+          "pitch": 0.5
+        },
+        "wings": {
+          "spread": 0.14,
+          "sweep": 0.06
+        },
+        "arms": {
+          "pitch": -0.2,
+          "spread": 0.1
+        }
+      }
+    }
+  ]
+}

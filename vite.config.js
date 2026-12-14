@@ -23,6 +23,7 @@ import * as treesV9 from './tools/trees/v9/workspace.mjs'
 import { buildPropPrompt, ASPECT_RATIOS as PROP_ASPECT_RATIOS, DEFAULT_FRAME as PROP_DEFAULT_FRAME } from './tools/props/gen/prop-prompt.mjs'
 import { PROPS, CATEGORIES as PROP_CATEGORIES } from './tools/props/gen/prop-roster.mjs'
 import * as props from './tools/props/gen/workspace.mjs'
+import { creatureIndexPlugin } from './tools/viewer/creature-index.mjs'
 
 // Vite loads .env into import.meta.env for client bundles, but NOT into
 // process.env for its own config/plugin code -- openrouter.mjs reads
@@ -1715,7 +1716,7 @@ const useHttps = process.env.AURORA_HTTP !== '1'
 // catalogue of what each one answers is DESIGN.md §17.
 export default defineConfig({
   base: './',
-  plugins: [...(useHttps ? [basicSsl()] : []), propOriginals(), worldDoc(), worldBake('world-plan', 'scripts/bake-world-plan.mjs', 'plan.json', 'application/json'), worldBake('far-tiles', 'scripts/bake-far-tiles.mjs', 'far-tiles.bin', 'application/octet-stream'), clientLog(), perfTraces(), worldHeight(), charactersSave(), sheetGen(), fishGen(), creatureGen(), treeGen(), propGen(), bareRoutes(), unknownRouteGuard(), appBanner()],
+  plugins: [...(useHttps ? [basicSsl()] : []), propOriginals(), worldDoc(), worldBake('world-plan', 'scripts/bake-world-plan.mjs', 'plan.json', 'application/json'), worldBake('far-tiles', 'scripts/bake-far-tiles.mjs', 'far-tiles.bin', 'application/octet-stream'), clientLog(), perfTraces(), worldHeight(), charactersSave(), sheetGen(), fishGen(), creatureGen(), treeGen(), propGen(), creatureIndexPlugin(), bareRoutes(), unknownRouteGuard(), appBanner()],
   // HMR IS OFF ON PURPOSE, and the refresh is yours: Cmd-R.
   //
   // None of these pages accepts a hot update -- there is no `import.meta.hot`

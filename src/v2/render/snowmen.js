@@ -50,6 +50,11 @@
 //           on its way is put home, so a joiner past the relay's memory of its
 //           anchor lays it where every resident has it.
 //
+// HER SWORD (singe.js SWORD) costs one SWORD.hp of SINGE.max: it reddens,
+// screams and flees, the cutter its authority; at 0 hp it tips over where it
+// stands and dissolves (FELL), not to be laid again this session. Its hp and
+// when it was last hurt ride in every anchor, so a peer reddens and screams too.
+//
 // The clips are the human library (tools/creatures/anim/clips/human), every
 // one of which starts and ends on the same stance, so any of them chains to any
 // other with a FADE_S crossfade and a gesture is always played in whole cycles.
@@ -70,6 +75,7 @@ import { CRITTER_GLB, LOD_RUNGS, critterTier, tileSeed, walkTiles } from './crit
 import { groundFeet, loadSkinnedAsset, makePuppetMaterials, makeSettledMaterial } from './puppet.js'
 import { makePuppet } from './baked-puppet.js'
 import { KEEP_UP, headway } from '../keep-up.js'
+import { FELL, SINGE, SWORD, recut, redAt, reddened, touches } from '../singe.js'
 
 export const TILE = 32
 export const RADIUS = 96
@@ -134,7 +140,8 @@ const STARE_S = [2, 5]
 const GESTURE_SEG_S = 60
 const GRID_TICKS = GESTURE_SEG_S * TICK_HZ
 // The modes an anchor may carry.
-const MODES = new Set(['watch', 'follow', 'flee', 'rejoin'])
+const MODES = new Set(['watch', 'follow', 'flee', 'rejoin', 'dead'])
+const ANCHOR_LEN = 12
 const TABLE_ID = new Map([[COWER_ACTS, 1], [WATCH_ACTS, 2]])
 
 // Every clip the shipped file must carry; the layer plays these, the file carries the whole human library.
@@ -158,6 +165,7 @@ const _quat = new THREE.Quaternion()
 const _pos = new THREE.Vector3()
 const _scl = new THREE.Vector3()
 const _mat = new THREE.Matrix4()
+const _fall = new THREE.Matrix4()
 const _trunk = { x: 0, z: 0, r: 0 }
 const _norm = { x: 0, y: 1, z: 0 }
 const _gesture = { clip: '', start: 0, end: 0 }
@@ -219,8 +227,8 @@ export class Snowmen {
         id: i, tile: null, key: '', hash: 0, loose: false,
         // The pose the frame draws, between the last tick's (s) and the one before it (l).
         x: 0, y: 0, z: 0, heading: 0, sx: 0, sy: 0, sz: 0, sh: 0, lx: 0, ly: 0, lz: 0, lh: 0,
-        homeX: 0, homeZ: 0, homeHeading: 0, aim: 0, size: 1, k: 1, fleeEnd: 0,
-        // cower, watch, follow or home; the tick record (sim/score.js stepTo) and the tick this chapter turns on.
+        homeX: 0, homeZ: 0, homeHeading: 0, aim: 0, size: 1, k: 1, fleeEnd: 0, fell: 0,
+        // cower, watch, follow, flee, home or dead (since `fell`); the tick record (sim/score.js stepTo) and the tick this chapter turns on.
         state: 'cower', rec: { tick: 0, alpha: 1, at: 0 }, turnTick: 0,
         // Live on a player: { by, anchor, sendTick, near, ex, ez, eh }; the dice of a follower's detours (live or home).
         live: null, rand: null,
@@ -257,6 +265,10 @@ export class Snowmen {
     // The room's latest anchor per key, and the anchors this client owes it.
     this.anchored = new Map()
     this.outbox = []
+    // Her swung blade's points (SWORD), set by the caller; when each snowman was last cut; and each one hurt, { hp, at }, from her cuts and the room's anchors.
+    this.blades = []
+    this.cuts = new Map()
+    this.scars = new Map()
 
     if (asset) {
       this.setAsset(asset)
@@ -327,6 +339,7 @@ export class Snowmen {
         t.animals.push(c)
         continue
       }
+      if (this._gone(key, now)) continue
       if (this.seat(x, z, true) === null) continue
       const c = this.free.pop()
       if (!c) { this.overflow++; continue }
@@ -378,7 +391,7 @@ export class Snowmen {
   }
 
   get stats() {
-    const states = { cower: 0, watch: 0, follow: 0, flee: 0, home: 0 }
+    const states = { cower: 0, watch: 0, follow: 0, flee: 0, home: 0, dead: 0 }
     for (const c of this.slots) if (c.tile || c.loose) states[c.state]++
     return { alive: MAX - this.free.length, states, loose: this.loose.length, puppets: this.puppets.length - this.freePuppets.length, tiles: this.tiles.size, overflow: this.overflow, starved: this.starved, replayed: this.replayed, behind: this.behind }
   }
@@ -415,7 +428,7 @@ export class Snowmen {
     c.rec.at = k
     c.turnTick = tickAfter(chapterOf(now, c.key).start + CHAPTER_S)
     const anchor = this.anchored.get(c.key)
-    if (anchor && anchor[1] >= chapterOf(now, c.key).start) {
+    if (anchor && (anchor[1] >= chapterOf(now, c.key).start || anchor[7] === 'dead')) {
       this._fromAnchor(c, anchor, now)
     } else {
       this._place(c, c.homeX, c.homeZ, c.homeHeading)
@@ -426,9 +439,14 @@ export class Snowmen {
 
   /** The snowman put where the room's anchor has it at the anchor's time, the ticks since replayed: live on its player while the anchor is fresh; else walking home (a live anchor gone stale, from ANCHOR_STALE_S after it, when every client gave the player up). */
   _fromAnchor(c, anchor, now) {
-    const [, T, x, , z, heading, , mode, by, near] = anchor
+    const [, T, x, , z, heading, , mode, by, near, , at] = anchor
     this._place(c, x, z, heading)
     if (!MODES.has(mode)) throw new Error(`Snowmen: no anchor mode ${mode}`)
+    if (mode === 'dead') {
+      c.rec.tick = tickOf(now)
+      this._dead(c, at, now)
+      return
+    }
     if (mode !== 'rejoin' && now - T < ANCHOR_STALE_S) {
       c.rec.tick = tickOf(T)
       this._golive(c, mode, by, c.rec.tick, near)
@@ -442,26 +460,33 @@ export class Snowmen {
 
   /**
    * An anchor heard from the room, `[key, T, x, y, z, heading, -1, mode, by,
-   * near]`, `by` the client it came from (null for this client's own, which is
-   * ignored). Kept for a snowman not yet laid; on one that is, a live anchor
-   * puts a snowman not yet live where the anchor has it, live on that client's
-   * player, and nudges one already live; a follow anchor sets a watcher after
-   * them; a rejoin anchor sets it walking home from the anchor's pose and
-   * time. One this client is the authority for (two players stepped in front
-   * of it in the same instant) keeps its own player.
+   * near, hp, hurtAt]`, `by` the client it came from (null for this client's
+   * own, which is ignored). Its hurt is kept whether or not the snowman is laid.
+   * On one that is, a live anchor puts a snowman not yet live where the anchor
+   * has it, live on that client's player, and nudges one already live; a follow
+   * anchor sets a watcher after them; a rejoin anchor sets it walking home from
+   * the anchor's pose and time; a dead one lays it down there. One this client
+   * is the authority for (two players stepped in front of it in the same
+   * instant) keeps its own player, unless the anchor brings a newer hurt: the
+   * cutter takes it.
    */
   apply(anchor, now) {
-    const [key, T, , , , , , mode, by, near] = anchor
+    const [key, T, , , , , , mode, by, near, hp, at] = anchor
     if (!Number.isFinite(T)) throw new Error(`Snowmen: an anchor with no time: ${JSON.stringify(anchor)}`)
     if (by === null) return
     if (!MODES.has(mode)) throw new Error(`Snowmen: no anchor mode ${mode}`)
-    if (mode !== 'rejoin' && !Number.isFinite(near)) throw new Error(`Snowmen: a live anchor with no nearest: ${JSON.stringify(anchor)}`)
+    if (anchor.length !== ANCHOR_LEN) throw new Error(`Snowmen: an anchor of ${anchor.length} fields, not ${ANCHOR_LEN}: ${JSON.stringify(anchor)}`)
+    if (mode !== 'rejoin' && mode !== 'dead' && !Number.isFinite(near)) throw new Error(`Snowmen: a live anchor with no nearest: ${JSON.stringify(anchor)}`)
     this.anchored.set(key, anchor)
+    const was = this.scars.get(key)
+    const hurt = at !== null && !(was && was.at >= at)
+    if (hurt) this.scars.set(key, { hp, at })
     const c = this.slots.find((s) => s.key === key && (s.tile !== null || s.loose))
-    if (!c || (c.live && c.live.by === null)) return
+    if (!c || c.state === 'dead' || (c.live && c.live.by === null && !hurt)) return
+    if (mode === 'dead') { this._fromAnchor(c, anchor, now); return }
     // From a chapter gone: the snowman has been home since its turn.
     if (T < chapterOf(now, key).start) return
-    if (!c.live || mode === 'rejoin') {
+    if (!c.live || mode === 'rejoin' || c.live.by === null) {
       c.live = null
       this._fromAnchor(c, anchor, now)
       return
@@ -475,6 +500,7 @@ export class Snowmen {
     live.eh = swing(c.sh, anchor[5])
     if (mode === 'follow' && c.state === 'watch') this._follow(c, tickOf(now))
     if (mode === 'flee' && c.state !== 'flee') this._flee(c, tickOf(now))
+    else if (hurt && now - at < SINGE.pulse) this._scream(c)
   }
 
   /** Its screams since the last call, moved into `into`. */
@@ -493,7 +519,8 @@ export class Snowmen {
 
   /** This snowman's anchor at tick `k`, owed to the room, and kept as the room's latest for it, so that put to sleep and woken again it resumes as its peers have it. */
   _owe(c, k, mode) {
-    const anchor = [c.key, k * TICK_S, c.sx, c.sy, c.sz, c.sh, -1, mode, null, c.live ? c.live.near : 0]
+    const scar = this.scars.get(c.key)
+    const anchor = [c.key, k * TICK_S, c.sx, c.sy, c.sz, c.sh, -1, mode, null, c.live ? c.live.near : 0, scar ? scar.hp : SINGE.max, scar ? scar.at : null]
     this.outbox.push(anchor)
     this.anchored.set(c.key, anchor)
   }
@@ -540,7 +567,48 @@ export class Snowmen {
     c.fleeEnd = k + ticksOf(FLEE_S)
     this._clearDetour(c)
     this._play(c, 'run', k, Infinity)
+    this._scream(c)
+  }
+
+  _scream(c) {
     this.said.push({ sound: 'leafkinScream', rule: 'giantScream', rate: SCREAM_RATE, x: c.sx, y: c.sy + c.size * 0.8, z: c.sz })
+  }
+
+  /** Her blade in it at tick `k`, and it may be cut again: SWORD.hp the worse, and fleeing her, this client its authority; at 0 hp, dead. */
+  _cut(c, k) {
+    const now = k * TICK_S
+    if (!touches(this.blades, c.sx, c.sy, c.sz, c.size) || !recut(this.cuts, c.key, now)) return false
+    const was = this.scars.get(c.key)
+    const hp = Math.max(0, (was ? was.hp : SINGE.max) - SWORD.hp)
+    this.scars.set(c.key, { hp, at: now })
+    if (hp === 0) {
+      this._dead(c, now, now)
+      this._owe(c, k, 'dead')
+    } else if (c.live && c.live.by === null && c.state === 'flee') {
+      c.fleeEnd = k + ticksOf(FLEE_S)
+      this._scream(c)
+      this._owe(c, k, 'flee')
+      c.live.sendTick = k + ticksOf(ANCHOR_S)
+    } else {
+      this._golive(c, 'flee', null, k, Math.hypot(this.hx - c.sx, this.hz - c.sz))
+    }
+    return true
+  }
+
+  /** Down at 0 hp, felled at `at`: crouched where it stands, tipping over in the draw, a scream if the blow is fresh at `now`. */
+  _dead(c, at, now) {
+    c.state = 'dead'
+    c.fell = at
+    c.live = null
+    this._clearDetour(c)
+    this._play(c, 'cower', tickOf(at), Infinity)
+    if (now - at < SINGE.pulse) this._scream(c)
+  }
+
+  /** Whether the snowman `key` fell longer than FELL.lie ago, and is never laid again. */
+  _gone(key, now) {
+    const scar = this.scars.get(key)
+    return scar !== undefined && scar.hp === 0 && now - scar.at >= FELL.lie
   }
 
   /** Turned to its player, and gesturing, from tick `k`. */
@@ -733,6 +801,8 @@ export class Snowmen {
   /** One tick at absolute tick `k`: the tick before kept for the frame to draw from; live, the follow rule; else the walk home, the chapter's turn, the cower's gesture, and her noticed inside NOTICE_M on the side it faces. */
   _step(c, k) {
     c.lx = c.sx; c.ly = c.sy; c.lz = c.sz; c.lh = c.sh
+    if (c.state === 'dead') return
+    if (this.blades.length > 0 && this._cut(c, k)) return
     if (k >= c.turnTick) {
       // At the chapter turn every snowman not live is home: one still walking there is put there. A live one goes on, its rejoin anchor the pose the room walks it home from.
       c.turnTick += CHAPTER_S * TICK_HZ
@@ -825,7 +895,8 @@ export class Snowmen {
     c.lod = critterTier(c.size, Math.sqrt(dx * dx + dy * dy + dz * dz), c.lod, LOD_TIERS)
     // A loose snowman is freed only out past where any tile is loaded, so the tile that re-enters lays it again; the ladder has long since dissolved it out there.
     const beyond = loose && Math.hypot(dx, dz) > RADIUS + TILE
-    const show = c.lod === LOD_TIERS || beyond ? -1 : c.lod
+    const dead = c.state === 'dead'
+    const show = c.lod === LOD_TIERS || beyond || (dead && now - c.fell >= FELL.lie) ? -1 : c.lod
     const puppet = show === -1 && !c.puppet ? null : this._takePuppet(c)
     if (!puppet) return beyond
     puppet.show(show)
@@ -835,9 +906,16 @@ export class Snowmen {
     _quat.setFromAxisAngle(UP, c.heading)
     _scl.setScalar(c.k)
     _mat.compose(_pos, _quat, _scl)
+    if (puppet.baked) {
+      const scar = this.scars.get(c.key)
+      reddened(puppet.tint.setRGB(1, 1, 1), scar ? redAt(scar.at, now) : 0)
+      if (dead) puppet.tint.multiplyScalar(Math.max(0, 1 - (now - c.fell) / FELL.dark))
+    }
+    // Felled: tipped onto its side about the way it faces, raised a little so its shoulder does not sink.
+    if (dead) _mat.multiply(_fall.makeTranslation(0, 0.15 * this.asset.height, 0)).multiply(_fall.makeRotationX(-0.5 * Math.PI * Math.min(1, (now - c.fell) / FELL.tip)))
 
     puppet.play(c.clip, c.cue)
-    groundFeet(puppet, c, this.walk, PLANTED, (this.frame + c.id) % REPLANT_EVERY === 0)
+    if (!dead) groundFeet(puppet, c, this.walk, PLANTED, (this.frame + c.id) % REPLANT_EVERY === 0)
     puppet.step(dt)
     puppet.group.matrix.copy(_mat)
     puppet.group.matrixWorldNeedsUpdate = true

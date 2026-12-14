@@ -144,7 +144,7 @@ import {
 import { stepLodFade, Puppet, groundFeet, loadSkinnedAsset, makePuppetMaterials, makeSettledMaterial } from './puppet.js'
 import { makePuppet, tintFor, tintRange } from './baked-puppet.js'
 import { EAT, MEAL, atMost } from '../eating.js'
-import { FELL, SINGE, recut, redAt, reddened, touches } from '../singe.js'
+import { FELL, SINGE, SWORD, recut, redAt, reddened, touches } from '../singe.js'
 import { KEEP_UP, headway } from '../keep-up.js'
 import { getPropClock, setPropSolidAt } from '../../material.js'
 import { cardPicture } from './litter-cards.js'
@@ -2202,11 +2202,11 @@ export class Wildlife {
     return touches(this.blades, c.sx, c.y, c.sz, c.size) && recut(this.cuts, c.key, now)
   }
 
-  /** Singed or cut at `now`: SINGE.hp the worse, and running from her as from a fright. */
-  _burn(c, now) {
+  /** Singed or cut at `now`: `hp` the worse, and running from her as from a fright. */
+  _burn(c, now, hp) {
     c.singe = 0
     if (c.live?.mode !== 'flee') this._golive(c, 'flee', null, null, now)
-    this._hurt(c, SINGE.hp, now)
+    this._hurt(c, hp, now)
   }
 
   /** Live and `n` HP the worse at `now`, crying out, this client its authority. */
@@ -2231,7 +2231,10 @@ export class Wildlife {
   _step(c, k) {
     const now = k * TICK_S
     c.lx = c.sx; c.lz = c.sz; c.lh = c.sh
-    if (c.act !== 'dead' && (!c.live || c.live.by === null) && (this._singed(c) || this._slashed(c, now))) this._burn(c, now)
+    if (c.act !== 'dead' && (!c.live || c.live.by === null)) {
+      if (this._singed(c)) this._burn(c, now, SINGE.hp)
+      else if (this._slashed(c, now)) this._burn(c, now, SWORD.hp)
+    }
     if (c.live && c.live.mode === 'tame' && c.live.by !== null && c.act !== 'eat') {
       // A peer's pet with a meal of hers at its face eats it and is hers, this client its authority.
       const l = this._lure(c)

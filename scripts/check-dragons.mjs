@@ -29,7 +29,7 @@ import {
   WAY, WALK_TURN_RATE, EAT_REACH, EASE_MPS, EASE_TURN, SPOT_AWAY, SPOT_SLOPE_DEG, SCALE_ROUGHNESS, measureFly, keyOf, GUARD_VIVID, MALE_VIVID, WALK_RING,
   HUNT_M, HUNT_MPS, STOOP_M, STOOP_AGL, STRIKE_AGL, MEAL_S,
   LURES, LURE, LURE_FORGET, MENACE_RUN, MENACE, ANCHOR_S, ANCHOR_STALE_S,
-  SPOT_M, EYE_M, EYE_P, CIRCLE_M, LAND_SHORT, SPOT_S, CHARGE_MPS, BITE_M, HURT_M, BITE_HP, BITE_AT_S, CHOMP_S, GROWL_S, GIVE_UP_M, SPURN_S, AGGRO_ANCHOR_S, HER as HER_ID, DRAGON_HP,
+  SPOT_M, EYE_M, EYE_P, CIRCLE_M, LAND_SHORT, SPOT_S, CHARGE_MPS, BITE_M, HURT_M, BITE_HP, BITE_AT_S, CHOMP_S, GROWL_S, GIVE_UP_M, SPURN_S, AGGRO_ANCHOR_S, HER as HER_ID, DRAGON_HP, FLINCH,
 } from '../src/v2/render/dragons.js'
 import { FELL, SINGE, SWORD } from '../src/v2/singe.js'
 import { CATCH_UP_TICKS, CHAPTER_S, TICK_S, chapterOf, tickAfter, tickOf } from '../src/sim/score.js'
@@ -1402,6 +1402,51 @@ const samePose = (a, b) => a.x === b.x && a.y === b.y && a.z === b.z && a.headin
   const spurnedFor = dr.spurned - now
   check(Math.abs(spurnedFor - SPURN_S) < TICK_S && d._spot(dr, now) === null && d._eye(dr, now) === null, `and for SPURN_S ${SPURN_S} s it spots nobody, her 5 m off in the open notwithstanding`, `spurned ${fmt(spurnedFor)} s`)
   d.dispose()
+}
+
+// --- a blow flinches a chase: a step back, the bite lost, no oftener than FLINCH.rest; a peer flinches with it ----
+{
+  const flat = flatField(GROUND)
+  const site = homeSite(79)
+  const d = dragonsOn(flat, [site], makeHerd([]), 5)
+  const p = dragonsOn(flat, [site], makeHerd([]), 5)
+  d.plan = p.plan = restPlan(d)
+  let now = chapterOf(1000, keyOf(site)).start
+  const spot = d._born(site, false).site
+  const her = { x: spot.x + SPOT_M - 1, y: GROUND, z: spot.z, open: false, dead: false }
+  const quarry = { her, striders: [] }
+  const frame = () => {
+    now += DT
+    d.update(her.x, her.y + 1.6, her.z, now, [], quarry)
+    for (const a of d.pending()) p.apply([...a.slice(0, 8), 'peerA', ...a.slice(9)], now)
+    p.update(her.x + 500, her.y + 1.6, her.z, now)
+  }
+  const run = (s) => { for (let i = 0; i < s * 60; i++) frame() }
+  const until = (ok, s) => { for (let i = 0; i < s * 60 && !ok(); i++) frame(); return ok() }
+  d.update(her.x, her.y + 1.6, her.z, now)
+  p.update(her.x + 500, her.y + 1.6, her.z, now)
+  const dr = d.byKey.get(keyOf(site)), pr = p.byKey.get(keyOf(site))
+  until(() => dr.live !== null && dr.live.phase === 'chomp', 12)
+  const growls = dr.growlCue
+  const x0 = dr.x, z0 = dr.z
+  d.wound(dr.key, SINGE.hp, now)
+  check(dr.live.phase === 'flinch' && dr.clip === 'flinch' && dr.growlCue === growls + 1, 'a blow as it chomps, before the bite, flinches it, groaning', `phase ${dr.live.phase}, clip ${dr.clip}`)
+  run(0.3)
+  check(pr.live?.phase === 'flinch' && pr.clip === 'flinch', 'and a peer\'s copy flinches with it, off the aggro anchor', `${pr.live?.phase} ${pr.clip}`)
+  run(FLINCH.dur - 0.35)
+  const back = -((dr.x - x0) * Math.cos(dr.heading) - (dr.z - z0) * Math.sin(dr.heading))
+  check(dr.live.phase === 'flinch' && d.hurt.length === 0 && Math.abs(back - FLINCH.back * dr.k) < 0.1 * FLINCH.back * dr.k, `it steps back FLINCH.back ${FLINCH.back} body units, the bite lost`, `${fmt(back)} m of ${fmt(FLINCH.back * dr.k)}, ${d.hurt.length} bites`)
+  check(Math.hypot(pr.x - dr.x, pr.z - dr.z) < 0.25 * FLINCH.back * dr.k, 'and the peer\'s copy steps back with it', `${fmt(Math.hypot(pr.x - dr.x, pr.z - dr.z))} m apart`)
+  run(0.1)
+  check(dr.live.phase === 'chomp' || dr.live.phase === 'charge', `FLINCH.dur ${FLINCH.dur} s on it goes for her again`, dr.live.phase)
+  d.wound(dr.key, SINGE.hp, now)
+  check(dr.live.phase !== 'flinch' && dr.growlCue === growls + 2, `a blow inside FLINCH.rest ${FLINCH.rest} s of the flinch only groans: blows slow its bites, never stop them`, dr.live.phase)
+  until(() => d.hurt.length > 0, FLINCH.rest)
+  check(d.hurt.length === 1, 'and it bites her before the rest is out', `${d.hurt.length} bites`)
+  until(() => dr.live.calm <= now, FLINCH.rest)
+  d.wound(dr.key, SINGE.hp, now)
+  check(dr.live.phase === 'flinch', 'past it, a blow flinches it again', dr.live.phase)
+  d.dispose(); p.dispose()
 }
 
 // --- aggro into a labyrinth: she is behind its wall, and the charge goes round by the gap, never through ----

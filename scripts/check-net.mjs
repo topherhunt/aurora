@@ -188,9 +188,12 @@ try {
   const slot = { kind: 'mushroom', name: 'fly agaric', variant: 2, size: 0.21, color: [0.8, 0.2, 0.1], scale: [1.2, 1.2, 1.2], stowable: true, attrs: {} }
   const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
   // A slot past the alphabet is dropped with its message: the good hold after it is the first the peer hears.
-  first.send(JSON.stringify({ version: 1, type: 'hold', hand: 0, slot: { ...slot, name: 'x'.repeat(40) } }))
+  for (let i = 0; i < 2; i++) first.send(JSON.stringify({ version: 1, type: 'hold', hand: 0, slot: { ...slot, name: 'x'.repeat(40) } }))
   first.send(JSON.stringify({ version: 1, type: 'hold', hand: 0, slot }))
   const held = await nextThings(second, (t) => t.held)
+  // Its sender's first malformed hold is logged, the second not.
+  const refusals = relayLog.split('\n').filter((l) => /^\[refused\] \S+ [0-9a-f]{8} hold /.test(l))
+  if (refusals.length !== 1 || !/^\[refused\] 127\.0\.0\.1 [0-9a-f]{8} hold \{"version":1,"type":"hold"/.test(refusals[0])) throw new Error(`a malformed hold should be logged as refused, once: ${JSON.stringify(refusals)}`)
   if (held.held.length !== 1 || held.held[0].length !== 4 || !same(held.held[0][1], slot) || held.held[0][2] !== null || held.held[0][3] !== null) throw new Error(`hold round-trip mismatch: ${JSON.stringify(held.held)}`)
   const firstId = held.held[0][0]
   if (held.loose || held.gone || held.take) throw new Error(`a hold alone should carry nothing else: ${JSON.stringify(held)}`)

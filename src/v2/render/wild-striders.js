@@ -8,7 +8,7 @@ import { FALL, fallDamage } from '../vitals.js'
 import { MAX_TRAVEL_S } from './avatar-rig.js'
 import { solverStub, tintFor } from './baked-puppet.js'
 import { EAT } from '../eating.js'
-import { FELL, SINGE, recut, redAt, reddened, touches } from '../singe.js'
+import { FELL, SINGE, SWORD, recut, redAt, reddened, touches } from '../singe.js'
 import { KEEP_UP, headway } from '../keep-up.js'
 
 // The overworld's unsaddled frost striders and her ride on one (DESIGN.md §32 "Wild striders"). A calm one is closed form on the room clock; a live one is its player's client's, anchored to the room as `ws:<key>` (creature-net.js).
@@ -523,11 +523,11 @@ export class WildStriders {
     return m !== this.ridden && touches(this.blades, p.x, p.y, p.z, this.inner.asset.sizeM * p.size) && recut(this.cuts, m.key, this.now)
   }
 
-  /** Singed or cut: SINGE.hp the less, a cry, and off, a few metres if `tamed`, else fled. */
-  _burn(m, tamed) {
+  /** Singed or cut: `hp` the less, a cry, and off, a few metres if `tamed`, else fled. */
+  _burn(m, tamed, hp) {
     m.singe = 0
     const was = this.scars.get(m.key)
-    this.scars.set(m.key, { hp: Math.max(0, (was ? was.hp : SINGE.max) - SINGE.hp), at: this.now })
+    this.scars.set(m.key, { hp: Math.max(0, (was ? was.hp : SINGE.max) - hp), at: this.now })
     if (this._dead(m.key)) {
       this._owe(m, 'rejoin')
       this._fell(m)
@@ -626,7 +626,10 @@ export class WildStriders {
     const near = Math.hypot(p.x - head.x, p.y - feet.y, p.z - head.z)
     const face = Math.atan2(-(head.z - p.z), head.x - p.x)
     const trusted = mine && this.isTamed(m.key)
-    if (mine && m.state !== 'swim' && (this._singed(m, dt) || this._slashed(m))) { this._burn(m, trusted); return }
+    if (mine && m.state !== 'swim') {
+      if (this._singed(m, dt)) { this._burn(m, trusted, SINGE.hp); return }
+      if (this._slashed(m)) { this._burn(m, trusted, SWORD.hp); return }
+    }
     if (mine && SCARES.has(m.state) && this._scared(m, lures) !== null) {
       this._say(m, 'striderChirp1', 1.6, 1)
       this._enter(m, trusted ? 'shy' : 'flee')

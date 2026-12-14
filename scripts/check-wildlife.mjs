@@ -1198,11 +1198,15 @@ const differ = (p, q) => {
   }
   swing(0.5, false)
   swing(0.1)
-  check(a.scars.get(c.key)?.hp === SINGE.max - SINGE.hp && c.live?.mode === 'flee', `a fast blade through a stag for 0.1 s costs it ${SINGE.hp} HP, and it runs`, `${a.scars.get(c.key)?.hp} HP, ${c.live?.mode}`)
+  check(a.scars.get(c.key)?.hp === SINGE.max - SWORD.hp && c.live?.mode === 'flee', `a fast blade through a stag for 0.1 s costs it ${SWORD.hp} HP, and it runs`, `${a.scars.get(c.key)?.hp} HP, ${c.live?.mode}`)
   swing(SWORD.every * 0.7)
-  check(a.scars.get(c.key).hp === SINGE.max - SINGE.hp, `held through it under ${SWORD.every} s, it costs nothing more`, `${a.scars.get(c.key).hp} HP`)
+  check(a.scars.get(c.key).hp === SINGE.max - SWORD.hp, `held through it under ${SWORD.every} s, it costs nothing more`, `${a.scars.get(c.key).hp} HP`)
   swing(SWORD.every * 0.3)
-  check(a.scars.get(c.key).hp === SINGE.max - 2 * SINGE.hp, `past ${SWORD.every} s, the next cut costs another ${SINGE.hp}`, `${a.scars.get(c.key).hp} HP`)
+  const second = a.scars.get(c.key).hp
+  for (let n = 3; n <= SINGE.max / SWORD.hp; n++) swing(SWORD.every)
+  swing(0.1, false)
+  check(a.scars.get(c.key).hp === 0 && a.corpses.some((f) => f.c === c) && c.act === 'dead', `${SINGE.max / SWORD.hp} cuts kill it`, `${a.scars.get(c.key).hp} HP, ${c.act}`)
+  check(second === SINGE.max - 2 * SWORD.hp, `past ${SWORD.every} s, the next cut costs another ${SWORD.hp}`, `${second} HP`)
   a.dispose()
   const head = { x: 0, z: 0 }, shield = { x: 0, z: 0.3 }
   check(shielded(head, shield, { x: 0.5, z: 5 }) === 1 - SHIELD.off && shielded(head, shield, { x: 5, z: 0.5 }) === 1 && shielded(head, shield, { x: 0, z: -5 }) === 1, `a shield turns ${SHIELD.off * 100}% of a blow from within ${SHIELD.deg} deg of where it faces, and none from its side or behind her`)

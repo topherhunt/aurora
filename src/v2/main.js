@@ -9797,6 +9797,7 @@ function stepOverworld(dt, now) {
   // A lit jack-o'-lantern in her hand puts the giants and yetis to flight.
   const herLantern = HAND_KEYS.some((key) => holdsLantern(key) && hands.holding(key).lit)
   snowmen.glow = herLantern
+  snowmen.blades = blades
   // The snowmen run on the room's clock too, live on her head or a peer's relayed one (creature-sync.md).
   stepAnimal('snowmen', () => snowmen.update(headTmp.x, headTmp.y, headTmp.z, clock.seconds, peerHeadsNow(), dt))
   skeletons.blades = blades

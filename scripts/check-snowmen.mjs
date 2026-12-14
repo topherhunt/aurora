@@ -41,6 +41,7 @@ import { CREATURES, shipTexPx } from '../tools/creatures/creature-roster.mjs'
 import { readAccessor, readGlb } from '../tools/creatures/apply-rig-edit.mjs'
 import { webpSize } from '../tools/tripo-pack.mjs'
 import { setPuppetMode } from '../src/v2/render/baked-puppet.js'
+import { FELL, SINGE, SWORD } from '../src/v2/singe.js'
 
 // These gates read the skinned Puppet's own parts (its bones, its IK, its tier meshes); check-baked-puppet.mjs covers the baked body.
 setPuppetMode('skinned')
@@ -363,7 +364,7 @@ const chainOf = (k, c, table, from, to) => {
   at(NOTICE_M - 1, 1, TICK)
   check(c.state === 'watch' && c.live && c.live.by === null, `just inside its shoulder at ${NOTICE_M - 1} m it notices her, and this client is its authority`)
   const owed = k.pending([])
-  check(owed.length === 1 && owed[0][0] === c.key && /^sn:-?\d+,-?\d+,\d+$/.test(c.key) && c.rec.tick * TICK_S - owed[0][1] < 2 * TICK_S && owed[0][7] === 'watch' && owed[0][8] === null && Math.abs(owed[0][9] - Math.hypot(NOTICE_M - 1, HEAD)) < 1e-9 && owed.every((a) => a.length === 10 && a.every((f) => f === null || typeof f === 'string' || Number.isFinite(f))), 'and owes the room a watch anchor at once, under its key, with the nearest she has come', JSON.stringify(owed[0]))
+  check(owed.length === 1 && owed[0][0] === c.key && /^sn:-?\d+,-?\d+,\d+$/.test(c.key) && c.rec.tick * TICK_S - owed[0][1] < 2 * TICK_S && owed[0][7] === 'watch' && owed[0][8] === null && Math.abs(owed[0][9] - Math.hypot(NOTICE_M - 1, HEAD)) < 1e-9 && owed.every((a) => a.length === 12 && a[10] === SINGE.max && a[11] === null && a.every((f) => f === null || typeof f === 'string' || Number.isFinite(f))), 'and owes the room a watch anchor at once, under its key, with the nearest she has come', JSON.stringify(owed[0]))
   // Noticed: it turns to her, and keeps turning to her wherever she goes.
   at(NOTICE_M - 1, 240)
   check(Math.abs(swing(c.heading, Math.atan2(0, 1))) < 1e-6, 'and four seconds later it is facing her', `${c.heading.toFixed(4)} rad`)
@@ -533,10 +534,10 @@ const chainOf = (k, c, table, from, to) => {
   for (let f = 0; f < 64; f++) frame(D.k, D.c.homeX - 20, GROUND + HEAD, D.c.homeZ, dt, [{ x: D.c.homeX + 3, y: GROUND + HEAD, z: D.c.homeZ, by: 'b' }])
   check(D.c.state === 'cower' && !D.c.live && D.k.pending([]).length === 0, 'a peer standing in its face with no anchor from their client is not noticed: only their client\'s anchor makes it theirs')
   // A live anchor a chapter old is not read; one from this chapter but past ANCHOR_STALE_S sets the resident walking home from ANCHOR_STALE_S after it, the walk since replayed.
-  const old = [D.c.key, chapterOf(D.k.t, D.c.key).start - 1, D.c.homeX + 30, GROUND, D.c.homeZ, 0, -1, 'follow', 'b', 5]
+  const old = [D.c.key, chapterOf(D.k.t, D.c.key).start - 1, D.c.homeX + 30, GROUND, D.c.homeZ, 0, -1, 'follow', 'b', 5, SINGE.max, null]
   D.k.apply(old, D.k.t)
   check(D.c.state === 'cower' && !D.c.live && D.c.sx === D.c.homeX, 'a live anchor from a chapter gone is not read: the resident cowers at home')
-  const stale = [D.c.key, D.k.t - ANCHOR_STALE_S - 2, D.c.homeX + 30, GROUND, D.c.homeZ, Math.PI, -1, 'follow', 'b', 5]
+  const stale = [D.c.key, D.k.t - ANCHOR_STALE_S - 2, D.c.homeX + 30, GROUND, D.c.homeZ, Math.PI, -1, 'follow', 'b', 5, SINGE.max, null]
   D.k.apply(stale, D.k.t)
   frame(D.k, D.c.homeX - 20, GROUND + HEAD, D.c.homeZ, TICK, [{ x: D.c.homeX + 33, y: GROUND + HEAD, z: D.c.homeZ, by: 'b' }])
   const walked = 30 - (D.c.sx - D.c.homeX)
@@ -841,6 +842,57 @@ const chainOf = (k, c, table, from, to) => {
   frame(k, c.x + RADIUS + TILE + 1, GROUND + HEAD, c.z)
   check(!c.loose && c.tile === null && k.free.includes(c), `and at ${RADIUS + TILE + 1} m the slot is freed`)
   k.dispose()
+}
+
+// --- her sword ----------------------------------------------------------------------
+//
+// A cut costs SWORD.hp of SINGE.max whichever way it faces: it screams and
+// flees, this client its authority, its hp and hurt in every anchor; a peer's
+// takes both from the anchor, and a newer hurt from a peer takes the snowman
+// from this client. At 0 hp it is dead where it stands, and once it has lain
+// FELL.lie it is never laid again.
+{
+  const A = lone(), B = lone()
+  const { c } = A
+  const cut = () => { A.k.blades = [{ x: c.sx, y: c.sy + 1, z: c.sz }]; A.at(NOTICE_M + 5, 1, TICK); A.k.blades = [] }
+  A.at(NOTICE_M + 5)
+  B.at(NOTICE_M + 5)
+  A.k.voices([])
+  cut()
+  const owed = A.k.pending([])
+  const scar = A.k.scars.get(c.key)
+  check(c.state === 'flee' && c.live?.by === null && scar.hp === SINGE.max - SWORD.hp && owed.length === 1 && owed[0][7] === 'flee' && owed[0][10] === scar.hp && owed[0][11] === scar.at && A.k.voices([]).length === 1, 'a cut, even from behind it, costs it SWORD.hp: it screams and flees, owing a flee anchor with its hp and hurt', JSON.stringify(owed[0]))
+  cut()
+  check(A.k.scars.get(c.key).hp === SINGE.max - SWORD.hp && A.k.pending([]).length === 0, 'and the blade still in it a tick on cuts nothing more (SWORD.every)')
+  owed[0][8] = 'a'
+  B.k.apply(owed[0], B.k.t)
+  B.k.voices([])
+  check(B.c.state === 'flee' && B.c.live?.by === 'a' && B.k.scars.get(c.key).hp === scar.hp, 'a peer\'s flees on the anchor, A its authority, and keeps its hurt')
+  // B cuts it while A is its authority: the newer hurt hands it to B.
+  B.k.blades = [{ x: B.c.sx, y: B.c.sy + 1, z: B.c.sz }]
+  B.at(NOTICE_M + 5, 4, TICK)
+  B.k.blades = []
+  const fromB = B.k.pending([]).filter((a) => a[11] !== null && a[11] > scar.at)
+  check(B.c.live?.by === null && fromB.length === 1 && fromB[0][10] === SINGE.max - 2 * SWORD.hp, 'a cut by B makes B its authority, its anchor two cuts down', JSON.stringify(fromB[0]))
+  A.k.voices([])
+  fromB[0][8] = 'b'
+  A.k.apply(fromB[0], A.k.t)
+  check(c.state === 'flee' && c.live?.by === 'b' && A.k.scars.get(c.key).hp === SINGE.max - 2 * SWORD.hp && A.k.voices([]).length === 1, 'and A, hearing it, hands the snowman to B, screaming again')
+  for (let n = 3; n <= SINGE.max / SWORD.hp; n++) { A.at(NOTICE_M + 5, 72); cut() }
+  const last = A.k.pending([]).filter((a) => a[7] === 'dead')
+  check(c.state === 'dead' && c.speed === 0 && last.length === 1 && last[0][10] === 0 && A.k.scars.get(c.key).hp === 0, `${SINGE.max / SWORD.hp} cuts kill it: dead where it stands, a dead anchor owed`, `${c.state} ${A.k.scars.get(c.key).hp} hp`)
+  const where = { x: c.x, z: c.z }
+  A.at(NOTICE_M + 5, 64)
+  check(c.state === 'dead' && c.x === where.x && c.z === where.z && !c.live, 'and stays down, going nowhere')
+  last[0][8] = 'a'
+  B.k.apply(last[0], B.k.t)
+  check(B.c.state === 'dead' && B.c.sx === last[0][2] && B.c.sz === last[0][4], 'a peer lays its own down where the anchor has it')
+  for (let f = 0; f < (FELL.lie + LOD_FADE_S + 0.5) * 64; f++) A.at(NOTICE_M + 5)
+  check(!c.puppet, `past FELL.lie it has dissolved out`)
+  A.k.place(0, 0, A.k.t)
+  check(!alive(A.k).some((s) => s.key === last[0][0]), 'and laid afresh, its tile leaves it out')
+  A.k.dispose()
+  B.k.dispose()
 }
 
 // --- the ear hears the snowmen ------------------------------------------------------

@@ -78,7 +78,8 @@
 // and goes again, a bite on her hurting her (harm) and one on a strider
 // sending it bolting (fright); her body dead, it feeds on it, chomping on
 // without a growl or a glance at a strider, until the quarry is too far off and it flies
-// home on a rejoin. The quarry's client steers it and anchors every
+// home on a rejoin. A blow flinches it a step back (FLINCH), cutting short a
+// chomp that has not bitten. The quarry's client steers it and anchors every
 // AGGRO_ANCHOR_S and each phase; peers trail the anchors. Numbers: SPOT_M on.
 //
 // IT TURNS, PITCHES AND BANKS, none of them faster than a rate: heading closes
@@ -108,7 +109,7 @@
 
 import THREE from '../../three-instance.js'
 import { lazyLoad } from '../lazy-load.js'
-import { clamp, lerp, mulberry32 } from '../../sim/mathx.js'
+import { clamp, lerp, mulberry32, smoothstep } from '../../sim/mathx.js'
 import {
   CATCH_UP_TICKS, CHAPTER_S, EASE_S, TICK_S, Score, chapterOf, easeWeight, hash32, keyHash, phraseRand, stepTo, swing, tickAfter, tickOf,
 } from '../../sim/score.js'
@@ -128,8 +129,8 @@ import { TILE as ROOST_TILE } from './roosts.js'
 export const keyOf = (site, guard = false) => `dr:${site.tx},${site.tz}${guard ? ':g' : ''}`
 const KEY_RE = /^dr:(-?\d+),(-?\d+)(:g)?$/
 
-export const CLIPS = ['idle', 'alert', 'walk', 'run', 'sit', 'lie', 'fly', 'eat']
-const ONE_SHOT = new Set(['sit', 'lie'])
+export const CLIPS = ['idle', 'alert', 'walk', 'run', 'sit', 'lie', 'fly', 'eat', 'flinch']
+const ONE_SHOT = new Set(['sit', 'lie', 'flinch'])
 // The two pictures of a far dragon; a slot's pool ids are 2 * slot + the view's index here.
 export const DRAGON_VIEWS = ['side', 'top']
 
@@ -267,6 +268,8 @@ export const BITE_AT_S = 0.7
 export const CHOMP_S = 1.4
 export const GROWL_S = 1
 export const GIVE_UP_M = 50
+// A fresh blow on a chase this client steers, on the ground, flinches it for `dur` s, no oftener than every `rest` s so blows slow its bites but never stop them: it steps back `back` body units (the flinch clip's step, tools/creatures/anim/clips/wyvern/flinch.json) on a smoothstep over `from`..`to` s.
+export const FLINCH = { dur: 1, rest: 4, back: 0.27, from: 0.1, to: 0.55 }
 export const SPURN_S = 30
 // Seconds between an aggro dragon's anchors: it turns and charges faster than a menace stomps.
 export const AGGRO_ANCHOR_S = 0.5
@@ -274,7 +277,7 @@ export const AGGRO_ANCHOR_S = 0.5
 export const DRAGON_HP = 150
 const HURT_SUFFIX = ':h'
 export const HER = 'her'
-const AGGRO_CLIP = { swoop: 'fly', land: 'fly', spot: 'alert', charge: 'walk', chomp: 'eat', growl: 'alert' }
+const AGGRO_CLIP = { swoop: 'fly', land: 'fly', spot: 'alert', charge: 'walk', chomp: 'eat', growl: 'alert', flinch: 'flinch' }
 // An aggro anchor carries its phase as an index into this: the relay drops any anchor with a word past its ninth field.
 const AGGRO_PHASES = Object.keys(AGGRO_CLIP)
 const phaseOf = (a) => {
@@ -1409,7 +1412,7 @@ export class Dragons {
   _aggro(d, prey, by, now, phase) {
     if (d.cargo) { this.wildlife.drop(d.cargo); d.cargo = null }
     d.state = 'aggro'
-    d.live = { mode: 'aggro', by, anchor: null, sendAt: now, prey, phase: null, since: now, cx: 0, cz: 0, last: 0, swept: 0, tx: 0, ty: 0, tz: 0, bit: false }
+    d.live = { mode: 'aggro', by, anchor: null, sendAt: now, prey, phase: null, since: now, cx: 0, cz: 0, last: 0, swept: 0, tx: 0, ty: 0, tz: 0, bit: false, calm: -Infinity }
     d.rejoin = null
     d.lure = null
     d.queue.length = 0
@@ -1418,7 +1421,7 @@ export class Dragons {
     this._phase(d, phase, now)
   }
 
-  /** The chase into `phase`: its clip (the charge's walk sped up to CHARGE_MPS), the ear's cue -- a roar on the swoop and on a spot from the ground, the thud on a spot from a landing, a growl -- and an anchor owed now. */
+  /** The chase into `phase`: its clip (the charge's walk sped up to CHARGE_MPS), the ear's cue -- a roar on the swoop and on a spot from the ground, the thud on a spot from a landing, a growl -- a flinch stopped dead and calm for FLINCH.rest, and an anchor owed now. */
   _phase(d, phase, now) {
     const live = d.live
     const was = live.phase
@@ -1431,6 +1434,7 @@ export class Dragons {
     if (phase === 'swoop' || (phase === 'spot' && was !== 'land')) d.roarCue++
     if (phase === 'spot' && was === 'land') d.thudCue++
     if (phase === 'growl') d.growlCue++
+    if (phase === 'flinch') { live.calm = now + FLINCH.rest; d.speed = 0 }
     const rate = phase === 'charge' ? CHARGE_MPS / (this.asset.gait.walk * d.k) : 1
     if (d.clip !== clip || d.rate !== rate) this._play(d, clip, Infinity, rate)
   }
@@ -1518,6 +1522,9 @@ export class Dragons {
           if (snout <= HURT_M && !feeding) this._bite(d, live.prey)
         }
         if (held >= CHOMP_S && !feeding) this._phase(d, 'growl', now)
+      } else if (live.phase === 'flinch') {
+        this._recoil(d, held)
+        if (held >= FLINCH.dur) this._phase(d, snout <= BITE_M && facing ? 'chomp' : 'charge', now)
       } else if (held >= GROWL_S) {
         this._phase(d, snout <= BITE_M && facing ? 'chomp' : 'charge', now)
       }
@@ -1527,6 +1534,13 @@ export class Dragons {
       this.outbox.push(this._anchor(d, now, 'aggro'))
       live.sendAt = now + AGGRO_ANCHOR_S
     }
+  }
+
+  /** The flinch's step back over the tick ending `held` s into it: the body moved back along its heading by what FLINCH's smoothstep adds this tick, a step into a labyrinth wall not taken. */
+  _recoil(d, held) {
+    const back = (smoothstep(FLINCH.from, FLINCH.to, held) - smoothstep(FLINCH.from, FLINCH.to, held - TICK_S)) * FLINCH.back * d.k
+    const x = d.x - Math.cos(d.heading) * back, z = d.z + Math.sin(d.heading) * back
+    if (this.labyrinths === null || !this.labyrinths.wallAt(x, z)) { d.x = x; d.z = z }
   }
 
   /** One tick of a peer's chase: the anchor's phase played, the body carried along the anchor's heading at its speed -- on the ground, eased since the anchor as the authority's stride eases, onto the charge or to a stand -- turned onto its heading at the authority's turn rate, and pulled over CORRECT_S onto the anchor run on to now. A stale anchor ends the chase here. */
@@ -1551,6 +1565,7 @@ export class Dragons {
     d.x += (ax + Math.cos(ah) * run - d.x) * f
     d.y += (ay - d.y) * f
     d.z += (az - Math.sin(ah) * run - d.z) * f
+    if (phase === 'flinch') this._recoil(d, now - d.live.since)
     d.pitch -= clamp(d.pitch, -PITCH_RATE * TICK_S, PITCH_RATE * TICK_S)
     d.roll -= clamp(d.roll, -ROLL_RATE * TICK_S, ROLL_RATE * TICK_S)
   }
@@ -1671,14 +1686,14 @@ export class Dragons {
     return left
   }
 
-  /** Her swung blade's points this frame (singe.js SWORD): each dragon it is in, not cut this SWORD.every, wounded SINGE.hp; one on the ground and not already after her turns on her. */
+  /** Her swung blade's points this frame (singe.js SWORD): each dragon it is in, not cut this SWORD.every, wounded SINGE.hp; one on the ground and not already after her flinches and turns on her. */
   cut(blades, now) {
     if (blades.length === 0) return
     for (const d of this.byKey.values()) {
       if (d.fell !== null || !touches(blades, d.x, d.y, d.z, d.size) || !recut(this.cuts, d.key, now)) continue
       this.wound(d.key, SINGE.hp, now)
       const grounded = d.live ? d.live.mode === 'menace' : d.phrase.kind === 'rest'
-      if (d.fell === null && grounded) this._aggro(d, HER, null, now, 'spot')
+      if (d.fell === null && grounded) this._aggro(d, HER, null, now, 'flinch')
     }
   }
 
@@ -1716,7 +1731,7 @@ export class Dragons {
     return scar !== undefined && scar.hp === 0
   }
 
-  /** A blow dealt or heard, its hurt anchor carrying the hp left at T and the pose: kept unless an older blow than the one kept, or the dragon is already down; a growl if fresh, and at 0 the fall where the anchor has it. */
+  /** A blow dealt or heard, its hurt anchor carrying the hp left at T and the pose: kept unless an older blow than the one kept, or the dragon is already down; if fresh a growl, and a flinch on a chase this client steers on the ground past its FLINCH.rest; at 0 the fall where the anchor has it. */
   _scar(key, anchor, now) {
     const [, T, x, , z, , , , , hp] = anchor
     const was = this.scars.get(key)
@@ -1726,7 +1741,11 @@ export class Dragons {
     const d = this.byKey.get(key)
     if (!d) return
     if (hp === 0) this._fall(d, T, now)
-    else if (now - T < SINGE.pulse) d.growlCue++
+    else if (now - T < SINGE.pulse) {
+      d.growlCue++
+      const live = d.live
+      if (live && live.mode === 'aggro' && live.by === null && live.phase !== 'swoop' && live.phase !== 'land' && now >= live.calm) this._phase(d, 'flinch', now)
+    }
   }
 
   /** Down at world time `at`: its kill let go, off any chase or phrase, lying on the ground where it stands. */
