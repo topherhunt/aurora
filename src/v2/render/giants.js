@@ -1,7 +1,8 @@
 // The green giants (design/41-palisade-labyrinths.md "The green giants"): three to a labyrinth, a green yeti a metre over
-// its posts and two half as tall. Each one's round is closed-form in the room's clock along the maze's graph, picking
-// carrots, carrying them and munching them as it goes. One that sees her with food in her hand comes to be fed; else it
-// screams, drops what it holds and stomps off. Seeing her makes this client its authority, owing anchors, as the snowmen's.
+// its posts and two half as tall, each one's round closed-form in the room's clock along the maze's graph. The tall one
+// chases her on sight and strikes her, until a flare, a spider, a lit lantern or her blade scares it. The half-sized are
+// `shy`: they pick and munch carrots as they go, come to be fed from her hand, and at her empty-handed scream, drop what
+// they hold and stomp off. Seeing her makes this client a giant's authority, owing anchors, as the snowmen's.
 
 import THREE from '../../three-instance.js'
 import { lazyLoad } from '../lazy-load.js'
@@ -16,43 +17,50 @@ import { POST_HEIGHT } from '../layers/labyrinths.js'
 import { recut, touches } from '../singe.js'
 
 export const HEIGHT_M = POST_HEIGHT + 1
-// A labyrinth's giants, each one's height.
+// A labyrinth's giants, each one's height: the tall one, then the shy ones.
 export const SIZES = [HEIGHT_M, HEIGHT_M / 2, HEIGHT_M / 2]
 // A linear multiplier on the yeti's white fur.
 export const TINT = [0.42, 0.8, 0.32]
 // Giants are laid for the labyrinths within this of her; a region holds one, so few are ever laid.
 export const LAY_M = 160
 export const MAX = 4 * SIZES.length
-// Ground speeds: on its round and coming to her hand, and stomping off or walking back to its round. The tallest's legs
+// Ground speeds: on its round and coming to her hand, and chasing her, stomping off or walking back to its round -- the chase
+// beats her 1.45 walk (player.js LOCOMOTION.maxSpeed), so she cannot outwalk one. The tallest's legs
 // keep the pace of STRIDE times the ground speed, a heavy, sliding gait; the rest step at its cadence.
 export const ROUND_SPEED = 1.2
 export const STOMP_SPEED = 2.0
 export const STRIDE = 2
 // It notices her within NOTICE_M inside the quarter circle it faces (NOTICE_HALF either side), or from any side while she carries a lit
-// lantern (`glow`), no wall between its eyes and her head (EYE_AT up its height); past FORGET_M she is gone.
+// lantern (`glow`); a shy one only with no wall between its eyes (EYE_AT up its height) and her head. Past FORGET_M she is gone.
 export const NOTICE_M = 10
 export const NOTICE_HALF = Math.PI / 4
 export const FORGET_M = 20
 export const ABOVE_M = 4
 const EYE_AT = 0.9
-// A flare shot within SCARE_M of it (scare) has it cower COWER_S.
+// The tall one swings within REACH_M; the blow lands BLOW_AT through the swing, the threaten clip at SWING_RATE, if she is still within REACH_M + SLACK_M.
+export const REACH_M = 2.2
+const SLACK_M = 0.5
+export const BLOW = 25
+const BLOW_AT = 0.5
+const SWING_RATE = 1.2
+// A flare shot within SCARE_M of it (scare) has it cower COWER_S; the tall one then takes up its chase if she is still near.
 export const SCARE_M = 10
 export const COWER_S = 15
-// Frightened, it starts back for STARTLE_S, then stomps off for FLEE_S to the farthest cell of its maze it can reach without passing her.
+// Frightened, it stomps off for FLEE_S to the farthest cell of its maze it can reach without passing her, a shy one starting back for STARTLE_S first.
 export const STARTLE_S = 1.5
 export const FLEE_S = 12
 // A spider or a lit lantern in her hand (`dread`) within DREAD_M frightens it whatever food she holds.
 export const DREAD_M = 5
-// One that has screamed at the sight of her is frightened silently for this long; a flare or her sword always has its cry.
+// A shy one that has screamed at the sight of her is frightened silently for this long; a flare or her sword always has its cry.
 export const SCREAM_EVERY_S = 90
-// What it comes to her for, held in her hand. It stops `stand` of her and takes food held within `reach` of it, each by its height;
+// What a shy one comes to her for, held in her hand. It stops `stand` of her and takes food held within `reach` of it, each by its height;
 // her food put away, it waits PATIENCE_S; fed, it lets her be, empty-handed or not, for FED_S.
 export const FOODS = new Set(['carrot', 'mushroom'])
 export const standOf = (size) => 1 + 0.4 * size
 export const reachOf = (size) => 0.9 + 0.3 * size
 export const PATIENCE_S = 2
 export const FED_S = 120
-// On its round it stoops for a carrot in PICK_S, the thing in its fist from PICK_AT of it, once it has walked GRAZE_M empty-handed,
+// On its round a shy one stoops for a carrot in PICK_S, the thing in its fist from PICK_AT of it, once it has walked GRAZE_M empty-handed,
 // and munches it on its feet for MUNCH_S once it has carried it CARRY_M; either sooner at a dead end. MUNCH_ROUNDS of the clip to a munch, its teeth meeting at BITE_AT of each.
 export const PICK_S = 2
 const PICK_AT = 0.6
@@ -64,8 +72,8 @@ const BITE_AT = 0.25
 // What a fist holds, as an anchor's number: NONE, a carrot of that variant, or a mushroom of that variant past MUSHROOM.
 export const NONE = -1
 export const MUSHROOM = 100
-// The held thing's span by its height, and how far past the wrist-to-knuckle bone, in that bone's lengths, the palm is.
-const HELD_SPAN = 0.08
+// The held thing's span (a carrot's is its leaves) by its height, and how far past the wrist-to-knuckle bone, in that bone's lengths, the palm is.
+const HELD_SPAN = 0.14
 const FIST = ['bone_13', 'bone_14']
 const PALM = 0.7
 // The leafkin's scream and squeal and a man's scream, slowed to the tallest's; a half-sized one's are SMALL_RATE higher.
@@ -87,12 +95,12 @@ export const ANCHOR_STALE_S = 3
 const CORRECT_S = 1
 const REPLANT_EVERY = 6
 const FADE_S = 0.25
-export const CLIPS = ['idle', 'walk', 'cower', 'gather', 'munch', 'recoil']
+export const CLIPS = ['idle', 'walk', 'threaten', 'cower', 'gather', 'munch', 'recoil']
 const PLANTED = new Set(['idle', 'cower', 'gather', 'munch', 'recoil'])
 // The clip of each act of its round.
 const ACTS = { walk: 'walk', idle: 'idle', pick: 'gather', munch: 'munch' }
 // 'wound' is a flee its anchor says began with her blade, for the cry.
-const MODES = new Set(['greet', 'munch', 'cower', 'flee', 'wound', 'rejoin'])
+const MODES = new Set(['chase', 'swing', 'greet', 'munch', 'cower', 'flee', 'wound', 'rejoin'])
 
 const ticksOf = (s) => Math.max(1, Math.round(s * TICK_HZ))
 const UP = new THREE.Vector3(0, 1, 0)
@@ -119,9 +127,9 @@ function shuffled(list, rand) {
 /**
  * Maze `m`'s round for the giant hashed `hash`, from the middle through every cell and back, `length` seconds long: its points `xs`, `zs`,
  * the second `ts` each is reached, and for the stretch on from each what it does (`acts`), since when (`since`), what its fist
- * holds (`holds`, a carrot's variant or NONE) and since when (`froms`). It holds nothing where the round closes.
+ * holds (`holds`, a carrot's variant or NONE) and since when (`froms`). It holds nothing where the round closes, and nothing at all unless `graze`.
  */
-export function roundOf(m, hash) {
+export function roundOf(m, hash, graze) {
   const total = m.cells.length, rand = mulberry32(hash32(hash, 0, 5))
   const at = (id) => (id === total ? m.middle : m.cells[id])
   const round = { xs: [m.middle[0]], zs: [m.middle[1]], ts: [0], acts: [], since: [], holds: [], froms: [] }
@@ -153,7 +161,7 @@ export function roundOf(m, hash) {
   const arrive = (id) => {
     go(...at(id))
     const end = id !== total && m.ways[id].length === 1
-    if (held === NONE ? id !== total && (end || walked > GRAZE_M) : end || walked > CARRY_M) (held === NONE ? pick : munch)()
+    if (graze && (held === NONE ? id !== total && (end || walked > GRAZE_M) : end || walked > CARRY_M)) (held === NONE ? pick : munch)()
     if (end) stand('idle', PAUSE_S[0] + rand() * (PAUSE_S[1] - PAUSE_S[0]))
   }
   const seen = new Uint8Array(total + 1)
@@ -240,11 +248,11 @@ export class Giants {
       this.slots.push({
         id: i, key: '', hash: 0, site: null, m: null, round: null, laid: false,
         x: 0, y: 0, z: 0, heading: 0, sx: 0, sy: 0, sz: 0, sh: 0, lx: 0, ly: 0, lz: 0, lh: 0, aim: 0,
-        size: HEIGHT_M, k: 1,
-        // round, back, greet, munch, cower or flee; the tick record (sim/score.js stepTo) and the tick this chapter turns on.
+        size: HEIGHT_M, shy: false, k: 1,
+        // round, back, chase, swing, greet, munch, cower or flee; the tick record (sim/score.js stepTo) and the tick this chapter turns on.
         state: 'round', rec: { tick: 0, alpha: 1, at: 0 }, turnTick: 0,
-        // Munching, cowering or fleeing: the tick it ends on; fleeing, the cell it runs to; greeting, the last tick she held food.
-        end: 0, to: 0, foodAt: 0,
+        // Swinging, munching, cowering or fleeing: the tick it ends on; fleeing, the cell it runs to, cowering, 1 if it then chases her; swinging, the tick its blow lands; greeting, the last tick she held food.
+        end: 0, to: 0, blowTick: -1, foodAt: 0,
         // What its fist holds (NONE, a carrot or a mushroom); the world second it took its round up again empty-handed, before which no hold of the round's is in its fist; and that of its last scream.
         hand: NONE, empty: -Infinity, cried: 0,
         // The hands' carrier drawing that, what it draws, and whether it is now to fall.
@@ -276,6 +284,8 @@ export class Giants {
     this.cuts = new Map()
     // The world second she last fed each, by key.
     this.fed = new Map()
+    // The blows landed on her since the last drain: [{ hp, x, z }], where the giant stood.
+    this.owed = []
     // Its one-shots, for the ear: { sound, rule, rate, x, y, z } (voices).
     this.said = []
     if (asset) {
@@ -309,6 +319,9 @@ export class Giants {
     this.loaded = true
   }
 
+  /** The blows that have landed on her since the last call: [{ hp, x, z }], from where the giant stood. */
+  drainBlows() { return this.owed.splice(0) }
+
   /** The giants' one-shots since the last call, for the ear (audio/ambience.js `voiced`). */
   voices(into) {
     for (const v of this.said) into.push(v)
@@ -321,10 +334,10 @@ export class Giants {
     let n = 0
     for (const c of this.slots) {
       if (!c.laid || c.state === 'cower' || Math.hypot(x - c.sx, z - c.sz) > SCARE_M) continue
-      const k = c.rec.tick
+      const k = c.rec.tick, after = !c.shy && c.live !== null ? 1 : 0
       this._golive(c, null, k)
       this._cry(c, 'cower', k * TICK_S)
-      this._cower(c, k, k + ticksOf(COWER_S))
+      this._cower(c, k, k + ticksOf(COWER_S), after)
       this._owe(c, k, 'cower')
       n++
     }
@@ -351,14 +364,14 @@ export class Giants {
   }
 
   get stats() {
-    const states = { round: 0, back: 0, greet: 0, munch: 0, cower: 0, flee: 0 }
+    const states = { round: 0, back: 0, chase: 0, swing: 0, greet: 0, munch: 0, cower: 0, flee: 0 }
     for (const c of this.slots) if (c.laid) states[c.state]++
     return { laid: this.slots.filter((c) => c.laid).length, states }
   }
 
   // -------------------------------------------------------------------------
   // The room: anchors as the snowmen's, `[key, T, x, y, z, heading, -1, mode, by, end, hand, cried, to]`: the world second what it
-  // is doing ends, what its fist holds, the world second of its last scream, and the cell it flees to.
+  // is doing ends, what its fist holds, the world second of its last scream, and the cell it flees to or, cowering, whether it then chases.
   // -------------------------------------------------------------------------
 
   /** An anchor heard from the room (`by` null, this client's own, is ignored): kept for a giant not yet laid; on one laid, puts it live on that client's player where the anchor has it, nudges one already live, or (rejoin) sets it walking back from there. One this client is the authority for keeps its own player. */
@@ -402,13 +415,15 @@ export class Giants {
     const k = tickOf(T), end = tickOf(endAt)
     if (cried > c.cried && now - cried < HEARD_S) this._cry(c, mode, cried)
     c.cried = Math.max(c.cried, cried)
-    if (mode === 'greet') {
+    if (mode === 'chase' || mode === 'swing') {
+      if (c.state !== 'chase' && c.state !== 'swing') this._chase(c, k)
+    } else if (mode === 'greet') {
       if (c.state !== 'greet') this._greet(c, k)
       c.hand = hand
     } else if (mode === 'munch') {
       if (c.state !== 'munch' || c.end !== end) this._munch(c, end - ticksOf(MUNCH_S), hand)
     } else if (mode === 'cower') {
-      if (c.state !== 'cower' || c.end !== end) this._cower(c, k, end)
+      if (c.state !== 'cower' || c.end !== end) this._cower(c, k, end, to)
     } else if (c.state !== 'flee' || c.end !== end) this._flee(c, k, end, to)
   }
 
@@ -420,11 +435,12 @@ export class Giants {
   _lay(c, s, i, now) {
     c.key = keyOf(s, i)
     c.size = SIZES[i]
+    c.shy = i > 0
     c.hash = keyHash(c.key)
     c.site = s
     c.m = this.labyrinths.mazeOf(s)
     let round = this.rounds.get(c.key)
-    if (round === undefined) this.rounds.set(c.key, (round = roundOf(c.m, c.hash)))
+    if (round === undefined) this.rounds.set(c.key, (round = roundOf(c.m, c.hash, c.shy)))
     c.round = round
     c.k = c.size / this.asset.height
     c.cried = this.anchored.get(c.key)?.[11] ?? -SCREAM_EVERY_S
@@ -512,14 +528,14 @@ export class Giants {
   // What a giant is doing.
   // -------------------------------------------------------------------------
 
-  /** `clip` from tick `start`, its ground speed `speed` (0 standing), a walk's rate matched to it, a stoop, a munch and a start to the time each has. */
+  /** `clip` from tick `start`, its ground speed `speed` (0 standing), a walk's rate matched to it, a swing's its own, a stoop, a munch and a start to the time each has. */
   _play(c, clip, start, speed) {
     const D = this.durations
     c.clip = clip
     c.stepStart = start
     c.speed = clip === 'walk' ? speed : 0
     c.rate = clip === 'walk' ? (speed * STRIDE * this.asset.height) / (this.asset.gait.walk * HEIGHT_M)
-      : clip === 'gather' ? D.gather / PICK_S : clip === 'munch' ? (D.munch * MUNCH_ROUNDS) / MUNCH_S : clip === 'recoil' ? D.recoil / STARTLE_S : 1
+      : clip === 'threaten' ? SWING_RATE : clip === 'gather' ? D.gather / PICK_S : clip === 'munch' ? (D.munch * MUNCH_ROUNDS) / MUNCH_S : clip === 'recoil' ? D.recoil / STARTLE_S : 1
     c.cycle = D[clip] / c.rate
     c.cue++
   }
@@ -552,11 +568,12 @@ export class Giants {
     else this._say(c, 'leafkinScream', 'giantScream', mode === 'cower' ? SCREAM_RATE : SCREAM_RATE * 0.75)
   }
 
-  /** Cowering from tick `k` to `end`, what it held dropped. */
-  _cower(c, k, end) {
+  /** Cowering from tick `k` to `end`, what it held dropped; `after` 1 if it then chases her. */
+  _cower(c, k, end, after) {
     this._drop(c)
     c.state = 'cower'
     c.end = end
+    c.to = after
     this._play(c, 'cower', k, 0)
   }
 
@@ -592,13 +609,19 @@ export class Giants {
     return best
   }
 
-  /** Frightened by her at tick `k`, this client its authority: a scream unless it has screamed within SCREAM_EVERY_S, and off. */
+  /** Frightened by her at tick `k`, this client its authority: a scream unless a shy one has screamed within SCREAM_EVERY_S, and off. */
   _fright(c, k) {
     this._golive(c, null, k)
     const since = k * TICK_S - c.cried
-    if (since < 0 || since >= SCREAM_EVERY_S) this._cry(c, 'flee', k * TICK_S)
-    this._flee(c, k, k + ticksOf(STARTLE_S) + ticksOf(FLEE_S), this._refuge(c))
+    if (!c.shy || since < 0 || since >= SCREAM_EVERY_S) this._cry(c, 'flee', k * TICK_S)
+    this._flee(c, k, k + (c.shy ? ticksOf(STARTLE_S) : 0) + ticksOf(FLEE_S), this._refuge(c))
     this._owe(c, k, 'flee')
+  }
+
+  /** After the player it is live on from tick `k`. */
+  _chase(c, k) {
+    c.state = 'chase'
+    this._play(c, 'walk', k, STOMP_SPEED)
   }
 
   /** Coming to her hand from tick `k`, keeping what it holds. */
@@ -660,12 +683,18 @@ export class Giants {
   _sees(c, k) {
     if (!this._recent(c, k)) return false
     const p = this._player(null), dx = p.x - c.sx, dz = p.z - c.sz
-    return dx * dx + dz * dz < NOTICE_M * NOTICE_M && p.y - c.sy <= ABOVE_M && (this.glow || Math.abs(swing(c.sh, Math.atan2(-dz, dx))) < NOTICE_HALF) && this._clear(c, p)
+    return dx * dx + dz * dz < NOTICE_M * NOTICE_M && p.y - c.sy <= ABOVE_M && (this.glow || Math.abs(swing(c.sh, Math.atan2(-dz, dx))) < NOTICE_HALF) && (!c.shy || this._clear(c, p))
   }
 
-  /** At the sight of her at tick `k`: frightened by what she holds up close, else come to be fed, else, unless she has just fed it, frightened. */
+  /** At the sight of her at tick `k`: frightened by what she holds up close; else the tall one goes after her, and a shy one comes to be fed, or, unless she has just fed it, is frightened. */
   _notice(c, k) {
     if (this.dread && Math.hypot(this.hx - c.sx, this.hz - c.sz) <= DREAD_M) { this._fright(c, k); return }
+    if (!c.shy) {
+      this._golive(c, null, k)
+      this._chase(c, k)
+      this._owe(c, k, 'chase')
+      return
+    }
     if (this._food(c) !== null) {
       this._golive(c, null, k)
       this._greet(c, k)
@@ -719,7 +748,23 @@ export class Giants {
       Math.hypot(o.sx - c.sx, o.sz - c.sz) < (o.size + c.size) * 0.3 && Math.hypot(p.x - o.sx, p.z - o.sz) < d)
   }
 
-  /** One live tick: a fright, a cower or a munch runs to its end, then back to its round, or to her hand if there is more in it; coming to her hand, it walks up to `stand` of her and takes what is within its reach. A player lost (gone from the room, past FORGET_M, above ABOVE_M, or a peer's anchor stale) is forgotten. */
+  /** One tick of the chase of the player `p`, `d` off: a swing runs out, its blow landing BLOW_AT through if she is still in reach; else it swings at her within REACH_M or goes after her. */
+  _hunt(c, k, p, d) {
+    if (c.state === 'swing') {
+      c.aim = Math.atan2(-(p.z - c.sz), p.x - c.sx)
+      this._turn(c)
+      if (k === c.blowTick && c.live.by === null && d <= REACH_M + SLACK_M) this.owed.push({ hp: BLOW, x: c.sx, z: c.sz })
+      if (k >= c.end) this._chase(c, k)
+    } else if (d <= REACH_M) {
+      const n = ticksOf(this.durations.threaten / SWING_RATE)
+      c.state = 'swing'
+      c.end = k + n
+      c.blowTick = k + Math.round(n * BLOW_AT)
+      this._play(c, 'threaten', k, 0)
+    } else this._go(c, p.x, p.z, STOMP_SPEED, k)
+  }
+
+  /** One live tick: a fright, a cower or a munch runs to its end, then back to its round, to its chase, or to her hand if there is more in it; the tall one hunts her; coming to her hand, it walks up to `stand` of her and takes what is within its reach. A player lost (gone from the room, past FORGET_M, above ABOVE_M, or a peer's anchor stale) is forgotten. */
   _stepLive(c, k) {
     const live = c.live, mine = live.by === null
     const p = this._player(live.by)
@@ -732,7 +777,10 @@ export class Giants {
       if (k >= c.end - ticksOf(FLEE_S)) this._go(c, ...c.m.cells[c.to], STOMP_SPEED, k)
       else if (p !== null) { c.aim = Math.atan2(-(p.z - c.sz), p.x - c.sx); this._turn(c) }
     } else if (c.state === 'cower') {
-      if (k >= c.end) { this._unlive(c, k); return }
+      if (k >= c.end) {
+        if (c.to !== 1 || !near) { this._unlive(c, k); return }
+        this._chase(c, k)
+      }
     } else if (mine && this.dread && d <= DREAD_M) {
       this._fright(c, k)
       return
@@ -742,8 +790,12 @@ export class Giants {
         c.hand = NONE
         if (!mine) { this._play(c, 'idle', k, 0); c.state = 'greet' } else if (near && this._food(c) !== null) { this._greet(c, k); this._owe(c, k, 'greet') } else { this._unlive(c, k); return }
       }
+    } else if (!near) {
+      this._unlive(c, k)
+      return
+    } else if (!c.shy) {
+      this._hunt(c, k, p, d)
     } else {
-      if (!near) { this._unlive(c, k); return }
       if (mine) {
         const food = this._food(c)
         if (food !== null) c.foodAt = k

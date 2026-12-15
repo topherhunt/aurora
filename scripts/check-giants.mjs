@@ -3,15 +3,15 @@
 //   node scripts/check-giants.mjs
 //
 // Three to a labyrinth, one a metre over the posts and two half as tall. The round: from the middle through every cell and back,
-// closed-form, the same on two clients at two frame rates, never out of the maze, carrots picked, carried and munched on it.
-// Her: seen ahead within NOTICE_M, not behind, not high on a tower, not through a wall. With food in her hand it comes to be
-// fed and munches what it takes; empty-handed she is screamed at, at most once in SCREAM_EVERY_S, what it holds dropped, and fled.
-// A spider, a flare and her sword frighten it whatever she holds. The room: an anchor a second while live, and a peer that hears
-// them has the giant doing the same.
+// closed-form, the same on two clients at two frame rates, never out of the maze. Her: seen ahead within NOTICE_M, not behind,
+// not high on a tower. The tall one never holds, eats or comes to be fed: it chases and strikes her until a flare, a spider or her
+// sword scares it. The half-sized pick, carry and munch carrots, do not see her through a wall, come to be fed the food in her hand,
+// and at her empty-handed scream, at most once in SCREAM_EVERY_S, drop what they hold and flee. The room: an anchor a second while
+// live, and a peer that hears them has the giant doing the same.
 
 import * as THREE from 'three'
 import { Labyrinths, POST_HEIGHT } from '../src/v2/layers/labyrinths.js'
-import { Giants, roundOf, roundAt, ROUND_SPEED, STOMP_SPEED, HEIGHT_M, SIZES, MUSHROOM, NONE, NOTICE_M, FORGET_M, ABOVE_M, ANCHOR_S, NOTICE_HALF, SCARE_M, COWER_S, FLEE_S, STARTLE_S, DREAD_M, SCREAM_EVERY_S, MUNCH_S, PICK_S, FED_S, PATIENCE_S, reachOf, standOf } from '../src/v2/render/giants.js'
+import { Giants, roundOf, roundAt, ROUND_SPEED, STOMP_SPEED, HEIGHT_M, SIZES, REACH_M, BLOW, MUSHROOM, NONE, NOTICE_M, FORGET_M, ABOVE_M, ANCHOR_S, NOTICE_HALF, SCARE_M, COWER_S, FLEE_S, STARTLE_S, DREAD_M, SCREAM_EVERY_S, MUNCH_S, PICK_S, FED_S, PATIENCE_S, reachOf, standOf } from '../src/v2/render/giants.js'
 import { CRITTER_GLB } from '../src/v2/render/critters.js'
 import { LOD_TIERS } from '../src/v2/render/snowmen.js'
 import { setPuppetMode } from '../src/v2/render/baked-puppet.js'
@@ -125,7 +125,7 @@ const anchorsOf = (list, c, mode) => list.filter((x) => x[0] === c.key && x[7] =
 
 console.log('the round')
 {
-  const round = roundOf(m, 12345)
+  const round = roundOf(m, 12345, true)
   const n = round.xs.length - 1
   const at = (id) => (id === total ? m.middle : m.cells[id])
   const visited = new Set()
@@ -146,9 +146,11 @@ console.log('the round')
   }
   check(out === 0 && fast === 0, 'its whole length inside the outer wall, at its walking pace', `${out} out, ${fast} too fast, ${(round.length / 60).toFixed(1)} min long`)
   const runs = (act) => round.acts.filter((a, i) => a === act && round.since[i] !== round.since[i - 1]).length
-  check(runs('pick') > 10 && runs('pick') === runs('munch'), 'it picks carrots all along it, and munches each', `${runs('pick')} picked, ${runs('munch')} munched, ${(round.length / runs('pick')).toFixed(0)} s apart`)
+  check(runs('pick') > 10 && runs('pick') === runs('munch'), 'a shy one picks carrots all along it, and munches each', `${runs('pick')} picked, ${runs('munch')} munched, ${(round.length / runs('pick')).toFixed(0)} s apart`)
   check(moved === 0 && unheld === 0, 'standing for each, its fist full through every munch')
   check(held / (round.length * 4) > 0.25 && round.holds[0] === NONE && round.acts[n - 1] !== 'pick', 'a carrot in its fist a good part of it, and none where the round closes', `${((held / (round.length * 4)) * 100).toFixed(0)}%`)
+  const tall = roundOf(m, 12345, false), stood = new Set(tall.xs.map((x, i) => `${x},${tall.zs[i]}`))
+  check(m.cells.every((c) => stood.has(`${c[0]},${c[1]}`)) && tall.holds.every((h) => h === NONE) && tall.acts.every((a) => a === 'walk' || a === 'idle'), 'the tall one stands in every cell too, and never picks, holds or munches', [...new Set(tall.acts)].join(' '))
 }
 
 console.log('\nthe bodies')
@@ -165,18 +167,18 @@ console.log('\nthe bodies')
 console.log('\nthe room clock')
 {
   const a = make(), b = make()
-  let apart = 0, fists = 0
+  let apart = 0, fists = 0, tall = 0
   const ta = new Map()
   step(a, 1000, 1180, 60, FAR, { each: () => { for (let i = 0; i < 3; i++) { const c = giantOf(a, i); ta.set(`${i},${c.rec.tick}`, [c.sx, c.sz, c.hand, c.clip, c.stepStart]) } } })
-  step(b, 1000, 1180, 23, FAR, { each: () => { for (let i = 0; i < 3; i++) { const c = giantOf(b, i), o = ta.get(`${i},${c.rec.tick}`); if (c.hand !== NONE) fists++; if (!o || Math.hypot(o[0] - c.sx, o[1] - c.sz) > 1e-9 || o[2] !== c.hand || o[3] !== c.clip || o[4] !== c.stepStart) apart++ } } })
-  check(apart === 0 && fists > 0, 'two clients at 60 and 23 fps have all three at one pose, in one clip from one tick, holding the same, for 180 s', `${apart} apart`)
+  step(b, 1000, 1180, 23, FAR, { each: () => { for (let i = 0; i < 3; i++) { const c = giantOf(b, i), o = ta.get(`${i},${c.rec.tick}`); if (c.hand !== NONE) { if (i === 0) tall++; else fists++ } if (!o || Math.hypot(o[0] - c.sx, o[1] - c.sz) > 1e-9 || o[2] !== c.hand || o[3] !== c.clip || o[4] !== c.stepStart) apart++ } } })
+  check(apart === 0 && fists > 0 && tall === 0, 'two clients at 60 and 23 fps have all three at one pose, in one clip from one tick, holding the same, the tall one nothing, for 180 s', `${apart} apart`)
   const late = make()
   step(late, 1180, 1180, 60)
   const same = [0, 1, 2].every((i) => { const x = giantOf(late, i), y = giantOf(b, i); return x.clip === y.clip && x.hand === y.hand && Math.abs(x.stepStart - y.stepStart) <= 1 && Math.hypot(x.sx - y.sx, x.sz - y.sz) < 0.1 })
   check(same, 'and one that comes in late has them so too')
 }
 
-console.log('\nits carrot')
+console.log('\na shy one\'s carrot')
 {
   const { g, c, t } = when(1, (c) => c.state === 'round' && c.hand !== NONE && c.clip === 'walk')
   // Her head near enough to draw it, up where it does not look.
@@ -194,29 +196,112 @@ console.log('\nits carrot')
 }
 
 console.log('\nseeing her')
+// Four ticks from `t` of her kept `d` off it at that bearing as it walks and turns, `up` above her standing head.
+const kept = (g, c, t, side, d, off = 0, up = 0) => {
+  for (let i = 1; i <= 4; i++) { const at = herAt(c, side, d, off); at[1] += up; step(g, t + i * 0.05, t + i * 0.05, 20, at) }
+}
 for (const i of [0, 1]) {
-  const who = i === 0 ? 'the tall one' : 'a half-sized one'
+  const who = i === 0 ? 'the tall one' : 'a half-sized one', seen = i === 0 ? 'chase' : 'flee'
   for (const [side, off, label] of [[-1, 0, 'behind it'], [1, NOTICE_HALF + 0.15, 'off to its left'], [1, -NOTICE_HALF - 0.15, 'off to its right']]) {
     const { g, c, t } = when(i, open(5, side, off))
-    step(g, t, t, 20, herAt(c, side, 5, off))
+    kept(g, c, t, side, 5, off)
     check(c.state === 'round', `${who}: 5 m ${label}, she is not seen`, c.state)
   }
   const a = when(i, open(NOTICE_M - 3))
-  step(a.g, a.t, a.t, 20, herAt(a.c, 1, NOTICE_M + 1))
+  kept(a.g, a.c, a.t, 1, NOTICE_M + 1)
   check(a.c.state === 'round', `${who}: ${NOTICE_M + 1} m dead ahead, nor there`, a.c.state)
-  const high = herAt(a.c, 1, NOTICE_M - 3)
-  high[1] = ABOVE_M + 2
-  step(a.g, a.t + 0.05, a.t + 0.05, 20, high)
-  check(a.c.state === 'round', `${who}: nor ahead of it but ${ABOVE_M + 2} m up a tower`, a.c.state)
-  step(a.g, a.t + 0.1, a.t + 0.15, 20, herAt(a.c, 1, NOTICE_M - 3))
-  check(a.c.state === 'flee', `${who}: ${NOTICE_M - 3} m ahead in the open, she is`, a.c.state)
+  kept(a.g, a.c, a.t + 0.2, 1, NOTICE_M - 3, 0, ABOVE_M)
+  check(a.c.state === 'round', `${who}: nor ahead of it but ${ABOVE_M} m up a tower`, a.c.state)
+  const o = when(i, open(NOTICE_M - 3))
+  kept(o.g, o.c, o.t, 1, NOTICE_M - 3)
+  check(o.c.state === seen, `${who}: ${NOTICE_M - 3} m ahead in the open, she is`, o.c.state)
   const b = when(i, (c) => { const h = herAt(c, 1, 6); return c.clip === 'walk' && labyrinths.nodeAt(site, h[0], h[2]) !== -1 && !labyrinths.wallAt(h[0], h[2]) && walled(c.sx + Math.cos(c.sh) * 1.5, c.sz - Math.sin(c.sh) * 1.5, c.sx + Math.cos(c.sh) * 4.5, c.sz - Math.sin(c.sh) * 4.5) })
-  // Crouched at the palisade's foot, its eyes 4.5 m up do not look down over a 4 m post onto her either.
-  step(b.g, b.t, b.t, 20, herAt(b.c, 1, 6))
-  check(b.c.state === 'round', `${who}: 6 m ahead behind a palisade, she is not`, b.c.state)
+  step(b.g, b.t, b.t + 0.15, 20, herAt(b.c, 1, 6))
+  check(b.c.state === (i === 0 ? 'chase' : 'round'), `${who}: 6 m ahead behind a palisade, she is ${i === 0 ? 'too, over its top' : 'not'}`, b.c.state)
 }
 
-console.log('\nempty-handed')
+console.log('\nthe tall one after her')
+{
+  // She stands in the open with a carrot held out, a mushroom by it: it wants neither.
+  const { g, c, t } = when(0, open(NOTICE_M - 4))
+  const her = herAt(c, 1, NOTICE_M - 4)
+  const lures = [lure('carrot', her), lure('mushroom', her)]
+  const states = new Set()
+  let out = 0, fast = 0, px = c.sx, pz = c.sz, pk = c.rec.tick, blows = 0, elsewhere = 0, anchors = 0, fists = 0, swungAt = -1
+  step(g, t, t + 0.1, 20, her, { lures })
+  step(g, t + 0.15, t + 60, 20, her, { lures, each: (u) => {
+    if (nodeOf(c) === -1) out++
+    if (Math.hypot(c.sx - px, c.sz - pz) > (STOMP_SPEED * (c.rec.tick - pk)) / 20 + 1e-6) fast++
+    px = c.sx; pz = c.sz; pk = c.rec.tick
+    states.add(c.state)
+    if (c.hand !== NONE) fists++
+    if (c.state === 'swing' && swungAt < 0) swungAt = u - t
+    for (const b of g.drainBlows()) { blows++; if (b.hp !== BLOW || b.x !== c.sx || b.z !== c.sz) elsewhere++ }
+    anchors += g.pending().filter((a) => a[0] === c.key && (a[7] === 'chase' || a[7] === 'swing')).length
+  } })
+  check([...states].sort().join() === 'chase,swing' && fists === 0 && g.voices([]).length === 0, 'a carrot and a mushroom held out to it, it only chases and swings, its fist empty', [...states].join(' '))
+  check(swungAt > 0 && out === 0 && fast === 0, `it reaches her inside the maze at no more than ${STOMP_SPEED} m/s`, `${swungAt.toFixed(1)} s, ${out} out, ${fast} too fast`)
+  check(blows >= 10 && elsewhere === 0 && Math.hypot(c.sx - her[0], c.sz - her[2]) <= REACH_M + 0.05, `its blows land on her, ${BLOW} HP each, from where it stands`, `${blows} in 60 s`)
+  check(anchors >= 55 / ANCHOR_S, 'an anchor a second as it goes', `${anchors} in 60 s`)
+  step(g, t + 60.05, t + 61, 20)
+  check(c.state === 'back' && anchorsOf(g.pending(), c, 'rejoin').length === 1, `past ${FORGET_M} m she is forgotten, a rejoin owed`, c.state)
+  let t1 = t + 61
+  while (c.state !== 'round' && t1 < t + 600) { t1 += 0.5; step(g, t1, t1 + 0.45, 20) }
+  check(c.state === 'round', 'and it walks back to its round', c.state)
+
+  // Step back as it swings and the blow misses.
+  const miss = when(0, open(NOTICE_M - 4)), at = herAt(miss.c, 1, NOTICE_M - 4)
+  let u = miss.t
+  while (miss.c.state !== 'swing') { u += 0.05; step(miss.g, u, u, 20, at) }
+  const off = herAt(miss.c, 1, REACH_M + 2)
+  while (miss.c.state === 'swing') { u += 0.05; step(miss.g, u, u, 20, off) }
+  check(miss.g.drainBlows().length === 0 && miss.c.state === 'chase', 'she steps out of its reach as it swings: no blow lands, and it comes on', miss.c.state)
+}
+{
+  // The flare: it cowers, harmless, then comes on again if she is near, else goes back to its round.
+  const { g, c, t } = when(0, open(NOTICE_M - 4))
+  const her = herAt(c, 1, NOTICE_M - 4)
+  step(g, t, t + 0.2, 20, her)
+  g.pending()
+  const n = g.scare(her[0], her[2]), said = g.voices([]), owed = anchorsOf(g.pending(), c, 'cower')[0]
+  check(n === 1 && c.state === 'cower' && said.length === 1 && said[0].rule === 'giantScream' && said[0].rate < 0.5 && owed?.[12] === 1, 'a flare stops its chase: it cowers, screaming deep, its anchor telling it will chase again', c.state)
+  const x0 = c.sx, z0 = c.sz
+  step(g, t + 0.25, t + COWER_S - 0.5, 20, her)
+  check(c.state === 'cower' && Math.hypot(c.sx - x0, c.sz - z0) < 1e-9 && g.drainBlows().length === 0, `for ${COWER_S} s it holds where it crouches, harmless`, c.state)
+  step(g, t + COWER_S - 0.45, t + COWER_S + 1, 20, her)
+  check(c.state === 'chase' || c.state === 'swing', 'then, she still near, it takes up its chase', c.state)
+  const b = when(0, open(5))
+  b.g.scare(b.c.sx, b.c.sz)
+  step(b.g, b.t + 0.05, b.t + COWER_S + 0.5, 20)
+  check(b.c.state === 'back', 'one scared on its round, she far, walks back to it', b.c.state)
+}
+{
+  // Her spider and her sword: it flees at once, crying out every time.
+  const { g, c, t } = when(0, open(NOTICE_M - 2))
+  g.dread = true
+  step(g, t, t + 0.1, 20, herAt(c, 1, NOTICE_M - 2))
+  check(c.state === 'chase', `her spider ${NOTICE_M - 2} m off, it comes on`, c.state)
+  const cries = []
+  let blows = 0, u = t + 0.1
+  for (let i = 0; i < 2; i++) {
+    while (c.state !== 'chase') { u += 0.05; step(g, u, u, 20, herAt(c, 1, DREAD_M + 2)) }
+    const her = herAt(c, 1, DREAD_M - 1)
+    u += 0.05
+    step(g, u, u + 0.1, 20, her)
+    cries.push(...g.voices([]).map((v) => `${c.state} ${c.clip} ${v.sound}`))
+    step(g, u + 0.15, u + FLEE_S - 0.3, 20, her, { each: () => { blows += g.drainBlows().length } })
+    u += FLEE_S - 0.3
+    if (i === 0) check(c.state === 'flee' && Math.hypot(c.sx - her[0], c.sz - her[2]) > DREAD_M, `for ${FLEE_S} s it runs from her`, `${Math.hypot(c.sx - her[0], c.sz - her[2]).toFixed(1)} m off`)
+  }
+  check(cries.length === 2 && cries.every((s) => s === 'flee walk leafkinScream') && blows === 0, `within ${DREAD_M} m it bellows and flees, harmless, as often as she does it`, cries.join(', '))
+  const s = when(0, open(NOTICE_M - 4)), at = herAt(s.c, 1, NOTICE_M - 4)
+  step(s.g, s.t, s.t + 0.2, 20, at)
+  s.g.cut([{ x: s.c.x + 0.3, y: s.c.y + 1.5, z: s.c.z }], s.t + 0.2)
+  const cry = s.g.voices([])
+  check(s.c.state === 'flee' && cry.length === 1 && cry[0].sound === 'humanScreamMan2' && anchorsOf(s.g.pending(), s.c, 'wound').length === 1, 'cut as it chases her, it cries out in pain and flees, a wound anchor owed', s.c.state)
+}
+
+console.log('\na shy one, her hands empty')
 {
   const { g, c, t } = when(1, (c) => c.state === 'round' && c.hand !== NONE && open(NOTICE_M - 4)(c))
   const her = herAt(c, 1, NOTICE_M - 4)
@@ -237,7 +322,7 @@ console.log('\nempty-handed')
   const offs = []
   let seen = 0
   for (let n = 0; n < 12; n++) {
-    const f = when(n % 3, open(NOTICE_M - 4), 2000 + 170 * n), at = herAt(f.c, 1, NOTICE_M - 4)
+    const f = when(1 + (n % 2), open(NOTICE_M - 4), 2000 + 170 * n), at = herAt(f.c, 1, NOTICE_M - 4)
     step(f.g, f.t, f.t + STARTLE_S + FLEE_S - 0.2, 20, at)
     offs.push(Math.hypot(f.c.sx - at[0], f.c.sz - at[2]))
     if (!walled(f.c.sx, f.c.sz, at[0], at[2])) seen++
@@ -253,7 +338,7 @@ console.log('\nempty-handed')
   check(c.state === 'round' && backOut === 0, 'walking inside the maze', `${(t1 - t).toFixed(0)} s after the scream`)
 
   // Seen again and again, each giant screams but once in SCREAM_EVERY_S.
-  const s = when(0, open(NOTICE_M - 4))
+  const s = when(1, open(NOTICE_M - 4))
   const cries = []
   let frights = 0
   for (let u = s.t; u < s.t + 4 * SCREAM_EVERY_S; u += 0.05) {
@@ -266,9 +351,9 @@ console.log('\nempty-handed')
   check(frights > cries.length && cries.length >= 3 && gap >= SCREAM_EVERY_S - 0.1, `frightened over and over, it screams no oftener than every ${SCREAM_EVERY_S} s`, `${frights} frights, ${cries.length} screams, ${gap.toFixed(0)} s apart at the least`)
 }
 
-console.log('\nwith food in her hand')
-for (const [i, kind] of [[0, 'carrot'], [1, 'mushroom']]) {
-  const who = i === 0 ? 'the tall one' : 'a half-sized one'
+console.log('\na shy one, food in her hand')
+for (const [i, kind] of [[1, 'carrot'], [2, 'mushroom']]) {
+  const who = i === 1 ? 'the one' : 'the other'
   const { g, c, t } = when(i, open(NOTICE_M - 3))
   const her = herAt(c, 1, NOTICE_M - 3)
   // Held to her chest, then out to it.
@@ -310,7 +395,7 @@ for (const [i, kind] of [[0, 'carrot'], [1, 'mushroom']]) {
 }
 {
   // A peer's carrot is not hers; two within reach of one carrot take it once.
-  const { g, c, t } = when(0, open(NOTICE_M - 3))
+  const { g, c, t } = when(1, open(NOTICE_M - 3))
   const her = herAt(c, 1, NOTICE_M - 3)
   step(g, t, t + 0.1, 20, her, { lures: [{ ...lure('carrot', her), by: 'client-7' }] })
   check(c.state === 'flee', "a peer's carrot beside her does not make it friendly to her", c.state)
@@ -326,9 +411,9 @@ for (const [i, kind] of [[0, 'carrot'], [1, 'mushroom']]) {
   check(taken === 1 && pair.filter((q) => q.state === 'munch').length === 1, 'two giants reaching for one carrot: one has it', `${taken}`)
 }
 
-console.log('\nher spider, a flare, her sword')
+console.log('\na shy one: her spider, a flare, her sword')
 {
-  const a = when(0, open(DREAD_M + 2))
+  const a = when(1, open(DREAD_M + 2))
   const far = herAt(a.c, 1, DREAD_M + 2)
   a.g.dread = true
   step(a.g, a.t, a.t + 0.05, 20, far, { lures: [lure('carrot', far)] })
@@ -337,23 +422,23 @@ console.log('\nher spider, a flare, her sword')
   step(a.g, a.t + 0.1, a.t + 0.15, 20, near, { lures: [lure('carrot', near)] })
   check(a.c.state === 'flee', `within ${DREAD_M} m it flees the spider, carrot or no`, a.c.state)
 
-  const lit = when(0, open(5, -1))
+  const lit = when(1, open(5, -1))
   lit.g.dread = lit.g.glow = true
   step(lit.g, lit.t, lit.t + 0.05, 20, herAt(lit.c, -1, 5))
   check(lit.c.state === 'flee', 'a lit lantern behind it is seen', lit.c.state)
 
-  const b = when(0, (c) => c.hand !== NONE && c.clip === 'walk')
+  const b = when(1, (c) => c.hand !== NONE && c.clip === 'walk')
   const x0 = b.c.sx, z0 = b.c.sz
   check(b.g.scare(x0 + SCARE_M + 1, z0) === 0 && b.g.scare(x0 + SCARE_M - 1, z0) === 1 && b.c.state === 'cower' && b.c.clip === 'cower' && b.c.hand === NONE, `a flare past ${SCARE_M} m is ignored; one nearer sets it cowering, its carrot dropped`, b.c.state)
   const said = b.g.voices([]), owed = anchorsOf(b.g.pending(), b.c, 'cower')[0]
-  check(said.length === 1 && said[0].sound === 'leafkinScream' && said[0].rate < 0.5, "it screams the leafkin's scream, deepened", JSON.stringify(said[0]))
+  check(said.length === 1 && said[0].sound === 'leafkinScream' && said[0].rate < 0.6, "it screams the leafkin's scream, deepened", JSON.stringify(said[0]))
   check(owed !== undefined && Math.abs(owed[9] - (owed[1] + COWER_S)) < 0.06, 'a cower anchor owed, carrying its end')
   step(b.g, b.t + 0.05, b.t + COWER_S - 0.5, 20)
   check(b.c.state === 'cower' && Math.hypot(b.c.sx - x0, b.c.sz - z0) < 1e-9 && b.g.scare(x0, z0) === 0, `for ${COWER_S} s it holds where it crouches, and a second flare is nothing`, b.c.state)
   step(b.g, b.t + COWER_S - 0.45, b.t + COWER_S + 0.5, 20)
   check(b.c.state === 'back', 'and after it, walks back to its round', b.c.state)
 
-  const s = when(0, open(5))
+  const s = when(1, open(5))
   s.g.cut([{ x: s.c.x + HEIGHT_M, y: s.c.y + 1, z: s.c.z }], s.t)
   check(s.c.state === 'round' && s.g.voices([]).length === 0, 'a swing that misses it is nothing', s.c.state)
   s.g.cut([{ x: s.c.x + 0.3, y: s.c.y + 1.5, z: s.c.z }], s.t)
@@ -393,7 +478,7 @@ console.log('\nthe room')
     check(want.every((s) => states.has(s)) && apart === 0 && odd / n < 0.08, `${label}: a peer has it the same`, `${[...states].join(' ')}, ${apart} ticks apart, ${odd} of ${n} in another clip or fist`)
     check(mine.length > 0 && mine.join() === heard.join(), `${label}: and hears the same`, `${mine.join(' ')} | ${heard.join(' ')}`)
   }
-  follow(0, 'frightened', { secs: 25 }, ['flee', 'back'])
+  follow(1, 'frightened', { secs: 25 }, ['flee', 'back'])
   follow(1, 'fed', { secs: 30, hold: (s, c, her) => {
     if (s > 10) return null
     const at = lure('mushroom', her), d = Math.hypot(c.sx - her[0], c.sz - her[2])
@@ -402,8 +487,11 @@ console.log('\nthe room')
   } }, ['greet', 'munch', 'back'])
   let shot = false
   follow(2, 'a flare', { secs: 20, hold: (s, c, her) => lure('carrot', her), act: (g, c, s) => { if (s > 2 && !shot) { shot = true; g.scare(c.sx, c.sz) } } }, ['greet', 'cower'])
+  let cowed = false
+  follow(0, 'the tall one, flared in its chase', { secs: 34, act: (g, c, s) => { if (s > 12 && !cowed) { cowed = true; g.scare(c.sx, c.sz) } } }, ['chase', 'swing', 'cower'])
+  follow(0, 'the tall one, shown a spider', { secs: 12, act: (g, c, s) => { g.dread = s > 2 } }, ['chase', 'flee'])
   let hit = false
-  follow(0, 'her sword', { secs: 16, hold: (s, c, her) => lure('carrot', her), act: (g, c, s, u) => { if (s > 2 && !hit) { hit = true; g.cut([{ x: c.x, y: c.y + 1, z: c.z }], u) } } }, ['greet', 'flee'])
+  follow(1, 'her sword', { secs: 16, hold: (s, c, her) => lure('carrot', her), act: (g, c, s, u) => { if (s > 2 && !hit) { hit = true; g.cut([{ x: c.x, y: c.y + 1, z: c.z }], u) } } }, ['greet', 'flee'])
 
   // A joiner told of an old scream does not hear it.
   const j = make()

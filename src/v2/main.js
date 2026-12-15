@@ -10361,6 +10361,7 @@ function stepOverworld(dt, now) {
     giants.glow = herLantern
     stepAnimal('snowmen', () => giants.update(headTmp.x, headTmp.y, headTmp.z, clock.seconds, peerHeadsNow(), dt, lures, feedGiant))
     if (blades.length > 0) giants.cut(blades, clock.seconds)
+    for (const b of giants.drainBlows()) harm(b.hp, 'the green giant', { x: b.x, z: b.z })
   }
   // The bone drakes of the overworld, or of her cave, where it is always night. Indoors her eye wakes none.
   if (boneDrakes) {
