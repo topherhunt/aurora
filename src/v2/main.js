@@ -9216,7 +9216,7 @@ function aimTeleport(origin, dir) {
   // the end -- so stone over either is headroom, not a wall.
   // A door's landing is always one: the blink takes her through it.
   const lands = (h) => (onWater || h.y <= feet.y || walk.slopeAt(h.x, h.z, undefined, h.y) <= TELEPORT_MAX_SLOPE) &&
-    !walk.obstacleAt(h.x, h.z, teleportObstacle) && player.pathClear(feet.x, feet.z, h.x, h.z, feet.y)
+    !walk.obstacleAt(h.x, h.z, teleportObstacle) && player.pathFrom(feet.x, feet.z, h.x, h.z, feet.y)
   // The lob stops AT a wall or a table's edge, where her shoulder never fits: refused there, the landing slides back toward her, up to TELEPORT_SNAP, to the first spot that lands.
   const settle = () => {
     if (lands(hit)) return true

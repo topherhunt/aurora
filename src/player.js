@@ -138,6 +138,9 @@ const UP = new THREE.Vector3(0, 1, 0)
 const PATH_STEP = 0.3
 // Her shoulder ring's share in pathClear: a table's BLOCK stone at full ring eats most of a metre-wide aisle, and walking keeps the full ring.
 const PATH_SHOULDER = 0.5
+// pathFrom's fan: bearings round her (half a degree: 3 cm wide at the 6 m teleport), and how far her feet may drift before it is walked again.
+const FAN_BEARINGS = 720
+const FAN_SLOP = 0.05
 // Fraction of her pace she sidles along a trunk or a wall she walks straight
 // into, rather than stopping dead at it (_along).
 const SIDLE = 0.3
@@ -223,6 +226,7 @@ export class Player {
    */
   setGround(terrainHeight) {
     this.th = terrainHeight
+    this._fan = null
     this.obstacles = typeof terrainHeight.obstacleAt === 'function' ? terrainHeight : null
     this.capsule = typeof terrainHeight.fits === 'function' ? terrainHeight : null
     this.water = typeof terrainHeight.waterAt === 'function' ? terrainHeight : null
@@ -1118,10 +1122,78 @@ export class Player {
     return !leaving
   }
 
+  /**
+   * pathClear from where she stands, which the teleport aim asks every frame. In a cave (solidAt), whose stone never moves, the ground and
+   * the capsule along each of FAN_BEARINGS are walked once at PATH_STEP and kept until her feet drift FAN_SLOP; a line is read off its
+   * nearest bearing, trunks and bodies asked live, and the last part-step to (x1, z1) walked live. Elsewhere boats and streamed rock
+   * move the stone, so it is pathClear.
+   */
+  pathFrom(x0, z0, x1, z1, y0) {
+    const len = Math.hypot(x1 - x0, z1 - z0)
+    if (typeof this.th.solidAt !== 'function' || len < PATH_STEP) return this.pathClear(x0, z0, x1, z1, y0)
+    let f = this._fan
+    if (f === null || f.scale !== this.scale || Math.abs(x0 - f.x) > FAN_SLOP || Math.abs(z0 - f.z) > FAN_SLOP || Math.abs(y0 - f.y0) > FAN_SLOP) {
+      const y = this.th.heightAt(x0, z0, y0)
+      f = this._fan = { x: x0, z: z0, y0, scale: this.scale, y, fits: this._fits(x0, z0, y, y), rays: new Array(FAN_BEARINGS).fill(null) }
+    }
+    const b = ((Math.round((Math.atan2(z1 - z0, x1 - x0) / (2 * Math.PI)) * FAN_BEARINGS) % FAN_BEARINGS) + FAN_BEARINGS) % FAN_BEARINGS
+    const m = Math.floor(len / PATH_STEP)
+    const r = this._fanRay(f, b, m)
+    let leaving = this._trunkAt(f.x, f.z) || !f.fits
+    for (let i = 1; i <= m; i++) {
+      if (r.walls[i] === 1 && !leaving) return false
+      if (this._trunkAt(f.x + r.dx * i, f.z + r.dz * i) || r.fits[i] === 0) {
+        if (!leaving) return false
+      } else leaving = false
+    }
+    const xm = f.x + r.dx * m, zm = f.z + r.dz * m, y = r.y[m], dist = Math.hypot(x1 - xm, z1 - zm)
+    let h = y
+    if (dist > 1e-6) {
+      h = this._walkable(xm, zm, y, x1 - xm, z1 - zm, dist)
+      if (Number.isNaN(h)) {
+        if (!leaving) return false
+        h = this.th.heightAt(x1, z1, y)
+      }
+    }
+    return !this._blocked(x1, z1, y, h)
+  }
+
+  // Bearing `b` of fan `f` walked out to point `m`: per point its foot height `y`, `walls` 1 where the step onto it fails _walkable, `fits` 1 where her capsule fits there.
+  _fanRay(f, b, m) {
+    let r = f.rays[b]
+    if (r === null) {
+      const a = (b / FAN_BEARINGS) * 2 * Math.PI
+      r = f.rays[b] = { dx: Math.cos(a) * PATH_STEP, dz: Math.sin(a) * PATH_STEP, n: 1, y: new Float32Array(16), walls: new Uint8Array(16), fits: new Uint8Array(16) }
+      r.y[0] = f.y
+    }
+    if (m >= r.y.length) {
+      const cap = Math.max(m + 1, r.y.length * 2), y = new Float32Array(cap), walls = new Uint8Array(cap), fits = new Uint8Array(cap)
+      y.set(r.y); walls.set(r.walls); fits.set(r.fits)
+      Object.assign(r, { y, walls, fits })
+    }
+    for (let i = r.n; i <= m; i++) {
+      const x = f.x + r.dx * (i - 1), z = f.z + r.dz * (i - 1), y = r.y[i - 1]
+      let h = this._walkable(x, z, y, r.dx, r.dz, PATH_STEP)
+      r.walls[i] = Number.isNaN(h) ? 1 : 0
+      if (Number.isNaN(h)) h = this.th.heightAt(x + r.dx, z + r.dz, y)
+      r.y[i] = h
+      r.fits[i] = this._fits(x + r.dx, z + r.dz, y, h) ? 1 : 0
+    }
+    r.n = Math.max(r.n, m + 1)
+    return r
+  }
+
   // Whether (x, z) is in a trunk or a body, or her capsule there (PATH_SHOULDER of her ring) with feet at the higher of `y` and `h` meets stone.
   _blocked(x, z, y, h) {
-    return !!(this.obstacles && this.obstacles.obstacleAt(x, z, this._obstacle)) ||
-      !!(this.capsule && !this.capsule.fits(x, z, y > h ? y : h, null, this.capsule.radius * PATH_SHOULDER))
+    return this._trunkAt(x, z) || !this._fits(x, z, y, h)
+  }
+
+  _trunkAt(x, z) {
+    return !!(this.obstacles && this.obstacles.obstacleAt(x, z, this._obstacle))
+  }
+
+  _fits(x, z, y, h) {
+    return !this.capsule || this.capsule.fits(x, z, y > h ? y : h, null, this.capsule.radius * PATH_SHOULDER)
   }
 
   /**

@@ -18,7 +18,7 @@ import { Surface } from '../caves/surface.js'
 import { veinList } from '../caves/veins.js'
 import { VeinLayer } from './veins.js'
 import { CaveSpiders } from './cave-spiders.js'
-import { dropsTier } from '../caves/stream.js'
+import { dropsTier, DROP_M } from '../caves/stream.js'
 import { CHUNK, LODS, CULL_M, drawnLod, drawnRegions, chunkGap, lightsIn, rockAt, ROCK_AT } from '../caves/mesh.js'
 import { shoreMesh, streamMesh } from '../caves/water.js'
 import { WATER, RIPPLE_GLSL } from '../../water.js'
@@ -441,6 +441,13 @@ const DRIP_SEED = 150552
 const PICK_STEP = 2
 // Metres her eye moves before the worker hears where she is (stream.js FETCH_M is the slack it has to keep up).
 const STREAM_STEP = 4
+// The chunk gaps where a drawn tier changes or one is dropped (drawnLod, dropsTier). A gap moves no faster than her eye, so a chunk is looked at again only once the eye has travelled as far as its nearest edge.
+const TIER_EDGES = [...LODS.map((l) => l.to), ...LODS.slice(0, -1).map((l) => l.to + DROP_M)]
+function edgeSlack(d) {
+  let s = Infinity
+  for (const e of TIER_EDGES) s = Math.min(s, Math.abs(d - e))
+  return s
+}
 // Texels of each variant's column in the card atlas.
 const CARD_W = 32, CARD_H = 64
 // `seed`'s dripstone, or with `coarse` every other side and ring of the same vertices (about 120 triangles): its far mesh rung, the same shape.
@@ -551,8 +558,8 @@ export class CaveRoom {
     this.rockCardMaterial = new THREE.ShaderMaterial({ uniforms: this.mushUniforms, vertexShader: VERT, fragmentShader: FRAG, defines: { INSTANCED: '', STONE: '', ROCKCARD: '', PICTURE: '' }, side: THREE.DoubleSide })
     this.mushCardMaterial = new THREE.ShaderMaterial({ uniforms: this.mushUniforms, vertexShader: VERT, fragmentShader: FRAG, defines: { INSTANCED: '', CARD: '', MUSHCARD: '', PICTURE: '' }, side: THREE.DoubleSide })
     this.fernCardMaterial = new THREE.ShaderMaterial({ uniforms: this.mushUniforms, vertexShader: VERT, fragmentShader: FRAG, defines: { INSTANCED: '', CARD: '', FOLIAGE: '', PICTURE: '' }, side: THREE.DoubleSide })
-    // The water's reflection: the lake's cube (world-probe.js), its own per room so the first capture snaps in rather than fading from the last room's. main.js adds what its world probe hides.
-    this.probe = new WorldProbe()
+    // The water's reflection: the lake's cube (world-probe.js), its own per room so the first capture snaps in rather than fading from the last room's, and taken again only once she moves. main.js adds what its world probe hides.
+    this.probe = new WorldProbe({ stillRefresh: false })
     this.probe.setVantage((head, out) => this._vantage(head, out))
     this.waterUniforms = {
       ...this.uniforms, uMirrorA: { value: this.probe.textureA }, uMirrorB: { value: this.probe.textureB }, uMirrorFade: { value: 0 },
@@ -572,8 +579,12 @@ export class CaveRoom {
     this.marksWaiting = 0
     this.marksFresh = false
     this.marksAt = 0
-    // key -> { x, y, z (the chunk's centre), surface: tier 0's { pos, index } or null, lods: [per LODS tier, null until it arrives, if empty there or once dropped, else { id, geo, region, v, n } per region: an instance in `rock`] }.
+    // key -> { x, y, z (the chunk's centre), due: the `travel` at which update looks at it again, surface: tier 0's { pos, index } or null, lods: [per LODS tier, null until it arrives, if empty there or once dropped, else { id, geo, region, v, n } per region: an instance in `rock`] }.
     this.chunks = new Map()
+    // Metres her eye has moved, and where it was at the last update and in which region (-1 flying).
+    this.travel = 0
+    this.travelEye = null
+    this.travelRegion = null
     // Chalk and veins lie on the tier-0 triangles drawn here, not on the field they were cut from.
     this.surface = new Surface((key) => {
       const c = this.chunks.get(key)
@@ -684,8 +695,9 @@ export class CaveRoom {
       parts.push({ ...this._addRock(g, from.length, count), region: m.parts[p], v: from.length, n: count })
     }
     const [i, j, k] = m.key.split(',').map(Number)
-    if (!this.chunks.has(m.key)) this.chunks.set(m.key, { x: (i + 0.5) * CHUNK, y: (j + 0.5) * CHUNK, z: (k + 0.5) * CHUNK, surface: null, lods: LODS.map(() => null) })
+    if (!this.chunks.has(m.key)) this.chunks.set(m.key, { x: (i + 0.5) * CHUNK, y: (j + 0.5) * CHUNK, z: (k + 0.5) * CHUNK, due: -Infinity, surface: null, lods: LODS.map(() => null) })
     const chunk = this.chunks.get(m.key)
+    chunk.due = -Infinity
     if (chunk.lods[m.lod] !== null) throw new Error(`CaveRoom: tier ${m.lod} of chunk ${m.key} arrived twice`)
     chunk.lods[m.lod] = parts
     if (m.lod === 0) {
@@ -1082,8 +1094,18 @@ export class CaveRoom {
     }
     const region = flying ? -1 : this._regionAt(eye.x, ly, eye.z)
     const shown = flying ? this.everyRegion : drawnRegions(this.plan.graph, region)
+    const te = this.travelEye
+    if (te === null) this.travelEye = { x: eye.x, y: ly, z: eye.z }
+    else {
+      this.travel += Math.hypot(eye.x - te.x, ly - te.y, eye.z - te.z)
+      te.x = eye.x; te.y = ly; te.z = eye.z
+    }
+    const every = region !== this.travelRegion
+    this.travelRegion = region
     for (const [key, c] of this.chunks) {
+      if (!every && c.due > this.travel) continue
       const d = chunkGap(c, eye.x, ly, eye.z)
+      c.due = this.travel + edgeSlack(d)
       for (let l = 0; l < LODS.length; l++) if (c.lods[l] !== null && dropsTier(l, d)) this._dropTier(key, c, l)
       const lod = drawnLod(c.lods, flying ? Math.min(d, CULL_M - 1) : d)
       for (let l = 0; l < LODS.length; l++) {

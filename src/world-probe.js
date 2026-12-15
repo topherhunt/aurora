@@ -115,6 +115,9 @@ export const WORLD_PROBE = {
   // is looking at is at most about this old plus the fade.
   refreshSeconds: 1.0,
 
+  // A probe made with `stillRefresh: false` (a cave's) skips that refresh until her head is this many metres from where the last one began.
+  stillMetres: 0.5,
+
   // A face she is not looking toward is re-rendered once it is this many seconds
   // old: what changes on this timescale is the light and the wind in the trees,
   // not the land, and it is the last thing she will see when she turns.
@@ -201,7 +204,9 @@ function makeTarget() {
 }
 
 export class WorldProbe {
-  constructor() {
+  constructor({ stillRefresh = true } = {}) {
+    this.stillRefresh = stillRefresh
+    this.refreshedAt = new THREE.Vector3(Infinity, Infinity, Infinity)
     // TWO cubes, ping-ponged. `a` and `b` are handed to the shader once at
     // construction and never reassigned -- what moves is `fade`, a single float,
     // which is the whole reason this is a ping-pong rather than a swap of which
@@ -347,7 +352,7 @@ export class WorldProbe {
     // round this feature was asked for.
     if (!busy) {
       const moved = head.distanceToSquared(this.origin) > WORLD_PROBE.moveRefresh * WORLD_PROBE.moveRefresh
-      const due = this.idle >= WORLD_PROBE.refreshSeconds
+      const due = this.idle >= WORLD_PROBE.refreshSeconds && (this.stillRefresh || head.distanceToSquared(this.refreshedAt) > WORLD_PROBE.stillMetres ** 2)
       if (moved) {
         this.origin.copy(head)
         if (this.vantage === null || !this.vantage(head, this.anchor)) {
@@ -361,6 +366,7 @@ export class WorldProbe {
       }
       if (moved || due) {
         this.idle = 0
+        this.refreshedAt.copy(head)
         this.filling = 1 - this.live
         this._plan(renderer, moved || !this.everFilled[this.live], look)
         this.face = 0
