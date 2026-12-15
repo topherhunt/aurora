@@ -46,9 +46,9 @@ export const FIRE = {
   coreColor: [1.0, 0.85, 0.45],
 }
 
-// The campfire and torch look (locked on /test-fire-looks, 2026-12-14): a narrow mask on a tall card, slow noise stretched upright, tongues cut hard off the tip and a little lean. TORCH is the same flame at the torch's height.
+// The campfire and torch look (locked on /test-fire-looks, 2026-12-14): a narrow mask on a tall card, slow noise stretched upright, tongues cut hard off the tip and a little lean. TORCH is the same flame at the torch's height, a fifth narrower.
 export const CAMPFIRE = { ...FIRE, height: 0.83, radius: 0.66, width: 0.46, speed: 2.4, stretch: 0.53, turb: 0.73, cut: 1.0, sway: 0.1, edge: 0.5, core: 0.71, gain: 1.4, sheets: 1 }
-export const TORCH = { ...CAMPFIRE, height: 0.24, radius: 0.19 }
+export const TORCH = { ...CAMPFIRE, height: 0.24, radius: 0.19, width: 0.37 }
 // Half-width over height: a flame placed at another height keeps the look's proportions.
 export const FLAME_ASPECT = CAMPFIRE.radius / CAMPFIRE.height
 
@@ -303,6 +303,8 @@ export class Flames {
       this.mesh.count = 0
       this.mesh.visible = false
       this.mesh.frustumCulled = false
+      // After the water, as the flares (flares.js): it writes depth, and at the same order a lake behind a flame is blended over it.
+      this.mesh.renderOrder = 5
       this.group.add(this.mesh)
     }
   }

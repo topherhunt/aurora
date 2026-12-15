@@ -204,7 +204,7 @@ export class Hands {
    * `rec`, which a hand of hers held (eatLure). `scale` is her size against the world (DESIGN.md
    * §30): each hand's reach, the size of thing it lifts and the backpack zone
    * about her head are hers, and shrink with her. `world` names where she is
-   * (see setWorld), and `worldOf(y)` where a peer's thing at height y lies.
+   * (see setWorld), and `worldOf(x, y, z)` where a peer's thing at that point lies.
    * `lit(material)` says whether the world's lighting (lighting.js patch) is on a material: a record on any other lit
    * material is refused, because a cave turns the sun and sky off and only the patch carries the torches.
    */
@@ -1365,7 +1365,7 @@ export class Hands {
       if (rec === null) return false
       item = this._item(rec, this.byKind.get(slot.kind))
       item.netId = id
-      item.world = this.worldOf(pose[1])
+      item.world = this.worldOf(pose[0], pose[1], pose[2])
       item.x = pose[0]; item.y = pose[1]; item.z = pose[2]
       item.q.set(pose[3], pose[4], pose[5], pose[6])
       item.head = { x: pose[0], y: pose[1], z: pose[2] }
@@ -1397,7 +1397,7 @@ export class Hands {
     if (rec === null) throw new Error(`Hands.place: the ${slot.kind} has no asset yet`)
     const item = this._item(rec, this.byKind.get(slot.kind))
     item.netId = id
-    item.world = this.worldOf(pose[1])
+    item.world = this.worldOf(pose[0], pose[1], pose[2])
     item.x = pose[0]; item.y = pose[1]; item.z = pose[2]
     item.q.set(pose[3], pose[4], pose[5], pose[6])
     item.state = 'still'

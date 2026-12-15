@@ -70,13 +70,15 @@ class StubNet {
   welcome(id) { this.id = id; this.welcomes++; this.open = true }
 }
 class StubAvatars {
-  constructor() { this.wrists = new Map(); this.weights = new Map() }
+  constructor(net) { this.net = net; this.wrists = new Map(); this.weights = new Map(); this.drawn = new Map() }
   handAt(id, side, pos, quat) {
     const w = this.wrists.get(`${id}:${side}`)
     if (!w) return false
     pos.set(w[0], w[1], w[2]); quat.identity()
     return true
   }
+  // As the real one: the pose the body was last drawn from, the wire's unless the peer rides.
+  poseOf(id) { return this.drawn.get(id) ?? this.net.peers.get(id)?.pose ?? null }
   // As the real one: 1 -- the arm on its grip -- unless a walk has been set up for this side.
   armWeight(id, side) { const w = this.weights.get(`${id}:${side}`); return w === undefined ? 1 : w }
 }
@@ -93,7 +95,7 @@ const build = () => {
   const head = { x: 0, y: 1.6, z: 0, yaw: 0 }
   const at = (x, y, z) => { node.position.set(x, y, z); node.updateMatrixWorld(true) }
   const net = new StubNet()
-  const avatars = new StubAvatars()
+  const avatars = new StubAvatars(net)
   const hn = new HandsNet(hands, net, avatars, taken)
   const run = (s, dt = 1 / 60) => { for (let t = 0; t < s; t += dt) { hands.update(dt, head); hn.update() } }
   return { hands, src, taken, net, avatars, hn, at, head, run }
@@ -195,6 +197,12 @@ const ME = 'aabbccdd-1111-2222-3333-444444444444'
   w.avatars.weights.delete(`${P1}:0`)
   w.run(0.05)
   check(Math.abs(grip.x - (5 + HOLD_OFFSET.x)) < 1e-9 && Math.abs(grip.y - (1 + HOLD_OFFSET.y)) < 1e-9, 'and arrived, back on the controller and nothing else')
+  // A rider mid-hop: drawn 6 m behind the pose they sent, on the strider still on its way.
+  w.avatars.drawn.set(P1, gripPose(-1, 1, 5))
+  w.run(0.05)
+  check(Math.abs(grip.x - (-1 + HOLD_OFFSET.x)) < 1e-9, 'a rider drawn behind their own hop holds it where they are drawn, not where they say they are', `${grip.x}`)
+  w.avatars.drawn.delete(P1)
+  w.run(0.05)
   w.net.peers.get(P1).hands = [false, false]
   w.run(0.05)
   check(atWrist(grip, 8, 1.2, 8), 'a controller put down, the copy moves to the wrist')

@@ -200,8 +200,11 @@ export const TURN_RATE = 8
 const AHEAD = 1.5
 // How far over her floor the ground she came down a slope from is looked for, for a warp.
 const CAVE_BACK_UP = 3
-// How deep a ford in a cave a pet follows her through.
-const CAVE_WADE_M = 0.5
+// In a cave a pet paddles through water deeper than PADDLE of its height, where there is PADDLE_AIR_M of air over it.
+const PADDLE = 0.6
+const PADDLE_AIR_M = 0.3
+// Heights under this are a cave's: main.js builds them 2000 m under the overworld.
+const UNDER_Y = -1000
 // The most a cave floor may rise or fall between one ground probe and the next before it is taken for rock or a void.
 const CAVE_PROBE_DY = 2
 // Metres over a cave floor that a pet's body is seen at.
@@ -250,6 +253,8 @@ export const FLEE_S = 8
 // A pet of hers singed or cut shies: runs from her as from a fright, but only until SHY_M off (or FLEE_S), then is at her heel again.
 export const SHY_M = 15
 const RUNS = new Set(['flee', 'shy'])
+// The modes of an animal that is someone's pet: at heel, shying from a hurt (SHY_M), or a stag charging a dragon.
+const PET_MODES = new Set(['tame', 'shy', 'butt'])
 // Chews of `eat-loop` when it eats a carrot.
 const EAT_CHEWS = [1, 2]
 // A peer's tame copy closes on its anchor to within this.
@@ -490,6 +495,10 @@ export class Wildlife {
     this._in = null
     // Her feet's height in the cave, while hintY is at the floor of the animal being stepped.
     this._floor = NaN
+    // Set by _standsBehind, and by _caveStand for the animal being stepped, whose draft is _draft.
+    this._behindY = null
+    this._afloat = false
+    this._draft = NaN
     // Whether the animals near her come for her (madden).
     this.maddened = false
     // Her size, a multiple of her full height (sized).
@@ -710,27 +719,36 @@ export class Wildlife {
     return y
   }
 
-  /** Whether ground she walked at (x, z) in cave `w` is one to warp a pet onto: a seat read from her floor, or from up to CAVE_BACK_UP m over it where she came down a slope. */
+  /** Whether ground she walked at (x, z) in cave `w` is one to warp a pet onto, its height then in this._behindY: a seat read from her floor, or from up to CAVE_BACK_UP m over it where she came down a slope. */
   _standsBehind(w, x, z) {
     const own = w.hintY
-    let ok = false
-    for (let up = 0; up <= CAVE_BACK_UP && !ok; up += 1.5) {
+    let y = null
+    for (let up = 0; up <= CAVE_BACK_UP && y === null; up += 1.5) {
       w.hintY = this._floor + up
-      ok = this.seat(x, z) !== null
+      y = this.seat(x, z)
     }
     w.hintY = own
-    return ok
+    this._behindY = y
+    return y !== null
   }
 
-  /** seat in the cave this._in about the animal's feet: floor within a step up or a drop down, gentle, no deeper under water than CAVE_WADE_M and clear of stone. */
+  /** Where feet near `y0` stand at (x, z) in the cave this._in, the normal there into `_norm` and whether they paddle into this._afloat: its floor, or `this._draft` under the surface of water deeper than that; NaN where the roof is too low over the water. */
+  _caveStand(x, z, y0) {
+    const w = this._in
+    const y = w.heightAt(x, z, y0)
+    const level = w.trueWaterAt(x, z, y0)
+    this._afloat = level !== null && level - y > this._draft
+    if (!this._afloat) { w.normalAt(x, z, undefined, _norm, y0); return y }
+    _norm.x = 0; _norm.y = 1; _norm.z = 0
+    return w.ceilingAt(x, z, level, level + PADDLE_AIR_M) < level + PADDLE_AIR_M ? NaN : level - this._draft
+  }
+
+  /** seat in the cave this._in about the animal's feet: where they stand (_caveStand) within a step up or a drop down, gentle and clear of stone. */
   _caveSeat(x, z) {
     const w = this._in, y0 = w.hintY
-    const y = w.heightAt(x, z, y0)
-    if (y > y0 + 0.6 || y < y0 - 1.5) return null
-    const level = w.trueWaterAt(x, z, y0)
-    if (level !== null && level > y + CAVE_WADE_M) return null
+    const y = this._caveStand(x, z, y0)
+    if (!(y <= y0 + 0.6 && y >= y0 - 1.5)) return null
     if (w.obstacleAt(x, z, _stone) !== null) return null
-    w.normalAt(x, z, undefined, _norm, y0)
     if (Math.acos(Math.min(1, _norm.y)) > MAX_SLOPE) return null
     return y
   }
@@ -778,7 +796,7 @@ export class Wildlife {
     let t = this.rolled.get(key)
     if (t) this.rolled.delete(key)
     else t = this._roll(tx, tz)
-    // A pet of hers kept off this tile comes home to it.
+    // A pet kept off this tile comes home to it.
     const kept = this.kept.spawns
     for (let i = 0; i < t.spawns.length; i++) {
       const j = kept.findIndex((s) => s.key === t.spawns[i].key)
@@ -830,6 +848,7 @@ export class Wildlife {
     c.cardWant = false
     c.cardP = 1
     c.under = false
+    c.afloat = false
     c.coast = -1
     c.gliding = false
     s.slot = c
@@ -866,10 +885,10 @@ export class Wildlife {
     s.sp.free.push(c)
   }
 
-  /** The tile no longer resident: its animals asleep, but for her pets (_hers), kept stepped wherever they have followed her. */
+  /** The tile no longer resident: its animals asleep, but for pets (_followed), kept stepped wherever they have followed her or a peer. */
   _leave(t, fade = true) {
     for (const s of t.spawns) {
-      if (fade && s.slot !== null && this._hers(s.slot)) this.kept.spawns.push(s)
+      if (fade && this._followed(s)) this.kept.spawns.push(s)
       else this._sleep(s, fade)
     }
     t.spawns.length = 0
@@ -877,7 +896,18 @@ export class Wildlife {
 
   /** Whether it is live at her heel, hers: tame, shying from a hurt (SHY_M), or a pet stag charging a dragon. */
   _hers(c) {
-    return c.live !== null && (c.live.mode === 'tame' || c.live.mode === 'shy' || c.live.mode === 'butt') && c.live.by === null && this.her !== null
+    return c.live !== null && PET_MODES.has(c.live.mode) && c.live.by === null && this.her !== null
+  }
+
+  /** Whether the spawn's animal follows someone: her (_hers), or a peer by their last anchor of it. */
+  _followed(s) {
+    return (s.slot !== null && this._hers(s.slot)) || this._peersAt(s.key) !== null
+  }
+
+  /** The last anchor of the animal `key` while it is a peer's pet and that is fresh, or null. */
+  _peersAt(key) {
+    const a = this.anchored.get(key)
+    return a !== undefined && a[8] !== null && PET_MODES.has(a[7]) && this.last - a[1] < ANCHOR_STALE_S ? a : null
   }
 
   /**
@@ -902,7 +932,7 @@ export class Wildlife {
   goUp(at, fx, fz, now) {
     let n = 0
     for (const c of this.byKey.values()) {
-      if (!c.under) continue
+      if (!c.under || c.live.by !== null) continue
       const side = (n % 2 ? -1 : 1) * Math.ceil(n / 2) * CAVE_LEAD.side
       this._setDown(c, at.x - fx * CAVE_LEAD.door - fz * side, at.y, at.z - fz * CAVE_LEAD.door + fx * side, Math.atan2(-fz, fx), now)
       c.under = false
@@ -2012,7 +2042,7 @@ export class Wildlife {
         ? this.her.keepUp(c.way, c.sx, c.sz, far, now, (x, z) => this.seat(x, z) !== null)
         : this.her.keepUp(c.way, c.sx, c.sz, far, now, (x, z) => this._standsBehind(w, x, z), (x, z) => this.her.sees(x, z) && !rockBetween(w, this._head, x, c.y + CAVE_EYE, z), Infinity)
       if (to !== null) {
-        if (w !== null) c.y = w.hintY = this._floor
+        if (w !== null) c.y = w.hintY = this._behindY
         c.sx = c.lx = to.x
         c.sz = c.lz = to.z
         c.sh = c.lh = bearing(to, h)
@@ -2189,12 +2219,33 @@ export class Wildlife {
     this.anchored.set(c.key, anchor)
   }
 
+  /** An animal off its keeper is on the overworld: one in a cave is put on the ground over it. */
+  _surface(c) {
+    if (!c.under) return
+    c.under = false
+    c.y = this.walk.heightAt(c.sx, c.sz)
+    c.px = NaN
+  }
+
+  /** A peer's animal at the height of its anchor: put on the anchor itself when that is in a cave and this is not, or the reverse, or it was warped down there; else left to walk on to it. */
+  _level(c, anchor) {
+    const [, , x, y, z, heading] = anchor
+    const under = y < UNDER_Y
+    if (under === c.under && !(under && (Math.abs(y - c.y) > CAVE_PROBE_DY || Math.hypot(x - c.sx, z - c.sz) > KEEP_UP.near))) return
+    this._place(c, { x, z, heading })
+    c.x = x
+    c.y = y
+    c.z = z
+    c.under = under
+  }
+
   /** Live over at `now`: the rejoin built from here, owed to the room if this client was the authority, and entered. */
   _unlive(c, now) {
     const mine = c.live.by === null
     c.live = null
     c.lure = null
     c.detour = 0
+    this._surface(c)
     if (mine) this._owe(c, now, 'rejoin')
     this._startRejoin(c, now)
     this._enter(c, this._phraseAt(c, now))
@@ -2238,8 +2289,10 @@ export class Wildlife {
       c.rec.tick = tickOf(now)
       this._golive(c, mode, null, by, now)
       c.live.anchor = anchor
+      this._level(c, anchor)
       return
     }
+    this._surface(c)
     this._startRejoin(c, live ? T + ANCHOR_STALE_S : T)
     this._fromPlan(c, now)
   }
@@ -2272,12 +2325,18 @@ export class Wildlife {
     const meals = anchor[11], fed = meals !== null && meals > (this.meals.has(key) ? this.meals.get(key) : 0)
     if (fed) this.meals.set(key, meals)
     const c = this.byKey.get(key)
+    // A peer's pet from a tile not resident here is stepped with hers.
+    if (!c && this.loaded && PET_MODES.has(mode)) {
+      const s = this._spawnOf(key), m = /^[a-z]+:(-?\d+),(-?\d+):\d+$/.exec(key)
+      if (!this.tiles.has(tileKey(Number(m[1]), Number(m[2]))) && !this.kept.spawns.includes(s)) this.kept.spawns.push(s)
+    }
     if (!c) return
     if (fed) this._grown(c, c.spawn.size)
     if (LIVE_MODES.has(mode)) {
       if (c.live?.mode !== mode) this._golive(c, mode, null, by, now)
       c.live.anchor = anchor
       c.live.by = by
+      this._level(c, anchor)
       if (fed && mode === 'tame') this._say(c)
       if (hurt && now - at < SINGE.pulse) this._say(c, c.sp.hurt)
     } else {
@@ -2552,7 +2611,7 @@ export class Wildlife {
     this._head.z = hz
     const kept = this.kept.spawns
     for (let i = kept.length - 1; i >= 0; i--) {
-      if (kept[i].slot !== null && this._hers(kept[i].slot)) continue
+      if (this._followed(kept[i])) continue
       this._sleep(kept[i])
       kept.splice(i, 1)
     }
@@ -2588,14 +2647,15 @@ export class Wildlife {
       for (const s of t.spawns) {
         if (now < s.deadUntil) continue
         if (t !== this.waits && this.lost.has(s.key)) continue
-        const under = s.slot !== null && s.slot.under
+        const under = this.cave !== null && s.slot !== null && s.slot.under
         this._in = under ? this.cave.walk : null
-        if (under) this._in.hintY = s.slot.y
+        if (under) { this._in.hintY = s.slot.y; this._draft = PADDLE * s.sp.asset.height * s.slot.k }
         this.head = this.cave === null || under ? this._head : this.cave.apron
-        // Asleep, it is measured from home; awake, from wherever the score has walked it -- and past its card, not stepped, from where the score has it now, as a joiner waking it would.
+        // Asleep, it is measured from home, or from where a peer has it at heel; awake, from wherever the score has walked it -- and past its card, not stepped, from where the score has it now, as a joiner waking it would.
         const live = s.slot
-        let ax = live ? live.x : s.x
-        let az = live ? live.z : s.z
+        const heel = live ? null : this._peersAt(s.key)
+        let ax = live ? live.x : heel !== null ? heel[2] : s.x
+        let az = live ? live.z : heel !== null ? heel[4] : s.z
         if (live && live.lod === CARD_RUNGS && !live.live && !live.rejoin) {
           const at = this.score.at(s.key, now)
           poseIn(at.phrase, want - tickAfter(at.start), _farPose)
@@ -2603,7 +2663,7 @@ export class Wildlife {
           az = _farPose.z
         }
         const dx = ax - hx
-        const dy = (live ? live.y : s.y) - hy
+        const dy = (live ? live.y : heel !== null ? heel[3] : s.y) - hy
         const dz = az - hz
         const d2 = dx * dx + dy * dy + dz * dz
         // Asleep and past its card range, it stays asleep: the ladder is not asked.
@@ -2659,8 +2719,8 @@ export class Wildlife {
         }
         // A far body gliding through this tick (_glide) is carried by the shader until the tick turns.
         if (c.coast === want && c.puppet !== null && c.puppet.to === tier && !scar) continue
-        // Too far behind to replay in a frame -- back from past the card rung, or a tab that slept -- it is placed afresh where the score (or the room) has it now, which a planned phrase gives closed-form; a live one is integrated, so it is dropped and noticed again.
-        if (want - c.rec.tick > CATCH_UP_TICKS) this._replace(c, now)
+        // Too far behind to replay in a frame -- back from past the card rung, or a tab that slept -- it is placed afresh where the score (or the room) has it now, which a planned phrase gives closed-form; a live one is integrated, so it is dropped and noticed again, but for her pet, which goes on from where it was.
+        if (want - c.rec.tick > CATCH_UP_TICKS) { if (this._hers(c)) c.rec.tick = want - 1; else this._replace(c, now) }
         this.replayed += stepTo(c.rec, now, (k) => this._step(c, k))
         if (c.rec.tick < want) this.behind++
         // Struck: the body is the dragon's from here (kill), and its spawn sleeps until its chapter turns.
@@ -2677,11 +2737,12 @@ export class Wildlife {
         const probing = (this.frame + c.id) % PROBE_EVERY[tier] === 0 || Number.isNaN(c.px) || (c.gliding && this.frame - c.probedAt >= PROBE_EVERY[tier])
         const ground = under ? this._in : this.walk
         if (probing && (c.x !== c.px || c.z !== c.pz)) {
-          const y = ground.heightAt(c.x, c.z)
-          ground.normalAt(c.x, c.z, undefined, _norm)
+          const y = under ? this._caveStand(c.x, c.z, this._in.hintY) : ground.heightAt(c.x, c.z)
+          if (!under) ground.normalAt(c.x, c.z, undefined, _norm)
           // Against a wall, in rock or over a void the cave answers a sheer normal or WALL or DEEP away: the animal keeps its floor and plane until it is clear or warped.
           if (!under || (Math.abs(y - c.y) <= CAVE_PROBE_DY && Math.acos(Math.min(1, _norm.y)) <= MAX_SLOPE)) {
             c.y = y
+            c.afloat = under && this._afloat
             c.nx = _norm.x; c.ny = _norm.y; c.nz = _norm.z
           }
           c.px = c.x; c.pz = c.z
@@ -2718,7 +2779,8 @@ export class Wildlife {
         _mat.compose(_pos, _quat, _scl)
 
         puppet.play(c.clip, c.cue)
-        groundFeet(puppet, c, ground, PLANTED, probing)
+        if (c.afloat) puppet.unplant()
+        else groundFeet(puppet, c, ground, PLANTED, probing)
         puppet.mixer.timeScale = c.pace
         puppet.step(dt)
         // Every frame, whether or not it re-posed: a held puppet slides on in the pose its bone texture holds (puppet.js POSE_EVERY).

@@ -30,6 +30,7 @@ import fs from 'node:fs'
 import {
   SoundEngine, LoopVoice, LOOP_XFADE_S, LOOP_RATE, LOOP_STEP, VOICE_FLOOR, MAX_VOICES,
   SPEED_OF_SOUND, LP_MAX, LP_MIN, AIR_M, WET_M, WET_MAX, REVERB_S, REVERB_RT60, REVERB_PRE_S, ECHO_TAPS, CAVE_TAPS, CAVE_LP, CAVE_LEVEL, HALL, INDOORS, WALLED,
+  LIMIT,
 } from '../src/v2/audio/sound-engine.js'
 import { Voices } from '../src/v2/audio/voices.js'
 import { WorldSense, SENSE_HZ, SHORE_REACH, FROG_REACH } from '../src/v2/audio/sense.js'
@@ -85,6 +86,9 @@ function fakeCtx() {
     createBiquadFilter() {
       const log = []
       return node({ type: null, log, frequency: fakeParam('frequency', log), Q: fakeParam('Q', log) })
+    },
+    createDynamicsCompressor() {
+      return node(Object.fromEntries(['threshold', 'knee', 'ratio', 'attack', 'release'].map((k) => [k, fakeParam(k, [])])))
     },
     createConvolver() {
       const c = node({ buffer: null, normalize: true })
@@ -295,6 +299,11 @@ console.log('buses')
   check(engine.near.log.at(-1).v === 0, 'submerging silences near too')
   engine.setSubmerged(false)
   check(engine.air.outs[0] === engine.walls && engine.near.outs[0] === engine.master, 'air passes through the walls, near goes straight out')
+  const limiter = engine.master.outs[0], trim = limiter.outs[0]
+  check(engine.master.outs.length === 1 && limiter.threshold?.value === LIMIT.db && trim.outs[0] === ctx.destination, 'everything reaches the speakers through the limiter')
+  // The spec's make-up gain: the inverse of what the curve does to a full-scale signal, to the 0.6.
+  const full = 10 ** ((LIMIT.db - LIMIT.db / LIMIT.ratio) / 20)
+  check(Math.abs(full ** -0.6 * trim.gain.value - 1) < 1e-9, 'a mix under the limit comes out as loud as it went in')
   engine.setIndoors(true)
   check(engine.walls.log.at(-1).v === INDOORS.lp && engine.through.log.at(-1).v === INDOORS.gain, 'indoors, air is dulled and quietened')
   engine.setIndoors(false)
@@ -1645,6 +1654,11 @@ for (const rule of ['voice', 'villagerVoice']) {
   check([small, big].every((b) => Math.abs(of(b.x).length - 20) <= 1), `a Lithian lands ${FOOTFALLS.lithian.stomp.length} steps a ${small.cycle} s stomp, not four`, `${of(small.x).length} and ${of(big.x).length} in 20 s`)
   check(of(small.x).every((p) => within(p.rate, RATE[0] * 1.227, RATE[1] * 1.227)) && of(big.x).every((p) => within(p.rate, RATE[0] * 0.758, RATE[1] * 0.758)), `a 3 m one steps at 1.23 the one-shot rate, a 10 m one at 0.76 of it, over half an octave apart`, `${Math.min(...of(small.x).map((p) => p.rate)).toFixed(2)} at least and ${Math.max(...of(big.x).map((p) => p.rate)).toFixed(2)} at most`)
   check(Math.min(...of(big.x).map((p) => p.gain)) > Math.max(...of(small.x).map((p) => p.gain)), 'the bigger one is louder')
+  const drake = { x: 5, y: GROUND, z: 0, size: 4, clip: 'walk', cycle: 1.4, speed: 0.6 }
+  const e2 = fakeEngine()
+  run(new Ambience({ engine: e2, sense: scripted(), rand: mulberry32(30), herds: [{ layer: { bodies: (into) => { into.push(drake); return into } }, clips: 'bone-drake', sound: 'lithianStep', rule: 'lithianStep' }] }), 14, {})
+  const drakes = e2.plays.filter((p) => p.name === 'lithianStep')
+  check(Math.abs(drakes.length - 20) <= 1 && drakes.every((p) => within(p.rate, RATE[0] * 1.09, RATE[1] * 1.1)), 'a bone drake lands the same stomp, two a walk cycle, near its recorded pitch', `${drakes.length} in 14 s`)
   check(steps.every((p) => !p.cave) && RULES.lithianGrowl.cave === undefined, 'a Lithian\'s steps, growls and grinds send nothing into the cave\'s echo')
 }
 {

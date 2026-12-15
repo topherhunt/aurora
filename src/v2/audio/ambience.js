@@ -208,10 +208,11 @@ export const FOOTFALLS = {
   wyvern: { walk: [0, 0.5], run: [0, 0.5] },
   bird: { walk: [0, 0.5], run: [0, 0.5] },
   lithian: { stomp: [0.25, 0.75] },
+  'bone-drake': { walk: [0.25, 0.75] },
   rumpus: { walk: [0, 0.06, 0.5, 0.56], run: [0, 0.04, 0.5, 0.54] },
 }
-// The legs a library's footfalls are heard from, where not all of them: a Lithian lands only its front feet, so its four-beat stomp sounds as slow as its bulk.
-export const HEARD_FEET = { lithian: ['frontLeft', 'frontRight'] }
+// The legs a library's footfalls are heard from, where not all of them: a Lithian and a bone drake land only their front feet, so a four-beat walk sounds as slow as its bulk.
+export const HEARD_FEET = { lithian: ['frontLeft', 'frontRight'], 'bone-drake': ['frontLeft', 'frontRight'] }
 
 /**
  * The numbers the rules run on. Intervals and gains are [lo, hi] ranges rolled
@@ -270,7 +271,7 @@ export const RULES = {
   // A dreaper's feet, chatter and scream (render/dreapers.js), heard down the passages, `cave` of each into the cave's echo. All but the scream are mastered 5-10 dB hotter than it.
   dreaperThud: { reach: 30, near: 4, edge: 15, size: 1.2, level: 0.9, max: 1.2, deep: 0.95, jitter: 0.05, gain: [0.85, 1.0], cave: 0.5 },
   dreaperChatter: { reach: 30, near: 4, edge: 12, level: 0.5, gain: [0.8, 1.0], cave: 0.5 },
-  // A Lithian's (render/lithians.js) dinosaur stomp, mastered for a 5 m body: a 3 m one plays it a fifth faster, a 10 m one a quarter slower. And its growl, which also carries its wake and settle grinds, and its roar at a bone drake, the dragon's roar played low. All dry: no `cave`, since the takes were picked by ear without the cave's echo and smear under it.
+  // A Lithian's (render/lithians.js) dinosaur stomp, a bone drake's too, mastered for a 5 m body: a 3 m one plays it a fifth faster, a 10 m one a quarter slower. And its growl, which also carries its wake and settle grinds, and its roar at a bone drake, the dragon's roar played low. All dry: no `cave`, since the takes were picked by ear without the cave's echo and smear under it.
   lithianStep: { reach: 45, near: 4, edge: 20, size: 5, level: 0.35, max: 1.4, deep: 0.4, jitter: 0.04, gain: [0.85, 1.0] },
   lithianGrowl: { reach: 40, near: 5, edge: 15, level: 0.9, gain: [0.85, 1.0] },
   lithianRoar: { reach: 80, near: 8, edge: 25, level: 0.35, gain: [0.9, 1.0] },

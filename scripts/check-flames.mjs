@@ -64,7 +64,8 @@ console.log('the campfire and torch flame')
   f.update(1, [1, 1, 1])
   check(f.mesh.count === 0 && !f.mesh.visible, 'the fire row off draws no flame')
   Flames.shown = true
-  check(Math.abs(TORCH.radius / TORCH.height - FLAME_ASPECT) < 0.01, 'the torch is the campfire flame at the torch\'s height')
+  check(Math.abs(TORCH.radius / TORCH.height - FLAME_ASPECT) < 0.01 && new Flames(1, TORCH).material.uniforms.uWidth.value < 0.85 * m.uniforms.uWidth.value, 'the torch is the campfire flame at the torch\'s height, narrower')
+  check(f.mesh.renderOrder > 0 && !m.depthWrite, 'a flame draws after the water, which writes depth', String(f.mesh.renderOrder))
 }
 
 if (failures) { console.log(`\n${failures} FAILED`); process.exit(1) }

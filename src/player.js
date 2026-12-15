@@ -349,7 +349,7 @@ export class Player {
   spawnAt(x, z, y) {
     this.rig.position.x = x
     this.rig.position.z = z
-    this._landAt(this.th.heightAt(x, z, y))
+    this._landAt(this._floorAt(x, z, y) ?? y)
     this.speed = 0
   }
 
@@ -359,7 +359,7 @@ export class Player {
     this.flying = false
     this.rig.position.x = x
     this.rig.position.z = z
-    this._landAt(this.th.heightAt(x, z, y))
+    this._landAt(this._floorAt(x, z, y) ?? y)
     this.speed = 0
     this.blocked = false
   }
@@ -397,7 +397,7 @@ export class Player {
     p.z += dz
     this.held = false
     this._fallTop = null
-    this.standY = this.th.heightAt(p.x, p.z, this.standY)
+    this.standY = this._floorAt(p.x, p.z, this.standY) ?? this.standY
   }
 
   /** The foot height (dx, dz) on from (x, z), feet at `y`, where a push may move her: a step she could walk, her body clear of stone, no drop past PUSH_DROP, not afloat; else NaN. */

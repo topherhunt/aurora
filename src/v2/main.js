@@ -97,6 +97,8 @@ import { CastleFolk, FOLK, maidSays } from './render/castle-folk.js'
 import { RunePanel } from './ui/rune-panel.js'
 import { ChestPanel, CHEST_SLOTS } from './ui/chest-panel.js'
 import { SlotPop } from './ui/slot-pop.js'
+import { Fistful } from './ui/fistful.js'
+import { HeldCounts } from './ui/held-count.js'
 import { buildRuneAtlas } from './render/rune-atlas.js'
 import { WardHum } from './audio/ward-hum.js'
 import { Sheets } from './render/sheets.js'
@@ -155,7 +157,7 @@ import { setSnow, setMoss, setPropClock, setDissolves, setStripTiling, getStripT
 // the build if it ever does.
 import { Player, LOCOMOTION } from '../player.js'
 import { EyeLevel } from './eye-level.js'
-import { WalkSurface, lobLanding, netLanding, overhead } from './walk.js'
+import { WalkSurface, lobLanding, slideBack, netLanding, overhead } from './walk.js'
 import { BodyPush, peopleLayer } from './body-push.js'
 import { Hands, REACH_M, sameThing } from './hands.js'
 import { HoverGlow } from './render/hover-glow.js'
@@ -2197,6 +2199,9 @@ const QUEST_SLOT_COLS = 4
 const QUEST_PURSE_SLOT = (QUEST_SLOT_COLS * (QUEST_SLOT + QUEST_SLOT_GAP)) / SMALL.length - QUEST_SLOT_GAP
 const QUEST_SLOTS_H = QUEST_PURSE_SLOT + QUEST_SLOT_GAP + (BACKPACK_SLOTS / QUEST_SLOT_COLS) * (QUEST_SLOT + QUEST_SLOT_GAP)
 const QUEST_SLOTS_TOP = QUEST_VIEW_TOP
+// The name over a pointed-at brown cell.
+const QUEST_TAG_W = 0.40
+const QUEST_TAG_H = 0.10
 // The help view: one canvas plane of text, QUEST_HELP_H tall, from QUEST_VIEW_TOP.
 const QUEST_HELP_H = 1.40
 // Where a view's plate ends: a grid's last row with 5 cm to spare.
@@ -2491,6 +2496,23 @@ function buildQuestPlate(bottom) {
   return plate
 }
 
+/** A brown tag filling a canvas, `text` across its middle at `size` px. */
+function paintQuestTag(ctx, w, h, text, size) {
+  ctx.clearRect(0, 0, w, h)
+  ctx.beginPath()
+  ctx.roundRect(2, 2, w - 4, h - 4, h / 4)
+  ctx.fillStyle = '#3d2a17'
+  ctx.fill()
+  ctx.lineWidth = 3
+  ctx.strokeStyle = '#8a6234'
+  ctx.stroke()
+  setQuestFont(ctx, QUEST_SERIF(size))
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
+  ctx.fillStyle = '#ffe9c0'
+  ctx.fillText(text, w / 2, h / 2)
+}
+
 // The backpack's cells, top to bottom: the purse's brown row, each with its
 // `kind`, then the large slots, each with its backpack index `i`; centres and
 // sides in panel metres.
@@ -2585,6 +2607,25 @@ function buildBackpackView() {
   geometry.setAttribute('uv', new THREE.BufferAttribute(uvs, 2))
   geometry.setIndex(new THREE.BufferAttribute(indices, 1))
   group.add(new THREE.Mesh(geometry, questCanvasMaterial(photos.texture)))
+
+  // The name of the small thing pointed at, over its cell.
+  const tag = questCanvasTexture(Math.round(QUEST_TAG_W * px), Math.round(QUEST_TAG_H * px))
+  const name = new THREE.Mesh(new THREE.PlaneGeometry(QUEST_TAG_W, QUEST_TAG_H), questCanvasMaterial(tag.texture))
+  name.position.z = 0.07
+  name.visible = false
+  group.add(name)
+  let named = null
+  const nameCell = (cell) => {
+    name.visible = cell !== null && cell.kind !== null && purse[cell.kind] > 0
+    if (!name.visible) return
+    name.position.x = cell.x
+    name.position.y = cell.y + cell.side / 2 + QUEST_TAG_H / 2 + 0.02
+    if (named === cell.kind) return
+    named = cell.kind
+    const { width, height } = tag.canvas
+    paintQuestTag(tag.ctx, width, height, ITEMS[named].name[0].toUpperCase() + ITEMS[named].name.slice(1), 34)
+    uploadQuestTexture(tag.texture)
+  }
   // The pointer lands on the frames' plane, which stays put under a picture that pops out.
   questBackpackSlots = {
     mesh: slots,
@@ -2593,8 +2634,8 @@ function buildBackpackView() {
       const x = (hit.uv.x - 0.5) * PANEL_W, y = QUEST_SLOTS_TOP - (1 - hit.uv.y) * QUEST_SLOTS_H
       return cells.find((c) => Math.abs(x - c.x) <= c.side / 2 && Math.abs(y - c.y) <= c.side / 2) ?? null
     },
-    /** Each frame: `hot`, the cell pointed at or null, popped out. */
-    step: (dt, hot) => pop.step(dt, cells.indexOf(hot)),
+    /** Each frame: `hot`, the cell pointed at or null, popped out and, a small kind's, named. */
+    step: (dt, hot) => { pop.step(dt, cells.indexOf(hot)); nameCell(hot) },
   }
   return group
 }
@@ -2630,33 +2671,47 @@ function pressBackpackSlot(i) {
   paintBackpack()
 }
 
-// A press on a brown cell (design/42-valuables.md, A fistful): one more of its
-// kind into a hand already holding that kind; otherwise what the hand holds
-// goes back -- a fistful to the purse, a large thing to a free slot -- and one
-// of the kind comes out.
-function pressPurse(kind) {
-  const key = pressKey()
+/** One of a small kind from the purse into a hand: onto the fistful of it there, or in place of a large thing, which goes to a free slot. False when it cannot be. */
+function takeSmall(key, kind) {
   const held = hands.holding(key)
-  if (purse[kind] === 0) return
-  if (items.dress({ kind }) === null) { console.warn(`[v2] backpack: the ${kind} has not landed its asset yet`); return }
+  if (purse[kind] === 0) return false
+  if (items.dress({ kind }) === null) { console.warn(`[v2] backpack: the ${kind} has not landed its asset yet`); return false }
   if (held !== null && held.kind === kind) {
-    purse[kind]--
     held.count++
     hands.rehold(key)
   } else {
     if (held !== null) {
-      if (!SMALL.includes(held.kind) && backpack.indexOf(null) < 0) { console.warn('[v2] backpack: no free slot for what the hand holds'); return }
+      if (backpack.indexOf(null) < 0) { console.warn('[v2] backpack: no free slot for what the hand holds'); return false }
       const slot = hands.put(key)
-      if (slot === null) { console.warn('[v2] backpack: what the hand holds is too big for a slot'); return }
-      if (!intoPurse(slot)) backpack[backpack.indexOf(null)] = slot
+      if (slot === null) { console.warn('[v2] backpack: what the hand holds is too big for a slot'); return false }
+      backpack[backpack.indexOf(null)] = slot
       playStow()
     }
-    purse[kind]--
     hands.give(key, items.slot(kind, 1), handsHead())
   }
+  purse[kind]--
   playPick()
   paintBackpack()
+  return true
 }
+
+/** The small kind a hand holds, or null. */
+const smallIn = (key) => {
+  const rec = hands.holding(key)
+  return rec !== null && SMALL.includes(rec.kind) ? rec.kind : null
+}
+
+const fistful = new Fistful({
+  take: takeSmall,
+  stow(key) {
+    // Let go of since the press.
+    if (smallIn(key) === null) return
+    intoPurse(hands.put(key))
+    playStow()
+    paintBackpack()
+  },
+})
+const pressPurse = (kind) => fistful.press(pressKey(), kind, smallIn(pressKey()), purse[kind])
 
 // The roosts' eggs are a hands kind of their own (hands.addSource(roosts, 'egg')), large, outside ITEMS.
 const PACKABLE = new Set([...Object.keys(ITEMS), 'egg'])
@@ -3725,7 +3780,7 @@ function buildQuestPanel() {
         if (empty && knockDoor(key, ray.origin, ray.direction)) return
         let got = hands.press(key, handsHead())
         // A hand that reaches nothing presses along its pointer, so nothing asks her to bend or crouch (eye-level.js).
-        if (got === null && empty) got = reachAlong(key, ray.origin, ray.direction)
+        if (got === null) got = reachAlong(key, ray.origin, ray.direction)
         if (got === 'pick') playPick()
       }
     }
@@ -3744,7 +3799,10 @@ function buildQuestPanel() {
   let downY = 0
   renderer.domElement.addEventListener('pointerdown', (e) => {
     downX = e.clientX; downY = e.clientY
-    if (e.button === 0 && hands && !renderer.xr.isPresenting) deskPress = { at: performance.now(), food: edible(hands.holding('desk')) }
+    if (e.button !== 0 || !hands || renderer.xr.isPresenting) return
+    const cell = questPanelGroup === null ? null : hotBackpackCell()
+    deskPress = { at: performance.now(), food: edible(hands.holding('desk')), purse: cell !== null && cell.kind !== null }
+    if (deskPress.purse) pressPurse(cell.kind)
   })
   window.addEventListener('pointerup', (e) => {
     const press = e.button === 0 ? deskPress : null
@@ -3763,6 +3821,8 @@ function buildQuestPanel() {
     // click on empty ground would toggle whatever button happened to be behind
     // it. Same reason the hover loop below bails, and why questHitMeshes lists
     // only the open view's grid.
+    // A brown cell was pressed on the way down.
+    if (press !== null && press.purse) return
     if (questPanelGroup.visible) {
       const act = questActionAt(raycaster.intersectObjects(questHitMeshes)[0])
       if (act) act()
@@ -3786,13 +3846,19 @@ function buildQuestPanel() {
     if (pullRope('desk', raycaster.ray.origin, raycaster.ray.direction)) return
     if (holdsGun('desk')) fireFlare('desk', raycaster.ray.direction)
     else if (holdsFlint('desk') && !hands.wouldStow('desk', handsHead())) strikeFlint('desk')
-    else if ((holdsStick('desk') || (holdsLantern('desk') && !hands.holding('desk').lit)) && flintInPack() && !hands.wouldStow('desk', handsHead())) strikeFlint('desk', true)
+    else if ((holdsStick('desk') || (holdsLantern('desk') && !hands.holding('desk').lit)) && flintInPack() && !hands.wouldStow('desk', handsHead()) && rayReach('desk', raycaster.ray.origin, raycaster.ray.direction).aim === null) strikeFlint('desk', true)
     else if (knockDoor('desk', raycaster.ray.origin, raycaster.ray.direction)) return
     else if (reachAlong('desk', raycaster.ray.origin, raycaster.ray.direction) === 'pick') playPick()
   })
 }
 
-/** A press along a world ray, as Hands.pressRay: an empty hand takes what lies nearer than whomever the ray points at, or else hails them. */
+/** Whether a hand's trigger is free to talk with: empty, or holding a thing the trigger does nothing with. */
+function freeTrigger(key) {
+  const rec = hands.holding(key)
+  return rec === null || !(edible(rec) || rec.kind === FLINT || rec.kind === FLAREGUN || rec.kind === CHALK)
+}
+
+/** A press along a world ray, as Hands.pressRay: an empty hand takes what lies nearer than whomever the ray points at; failing that, a hand with no trigger of its own (freeTrigger) hails them. */
 function reachAlong(key, origin, dir) {
   const { aim, reach } = rayReach(key, origin, dir)
   const got = hands.pressRay(key, origin, dir, reach, handsHead())
@@ -3800,10 +3866,10 @@ function reachAlong(key, origin, dir) {
   return got
 }
 
-/** How far a hand's press reaches down a ray: DESK_CLICK_M, or only to whomever an empty hand points at first (`aim`, else null). */
+/** How far a hand's press reaches down a ray: DESK_CLICK_M, or only to whomever a hand with a free trigger points at first (`aim`, else null). */
 function rayReach(key, origin, dir) {
   const reach = DESK_CLICK_M * herScale()
-  const aim = conversations === null || hands.holding(key) !== null ? null : conversations.aimed(origin, dir, herScale())
+  const aim = conversations === null || !freeTrigger(key) ? null : conversations.aimed(origin, dir, herScale())
   return { aim, reach: aim === null ? reach : Math.min(reach, aim.t) }
 }
 
@@ -4098,7 +4164,9 @@ function updateQuestPanel(dt) {
     if (dx * dx + dz * dz > leave * leave) toggleQuestPanel()
   }
   updateQuestPointer()
-  questBackpackSlots.step(dt, hotBackpackCell())
+  const hot = hotBackpackCell()
+  questBackpackSlots.step(dt, hot)
+  fistful.step(dt, renderer.xr.isPresenting ? xrHands.some((h) => h.key === pressKey() && h.triggerWas) : deskPress !== null, hot === null ? null : hot.kind)
 }
 
 // WHETHER BatchedMesh IS ONE DRAW CALL OR N OF THEM, which is a property of the
@@ -5384,6 +5452,22 @@ async function intoSavedCave(c, back) {
   }
 }
 
+// The room she is in as her hands' world (Hands.setWorld), or null: a thing let go in a house or a castle falls to that room's floor, and one within `r` of (x, z) and over `floor` lies in it.
+const DRY = { levelAt: () => null, flowAt: (x, z, out) => { out.x = out.z = 0; return 0 } }
+let handsRoom = null
+function handsInto(room, inner) {
+  handsRoom = room
+  hands.setWorld(room.id, inner, DRY)
+}
+function handsOut() {
+  handsRoom = null
+  if (hands) hands.setWorld('overworld', walk, waterSurfaces)
+}
+function handsWorldAt(x, y, z) {
+  if (y <= CAVE_OY / 2) return cave === null ? 'caves' : caveWorld(cave.sys)
+  return handsRoom !== null && y > handsRoom.floor && Math.hypot(x - handsRoom.x, z - handsRoom.z) < handsRoom.r ? handsRoom.id : 'overworld'
+}
+
 /** House `e`'s room rolled off the village's seed, set down past the village's disc on its own floor above whatever ground is there, its residents in and her walk swapped for its own; where she stands in it is the caller's. */
 async function openHouse(e) {
   const room = rollInterior({ seed: villageSeed(), index: e.k, height: e.height })
@@ -5404,6 +5488,7 @@ async function openHouse(e) {
   walk = window.v2walk = inner
   player.setGround(inner)
   peerAvatars.ground(inner)
+  handsInto({ id: `house ${e.k}`, x: ox, z: oz, r: room.R + 1, floor: oy - 0.5 }, inner)
   console.log(`[v2] house ${e.k}: ${room.items.length} things, ${room.windows.length} windows, ${room.loft ? 'a loft' : 'no loft'}, ${residents.all.length} at home`)
 }
 
@@ -5443,6 +5528,7 @@ async function openTownHouse(t, i) {
   walk = window.v2walk = inner
   player.setGround(inner)
   peerAvatars.ground(inner)
+  handsInto({ id: `town ${t} ${i}`, x: ox, z: oz, r: 2 * room.R, floor: oy - 20 }, inner)
   console.log(`[v2] town ${t} ${b.kind} ${i}: ${room.items.length} things, ${room.rooms.length} rooms, ${room.windows.length} windows, ${room.upper ? 'two floors' : 'one floor'}, ${residents.all.length} at home`)
 }
 
@@ -5477,6 +5563,7 @@ function closeHouse() {
   walk = window.v2walk = indoors.outside
   if (player) player.setGround(walk)
   peerAvatars.ground(walk)
+  handsOut()
   indoors = null
 }
 
@@ -5556,6 +5643,7 @@ function openCastle(site, back) {
   walk = window.v2walk = inner
   player.setGround(inner)
   peerAvatars.ground(inner)
+  handsInto({ id: `castle ${site.id}`, x: site.x, z: site.z, r: 150, floor: stone.base - 1 }, inner)
   skeletons.intoCastle(site, stone.oy, inner)
   castleGhost.into(site, stone.oy)
   castleGhost.dress().catch(reportRuntimeError)
@@ -5575,6 +5663,7 @@ function closeCastle() {
   if (castleGhost) castleGhost.outside()
   if (player) player.setGround(walk)
   peerAvatars.ground(walk)
+  handsOut()
   inCastle = null
 }
 
@@ -7144,7 +7233,7 @@ async function buildRoom(room, at) {
     scale: herScale(),
     world: 'overworld',
     // A peer's thing in a cave is taken to be in hers: the room does not say which system.
-    worldOf: (y) => (y > CAVE_OY / 2 ? 'overworld' : cave === null ? 'caves' : caveWorld(cave.sys)),
+    worldOf: handsWorldAt,
   })
   hands.addSource(mushrooms, 'mushroom')
   hands.addSource(carrots, 'carrot')
@@ -7308,7 +7397,7 @@ async function buildRoom(room, at) {
       engine: sound,
       sense: new WorldSense({ field: height, water: waterSurfaces, rocks, frogs, biome: trees.biome }),
       // Whose feet are heard: each herd's walking bodies against the footfalls of its clip library, the fox's yip and the stag's grunt on top; the crabs together hold one loop and a startled spider fires it once; the dragons beat, roar and growl; the fish swoosh as they set off.
-      herds: [{ layer: wildlife, clips: 'quadruped', calls: { fox: 'foxYip', stag: 'deerGrunt' }, steps: { stag: { sound: 'tread', rule: 'hoof' } } }, { layer: snowmen, clips: 'human', sound: 'tread', rule: 'thud' }, { layer: bonesWithHer(skeletons, true), clips: 'human', bus: 'near', sound: 'footstep', rule: 'villagerStep' }, { layer: bonesWithHer(skeletons, false), clips: 'human', sound: 'footstep', rule: 'villagerStep' }, giants && { layer: giants, clips: 'human', sound: 'tread', rule: 'giantThud' }, boneDrakes && { layer: boneDrakes, clips: 'quadruped', sound: 'tread', rule: 'thud' }, boneDrakes && { layer: boneDrakes, clips: 'quadruped', bus: 'near', cave: true, sound: 'tread', rule: 'thud' }, { layer: dreapers, clips: 'human', bus: 'near', cave: true, sound: 'tread', rule: 'dreaperThud' }, { layer: lithians, clips: 'lithian', bus: 'near', cave: true, sound: 'lithianStep', rule: 'lithianStep' }, { layer: rumpuses, clips: 'rumpus', bus: 'near', cave: true, sound: 'footfall', rule: 'rumpusPatter' }, leafkin && { layer: leafkin, clips: 'human' }, villagers && { layer: villagers, clips: 'human', sound: 'footstep', rule: 'villagerStep' }, folk && { layer: { bodies: (into) => folk.walkers(into) }, clips: 'human', sound: 'footstep', rule: 'villagerStep' }, { layer: atHome, clips: 'human', bus: 'near', sound: 'footstep', rule: 'villagerStep' }, townsfolk && townsfolk.striders && { layer: townsfolk.striders, clips: 'bird', sound: 'tread', rule: 'stride' }, wildStriders && { layer: wildStriders, clips: 'bird', sound: 'tread', rule: 'stride' }].filter(Boolean),
+      herds: [{ layer: wildlife, clips: 'quadruped', calls: { fox: 'foxYip', stag: 'deerGrunt' }, steps: { stag: { sound: 'tread', rule: 'hoof' } } }, { layer: snowmen, clips: 'human', sound: 'tread', rule: 'thud' }, { layer: bonesWithHer(skeletons, true), clips: 'human', bus: 'near', sound: 'footstep', rule: 'villagerStep' }, { layer: bonesWithHer(skeletons, false), clips: 'human', sound: 'footstep', rule: 'villagerStep' }, giants && { layer: giants, clips: 'human', sound: 'tread', rule: 'giantThud' }, boneDrakes && { layer: boneDrakes, clips: 'bone-drake', sound: 'lithianStep', rule: 'lithianStep' }, boneDrakes && { layer: boneDrakes, clips: 'bone-drake', bus: 'near', cave: true, sound: 'lithianStep', rule: 'lithianStep' }, { layer: dreapers, clips: 'human', bus: 'near', cave: true, sound: 'tread', rule: 'dreaperThud' }, { layer: lithians, clips: 'lithian', bus: 'near', cave: true, sound: 'lithianStep', rule: 'lithianStep' }, { layer: rumpuses, clips: 'rumpus', bus: 'near', cave: true, sound: 'footfall', rule: 'rumpusPatter' }, leafkin && { layer: leafkin, clips: 'human' }, villagers && { layer: villagers, clips: 'human', sound: 'footstep', rule: 'villagerStep' }, folk && { layer: { bodies: (into) => folk.walkers(into) }, clips: 'human', sound: 'footstep', rule: 'villagerStep' }, { layer: atHome, clips: 'human', bus: 'near', sound: 'footstep', rule: 'villagerStep' }, townsfolk && townsfolk.striders && { layer: townsfolk.striders, clips: 'bird', sound: 'tread', rule: 'stride' }, wildStriders && { layer: wildStriders, clips: 'bird', sound: 'tread', rule: 'stride' }].filter(Boolean),
       voiced: [leafkin && { layer: leafkin, rule: 'voice' }, villagers && { layer: villagers, rule: 'villagerVoice' }, hobs && { layer: hobs, rule: 'hobCry' }, giants && { layer: giants, rule: 'giantScream' }, boneDrakes && { layer: boneDrakes, rule: 'lithianGrowl' }, boneDrakes && { layer: boneDrakes, rule: 'lithianGrowl', bus: 'near', cave: true }, { layer: dreapers, rule: 'dreaperChatter', bus: 'near', cave: true }, { layer: ambush, rule: 'dreaperChatter' }, { layer: lithians, rule: 'lithianGrowl', bus: 'near', cave: true }, { layer: chimeskinks, rule: 'chimeskinkChime', bus: 'near', cave: true }, { layer: rumpuses, rule: 'rumpusVoice', bus: 'near', cave: true }, { layer: { voices: (into) => (caveBuild === null ? into : caveBuild.room.spiders.voices(into)) }, rule: 'caveSpider', bus: 'near', cave: true }, snowmen && { layer: snowmen, rule: 'giantScream' }, { layer: bonesWithHer(skeletons, true), rule: 'villagerVoice', bus: 'near' }, { layer: bonesWithHer(skeletons, false), rule: 'villagerVoice' }, { layer: castleGhost, rule: 'villagerVoice', bus: 'near' }, townsfolk && { layer: { voices: (into) => townsfolk.screams(into) }, rule: 'humanScream' }, { layer: atHome, rule: 'villagerVoice', bus: 'near' }, townDoors && { layer: townDoors, rule: 'door' }, { layer: frogs, rule: 'frogHop' }, { layer: fishLeap, rule: 'splash' }, townsfolk && townsfolk.striders && { layer: townsfolk.striders, rule: 'striderCall' }, wildStriders && { layer: wildStriders, rule: 'striderCall' }, { layer: wildlife, rule: 'contented' }].filter(Boolean),
       crawlers: [crabs],
       startlers: [spiders],
@@ -9353,19 +9442,13 @@ function aimTeleport(origin, dir) {
   // height is asked from a foot height -- hers at the start, the landing's at
   // the end -- so stone over either is headroom, not a wall.
   // A door's landing is always one: the blink takes her through it.
-  const lands = (h) => (onWater || h.y <= feet.y || walk.slopeAt(h.x, h.z, undefined, h.y) <= TELEPORT_MAX_SLOPE) &&
+  const lands = (h) => !h.wall && (onWater || h.y <= feet.y || walk.slopeAt(h.x, h.z, undefined, h.y) <= TELEPORT_MAX_SLOPE) &&
     !walk.obstacleAt(h.x, h.z, teleportObstacle) && !overhead(walk, h, feet.y) && player.pathFrom(feet.x, feet.z, h.x, h.z, feet.y)
   // The lob stops AT a wall or a table's edge, where her shoulder never fits: refused there, the landing slides back toward her, up to TELEPORT_SNAP, to the first spot that lands.
   const settle = () => {
     if (lands(hit)) return true
     if (onWater) return false
-    const d = Math.hypot(hit.x - feet.x, hit.z - feet.z), ux = (feet.x - hit.x) / d, uz = (feet.z - hit.z) / d
-    for (let s = TELEPORT_SNAP.step * k; s <= TELEPORT_SNAP.max * k && s < d; s += TELEPORT_SNAP.step * k) {
-      const q = { x: hit.x + ux * s, y: 0, z: hit.z + uz * s }
-      q.y = walk.floorUnder(q.x, q.z, hit.y + 0.05 * k)
-      if (waterLevelAt(q.x, q.z) === null && lands(q)) { Object.assign(hit, q); return true }
-    }
-    return false
+    return slideBack(walk, hit, feet, TELEPORT_SNAP.step * k, TELEPORT_SNAP.max * k, k, (q) => waterLevelAt(q.x, q.z) === null && lands(q))
   }
   // A free bed is a landing even where its edge is too steep a step: it lays her in it (stepVitals).
   const onBed = hit !== null && worldBeds().some((b) => b.free && feetOnBed(b, hit, 0))
@@ -10404,10 +10487,13 @@ const overSun = new THREE.DirectionalLight()
 const overHemi = new THREE.HemisphereLight()
 overlay.add(overSun, overHemi)
 const gunWindows = new GunWindows(heldLayer, HAND_KEYS)
+// How many coins or gems she has in each hand, while the menu is open.
+const heldCounts = new HeldCounts(heldLayer, HAND_KEYS, { canvasOf: questCanvasTexture, paint: (ctx, w, h, n) => paintQuestTag(ctx, w, h, String(n), 40), upload: uploadQuestTexture })
 const shotFlash = new ShotFlash(scene)
 worldProbe.exclude(shotFlash.mesh)
 const flarePx = new THREE.Vector2()
 /** Before the frame, after hands.update: her hands seated on their grips and, with what they hold, into the world, or over it while the menu or a drop dial is open. */
+const heldTurn = new THREE.Quaternion()
 function placeHeld() {
   if (hands.over.parent !== heldLayer) heldLayer.add(hands.over)
   if (chimeskinks.held.parent !== heldLayer) heldLayer.add(chimeskinks.held)
@@ -10419,6 +10505,7 @@ function placeHeld() {
     hand.matrix.makeScale(hand.scale.x, hand.scale.y, hand.scale.z).premultiply(xrHand.grip.matrixWorld)
     hand.matrixWorldNeedsUpdate = true
   }
+  heldCounts.update(hands, questPanelGroup.visible, SMALL, camera.getWorldQuaternion(heldTurn), herScale())
   const parent = questPanelGroup.visible || dropDials.showing ? overlay : scene
   if (heldLayer.parent !== parent) parent.add(heldLayer)
 }

@@ -166,6 +166,8 @@ export class HandsNet {
    * with the rig -- it is the rig's own weight -- and the ease back onto the
    * controller is the same fifth of a second the arm takes.
    *
+   * The grip is read off the pose the body was drawn from, not the wire's: a rider mid-hop is drawn on the strider, behind where they say they are.
+   *
    * Both ends carry HOLD_OFFSET (the grip end a tool's hold instead, Hands.gripHold)
    * so the thing sits in the hand and not at the
    * wrist bone's origin, which also makes the blend a move of centimetres: the
@@ -176,7 +178,8 @@ export class HandsNet {
   _placePeers() {
     for (const [id, held] of this.hands.peerHeld) {
       const peer = this.netplay.peers.get(id)
-      if (!peer) continue
+      const pose = this.avatars.poseOf(id)
+      if (!peer || pose === null) continue
       for (let h = 0; h < 3; h++) {
         if (!held[h]?.item) continue
         const side = h === 2 ? 1 : h
@@ -184,8 +187,8 @@ export class HandsNet {
         if (fist) _fp.add(_o.copy(HOLD_OFFSET).applyQuaternion(_fq))
         if (h < 2 && peer.hands[h]) {
           const at = GRIP_AT[h]
-          _q.set(peer.pose[at + 3], peer.pose[at + 4], peer.pose[at + 5], peer.pose[at + 6])
-          _p.set(peer.pose[at], peer.pose[at + 1], peer.pose[at + 2])
+          _q.set(pose[at + 3], pose[at + 4], pose[at + 5], pose[at + 6])
+          _p.set(pose[at], pose[at + 1], pose[at + 2])
           if (!this.hands.gripHold(held[h].item, _p, _q, 1)) _p.add(_o.copy(HOLD_OFFSET).applyQuaternion(_q))
           const w = fist ? this.avatars.armWeight(id, side) : 1
           if (w < 1) { _p.lerp(_fp, 1 - w); _q.slerp(_fq, 1 - w) }

@@ -542,6 +542,26 @@ const build = (wet = water, flies = false) => {
   check(crab.state !== 'float' && Math.abs(crab.y - (groundAt(crab.x) + crab.r)) < 1e-6 && c.thuds.length === 1 && c.thuds[0].y < LEVEL, 'a crab refused at the surface sinks to the bed, and is heard there', `state ${crab.state} y ${crab.y.toFixed(2)} thuds ${c.thuds.length}`)
 }
 
+// --- in a house: a room of its own far over the ground -------------------------------
+{
+  const OY = 250
+  const room = { heightAt: () => OY, normalAt: (x, z, eps, out = { x: 0, y: 1, z: 0 }) => { out.x = 0; out.y = 1; out.z = 0; return out } }
+  const dry = { levelAt: () => null, flowAt: () => 0 }
+  const w = build()
+  w.at(0, 0.3, 0)
+  w.hands.press('right', w.head)
+  w.hands.setWorld('house', room, dry)
+  w.at(0, OY + 1, 0)
+  w.hands.update(1 / 60, w.head)
+  w.hands.drop('right', w.head)
+  w.run(ROLL_MAX_S + 2)
+  const m = w.hands.loose[0]
+  check(m.state === 'still' && Math.abs(m.y - (OY + m.r)) < 1e-6 && w.thuds.length === 1, 'a thing let go in a house comes to rest on its floor, not on the ground under the house', `${m.state} y ${m.y.toFixed(2)}`)
+  w.hands.setWorld(null, walk, water)
+  w.run(3)
+  check(Math.abs(m.y - (OY + m.r)) < 1e-6 && w.hands.loose.length === 1, 'and lies there after she has left', `y ${m.y.toFixed(2)}`)
+}
+
 // --- afloat in a cave: on its own water, wherever she has climbed to ------------------
 {
   const OY = -2000, N = 21

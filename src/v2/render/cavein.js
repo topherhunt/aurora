@@ -51,37 +51,11 @@ export function caveinTiers() {
       g.applyMatrix4(unit)
       return g
     })
-    const sheet = curtain().applyMatrix4(unit)
-    const geometry = mergeGeometries([...parts, sheet], false)
-    for (const g of [...parts, sheet]) g.dispose()
+    const geometry = mergeGeometries(parts, false)
+    for (const g of parts) g.dispose()
     return { geometry, stones: parts.length, tris: geometry.index.count / 3 }
   })
   return built.tiers
-}
-
-// Two black sheets through the pile's middle, one across it and one along it, each INSET metres under its top (cavein-pile.js's grid), so whichever way a tile is turned no light shows through the gaps between its stones and no sheet stands clear of them.
-const INSET = 0.1
-function curtain() {
-  const { nx, nz, x0, z0, cell, height } = PILE
-  const i0 = Math.round(-x0 / cell), j0 = Math.round(-z0 / cell)
-  const across = Array.from({ length: nx }, (_, i) => [x0 + i * cell, 0, height[j0 * nx + i] / 100 - INSET])
-  const along = Array.from({ length: nz }, (_, j) => [0, z0 + j * cell, height[j * nx + i0] / 100 - INSET])
-  const pos = [], index = []
-  for (const line of [across, along]) {
-    for (let k = 0; k + 1 < line.length; k++) {
-      const [a, b] = [line[k], line[k + 1]]
-      if (a[2] <= 0 && b[2] <= 0) continue
-      const n = pos.length / 3
-      pos.push(a[0], 0, a[1], a[0], Math.max(0, a[2]), a[1], b[0], 0, b[1], b[0], Math.max(0, b[2]), b[1])
-      index.push(n, n + 2, n + 1, n + 1, n + 2, n + 3, n, n + 1, n + 2, n + 1, n + 3, n + 2)
-    }
-  }
-  const g = new THREE.BufferGeometry()
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
-  g.setAttribute('normal', new THREE.Float32BufferAttribute(pos.map((_, i) => (i % 3 === 1 ? 1 : 0)), 3))
-  g.setAttribute('tone', new THREE.BufferAttribute(new Float32Array(pos.length / 3), 1))
-  g.setIndex(index)
-  return g
 }
 
 // How much light reaches point `at` (metres) of stone `own` among its neighbours, 0.35 to 1: darker the deeper it sits inside another stone's reach and the lower it is on the pile.

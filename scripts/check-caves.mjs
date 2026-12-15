@@ -9,7 +9,7 @@ import { DROP_MIN, reliefAt, buildGraph } from '../src/v2/caves/graph.js'
 import { columnAt, MUSH_FOOT } from '../src/v2/caves/props.js'
 import { CaveWalk } from '../src/v2/caves/walk.js'
 import { streamAt } from '../src/v2/caves/water.js'
-import { WalkSurface } from '../src/v2/walk.js'
+import { WalkSurface, lobLanding, slideBack } from '../src/v2/walk.js'
 import { chunkList, meshChunk, meshTier, tierNets, hangCurtains, drawnSurface, CHUNK, LODS, CULL_M, drawnLod, drawnRegions, chunkGap } from '../src/v2/caves/mesh.js'
 import { CaveRoom } from '../src/v2/render/cave-room.js'
 import { mulberry32 } from '../src/sim/mathx.js'
@@ -377,6 +377,49 @@ for (const sys of SYSTEMS) {
     }
     check(thrown.length === 0 && trapped.length === 0, `${tag}: swimming and diving in its pools and sumps never throws her off or traps her in the rock`, thrown.concat(trapped.map((t) => `${t} trapped`)).join('; '))
     check(leapt.length === 0, `${tag}: a swim teleport to any point of a pool's or sump's surface lands her by it, never in the rock`, leapt.join('; '))
+  }
+
+  // Teleport lobs thrown every way from along its walks, landed as main.js aimTeleport lands one. A wall's answer (CaveWalk WALL) taken for a floor would put her a kilometre up in the rock.
+  {
+    const kicked = [], rnd = mulberry32(sys.seed)
+    let landed = 0
+    const rig = new THREE.Group(), camera = new THREE.PerspectiveCamera()
+    camera.position.y = 1.6
+    rig.add(camera)
+    rig.updateMatrixWorld(true)
+    const player = new Player(rig, camera, deep), ob = {}
+    for (const p of graph.edges.filter((e) => e.kind === 'walk').flatMap((e) => e.pts.filter((_, k) => k % 3 === 1))) {
+      deep.hintY = p.y + OY
+      player.teleportTo(p.x, p.z, p.y + OY)
+      rig.updateMatrixWorld(true)
+      if (player.swimming) continue
+      const feet = player.originPosition().clone(), o = { x: feet.x, y: feet.y + 1.2, z: feet.z }
+      for (let a = 0; a < 12; a++) {
+        const yaw = rnd() * Math.PI * 2, pitch = -1 + rnd() * 2.2, v = 6.5 * Math.cos(pitch)
+        const at = (t) => ({ x: o.x + v * Math.cos(yaw) * t, y: o.y + 6.5 * Math.sin(pitch) * t - 4.905 * t * t, z: o.z + v * Math.sin(yaw) * t })
+        const clear = (t) => { const q = at(t); return !deep.solidAt(q.x, q.y, q.z) && deep.obstacleAt(q.x, q.z, ob) === null && v * t <= 6 }
+        let t = 0
+        while (t < 1.6 && clear(t)) t += 0.04
+        if (t === 0 || t >= 1.6) continue
+        let lo = t - 0.04, hi = t
+        for (let k = 0; k < 12; k++) { const m = (lo + hi) / 2; if (clear(m)) lo = m; else hi = m }
+        const hit = lobLanding(deep, at(lo), at(hi), 1)
+        const lands = (h) => !h.wall && (h.y <= feet.y || deep.slopeAt(h.x, h.z, undefined, h.y) <= LOCOMOTION.maxSlopeDeg * Math.PI / 180) && deep.obstacleAt(h.x, h.z, ob) === null && player.pathFrom(feet.x, feet.z, h.x, h.z, feet.y)
+        if (!lands(hit) && !slideBack(deep, hit, feet, 0.05, 0.5, 1, lands)) continue
+        landed++
+        player.teleportTo(hit.x, hit.z, hit.y)
+        if (rig.position.y - feet.y > 25) kicked.push(`(${hit.x.toFixed(1)}, ${hit.z.toFixed(1)}) to ${(rig.position.y - feet.y).toFixed(0)} m up`)
+        player.teleportTo(feet.x, feet.z, feet.y)
+      }
+    }
+    check(landed > 500 && kicked.length === 0, `${tag}: no teleport lob that lands throws her up into the rock`, `${landed} landed; ${kicked.slice(0, 3).join('; ')}`)
+    // In the stone between passages, where every column answers a wall: a placement or a push stays at the height it was given.
+    const solid = new CaveWalk({ at: () => 1 }, { pools: [], rivers: [] }, [], OY)
+    const inRock = new Player(rig, camera, solid)
+    inRock.teleportTo(0, 0, OY)
+    const placed = rig.position.y
+    inRock.shove(1, 0)
+    check(placed === OY && inRock.standY === OY, `${tag}: placed or pushed into solid rock she keeps her height`, `${placed}, ${inRock.standY}`)
   }
 
   // The fish as main.js aims them: placed from the door's height, yet each pool a fish fits in (some site clear of its shore) is stocked.

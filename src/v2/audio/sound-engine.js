@@ -45,6 +45,11 @@
 
 import { mulberry32 } from '../../sim/mathx.js'
 
+// The last node before the speakers: whatever the mix sums to over `db` is held down to it, since past full scale the output is cut flat and crackles. Below it the mix passes as it was.
+export const LIMIT = { db: -3, ratio: 20, attack: 0.002, release: 0.15 }
+// A DynamicsCompressor raises everything by 0.6 of the dB it would take off a full-scale signal (the Web Audio spec's make-up gain); this takes it back off.
+export const LIMIT_TRIM = 10 ** ((0.6 * LIMIT.db * (1 - 1 / LIMIT.ratio)) / 20)
+
 export const VOICE_FLOOR = 0.01
 export const MAX_VOICES = 24
 // A displaced voice is faded out over this, not cut: a cut is a click.
@@ -164,7 +169,17 @@ export class SoundEngine {
     }
     this.ctx = ctx
     this.master = ctx.createGain()
-    this.master.connect(ctx.destination)
+    const limiter = ctx.createDynamicsCompressor()
+    limiter.threshold.value = LIMIT.db
+    limiter.knee.value = 0
+    limiter.ratio.value = LIMIT.ratio
+    limiter.attack.value = LIMIT.attack
+    limiter.release.value = LIMIT.release
+    const trim = ctx.createGain()
+    trim.gain.value = LIMIT_TRIM
+    this.master.connect(limiter)
+    limiter.connect(trim)
+    trim.connect(ctx.destination)
     // The songs feed `master` (buffer-song.js); music.js also reads this for the Sound row.
     this.muted = false
     this.air = ctx.createGain()

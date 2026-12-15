@@ -340,11 +340,31 @@ export function netLanding(walk, a, b) {
 /** Whether a landing at `h` is a net she would have to climb to: teleporting to it from feet at `foot` skips the maze's ladder. */
 export const overhead = (walk, h, foot) => h.y > foot + walk.reach && walk.screenAcross({ x: h.x, y: h.y + 0.05, z: h.z }, { x: h.x, y: h.y - 0.05, z: h.z }) !== Infinity
 
+/** floorUnder from feet at `foot`, or null where a cave answers a wall there (Player._floorAt). */
+function floorFrom(walk, x, z, foot) {
+  const y = walk.floorUnder(x, z, foot)
+  return typeof walk.solidAt === 'function' && y > foot + walk.reach ? null : y
+}
+
+/** Slides the refused landing `hit` back toward `feet` by `step` at a time, up to `max`, to the first spot `lands` takes; whether one did. */
+export function slideBack(walk, hit, feet, step, max, k, lands) {
+  const d = Math.hypot(hit.x - feet.x, hit.z - feet.z), ux = (feet.x - hit.x) / d, uz = (feet.z - hit.z) / d
+  for (let s = step; s <= max && s < d; s += step) {
+    const x = hit.x + ux * s, z = hit.z + uz * s, y = floorFrom(walk, x, z, hit.y + 0.05 * k)
+    if (y === null) continue
+    const q = { x, y, z, wall: false }
+    if (lands(q)) { Object.assign(hit, q); return true }
+  }
+  return false
+}
+
 /** Where a teleport lob that crossed into something at `end`, clear just before at `back`, sets her: on the tread of a stair, one
  * block to the lob (into its side or the wall over it), else on the highest ground at or a hair above the crossing, read at `back`.
- * Inside a crate, a bed or a wall the floor's top is buried in one span with the box, and the column there gives the storey under it. */
+ * Inside a crate, a bed or a wall the floor's top is buried in one span with the box, and the column there gives the storey under it.
+ * In a notch of a cave's wall with no floor to it, `wall` is true and the landing is where the lob stopped, for slideBack only. */
 export function lobLanding(walk, back, end, k) {
-  const ground = walk.floorUnder(back.x, back.z, end.y - walk.reach + 0.05 * k)
+  const ground = floorFrom(walk, back.x, back.z, end.y - walk.reach + 0.05 * k)
+  if (ground === null) return { ...back, wall: true }
   const tread = walk.stairAt(end.x, end.y, end.z) !== null ? walk.stairAt(end.x, end.y, end.z) : walk.stairAt(back.x, ground + 0.01, back.z)
   return tread !== null ? { x: end.x, y: tread, z: end.z } : { x: back.x, y: ground, z: back.z }
 }

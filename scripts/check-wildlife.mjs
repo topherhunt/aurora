@@ -1466,6 +1466,95 @@ const differ = (p, q) => {
     a.dispose()
   }
   {
+    // Her frames stop for longer than a catch-up (a door loading, the headset off): her pet is at her heel when they start again.
+    const a = make(7, { walk: plain, water: noWater })
+    a.place(0, 0)
+    a.her = new Her()
+    const c = beside(a, 'fox')
+    a._golive(c, 'tame', null, null, timeOf(a))
+    const dt = 1 / 30, x = c.sx + 2, z = c.sz
+    const stand = (s) => { for (let f = 0; f < s / dt; f++) { a.her.update(x, z, 1, 0, timeOf(a) + dt); step(a, x, GROUND + 1.6, z, dt) } }
+    stand(2)
+    jump(a, timeOf(a) + CATCH_UP_TICKS * TICK_S + 5)
+    stand(1)
+    check(c.live?.mode === 'tame' && c.live.by === null && Math.hypot(c.sx - x, c.sz - z) < KEEP_UP.near, 'her frames stopped for longer than a catch-up, her pet is still hers and beside her', `${c.live?.mode}, ${Math.hypot(c.sx - x, c.sz - z).toFixed(1)} m off`)
+    a.dispose()
+  }
+  {
+    // Two in the room: one's pet fox, followed far past its home tile, down into a cave and up again, as the other has it.
+    const up = (x, z, eps, out = { x: 0, y: 1, z: 0 }) => { out.x = 0; out.y = 1; out.z = 0; return out }
+    const CY = GROUND - 2000
+    const caveOf = () => ({ hintY: CY, heightAt: () => CY, normalAt: up, trueWaterAt: () => null, obstacleAt: () => null })
+    const a = make(7, { walk: plain, water: noWater }), b = make(7, { walk: plain, water: noWater })
+    for (const w of [a, b]) { w.place(0, 0); w.her = new Her() }
+    const fox = beside(a, 'fox'), key = fox.key
+    a._golive(fox, 'tame', null, null, timeOf(a))
+    const dt = 1 / 30
+    const h = { a: { x: fox.sx + 1, z: fox.sz, y: GROUND }, b: { x: fox.sx + 3, z: fox.sz + 2, y: GROUND } }
+    // Both a frame on, what a owes the room heard by b the frame it is owed; `worst` the furthest b has the fox from where a does.
+    let worst = 0
+    const both = (s, vx = 0) => {
+      worst = 0
+      for (let f = 0; f < s / dt; f++) {
+        for (const [w, at] of [[a, h.a], [b, h.b]]) {
+          at.x += vx * dt
+          w.her.update(at.x, at.z, 1, 0, timeOf(w) + dt)
+          step(w, at.x, at.y + 1.6, at.z, dt)
+        }
+        for (const m of a.pending()) b.apply([...m.slice(0, 8), 7, ...m.slice(9)], timeOf(b))
+        const c = b.byKey.get(key)
+        if (f * dt > 2) worst = Math.max(worst, c === undefined || c.lod > LOD_RUNGS ? Infinity : Math.hypot(c.sx - fox.sx, c.y - fox.y, c.sz - fox.sz))
+      }
+    }
+    both(3)
+    const RUN = 5
+    both((RADIUS + 2 * TILE) / RUN, RUN)
+    check(worst < RUN * ANCHOR_S + 2, 'one\'s pet followed past its home tile is beside her for the other too, all the way', `at worst ${worst.toFixed(1)} m from where she has it`)
+    const apron = { x: h.a.x, y: GROUND, z: h.a.z }
+    const door = { x: h.a.x, y: CY, z: h.a.z, dx: 1, dz: 0 }
+    h.a.y = CY
+    a.goUnder(caveOf(), apron, door, timeOf(a))
+    both(4)
+    const left = b.byKey.get(key)
+    check(fox.under && (left === undefined || Math.abs(left.y - CY) < 0.1), 'she takes it down a cave and it is gone from the ground for the one still above', `at ${left?.y.toFixed(1)}`)
+    h.b.y = CY
+    b.goUnder(caveOf(), apron, door, timeOf(b))
+    both(12, 0.8)
+    const down = b.byKey.get(key)
+    check(worst < 3 && down.live?.mode === 'tame' && down.live.by === 7, 'the other follows them down and sees it on the cave floor, hers', `at worst ${worst.toFixed(1)} m from where she has it`)
+    h.b.y = GROUND
+    b.goUp({ x: h.b.x, y: GROUND, z: h.b.z }, -1, 0, timeOf(b))
+    both(1)
+    const below = b.byKey.get(key)
+    check(below === undefined || Math.abs(below.y - CY) < 0.1, 'the other surfaces first and leaves it below with her')
+    h.a.y = GROUND
+    a.goUp({ x: h.a.x, y: GROUND, z: h.a.z }, -1, 0, timeOf(a))
+    both(4)
+    check(worst < 3 && Math.abs(b.byKey.get(key).y - GROUND) < 0.1, 'she surfaces with it and both have it at her heel on the ground', `at worst ${worst.toFixed(1)} m from where she has it`)
+    for (const w of [a, b]) w.dispose()
+  }
+  {
+    // A peer's pet met in a cave, and the peer gone from the room: it is wild on the overworld again, not walking home under it.
+    const CY = GROUND - 2000
+    const cave = { hintY: CY, heightAt: () => CY, normalAt: (x, z, eps, out) => { out.x = 0; out.y = 1; out.z = 0; return out }, trueWaterAt: () => null, obstacleAt: () => null }
+    const b = make(7, { walk: plain, water: noWater })
+    b.place(0, 0)
+    b.her = new Her()
+    const fox = beside(b, 'fox'), dt = 1 / 30
+    const at = { x: fox.sx + 1, z: fox.sz }
+    b.goUnder(cave, { x: at.x, y: GROUND, z: at.z }, { x: at.x, y: CY, z: at.z, dx: 1, dz: 0 }, timeOf(b))
+    b.apply([fox.key, timeOf(b), at.x + 2, CY, at.z, 0, 0, 'tame', 7, null, 0, 1], timeOf(b))
+    const stand = (s, y) => { for (let f = 0; f < s / dt; f++) step(b, at.x, y + 1.6, at.z, dt) }
+    stand(1, CY)
+    const held = fox.under && fox.y === CY
+    stand(ANCHOR_STALE_S + 1, CY)
+    b.goUp({ x: at.x, y: GROUND, z: at.z }, -1, 0, timeOf(b))
+    stand(1, GROUND)
+    const wild = b.byKey.get(fox.key)
+    check(held && wild !== undefined && (wild.live === null || wild.live.mode === 'flee') && !wild.under && Math.abs(wild.y - GROUND) < 0.1, 'its keeper leaves the room from a cave, and the one left there surfaces to find it wild on the ground', `under with its keeper ${held}; then awake ${wild !== undefined}, live ${wild?.live?.mode}, y ${wild?.y.toFixed(1)}`)
+    b.dispose()
+  }
+  {
     // She walks the longest way on foot through a real cave from its mouth: her fox and hare, taken down with her, are never left behind or off her floor.
     const OY = -2000
     const sys = planCave({ seed: 12, entries: [{ x: 0, z: 0, dx: 0, dz: 1 }] })
@@ -1499,7 +1588,7 @@ const differ = (p, q) => {
     a._setDown(hare, apron.x, GROUND, apron.z + 1, 0, timeOf(a))
     cw.hintY = door.y + OY
     a.goUnder(cw, apron, { x: door.x, y: door.y + OY, z: door.z, dx: door.dx, dz: door.dz }, timeOf(a))
-    const dt = 1 / 30, t0 = timeOf(a), SPEED = 2
+    const dt = 1 / 30, t0 = timeOf(a), SPEED = 2, SWIM_M = 1.3
     let at = 0, seg = 1, worst = 0, worstDy = 0, lastY = door.y + OY
     for (let f = 0; seg < line.length; f++) {
       at += SPEED * dt
@@ -1508,7 +1597,10 @@ const differ = (p, q) => {
       const p = line[seg - 1], q = line[seg], u = (at - p.s) / (q.s - p.s)
       const hx = p.x + (q.x - p.x) * u, hz = p.z + (q.z - p.z) * u
       cw.hintY = lastY
+      // Out of her depth she swims, her feet SWIM_M under the surface.
+      const level = cw.trueWaterAt(hx, hz, lastY)
       lastY = cw.heightAt(hx, hz, lastY)
+      if (level !== null) lastY = Math.max(lastY, level - SWIM_M)
       cw.hintY = lastY
       a.her.update(hx, hz, q.x - p.x, q.z - p.z, t0 + f * dt)
       if (f % 30 === 0) {
@@ -1518,7 +1610,7 @@ const differ = (p, q) => {
       step(a, hx, lastY + 1.6, hz, dt)
       if (f > 3 / dt) for (const c of [fox, hare]) { worst = Math.max(worst, Math.hypot(c.sx - hx, c.sz - hz)); worstDy = Math.max(worstDy, Math.abs(c.y - lastY)) }
     }
-    check(at > 100 && worst < KEEP_UP.m && worstDy < 5, `down ${at.toFixed(0)} m of a real cave her fox and hare are never ${KEEP_UP.m} m off her, nor 5 m off her floor`, `${at.toFixed(0)} m walked, worst ${worst.toFixed(1)} m off her, ${worstDy.toFixed(1)} m off her floor`)
+    check(at > 100 && worst < KEEP_UP.m && worstDy < 5, `down ${at.toFixed(0)} m of a real cave her fox and hare are never ${KEEP_UP.m} m off her, nor 5 m off her feet`, `${at.toFixed(0)} m walked, worst ${worst.toFixed(1)} m off her, ${worstDy.toFixed(1)} m off her feet`)
     a.dispose()
   }
   const h = new Her()

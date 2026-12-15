@@ -223,9 +223,9 @@ export class PeerAvatars {
     return roster.find((a) => a.id === avatarId) ?? roster[hash(peerId) % roster.length]
   }
 
-  /** An undressed peer: no body yet. `tier` is the rung it was last drawn on, `at` when it was last posed, `wants` and `scale` the avatar and the size it was last asked to wear. */
+  /** An undressed peer: no body yet. `drawn` is the pose it was last given, `tier` is the rung it was last drawn on, `at` when it was last posed, `wants` and `scale` the avatar and the size it was last asked to wear. */
   makePeer(id) {
-    return { id, puppet: null, body: null, heightM: 0, tier: -1, wants: undefined, scale: 1, at: performance.now() }
+    return { id, puppet: null, body: null, drawn: null, heightM: 0, tier: -1, wants: undefined, scale: 1, at: performance.now() }
   }
 
   get(id) {
@@ -287,6 +287,7 @@ export class PeerAvatars {
   pose(peer, state) {
     const { pose, hands, alpha = 1 } = state
     if (!pose || pose.length !== 21 || !this.walk) return
+    peer.drawn = pose
     const avatar = state.avatar ?? null
     const scale = state.scale ?? 1
     if (!(scale > 0)) return
@@ -320,6 +321,12 @@ export class PeerAvatars {
     // The rig hangs under nothing (puppet.js): a bone's matrixWorld is body space, and the group's matrix is what places it.
     _wm.multiplyMatrices(peer.puppet.group.matrix, peer.body.arms[side].W.bone.matrixWorld).decompose(pos, quat, _bs)
     return true
+  }
+
+  /** The pose a peer's body was last given: the wire's, or moved with the strider it rides (wild-striders.js anchorRiders). Null before its first. */
+  poseOf(id) {
+    const peer = this.peers.get(id)
+    return peer === undefined ? null : peer.drawn
   }
 
   /**
