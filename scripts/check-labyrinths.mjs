@@ -7,6 +7,7 @@
 // quarter-metre grid by WalkSurface's own heightAt and fits against Palisades' columnAt, every cell is reached from
 // outside, and with the gate plugged none is. Climbed, on the first labyrinth's towers: the desktop's walk up a ladder onto its deck
 // and back down unhurt, a hold that keeps her height until she walks, and a walk off the held ladder priced as a fall.
+// The scaffolds: the ways up drop as often as they must, the ropes drawn are the nets that stop her, no teleport lob passes a net, and no hand takes a rung through one.
 // A tower labyrinth's middle counts as reached at its scaffold's ground ladder's foot; the scaffold itself is gated by check-labyrinth-walls and check-labyrinth-clock.
 
 import * as THREE from 'three'
@@ -20,8 +21,9 @@ import { Layers } from '../src/v2/layers/layers.js'
 import { BiomeField } from '../src/v2/layers/biome.js'
 import { CARROTS, CRACK, DEAD_ENDS_MAX, POST_FACE, POST_GIRTH, POST_HEIGHT, POST_R, POST_STRIDE, TOWER } from '../src/v2/layers/labyrinths.js'
 import { Palisades } from '../src/v2/render/palisades.js'
-import { scaffoldLadders } from '../src/v2/render/scaffold-parts.js'
-import { WalkSurface } from '../src/v2/walk.js'
+import { DROPS, SCAFFOLD, fewestDrops, graphOf, levelY } from '../src/v2/layers/scaffold.js'
+import { NET, netPanels, netRopes, scaffoldLadders } from '../src/v2/render/scaffold-parts.js'
+import { WalkSurface, netLanding } from '../src/v2/walk.js'
 import { LOCOMOTION, Player } from '../src/player.js'
 import { Climb } from '../src/v2/climb.js'
 import { SEED, WORLD_HALF } from '../src/v2/config.js'
@@ -342,9 +344,10 @@ console.log('\nthe climber on the towers')
     const y0 = rig.position.y, hand = new THREE.Vector3(t.x + t.ux * TOWER.ladderOut, 0, t.z + t.uz * TOWER.ladderOut)
     for (let i = 0; i <= 40; i++) {
       hand.y = rig.position.y + 1.2 - (0.8 * i) / 40
-      climb.grip('right', true, i === 0, true, hand)
+      if (i === 0) climb.take('right', hand, [{ x: fx, y: y0 + 1.2, z: fz }])
+      climb.pull('right', true, hand)
     }
-    climb.grip('right', false, false, true, hand)
+    climb.pull('right', false, hand)
     for (let t2 = 0; t2 < 1; t2 += DT) player.update(DT, still())
     if (Math.abs(rig.position.y - y0 - 0.8) < 0.02 && player.held) pulls++
   }
@@ -356,6 +359,121 @@ console.log('\nthe climber on the towers')
   check(downs === n, 'and walked off its deck down the ladder to its foot, unhurt', `${downs}/${n}`)
   check(pulls === n, 'a gripped rung drawn down 0.8 m lifts her 0.8 m, held when the hand lets go', `${pulls}/${n}`)
   check(holds === n && drops === n, 'held 4 m up, she stays; walking back off the ladder is a fall from there', `${holds}/${n} held, ${drops}/${n} fell`)
+}
+
+console.log('\nthe scaffolds and their nets')
+{
+  const ground = (x, z) => field.heightAt(x, z)
+  const scaffolds = sites.map((s) => labyrinths.mazeOf(s).scaffold).filter((sc) => sc !== null)
+  const drops = scaffolds.map((sc) => fewestDrops(graphOf(sc)))
+  check(DROPS >= 2 && drops.every((d) => d >= DROPS), `every way to a plank drops at least ${DROPS} ledges`, `${scaffolds.length} scaffolds, fewest ${Math.min(...drops)}`)
+
+  // Over the nets' frames: each rope on a panel, and no point of a panel further from a rope than half a mesh.
+  const EPS = 0.02
+  let loose = 0, gaps = 0, ropes = 0
+  for (const sc of scaffolds.slice(0, 12)) {
+    const { floors, walls } = netPanels(sc), rods = []
+    netRopes(sc, ground, (...r) => rods.push(r))
+    ropes += rods.length
+    const onNet = (a, y, b) => {
+      for (let l = 1; l <= SCAFFOLD.floors; l++) {
+        const foot = levelY(sc, ground, l)
+        if (Math.abs(y - foot) < 0.04 && floors[l].some((r) => a > r[0] - EPS && a < r[1] + EPS && b > r[2] - EPS && b < r[3] + EPS)) return true
+        if (y > foot - 0.04 && y < foot + SCAFFOLD.wall + EPS && walls[l].some((w) => Math.abs((w.onA ? a : b) - w.line) < EPS && (w.onA ? b : a) > w.lo - EPS && (w.onA ? b : a) < w.hi + EPS)) return true
+      }
+      return false
+    }
+    for (const [a0, y0, b0, a1, y1, b1] of rods) for (let k = 0; k <= 10; k++) if (!onNet(a0 + ((a1 - a0) * k) / 10, y0 + ((y1 - y0) * k) / 10, b0 + ((b1 - b0) * k) / 10)) loose++
+    const roped = (a, y, b) => rods.some(([a0, y0, b0, a1, y1, b1]) => {
+      const u = a1 - a0, v = y1 - y0, w = b1 - b0, t = Math.max(0, Math.min(1, ((a - a0) * u + (y - y0) * v + (b - b0) * w) / (u * u + v * v + w * w)))
+      return Math.hypot(a - a0 - u * t, y - y0 - v * t, b - b0 - w * t) <= NET.strand / 2 + 0.03
+    })
+    for (let l = 1; l <= SCAFFOLD.floors; l++) {
+      const foot = levelY(sc, ground, l)
+      for (const [a0, a1, b0, b1] of floors[l]) for (let i = 0; i <= 7; i++) for (let j = 0; j <= 7; j++) if (!roped(a0 + ((a1 - a0) * i) / 7, foot, b0 + ((b1 - b0) * j) / 7)) gaps++
+      for (const w of walls[l]) for (let i = 0; i <= 7; i++) for (let j = 0; j <= 7; j++) {
+        const t = w.lo + ((w.hi - w.lo) * i) / 7, y = foot + (SCAFFOLD.wall * j) / 7
+        if (!roped(w.onA ? w.line : t, y, w.onA ? t : w.line)) gaps++
+      }
+    }
+  }
+  check(loose === 0 && gaps === 0, 'every rope lies on a net that stops her, and every net is roped across', `${ropes} ropes, ${loose} off a net, ${gaps} bare spots`)
+
+  // Lobs as main.js aimTeleport throws them, from the middle of every floored bay all round and at five pitches. Where one ends is read off the panels at 1 cm: the first net on its way is the last it may pass.
+  const V = 6.5, G = 9.81, STEP = 0.04
+  // A step's chord strays a couple of millimetres off the lob, so a panel's own edge is not asked.
+  const EDGE = 0.005
+  const inRect = (r, a, b) => a > r[0] + EDGE && a < r[1] - EDGE && b > r[2] + EDGE && b < r[3] - EDGE
+  let lobs = 0, sunk = 0, floorless = 0
+  for (const sc of scaffolds.slice(0, 12)) {
+    const { floors, walls } = netPanels(sc)
+    const frame = (p) => [(p.x - sc.cx) * sc.ux + (p.z - sc.cz) * sc.uz, (p.x - sc.cx) * sc.vx + (p.z - sc.cz) * sc.vz]
+    const passes = (p, q) => {
+      const [a0, b0] = frame(p), [a1, b1] = frame(q)
+      for (let l = 1; l <= SCAFFOLD.floors; l++) {
+        const foot = levelY(sc, ground, l)
+        const t = (foot - p.y) / (q.y - p.y), a = a0 + (a1 - a0) * t, b = b0 + (b1 - b0) * t
+        if (p.y > foot && q.y <= foot && floors[l].some((r) => inRect(r, a, b))) return true
+        if (p.y > foot && p.y < foot + SCAFFOLD.wall - EDGE) for (const w of walls[l]) {
+          const [u0, u1, v] = w.onA ? [a0, a1, b0] : [b0, b1, a0]
+          if ((u0 - w.line) * (u1 - w.line) < 0 && v > w.lo + EDGE && v < w.hi - EDGE) return true
+        }
+      }
+      return false
+    }
+    for (let l = 1; l <= SCAFFOLD.floors; l++) {
+      const foot = levelY(sc, ground, l)
+      for (let c = 0; c < SCAFFOLD.bays ** 2; c++) {
+        if (!sc.floor[l][c]) continue
+        const a = (Math.floor(c / SCAFFOLD.bays) - (SCAFFOLD.bays - 1) / 2) * SCAFFOLD.bay, b = ((c % SCAFFOLD.bays) - (SCAFFOLD.bays - 1) / 2) * SCAFFOLD.bay
+        const o = { x: sc.cx + sc.ux * a + sc.vx * b, y: foot + 1.2, z: sc.cz + sc.uz * a + sc.vz * b }
+        for (let h = 0; h < 16; h++) for (const pitch of [-1.2, -0.8, -0.4, 0, 0.4]) {
+          const vx = Math.cos((h * Math.PI) / 8) * Math.cos(pitch) * V, vz = Math.sin((h * Math.PI) / 8) * Math.cos(pitch) * V, vy = Math.sin(pitch) * V
+          const at = (t) => ({ x: o.x + vx * t, y: o.y + vy * t - 0.5 * G * t * t, z: o.z + vz * t })
+          let net = null, tNet = 0
+          for (let i = 1; i < 40 && net === null && at(i * STEP).y > foot - 1; i++) {
+            net = netLanding(walk, at((i - 1) * STEP), at(i * STEP))
+            tNet = STEP * (i - 1 + (net === null ? 1 : net.share))
+          }
+          lobs++
+          for (let t = 0; t + 0.002 <= tNet; t += 0.002) if (passes(at(t), at(t + 0.002))) { sunk++; break }
+          if (net === null) continue
+          // Set down on the highest net, the plank's or the ground, under where the lob stopped.
+          const p = at(tNet), [pa, pb] = frame(p)
+          let want = -Infinity
+          for (let q = 1; q <= SCAFFOLD.floors; q++) if (levelY(sc, ground, q) <= p.y + 0.02 && floors[q].some((r) => inRect(r, pa, pb))) want = levelY(sc, ground, q)
+          if (net.hit.y < want - 0.03 || net.hit.y > p.y + 0.05) floorless++
+        }
+      }
+    }
+  }
+  check(lobs > 10000 && sunk === 0, 'no teleport lob passes a net', `${sunk} of ${lobs}`)
+  check(floorless === 0, 'a lob stopped by a net lands on the floor under it, not the storey below', `${floorless}`)
+
+  // A hand at chest height on each ladder's rungs: her body at its foot takes one, behind the net wall at its back does not.
+  const rig = new THREE.Group(), camera = new THREE.PerspectiveCamera()
+  rig.add(camera)
+  const player = new Player(rig, camera, walk), climb = new Climb(player, [palisades], () => {})
+  let fronts = 0, backs = 0, taken = 0, through = 0, missed = 0
+  for (const sc of scaffolds) {
+    for (const l of scaffoldLadders(sc, ground)) {
+      const hand = { x: l.px, y: l.bottom + 1.3, z: l.pz }
+      player.teleportTo(l.x, l.z, l.bottom)
+      fronts++
+      if (climb.take('left', hand, [{ x: l.x, y: l.bottom + 1.2, z: l.z }]) && player.held) taken++
+      climb.pull('left', false, hand)
+      const bx = l.px - l.ux * 0.6, bz = l.pz - l.uz * 0.6
+      player.teleportTo(l.x, l.z, l.bottom)
+      if (palisades.screenAcross({ x: bx, y: l.bottom + 1.2, z: bz }, hand) === Infinity) continue
+      backs++
+      const touched = climb.take('left', hand, [{ x: bx, y: l.bottom + 1.2, z: bz }])
+      if (player.held) through++
+      if (!touched) missed++
+      climb.pull('left', false, hand)
+    }
+  }
+  check(taken === fronts, 'a hand takes the rungs of every scaffold ladder from its foot', `${taken}/${fronts}`)
+  check(backs > 100 && through === 0 && missed === 0, 'through a net wall it touches the rungs and takes none', `${through}/${backs} taken`)
 }
 
 console.log(failures === 0 ? '\nall labyrinth checks passed' : `\n${failures} labyrinth check(s) FAILED`)

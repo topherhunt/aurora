@@ -318,7 +318,7 @@ export class Bones {
     this._gc = new Float32Array(3)
     this._seated = { y: 0, pitch: 0 }
 
-    // The bone drakes' homes, `bd:tx,tz` -> { key, tx, tz, x, z, yaw, length, rest }; `rest` a 0-1 roll for its sleeping pose.
+    // The bone drakes' homes, `bd:tx,tz` -> { key, tx, tz, x, z, yaw, length, rest, tint }; `rest` a 0-1 roll for its sleeping pose, `tint` the one the skeleton would have worn.
     this.drakes = new Map()
 
     this.placed = 0
@@ -501,10 +501,11 @@ export class Bones {
     const river = drowned ? null : this.paths.nearest(x, z, 'river')
     if (river && river.dist < river.halfWidth + PLACEMENT.pathClearance) { this.rejected.path++; return }
 
-    const gc = this._ground(h, tan, snowLine, road, x, z)
+    // A value swing over the ground's hue, so two finds differ.
+    const tint = boneTint(this._ground(h, tan, snowLine, road, x, z), this._c).multiplyScalar(0.9 + tintV * 0.15)
     if (this.isSkeleton[variant] && !drowned && drake < DRAKE_SHARE) {
       tile.drake = `bd:${tx},${tz}`
-      this.drakes.set(tile.drake, { key: tile.drake, tx, tz, x, z, yaw, length: this._scaleFor(variant, size, h > snowLine) * this.vLong[variant], rest, ground: [gc[0], gc[1], gc[2]] })
+      this.drakes.set(tile.drake, { key: tile.drake, tx, tz, x, z, yaw, length: this._scaleFor(variant, size, h > snowLine) * this.vLong[variant], rest, tint: tint.toArray() })
       return
     }
     if (this.freeCount === 0) {
@@ -537,8 +538,7 @@ export class Bones {
     this._s.set(scale, scale, scale)
     this.batch.setMatrixAt(id, this._m.compose(this._p, this._q, this._s))
 
-    // A value swing over the ground's hue, so two finds differ.
-    this.batch.setColorAt(id, boneTint(gc, this._c).multiplyScalar(0.9 + tintV * 0.15))
+    this.batch.setColorAt(id, tint)
 
     // Born as a card on no rung yet; `update` takes it to its rung on the next
     // frame. Gone at its own size's cull, or the draw radius if that is nearer.

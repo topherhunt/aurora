@@ -22,7 +22,8 @@ K_MAX = 2.0  # the head's islands at most twice the side, four times the texels
 HEAD_UV_MAX = 0.5  # and never more than half the atlas, so a big-headed rig keeps a body
 K_MIN = 1.2  # below this the repack's gutters cost the body more than the head gains: the rig's layout stays
 SS = 4  # resample: samples a texel side
-PAD = 4  # texels between islands at the pack resolution
+PAD = 4  # texels between islands at the 2048 a resampled map packs at
+PAD_DENSE = 1 / 128  # and as a share of a dense bake's side: 4 at 512, 2 at 256, whose islands 4 would starve
 
 
 def args():
@@ -93,7 +94,7 @@ def tri_area(p, t):
     return 0.5 * np.linalg.norm(np.cross(u, v), axis=1)
 
 
-def repack(UV, I, head_tri, k, px):
+def repack(UV, I, head_tri, k, px, pad):
     # Tripo's own islands pack far tighter than a fresh xatlas unwrap (0.68 of the image against 0.44), so they
     # are kept. A vertex used by head and body faces is split, so no island crosses the neck.
     N = len(UV)
@@ -119,7 +120,7 @@ def repack(UV, I, head_tri, k, px):
     local = local.reshape(-1, 3)
     atlas = xatlas.Atlas()
     atlas.add_uv_mesh(uv[used].astype(np.float32), local.astype(np.uint32), head_tri.astype(np.uint32).reshape(-1, 1))
-    po = xatlas.PackOptions(); po.resolution = px; po.padding = PAD; po.bruteForce = True
+    po = xatlas.PackOptions(); po.resolution = px; po.padding = pad; po.bruteForce = True
     atlas.generate(xatlas.ChartOptions(), po)
     if atlas.atlas_count != 1:
         raise RuntimeError(f'xatlas used {atlas.atlas_count} atlases')
@@ -257,10 +258,10 @@ def main():
         vmap, uv_new, index = np.arange(len(P)), UV.astype(np.float32), I
         img = colour_image(j, b)
     elif a.dense:
-        vmap, uv_new, index = repack(UV, I, head_tri, k, a.px)
+        vmap, uv_new, index = repack(UV, I, head_tri, k, a.px, round(a.px * PAD_DENSE))
         img = bake_dense(a.dense, dense_positions(a.tier, P, I)[vmap], index, uv_new, a.px)
     else:
-        vmap, uv_new, index = repack(UV, I, head_tri, k, 2048)
+        vmap, uv_new, index = repack(UV, I, head_tri, k, 2048, PAD)
         img = resample(colour_image(j, b), I, UV, index, uv_new, a.px)
     write_png(a.out + '.png', (np.clip(img, 0, 1) * 255 + 0.5).astype(np.uint8))
 

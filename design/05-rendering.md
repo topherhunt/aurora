@@ -1,6 +1,6 @@
 ## 5. Rendering architecture
 
-> **Covers:** the quadtree LOD scheme, `LOD.triDeg`, the triangle budget table, `BatchedMesh` vs `InstancedMesh` (and why the Quest 2 answers that question differently), and the prop LOD ladder.
+> **Covers:** the quadtree LOD scheme, `LOD.triDeg`, the triangle budget table, `BatchedMesh` vs `InstancedMesh` (and why the Quest 2 answers that question differently), what a `discard` costs and why solid shapes are the cheap ones, and the prop LOD ladder.
 > **Read this when:** anything renders more or fewer triangles than it did. This is where the budget lives.
 
 ### The load-bearing decisions
@@ -129,6 +129,39 @@ Two things changed to make this fit, and both are decisions rather than tuning:
 - **Terrain coarsened from a 1.2° triangle cap to 5.72°**, 371 drawn leaves to 71, 237k triangles to 45k. On Quest 2 the ground cannot have 68% of the frame, and this is the single largest triangle recovery available anywhere in the project -- 192k, more than the entire prop budget. `[` and `]` live tuning stays.
 - **Instance count is now a budgeted quantity, not a footnote.** ~9,500 visible instances at 37 ns is 0.35 ms/frame desktop, ~1.4 ms on Quest 2, which fits. The far card bands are excluded from that figure because they are `InstancedMesh` and cost nothing per instance -- which is the only reason the row above them can afford 3,700 cards.
 
+### A `discard` costs a draw its early depth, so solid things pay for themselves
+
+**On the Quest 2 a fragment program that contains a `discard` gives up the early depth reject for every draw that uses it, whether or not a pixel ever takes the branch.** Such a draw shades its whole shape even where something nearer already covers it. A program with none is rejected there for almost nothing, and what it does draw hides everything behind it. So a cutout spends fill, the scarce budget, while a solid shape spends triangles and earns fill back. The mechanism is read off the A/B below, not off the driver.
+
+Measured standing at the spawn spot at 80 Hz and fbscale 1.0 (battery 2026-12-15T14-05-56, `_notes/perf-ledger.md`), each row against the shipped forest, whose tiers inside 50 m draw on a program with no `discard`:
+
+| Change | Frame |
+| --- | --- |
+| No forest at all | 0.5 to 0.8 ms slower |
+| The same trees and pixels on the cross-dissolve program, whose one `discard` nothing takes at rest | 1.9 ms slower |
+| Every tree a cutout card | 1.0 ms slower |
+| Cutout cards from 24 m instead of the 40-triangle facade | 0.1 to 0.6 ms slower, at the noise |
+| The far cards past 50 m drawn solid | at most 0.8 ms faster, an overestimate |
+
+The forest before it, every tier on one program with an alpha test, a dissolve and a hem fray, cost 3.2 to 3.6 ms. The swing is about 4 ms of a 12.5 ms frame, nearly all of it from taking the `discard`s out of the program the trees inside 24 m draw on; the facade behind them adds 39 triangles on each of about 180 trees.
+
+What follows for rendering:
+
+- **Whatever covers real screen area compiles with no `discard` at all.** `userData.noDiscard` in `createPropMaterial` strips the fade and the hem fray, and with `alphaTest` 0 nothing is left. An effect that needs one (a dissolve) lives on a twin program and is worn only for as long as it runs; a branch that is never taken is not free.
+- **A silhouette near the eye is geometry.** The pine's LOD2 is its boughs as 40 solid triangles spun like a card (`src/props/pine-facade.js`), and the grass blades below are the same trade.
+- **The return falls with screen area.** Inside 24 m is nearly all of the 4 ms, 24 to 50 m is 0.3 to 0.4, and everything past 50 m is under 0.8 together. A cutout is still the right picture for what is small on screen, which is why no solid tier is pushed past 50 m: it would cost 98 vertices a tree with no per-tree cull, on a frame the main thread now holds.
+- **The ground draws last** (`GROUND_ORDER`, `src/v2/main.js`), so everything solid hides it, and a cutout hides it where its pixels survive.
+- **Still cut out or blended:** the far cards, the clump cards in the litter pool, strip tiling, and the water, which at 1.7 to 1.9 ms is the largest GPU row left.
+
+What follows for the world:
+
+- **A solid thing near the eye is not what to ration.** Trunks, boulders, walls, buildings and hills hide more than they cost; the animals are 0.1 ms. A dense solid forest beat an empty plain.
+- **Ration what is seen through or past:** lacy foliage close up, blended surfaces, particles, and long open views over them. A lake or a meadow of cards seen across open ground is the costly composition; the same thing behind trees or a ridge should cost little, which is an inference and unmeasured.
+- **Art direction follows the budget:** chunky solid boughs and blades near the eye, lace only at a distance.
+- **The main thread is what a new thing has to be cheap on.** With the forest solid, the still frame is held by js + rend, and walking by builds and updates (ledger, NEXT).
+
+One spot, standing still, one battery: towns, caves and open country are unmeasured for this effect.
+
 ### Download budget -- a non-issue, which is the liberating part
 
 - Texture arrays, 128×128 × ~150 layers, RGBA8: ~9.8 MB uncompressed, **~1.5 MB with ASTC 6×6**. See §9 -- compression is required, not optional
@@ -181,7 +214,7 @@ Regenerate the table with `node scripts/probe-trideg.mjs`.
 | Class | Mesh tiers | Card | LOD0 to | Card from | Cull | Mesh class |
 | --- | --- | --- | --- | --- | --- | --- |
 | **structure** (cabins, tower, mill) | 2700, 460, 140 | 2 quads at 90°, **no billboard** | 60 / 140 m | 200 m | 1,500 m | Batched |
-| **tree** (trees) | 507, 179 | 1 triangle | 8 m | 24 m | 1,500 m + clumps | Instanced, 3 tiers x 4 species |
+| **tree** (trees) | 507, 179, then a 40-triangle solid facade from 24 m | 1 triangle | 8 m (off as shipped: LOD1 from the eye) | 50 m | 1,500 m + clumps | Instanced, a mesh per tier and species |
 | **bush** (ferns, bushes, stumps, logs) | 84, 56, 28 | 2 quads | 5 m | 26 m | 500 m + clumps | Batched, then Instanced |
 | **rock** (pebbles to crags) | 320, 80, then an 8-triangle card | spherical: a baked photo stood up to the head in the rock's own matrix, on the stone program | 3 / 18 m per metre of the rock's longest axis | -- | 80 to 4,200 m by bed | Batched |
 | **litter** (strewn pebbles) | one T20 pebble, no ladder | \-- | \-- | \-- | 28 m, thinned from 8 m | Instanced |
@@ -231,7 +264,7 @@ These thresholds are deliberately tighter than a pixel-error argument gives: hol
 | creatures, deadwood, bones | longest axis | 12.7 / 6.4 / 3.2 / 1.6 deg | card to 0.8 deg, then culled | the standard |
 | rocks (`ROCK_LOD_AT` 3 / 18 m per m) | rock size | 19.1 / 3.2 deg | card, per-bed radius | T320 ends early; T80 runs to the standard's rung 2 |
 | ferns (`LOD_BANDS` 5 / 10 m, 0.55 m fern) | none, absolute | 6.3 / 3.2 deg | card to 90 m, 0.4 deg, thinned by the density field | rungs 1-2 of the standard for a median fern; LOD0 stops early on purpose (frond arc legible to 5 m) |
-| trees (`LOD_BANDS` 8 / 24 m, ~8 m tree) | none, absolute | 53 / 19 deg | card to 1.5 km, 0.3 deg | four times the standard's arc: a 550-triangle tree at 0.05/m^2 cannot afford 12.7 deg (36 m of LOD0, twenty times the mesh trees) |
+| trees (`LOD_BANDS` 8 / 24 / 50 m, ~8 m tree) | none, absolute | 53 / 19 / 9 deg | facade to 50 m, card to 1.5 km, 0.3 deg | four times the standard's arc: a 550-triangle tree at 0.05/m^2 cannot afford 12.7 deg (36 m of LOD0, twenty times the mesh trees) |
 | mushrooms | max(height, spread) | the animals' arc rule (`LOD_DEG`, `MUSHROOM_STEPS`) | `propCull` of the biggest cap | two mesh rungs, then the shared litter card (§24) |
 | grass (one tier), litter (one tier) | -- | -- | 70 m / 28 m, ~0.8 / 0.3 deg | no ladder; the tile thinning is the LOD |
 
@@ -340,6 +373,6 @@ So "cards until each is under 3 px" is **170 m**, not 500 m; 500 m is where a fe
 - **No shadow map passes** -- they double draw calls
 - KTX2/Basis texture compression throughout
 - Stagger CPU work: sway, weather, and animation logic at 30 Hz while rendering at 72 Hz
-- Render alpha-tested foliage *after* all opaque geometry
+- Render alpha-tested foliage *after* all opaque geometry, the ground excepted: it draws last (*A `discard` costs a draw its early depth*, above)
 
 ---

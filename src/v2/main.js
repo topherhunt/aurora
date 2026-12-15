@@ -155,7 +155,7 @@ import { setSnow, setMoss, setPropClock, setDissolves, setStripTiling, getStripT
 // the build if it ever does.
 import { Player, LOCOMOTION } from '../player.js'
 import { EyeLevel } from './eye-level.js'
-import { WalkSurface, lobLanding } from './walk.js'
+import { WalkSurface, lobLanding, netLanding, overhead } from './walk.js'
 import { BodyPush, peopleLayer } from './body-push.js'
 import { Hands, REACH_M, sameThing } from './hands.js'
 import { HoverGlow } from './render/hover-glow.js'
@@ -2802,10 +2802,12 @@ function takeRein(find, key) {
   return true
 }
 
-/** Her empty hand `key` pressed along the ray at a scaffold's or a castle summit's rope (Palisades/Castles.ropeOn): its coil drops it down the side; the dropped rope's top puts her on it to slide down (Climb.startRope). */
+// Metres at her full size within which a full hand touches a rope; an empty one points at it from DESK_CLICK_M.
+const ROPE_TOUCH_M = 0.2
+/** Her hand `key` pressed along the ray at a scaffold's or a castle summit's rope (Palisades/Castles.ropeOn): its coil drops it down the side; the dropped rope's top puts her on it to slide down (Climb.startRope). */
 function pullRope(key, origin, dir) {
-  if (climb === null || player.th !== walk || hands.holding(key) !== null || (wildStriders && wildStriders.riding)) return false
-  const reach = DESK_CLICK_M * herScale()
+  if (climb === null || player.th !== walk || (wildStriders && wildStriders.riding)) return false
+  const reach = (hands.holding(key) === null ? DESK_CLICK_M : ROPE_TOUCH_M) * herScale()
   for (const ropes of [palisades, castles]) {
     const hit = ropes === null ? null : ropes.ropeOn(origin, dir, reach)
     if (hit === null) continue
@@ -3705,6 +3707,7 @@ function buildQuestPanel() {
       }
       if (!hands) return
       const key = xrHand.key
+      if (takeRung(key)) return
       // A finger at a tamed strider's jowl takes its rein; on a friendly one's back, from its side, it puts her on it.
       const finger = hands.pointOf(key, new THREE.Vector3())
       if (takeRein((layer, tamed) => layer.leadableAt(finger, tamed), key)) return
@@ -7089,12 +7092,6 @@ async function buildRoom(room, at) {
   if (wildStriders) creatureNet.add(wildStriders, ['ws'])
   if (townsfolk) creatureNet.add(townsfolk, ['ts'])
   window.v2snowmen = snowmen
-  // A green giant in each labyrinth (render/giants.js), on the bare ground so a brush with a wall never stands it on the posts.
-  if (palisades) {
-    giants = new Giants(scene, palisades.labyrinths, { walk: height })
-    for (const m of giants.materials) lighting.patch(m, { mode: 'vertex', cacheKey: 'v2-giants' })
-    creatureNet.add(giants, ['gg'])
-  }
   // The bone drakes asleep on half the dry skeleton sites (render/bone-drakes.js).
   drakeWorld = drakeOverworld(bones, height, waterSurfaces, walk)
   boneDrakes = new BoneDrakes(scene, { world: drakeWorld, cards: litterCards, loot })
@@ -7132,7 +7129,7 @@ async function buildRoom(room, at) {
     douse: (x, y, z) => { if (ambience) sound.play('extinguish', { bus: 'near', rate: THREE.MathUtils.randFloat(RATE[0], RATE[1]), gain: 0.7, at: heardAt({ x, y, z }) }) },
     // A creature eating from her hand: deeper from a strider, a stag, a Lithian or a bone drake. A hob gone down a frog wrongs its glade, the nearest leafkin within HOB_WITNESS_M seeing it.
     eaten: (lure, eater, rec) => {
-      if (ambience && eater !== 'skeleton') sound.play('eat', { bus: 'near', rate: eater === 'strider' || eater === 'stag' || eater === 'lithian' || eater === 'bone-drake' ? 0.7 : 1, gain: 0.8, at: heardAt(lure) })
+      if (ambience && eater !== 'skeleton' && eater !== 'giant') sound.play('eat', { bus: 'near', rate: eater === 'strider' || eater === 'stag' || eater === 'lithian' || eater === 'bone-drake' ? 0.7 : 1, gain: 0.8, at: heardAt(lure) })
       if (rec.kind !== 'hob') return
       hobs.eaten(rec)
       let witness = null, best = HOB_WITNESS_M
@@ -7217,6 +7214,13 @@ async function buildRoom(room, at) {
   camera.add(deskHand)
   hands.addHand('desk', deskHand, { reach: 4 * REACH_M })
   window.v2hands = hands
+  // The green giants of each labyrinth (render/giants.js), on the bare ground so a brush with a wall never stands one on the posts.
+  if (palisades) {
+    giants = new Giants(scene, palisades.labyrinths, { walk: height, hands, carrots, mushrooms })
+    for (const m of giants.materials) lighting.patch(m, { mode: 'vertex', cacheKey: 'v2-giants' })
+    creatureNet.add(giants, ['gg'])
+    window.v2giants = giants
+  }
   // The room's things (hands-net.js): what her hands hold and let go, to the relay; every peer's, and the beds a peer has picked from, back.
   handsNet = new HandsNet(hands, netplay, peerAvatars, taken)
   window.v2handsNet = handsNet
@@ -8763,6 +8767,8 @@ const moveInput = { move: 0, strafe: 0, lift: 0, turn: 0, unstick: false, instan
 const headTmp = new THREE.Vector3()
 // The things in her hands this frame, as the creature layers read them (hands.js lures).
 const lures = []
+// What she holds out to a green giant, taken from her hand.
+const feedGiant = (lure) => hands.eatLure(lure, 'giant')
 // The townsfolk's meals of this frame, for the talk (Townsfolk.drainAte).
 const ateTmp = []
 // Hers and the hobs, for the frogs; and the frogs chasing a hob, for the villagers and the hobs (render/frogs.js chasers).
@@ -8855,7 +8861,9 @@ function dreapersNow(head) {
 //   either stick  click   recentre
 //   B / Y             recall the toggle panel to where you are standing
 //   A / X             the next flare colour, on a hand holding the flare gun
-//   grips             hold a ladder's rung; let go of what the hand holds
+//   triggers          a hand's act (hands.js): take, stow, use what it holds --
+//                     or, at a ladder, hold its rung, whatever the hand holds
+//   grips             let go of what the hand holds
 //
 // A grip is the button a hand presses by accident just holding a controller (a
 // sword swing squeezes it), so it carries only a drop, at once for what the
@@ -8876,8 +8884,15 @@ function dreapersNow(head) {
 // every layer being profiled looks identical from one standing spot.
 // ---------------------------------------------------------------------------
 
-// A world hand's position for a ladder grip (climb.grip).
+// A world hand's position on a ladder (climb.take, climb.pull).
 const climbHand = new THREE.Vector3()
+/** Her hand `key`'s trigger at a ladder: true when the hand touches a rung. Her reach runs from where her feet are, at CHEST_M, by where she stands in the room, to the hand. */
+function takeRung(key) {
+  if (climb === null || player.th !== walk || (wildStriders && wildStriders.riding)) return false
+  const feet = player.originPosition(), head = player.headPosition(), y = feet.y + CHEST_M * herScale()
+  const body = [{ x: feet.x, y, z: feet.z }, { x: head.x, y: Math.min(y, head.y), z: head.z }]
+  return climb.take(key, (key === 'left' ? leftGrip : rightGrip).getWorldPosition(climbHand), body)
+}
 // Landing on a palisade's points: the HP it costs, and the metres she is pushed off across the wall.
 const WALL_TOP = { harm: 30, shove: 0.55 }
 const wallAcross = { x: 0, z: 0 }
@@ -9000,6 +9015,8 @@ const TELEPORT_OK = 0x7fd7ff
 const TELEPORT_NO = 0xff5a5a
 const TELEPORT_HURT = 0xffa030
 const TELEPORT_MAX_SLOPE = (LOCOMOTION.maxSlopeDeg * Math.PI) / 180
+// Metres at her full size over her feet that her arms reach from, for what stands between her and her hand (aimTeleport, takeRung).
+const CHEST_M = 1.2
 // Metres at her full size: how far a refused landing may slide back toward her, in steps of.
 const TELEPORT_SNAP = { max: 0.5, step: 0.05 }
 // How far the ring floats over the drawn ground. Enough that a chunk mesh
@@ -9252,18 +9269,33 @@ function aimTeleport(origin, dir) {
     return t1
   }
   const doors = mount ? [] : teleportDoors(feet, dir)
+  // A hand she holds through a net throws from her side of it.
+  const held = mount ? null : netLanding(walk, { x: feet.x, y: feet.y + CHEST_M * k, z: feet.z }, origin)
   let count = 0
-  let hit = null
+  let hit = held === null ? null : held.hit
   let door = null
   let onWater = false
   let leap = null
-  let stopped = false
+  let stopped = held !== null
   let prevT = 0
   for (let i = 0; i < TELEPORT_SAMPLES; i++) {
     const t = i * stepS
     const p = at(t)
-    const ts = i > 0 && !leaving ? stairBefore(prevT, t) : t
-    if (i > 0 && (door = doorwayAt(doors, p.x, p.y, p.z)) !== null) stopped = true
+    // A net is thinner than a sample's step, so each step is asked whether it crosses one.
+    const net = i > 0 ? netLanding(walk, at(prevT), p) : null
+    const tNet = net === null ? Infinity : prevT + (t - prevT) * net.share
+    const ts = Math.min(tNet, i > 0 && !leaving ? stairBefore(prevT, t) : t)
+    if (held !== null) {
+      p.x = hit.x
+      p.y = hit.y
+      p.z = hit.z
+    } else if (ts === tNet && clear(tNet)) {
+      stopped = true
+      hit = net.hit
+      p.x = hit.x
+      p.y = hit.y
+      p.z = hit.z
+    } else if (i > 0 && (door = doorwayAt(doors, p.x, p.y, p.z)) !== null) stopped = true
     else if (i > 0 && (ts < t || !clear(t))) {
       let lo = prevT
       let hi = ts
@@ -9322,7 +9354,7 @@ function aimTeleport(origin, dir) {
   // the end -- so stone over either is headroom, not a wall.
   // A door's landing is always one: the blink takes her through it.
   const lands = (h) => (onWater || h.y <= feet.y || walk.slopeAt(h.x, h.z, undefined, h.y) <= TELEPORT_MAX_SLOPE) &&
-    !walk.obstacleAt(h.x, h.z, teleportObstacle) && player.pathFrom(feet.x, feet.z, h.x, h.z, feet.y)
+    !walk.obstacleAt(h.x, h.z, teleportObstacle) && !overhead(walk, h, feet.y) && player.pathFrom(feet.x, feet.z, h.x, h.z, feet.y)
   // The lob stops AT a wall or a table's edge, where her shoulder never fits: refused there, the landing slides back toward her, up to TELEPORT_SNAP, to the first spot that lands.
   const settle = () => {
     if (lands(hit)) return true
@@ -9330,7 +9362,7 @@ function aimTeleport(origin, dir) {
     const d = Math.hypot(hit.x - feet.x, hit.z - feet.z), ux = (feet.x - hit.x) / d, uz = (feet.z - hit.z) / d
     for (let s = TELEPORT_SNAP.step * k; s <= TELEPORT_SNAP.max * k && s < d; s += TELEPORT_SNAP.step * k) {
       const q = { x: hit.x + ux * s, y: 0, z: hit.z + uz * s }
-      q.y = walk.heightAt(q.x, q.z, hit.y + 0.05 * k)
+      q.y = walk.floorUnder(q.x, q.z, hit.y + 0.05 * k)
       if (waterLevelAt(q.x, q.z) === null && lands(q)) { Object.assign(hit, q); return true }
     }
     return false
@@ -9536,7 +9568,7 @@ function readInput(dt) {
     if (hands) {
       for (const hand of ['left', 'right']) {
         const grip = st[hand].buttons.GRIP
-        if (climb !== null && player.th === walk) climb.grip(hand, !!grip?.pressed, !!grip?.justPressed, hands.holding(hand) === null, (hand === 'left' ? leftGrip : rightGrip).getWorldPosition(climbHand))
+        if (climb !== null && player.th === walk) climb.pull(hand, !!st[hand].buttons.TRIGGER?.pressed, (hand === 'left' ? leftGrip : rightGrip).getWorldPosition(climbHand))
         // With no controller its buttons are the last it sent.
         if (grip?.justPressed && (hand === 'left' ? leftHand : rightHand).connected) askDrop(hand)
         if (st[hand].buttons.PRIMARY?.justPressed && holdsGun(hand)) cycleFlareColor(hand)
@@ -10327,9 +10359,8 @@ function stepOverworld(dt, now) {
   if (giants) {
     giants.dread = HAND_KEYS.some((key) => hands.holding(key)?.kind === 'spider') || herLantern
     giants.glow = herLantern
-    stepAnimal('snowmen', () => giants.update(headTmp.x, headTmp.y, headTmp.z, clock.seconds, peerHeadsNow(), dt))
+    stepAnimal('snowmen', () => giants.update(headTmp.x, headTmp.y, headTmp.z, clock.seconds, peerHeadsNow(), dt, lures, feedGiant))
     if (blades.length > 0) giants.cut(blades, clock.seconds)
-    for (const b of giants.drainBlows()) harm(b.hp, 'the green giant', { x: b.x, z: b.z })
   }
   // The bone drakes of the overworld, or of her cave, where it is always night. Indoors her eye wakes none.
   if (boneDrakes) {

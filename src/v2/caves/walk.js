@@ -132,6 +132,16 @@ export class CaveWalk {
     return Math.acos(Math.min(1, this.normalAt(x, z, eps, undefined, y).y))
   }
 
+  /** WalkSurface.screenAcross: a cave has no nets. */
+  screenAcross() {
+    return Infinity
+  }
+
+  /** WalkSurface.floorUnder. */
+  floorUnder(x, z, foot) {
+    return this.heightAt(x, z, foot)
+  }
+
   /** WalkSurface.stairAt: a cave has no stairs. */
   stairAt() {
     return null

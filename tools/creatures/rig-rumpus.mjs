@@ -7,13 +7,17 @@
  * Every joint is STATED, read off cross-sections of `meshes/1-lod1.glb`: the sealed TRELLIS.2 tier
  * (design/43-remesh.md) with its texture snapped to the concept's flat palette by
  * tools/mesh/palette-snap.mjs. The trunk's midline sits at x = 0.09. The tail curves left from
- * z 0.18 and its feather fan hooks further left at the base; `unbend` straightens both before binding.
+ * z 0.18 and its feather fan hooks further left at the base; `unbend` straightens both before binding,
+ * and rumpus-mouth.mjs cuts the mouth.
  */
 
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { readAccessor, writeGlb } from './apply-rig-edit.mjs'
 import { loadMesh, skinWeights, writeRig } from './rig-spider.mjs'
+import { MAP_GROW, cutMouth, jawShare, skullShare } from './rumpus-mouth.mjs'
+import { paint, readRgb, writeWebp } from './rumpus-paint.mjs'
 import { rigTier, workDir } from './workspace.mjs'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
@@ -58,17 +62,15 @@ const BODY = [
 ]
 
 /**
- * Extras that pose clips drive by name. The jaw hinges at the mouth corners and the cut follows the
- * painted tooth band, JAW_LINE (z, y), which dips to the snout and drops behind the corners. The crest is the feather
+ * Extras that pose clips drive by name. The jaw hinges between the mouth's corners. The crest is the feather
  * ruff above CREST_Y; its left and right thirds hang off CrestL and CrestR so a clip can fan them.
  */
 const EXTRAS = [
-  { name: 'Jaw', parent: 'Head', at: [0.09, 0.245, -0.37], tip: [0.09, 0.235, -0.53], group: 'jaw' },
+  { name: 'Jaw', parent: 'Head', at: [0.09, 0.268, -0.385], tip: [0.09, 0.24, -0.53], group: 'jaw' },
   { name: 'Crest', parent: 'Head', at: [0.09, 0.34, -0.31], tip: [0.09, 0.48, -0.31], group: 'crest' },
   { name: 'CrestL', parent: 'Crest', at: [0.04, 0.37, -0.31], tip: [-0.07, 0.44, -0.31], group: 'crest' },
   { name: 'CrestR', parent: 'Crest', at: [0.14, 0.37, -0.31], tip: [0.25, 0.44, -0.31], group: 'crest' },
 ]
-const JAW_LINE = [[-0.34, 0.215], [-0.38, 0.27], [-0.44, 0.272], [-0.5, 0.26], [-0.53, 0.252]], JAW_BACK = -0.33
 const CREST_Y = 0.35
 
 /** Each leg body to toes: shoulder/hip inside the flank, elbow/knee, wrist/ankle near the floor, foot under the palm, `toe` the front of the paw. The legs stand as near-vertical columns. */
@@ -138,35 +140,30 @@ function legShare(p) {
   return pawShare > share ? [`leg.${paw.tag}`, pawShare] : [`leg.${leg.tag}`, share]
 }
 
-function jawLineAt(z) {
-  const k = JAW_LINE.findIndex(([lz]) => lz <= z)
-  if (k <= 0) return JAW_LINE[k < 0 ? JAW_LINE.length - 1 : 0][1]
-  const [[z0, y0], [z1, y1]] = [JAW_LINE[k - 1], JAW_LINE[k]]
-  return y0 + ((z - z0) / (z1 - z0)) * (y1 - y0)
-}
-const jawShare = ([, y, z]) => smooth((JAW_BACK - z) / 0.03) * smooth((jawLineAt(z) - y) / 0.012 + 0.5) * smooth((y - 0.12) / 0.03)
 /** [Crest, CrestL, CrestR] shares, summing to how much of the vertex is crest. */
 function crestShares([x, y]) {
   const c = smooth((y - CREST_Y) / 0.03), l = smooth((0.05 - x) / 0.06), r = smooth((x - 0.13) / 0.06)
   return [c * (1 - l - r), c * l, c * r]
 }
 
-function skin(V, joints) {
+function skin(V, joints, mouth) {
   const shares = V.map(legShare)
   const body = skinWeights(V, joints, () => 'body')
   const limb = skinWeights(V, joints, (v) => (shares[v][1] > 0 ? shares[v][0] : 'body'))
   const J = new Uint8Array(V.length * 4)
   const Wt = new Float32Array(V.length * 4)
   const at = (name) => joints.findIndex((j) => j.name === name)
-  const jaw = at('Jaw'), crest = ['Crest', 'CrestL', 'CrestR'].map(at)
+  const jaw = at('Jaw'), head = at('Head'), crest = ['Crest', 'CrestL', 'CrestR'].map(at)
   for (let v = 0; v < V.length; v++) {
     const w = shares[v][1]
     const mix = new Map()
     const add = (src, x) => { for (let k = 0; k < 4; k++) mix.set(src.J[v * 4 + k], (mix.get(src.J[v * 4 + k]) ?? 0) + src.Wt[v * 4 + k] * x) }
     const paw = pawOf(V[v]), sole = paw ? smooth((SOLE_Y + 0.02 - V[v][1]) / 0.02) : 0
-    const extra = w > 0 ? [0, 0, 0, 0] : [jawShare(V[v]), ...crestShares(V[v])]
+    const extra = w > 0 ? [0, 0, 0, 0] : [jawShare(V[v], mouth.part[v], mouth), ...crestShares(V[v])]
     const rest = 1 - extra.reduce((s, x) => s + x, 0)
-    add(body, (1 - w) * (1 - sole) * rest)
+    const skull = w > 0 ? 0 : skullShare(V[v], mouth) * rest
+    if (skull) mix.set(head, skull)
+    add(body, (1 - w) * (1 - sole) * (rest - skull))
     add(limb, w * (1 - sole))
     if (sole) { const f = at(legJoint(paw, 3)); mix.set(f, (mix.get(f) ?? 0) + sole) }
     ;[jaw, ...crest].forEach((j, k) => { if (extra[k]) mix.set(j, (mix.get(j) ?? 0) + extra[k]) })
@@ -174,7 +171,7 @@ function skin(V, joints) {
     const total = top.reduce((s, [, x]) => s + x, 0)
     top.forEach(([j, x], k) => { J[v * 4 + k] = j; Wt[v * 4 + k] = x / total })
   }
-  return { J, Wt, shares, jaw: V.filter((p) => jawShare(p) > 0.5).length, crest: V.filter((p) => crestShares(p).reduce((s, x) => s + x) > 0.5).length }
+  return { J, Wt, shares, jaw: V.filter((p, v) => jawShare(p, mouth.part[v], mouth) > 0.5).length, crest: V.filter((p) => crestShares(p).reduce((s, x) => s + x) > 0.5).length }
 }
 
 /** Straightens the tail along TAIL_LINE, positions and normals; each turn blends over TAIL_BLEND either side of its point. */
@@ -244,6 +241,7 @@ function buildMap(joints, existing) {
   const fore = legs.map((l) => l.station.fore)
   return {
     source: 'rig-fixed.glb',
+    tier: 'meshes/rig-cut.glb',
     note: `Authored by tools/creatures/rig-rumpus.mjs from ${SOURCE}, not detected. Re-run that tool to rebuild the rig and this map together.`,
     plan: 'rumpus',
     frame: { forward: [0, 0, -1], lateral: [-1, 0, 0], centre: centre.map(r6), yawDegrees: -90 },
@@ -273,28 +271,55 @@ export function restMesh() {
   return mesh
 }
 
+/**
+ * The cut mesh where the dense source stands, for head-atlas.py to bake from: every shell vertex at its source's place, each slit
+ * point between its two. The inside is painted, never baked, and waits at the origin.
+ */
+function writeCutTier(file, mouth) {
+  const { json, bin, prim } = loadMesh(path.join(workDir(ID), SOURCE))
+  const P = readAccessor(json, bin, prim.attributes.POSITION)
+  const at = Float32Array.from(mouth.from.flatMap((f) => (f ? [0, 1, 2].map((k) => P[3 * f[0] + k] + (P[3 * f[1] + k] - P[3 * f[0] + k]) * f[2]) : [0, 0, 0])))
+  writeGlb(file, {
+    asset: { version: '2.0' }, scene: 0, scenes: [{ nodes: [0] }], nodes: [{ mesh: 0 }],
+    meshes: [{ primitives: [{ attributes: { POSITION: 0 }, indices: 1 }] }],
+    accessors: [{ bufferView: 0, componentType: 5126, count: at.length / 3, type: 'VEC3' }, { bufferView: 1, componentType: 5125, count: mouth.I.length, type: 'SCALAR' }],
+    bufferViews: [{ buffer: 0, byteOffset: 0, byteLength: at.byteLength }, { buffer: 0, byteOffset: at.byteLength, byteLength: mouth.I.byteLength }],
+    buffers: [{ byteLength: at.byteLength + mouth.I.byteLength }],
+  }, Buffer.concat([Buffer.from(at.buffer), Buffer.from(mouth.I.buffer)]))
+}
+
 export function rigRumpus({ write = true } = {}) {
   const dir = workDir(ID)
   const mesh = restMesh()
+  const flat = readAccessor(mesh.json, mesh.bin, mesh.prim.attributes.TEXCOORD_0)
+  const image = mesh.json.bufferViews[mesh.json.images[0].bufferView]
+  const map0 = readRgb(mesh.bin.subarray(image.byteOffset, image.byteOffset + image.byteLength), MAP_GROW)
+  const mouth = cutMouth({ V: mesh.V, N: mesh.N, UV: mesh.V.map((_, v) => [flat[2 * v], flat[2 * v + 1]]), I: mesh.I }, map0.W / MAP_GROW)
+  Object.assign(mesh, { V: mouth.V, N: mouth.N, UV: mouth.UV.flat(), I: mouth.I })
   const joints = buildJoints()
-  const weights = skin(mesh.V, joints)
+  const weights = skin(mesh.V, joints, mouth)
   const mapFile = path.join(dir, 'rig-map.json')
   const existing = fs.existsSync(mapFile) ? JSON.parse(fs.readFileSync(mapFile, 'utf8')) : null
   const map = buildMap(joints, existing)
   if (write) {
+    const webp = writeWebp(paint({ P: mesh.V.flat(), UV: mesh.UV, I: mesh.I }, mouth, map0.rgb, map0.W, map0.H), map0.W, map0.H)
+    Object.assign(image, { byteOffset: mesh.bin.length, byteLength: webp.length })
+    mesh.bin = Buffer.concat([mesh.bin, webp, Buffer.alloc(-webp.length & 3)])
+    writeCutTier(path.join(dir, map.tier), mouth)
     writeRig(path.join(dir, 'rig-fixed.glb'), mesh, joints, weights, ID)
     fs.writeFileSync(mapFile, JSON.stringify(map, null, 2))
   }
-  return { joints, map, skin: weights, vertices: mesh.V.length }
+  return { joints, map, skin: weights, vertices: mesh.V.length, mesh, mouth }
 }
 
 function main() {
   const probe = process.argv.includes('--probe')
-  const { joints, map, skin: { shares, jaw, crest }, vertices } = rigRumpus({ write: !probe })
+  const { joints, map, skin: { shares, jaw, crest }, vertices, mouth } = rigRumpus({ write: !probe })
   const tally = new Map()
   for (const [g, w] of shares) if (w > 0.5) tally.set(g, (tally.get(g) ?? 0) + 1)
   console.log(`${ID}: ${vertices} vertices, ${joints.length} joints`)
   console.log(`  mostly-leg vertices ${[...tally].map(([g, n]) => `${g}:${n}`).join(' ')}  jaw ${jaw}  crest ${crest}`)
+  console.log(`  mouth: ${mouth.rim.length - 2} points along the slit, ${mouth.inner.join(' + ')} triangles of palate, floor and wall`)
   console.log(`  ground ${map.ground}  height ${map.height}  wheelbase ${map.wheelbase}`)
   if (probe) console.log('\n(nothing written; drop --probe to write rig-fixed.glb and rig-map.json)')
   else console.log(`\nwrote ${path.relative(ROOT, path.join(workDir(ID), 'rig-fixed.glb'))} and rig-map.json`)

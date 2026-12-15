@@ -1,5 +1,5 @@
 {
-  "note": "At rest in a low sprawl, every foot planted: one slow breath per loop, the head drifting and bobbing like a bird's, the feathered tail sweeping lazily.",
+  "note": "At rest in a low sprawl, every foot planted: one slow breath per loop that parts the jaws, the head drifting and bobbing like a bird's, the feathered tail sweeping lazily.",
   "duration": 3,
   "samples": 32,
   "stride": 0,
@@ -18,5 +18,10 @@
   "headYaw": 0.2,
   "headBob": 0.06,
   "tailSway": 0.3,
-  "tailLift": 0.06
+  "tailLift": 0.06,
+  "jointSwell": {
+    "Jaw": {
+      "pitch": 0.14
+    }
+  }
 }

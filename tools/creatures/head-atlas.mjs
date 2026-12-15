@@ -43,7 +43,7 @@ export function headJoints(json, whole, map) {
 /**
  * `whole` (shipSkinned's tier-0 arrays) re-laid onto the head atlas, the atlas as a PNG, and a line for the log.
  * A creature picked from a sealed remesh is baked from its dense source; any other is resampled from the colour
- * map in `file`, the rig GLB `json` was read from. `meta` is the creature's roster entry.
+ * map in `file`, the rig GLB `json` was read from. A rig that cut its tier and moved it names the cut one as the map's `tier`. `meta` is the creature's roster entry.
  */
 export function headAtlas(id, file, json, whole, map, texPx, meta) {
   const override = meta.headAtlas ?? {}
@@ -51,7 +51,7 @@ export function headAtlas(id, file, json, whole, map, texPx, meta) {
   const args = ['--glb', file, '--head', head.join(','), '--px', String(texPx)]
   if (override.maxY !== undefined) args.push('--max-y', String(override.maxY))
   const dense = denseSource(id)
-  if (dense) args.push('--dense', dense.dense, '--tier', dense.tier)
+  if (dense) args.push('--dense', dense.dense, '--tier', map.tier ? path.join(workDir(id), map.tier) : dense.tier)
 
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'head-atlas-'))
   try {

@@ -1,6 +1,6 @@
 {
   "kind": "pose",
-  "note": "The tell for trouble: the crest snaps up fanned wide and shakes in fast jitters while the body rises tense and the tail stiffens.",
+  "note": "The tell for trouble: the mouth gapes in a hiss and the crest snaps up fanned wide and shakes in fast jitters while the body rises tense and the tail stiffens.",
   "samples": 45,
   "crouch": 0.15,
   "keys": [
@@ -30,6 +30,9 @@
           },
           "CrestR": {
             "roll": 0.65
+          },
+          "Jaw": {
+            "pitch": 0.4
           }
         }
       }
@@ -58,6 +61,9 @@
           },
           "CrestR": {
             "roll": 0.55
+          },
+          "Jaw": {
+            "pitch": 0.4
           }
         }
       }
@@ -86,6 +92,9 @@
           },
           "CrestR": {
             "roll": 0.75
+          },
+          "Jaw": {
+            "pitch": 0.4
           }
         }
       }
@@ -114,6 +123,9 @@
           },
           "CrestR": {
             "roll": 0.55
+          },
+          "Jaw": {
+            "pitch": 0.4
           }
         }
       }
@@ -142,6 +154,9 @@
           },
           "CrestR": {
             "roll": 0.75
+          },
+          "Jaw": {
+            "pitch": 0.4
           }
         }
       }
@@ -170,6 +185,9 @@
           },
           "CrestR": {
             "roll": 0.55
+          },
+          "Jaw": {
+            "pitch": 0.4
           }
         }
       }
@@ -198,6 +216,9 @@
           },
           "CrestR": {
             "roll": 0.75
+          },
+          "Jaw": {
+            "pitch": 0.4
           }
         }
       }
@@ -226,6 +247,9 @@
           },
           "CrestR": {
             "roll": 0.55
+          },
+          "Jaw": {
+            "pitch": 0.4
           }
         }
       }
@@ -254,6 +278,9 @@
           },
           "CrestR": {
             "roll": 0.75
+          },
+          "Jaw": {
+            "pitch": 0.4
           }
         }
       }
@@ -280,6 +307,9 @@
           },
           "CrestR": {
             "roll": 0.65
+          },
+          "Jaw": {
+            "pitch": 0.4
           }
         }
       }

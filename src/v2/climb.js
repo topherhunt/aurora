@@ -1,12 +1,12 @@
-// Climbing a watchtower's, scaffold's or castle's ladder (design/41-palisade-labyrinths.md, design/44-castles.md): on the desktop she walks into it and the walk keys climb; in the headset an empty hand grips a rung and pulls. Either way Player.hold keeps her height until her next walk or teleport, and reaching the top steps her off at the ladder's exit, or for a ladder with an `act` (a castle's, its head at the trap door) hands that portal to `onAct`. A scaffold's dropped rope lets her down at a steady pace (`rope`).
+// Climbing a watchtower's, scaffold's or castle's ladder (design/41-palisade-labyrinths.md, design/44-castles.md): on the desktop she walks into it and the walk keys climb; in the headset a hand, holding something or not, takes a rung with its trigger and pulls. Either way Player.hold keeps her height until her next walk or teleport, and reaching the top steps her off at the ladder's exit, or for a ladder with an `act` (a castle's, its head at the trap door) hands that portal to `onAct`. A scaffold's dropped rope lets her down at a steady pace (`rope`).
 import { TOWER } from './layers/labyrinths.js'
 import { SCAFFOLD } from './layers/scaffold.js'
 
-// Metres a second up or down on the keys; how near the ladder's foot she must stand and how square to it she must face (her gaze along it, as a cosine) to start; how near a rung a gripping hand must be.
+// Metres a second up or down on the keys; how near the ladder's foot she must stand and how square to it she must face (her gaze along it, as a cosine) to start; how near a rung a hand must be to touch it.
 export const CLIMB = { speed: 0.9, reach: 0.35, face: 0.5, grip: 0.15 }
 
 export class Climb {
-  /** Each of `sources` answers ladderAt and rungAt (render/palisades.js, render/castles.js); `onAct(act)` takes a top's portal. */
+  /** Each of `sources` answers ladderAt, rungAt and barred (render/palisades.js, render/castles.js); `onAct(act)` takes a top's portal. */
   constructor(player, sources, onAct) {
     this.player = player
     this.sources = sources
@@ -85,34 +85,39 @@ export class Climb {
     input.move = 0
   }
 
-  /** A headset hand's grip this frame, its world position `at`: true when a press took a rung, so it drops nothing. While a grip holds, the rig moves against the hand so the hand stays on its rung; the last hand to grip leads. */
-  grip(hand, pressed, justPressed, empty, at) {
+  /** A headset hand's trigger pressed, its world position `at`: true when it touches a ladder's rung, so whatever it holds does nothing. It takes the rung unless something stands between it and her body (`body`, the points her reach runs through) or she is off her feet. */
+  take(hand, at, body) {
     const p = this.player
-    let took = false
-    if (justPressed && empty) {
-      const r = this._find((s) => s.rungAt(at.x, at.y, at.z, CLIMB.grip))
-      if (r !== null) {
-        // From the deck, out past its posts to the ladder's foot line, as the top steps her on.
-        if (!p.held && Math.abs(p.standY - r.top) < 0.1) {
-          p.rig.position.x = r.x
-          p.rig.position.z = r.z
-        }
-        this.grips[hand] = { y: at.y, ladder: r }
-        this._last = hand
-        if (!p.held) p.hold(p.rig.position.y)
-        took = true
+    for (const s of this.sources) {
+      const r = s.rungAt(at.x, at.y, at.z, CLIMB.grip)
+      if (r === null) continue
+      const on = p.held && this.ladder !== null && this.ladder.x === r.x && this.ladder.z === r.z && this.ladder.bottom === r.bottom
+      if (!on && body.some((b, i) => s.barred(b, i + 1 < body.length ? body[i + 1] : at))) return true
+      // From the deck, out past its posts to the ladder's foot line, as the top steps her on.
+      if (!p.held && Math.abs(p.standY - r.top) < 0.1) {
+        p.rig.position.x = r.x
+        p.rig.position.z = r.z
       }
+      this.grips[hand] = { y: at.y, ladder: r }
+      this._last = hand
+      this.ladder = r
+      if (!p.held) p.hold(p.rig.position.y)
+      return true
     }
+    return false
+  }
+
+  /** That hand this frame, its trigger `pressed` or let go: while it holds a rung the rig moves against the hand so the hand stays on it; the last hand to take one leads. */
+  pull(hand, pressed, at) {
     const g = this.grips[hand]
-    if (g === null) return took
-    if (!pressed || !p.held) {
+    if (g === null) return
+    if (!pressed || !this.player.held) {
       this.grips[hand] = null
-      return took
+      return
     }
-    if (this._last !== hand) return took
+    if (this._last !== hand) return
     this.ladder = g.ladder
     this._rise(g.y - at.y)
-    return took
   }
 
   _find(ask) {

@@ -77,6 +77,12 @@ The rock card was too dark three times over, each time with a sound argument for
 
 **Rule:** a threshold whose effect is *designed* to be invisible needs an instrument before it needs tuning. Ship the readout with the ladder, and treat "I can't tell whether it is working" as a missing instrument rather than a bug report. See §5, *Distance tiering*.
 
+## A solid forest is cheaper than no forest
+
+Alpha-tested cards cost the grass (§5), the ground litter (§22) and the trees (§28) the same way, and each time the triangle count was the number being watched. On the Quest 2 the `discard` statement itself takes a draw off early depth, taken or not: the same trees on a program with one never-taken `discard` ran 1.9 ms slower, and once the near tiers had none, removing the forest made the frame slower.
+
+**Rule:** count a near thing's cost in the fragments it shades and hides, not its triangles. Solid geometry on a program with no `discard` is the default for anything large on screen; a cutout is for what is small. See §5, *A `discard` costs a draw its early depth*.
+
 ## Small, cheap, and true
 
 - A GLSL comment inside a JS template literal must not contain a backtick. Five did, and the `SyntaxError` pointed 100 lines away.

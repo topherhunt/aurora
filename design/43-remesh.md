@@ -64,8 +64,9 @@ Every new TRELLIS creature gets its shipped mesh this way, and so does every rem
 | chimeskink | 2000 | 25.7% → 5.2% | 0.60 → 0.12 | 0.68 → 0.16 | 7% → 23% |
 | lithian | 2000 | 58.3% → 38.5% | 1.22 → 0.72 | 0.95 → 0.37 | -- |
 | rumpus | 4000 | 33.5% → 9.3% | 0.78 → 0.27 | 1.18 → 0.61 | 25% → 55% |
+| bone-drake | 4000 | 57.7% → 37.5% | 0.27 → 0.13 | 0.33 → 0.14 | 14% → 29% |
 
-Surface error is the mean gap in percent of the dense mesh's longest side. The lithian ships at one tier, so its mouth cut (`lithian-mouth.mjs`) now adds its triangles to 2632 (was 2404). The bone-drake still rides `-lod1`. The other creatures are Tripo meshes with no dense source, so this step does not apply to them; they get only the head atlas. `tmp/headtex/compare.html` (gitignored) shows the original, texture-only and mesh+texture versions side by side.
+Surface error is the mean gap in percent of the dense mesh's longest side. The lithian ships at one tier, so its mouth cut (`lithian-mouth.mjs`) now adds its triangles to 2632 (was 2404). The bone-drake's thin ribs need a finer seal than the default: build it with `build.mjs bone-drake -- --seal-res 320,256,192,160,128`. It lands at 320 with 38 crossings, which do not show side by side; coarser seals had more error and 23-66 crossings. The other creatures are Tripo meshes with no dense source, so this step does not apply to them; they get only the head atlas. `tmp/headtex/compare.html` (gitignored) shows the original, texture-only and mesh+texture versions side by side.
 
 **Props.** A prop has no rig, so run `adaptive_lod.py` itself and ship its `both.glb`, whose texels it weights toward the faces with the most colour detail (no head atlas runs at ship time): `blender --background --factory-startup --python tools/mesh/adaptive/adaptive_lod.py -- --dense <0.glb> --current <closed tier> --tris <n> --out <dir> [--ship-tex 128]`. The closed tier comes from `remesh.mjs <dense.glb> <out-dir> --tiers <n>`. Its output keeps the closed tier's frame, embeds its texture as WebP, and is copied straight to `public/`. Each runs in a few seconds and peaks under 0.8 GB.
 

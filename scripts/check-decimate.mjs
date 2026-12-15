@@ -675,8 +675,7 @@ console.log('\nladder')
 
 // --- sourceVertex -----------------------------------------------------------
 //
-// The map a caller carries its OWN per-vertex attributes through -- skin joints
-// and weights above all (tools/creatures/skin-ladder.mjs). It is only worth
+// The map a caller carries its OWN per-vertex attributes through. It is only worth
 // anything if it is exact, so the check is that the attributes decimate.js
 // already carries come out the same whether you take its word for them or look
 // them up through the map.
@@ -711,9 +710,9 @@ console.log('\nsource vertex map')
 
 // --- the skinned ladder -----------------------------------------------------
 //
-// tools/creatures/skin-ladder.mjs is the one caller sourceVertex exists for: it
-// rides JOINTS_0 and WEIGHTS_0 down the ladder so a shipped creature is N tiers
-// over ONE skin. Positions move as a mesh decimates but UVs never do (above), so
+// tools/creatures/skin-ladder.mjs rides JOINTS_0 and WEIGHTS_0 down the ladder by
+// `pointVertex`, so a shipped creature is N tiers over ONE skin. On an atlas that
+// is never stretched that is `sourceVertex` too. Positions move as a mesh decimates but UVs never do (above), so
 // a vertex's UV is the handle its original skin can be looked up by -- and a
 // carry that had blended or guessed anything would not survive that lookup.
 
@@ -764,6 +763,26 @@ console.log('\nskinned ladder')
   check(unsummed === 0, 'so no rung has weights that stopped summing to one', `${unsummed} vertices off`)
   check(outOfRange === 0, 'and no rung reaches for a joint outside the skeleton every rung shares')
   check(tiers.every((t) => t.uvs && t.uvs.length === (t.positions.length / 3) * 2), 'every rung ships texture coordinates, a dropped set falling back to the sampled pair')
+
+  // Every face its own UV island, so no edge has a wedge map and every collapse stretches; the skin goes by place, as a rig's does.
+  const grid = bumpyGrid(20), shard = { positions: [], uvs: [], indices: [], joints: [], weights: [] }
+  grid.indices.forEach((v, i) => {
+    for (const k of [0, 1, 2]) shard.positions.push(grid.positions[v * 3 + k])
+    const f = Math.floor(i / 3), w = (v * 7 % 11) / 10
+    shard.uvs.push((f % 30 + (i % 3 === 1 ? 0.8 : 0.1)) / 30, (Math.floor(f / 30) + (i % 3 === 2 ? 0.8 : 0.1)) / 30)
+    shard.indices.push(i); shard.joints.push(0, 1, 2, 3); shard.weights.push(w, 1 - w, 0, 0)
+  })
+  const shards = skinnedLadder({ ...shard, positions: new Float32Array(shard.positions), uvs: new Float32Array(shard.uvs), indices: new Uint32Array(shard.indices), joints: new Uint8Array(shard.joints), weights: new Float32Array(shard.weights) }, [0.5, 0.25], { uvMode: 'stretch' })
+  let torn = 0
+  for (const t of shards.slice(1)) {
+    const at = new Map()
+    for (let i = 0; i < t.positions.length / 3; i++) {
+      const key = [0, 1, 2].map((k) => t.positions[i * 3 + k].toFixed(5)).join(), w = t.weights[i * 4]
+      if (at.has(key) && at.get(key) !== w) torn++
+      at.set(key, w)
+    }
+  }
+  check(torn === 0 && shards[2].stats.stretched > 0, 'vertices that stretching brings to one point share its skin, so no joint tears them apart', `${torn} torn, ${shards[2].stats.stretched} stretched`)
 
   const broken = rigged(10)
   broken.weights[7 * 4 + 1] += 0.5

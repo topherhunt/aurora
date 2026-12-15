@@ -1,6 +1,6 @@
 {
   "kind": "pose",
-  "note": "Nodding back at her: two deep, deliberate nods.",
+  "note": "Nodding back at her: two deep, deliberate nods, the jaws parting between them.",
   "samples": 36,
   "crouch": 0.15,
   "keys": [
@@ -13,6 +13,11 @@
       "pose": {
         "head": {
           "pitch": 0.4
+        },
+        "joints": {
+          "Jaw": {
+            "pitch": 0
+          }
         }
       }
     },
@@ -21,6 +26,11 @@
       "pose": {
         "head": {
           "pitch": -0.1
+        },
+        "joints": {
+          "Jaw": {
+            "pitch": 0.3
+          }
         }
       }
     },
@@ -29,6 +39,11 @@
       "pose": {
         "head": {
           "pitch": 0.4
+        },
+        "joints": {
+          "Jaw": {
+            "pitch": 0
+          }
         }
       }
     },

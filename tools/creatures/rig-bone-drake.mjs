@@ -1,12 +1,12 @@
 /**
- * Author the bone drake's skeleton by eye and bind its 4000-triangle tier to it.
+ * Author the bone drake's skeleton by eye and bind its 4000-triangle adaptive tier to it.
  *
  *   node tools/creatures/rig-bone-drake.mjs            writes rig-fixed.glb and rig-map.json
  *   node tools/creatures/rig-bone-drake.mjs --probe    prints what it found, writes nothing
  *
  * Every joint is STATED, read off gridded orthographic renders of `meshes/0-lod1.glb`
  * (the sealed 4000 tier, design/43-remesh.md) and the leg columns' vertex centroids,
- * turned 180° so the snout points -z as rig-lithian.mjs has it. The remesh is one
+ * turned 180° so the snout points -z as rig-lithian.mjs has it. The mesh is one
  * closed shell, so bones are told apart by distance: a vertex is leg only near that
  * leg's bones and out from the midline, and the ribs and pelvis stay rigid on the spine.
  */
@@ -15,11 +15,12 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { loadMesh, skinWeights, writeRig } from './rig-spider.mjs'
-import { workDir } from './workspace.mjs'
+import { rigTier, workDir } from './workspace.mjs'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 export const ID = 'bone-drake'
-const SOURCE = 'meshes/0-lod1.glb'
+// Bound to the adaptive tier once built: it shares the sealed tier's frame, so the stated joints hold.
+const SOURCE = rigTier(ID)
 
 // --- what is stated ---------------------------------------------------------
 

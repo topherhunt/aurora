@@ -1,6 +1,6 @@
 {
   "kind": "pose",
-  "note": "The headbutt: it rocks back low on its haunches with the head down and the crest flat, lunges forward driving the head out, recoils and shakes it off.",
+  "note": "The headbutt: it rocks back low on its haunches with the head down and the crest flat, lunges forward jaws clenched, driving the head out, recoils with them knocked open and shakes it off.",
   "samples": 36,
   "crouch": 0.15,
   "keys": [
@@ -28,6 +28,9 @@
           },
           "CrestR": {
             "roll": -0.25
+          },
+          "Jaw": {
+            "pitch": 0
           }
         }
       }
@@ -55,6 +58,9 @@
           },
           "CrestR": {
             "roll": -0.25
+          },
+          "Jaw": {
+            "pitch": 0
           }
         }
       }
@@ -72,6 +78,9 @@
         "joints": {
           "Crest": {
             "pitch": 0.15
+          },
+          "Jaw": {
+            "pitch": 0.45
           }
         }
       }
@@ -93,6 +102,9 @@
           },
           "CrestR": {
             "roll": 0.75
+          },
+          "Jaw": {
+            "pitch": 0.25
           }
         }
       }

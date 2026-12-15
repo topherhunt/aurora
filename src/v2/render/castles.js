@@ -6,7 +6,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { mulberry32 } from '../../sim/mathx.js'
 import { castleLayout, CASTLE } from '../castles/layout.js'
 import { courtGeometry, exteriorGeometry, toGeometry, UV_METRES } from '../castles/shell.js'
-import { exteriorSpans, interiorSpans, ladderFoot, ladderRung, onFlight, spiralTreadAt, SPANS } from '../castles/solids.js'
+import { exteriorSpans, interiorSpans, ladderFoot, ladderRung, stoneBetween, onFlight, spiralTreadAt, SPANS } from '../castles/solids.js'
 import { castleExtents, toLocal } from '../layers/castles.js'
 import { Flames, TORCH, FLAME_ASPECT } from './fire.js'
 import { downsample, flipY, dilate, SUPERSAMPLE } from '../../props/impostor.js'
@@ -721,6 +721,14 @@ export class Castles {
     if (c === null) return null
     const s = c.site, oy = s.y + CASTLE_RISE, [lx, lz] = toLocal(s, x, z), r = ladderRung(c.solids.portals.ladders, lx, y - oy, lz, reach)
     return r === null ? null : { ...this._climbed(c, r.l), rung: oy + r.rung }
+  }
+
+  /** Whether the castle's stone stands between `a`, her body, and the hand at `b` on a rung (solids.js stoneBetween, at a's height). */
+  barred(a, b) {
+    const c = this.inside
+    if (c === null) return false
+    const s = c.site, [ax, az] = toLocal(s, a.x, a.z), [bx, bz] = toLocal(s, b.x, b.z)
+    return stoneBetween(c.solids.it, ax, az, bx, bz, a.y - s.y - CASTLE_RISE)
   }
 
   _climbed(c, l) {

@@ -36,8 +36,8 @@
  *          ground             0..1, unscaled: lowers that base to the rig's ground.
  *                             A no-op where the foot joint is a hoof; a hare's
  *                             hind foot joint is its ankle, 16cm up
- *   joints <JointName>: { pitch, yaw, roll }  radians about the body axes, for a
- *                             rig's own extras (a jaw, a crest) no group covers
+ *   joints <JointName>: { pitch, yaw, roll }  for a rig's own extras (a jaw, a
+ *                             crest) no group covers, see turnJoints in gait.mjs
  *
  * `crouch` drops the body by a fraction of height on every key, as a gait's
  * does, so a pose clip stands at the same height as the idle it cuts from.
@@ -141,6 +141,9 @@ export function poseClip(rigFile, map, rawSpec) {
     // The root is a track like any other once a key turns it, so every frame
     // has to carry it, including the ones where the turn is zero.
     seed(pose, [root, ...driven])
+    const turns = {}
+    for (const name of extras) turns[name] = { pitch: jointAt(t, name, 'pitch'), yaw: jointAt(t, name, 'yaw'), roll: jointAt(t, name, 'roll') }
+    turnJoints(pose, byName, map.frame, turns)
 
     let offset = add(add(
       scale(up, (at(t, 'root', 'lift') - spec.crouch) * map.height),
@@ -167,9 +170,6 @@ export function poseClip(rigFile, map, rawSpec) {
     bend(pose, head, fwd, at(t, 'head', 'roll'))
     bend(pose, tail, lat, at(t, 'tail', 'pitch') + at(t, 'tail', 'curl'))
     bend(pose, tail, up, at(t, 'tail', 'yaw'))
-    const turns = {}
-    for (const name of extras) turns[name] = { pitch: jointAt(t, name, 'pitch'), yaw: jointAt(t, name, 'yaw'), roll: jointAt(t, name, 'roll') }
-    turnJoints(pose, byName, map.frame, turns)
     // Mirrored pairs: one number opens or sweeps both, the map's `side` negating
     // whichever has to turn the other way. See `pairsOf` in gait.mjs.
     for (const w of wings) {

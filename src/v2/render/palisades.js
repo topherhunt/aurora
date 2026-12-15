@@ -6,7 +6,7 @@ import { bakeImpostor, bakeImpostorView, impostorCardExtents } from '../../props
 import { POST, POST_CARD_FRAME, RUNG, TORCH_POLE, buildLadder, buildPalisadePost, buildPlinth, buildRopeCoil, buildRopeHang, buildTorchPole, buildTowerDeck, tonePostCard } from '../../props/palisade.js'
 import { ALTAR, BEACON, POST_HEIGHT, POST_R, POST_STRIDE, TOWER, altarY } from '../layers/labyrinths.js'
 import { SCAFFOLD } from '../layers/scaffold.js'
-import { OVER, buildHatchDeck, netGeometry, poseScaffold, postTop, scaffoldLadders, scaffoldRope, scaffoldSpans } from './scaffold-parts.js'
+import { OVER, buildHatchDeck, netGeometry, poseScaffold, postTop, scaffoldCross, scaffoldLadders, scaffoldRope, scaffoldSpans } from './scaffold-parts.js'
 import { mulberry32 } from '../../sim/mathx.js'
 import { PropArena } from './prop-arena.js'
 import { Flames, TORCH, FLAME_ASPECT, FLICKER, flicker } from './fire.js'
@@ -29,18 +29,18 @@ const FLAME = { height: 0.34, radius: 0.34 * FLAME_ASPECT }
 // The towers' decks and ladders across the labyrinths in reach.
 const FIXTURES = 24
 // Three scaffolds in reach: a plank deck per bay, the hatch bays among them, a ladder per floor-to-floor climb, and the rope's coil or its dropped length.
-const SCAFFOLD_FIXTURES = { scaffoldDecks: 27, hatchDecks: 9, rungs: 36, coils: 3, ropes: 3 }
+const SCAFFOLD_FIXTURES = { scaffoldDecks: 3 * SCAFFOLD.bays ** 2, hatchDecks: 9, rungs: 45, coils: 3, ropes: 3 }
 // The rope's coil is grabbed this high over the plank, and either it or the dropped rope's top within this radius.
 const ROPE_COIL_Y = 0.1
 const ROPE_GRAB = 0.3
 // A scaffold's key in the dropped-rope set.
 const ropeKey = (site) => `${site.rx},${site.rz}`
-// The nets' texture, tiled over their quads (scripts/gen-rope-net.mjs).
-const NET_PNG = 'gen-props/rope-net.png'
 // The ladder's rails stand this far over the deck, the handhold for stepping off.
 export const LADDER_OVER = OVER
 // Metres of height a climber's feet may be off a scaffold ladder's ends and still be on it.
 const SCAFFOLD_REACH = 0.6
+// Metres between the samples that look for a wall of posts between her and a rung.
+const BAR_STEP = 0.05
 // Metres under a post's top her feet may be and still stand on it rather than be walled by it.
 const ON_TOP = 0.05
 const DECK_THICK = 0.18
@@ -229,13 +229,9 @@ export class Palisades {
       f.frustumCulled = false
       scene.add(f)
     }
-    // The scaffolds' nets: one alpha-masked mesh over every placed one.
-    this.netTexture = new THREE.TextureLoader().load(NET_PNG)
-    this.netTexture.wrapS = this.netTexture.wrapT = THREE.RepeatWrapping
-    this.netTexture.colorSpace = THREE.SRGBColorSpace
-    this.netTexture.anisotropy = 4
-    this.netMaterial = patch(new THREE.MeshLambertMaterial({ map: this.netTexture, alphaTest: 0.5, side: THREE.DoubleSide }), 'v2-palisade-net')
-    this.net = new THREE.Mesh(new THREE.BufferGeometry(), this.netMaterial)
+    // The scaffolds' nets: one mesh of every placed one's ropes, rebuilt when `_netted`, the scaffolds in it, changes.
+    this.net = new THREE.Mesh(new THREE.BufferGeometry(), this.material)
+    this._netted = []
     this.net.visible = false
     this.net.frustumCulled = false
     scene.add(this.net)
@@ -367,10 +363,13 @@ export class Palisades {
     this.flames.count = 0
     this.torches.forEach((t, i) => this.flames.place(i, t.x, t.y, t.z, { ...FLAME, phase: t.phase }))
     for (const kind in meshes) meshes[kind].count = c[kind]
-    const { geometry } = netGeometry(scaffolds, ground)
-    this.net.geometry.dispose()
-    this.net.geometry = geometry ?? new THREE.BufferGeometry()
-    this.net.visible = geometry !== null
+    if (scaffolds.length !== this._netted.length || scaffolds.some((sc, i) => sc !== this._netted[i])) {
+      const { geometry } = netGeometry(scaffolds, ground)
+      this.net.geometry.dispose()
+      this.net.geometry = geometry ?? new THREE.BufferGeometry()
+      this.net.visible = geometry !== null
+      this._netted = scaffolds
+    }
     for (const f of this.fixtures) {
       f.visible = f.count > 0
       f.instanceMatrix.needsUpdate = true
@@ -466,6 +465,25 @@ export class Palisades {
       return { ...l, rung: l.bottom + Math.max(1, Math.round((y - l.bottom) / RUNG)) * RUNG }
     }
     return null
+  }
+
+  /** Where the segment from `a` to `b` first meets a scaffold's net or plank, as a share of it, or Infinity (scaffoldCross). */
+  screenAcross(a, b) {
+    const s = this.labyrinths.siteAt(b.x, b.z)
+    if (s === null || Math.hypot(b.x - s.cx, b.z - s.cz) > s.reach) return Infinity
+    const sc = this.labyrinths.mazeOf(s).scaffold
+    return sc === null ? Infinity : scaffoldCross(sc, (x, z) => this.field.heightAt(x, z), a.x, a.y, a.z, b.x, b.y, b.z)
+  }
+
+  /** Whether a net, a plank or a wall of posts stands between `a` and the hand at `b`, so it cannot take the rung there. */
+  barred(a, b) {
+    if (this.screenAcross(a, b) !== Infinity) return true
+    const n = Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / BAR_STEP)
+    for (let i = 0; i <= n; i++) {
+      const t = n === 0 ? 1 : i / n, x = a.x + (b.x - a.x) * t, z = a.z + (b.z - a.z) * t
+      if (this.labyrinths.wallAt(x, z) && a.y + (b.y - a.y) * t < this.field.heightAt(x, z) + POST.height) return true
+    }
+    return false
   }
 
   /** The placed scaffold whose coil, or dropped rope's top, the ray from `origin` along unit `dir` passes within ROPE_GRAB of inside `maxDist`: `{ site, down }`, or null. */
@@ -615,8 +633,6 @@ export class Palisades {
     this.flames.group.removeFromParent()
     this.net.removeFromParent()
     this.net.geometry.dispose()
-    this.netMaterial.dispose()
-    this.netTexture.dispose()
     this.posts.dispose()
     for (const tier of this.lods) for (const g of tier) g.dispose()
     for (const f of this.fixtures) {

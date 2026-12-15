@@ -7,10 +7,10 @@
 // mentions a vertex, so neither cares how many vertices the mesh has. What a
 // decimated tier is actually missing is two PER-VERTEX attributes -- JOINTS_0
 // and WEIGHTS_0, which bones pull this vertex and how hard -- and those are
-// carried straight through: src/mesh/decimate.js never interpolates an
-// attribute, so every output vertex IS one of the input vertices, and its
-// `sourceVertex` map says which. The joints and weights are copied from it
-// verbatim. That is exact, not a nearest-vertex guess.
+// copied verbatim from the input vertex at the point it sits on, which is what
+// src/mesh/decimate.js's `pointVertex` names. Not `sourceVertex`: a stretched
+// corner keeps its texture from where it was born, and bones from there would
+// tear it off its neighbours (an upper lip's corner pulled by the jaw).
 //
 // So a shipped creature is N meshes, ONE skin and ONE set of animations, and
 // swapping tiers at runtime is swapping which geometry is bound -- see
@@ -73,7 +73,7 @@ export function skinnedLadder(mesh, fractions = TIER_FRACTIONS, opts = {}) {
       const J = new joints.constructor(n * 4)
       const W = new Float32Array(n * 4)
       for (let i = 0; i < n; i++) {
-        const s = t.sourceVertex[i]
+        const s = t.pointVertex[i]
         for (let k = 0; k < 4; k++) {
           J[i * 4 + k] = joints[s * 4 + k]
           W[i * 4 + k] = weights[s * 4 + k]

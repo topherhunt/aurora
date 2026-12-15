@@ -2,13 +2,15 @@
 // world `caveWorld` makes), one to a chamber or cavern. Seeded apart from placeProps, so the cave's props stay where they
 // were. A drake's site keeps the floor its ring walks clear, level and dry; a skeleton's only the floor it lies on.
 
+import THREE from '../../three-instance.js'
 import { mulberry32 } from '../../sim/mathx.js'
 import { keyHash } from '../../sim/score.js'
 import { columnAt } from '../caves/props.js'
 import { reliefAt } from '../caves/graph.js'
 import { place } from '../loot.js'
 import { RING_PER_M } from './bone-drakes.js'
-import { RIBCAGE, SKELETON_LENGTH } from './bones.js'
+import { RIBCAGE, SKELETON_LENGTH, boneTint } from './bones.js'
+import { TORCH_GAIN } from './cave-room.js'
 import { wet } from './stalkers.js'
 import { CaveWalk } from '../caves/walk.js'
 import { Pather } from '../pathing.js'
@@ -104,7 +106,7 @@ function clearAt(plan, sites, x, z, base, length, drake) {
   return y
 }
 
-/** The BoneDrakes world of a cave at world height `oy`: its drake sites' homes, their ground the floor of the site nearest, `colour(site)` the floor's linear colour they sleep in. */
+/** The BoneDrakes world of a cave at world height `oy`: its drake sites' homes, their ground the floor of the site nearest, `colour(site)` the floor's linear colour there. Each is tinted as the skeletons CaveRoom lays are, times the TORCH_GAIN their shader has and a drake's material lacks. */
 export function caveWorld(plan, oy, sites, colour) {
   const drakes = sites.filter((s) => s.drake)
   const tag = (plan.seed >>> 0).toString(36)
@@ -113,7 +115,7 @@ export function caveWorld(plan, oy, sites, colour) {
   let pather = null
   for (const s of drakes) {
     const key = `bd:c${tag}-${s.i}`
-    homes.set(key, { key, i: s.i, x: s.x, z: s.z, yaw: s.yaw, length: s.length, rest: s.rest, ground: colour(s) })
+    homes.set(key, { key, i: s.i, x: s.x, z: s.z, yaw: s.yaw, length: s.length, rest: s.rest, tint: boneTint(colour(s), new THREE.Color()).multiplyScalar(TORCH_GAIN).toArray() })
   }
   const nearest = (x, z) => {
     let best = null, bd = Infinity

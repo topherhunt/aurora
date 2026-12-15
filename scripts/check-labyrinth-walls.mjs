@@ -3,7 +3,7 @@
 //   node scripts/check-labyrinth-walls.mjs [every=3]
 //
 // The drawn solids of a labyrinth are read off the data Palisades instances: poseSitePosts' posts (axis and girth), poseFixtures'
-// poles, plinths and decks (their geometry's faces), and netGeometry's quads. The walker is WalkSurface over Palisades' columnAt.
+// poles, plinths and decks (their geometry's faces), and the nets' panels (netPanels), which check-labyrinths holds the drawn ropes to. The walker is WalkSurface over Palisades' columnAt.
 // Over every `every`th labyrinth it samples a plan grid, rings round every drawn solid and runs of walks, with her feet on the
 // ground and on every drawn top beside the point, and asserts both ways:
 //   stopped -- wherever the walker is blocked (a column crossed, her capsule not fitting), a drawn solid stands within its
@@ -21,9 +21,9 @@ import { RELIEF_SHIPPED } from '../src/v2/height/relief.js'
 import { Layers } from '../src/v2/layers/layers.js'
 import { BiomeField } from '../src/v2/layers/biome.js'
 import { ALTAR, BEACON, CRACK, POST_R, POST_STRIDE, TOWER, entranceOf } from '../src/v2/layers/labyrinths.js'
-import { SCAFFOLD } from '../src/v2/layers/scaffold.js'
+import { SCAFFOLD, levelY } from '../src/v2/layers/scaffold.js'
 import { POST_VARY, Palisades, fixtureGeometries, poseFixtures, poseSitePosts } from '../src/v2/render/palisades.js'
-import { NET_THICK, WALL_R, netGeometry } from '../src/v2/render/scaffold-parts.js'
+import { NET_THICK, WALL_R, netPanels } from '../src/v2/render/scaffold-parts.js'
 import { POST, TORCH_POLE } from '../src/props/palisade.js'
 import { WalkSurface } from '../src/v2/walk.js'
 import { SEED, WORLD_HALF } from '../src/v2/config.js'
@@ -119,17 +119,21 @@ function drawnOf(s) {
     } else if (kind === 'decks' || kind === 'plinths' || kind === 'scaffoldDecks' || kind === 'hatchDecks') slab(kind, matrix, geos[kind])
   })
   if (m.scaffold !== null) {
-    const { geometry } = netGeometry([m.scaffold], ground)
-    const P = geometry.getAttribute('position')
-    for (let q = 0; q < P.count; q += 6) {
-      const v = (i) => new THREE.Vector3().fromBufferAttribute(P, q + i)
-      const c0 = v(0), c1 = v(1), c2 = v(2), c3 = v(5)
-      if (Math.abs(c0.y - c2.y) < 1e-6) {
-        // A floor quad, thin: its two triangles' faces looking up.
+    const sc = m.scaffold, { floors, walls } = netPanels(sc)
+    const at = (a, b) => ({ x: sc.cx + sc.ux * a + sc.vx * b, z: sc.cz + sc.uz * a + sc.vz * b })
+    for (let l = 1; l <= SCAFFOLD.floors; l++) {
+      const y = levelY(sc, ground, l)
+      // A floor panel, thin: its two triangles' faces looking up.
+      for (const [a0, a1, b0, b1] of floors[l]) {
+        const c0 = at(a0, b0), c1 = at(a1, b0), c2 = at(a1, b1), c3 = at(a0, b1)
         for (const [p, r, t] of [[c0, c1, c2], [c0, c2, c3]]) {
-          add({ t: 'tri', kind: 'net floor', p: [p.x, p.z, r.x, r.z, t.x, t.z], top: c0.y, bottom: c0.y - NET_THICK }, Math.min(p.x, r.x, t.x), Math.min(p.z, r.z, t.z), Math.max(p.x, r.x, t.x), Math.max(p.z, r.z, t.z))
+          add({ t: 'tri', kind: 'net floor', p: [p.x, p.z, r.x, r.z, t.x, t.z], top: y, bottom: y - NET_THICK }, Math.min(p.x, r.x, t.x), Math.min(p.z, r.z, t.z), Math.max(p.x, r.x, t.x), Math.max(p.z, r.z, t.z))
         }
-      } else add({ t: 'wall', kind: 'net wall', x0: c0.x, z0: c0.z, x1: c1.x, z1: c1.z, y0: c0.y, y1: c2.y }, c0.x, c0.z, c1.x, c1.z)
+      }
+      for (const w of walls[l]) {
+        const c0 = w.onA ? at(w.line, w.lo) : at(w.lo, w.line), c1 = w.onA ? at(w.line, w.hi) : at(w.hi, w.line)
+        add({ t: 'wall', kind: 'net wall', x0: c0.x, z0: c0.z, x1: c1.x, z1: c1.z, y0: y, y1: y + SCAFFOLD.wall }, c0.x, c0.z, c1.x, c1.z)
+      }
     }
   }
   const hash = new Map()

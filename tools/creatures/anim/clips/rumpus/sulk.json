@@ -1,6 +1,6 @@
 {
   "kind": "pose",
-  "note": "Sulking: crest flat, body low, head turned pointedly away with a huffy shrug, the tail curled round; it peeks back once and turns away harder.",
+  "note": "Sulking: crest flat, body low, head turned pointedly away with a huffy, open-mouthed shrug, the tail curled round; it peeks back once and turns away harder.",
   "samples": 102,
   "crouch": 0.15,
   "keys": [
@@ -34,6 +34,9 @@
           },
           "CrestR": {
             "roll": -0.25
+          },
+          "Jaw": {
+            "pitch": 0
           }
         }
       }
@@ -64,6 +67,9 @@
           },
           "CrestR": {
             "roll": -0.25
+          },
+          "Jaw": {
+            "pitch": 0.3
           }
         }
       }
@@ -94,6 +100,9 @@
           },
           "CrestR": {
             "roll": -0.25
+          },
+          "Jaw": {
+            "pitch": 0
           }
         }
       }
@@ -184,6 +193,9 @@
           },
           "CrestR": {
             "roll": -0.25
+          },
+          "Jaw": {
+            "pitch": 0
           }
         }
       }
@@ -214,6 +226,9 @@
           },
           "CrestR": {
             "roll": -0.25
+          },
+          "Jaw": {
+            "pitch": 0.25
           }
         }
       }
@@ -244,6 +259,9 @@
           },
           "CrestR": {
             "roll": -0.25
+          },
+          "Jaw": {
+            "pitch": 0
           }
         }
       }

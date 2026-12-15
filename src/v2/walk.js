@@ -240,6 +240,20 @@ export class WalkSurface {
     return null
   }
 
+  /** Where the segment from `a` to `b` first meets a sheet too thin for a lob's samples to find, as a share of it, or Infinity. From a layer's optional `screenAcross` (a rope net). */
+  screenAcross(a, b) {
+    let best = Infinity
+    for (const s of this.stone) if (s.screenAcross) best = Math.min(best, s.screenAcross(a, b))
+    return best
+  }
+
+  /** The floor at (x, z) under feet at `foot`: heightAt, or a net between that and her, which heightAt misses inside a net wall's own width. */
+  floorUnder(x, z, foot) {
+    const y = this.heightAt(x, z, foot), top = foot + this.reach
+    const t = this.screenAcross({ x, y: top, z }, { x, y: y - 0.01, z })
+    return t === Infinity ? y : Math.max(y, top + (y - 0.01 - top) * t)
+  }
+
   /** Whether any stone on the vertical line through (x, z) crosses (lo, hi), `lo` her feet plus her reach as fits asks it. */
   crossed(x, z, lo, hi) {
     for (let s = 0; s < this.stone.length; s++) {
@@ -314,11 +328,23 @@ export function boxShape(box, per = 1) {
   return { f: (box.max.x + box.min.x) / 2 / per, s: (box.max.z + box.min.z) / 2 / per, half: Math.max(0, 0.45 * Math.max(lx, lz) - r), r, cross }
 }
 
+/** Where a teleport lob's run from `a` to `b` is stopped by a net (WalkSurface.screenAcross): `{ share, hit }`, `share` of the run flown, a hair short of the net, and `hit` the floor under her there; null when nothing is in the way. */
+export function netLanding(walk, a, b) {
+  const t = walk.screenAcross(a, b)
+  if (t === Infinity) return null
+  const share = Math.max(0, t - 0.02 / Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z))
+  const x = a.x + (b.x - a.x) * share, y = a.y + (b.y - a.y) * share, z = a.z + (b.z - a.z) * share
+  return { share, hit: { x, y: walk.floorUnder(x, z, y - walk.reach + 0.01), z } }
+}
+
+/** Whether a landing at `h` is a net she would have to climb to: teleporting to it from feet at `foot` skips the maze's ladder. */
+export const overhead = (walk, h, foot) => h.y > foot + walk.reach && walk.screenAcross({ x: h.x, y: h.y + 0.05, z: h.z }, { x: h.x, y: h.y - 0.05, z: h.z }) !== Infinity
+
 /** Where a teleport lob that crossed into something at `end`, clear just before at `back`, sets her: on the tread of a stair, one
  * block to the lob (into its side or the wall over it), else on the highest ground at or a hair above the crossing, read at `back`.
  * Inside a crate, a bed or a wall the floor's top is buried in one span with the box, and the column there gives the storey under it. */
 export function lobLanding(walk, back, end, k) {
-  const ground = walk.heightAt(back.x, back.z, end.y - walk.reach + 0.05 * k)
+  const ground = walk.floorUnder(back.x, back.z, end.y - walk.reach + 0.05 * k)
   const tread = walk.stairAt(end.x, end.y, end.z) !== null ? walk.stairAt(end.x, end.y, end.z) : walk.stairAt(back.x, ground + 0.01, back.z)
   return tread !== null ? { x: end.x, y: tread, z: end.z } : { x: back.x, y: ground, z: back.z }
 }

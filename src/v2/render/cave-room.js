@@ -43,7 +43,7 @@ import { rgb, IRON, WOOD_M } from './interior.js'
 import { buildPebble, STRETCH, FLAT, SINK, FULL_RADIUS, RADIUS as PEBBLE_REACH, REACH_SIZES } from './litter.js'
 
 // Torch and glow gains on the albedo, and the faint floor light so a lit wall's shadowed side is not void.
-const TORCH_GAIN = 2.6
+export const TORCH_GAIN = 2.6
 // A wall torch's stick: radians off upright, out from the rock, and its scale on the overworld's stick.
 const TORCH_STICK = 1.1
 const STICK_TIP_DIR = new THREE.Vector3(0, 0, -1)

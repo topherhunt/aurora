@@ -1,5 +1,5 @@
 {
-  "note": "The scramble: diagonal couplets at duty under half, body flat and low, the trunk wave deep and fast, the tail whipping side to side in a C and the crest laid back. In place; the world moves the ground.",
+  "note": "The scramble: diagonal couplets at duty under half, body flat and low, the trunk wave deep and fast, the tail whipping side to side in a C the crest laid back and the mouth open, panting. In place; the world moves the ground.",
   "duration": 0.34,
   "samples": 24,
   "stride": 0.3,
@@ -28,6 +28,14 @@
     },
     "CrestR": {
       "roll": -0.25
+    },
+    "Jaw": {
+      "pitch": 0.18
+    }
+  },
+  "jointSwell": {
+    "Jaw": {
+      "pitch": 0.16
     }
   }
 }

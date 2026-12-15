@@ -16,7 +16,7 @@ import { RELIEF_SHIPPED } from '../src/v2/height/relief.js'
 import { Layers } from '../src/v2/layers/layers.js'
 import { BiomeField } from '../src/v2/layers/biome.js'
 import { CLOCK, entranceOf, labyrinthAt, timeLimit } from '../src/v2/layers/labyrinths.js'
-import { SCAFFOLD, ladderSpots } from '../src/v2/layers/scaffold.js'
+import { PLANK, SCAFFOLD, ladderSpots } from '../src/v2/layers/scaffold.js'
 import { Palisades } from '../src/v2/render/palisades.js'
 import { LOCOMOTION } from '../src/player.js'
 import { CLIMB } from '../src/v2/climb.js'
@@ -98,7 +98,7 @@ for (const [k, v] of Object.entries(bad)) check(v.length === 0, `no site fails: 
 
 const plain = rows.filter((r) => !r.tower), tower = rows.filter((r) => r.tower)
 check(plain.length > 5 && tower.length > 5, 'both plain and tower labyrinths exist', `${plain.length} plain, ${tower.length} tower`)
-const minClimb = (5 * SCAFFOLD.rise) / CLIMB.speed
+const minClimb = (PLANK * SCAFFOLD.rise) / CLIMB.speed
 check(tower.every((r) => r.t >= minClimb && r.up > 0), 'a tower limit carries its ladders', `min ${Math.min(...tower.map((r) => r.t)).toFixed(0)} s vs ${minClimb.toFixed(0)} s`)
 check(plain.every((r) => r.up === 0), 'a plain maze climbs nothing')
 

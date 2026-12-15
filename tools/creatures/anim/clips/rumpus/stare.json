@@ -1,6 +1,6 @@
 {
   "kind": "pose",
-  "note": "The stare: it leans in slowly with the head cocked and goes utterly still, nose almost touching, crest half up; one tiny re-tilt, then it backs off.",
+  "note": "The stare: it leans in slowly with the head cocked and goes utterly still, nose almost touching, crest half up; one tiny re-tilt as the jaw slowly drops, then it backs off.",
   "samples": 83,
   "crouch": 0.15,
   "keys": [
@@ -46,6 +46,9 @@
         "joints": {
           "Crest": {
             "pitch": 0.15
+          },
+          "Jaw": {
+            "pitch": 0
           }
         }
       }
@@ -67,6 +70,9 @@
         "joints": {
           "Crest": {
             "pitch": 0.15
+          },
+          "Jaw": {
+            "pitch": 0.06
           }
         }
       }
@@ -88,6 +94,9 @@
         "joints": {
           "Crest": {
             "pitch": 0.15
+          },
+          "Jaw": {
+            "pitch": 0.25
           }
         }
       }

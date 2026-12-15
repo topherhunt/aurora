@@ -661,6 +661,12 @@ export class Carrots {
     }
   }
 
+  /** A carrot of the bank's variant `n` (wrapped to the bank), at its built size and untinted, grown nowhere: one a giant picks (giants.js). */
+  record(n) {
+    const variant = n % this.materials.length
+    return { kind: 'carrot', name: 'carrot', variant, size: this.size, geometry: this.bank.tiers[0].geometries[variant], material: this.materials[variant], color: null, scale: [1, 1, 1], stowable: true }
+  }
+
   /**
    * A peer took the carrot at (x, z): pull it here too, hidden by the rim or
    * not, and record its spot. True when a tile has it. For hands-net.js.

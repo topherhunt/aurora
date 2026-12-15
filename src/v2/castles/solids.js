@@ -487,6 +487,18 @@ export function ladderRung(ls, x, y, z, reach) {
   return null
 }
 
+// Metres between the samples of a reach for a rung, and how far short of the hand they stop: a ladder's rungs hang that near a wall.
+const BAR_STEP = 0.05, BAR_SHORT = 0.25
+/** Whether the interior's stone stands at height `y`, her chest's, on the way from (ax, az) to a hand on a rung at (bx, bz). */
+export function stoneBetween(it, ax, az, bx, bz, y) {
+  const far = Math.hypot(bx - ax, bz - az)
+  for (let d = 0; d < far - BAR_SHORT; d += BAR_STEP) {
+    const n = interiorSpans(it, ax + ((bx - ax) * d) / far, az + ((bz - az) * d) / far, y - 0.5)
+    for (let i = 0; i < n; i++) if (LO[i] <= y && y <= HI[i]) return true
+  }
+  return false
+}
+
 /** A layout's collision and portals, as plain data (structured-clonable, for the worker's reply). */
 export function castleSolids(lay) {
   const ex = exteriorSolids(lay), it = interiorSolids(lay)

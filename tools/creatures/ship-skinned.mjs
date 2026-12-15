@@ -170,9 +170,9 @@ function skeletonNodes(file, json, frame, offset) {
  * Ship creature `id` under body plan `plan`: `gaits` are the clips that carry
  * the body forward and ship with a ground speed, `key` is the name the world
  * finds the extras under, `generator` the file that asked, `fractions` the
- * ladder's tiers as fractions of tier 0.
+ * ladder's tiers as fractions of tier 0, `hold` the decimator's, in the rig's frame.
  */
-export function shipSkinned(id, { plan, gaits, key, generator, fractions = TIER_FRACTIONS }) {
+export function shipSkinned(id, { plan, gaits, key, generator, fractions = TIER_FRACTIONS, hold }) {
   const meta = CREATURES.find((c) => c.id === id)
   if (!meta) throw new Error(`${id} is not in the roster`)
   if (!(meta.sizeM > 0)) throw new Error(`${id}: no sizeM -- the world has no size to draw it at`)
@@ -205,8 +205,8 @@ export function shipSkinned(id, { plan, gaits, key, generator, fractions = TIER_
   // A rig with removable tack (the map's `tackFrom`, an index count) decimates the body and the tack apart, so every tier still draws bare over its first `tackFrom` indices.
   const tack = map.tackFrom ?? null
   if (tack !== null && !(tack > 0 && tack < whole.indices.length && tack % 3 === 0)) throw new Error(`${id}: tackFrom ${tack} does not split ${whole.indices.length} indices`)
-  const tiers = tack === null ? skinnedLadder(whole, fractions)
-    : zipTiers(skinnedLadder(partOf(whole, 0, tack), fractions), skinnedLadder(partOf(whole, tack, whole.indices.length), fractions))
+  const tiers = tack === null ? skinnedLadder(whole, fractions, { hold })
+    : zipTiers(skinnedLadder(partOf(whole, 0, tack), fractions, { hold }), skinnedLadder(partOf(whole, tack, whole.indices.length), fractions, { hold }))
   // The tiers take the nodes below the joints, so the skeleton starts past them.
   const { nodes, index, byName, root, rootName, lifted } = skeletonNodes(base.file, base.json, frame, tiers.length)
 

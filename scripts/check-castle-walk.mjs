@@ -15,7 +15,7 @@ import THREE from '../src/three-instance.js'
 import { Player } from '../src/player.js'
 import { WalkSurface, lobLanding } from '../src/v2/walk.js'
 import { castleLayout, CASTLE } from '../src/v2/castles/layout.js'
-import { castleSolids, interiorSpans, ladderFoot, SPANS, wardFrame } from '../src/v2/castles/solids.js'
+import { castleSolids, interiorSpans, ladderFoot, SPANS, stoneBetween, wardFrame } from '../src/v2/castles/solids.js'
 import { Climb } from '../src/v2/climb.js'
 import { SEG, SPIRAL } from '../src/v2/castles/spiral.js'
 import { roomPlan, roomProps } from '../src/v2/castles/furnish.js'
@@ -122,7 +122,7 @@ check(!stuck.length, 'an opened ward lets her walk through its doorway', stuck.j
 
 // Ladders, with the real Climb: walking at one from 1 m before its foot (0.6 m before a drum's, whose well lies ahead) climbs it until her head meets the trap door, which takes
 // her out; walking past along its wall, on its foot line or 0.4 m out, from 1.5 m to one side toward the other, never starts a climb.
-const unclimbed = [], snagged = []
+const unclimbed = [], snagged = [], barred = [], reached = []
 let passes = 0
 for (const seed of [1, 3, 8]) {
   const lay = castleLayout(seed), sol = castleSolids(lay), { at, group, player, surface } = rig(sol.it), ls = sol.portals.ladders
@@ -149,6 +149,10 @@ for (const seed of [1, 3, 8]) {
   }
   ls.forEach((l, i) => {
     const tag = `${seed}:${i}`, held = { n: 0 }
+    // A hand 5 cm past the rungs, from a body on the foot line and from one in the wall behind the ladder or past it.
+    const hx = l.x - l.ux * 0.1, hz = l.z - l.uz * 0.1
+    if ([-0.3, 0, 0.3].some((s) => stoneBetween(sol.it, l.foot[0] - l.uz * s, l.foot[1] + l.ux * s, hx, hz, l.bottom + 1.2))) barred.push(tag)
+    if (!stoneBetween(sol.it, l.x - l.ux * 1.2, l.z - l.uz * 1.2, hx, hz, l.bottom + 1.2)) reached.push(tag)
     at.hint = l.bottom
     const back = surface.fits(l.foot[0] + l.ux, l.foot[1] + l.uz, l.bottom) ? 1 : 0.6
     const top = walk(l.foot[0] + l.ux * back, l.foot[1] + l.uz * back, l.bottom, -l.ux, -l.uz, 15, held)
@@ -165,6 +169,7 @@ for (const seed of [1, 3, 8]) {
   })
 }
 check(!unclimbed.length, 'walking at a ladder climbs it until her head meets the trap door, which takes her out onto the roof', unclimbed.join(' '))
+check(!barred.length && !reached.length, 'a hand reaches a ladder\'s rungs from its foot, never through the wall behind it', `barred ${barred.join(' ') || 'none'}, through ${reached.join(' ') || 'none'}`)
 check(!snagged.length, `walking past a ladder along its wall never climbs it (${passes} passes)`, snagged.join(' '))
 
 // Drive: forward only (as in VR), steering a lead point round the helix at radius RAD, down from each column's top and up from its foot.

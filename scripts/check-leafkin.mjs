@@ -27,6 +27,7 @@ import { CRITTER_GLB, TIER_TINTS, critterTier, cullRange, setTierTint } from '..
 import { CATCH_UP_TICKS, CHAPTER_S, TICK_HZ, TICK_S, chapterOf, tickAfter, tickOf } from '../src/sim/score.js'
 import { mulberry32 } from '../src/sim/mathx.js'
 import { CREATURES, shipTexPx } from '../tools/creatures/creature-roster.mjs'
+import { clipNames } from '../tools/creatures/anim/build.mjs'
 import { readAccessor, readGlb } from '../tools/creatures/apply-rig-edit.mjs'
 import { webpSize } from '../tools/tripo-pack.mjs'
 import { setPuppetMode } from '../src/v2/render/baked-puppet.js'
@@ -64,8 +65,8 @@ let biped = null
   const skinned = (json.nodes ?? []).filter((n) => n.skin !== undefined)
   check(json.skins?.length === 1 && skinned.length === LOD_TIERS && skinned.every((n) => n.skin === 0), `${id}: ONE skeleton, worn by every rung`, `${json.skins?.[0]?.joints.length} joints`)
   const clips = (json.animations ?? []).map((a) => a.name)
-  const human = fs.readdirSync(new URL('../tools/creatures/anim/clips/human/', import.meta.url)).filter((f) => f.endsWith('.json')).map((f) => f.replace(/\.json$/, '')).sort()
-  check(human.every((n) => clips.includes(n)) && clips.length === human.length, `${id}: the whole human clip library, ${human.length} clips`, clips.join(' '))
+  const human = clipNames('human', id)
+  check(human.every((n) => clips.includes(n)) && clips.length === human.length, `${id}: every human clip cast for it, ${human.length} clips`, clips.join(' '))
   check(CLIPS.every((n) => clips.includes(n)) && clips.includes('gather') && clips.includes('run-carry'), `${id}: including every clip the layer plays, the gather and the run-carry among them`, CLIPS.join(' '))
   const durs = Object.fromEntries((json.animations ?? []).map((a) => [a.name, Math.max(...a.samplers.map((s) => json.accessors[s.input].max[0]))]))
   check(Object.values(durs).every((d) => d > 0.2), `${id}: no clip is shorter than 0.2 s`, Object.entries(durs).map(([n, d]) => `${n} ${d.toFixed(2)}`).join(' '))

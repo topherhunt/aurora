@@ -6,13 +6,15 @@
 // Placement: one per drake home, at the skeleton's length, asleep on its rest. Waking: not by day, not past WAKE_M, by night within
 // it, with the lithians' rumble, a wake anchor and a ledger bit. The room: a peer told by the anchor poses it as the waker does,
 // and a client that only has the ledger finds it already wandering. The wander: smooth, near home, hardly ever standing, and never
-// back to sleep. Its colour: the ground's asleep, its own once woken. Her gem (never ore): it comes to her, round a wall by its path,
+// back to sleep. Its colour: a deer skeleton's asleep, its own once woken. Her gem (never ore): it comes to her, round a wall by its path,
 // eats it from her hand, glows its colour, follows her, gets up after a lithian's blow to follow her again, and is let go where she
 // leaves it, as a peer sees it too.
 
+import { execFileSync } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
 import THREE from '../src/three-instance.js'
 import { Bones, bonesBankFrom } from '../src/v2/render/bones.js'
-import { BURIED, BoneDrakes, DOWN_S, DOZE_S, DRAKE_URL, LEG_S, LIVE, RESTS, RING_PER_M, STANDING, TURN_RATE, WAKE_M, liftFor, overworld, sleepTint, wakeBit } from '../src/v2/render/bone-drakes.js'
+import { BURIED, BoneDrakes, DOWN_S, DOZE_S, DRAKE_URL, LEG_S, LIVE, RESTS, RING_PER_M, STANDING, TURN_RATE, WAKE_M, liftFor, overworld, wakeBit } from '../src/v2/render/bone-drakes.js'
 import { GLOW, glowOf } from '../src/v2/render/body-glow.js'
 import { GEMS } from '../src/v2/caves/veins.js'
 import { boneSites, caveWorld } from '../src/v2/render/cave-bones.js'
@@ -26,8 +28,8 @@ import { LOD_RUNGS } from '../src/v2/render/critters.js'
 import { setPuppetMode } from '../src/v2/render/baked-puppet.js'
 import { Loot } from '../src/v2/loot.js'
 import { swing } from '../src/sim/score.js'
-import { readShippedLadder } from './lib/gen-prop-node.mjs'
-import { readGlb } from '../tools/creatures/apply-rig-edit.mjs'
+import { readShippedAsset, readShippedLadder } from './lib/gen-prop-node.mjs'
+import { readAccessor, readGlb } from '../tools/creatures/apply-rig-edit.mjs'
 import { shapeAt } from '../src/v2/walk.js'
 import { restVertices } from './lib/creature-rest.mjs'
 
@@ -94,9 +96,40 @@ check([...drakes.drakes.values()].every((c) => Math.abs(c.size - c.home.length) 
 check([...drakes.drakes.values()].every((c) => c.clip === `rest-${c.rest}` && c.wakeT === null && c.y === H), 'each asleep on its rest pose, on the ground')
 const rests = new Set([...drakes.drakes.values()].map((c) => c.rest))
 check(rests.size === RESTS.length, 'lying every way it can', [...rests].join(' '))
-const ground = new THREE.Color().fromArray([...drakes.drakes.values()][0].home.ground)
-const asleep = [...drakes.drakes.values()][0].tint
-check(ground.g > ground.r && asleep.g > 1.3 * asleep.r && asleep.equals(sleepTint([ground.r, ground.g, ground.b], new THREE.Color())), 'asleep, tinted toward the grass it lies on', `${asleep.toArray().map((v) => v.toFixed(2)).join(' ')}`)
+{
+  // A surface's mean linear colour: `map` at each triangle's middle, by its area.
+  const meanColour = (map, pos, uv, idx) => {
+    const [w, h] = execFileSync('magick', ['identify', '-format', '%w %h', map], { encoding: 'utf8' }).split(' ').map(Number)
+    const px = execFileSync('magick', [map, '-depth', '8', 'rgb:-'], { maxBuffer: 1 << 26 })
+    const sum = [0, 0, 0], c = new THREE.Color(), p = [0, 1, 2].map(() => new THREE.Vector3())
+    let area = 0
+    for (let i = 0; i < idx.length; i += 3) {
+      const t = [idx[i], idx[i + 1], idx[i + 2]]
+      t.forEach((v, k) => p[k].fromArray(pos, 3 * v))
+      const a = p[1].sub(p[0]).cross(p[2].sub(p[0])).length()
+      const at = (k, n) => Math.min(n - 1, Math.max(0, Math.floor((t.reduce((s, v) => s + uv[2 * v + k], 0) / 3) * n)))
+      const o = 3 * (at(1, h) * w + at(0, w))
+      c.setRGB(px[o] / 255, px[o + 1] / 255, px[o + 2] / 255, THREE.SRGBColorSpace).toArray().forEach((v, k) => { sum[k] += a * v })
+      area += a
+    }
+    return sum.map((v) => v / area)
+  }
+  const file = (f) => fileURLToPath(new URL(`../public/${f}`, import.meta.url))
+  const deer = readShippedAsset(file('gen-props/skeleton-deer.glb'))
+  const glb = readGlb(new URL(`../public/${DRAKE_URL}`, import.meta.url)), prim = glb.json.meshes[0].primitives[0]
+  const read = (i) => readAccessor(glb.json, glb.bin, i)
+  const deerSkin = meanColour(file('gen-props/skeleton-deer.webp'), deer.pos, deer.uv, deer.idx)
+  const drakeSkin = meanColour(file('creatures/bone-drake.webp'), read(prim.attributes.POSITION), read(prim.attributes.TEXCOORD_0), read(prim.indices))
+  const mean = (tints) => [0, 1, 2].map((k) => tints.reduce((s, t) => s + t[k], 0) / tints.length)
+  const laid = []
+  for (const tile of bones.tiles.values()) {
+    if (tile.n > 0 && bones.isSkeleton[bones.variantAt[tile.ids[0]]]) laid.push(bones.batch.getColorAt(tile.ids[0], new THREE.Color()).toArray())
+  }
+  const asleep = [...drakes.drakes.values()].map((c) => c.tint.toArray())
+  const a = mean(laid).map((v, k) => v * deerSkin[k]), b = mean(asleep).map((v, k) => v * drakeSkin[k])
+  const f = (c) => c.map((v) => v.toFixed(3)).join(' ')
+  check(laid.length > 5 && asleep.length > 5 && a.every((v, k) => Math.abs(b[k] / v - 1) < 0.1), 'asleep, on average the colour of the deer skeletons on the same ground', `${f(b)} against ${f(a)}, ${asleep.length} drakes and ${laid.length} skeletons`)
+}
 
 console.log('\nno more than half of it under the ground')
 const box = (lo, hi) => ({ min: { y: lo }, max: { y: hi } })

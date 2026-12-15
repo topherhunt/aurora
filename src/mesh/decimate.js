@@ -838,6 +838,8 @@ function fitToSurface(V, I, pointOf, pointCount, source, outFraction) {
  * them in the wrong island. `fit` turns the pass off; `fitTo` is the surface it
  * fits to (this mesh unless a ladder passes the original); `fitOut` is how far
  * outside that surface a point may sit, as a fraction of the diagonal.
+ * `hold(x, y, z)` is importance added to the feature term there, for a feature
+ * too small or flat to earn its own, like a row of teeth.
  *
  * `mesh` is `{ positions, uvs?, sampleUvs?, normals?, indices }` of plain arrays.
  * Returns the same shape plus `stats`. `uvMode` decides whether the atlas is
@@ -856,7 +858,7 @@ export function decimate(mesh, targetTris, opts = {}) {
   const {
     flipTolerance = 0.2, weldEps, seamCollapse = true, uvMode = 'preserve', dropIslands = true,
     featureWeight = FEATURE_WEIGHT, sizeWeight = SIZE_WEIGHT, shapeWeight = SHAPE_WEIGHT,
-    fit = true, fitTo = mesh, fitOut = FIT_OUT,
+    fit = true, fitTo = mesh, fitOut = FIT_OUT, hold = () => 0,
   } = opts
   const { positions, uvs, normals, indices } = mesh
   if (!positions || !indices) throw new Error('decimate requires positions and indices')
@@ -880,7 +882,7 @@ export function decimate(mesh, targetTris, opts = {}) {
   const keepAtlas = uvMode !== 'drop' && Boolean(uvs)
   const stretch = keepAtlas && uvMode === 'stretch'
   const topo = buildTopology(keepAtlas ? mesh : { positions, indices }, { weldEps })
-  const { pointPos, locked, rim, seam, uvId, pointCount, faceCount } = topo
+  const { pointOf, pointPos, locked, rim, seam, uvId, pointCount, faceCount } = topo
 
   // Working copies -- faces in point space, and the original corner each face
   // slot still refers to. An untouched slot keeps its original corner, so its
@@ -1011,7 +1013,7 @@ export function decimate(mesh, targetTris, opts = {}) {
         for (let i = 0; i < 10; i++) Q[p * 10 + i] += fq[i]
       }
       const turn = 1 - Math.hypot(normalSum[p * 3], normalSum[p * 3 + 1], normalSum[p * 3 + 2]) / mass[p]
-      const importance = Math.max(0, turn) + extreme[p]
+      const importance = Math.max(0, turn) + extreme[p] + hold(pointPos[p * 3], pointPos[p * 3 + 1], pointPos[p * 3 + 2])
       if (featureWeight <= 0 || importance <= 0) continue
       featureW[p] = featureWeight * importance * meanMass
       pointQuadric(pointPos[p * 3], pointPos[p * 3 + 1], pointPos[p * 3 + 2], featureW[p], fq, 0)
@@ -1392,13 +1394,17 @@ export function decimate(mesh, targetTris, opts = {}) {
   const outUvs = keepAtlas && srcUv ? new Float32Array(outVerts * 2) : null
   const outSampleUvs = !keepAtlas && srcUv ? new Float32Array(outVerts * 2) : null
   const outNormals = normals ? new Float32Array(outVerts * 3) : null
-  // The input vertex each output vertex IS. Everything this function knows how to
-  // interpolate it has already written; a caller carrying an attribute this file
-  // has never heard of -- skin joints and weights, a vertex colour -- copies it
-  // through here instead. See tools/creatures/skin-ladder.mjs.
+  // The input vertex each output vertex IS, for a caller carrying an attribute this
+  // file has never heard of, such as a vertex colour; and one that sits where it now
+  // is, for an attribute that belongs to the place, such as skin joints and weights.
+  // They differ only where stretching moved the corner. See tools/creatures/skin-ladder.mjs.
   const sourceVertex = new Int32Array(outVerts)
+  const pointVertex = new Int32Array(outVerts)
+  const vertexAt = new Int32Array(pointCount).fill(-1)
+  for (let v = 0; v < pointOf.length; v++) if (vertexAt[pointOf[v]] < 0) vertexAt[pointOf[v]] = v
   for (const [corner, out] of usedCorner) {
     sourceVertex[out] = corner
+    pointVertex[out] = pointOf[corner] === cornerPoint[out] ? corner : vertexAt[cornerPoint[out]]
     const p = cornerPoint[out] * 3
     outPositions[out * 3] = pointPos[p]
     outPositions[out * 3 + 1] = pointPos[p + 1]
@@ -1422,6 +1428,7 @@ export function decimate(mesh, targetTris, opts = {}) {
     sampleUvs: outSampleUvs,
     normals: outNormals,
     sourceVertex,
+    pointVertex,
     indices: outVerts > 65535 ? Uint32Array.from(outIndices) : Uint16Array.from(outIndices),
     stats: {
       inputTris: faceCount,
@@ -1463,7 +1470,7 @@ export function decimate(mesh, targetTris, opts = {}) {
  * fitted to the original, not to the tier above, so the fit undoes the shave
  * instead of chasing it.
  *
- * `sourceVertex` is composed back to the ORIGINAL on the way down, not left
+ * `sourceVertex` and `pointVertex` are composed back to the ORIGINAL on the way down, not left
  * pointing at the tier above: a caller carrying its own attributes wants one
  * lookup into the mesh it handed in, whatever rung it is reading.
  */
@@ -1474,8 +1481,7 @@ export function decimateLadder(mesh, targets, opts) {
   for (const t of sorted) {
     const out = decimate(current, t, { fitTo: mesh, ...opts })
     if (current !== mesh) {
-      const via = current.sourceVertex
-      for (let i = 0; i < out.sourceVertex.length; i++) out.sourceVertex[i] = via[out.sourceVertex[i]]
+      for (const key of ['sourceVertex', 'pointVertex']) out[key] = out[key].map((v) => current[key][v])
     }
     tiers.push(out)
     current = out

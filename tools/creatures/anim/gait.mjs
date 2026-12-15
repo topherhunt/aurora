@@ -376,10 +376,15 @@ export function namedJoints(byName, names) {
   })
 }
 
-export function turnJoints(pose, byName, frame, turns) {
+/**
+ * Call before anything else turns the pose: the angles are about the body axes
+ * at rest, and the parents then carry them, so a jaw opens square to its skull
+ * however far the head is cocked.
+ */
+export function turnJoints(pose, byName, frame, turns, share = 1) {
   const axes = { pitch: frame.lateral, yaw: [0, 1, 0], roll: frame.forward }
   for (const [name, t] of Object.entries(turns)) {
-    for (const f of ['pitch', 'yaw', 'roll']) bend(pose, [byName.get(name)], axes[f], t[f] ?? 0)
+    for (const f of ['pitch', 'yaw', 'roll']) bend(pose, [byName.get(name)], axes[f], (t[f] ?? 0) * share)
   }
 }
 
@@ -435,6 +440,8 @@ const DEFAULTS = {
   // the generator felt like -- the fox's tail lies on the ground, where it hides
   // the hind legs -- so a clip has to state the posture it wants.
   spinePitch: 0, headPitch: 0, tailPitch: 0, joints: {},
+  // The same turns swelling from nothing to full and back once a cycle: a breath, a pant.
+  jointSwell: {},
   // Overrides for the IK joint limits -- see `solveLimb`. A fast gait folds a
   // leg harder than a walk does.
   limits: {},
@@ -503,7 +510,7 @@ export function solveClip(rigFile, map, rawSpec) {
   const arms = armsOf(map, skel, byName, named)
   const driven = [...spine, ...head, ...tail, ...legs.flatMap((l) => l.chain),
     ...wings.flatMap((w) => w.chain), ...arms.plain.flatMap((a) => a.chain),
-    ...arms.jointed.flatMap((a) => a.chain), ...namedJoints(byName, Object.keys(spec.joints))]
+    ...arms.jointed.flatMap((a) => a.chain), ...namedJoints(byName, [...new Set([...Object.keys(spec.joints), ...Object.keys(spec.jointSwell)])])]
   // A jointed arm swings in step with the opposite leg, which is the same as
   // saying it is half a cycle off the leg on its own side: at that leg's
   // touchdown the arm is furthest back.
@@ -531,6 +538,9 @@ export function solveClip(rigFile, map, rawSpec) {
     const body = add(scale(up, bob), scale(lat, sway))
     pose.setOffset(body)
 
+    turnJoints(pose, byName, map.frame, spec.joints)
+    turnJoints(pose, byName, map.frame, spec.jointSwell, (1 - Math.cos(TAU * u)) / 2)
+
     // Spine, neck and tail: FK sinusoids phase-locked to the gait. Each joint in
     // a chain lags the one before it, which is what reads as follow-through.
     const wave = (list, amp, axis, freq, lagPer, phase = 0) => {
@@ -543,7 +553,6 @@ export function solveClip(rigFile, map, rawSpec) {
     bend(pose, spine, lat, spec.spinePitch)
     bend(pose, head, lat, spec.headPitch)
     bend(pose, tail, lat, spec.tailPitch)
-    turnJoints(pose, byName, map.frame, spec.joints)
     wave(spine, spec.spineYaw, up, 1, 0.4)
     if (spec.spineWave) {
       if (spine.length < 2) throw new Error('spineWave needs a spine of at least two joints')

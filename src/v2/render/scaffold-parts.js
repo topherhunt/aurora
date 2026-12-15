@@ -1,4 +1,4 @@
-// What render/palisades.js draws and walks of a scaffold labyrinth's tower (layers/scaffold.js; design/41-palisade-labyrinths.md, "The scaffold tower"): its plank bays and ladders as fixtures, its nets as one alpha-masked mesh, and its spans and ladders for the walker and the hands. All read the ground through the `ground(x, z)` they are handed.
+// What render/palisades.js draws and walks of a scaffold labyrinth's tower (layers/scaffold.js; design/41-palisade-labyrinths.md, "The scaffold tower"): its plank bays and ladders as fixtures, its nets as one mesh of rope rods, and its spans, ladders and net crossings for the walker, the teleport and the hands. All read the ground through the `ground(x, z)` they are handed.
 import THREE from '../../three-instance.js'
 import { POST } from '../../props/palisade.js'
 import { LAYER } from '../../textures.js'
@@ -13,8 +13,8 @@ export const OVER = 1
 export const WALL_R = 0.12
 export const PLANK_THICK = 0.18
 export const NET_THICK = 0.04
-// World metres one net texture tile covers.
-const NET_TILE = 1
+// The nets' ropes: metres between a floor's strands (a whole share of a bay, so one runs along every lattice line), the rows up a wall, a rope's radius, its sides, and its shade. A strand's middle hangs `sunk` under the floor's top, and the strands across it `cross` lower, so crossings do not fight over depth.
+export const NET = { strand: 0.3, rows: 5, radius: 0.017, sides: 5, sunk: 0.016, cross: 0.008, shade: 1.15 }
 const _m = new THREE.Matrix4()
 const _q = new THREE.Quaternion()
 const _p = new THREE.Vector3()
@@ -133,60 +133,182 @@ export function poseScaffold(sc, ground, put, ropeDown) {
   else put('ropes', _m.compose(_p.set(r.hang[0], r.bottom, r.hang[1]), _q.identity(), _s.set(1, r.top + 0.15 - r.bottom, 1)))
 }
 
-/** One geometry of every net in `scaffolds` (their `sc`s) standing on `ground`: floors a bay at a time with the hatches' holes left out, and each wall; `{ geometry, count }` with `count` the quads, or count 0 and no geometry. */
-export function netGeometry(scaffolds, ground) {
-  const pos = [], nrm = [], uv = []
-  const quad = (c, n, uvs) => {
-    for (const k of [0, 1, 2, 0, 2, 3]) {
-      pos.push(c[k][0], c[k][1], c[k][2])
-      nrm.push(n[0], n[1], n[2])
-      uv.push(uvs[k][0], uvs[k][1])
+/** The scaffold's nets in its frame, by level 1..floors: `floors[l]` the netted rectangles [a0, a1, b0, b1] with the hatches' holes left out, `holes[l]` those holes, and `walls[l]` the walls { onA, line, lo, hi }, standing on a = line from b = lo to hi when `onA`, else on b = line along a. Memoized on `sc`. */
+export function netPanels(sc) {
+  if (sc._panels !== undefined) return sc._panels
+  const floors = [[]], holes = [[]], walls = [[]]
+  const h = B / 2
+  for (let l = 1; l <= SCAFFOLD.floors; l++) {
+    const F = sc.floor[l], W = sc.walls[l]
+    floors[l] = []
+    holes[l] = []
+    walls[l] = []
+    for (let i = 0; i < N; i++) {
+      for (let j = 0; j < N; j++) {
+        if (!F[i * N + j]) continue
+        const ca = (i - (N - 1) / 2) * B, cb = (j - (N - 1) / 2) * B
+        const ld = sc.ladders.find((k) => k.l + 1 === l && k.i === i && k.j === j)
+        if (ld === undefined) {
+          floors[l].push([ca - h, ca + h, cb - h, cb + h])
+          continue
+        }
+        const [ea, eb] = SIDES[ld.d], [near, far] = SCAFFOLD.hatch, c = SCAFFOLD.hatchHalf
+        // (p, q) runs toward the hatch's edge and across it.
+        const rect = (p0, p1, q0, q1) => {
+          const a0 = ca + ea * p0 - eb * q0, a1 = ca + ea * p1 - eb * q1, b0 = cb + eb * p0 + ea * q0, b1 = cb + eb * p1 + ea * q1
+          return [Math.min(a0, a1), Math.max(a0, a1), Math.min(b0, b1), Math.max(b0, b1)]
+        }
+        floors[l].push(rect(-h, h - far, -h, h), rect(h - far, h - near, c, h), rect(h - far, h - near, -h, -c), rect(h - near, h, -h, h))
+        holes[l].push(rect(h - far, h - near, -c, c))
+      }
+    }
+    for (let e = 0; e < W.length; e++) {
+      if (!W[e]) continue
+      const onA = e < (N + 1) * N, k = onA ? e : e - (N + 1) * N
+      const lo = ((k % N) - N / 2) * B
+      walls[l].push({ onA, line: (Math.floor(k / N) - N / 2) * B, lo, hi: lo + B })
     }
   }
-  for (const sc of scaffolds) {
-    const around = (x, z) => [((x - sc.cx) * sc.ux + (z - sc.cz) * sc.uz) / NET_TILE, ((x - sc.cx) * sc.vx + (z - sc.cz) * sc.vz) / NET_TILE]
-    for (let l = 1; l <= SCAFFOLD.floors; l++) {
-      const y = levelY(sc, ground, l), F = sc.floor[l], W = sc.walls[l]
-      for (let i = 0; i < N; i++) {
-        for (let j = 0; j < N; j++) {
-          if (!F[i * N + j]) continue
-          const hatch = sc.ladders.find((ld) => ld.l + 1 === l && ld.i === i && ld.j === j)
-          let rects
-          const h = B / 2
-          if (hatch === undefined) rects = [[-h, h, -h, h]]
-          else {
-            const x1 = h - SCAFFOLD.hatch[1], x2 = h - SCAFFOLD.hatch[0], c = SCAFFOLD.hatchHalf
-            rects = [[-h, x1, -h, h], [x1, x2, c, h], [x1, x2, -h, -c], [x2, h, -h, h]]
+  sc._panels = { floors, holes, walls }
+  return sc._panels
+}
+
+// [lo, hi] intervals merged where they touch, so a rope runs unbroken across the bays it crosses.
+function joined(spans) {
+  const out = []
+  for (const [lo, hi] of spans.sort((x, y) => x[0] - y[0])) {
+    const last = out[out.length - 1]
+    if (last !== undefined && lo <= last[1] + 1e-6) last[1] = Math.max(last[1], hi)
+    else out.push([lo, hi])
+  }
+  return out
+}
+
+/** Every rope of the scaffold's nets standing on `ground`, each handed to `put(a0, y0, b0, a1, y1, b1)` in the frame: the floors' strands both ways and round the hatches' holes, the walls' rows and uprights. */
+export function netRopes(sc, ground, put) {
+  const { floors, holes, walls } = netPanels(sc)
+  const half = (N * B) / 2, strands = Math.round((N * B) / NET.strand), perBay = Math.round(B / NET.strand)
+  const on = (v, lo, hi) => v > lo - 1e-6 && v < hi + 1e-6
+  for (let l = 1; l <= SCAFFOLD.floors; l++) {
+    const y = levelY(sc, ground, l), ya = y - NET.sunk, yb = ya - NET.cross
+    for (let k = 0; k <= strands; k++) {
+      const at = k * NET.strand - half
+      for (const [lo, hi] of joined(floors[l].filter((r) => on(at, r[2], r[3])).map((r) => [r[0], r[1]]))) put(lo, ya, at, hi, ya, at)
+      for (const [lo, hi] of joined(floors[l].filter((r) => on(at, r[0], r[1])).map((r) => [r[2], r[3]]))) put(at, yb, lo, at, yb, hi)
+    }
+    for (const [a0, a1, b0, b1] of holes[l]) {
+      put(a0, ya, b0, a1, ya, b0)
+      put(a0, ya, b1, a1, ya, b1)
+      put(a0, yb, b0, a0, yb, b1)
+      put(a1, yb, b0, a1, yb, b1)
+    }
+    for (const onA of [true, false]) {
+      for (let k = 0; k <= N; k++) {
+        const line = k * B - half, here = walls[l].filter((w) => w.onA === onA && Math.abs(w.line - line) < 1e-6)
+        for (const [lo, hi] of joined(here.map((w) => [w.lo, w.hi]))) {
+          for (let r = 1; r <= NET.rows; r++) {
+            const yr = y + (SCAFFOLD.wall * r) / NET.rows
+            if (onA) put(line, yr, lo, line, yr, hi)
+            else put(lo, yr, line, hi, yr, line)
           }
-          const [ex, ez] = hatch === undefined ? [sc.ux, sc.uz] : sideWorld(sc, hatch.d)
-          bayPoint(sc, i, j, 0, 0, _pt)
-          const cx = _pt[0], cz = _pt[1]
-          for (const [p0, p1, q0, q1] of rects) {
-            const at = (p, q) => [cx + ex * p - ez * q, y, cz + ez * p + ex * q]
-            const cs = [at(p0, q0), at(p1, q0), at(p1, q1), at(p0, q1)]
-            quad(cs, [0, 1, 0], cs.map((c) => around(c[0], c[2])))
+        }
+        // The uprights stand off the rows by the strands' own step; a post stands at each end of a wall.
+        for (const w of here) {
+          for (let s = 1; s < perBay; s++) {
+            const t = w.lo + s * NET.strand
+            if (onA) put(line + NET.cross, yb, t, line + NET.cross, y + SCAFFOLD.wall, t)
+            else put(t, yb, line + NET.cross, t, y + SCAFFOLD.wall, line + NET.cross)
           }
         }
       }
-      // Each wall, from the lattice line's end to its other: the i-edges run along v, the j-edges along u.
-      for (let e = 0; e < W.length; e++) {
-        if (!W[e]) continue
-        const along = e < (N + 1) * N
-        const k = along ? Math.floor(e / N) : Math.floor((e - (N + 1) * N) / N), t = along ? e % N : (e - (N + 1) * N) % N
-        const lo = (t - N / 2) * B, line = (k - N / 2) * B
-        const [x0, z0] = along ? [sc.cx + sc.ux * line + sc.vx * lo, sc.cz + sc.uz * line + sc.vz * lo] : [sc.cx + sc.ux * lo + sc.vx * line, sc.cz + sc.uz * lo + sc.vz * line]
-        const [dx, dz] = along ? [sc.vx * B, sc.vz * B] : [sc.ux * B, sc.uz * B]
-        const top = y + SCAFFOLD.wall, run = B / NET_TILE, rise = SCAFFOLD.wall / NET_TILE
-        const nx = -dz / B, nz = dx / B
-        quad([[x0, y, z0], [x0 + dx, y, z0 + dz], [x0 + dx, top, z0 + dz], [x0, top, z0]], [nx, 0, nz], [[0, 0], [run, 0], [run, rise], [0, rise]])
-      }
     }
   }
-  if (pos.length === 0) return { geometry: null, count: 0 }
+}
+
+/** One geometry of every net rope in `scaffolds` (their `sc`s) standing on `ground`, in the post's attributes (props/palisade.js) but indexed: an open NET.sides-sided rod each, the tile's grain along it. `{ geometry, count }` with `count` the ropes, or count 0 and no geometry. */
+export function netGeometry(scaffolds, ground) {
+  const pos = [], nrm = [], uv = [], index = []
+  const K = NET.sides, girth = 2 * Math.PI * NET.radius
+  const p = new THREE.Vector3(), q = new THREE.Vector3(), t = new THREE.Vector3(), n = new THREE.Vector3(), m = new THREE.Vector3(), r = new THREE.Vector3()
+  let count = 0
+  for (const sc of scaffolds) {
+    const world = (out, a, y, b) => out.set(sc.cx + sc.ux * a + sc.vx * b, y, sc.cz + sc.uz * a + sc.vz * b)
+    netRopes(sc, ground, (a0, y0, b0, a1, y1, b1) => {
+      world(p, a0, y0, b0)
+      world(q, a1, y1, b1)
+      const len = t.subVectors(q, p).length()
+      t.divideScalar(len)
+      n.set(0, 1, 0)
+      if (Math.abs(t.y) > 0.9) n.set(1, 0, 0)
+      m.crossVectors(t, n).normalize()
+      n.crossVectors(m, t)
+      const base = pos.length / 3, u0 = (count * 0.37) % 1
+      // K + 1 round each end: the seam's two vertices differ in v.
+      for (let s = 0; s <= K; s++) {
+        const a = (2 * Math.PI * s) / K
+        r.copy(n).multiplyScalar(Math.cos(a)).addScaledVector(m, Math.sin(a))
+        for (const [end, u] of [[p, u0], [q, u0 + len / POST.texMetres]]) {
+          pos.push(end.x + r.x * NET.radius, end.y + r.y * NET.radius, end.z + r.z * NET.radius)
+          nrm.push(r.x, r.y, r.z)
+          uv.push(u, (girth * s) / K / POST.texMetres)
+        }
+      }
+      for (let s = 0; s < K; s++) {
+        const k = base + 2 * s
+        index.push(k, k + 1, k + 3, k, k + 3, k + 2)
+      }
+      count++
+    })
+  }
+  if (count === 0) return { geometry: null, count: 0 }
+  const verts = pos.length / 3, col = new Float32Array(verts * 3)
+  for (let i = 0; i < verts; i++) col.set([NET.shade, NET.shade * 0.95, NET.shade * 0.9], i * 3)
   const geometry = new THREE.BufferGeometry()
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
   geometry.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3))
-  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2))
+  geometry.setAttribute('uvProj', new THREE.Float32BufferAttribute(uv, 2))
+  geometry.setAttribute('texLayer', new THREE.Float32BufferAttribute(new Float32Array(verts).fill(LAYER.TIMBER_BEAM), 1))
+  geometry.setAttribute('color', new THREE.BufferAttribute(col, 3))
+  geometry.setIndex(index)
   geometry.computeBoundingSphere()
-  return { geometry, count: pos.length / 18 }
+  return { geometry, count }
+}
+
+/** Where the segment from (ax, ay, az) to (bx, by, bz) first meets a net or the plank of the scaffold, as a share of it, or Infinity: each net a solid sheet between its ropes, open at the pits, the hatches' holes and over the walls' tops. */
+export function scaffoldCross(sc, ground, ax, ay, az, bx, by, bz) {
+  const half = (N * B) / 2
+  frameOf(sc, ax, az, _f)
+  const a0 = _f[0], b0 = _f[1]
+  frameOf(sc, bx, bz, _f)
+  const da = _f[0] - a0, db = _f[1] - b0, dy = by - ay
+  if (Math.min(a0, a0 + da) > half || Math.max(a0, a0 + da) < -half || Math.min(b0, b0 + db) > half || Math.max(b0, b0 + db) < -half) return Infinity
+  const bay = (v) => Math.min(N - 1, Math.max(0, Math.floor(v / B + N / 2)))
+  let best = Infinity
+  for (let l = 1; l <= PLANK; l++) {
+    const top = levelY(sc, ground, l), under = top - (l === PLANK ? PLANK_THICK : NET_THICK)
+    let t = Infinity
+    if (dy < 0 && by < top && ay > under) t = Math.max(0, (top - ay) / dy)
+    else if (dy > 0 && by > under && ay <= under) t = (under - ay) / dy
+    if (t >= best) continue
+    const a = a0 + da * t, b = b0 + db * t
+    if (Math.abs(a) > half || Math.abs(b) > half) continue
+    const i = bay(a), j = bay(b)
+    if ((l === PLANK || sc.floor[l][i * N + j]) && !inHatch(sc, l, i, j, a, b)) best = t
+  }
+  for (const onA of [true, false]) {
+    const from = onA ? a0 : b0, run = onA ? da : db
+    if (run === 0) continue
+    for (let k = 0; k <= N; k++) {
+      const t = (k * B - half - from) / run
+      if (t < 0 || t > 1 || t >= best) continue
+      const along = onA ? b0 + db * t : a0 + da * t
+      if (Math.abs(along) > half) continue
+      const y = ay + dy * t, e = (onA ? 0 : (N + 1) * N) + k * N + bay(along)
+      for (let l = 1; l <= SCAFFOLD.floors; l++) {
+        const foot = levelY(sc, ground, l)
+        if (y >= foot - NET_THICK && y <= foot + SCAFFOLD.wall && sc.walls[l][e]) best = t
+      }
+    }
+  }
+  return best
 }

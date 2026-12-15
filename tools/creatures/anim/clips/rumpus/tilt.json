@@ -1,6 +1,6 @@
 {
   "kind": "pose",
-  "note": "Copying her head tilt: a big gormless cock of the head one way, a hold, then the other way, then back.",
+  "note": "Copying her head tilt: a big gormless, slack-jawed cock of the head one way, a hold, then the other way, then back.",
   "samples": 61,
   "crouch": 0.15,
   "keys": [
@@ -22,6 +22,9 @@
         "joints": {
           "Crest": {
             "pitch": 0.15
+          },
+          "Jaw": {
+            "pitch": 0.3
           }
         }
       }
@@ -40,6 +43,9 @@
         "joints": {
           "Crest": {
             "pitch": 0.15
+          },
+          "Jaw": {
+            "pitch": 0.3
           }
         }
       }
@@ -58,6 +64,9 @@
         "joints": {
           "Crest": {
             "pitch": 0.15
+          },
+          "Jaw": {
+            "pitch": 0.3
           }
         }
       }
@@ -76,6 +85,9 @@
         "joints": {
           "Crest": {
             "pitch": 0.15
+          },
+          "Jaw": {
+            "pitch": 0.3
           }
         }
       }

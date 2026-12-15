@@ -2,15 +2,18 @@
 //
 //   node scripts/check-rumpuses.mjs
 //
-// The drawing is not checked here: the sim runs alone, its clip lengths read from the clip specs.
+// The drawing is not checked here: the sim runs alone, its clip lengths read from the clip specs. Last, the shipped file's mouth: what the jaw carries, how the clips open it, a pupil in each eye and white teeth.
 
 import fs from 'node:fs'
+import { fileURLToPath } from 'node:url'
 import THREE from '../src/three-instance.js'
 import { planCave } from '../src/v2/caves/build.js'
 import { RULES, SOUNDS } from '../src/v2/audio/ambience.js'
 import { CaveHost } from '../src/v2/cave-host.js'
 import { CLIPS, GIFTS, RUMPUS, Rumpuses, checkGait, rumpusHomes } from '../src/v2/render/rumpuses.js'
-import { readGlb } from '../tools/creatures/apply-rig-edit.mjs'
+import { readAccessor, readGlb } from '../tools/creatures/apply-rig-edit.mjs'
+import { MID, toothDepth } from '../tools/creatures/rumpus-mouth.mjs'
+import { readRgb } from '../tools/creatures/rumpus-paint.mjs'
 import { MOUTH_CLEAR_M, fromDoors, nearestVertex, shortest } from '../src/v2/caves/route.js'
 import { netsOf } from '../src/v2/render/stalkers.js'
 import { wet } from '../src/v2/render/cave-spiders.js'
@@ -279,6 +282,98 @@ const states = (r, seconds, eye, opts = {}) => { const seen = new Set(); run(r, 
   let err = null
   try { checkGait(readGlb(new URL('../public/creatures/rumpus.glb', import.meta.url)).json.scenes[0].extras.rumpus) } catch (e) { err = e }
   check(err === null, 'the shipped gait matches its pace per metre', err?.message ?? '')
+}
+
+// The shipped mouth. Ahead of its corners a vertex is wholly the jaw's or not at all, the jaw's all below the rest; a stray one stretches a tooth across the gape.
+{
+  const { json, bin } = readGlb(new URL('../public/creatures/rumpus.glb', import.meta.url))
+  const jaw = json.skins[0].joints.findIndex((n) => json.nodes[n].name === 'Jaw'), read = (i) => readAccessor(json, bin, i)
+  const CORNER_Z = -0.42, CHIN_Y = 0.15, CELL = 0.01
+  for (const m of json.meshes) {
+    const a = m.primitives[0].attributes, P = read(a.POSITION), J = read(a.JOINTS_0), W = read(a.WEIGHTS_0)
+    let shared = 0, carried = 0, kept = 0
+    const points = new Map(), cells = new Map()
+    for (let v = 0; v < P.length / 3; v++) {
+      const [x, y, z] = [P[3 * v], P[3 * v + 1], P[3 * v + 2]]
+      const w = [0, 1, 2, 3].reduce((sum, k) => sum + (J[4 * v + k] === jaw ? W[4 * v + k] : 0), 0)
+      const key = [x, y, z].map((c) => Math.round(c * 1e5)).join()
+      points.set(key, [...(points.get(key) ?? []), w])
+      if (z > CORNER_Z || y < CHIN_Y) continue
+      if (w > 0.001 && w < 0.999) shared++
+      if (w > 0.5) carried++; else kept++
+      const at = `${Math.round(x / CELL)},${Math.round(z / CELL)}`, c = cells.get(at) ?? { head: Infinity, jaw: -Infinity }
+      if (w > 0.5) c.jaw = Math.max(c.jaw, y); else c.head = Math.min(c.head, y)
+      cells.set(at, c)
+    }
+    const over = Math.max(...[...cells.values()].map((c) => c.jaw - c.head))
+    const torn = [...points.values()].filter((ws) => Math.max(...ws) - Math.min(...ws) > 0.01).length
+    check(shared === 0 && carried > 0 && kept > 0 && over < 0.005, `${m.name}: ahead of the mouth's corners the jaw carries the lower lip whole and nothing above it`, `${carried} on the jaw, ${kept} on the head, ${shared} shared, highest overlap ${(over * 1000).toFixed(1)} mm`)
+    check(torn === 0, `${m.name}: no point comes apart when the jaw opens`, `${torn} of ${points.size}`)
+  }
+
+  // The jaw's turn from rest (identity) is about the head's own lateral axis, -x opening.
+  const node = json.skins[0].joints[jaw], SHUT = ['crest-flat', 'freeze', 'walk']
+  const still = [], askew = []
+  for (const clip of json.animations) {
+    const ch = clip.channels.find((c) => c.target.node === node && c.target.path === 'rotation')
+    const q = ch ? read(clip.samplers[ch.sampler].output) : [0, 0, 0, 1]
+    let open = 0, shut = Infinity, off = 0
+    for (let i = 0; i < q.length; i += 4) {
+      const turn = -2 * Math.asin(q[i] * Math.sign(q[i + 3]))
+      open = Math.max(open, turn); shut = Math.min(shut, turn); off = Math.max(off, Math.hypot(q[i + 1], q[i + 2]))
+    }
+    if (!SHUT.includes(clip.name) && open - shut < 0.1) still.push(clip.name)
+    if (off > 0.001 || shut < -0.001) askew.push(clip.name)
+  }
+  check(still.length === 0, `every clip but ${SHUT.join(', ')} opens and closes its mouth`, still.join(' '))
+  check(askew.length === 0, 'the jaw opens square to its skull however the head is cocked, and never up through it', askew.join(' '))
+
+  // Each pupil's middle, and the eye 12 mm about it.
+  const { rgb, W, H } = readRgb(fileURLToPath(new URL('../public/creatures/rumpus.webp', import.meta.url)))
+  const prim = json.meshes[0].primitives[0], P = read(prim.attributes.POSITION), UV = read(prim.attributes.TEXCOORD_0), I = read(prim.indices)
+  for (const [side, eye] of [['right', [0.191, 0.309, -0.447]], ['left', [-0.024, 0.309, -0.439]]]) {
+    let dark = Infinity, bright = 0
+    for (let t = 0; t < I.length; t += 3) for (let a = 0; a <= 8; a++) for (let b = 0; a + b <= 8; b++) {
+      const k = [a / 8, b / 8, 1 - (a + b) / 8], mixed = (A, n, c) => k[0] * A[n * I[t] + c] + k[1] * A[n * I[t + 1] + c] + k[2] * A[n * I[t + 2] + c]
+      if (Math.hypot(mixed(P, 3, 0) - eye[0], mixed(P, 3, 1) - eye[1], mixed(P, 3, 2) - eye[2]) > 0.012) continue
+      const px = 3 * (Math.floor(mixed(UV, 2, 1) * H) * W + Math.floor(mixed(UV, 2, 0) * W)), lum = (rgb[px] + rgb[px + 1] + rgb[px + 2]) / 3
+      dark = Math.min(dark, lum); bright = Math.max(bright, lum)
+    }
+    check(dark < 50 && bright > 150, `its ${side} eye has a black pupil on white`, `${dark.toFixed(0)} to ${bright.toFixed(0)} of 255`)
+  }
+
+  // The shut mouth seen square on at each heading: the first surface met in the tooth band, whether tooth or the inside showing through, and how pale it is. On the far tiers the coarse red lip cuts across some of the band.
+  const PALE = [0.9, 0.9, 0.65, 0.5]
+  json.meshes.forEach((m, tier) => {
+    const p = m.primitives[0], P = read(p.attributes.POSITION), UV = read(p.attributes.TEXCOORD_0), I = read(p.indices)
+    let seen = 0, pale = 0
+    for (let h = -60; h <= 55; h += 0.5) {
+      const r = (h * Math.PI) / 180, out = [Math.sin(r), -Math.cos(r)], far = [MID[0] + out[0] * 0.2, MID[1] + out[1] * 0.2]
+      // In the plane of this heading a triangle's corner is (across, height, how far out).
+      const near = []
+      for (let t = 0; t < I.length; t += 3) {
+        const c = [0, 1, 2].map((k) => { const v = I[t + k], x = P[3 * v] - MID[0], z = P[3 * v + 2] - MID[1]; return [x * out[1] - z * out[0], P[3 * v + 1], x * out[0] + z * out[1], UV[2 * v], UV[2 * v + 1]] })
+        if (Math.min(...c.map((q) => q[0])) <= 0 && Math.max(...c.map((q) => q[0])) >= 0) near.push(c)
+      }
+      for (let y = 0.235; y < 0.285; y += 0.0005) {
+        if (toothDepth([far[0], y, far[1]]) < 0.0015) continue
+        let best = 0, at = null
+        for (const [a, b, c] of near) {
+          const det = (b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1])
+          if (Math.abs(det) < 1e-14) continue
+          const u = (-a[0] * (c[1] - a[1]) - (c[0] - a[0]) * (y - a[1])) / det, w = ((b[0] - a[0]) * (y - a[1]) + a[0] * (b[1] - a[1])) / det
+          if (u < 0 || w < 0 || u + w > 1) continue
+          const mix = (k) => a[k] + u * (b[k] - a[k]) + w * (c[k] - a[k])
+          if (mix(2) > best) { best = mix(2); at = [mix(3), mix(4)] }
+        }
+        seen++
+        if (at === null) continue
+        const px = 3 * (Math.floor(at[1] * H) * W + Math.floor(at[0] * W))
+        if (Math.min(rgb[px], rgb[px + 1], rgb[px + 2]) > 150) pale++
+      }
+    }
+    check(pale / seen > PALE[tier], `${m.name}: shut, at least ${100 * PALE[tier]}% of its tooth band is white`, `${((100 * pale) / seen).toFixed(1)}%`)
+  })
 }
 
 console.log(failures === 0 ? '\nAll Rumpus checks pass.' : `\n${failures} Rumpus check(s) FAILED.`)

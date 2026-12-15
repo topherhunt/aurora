@@ -48,11 +48,9 @@ const MAX_SLOPE = Math.tan((30 * Math.PI) / 180)
 const POST_TRIES = 3
 // The walk clip's rate while it turns on the spot.
 const TURN_STEP = 0.5
-// The asleep look: each channel of its texture pulled SLEEP_CUE of the way to the ground's, by the ratio of the ground's colour to
-// BONE (the texture's linear mean), held within TINT_SPAN.
-export const SLEEP_CUE = 0.7
-const BONE = [0.1398, 0.0906, 0.0336]
-const TINT_SPAN = [0.2, 3]
+// The linear mean colour of the deer skeleton over its own, each as seen lying untinted: under it an asleep one wears a skeleton's
+// tint and passes for one. Re-measure it when either texture ships anew (the gate says so).
+export const SKELETON_OVER_DRAKE = [1.545, 2.149, 4.645]
 // Bone tiles per side of a ledger place: a REGION^2 block shares one, its tiles the bits.
 export const REGION = 32
 // Its ring's radius per metre of its length, at most: a cave's sites keep that much floor clear (cave-bones.js).
@@ -96,10 +94,9 @@ const _way = { x: 0, z: 0 }
 const _pose = { clip: 'idle', at: 0, x: 0, z: 0, heading: 0, speed: 0, rate: 1, rise: 1 }
 const smooth = (u) => (u <= 0 ? 0 : u >= 1 ? 1 : u * u * (3 - 2 * u))
 
-/** Its asleep tint on ground of linear colour `ground`. */
-export function sleepTint(ground, out) {
-  const ch = (i) => 1 + SLEEP_CUE * (THREE.MathUtils.clamp(ground[i] / BONE[i], TINT_SPAN[0], TINT_SPAN[1]) - 1)
-  return out.setRGB(ch(0), ch(1), ch(2))
+/** Its asleep tint where a deer skeleton would wear the tint `bone`: the one that gives it that skeleton's mean colour. */
+export function sleepTint(bone, out) {
+  return out.setRGB(bone[0] * SKELETON_OVER_DRAKE[0], bone[1] * SKELETON_OVER_DRAKE[1], bone[2] * SKELETON_OVER_DRAKE[2])
 }
 
 /** The ledger place and bit a drake's wake is kept under, from its bone tile. */
@@ -254,7 +251,7 @@ export class BoneDrakes {
     const rest = RESTS[Math.min(RESTS.length - 1, Math.floor(h.rest * RESTS.length))]
     const { place: p, bit } = this.world.wakeBit(h)
     const hash = keyHash(h.key)
-    if (!Array.isArray(h.ground)) throw new Error(`BoneDrakes: home ${h.key} has no ground colour`)
+    if (!Array.isArray(h.tint)) throw new Error(`BoneDrakes: home ${h.key} has no skeleton's tint`)
     const fed = this.fed.get(h.key)
     return {
       key: h.key, home: h, hash, x: h.x, z: h.z, y: 0, heading: h.yaw, k, size: h.length, rest, place: p, bit,
@@ -268,7 +265,7 @@ export class BoneDrakes {
       live: null, stone: fed === undefined ? -1 : fed[0], stones: fed === undefined ? 0 : fed[1], glow: [0, 0, 0],
       v: this.asset.gait.walk * k, ring: RING_S * this.asset.gait.walk * k,
       off: (hash % 1000) / 1000 * LEG_S, ang0: (hash32(hash, 1, 9) / 4294967296) * 2 * Math.PI, dir: hash & 1 ? 1 : -1, posts: new Map(),
-      asleep: sleepTint(h.ground, new THREE.Color()), tint: new THREE.Color(),
+      asleep: sleepTint(h.tint, new THREE.Color()), tint: new THREE.Color(),
       lod: RUNGS, dist: Infinity, puppet: null, card: -1, cardAt: -1, drawn: -1,
     }
   }
