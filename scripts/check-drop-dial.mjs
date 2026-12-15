@@ -25,7 +25,7 @@ const origin = new THREE.Vector3(0.2, 1.1, -0.3)
 const ahead = new THREE.Vector3(0.1, -0.3, -1).normalize()
 const sword = { kind: 'sword' }
 const make = () => new DropDials(['left', 'right'], new THREE.Texture(), 1000)
-const opened = () => { const d = make(); d.open('right', sword, origin, ahead, eye); return d }
+const opened = () => { const d = make(); d.open('right', sword, origin, ahead, eye, 1); return d }
 const dialOf = (d, key = 'right') => d.dials.get(key)
 /** Steps `s` seconds, returning how many times the dial came full. */
 const run = (d, s, held = true, dir = ahead, from = origin) => {
@@ -88,8 +88,27 @@ const off = (m) => ahead.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0).cross
   const d = opened()
   run(d, 1.5)
   run(d, DT, false)
-  d.open('right', sword, origin, ahead, eye)
+  d.open('right', sword, origin, ahead, eye, 1)
   check(run(d, 1.9) === 0 && run(d, 0.2) === 1, 'a second press starts from empty')
+}
+{
+  const d = make()
+  d.open('right', sword, origin, ahead, eye, 0.5)
+  run(d, 0.5)
+  const { node } = dialOf(d)
+  check(Math.abs(node.position.distanceTo(origin) - 1) < 1e-6 && Math.abs(node.scale.x - 0.5) < 1e-6, 'at half her size the dial is half as far and half as wide')
+  run(d, DT, true, off(0.3))
+  check(d.asking('right') === null, 'and as many degrees off it cancels it')
+}
+{
+  // She turns on the spot: the dial keeps its place in the world, so her hand's ray leaves it.
+  const d = opened()
+  const at = dialOf(d).node.position.clone()
+  const turn = (deg) => ahead.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), (deg * Math.PI) / 180)
+  run(d, 0.5, true, turn(3))
+  const on = d.asking('right') === sword
+  run(d, DT, true, turn(30))
+  check(on && d.asking('right') === null && dialOf(d).node.position.equals(at), 'the dial stays put as she turns, and a snap turn cancels it')
 }
 let threw = false
 try { make().asking('desk') } catch { threw = true }

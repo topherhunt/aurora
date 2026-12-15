@@ -121,7 +121,7 @@ import { PLACEMENT, TREELINE, BIOME, forestKeepAt, forestScaleAt } from '../laye
 //
 //   tier 0   LOD0 mesh     < 8 m, off as shipped (`setLod0`)
 //   tier 1   LOD1 mesh     < 24 m              85 instances   17.1k
-//   tier 2   LOD2 cutout   24 - 50 m          311             12.4k
+//   tier 2   LOD2 facade   24 - 50 m          311             12.4k
 //   tier 3   far card      50 - 1500 m     11,515             11.5k
 //   tier 4   clump card    55 - 1500 m      7,839             15.7k
 //
@@ -129,7 +129,7 @@ import { PLACEMENT, TREELINE, BIOME, forestKeepAt, forestScaleAt } from '../laye
 //
 // FILL IS THE BILL ON THE HEADSET, NOT TRIANGLES OR DISTANCE: the trees inside 24 m are a hundredth of the instances and most of the layer's shaded pixels, which is solid angle. So what the near tiers draw WITH matters more than what they draw.
 //
-// THE SOLID PROGRAM. LOD1 and LOD2 draw with a program that has no `discard` in it: no alpha test, no hem fray, no dissolve. A discard anywhere in a fragment shader takes the draw off the tiler's early depth reject, so a cut-out near tree is overdrawn by the forest behind it where a solid one occludes it (_notes/perf-ledger.md). LOD1 is solid art and LOD2 is the far card's picture on a polygon fitted to its alpha (props/pine-cutout.js), so neither has a pixel to reject.
+// THE SOLID PROGRAM. LOD1 and LOD2 draw with a program that has no `discard` in it: no alpha test, no hem fray, no dissolve. A discard anywhere in a fragment shader takes the draw off the tiler's early depth reject, so a cut-out near tree is overdrawn by the forest behind it where a solid one occludes it (_notes/perf-ledger.md). LOD1 is solid art and so is LOD2, a facade of the tree's boughs as flat fans in LOD1's own tile (props/pine-facade.js), so neither has a pixel to reject.
 //
 // A DISSOLVE STILL NEEDS A DISCARD, so a tree whose fade slot is running -- either half of an LOD swap, the rim's fade in or out -- is drawn by its tier's TWIN: the same geometry in an InstancedMesh of its own, on a program that differs from the solid one by the dissolve alone, so moving between the two changes no pixel. TreeArena moves it off the fade slot itself, so nothing that starts or ends a fade knows, and a twin holds instances, and costs a draw, only while a fade runs. LOD0, the far card and the clump card keep a cutout program and dissolve in place.
 //
@@ -154,8 +154,9 @@ import { PLACEMENT, TREELINE, BIOME, forestKeepAt, forestScaleAt } from '../laye
 //
 // HOW THE SHADER KNOWS TO SPIN IT: by the vertex NORMAL, not by corner count --
 // billboardVertex never sees how many vertices a geometry has. A card meant to
-// be spun is authored with a vertical normal and it masks on layer AND normal.
-// See tree-bank.js.
+// be spun is authored with a vertical normal and it masks on layer AND normal;
+// LOD2 wears LOD1's layers, so it is marked by its normal alone
+// (`billboardFacade`). See tree-bank.js.
 //
 // THE CLUMP TIER PUTS THE THINNED TREES BACK IN THE PICTURE WITHOUT PUTTING
 // THEM BACK IN THE POOL. Past FULL_RADIUS a tile at keep-fraction u stands
@@ -702,7 +703,7 @@ export class Trees {
     // The diagnostic switch behind `setCardsOnly`, read by `_near`.
     this.cardsOnly = false
     this.lod0Off = true
-    // `setLod2`'s switch, and whether the cards LOD2 samples are baked (`fillCards`): the tier has no alpha test, so over an unbaked layer it would draw its whole polygon blank.
+    // `setLod2`'s switch, and whether the far cards are baked (`fillCards`): LOD2 stays off until they are.
     this.lod2Off = false
     this.cardsIn = false
     // The diagnostic switch behind `setClumps`, read by `_farFor`.
@@ -765,11 +766,13 @@ export class Trees {
     const cardLayers = treeImpostorLayers()
     const options = {
       billboardLayers: cardLayers,
+      // LOD2 spins, mirrors and pitches with the cards.
+      billboardFacade: true,
       // The spun cards are turned over, outline and picture, on half the trees.
       billboardMirror: true,
       // Every single card pitches CARD_TILT of the way to face an eye above it
       // (the clump pictures carry the same tilt in the pool), so a hillside
-      // from a summit is a wood and not a stack of edges. The mesh tiers are
+      // from a summit is a wood and not a stack of edges. LOD0 and LOD1 are
       // not cards and never pitch.
       billboardTilt: { amount: CARD_TILT, layers: [Math.min(...cardLayers), Math.max(...cardLayers)] },
       wind: 'tree',
@@ -1166,7 +1169,7 @@ export class Trees {
     this.batch.setAllTwin(!on)
   }
 
-  /** The atlas holds the single cards from here on, so LOD2 may draw them. `fillCards` calls it; a headless caller with no bake to wait for calls it to stand the shipped ladder. */
+  /** The atlas holds the single cards from here on, and LOD2 comes on with them. `fillCards` calls it; a headless caller with no bake to wait for calls it to stand the shipped ladder. */
   cardsReady() {
     this.cardsIn = true
     this._bands()

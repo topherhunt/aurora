@@ -1142,6 +1142,9 @@ const PROP_BUMP_APPLY = /* glsl */ `
  */
 export const CARD_UP_MARK = 0.99
 
+/** `normal.y` on every vertex of a FACADE: a spun mesh that wears the mesh tiers' own layers (tree-bank.js buildFacade), so no layer list can pick it out. A unit normal never reaches it, and a material asks for the test with `billboardFacade`. */
+export const FACADE_UP = 2
+
 // ---------------------------------------------------------------------------
 // THE SPIN IS CYLINDRICAL: the card yaws about world Y and its height stays
 // vertical however the camera pitches. For anything growing out of the ground
@@ -1165,13 +1168,15 @@ export const CARD_UP_MARK = 0.99
  * but the normal does and for free: a spun card is authored with an exactly
  * vertical normal (buildImpostorCard's `upNormal`, set exactly when `billboard`
  * is) and a fixed cross leans its normals off vertical -- see CARD_UP_MARK.
- * Grass is unaffected; its tuft tiers are on another layer.
+ * Grass is unaffected; its tuft tiers are on another layer. Under `facade` a
+ * FACADE_UP normal spins too, with `propCard` left at 0: a facade's uvProj is a
+ * tile repeat, so the wind takes its height from y as it does for a mesh.
  *
  * Hoisting these out of billboardVertex keeps the wind from paying for a second
  * copy of the layer loop. A material with no billboard layers gets the constants
  * and the compiler folds every use away.
  */
-function propCardMask(layerCount) {
+function propCardMask(layerCount, facade = false) {
   if (!layerCount) {
     return /* glsl */ `
     float propCard = 0.0;
@@ -1186,7 +1191,9 @@ function propCardMask(layerCount) {
       propCard += step( abs( propLayer - uBillboardLayers[ i ] ), 0.5 );
     }
     propCard = min( propCard, 1.0 );
-    float propSpun = propCard * step( ${CARD_UP_MARK}, normal.y );`
+    float propSpun = propCard * step( ${CARD_UP_MARK}, normal.y );${facade ? `
+    float propFacade = step( ${(FACADE_UP - 0.5).toFixed(1)}, normal.y );
+    propSpun = max( propSpun, propFacade );` : ''}`
 }
 
 /**
@@ -1311,7 +1318,7 @@ const leafThroughApply = (through) => /* glsl */ `
 // is also the whole of its GPU saving, and it is a FILL saving rather than a
 // vertex one -- the spin is a 2D complex multiply on four vertices, nothing next
 // to what a bed of alpha-tested cards costs per pixel.
-function billboardVertex(grow, spin = true, tilt = null, mirror = false) {
+function billboardVertex(grow, spin = true, tilt = null, mirror = false, facade = false) {
   // The pitch half of a spherical billboard, for the layers that ask for it:
   // the card turns about its base to FACE the eye by `amount` of the eye's
   // elevation, which from above means its top leans away and its picture
@@ -1321,7 +1328,8 @@ function billboardVertex(grow, spin = true, tilt = null, mirror = false) {
   // edge-on. Composed in object space BEFORE the spin, where the card lies
   // in the xy plane and local +Z is what the spin will turn toward the eye.
   const tiltBody = tilt ? /* glsl */ `
-      float bbTilt = step( ${tilt.layers[0].toFixed(1)} - 0.5, propLayer ) * step( propLayer, ${tilt.layers[1].toFixed(1)} + 0.5 );
+      float bbTilt = step( ${tilt.layers[0].toFixed(1)} - 0.5, propLayer ) * step( propLayer, ${tilt.layers[1].toFixed(1)} + 0.5 );${facade ? `
+      bbTilt = max( bbTilt, propFacade );` : ''}
       float bbPitch = atan( bbOrigin.y - ${HEAD_EYE_GLSL}.y, bbLen ) * ${tilt.amount.toFixed(3)} * bbTilt;
       vec2 bbPC = vec2( cos( bbPitch ), sin( bbPitch ) );
       transformed.yz = vec2( transformed.y * bbPC.x - transformed.z * bbPC.y, transformed.y * bbPC.y + transformed.z * bbPC.x );` : ''
@@ -2563,7 +2571,7 @@ export function createPropMaterial(
     billboardGrow = null, billboardSpin = true, instancedFade = false, wind = null,
     side = THREE.DoubleSide, bump = false, seasons = false, hemFray = null,
     layerShift = false, billboardTilt = null, leafThrough = 0, billboardFacing = false, meshGain = false,
-    billboardMirror = false,
+    billboardMirror = false, billboardFacade = false,
   } = {}
 ) {
   const billboards = billboardLayers && billboardLayers.length ? Array.from(billboardLayers) : null
@@ -2599,6 +2607,10 @@ export function createPropMaterial(
   if (meshGain && !billboardFacing) throw new Error('createPropMaterial: meshGain tells meshes from cards by billboardFacing\'s vPropSpun')
   if (billboardMirror && (!billboardSpin || !billboards)) {
     throw new Error('createPropMaterial: billboardMirror needs spun billboardLayers to turn over')
+  }
+  // The mark is tested inside the block the layer list compiles in.
+  if (billboardFacade && (!billboardSpin || !billboards)) {
+    throw new Error('createPropMaterial: billboardFacade needs spun billboardLayers to spin beside')
   }
   if (billboardGrow) {
     if (!billboards) {
@@ -2696,7 +2708,7 @@ export function createPropMaterial(
         '#include <beginnormal_vertex>',
         `#include <beginnormal_vertex>
         float propLayer = texLayer${layerShift ? ' + aLayerShift' : ''};
-        ${propCardMask(billboards ? billboards.length : 0)}`
+        ${propCardMask(billboards ? billboards.length : 0, billboardFacade)}`
       )
       .replace(
         '#include <common>',
@@ -2740,7 +2752,7 @@ export function createPropMaterial(
         vec3 propObjPos = transformed;
         ${FADE_VERTEX}
         ${windSpec && windCompiled ? windVertex(windSpec, { strip: stripTiling, cards: !!billboards }) : ''}
-        ${billboards ? billboardVertex(billboardGrow, billboardSpin, billboardTilt, billboardMirror) : ''}
+        ${billboards ? billboardVertex(billboardGrow, billboardSpin, billboardTilt, billboardMirror, billboardFacade) : ''}
         ${stripTiling ? STRIP_VERTEX : ''}`
       )
       .replace(
@@ -2851,7 +2863,7 @@ export function createPropMaterial(
     : ''
   const hemKey = hemFray ? hemFrayKey(hemFray) : ''
   const tiltKey = billboardTilt ? `-tilt${billboardTilt.amount}.${billboardTilt.layers[0]}.${billboardTilt.layers[1]}` : ''
-  const key = `prop-moss-v6${vertexColors ? '-vc' : ''}${billboards ? `-bb${billboards.join('.')}` : ''}${billboardSpin ? '' : '-nospin'}${tiltKey}${stripTiling ? '-strip' : ''}${growKey}${instancedFade ? '-ifade' : ''}${layerShift ? '-lshift' : ''}${bump ? '-bump' : ''}${seasons ? '-seasons' : ''}${hemKey}${leafThrough ? `-leaf${leafThrough}` : ''}${billboardFacing ? '-facing' : ''}${meshGain ? '-mgain' : ''}${billboardMirror ? '-mirror' : ''}`
+  const key = `prop-moss-v6${vertexColors ? '-vc' : ''}${billboards ? `-bb${billboards.join('.')}` : ''}${billboardSpin ? '' : '-nospin'}${tiltKey}${stripTiling ? '-strip' : ''}${growKey}${instancedFade ? '-ifade' : ''}${layerShift ? '-lshift' : ''}${bump ? '-bump' : ''}${seasons ? '-seasons' : ''}${hemKey}${leafThrough ? `-leaf${leafThrough}` : ''}${billboardFacing ? '-facing' : ''}${meshGain ? '-mgain' : ''}${billboardMirror ? '-mirror' : ''}${billboardFacade ? '-facade' : ''}`
   material.customProgramCacheKey = () =>
     `${key}${windSpec && !windCompiled ? '-nowind' : ''}${material.userData.noDiscard ? '-nodiscard' : ''}`
 

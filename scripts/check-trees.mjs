@@ -97,7 +97,7 @@ import {
 import { buildTreeBank, treeVariants, treeImpostorLayers, plantedSpecies, TREE_BANK_SPECIES } from '../src/props/tree-bank.js'
 import { buildImpostorCard } from '../src/props/impostor.js'
 import {
-  CARD_UP_MARK, PROP_FADE_SECONDS, setPropClock, getPropClock, setPropFadeTimerAt, setPropSolidAt, setDissolves,
+  CARD_UP_MARK, FACADE_UP, PROP_FADE_SECONDS, setPropClock, getPropClock, setPropFadeTimerAt, setPropSolidAt, setDissolves,
 } from '../src/material.js'
 import { Trees, TREE_TUNING } from '../src/v2/render/trees.js'
 import { LitterCards } from '../src/v2/render/litter-cards.js'
@@ -818,7 +818,7 @@ console.log('\n-- the shipped ladder --')
   const noBillboard = buildTreeBank({ billboard: false })
 
   check(bank.tiers.length === 4,
-    'the shipped bank is four tiers: the LOD0 mesh, the LOD1 mesh, the LOD2 cutout, the billboard',
+    'the shipped bank is four tiers: the LOD0 mesh, the LOD1 mesh, the LOD2 facade, the billboard',
     `${bank.tiers.length} tiers of ${bank.variants.length} variants each`)
   check(noBillboard.tiers.length === 2,
     'without a billboard the bank is two tiers and LOD1 is the last one',
@@ -837,25 +837,30 @@ console.log('\n-- the shipped ladder --')
     'every tier-3 geometry is exactly one triangle, the spun billboard',
     `${Math.min(...cardTris)}-${Math.max(...cardTris)} over ${cardTris.length} variants`)
 
-  // LOD2 is the fitted silhouette: a spun card (the +Y normal the shader keys on), flat in its own frame, of the triangles the fit was chosen at.
+  // LOD2 is the facade: every vertex carries the normal the shader spins it by and a mesh layer, never a card's, and it is the triangles the fit was chosen at.
   const lod2 = bank.tiers[2]
-  const flatSpun = lod2.geometries.every((g) => {
-    const p = g.attributes.position, n = g.attributes.normal
-    for (let i = 0; i < p.count; i++) if (p.getZ(i) !== 0 || n.getY(i) !== 1 || n.getX(i) !== 0 || n.getZ(i) !== 0) return false
+  const cardLayerSet = new Set(treeImpostorLayers())
+  const marked = lod2.geometries.every((g) => {
+    const n = g.attributes.normal, l = g.attributes.texLayer
+    for (let i = 0; i < n.count; i++) if (n.getY(i) !== FACADE_UP || n.getX(i) !== 0 || n.getZ(i) !== 0 || cardLayerSet.has(l.getX(i))) return false
     return true
   })
-  check(lod2.triangles.every((t) => t === 40) && flatSpun,
-    'every tier-2 geometry is the 40-triangle cutout of its far card, a flat spun card',
-    `${lod2.triangles.join(' ')} triangles, flat and spun: ${flatSpun}`)
-  // The fit's whole point is that the polygon stays inside the card it was cut from.
+  check(lod2.triangles.every((t) => t === 40) && marked,
+    'every tier-2 geometry is a 40-triangle facade, marked for the spin by its normal and wearing no card layer',
+    `${lod2.triangles.join(' ')} triangles, marked: ${marked}`)
+  // No other tier may reach the mark: a mesh vertex that did would be spun to the eye.
+  const strays = [0, 1, 3].map((t) => bank.tiers[t].geometries.reduce((sum, g) => sum + Array.from({ length: g.attributes.normal.count }, (_, i) => g.attributes.normal.getY(i)).filter((y) => y >= FACADE_UP - 0.5).length, 0))
+  check(strays.every((c) => c === 0), 'and no vertex of LOD0, LOD1 or the far card reaches that mark', `${strays.join(' / ')} vertices`)
+  // It stands inside the far card's frame and is nearly flat, so the swap at the band edge moves the outline by the fit's error and no more, and the spin shows no depth.
   const inCard = lod2.geometries.every((g, v) => {
     g.computeBoundingBox()
     const card = bank.tiers[3].geometries[v]
     card.computeBoundingBox()
     const a = g.boundingBox, b = card.boundingBox
     return a.min.x >= b.min.x - 1e-3 && a.max.x <= b.max.x + 1e-3 && a.min.y >= b.min.y - 1e-3 && a.max.y <= b.max.y + 1e-3
+      && a.max.z - a.min.z < 0.1 * (b.max.x - b.min.x)
   })
-  check(inCard, 'and it lies inside the far card it was cut from, so the swap at the band edge moves no outline')
+  check(inCard, 'and it lies inside the far card\'s frame, a tenth of its width deep at most')
 
   // The other half of the same statement: exactly two rungs are real trees, so a
   // third mesh tier appearing on the ladder fails here rather than passing as a
@@ -864,7 +869,7 @@ console.log('\n-- the shipped ladder --')
   const overForty = bank.tiers.map((t) => t.triangles.filter((n) => n > 40).length)
   check(overForty[0] === bank.variants.length && overForty[1] === bank.variants.length
     && overForty.slice(2).every((n) => n === 0),
-    'tiers 0 and 1 are the only tiers that cost more than the cutout, so the near field is the only mesh',
+    'tiers 0 and 1 are the only tiers that cost more than the facade, so the near field is the only full mesh',
     `variants over forty triangles per tier: ${overForty.join(' / ')}`)
 
   for (const t of noBillboard.tiers) for (const g of t.geometries) g.dispose()
@@ -1138,7 +1143,7 @@ trees.place(0, 0)
     `${drawn} of ${trees.placed} placed, ${Math.round(ideal)} ideal`)
 }
 
-// LOD2 has no alpha test, so over an unbaked card layer it would draw its whole polygon blank: it waits for the bake, which here is `cardsReady`.
+// LOD2 waits for the far cards' bake, which here is `cardsReady`.
 {
   trees.update(0, EYE, 0)
   const before = trees.stats

@@ -466,7 +466,7 @@ const fmt = (b) =>
 //
 // NOTHING HERE IS TYPED but the count of mesh rungs. The distances are LOD_BANDS
 // and DRAW_RADIUS, the mesh triangles come from resolveTree -- the same function
-// buildTree grows from -- LOD2's come from the species' fitted polygon, and the
+// buildTree grows from -- LOD2's come from the species' fitted facade, and the
 // card's shape and triangle come from building the card. If this table and
 // trees.js ever disagree about how many rungs there are the page dies (lodTable)
 // rather than printing a band nothing draws in.
@@ -486,12 +486,12 @@ function ladderRows(u) {
       tris: resolveTree(p).triangles,
     })
   }
-  // Only a planted species has a polygon (tree-bank.js); the bank refuses to build LOD2 for one without.
-  const { cutout } = TREE_BANK_SPECIES[speciesKey]
+  // Only a planted species has a facade (tree-bank.js); the bank refuses to build LOD2 for one without.
+  const { facade } = TREE_BANK_SPECIES[speciesKey]
   rows.push({
     name: 'LOD2',
-    what: cutout ? 'the card\'s picture on a polygon fitted to its outline' : 'no polygon fitted',
-    tris: cutout ? cutout.index.length / 3 : 0,
+    what: facade ? 'its boughs and trunk as solid fans, spun like the card' : 'no facade fitted',
+    tris: facade ? facade.index.length / 3 : 0,
   })
   // The last rung is the photograph, and it is priced by building it: its
   // triangle count is a property of the builder and its sink is a property of

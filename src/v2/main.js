@@ -3850,18 +3850,14 @@ function stepHover() {
   }
 }
 
-// The "Drop?" dials (render/drop-dial.js), one a headset hand, over the world and the menu and under the pointer; her hands and what they hold draw over one (placeHeld).
-// The desktop's hand does not aim, so its dial is fixed in the middle of the view and only the key's release cancels it.
-const dropFace = paintDropDial()
-const dropDials = new DropDials(xrHands.map((h) => h.key), dropFace, QUEST_POINTER_ORDER - 2)
-const deskDropDial = new DropDials(['desk'], dropFace, QUEST_POINTER_ORDER - 2)
-const DESK_DROP_RAY = { origin: new THREE.Vector3(), dir: new THREE.Vector3(0, 0, -1) }
-rig.add(dropDials.group)
-camera.add(deskDropDial.group)
-worldProbe.exclude(dropDials.group, deskDropDial.group)
+// The "Drop?" dials (render/drop-dial.js), one a hand, standing in the world but drawn over it and the menu and under the pointer; her hands and what they hold draw over one (placeHeld).
+const dropDials = new DropDials([...xrHands.map((h) => h.key), 'desk'], paintDropDial(), QUEST_POINTER_ORDER - 2)
+scene.add(dropDials.group)
+worldProbe.exclude(dropDials.group)
 // The buzz as a full dial lets go: intensity and milliseconds.
 const DROP_PULSE = [0.8, 150]
 const dropRay = { origin: new THREE.Vector3(), dir: new THREE.Vector3() }
+const dropEye = new THREE.Vector3()
 
 /** The dial's face: a brown disc, the ring's dark track round it, and the question. */
 function paintDropDial() {
@@ -3889,44 +3885,43 @@ function paintDropDial() {
   return texture
 }
 
-/** The hand's pointing ray in the rig's frame, where the dials hang. */
-function rigRay(xrHand) {
-  dropRay.origin.copy(xrHand.rayOrigin).applyMatrix4(xrHand.grip.matrix)
-  dropRay.dir.copy(xrHand.rayDirection).transformDirection(xrHand.grip.matrix)
+/** Where a hand points, in the world: a controller's ray, or the middle of the desktop's view. */
+function pointRay(key) {
+  const xrHand = xrHands.find((h) => h.key === key)
+  if (xrHand) {
+    const { origin, direction } = xrHand.aim().ray
+    dropRay.origin.copy(origin)
+    dropRay.dir.copy(direction)
+  } else {
+    camera.getWorldPosition(dropRay.origin)
+    camera.getWorldDirection(dropRay.dir)
+  }
   return dropRay
 }
 
-/** A grip closing on what a headset hand holds: dropped at once, a whole fistful, or the dial opened for a thing she would miss. */
-function gripDrop(xrHand) {
-  const rec = hands.holding(xrHand.key)
-  // With no controller its buttons are the last it sent.
-  if (rec === null || !xrHand.connected) return
-  if (!dropNeedsHold(rec)) { hands.drop(xrHand.key, handsHead()); return }
-  const { origin, dir } = rigRay(xrHand)
-  dropDials.open(xrHand.key, rec, origin, dir, camera.position)
-}
-
-/** The desktop's drop key going down: gripDrop's twin. */
-function deskDrop() {
-  const rec = hands.holding('desk')
+/** A headset's grip or the desktop's key closing on what a hand holds: dropped at once, a whole fistful, or the dial opened for a thing she would miss. */
+function askDrop(key) {
+  const rec = hands.holding(key)
   if (rec === null) return
-  if (!dropNeedsHold(rec)) { hands.drop('desk', handsHead()); return }
-  deskDropDial.open('desk', rec, DESK_DROP_RAY.origin, DESK_DROP_RAY.dir, DESK_DROP_RAY.origin)
+  if (!dropNeedsHold(rec)) { hands.drop(key, handsHead()); return }
+  const { origin, dir } = pointRay(key)
+  dropDials.open(key, rec, origin, dir, camera.getWorldPosition(dropEye), herScale())
 }
 
 /** Each frame, whatever else has her: the dials filled, let go of or shrinking away. */
 function stepDropDials(dt, st) {
-  const off = hands === null || !renderer.xr.isPresenting || vitalsHold()
-  for (const xrHand of xrHands) {
-    const key = xrHand.key
-    const held = !off && xrHand.connected && st[key].buttons.GRIP.pressed && hands.holding(key) === dropDials.asking(key)
-    const { origin, dir } = rigRay(xrHand)
-    if (!dropDials.step(key, dt, held, origin, dir)) continue
-    xrHand.pulse(...DROP_PULSE)
-    hands.drop(key, handsHead())
+  const xr = renderer.xr.isPresenting
+  const off = hands === null || vitalsHold()
+  const step = (key, pressed) => {
+    const { origin, dir } = pointRay(key)
+    return dropDials.step(key, dt, !off && pressed && hands.holding(key) === dropDials.asking(key), origin, dir)
   }
-  const deskHeld = hands !== null && !renderer.xr.isPresenting && !vitalsHold() && on('drop') && hands.holding('desk') === deskDropDial.asking('desk')
-  if (deskDropDial.step('desk', dt, deskHeld, DESK_DROP_RAY.origin, DESK_DROP_RAY.dir)) hands.drop('desk', handsHead())
+  for (const xrHand of xrHands) {
+    if (!step(xrHand.key, xr && xrHand.connected && st[xrHand.key].buttons.GRIP.pressed)) continue
+    xrHand.pulse(...DROP_PULSE)
+    hands.drop(xrHand.key, handsHead())
+  }
+  if (step('desk', !xr && on('drop'))) hands.drop('desk', handsHead())
 }
 
 // Whether a ray lands anywhere on the open menu -- a button or the plate
@@ -6008,7 +6003,7 @@ function closeCave() {
   cave = null
 }
 
-/** Fills `keep` with the scene children that draw under any roof: her rig, hands, held things, peers, effects, the lights, the quest and dialog panels, and the baked bodies' batches (bakedRoot), which draw the residents and skip any body whose own group is hidden. */
+/** Fills `keep` with the scene children that draw under any roof: her rig, hands, held things, peers, effects, the lights, the quest and dialog panels, the drop dials, and the baked bodies' batches (bakedRoot), which draw the residents and skip any body whose own group is hidden. */
 function keepUnderRoof(keep) {
   keep.add(rig).add(heldLayer).add(bakedRoot).add(hands.batch).add(peerAvatars.group).add(flares.mesh).add(sparks.mesh).add(visions.mesh).add(shotFlash.mesh).add(sun).add(sun.target).add(hemi)
   for (const d of [wildfire.flames, wildfire.torches]) if (d.group) keep.add(d.group)
@@ -6017,6 +6012,7 @@ function keepUnderRoof(keep) {
   if (runePanel !== null) keep.add(runePanel.group)
   if (chestPanel !== null) keep.add(chestPanel.group)
   if (questPointer !== null) keep.add(questPointer.dot).add(questPointer.line)
+  keep.add(dropDials.group)
   if (teleportGfx !== null) keep.add(teleportGfx.ring).add(teleportGfx.arc)
   return keep
 }
@@ -7906,7 +7902,7 @@ const HOTKEYS = [
       { keys: 'click', what: `take the thing under the cursor -- the centre of the view while the mouse is captured -- within ${DESK_CLICK_M} m, or with an empty hand hail the townsperson or leafkin under it within a few metres, or fire the flare gun or strike the flint it holds, or stow what it holds over the backpack; with the backpack open, press a slot to stow, take or swap, and a click past the menu still reaches the world` },
       { keys: 'hold click', what: `with a carrot, fish or mushroom in the hand, hold for ${EAT.holdS} s to eat it; in the headset, hold it to your mouth` },
       { keys: 'drag', what: `with chalk in the hand in a cave, draw on the rock under the cursor within ${DESK_CLICK_M} m; in the headset, hold the chalk to the rock` },
-      { keys: 'e', what: `let go of what the hand holds, where the hand is; a tool, a key or a lit torch asks first, and drops once the key is held ${DIAL.holdS} s` },
+      { keys: 'e', what: `let go of what the hand holds, where the hand is; a tool, a key or a lit torch asks first, and drops once the key is held ${DIAL.holdS} s on its dial; look away to keep it` },
       { keys: 'v', what: 'put what the hand holds in the backpack; over the shoulder in the headset' },
       { keys: 'on a strider', what: 'click its back from the side to mount a strider that trusts you; up / W walks it on, with shift gallops, back backs it up, left / right steers, and space gets off -- A / X with an empty hand in the headset' },
       { keys: 'q', what: 'the flare gun in the hand: on safe, or armed with the next colour, shown in its window -- it fires only armed, and on safe recalls the flare it is aimed at for a charge back; A / X in the headset' },
@@ -8112,7 +8108,7 @@ addEventListener('keydown', (e) => {
 
   if (fresh.includes('timeSkip')) skipTime()
   if (fresh.includes('grab') && hands && hands.press('desk', handsHead()) === 'pick') playPick()
-  if (fresh.includes('drop') && hands) deskDrop()
+  if (fresh.includes('drop') && hands) askDrop('desk')
   if (fresh.includes('stow') && hands) hands.stowPress('desk')
   if (fresh.includes('flareColor') && hands && holdsGun('desk')) cycleFlareColor('desk')
   if (fresh.includes('auroraPattern')) cycleAurora()
@@ -9541,7 +9537,8 @@ function readInput(dt) {
       for (const hand of ['left', 'right']) {
         const grip = st[hand].buttons.GRIP
         if (climb !== null && player.th === walk) climb.grip(hand, !!grip?.pressed, !!grip?.justPressed, hands.holding(hand) === null, (hand === 'left' ? leftGrip : rightGrip).getWorldPosition(climbHand))
-        if (grip?.justPressed) gripDrop(hand === 'left' ? leftHand : rightHand)
+        // With no controller its buttons are the last it sent.
+        if (grip?.justPressed && (hand === 'left' ? leftHand : rightHand).connected) askDrop(hand)
         if (st[hand].buttons.PRIMARY?.justPressed && holdsGun(hand)) cycleFlareColor(hand)
         else if (st[hand].buttons.PRIMARY?.justPressed && hands.holding(hand) === null && wildStriders && wildStriders.riding) wildStriders.dismount(player)
       }
@@ -10390,7 +10387,7 @@ function placeHeld() {
     hand.matrix.makeScale(hand.scale.x, hand.scale.y, hand.scale.z).premultiply(xrHand.grip.matrixWorld)
     hand.matrixWorldNeedsUpdate = true
   }
-  const parent = questPanelGroup.visible || dropDials.showing || deskDropDial.showing ? overlay : scene
+  const parent = questPanelGroup.visible || dropDials.showing ? overlay : scene
   if (heldLayer.parent !== parent) parent.add(heldLayer)
 }
 function renderOverlay() {

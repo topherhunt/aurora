@@ -5,10 +5,10 @@ import { SHOP } from '../talk/trade.js'
 import { KIND as STICK } from './sticks.js'
 
 // The "Drop?" dial (design/37-fire.md, Input): what a headset grip, or the desktop's E, opens while its hand holds a thing she would miss. It hangs
-// where the hand pointed as the grip closed, its ring fills while the grip holds and the hand stays on it, and full, the thing is let go.
-// Positions are the metres of whatever `group` hangs under: the rig, so a walk, a snap turn or a ride carries the dial along with the hand, or the desktop's camera.
+// where the hand pointed as the grip closed and stays there in the world, whatever she does: its ring fills while the grip holds and the
+// hand stays on it, and full, the thing is let go. Turning, walking or riding off it is how she says no.
 
-/** Metres out from the hand and across; seconds to fill the ring, to open and to shrink away. */
+/** Metres out from the hand and across, at her full size; seconds to fill the ring, to open and to shrink away. */
 export const DIAL = { away: 2, across: 0.5, holdS: 2, openS: 0.12, shrinkS: 0.25 }
 // The ring's inner and outer edge, as fractions of the disc's radius; the disc's texture paints the empty track under it (main.js paintDropDial).
 export const RING = [0.8, 0.94]
@@ -23,7 +23,7 @@ export const dropNeedsHold = (rec) => KEEPSAKES.has(rec.kind) || (rec.kind === S
 const _to = new THREE.Vector3()
 
 export class DropDials {
-  /** A dial for each of `keys`, the hands', its disc wearing `texture`; `order` is the disc's renderOrder, its ring's one more. */
+  /** A dial for each of `keys`, the hands', its disc wearing `texture`; `order` is the disc's renderOrder, its ring's one more. `group` goes in the scene. */
   constructor(keys, texture, order) {
     this.group = new THREE.Group()
     this.group.name = 'v2-drop-dials'
@@ -44,7 +44,7 @@ export class DropDials {
       ring.renderOrder = order + 1
       node.add(disc, ring)
       this.group.add(node)
-      return [key, { node, ring, rec: null, t: 0, k: 0 }]
+      return [key, { node, ring, rec: null, size: 1, t: 0, k: 0 }]
     }))
   }
 
@@ -57,12 +57,13 @@ export class DropDials {
     return false
   }
 
-  /** The dial opened for `rec`, DIAL.away along the hand's ray (`origin`, unit `dir`) and turned to `eye`. */
-  open(key, rec, origin, dir, eye) {
+  /** The dial opened for `rec`, DIAL.away along the hand's ray (`origin`, unit `dir`) and turned to `eye`, all in the world; `size` is her scale. */
+  open(key, rec, origin, dir, eye, size) {
     const d = this._dial(key)
     d.rec = rec
+    d.size = size
     d.t = d.k = 0
-    d.node.position.copy(origin).addScaledVector(dir, DIAL.away)
+    d.node.position.copy(origin).addScaledVector(dir, DIAL.away * size)
     // Matrix4.lookAt turns +Z, a plane's face, from its second point to its first.
     d.node.quaternion.setFromRotationMatrix(new THREE.Matrix4().lookAt(eye, d.node.position, THREE.Object3D.DEFAULT_UP))
     this._pose(d)
@@ -86,13 +87,13 @@ export class DropDials {
   _aimedAt(d, origin, dir) {
     _to.copy(d.node.position).sub(origin)
     const along = _to.dot(dir)
-    return along > 0 && _to.addScaledVector(dir, -along).length() <= DIAL.across / 2
+    return along > 0 && _to.addScaledVector(dir, -along).length() <= (DIAL.across / 2) * d.size
   }
 
   _pose(d) {
     d.node.visible = d.rec !== null || d.k > 0
     // Never 0: a zero scale has no inverse.
-    d.node.scale.setScalar(Math.max(1e-3, d.k * d.k * (3 - 2 * d.k)))
+    d.node.scale.setScalar(d.size * Math.max(1e-3, d.k * d.k * (3 - 2 * d.k)))
     const filled = Math.round((d.t / DIAL.holdS) * SEGMENTS)
     d.ring.visible = filled > 0
     d.ring.geometry.setDrawRange((SEGMENTS - filled) * 6, filled * 6)

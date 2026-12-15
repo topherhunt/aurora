@@ -4,7 +4,8 @@ import { LAYER } from '../textures.js'
 import { buildTreeV8, treeV8Lod, treeV8Species, HEM_FRAY } from './tree-v8.js'
 import { buildTreeOak, treeOakLod, treeOakSpecies } from './tree-oak.js'
 import { bakeImpostor, buildImpostorCard, impostorCardExtents } from './impostor.js'
-import { PINE_CUTOUT } from './pine-cutout.js'
+import { PINE_FACADE } from './pine-facade.js'
+import { FACADE_UP } from '../material.js'
 
 // ---------------------------------------------------------------------------
 // The tree variant bank: every tree mesh in the world, baked once at load.
@@ -51,7 +52,7 @@ import { PINE_CUTOUT } from './pine-cutout.js'
 //             triangles on LOD0's own corners and straightens its wood to one
 //             five-sided segment a tube. Both are the SAME tree walked from the
 //             same seed, so nothing moves at the switch.
-//   2  LOD2   the card's own picture on a polygon fitted to its silhouette (the species' `cutout`), in the card's frame, so the two are one image where they swap. The triangles hug the alpha, which is what lets this tier and LOD1 draw with no `discard` (trees.js THE SOLID PROGRAM).
+//   2  LOD2   the species' `facade`: its boughs and trunk as a few solid fans in the card's frame, wearing LOD1's own tile and shade, squeezed almost flat and spun to the eye like the card. Solid art, which is what lets this tier and LOD1 draw with no `discard` (trees.js THE SOLID PROGRAM).
 //   3  card   the impostor as ONE spun plane, and that plane is ONE triangle:
 //             apex up for the pine, apex down for the three broadleaves, which
 //             is the shape each species already is.
@@ -66,7 +67,8 @@ import { PINE_CUTOUT } from './pine-cutout.js'
 // billboardVertex spins it about its own trunk in the VERTEX SHADER, and the
 // shader knows to by the NORMAL: `upNormal` rides with `billboard`, so a card
 // meant to be spun has an EXACTLY vertical normal and the shader masks on
-// `layer match AND normal.y > CARD_UP_MARK`.
+// `layer match AND normal.y > CARD_UP_MARK`. A facade wears mesh layers, so its
+// mark is the normal alone: FACADE_UP.
 //
 // `crownWidth`, `height` and `trunkDiameter` ARE READ OFF TIER 0 AND USED FOR
 // EVERY TIER: the card is framed on them and the impostor is a photograph OF
@@ -79,8 +81,8 @@ import { PINE_CUTOUT } from './pine-cutout.js'
  * builder grows it, `matLayer` the array layer its crown is tiled from, and
  * `nearMat` the holed one the near tier wears instead, if it has one -- the
  * hem fray rides with it, so a species without a `nearMat` is solid to the
- * edge at every tier. `cutout` is its LOD2 polygon (pine-cutout.js), which a
- * planted species must have.
+ * edge at every tier. `facade` is its LOD2 (pine-facade.js), which a planted
+ * species must have.
  *
  * ONLY THE `planted` ONES ARE BUILT: the world is a pine forest until the
  * broadleaf crowns look right, so the three scoop species stay here, ready,
@@ -88,10 +90,10 @@ import { PINE_CUTOUT } from './pine-cutout.js'
  * the planted subset, is a variant id.
  */
 export const TREE_BANK_SPECIES = {
-  pine: { generator: 'v8', matLayer: LAYER.MAT_PINE, nearMat: LAYER.MAT_PINE_ALPHA, impostorLayer: LAYER.IMPOSTOR_PINE, billboardTri: 'up', cutout: PINE_CUTOUT, planted: true },
-  oak: { generator: 'oak', matLayer: LAYER.MAT_OAK, nearMat: null, impostorLayer: LAYER.IMPOSTOR_OAK, billboardTri: 'down', cutout: null, planted: false },
-  birch: { generator: 'oak', matLayer: LAYER.MAT_BIRCH, nearMat: null, impostorLayer: LAYER.IMPOSTOR_BIRCH, billboardTri: 'down', cutout: null, planted: false },
-  aspen: { generator: 'oak', matLayer: LAYER.MAT_ASPEN, nearMat: null, impostorLayer: LAYER.IMPOSTOR_ASPEN, billboardTri: 'down', cutout: null, planted: false },
+  pine: { generator: 'v8', matLayer: LAYER.MAT_PINE, nearMat: LAYER.MAT_PINE_ALPHA, impostorLayer: LAYER.IMPOSTOR_PINE, billboardTri: 'up', facade: PINE_FACADE, planted: true },
+  oak: { generator: 'oak', matLayer: LAYER.MAT_OAK, nearMat: null, impostorLayer: LAYER.IMPOSTOR_OAK, billboardTri: 'down', facade: null, planted: false },
+  birch: { generator: 'oak', matLayer: LAYER.MAT_BIRCH, nearMat: null, impostorLayer: LAYER.IMPOSTOR_BIRCH, billboardTri: 'down', facade: null, planted: false },
+  aspen: { generator: 'oak', matLayer: LAYER.MAT_ASPEN, nearMat: null, impostorLayer: LAYER.IMPOSTOR_ASPEN, billboardTri: 'down', facade: null, planted: false },
 }
 
 /** The species the world plants, in table order. */
@@ -120,7 +122,8 @@ export function treeVariants() {
       impostorLayer: sp.impostorLayer,
       matLayer: sp.matLayer,
       billboardTri: sp.billboardTri,
-      cutout: sp.cutout,
+      facade: sp.facade,
+      barkLayer: gen.species(species).barkLayer,
     }
   })
 }
@@ -260,31 +263,37 @@ export function cardFoot(u, billboardTri) {
 }
 
 /**
- * A species' LOD2 card: its `cutout` polygon stood in the far card's frame `ext`, spun by the same vertical-normal mark. Throws when the polygon was fitted in another frame, since it would then outline a tree the picture does not show.
+ * A species' LOD2: its `facade` stood in the far card's frame `ext`, with `depth` of its z kept, each part's shade times its gain in `color`, and FACADE_UP for a normal. Throws when the facade was fitted in another frame, since it would then be a tree the card it swaps with does not show.
  */
-function buildCutoutCard(species, cutout, ext, layer) {
-  if (!cutout) throw new Error(`buildCutoutCard: ${species} is planted and has no cutout polygon`)
+function buildFacade(v, ext) {
+  const { species, facade } = v
+  if (!facade) throw new Error(`buildFacade: ${species} is planted and has no facade`)
+  if (!Number.isFinite(v.barkLayer)) throw new Error(`buildFacade: ${species}'s generator names no barkLayer for the facade's trunk`)
   for (const k of ['width', 'height', 'sink']) {
-    if (Math.abs(ext[k] - cutout.card[k]) > 1e-3) {
-      throw new Error(`buildCutoutCard: ${species}'s card ${k} is ${ext[k]} and its cutout was fitted at ${cutout.card[k]} -- refit it (pine-cutout.js)`)
+    if (Math.abs(ext[k] - facade.card[k]) > 1e-3) {
+      throw new Error(`buildFacade: ${species}'s card ${k} is ${ext[k]} and its facade was fitted at ${facade.card[k]} -- refit it (pine-facade.js)`)
     }
   }
-  const n = cutout.uv.length / 2
-  const position = new Float32Array(n * 3)
-  for (let i = 0; i < n; i++) {
-    position[i * 3] = (cutout.uv[i * 2] - 0.5) * ext.width
-    position[i * 3 + 1] = (1 - cutout.uv[i * 2 + 1]) * ext.height - ext.sink
-  }
+  const n = facade.shade.length
+  const position = Float32Array.from(facade.position)
   const normal = new Float32Array(n * 3)
-  for (let i = 0; i < n; i++) normal[i * 3 + 1] = 1
+  const texLayer = new Float32Array(n)
+  const color = new Float32Array(n * 3)
+  for (let i = 0; i < n; i++) {
+    position[i * 3 + 2] *= facade.depth
+    normal[i * 3 + 1] = FACADE_UP
+    const wood = i >= facade.trunk.first && i < facade.trunk.first + facade.trunk.count
+    texLayer[i] = wood ? v.barkLayer : v.matLayer
+    color.fill(facade.shade[i] * (wood ? facade.gain.trunk : facade.gain.crown), i * 3, i * 3 + 3)
+  }
   const geo = new THREE.BufferGeometry()
   geo.setAttribute('position', new THREE.BufferAttribute(position, 3))
   geo.setAttribute('normal', new THREE.BufferAttribute(normal, 3))
-  geo.setAttribute('uvProj', new THREE.Float32BufferAttribute(cutout.uv, 2))
-  geo.setAttribute('texLayer', new THREE.BufferAttribute(runOf(n, layer), 1))
-  geo.setAttribute('color', new THREE.BufferAttribute(runOf(n * 3, 1), 3))
+  geo.setAttribute('uvProj', new THREE.Float32BufferAttribute(facade.uv, 2))
+  geo.setAttribute('texLayer', new THREE.BufferAttribute(texLayer, 1))
+  geo.setAttribute('color', new THREE.BufferAttribute(color, 3))
   geo.setAttribute('hem', new THREE.BufferAttribute(runOf(n, 0), 1))
-  geo.setIndex(cutout.index)
+  geo.setIndex(facade.index)
   geo.computeBoundingBox()
   geo.computeBoundingSphere()
   return geo
@@ -311,9 +320,8 @@ function geometryBytes(geo) {
  * The two CARD tiers arrive with no pixels behind them. Their layers are not
  * photographed here because the bake needs a renderer and a loaded atlas, and
  * neither exists at construction -- see bakeTreeImpostors. Until that runs the
- * far cards sample an empty layer and alphaTest discards them; LOD2 has no
- * alpha test and would draw the empty layer, so trees.js keeps it off until
- * the bake is in (`cardsReady`).
+ * far cards sample an empty layer and alphaTest discards them; LOD2 samples
+ * none of it, and trees.js holds it back until the bake is in (`cardsReady`).
  */
 export function buildTreeBank({ billboard = true } = {}) {
   const variants = treeVariants()
@@ -356,7 +364,7 @@ export function buildTreeBank({ billboard = true } = {}) {
       card.setAttribute('color', new THREE.BufferAttribute(runOf(nCard * 3, 1), 3))
       card.setAttribute('hem', new THREE.BufferAttribute(runOf(nCard, 0), 1))
       cards.push(card)
-      lod2.push(buildCutoutCard(v.species, v.cutout, ext, v.impostorLayer))
+      lod2.push(buildFacade(v, ext))
     }
   }
 
