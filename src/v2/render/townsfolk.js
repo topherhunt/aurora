@@ -2541,14 +2541,14 @@ export class Townsfolk {
 
   // -- bodies to the walker (walk.js addBody): the striders drawn at the rails and on the roads --
 
-  bodyAt(x, z, pad, out, skip) {
+  bodyAt(x, z, pad, out, skip, walk) {
     if (!this.striders || !this.loaded) return null
     for (const [i, { life }] of this.alive) {
       const town = this.towns[i]
       if (!life.caught || Math.abs(town.x - x) > town.radius + TOWNSFOLK.reach || Math.abs(town.z - z) > town.radius + TOWNSFOLK.reach) continue
-      for (const m of life.mounts) if (m !== skip && m.active && !m.gone && this.striders.bodyAt(m, x, z, pad, out)) return out
+      for (const m of life.mounts) if (m !== skip && m.active && !m.gone && this.striders.bodyAt(m, x, z, pad, out, walk)) return out
     }
-    for (const { m } of this.road.values()) if (m && m !== skip && !m.gone && this.striders.bodyAt(m, x, z, pad, out)) return out
+    for (const { m } of this.road.values()) if (m && m !== skip && !m.gone && this.striders.bodyAt(m, x, z, pad, out, walk)) return out
     return null
   }
 

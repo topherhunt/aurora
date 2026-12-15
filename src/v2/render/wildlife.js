@@ -150,8 +150,11 @@ import { KEEP_UP, headway } from '../keep-up.js'
 import { getPropClock, setPropSolidAt } from '../../material.js'
 import { cardPicture } from './litter-cards.js'
 import { PropArena } from './prop-arena.js'
+import { shapeAt } from '../walk.js'
 
 export const TILE = 32
+// A standing stag's trunk, rump to chest, in the shipped mesh's units (walk.js shapeAt).
+const STAG_BODY = { f: -0.06, s: 0, half: 0.24, r: 0.14, cross: false }
 // The tallest body the placement is sized to hold, in metres. Nothing here is
 // near it -- a stag's largest extent is under three -- but a spawn that is not
 // placed is an animal that pops in when the tile arrives rather than when the
@@ -1055,6 +1058,19 @@ export class Wildlife {
       for (const c of sp.slots) if (c.spawn !== null && c.lod < CARD_RUNGS) into.push(c)
     }
     return into
+  }
+
+  /** The living stag level with her on `walk` whose body (x, z) is within `pad` of, as WalkSurface.obstacleAt answers (body-push.js). */
+  bodyAt(x, z, pad, out, skip, walk) {
+    if (!this.batch.visible) return null
+    for (const sp of this.species) {
+      if (sp.key !== 'stag') continue
+      for (const c of sp.slots) {
+        if (c.spawn === null || c.lod === CARD_RUNGS || c.act === 'dead' || !walk.level(c.y, c.y + sp.asset.height * c.k)) continue
+        if (shapeAt(x, z, c.x, c.z, c.heading, c.k, STAG_BODY, pad, out) !== null) return out
+      }
+    }
+    return null
   }
 
   /** The calls since the last call (audio/ambience.js voiced), moved into `into`. */

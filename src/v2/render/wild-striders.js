@@ -1228,8 +1228,8 @@ export class WildStriders {
   }
 
   /** WalkSurface's body layer (walk.addBody): a live strider's body at (x, z) within `pad`, never `skip`'s. */
-  bodyAt(x, z, pad, out, skip) {
-    for (const m of this.live.values()) if (m !== skip && this.inner.bodyAt(m, x, z, pad, out)) return out
+  bodyAt(x, z, pad, out, skip, walk) {
+    for (const m of this.live.values()) if (m !== skip && this.inner.bodyAt(m, x, z, pad, out, walk)) return out
     return null
   }
 

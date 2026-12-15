@@ -124,6 +124,7 @@ import { makePuppet, puppetMode, solverStub, tintRange } from './baked-puppet.js
 import { TailLag } from './tail-lag.js'
 import { FELL, SINGE, recut, redAt, reddened, touches } from '../singe.js'
 import { TILE as ROOST_TILE } from './roosts.js'
+import { shapeAt } from '../walk.js'
 
 /** The room's key for a dragon of a roost: its tile, which is where the roost is a pure function of, and `:g` for the guard (creature-net.js routes the `dr` prefix here). */
 export const keyOf = (site, guard = false) => `dr:${site.tx},${site.tz}${guard ? ':g' : ''}`
@@ -131,6 +132,8 @@ const KEY_RE = /^dr:(-?\d+),(-?\d+)(:g)?$/
 
 export const CLIPS = ['idle', 'alert', 'walk', 'run', 'sit', 'lie', 'fly', 'eat', 'flinch']
 const ONE_SHOT = new Set(['sit', 'lie', 'flinch'])
+// A standing dragon's trunk, haunches to shoulders, in the shipped mesh's units (walk.js shapeAt): its neck is over her head and its tail under her knee.
+const STANDING = { f: 0.8, s: 0, half: 0.55, r: 0.42, cross: false }
 // The two pictures of a far dragon; a slot's pool ids are 2 * slot + the view's index here.
 export const DRAGON_VIEWS = ['side', 'top']
 
@@ -528,7 +531,7 @@ export class Dragons {
   }
 
   setAsset(asset) {
-    if (!(asset.span > 0) || !(asset.sizeM > 0)) throw new Error('Dragons.setAsset: the asset has no span or sizeM -- re-ship it')
+    if (!(asset.span > 0) || !(asset.sizeM > 0) || !(asset.height > 0)) throw new Error('Dragons.setAsset: the asset has no span, sizeM or height -- re-ship it')
     this.asset = asset
     this.fly = measureFly(asset)
     // The ladder's rungs are a ratio of the body's LARGEST extent (critters.js), and `size` is its length: for a dragon in the air that is the wingspan, and `bulk` says by how much.
@@ -1704,10 +1707,22 @@ export class Dragons {
     into.length = 0
     for (const d of this.byKey.values()) {
       if (d.fell !== null) continue
-      const air = d.live ? d.live.mode === 'aggro' && (d.live.phase === 'swoop' || d.live.phase === 'land') : d.phrase.kind !== 'rest'
-      if (!air) into.push({ key: d.key, x: d.x, y: d.y, z: d.z, size: d.size })
+      if (!this._aloft(d)) into.push({ key: d.key, x: d.x, y: d.y, z: d.z, size: d.size })
     }
     return into
+  }
+
+  _aloft(d) {
+    return d.live ? d.live.mode === 'aggro' && (d.live.phase === 'swoop' || d.live.phase === 'land') : d.phrase.kind !== 'rest'
+  }
+
+  /** The dragon on the ground and level with her on `walk` whose body (x, z) is within `pad` of, as WalkSurface.obstacleAt answers (body-push.js). */
+  bodyAt(x, z, pad, out, skip, walk) {
+    for (const d of this.byKey.values()) {
+      if (d.fell !== null || this._aloft(d) || !walk.level(d.y, d.y + this.asset.height * d.k)) continue
+      if (shapeAt(x, z, d.x, d.z, d.heading, d.k, STANDING, pad, out) !== null) return out
+    }
+    return null
   }
 
   /** A pet stag at (x, z) butting the dragon keyed `key` for `hp` at `now`: one left standing snaps back -- whether it did -- and then, spurned SPURN_S, takes off away from the stag and flies home, owed to the room as its rejoin. */

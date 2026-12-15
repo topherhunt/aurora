@@ -31,6 +31,7 @@ import { shipFernParams, shipFernCard, FERN_TIERS } from '../../props/fern-bank.
 import { FERN_LOD } from './ferns.js'
 import { GRASS_TUNING } from './grass.js'
 import { PROP_STEPS, propCull } from './gen-props.js'
+import { boneTint } from './bones.js'
 import { buildBladeClump } from '../../props/grass-blades.js'
 import { buildRock, ROCK_TIERS, ROCK_LOD_AT, ROCK_LOD_HYSTERESIS } from '../../props/rock.js'
 import { rockParams, rockCardGeometry, ROCK_IMPOSTOR_LAYERS } from '../../props/rock-bank.js'
@@ -511,9 +512,7 @@ function bandTier(bands, h, d, prev) {
 }
 // placeProps kinds drawn without a ladder: a torch is a light she steers by and chalk a lump she hunts for, both few; obstacles and lights are not drawn. _props throws on any other kind no _ladder draws.
 const UNLADDERED = ['torches', 'chalk', 'obstacles', 'lights']
-// A cave skeleton's bone, linear, BONE_FLOOR of the way to the floor's colour; sunk BONE_BED of its height, as bones.js beds one.
-const BONE_TINT = [0.42, 0.37, 0.29]
-const BONE_FLOOR = 0.35
+// The share of a cave skeleton's height sunk in the floor, as bones.js beds one.
 const BONE_BED = 0.1
 
 const tmpM = new THREE.Matrix4()
@@ -523,6 +522,7 @@ const tmpE = new THREE.Euler()
 const tmpP = new THREE.Vector3()
 const tmpS = new THREE.Vector3()
 const tmpV = new THREE.Vector3()
+const tmpC = new THREE.Color()
 const rockOut = new Float32Array(ROCK_AT)
 // How far from her eye (m) a water vertex may be for the probe to capture over it; with none that near it captures nothing.
 const MIRROR_REACH = 30
@@ -983,16 +983,19 @@ export class CaveRoom {
     for (const k in props) if (!this.ladderKinds.includes(k) && !UNLADDERED.includes(k)) throw new Error(`CaveRoom: props.${k} is on no LOD ladder: draw it through _ladder, or list it in UNLADDERED`)
   }
 
-  /** Deer skeletons on the floor (cave-bones.js): `rows` cave-local { x, y, z, yaw, length }, on the overworld bones' mesh tiers (bones.js's `bank`), in bone pulled toward the floor's colour. */
+  /** Deer skeletons on the floor (cave-bones.js): `rows` cave-local { x, y, z, yaw, length }, on the overworld bones' mesh tiers and map (bones.js's `bank`), tinted toward the floor's hue as those are to the ground's. */
   layBones(rows, bank) {
     const v = bank.variants.findIndex((b) => b.kind === 'skeleton')
     if (v < 0) throw new Error('CaveRoom.layBones: the bones\' bank has no skeleton')
     const { long, height } = bank.variants[v]
-    this._ladder(['bones'], bank.tiers.map((t) => [t.geometries[v].clone(), this.propMaterial]), rows, (b, m) => {
+    // The wood's program (albedo is the row's colour times a map), with the bones' map for its grain.
+    const material = new THREE.ShaderMaterial({ uniforms: { ...this.uniforms, uGrain: { value: bank.maps[v] } }, vertexShader: VERT, fragmentShader: FRAG, defines: { INSTANCED: '', WOOD: '' }, side: THREE.DoubleSide })
+    this.disposables.push(material)
+    this._ladder(['bones'], bank.tiers.map((t) => [t.geometries[v].clone(), material]), rows, (b, m) => {
       const k = b.length / long
       m.compose(tmpP.set(b.x, b.y - BONE_BED * height * k, b.z), tmpQ.setFromAxisAngle(tmpV.set(0, 1, 0), b.yaw), tmpS.setScalar(k))
       const lit = this._rock(b.x, b.y + 0.3, b.z)
-      return { color: BONE_TINT.map((c, i) => c + (lit[3 + i] - c) * BONE_FLOOR), lit }
+      return { color: boneTint(lit.subarray(3, 6), tmpC).toArray(), lit }
     }, (i, s, d, prev) => Math.min(bank.tiers.length - 1, ladderTier(distAt(s, LOD_DEG), PROP_STEPS, PROP_STEPS.length, d, prev)))
   }
 

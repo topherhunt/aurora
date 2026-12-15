@@ -17,7 +17,9 @@ import {
 } from '../src/v2/render/bones.js'
 import { shapeAt } from '../src/v2/walk.js'
 import { CaveWalk } from '../src/v2/caves/walk.js'
-import { caveRibs } from '../src/v2/render/cave-bones.js'
+import { planCave } from '../src/v2/caves/build.js'
+import { boneSites, caveRibs } from '../src/v2/render/cave-bones.js'
+import { CaveRoom } from '../src/v2/render/cave-room.js'
 import { LitterCards } from '../src/v2/render/litter-cards.js'
 import { GEN_PROP_LODS, PROP_MESH_TIERS, PROP_STEPS, propCull, propReach } from '../src/v2/render/gen-props.js'
 import { LOD_DEG, LOD_HYSTERESIS, distAt, ladderTier } from '../src/v2/render/critters.js'
@@ -408,6 +410,44 @@ const range = (a) => `${Math.min(...a).toFixed(2)}-${Math.max(...a).toFixed(2)} 
   const there = walk.obstacleAt(p.x, p.z, o) !== null
   walk.hintY = row.y + OY + 4
   check(there && walk.obstacleAt(p.x, p.z, o) === null, 'a cave\'s skeleton turns her at its ribs on its own floor, and not on the floor over it')
+}
+
+console.log('\na cave skeleton\'s look')
+{
+  const bank = shippedBank()
+  const map = bank.maps[bank.variants.findIndex((b) => b.kind === 'skeleton')]
+  const lum = (c) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+  let n = 0, mapped = true, bright = 0, least = Infinity, most = -Infinity
+  for (const seed of [13, 21]) {
+    const plan = planCave({ seed, entries: [{ x: -60, z: 0, dx: 1, dz: 0 }, { x: 60, z: 10, dx: -1, dz: 0 }, { x: 0, z: 120, dx: 0, dz: -1 }] })
+    const room = new CaveRoom(plan, 0, { uniforms: { uTorch: { value: [] }, uTorchInvReach: { value: [] }, uTorchTint: { value: [] } } }, new THREE.Texture(), new THREE.Texture(), new THREE.DataArrayTexture(), { uZenith: { value: 0 } })
+    const sites = boneSites(plan).filter((s) => !s.drake)
+    room.layBones(sites, bank)
+    const { meshes } = room.ladders.at(-1)
+    for (const m of meshes) mapped &&= 'WOOD' in m.material.defines && m.material.uniforms.uGrain.value === map && m.geometry.getAttribute('uv') !== undefined
+    for (const s of sites) {
+      room.update({ x: s.x, y: s.y + 1.6, z: s.z }, false, n, 0, 0, s.y)
+      const near = meshes.find((m) => m.count > 0)
+      const at = new THREE.Matrix4(), p = new THREE.Vector3()
+      for (let i = 0; i < near.count; i++) {
+        near.getMatrixAt(i, at)
+        p.setFromMatrixPosition(at)
+        if (Math.hypot(p.x - s.x, p.z - s.z) > 0.01) continue
+        const c = near.geometry.getAttribute('iColor'), tint = [c.getX(i), c.getY(i), c.getZ(i)], rock = room.rockColour(s.x, s.y, s.z)
+        n++
+        bright = Math.max(bright, Math.abs(lum(tint) - 1))
+        // How far from white to the rock's own hue the tint goes, along the line between them.
+        const hue = [0, 1, 2].map((k) => rock[k] / lum(rock) - 1), len = hue.reduce((a, h) => a + h * h, 0)
+        if (len < 1e-4) continue
+        const lean = hue.reduce((a, h, k) => a + h * (tint[k] - 1), 0) / len
+        least = Math.min(least, lean)
+        most = Math.max(most, lean)
+      }
+    }
+    room.dispose()
+  }
+  check(n > 0 && mapped, 'it wears the skeleton\'s own texture on every mesh tier', `${n} skeletons`)
+  check(n > 0 && bright < 0.01 && least > 0.1 && most < 0.4, 'its tint leans a little to the rock\'s hue and neither pales nor darkens it', `lean ${least.toFixed(2)}..${most.toFixed(2)}, luminance off by ${bright.toFixed(3)}`)
 }
 
 console.log(failures ? `\n${failures} bones check(s) FAILED` : '\nall bones checks passed')

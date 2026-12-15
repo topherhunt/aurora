@@ -20,6 +20,7 @@
 import * as THREE from 'three'
 import { Hands, sameThing, REACH_M, GRAB_MAX_M, STOW_MAX_M, LOOSE_MAX, ROLL_S, ROLL_MAX_S, ROLL_KICK, RAY_STEP, FLAP_S, FLAP_FADE_S, ZONE, ZONE_PULSE, EASE_S, POOL_CAP, OVER_CAP, CARRY_MAX, CARRIERS, UNPLACED_Y, KICK_S, KICK_BACK, KICK_FLIP, KICK_GROW, HOLD_OFFSET, CURRENT_MPS } from '../src/v2/hands.js'
 import { Taken } from '../src/v2/taken.js'
+import { CaveWalk } from '../src/v2/caves/walk.js'
 
 let failures = 0
 const check = (ok, label, detail = '') => {
@@ -541,6 +542,34 @@ const build = (wet = water, flies = false) => {
   check(crab.state !== 'float' && Math.abs(crab.y - (groundAt(crab.x) + crab.r)) < 1e-6 && c.thuds.length === 1 && c.thuds[0].y < LEVEL, 'a crab refused at the surface sinks to the bed, and is heard there', `state ${crab.state} y ${crab.y.toFixed(2)} thuds ${c.thuds.length}`)
 }
 
+// --- afloat in a cave: on its own water, wherever she has climbed to ------------------
+{
+  const OY = -2000, N = 21
+  // A pool 2 m deep over the whole floor, its surface at cave height `level`.
+  const pool = (level) => ({ node: 0, level, shore: { x0: -10, z0: -10, cell: 1, nx: N, nz: N, s: new Float32Array(N * N).fill(-1), floor: new Float32Array(N * N).fill(level - 2) } })
+  const climb = (pools) => {
+    const cave = new CaveWalk({ at: (x, y) => -2 - y }, { pools, rivers: [] }, [], OY)
+    const w = build()
+    w.at(0, 0.3, 0)
+    w.hands.press('right', w.head)
+    w.hands.setWorld('cave', cave, cave.looseWater())
+    cave.hintY = OY
+    w.at(0, OY + 1, 0)
+    w.hands.update(1 / 60, w.head)
+    w.hands.drop('right', w.head)
+    w.run(5)
+    const m = w.hands.loose[0]
+    const floated = m.state === 'float' && Math.abs(m.y - OY) < 0.2
+    let threw = null
+    try { for (let up = 0; up <= 8; up += 0.1) { cave.hintY = OY + up; w.run(0.1) } } catch (e) { threw = e.message }
+    return { ok: floated && threw === null && m.state === 'float' && Math.abs(m.y - OY) < 0.2, detail: threw ?? `floated ${floated}, then ${m.state} ${(m.y - OY).toFixed(2)} m off its pool` }
+  }
+  const alone = climb([pool(0)])
+  check(alone.ok, 'a mushroom afloat in a cave pool floats on as she climbs 8 m above it', alone.detail)
+  const stacked = climb([pool(8), pool(0)])
+  check(stacked.ok, 'and stays on its own pool as she climbs to one on the floor above', stacked.detail)
+}
+
 // --- no throw: a hand swung hard as it lets go only drops ------------------------------
 {
   const w = build()
@@ -787,8 +816,12 @@ const build = (wet = water, flies = false) => {
   const centre = subject.geo.boundingBox.getCenter(new THREE.Vector3()).multiplyScalar(0.2)
   const p = new THREE.Vector3().setFromMatrixPosition(m)
   check(p.clone().add(centre).length() < 1e-6 && Math.abs(new THREE.Vector3().setFromMatrixScale(m).x - 0.2) < 1e-6, 'its scaled box centred on the origin', `${p.x.toFixed(3)} ${p.y.toFixed(3)} ${p.z.toFixed(3)}`)
-  const r = subject.geo.boundingBox.getSize(new THREE.Vector3()).multiplyScalar(0.2).length() / 2
-  check(cam.isOrthographicCamera && cam.right > r && cam.right < r * 1.2 && cam.position.y > 0 && cam.position.z > 0 && cam.position.length() > r, 'framed orthographically a little wider than its diagonal, from the front and above', `half ${cam.right.toFixed(3)} for ${r.toFixed(3)}`)
+  const outline = new THREE.Box3()
+  const points = subject.geo.getAttribute('position')
+  for (let i = 0; i < points.count; i++) outline.expandByPoint(new THREE.Vector3().fromBufferAttribute(points, i).applyMatrix4(m).project(cam))
+  const [ox, oy] = [outline.max.x - outline.min.x, outline.max.y - outline.min.y]
+  check(cam.isOrthographicCamera && cam.position.y > 0 && cam.position.z > 0 && outline.min.z > -1 && outline.max.z < 1, 'seen orthographically from the front and above, all of it between near and far')
+  check(Math.max(ox, oy) > 1.85 && Math.max(ox, oy) < 2 && Math.abs(outline.max.x + outline.min.x) < 1e-5 && Math.abs(outline.max.y + outline.min.y) < 1e-5, 'its outline centred in the frame and filling it edge to edge but a sliver', `${(ox / 2).toFixed(3)} x ${(oy / 2).toFixed(3)} of the frame`)
   check(subject.mesh.instanceColor.array[0] === 0.5 && subject.geo.getAttribute('aSwim').array[3] === 4, 'in its own tint and attributes')
   // The same geometry again: the same subject.
   w.hands.photograph(renderer, slot, target, rect)

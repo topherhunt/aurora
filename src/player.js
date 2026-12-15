@@ -138,6 +138,8 @@ const UP = new THREE.Vector3(0, 1, 0)
 const PATH_STEP = 0.3
 // Her shoulder ring's share in pathClear: a table's BLOCK stone at full ring eats most of a metre-wide aisle, and walking keeps the full ring.
 const PATH_SHOULDER = 0.5
+// The deepest step down she may be pushed (footing), her metres: off a kerb, never off a ledge.
+const PUSH_DROP = 0.5
 // pathFrom's fan: bearings round her (half a degree: 3 cm wide at the 6 m teleport), and how far her feet may drift before it is walked again.
 const FAN_BEARINGS = 720
 const FAN_SLOP = 0.05
@@ -396,6 +398,26 @@ export class Player {
     this.held = false
     this._fallTop = null
     this.standY = this.th.heightAt(p.x, p.z, this.standY)
+  }
+
+  /** The foot height (dx, dz) on from (x, z), feet at `y`, where a push may move her: a step she could walk, her body clear of stone, no drop past PUSH_DROP, not afloat; else NaN. */
+  footing(x, z, y, dx, dz) {
+    const h = this._walkable(x, z, y, dx, dz, Math.hypot(dx, dz))
+    if (Number.isNaN(h) || y - h > PUSH_DROP * this.scale || !this._fits(x + dx, z + dz, y, h)) return NaN
+    const level = this._waterAt(x + dx, z + dz)
+    return level !== null && h < this._floatY(level, this.headPosition().y - this.rig.position.y) ? NaN : h
+  }
+
+  /** Moved `dist` along the unit (ux, uz), where the ground `ahead` metres on is footing for her; whether she was. */
+  push(ux, uz, dist, ahead) {
+    const p = this.rig.position
+    if (Number.isNaN(this.footing(p.x, p.z, this.standY, ux * ahead, uz * ahead))) return false
+    const h = this.footing(p.x, p.z, this.standY, ux * dist, uz * dist)
+    if (Number.isNaN(h)) return false
+    p.x += ux * dist
+    p.z += uz * dist
+    this.standY = h
+    return true
   }
 
   // Carried by her mount: moved by (dx, dy, dz), then turned `turn` about the vertical through (px, pz), her own pose in the play space untouched.

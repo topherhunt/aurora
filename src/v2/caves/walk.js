@@ -207,6 +207,11 @@ export class CaveWalk {
     return { water, bed, spots }
   }
 
+  /** The water a loose thing falls into and floats on (hands.js), found from the thing's height: her feet may be floors away. */
+  looseWater() {
+    return { levelAt: (x, z, drawn, y) => this.trueWaterAt(x, z, y), flowAt: () => 0 }
+  }
+
   /** The open water surface over (x, z) for a body near `y` (the eye's, for the torch), or the first body at any height for a null `y`, or null. */
   trueWaterAt(x, z, y) {
     for (const b of this._waters) {

@@ -21,7 +21,7 @@ import THREE from '../three-instance.js'
 // A press with a full hand over the shoulder -- the BACKPACK ZONE, behind and
 // above her head -- puts the thing in the backpack, and the controller buzzes
 // as the hand enters that zone, only while it holds something that will fit.
-// Letting go is drop() (the backpack's Drop cell, the desktop's E): the thing
+// Letting go is drop() (the headset's grip, the desktop's E): the thing
 // falls from the hand, and a flier's source is offered it first, so a
 // creature let go of flies off in its own layer. Anything else is offered to
 // its source where it lands. A thing no source takes back -- flora, a fish out of water -- is
@@ -149,7 +149,7 @@ const STUDIO_SKY = 0xffffff
 const STUDIO_GROUND = 0x8a8f99
 const STUDIO_SUN = new THREE.Vector3(0.6, 1, 0.9)
 const STUDIO_LIGHT = [0.6, 0.9]
-const STUDIO_MARGIN = 1.08
+const STUDIO_MARGIN = 1.04
 
 const _p = new THREE.Vector3()
 const _c = new THREE.Vector3()
@@ -159,6 +159,7 @@ const _q = new THREE.Quaternion()
 const _dq = new THREE.Quaternion()
 const _s = new THREE.Vector3()
 const _m = new THREE.Matrix4()
+const _view = new THREE.Matrix4()
 const _tv = new THREE.Vector3()
 const _f = { x: 0, z: 0 }
 const _col = new THREE.Color()
@@ -176,11 +177,26 @@ export function sameThing(a, b) {
   return true
 }
 
+/** Set orthographic `cam`'s frame to a square centred on what `position`'s points, placed by matrix `m`, span in its view, with STUDIO_MARGIN round them. */
+function frameOutline(cam, position, m) {
+  cam.updateMatrixWorld(true)
+  _view.multiplyMatrices(cam.matrixWorldInverse, m)
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity
+  for (let i = 0; i < position.count; i++) {
+    _v.fromBufferAttribute(position, i).applyMatrix4(_view)
+    x0 = Math.min(x0, _v.x); x1 = Math.max(x1, _v.x)
+    y0 = Math.min(y0, _v.y); y1 = Math.max(y1, _v.y)
+  }
+  const half = Math.max(x1 - x0, y1 - y0) * 0.5 * STUDIO_MARGIN, x = (x0 + x1) / 2, y = (y0 + y1) / 2
+  cam.left = x - half; cam.right = x + half
+  cam.bottom = y - half; cam.top = y + half
+}
+
 export class Hands {
   /**
    * `walk.heightAt(x, z, y)` and `walk.normalAt(x, z)` are the ground a loose
-   * thing lands on; `water.levelAt(x, z)` is where a falling thing meets the
-   * lake, and `water.flowAt(x, z, out)` the current that carries it. `haptic(key, intensity, ms)` buzzes a hand; `stow(rec)` takes a
+   * thing lands on; `water.levelAt(x, z, drawn, y)` is where a falling thing at
+   * height y meets the water (`drawn` as WaterSurfaces.levelAt's, always false here), and `water.flowAt(x, z, out)` the current that carries it. `haptic(key, intensity, ms)` buzzes a hand; `stow(rec)` takes a
    * record into the backpack and says whether it fit; `thud(x, y, z)` is a
    * dropped thing meeting the ground, `splash(x, y, z)` one falling into
    * the water from above it, and `douse(x, y, z)` a lit one going out there. `rand` is the roll's, the flap's and
@@ -706,9 +722,9 @@ export class Hands {
 
   /**
    * Photograph a packed slot into a rect of a render target, for the backpack:
-   * the thing as it is held, centred, under the studio's own lights, framed
+   * the thing as it is held, under the studio's own lights, seen
    * orthographically from the front and a little above over a clear
-   * background. A null slot clears the rect. Returns false, the rect cleared,
+   * background, its drawn outline filling the rect. A null slot clears the rect. Returns false, the rect cleared,
    * while the slot's source has not landed its asset.
    */
   photograph(renderer, slot, target, { x, y, w, h }) {
@@ -746,19 +762,19 @@ export class Hands {
         subject.mesh.instanceColor.array.set(c)
         subject.mesh.instanceColor.needsUpdate = true
       }
-      // Its scaled box centred on the origin, and the frame a little wider than that box's diagonal.
+      // Its scaled box centred on the origin.
       _s.fromArray(rec.scale)
       subject.geo.boundingBox.getCenter(_c).multiply(_s)
       _p.set(-_c.x, -_c.y, -_c.z)
       _m.compose(_p, _q.identity(), _s)
       subject.mesh.setMatrixAt(0, _m)
       subject.mesh.instanceMatrix.needsUpdate = true
-      const r = subject.geo.boundingBox.getSize(_p).multiply(_s).length() * 0.5 * STUDIO_MARGIN
+      const r = subject.geo.boundingBox.getSize(_p).multiply(_s).length() * 0.5
       const cam = studio.cam
-      cam.left = -r; cam.right = r; cam.top = r; cam.bottom = -r
       cam.near = 0.01; cam.far = 4 * r
       cam.position.copy(STUDIO_VIEW).multiplyScalar(2 * r)
       cam.lookAt(0, 0, 0)
+      frameOutline(cam, subject.geo.getAttribute('position'), _m)
       cam.updateProjectionMatrix()
       cam.updateMatrixWorld(true)
       studio.scene.add(subject.mesh)
@@ -1124,7 +1140,7 @@ export class Hands {
       // The lake's surface on the way down: a fish given back there swims off stunned; a swimmer refused goes on to the bed; anything else floats.
       // A peer's copy is never offered to a source: its owner's was, and what that source does is its own layer's.
       if (!item.tried) {
-        const level = this.water.levelAt(item.x, item.z)
+        const level = this.water.levelAt(item.x, item.z, false, item.y)
         if (level !== null && bottom <= level) {
           item.tried = true
           // Let go of under the surface, it was never above it: no splash.
@@ -1214,7 +1230,7 @@ export class Hands {
       return true
     }
     if (item.state === 'float') {
-      const level = this.water.levelAt(item.x, item.z)
+      const level = this.water.levelAt(item.x, item.z, false, item.y)
       if (level === null) throw new Error(`Hands: a floating ${item.rec.kind} is out of the water at ${item.x.toFixed(1)}, ${item.z.toFixed(1)}`)
       // A new heading every so often, and a river's current under it, eased into; at the bank -- where the water ends or the bed comes up to the line -- it slides along, or failing that turns back.
       item.tack -= dt
@@ -1299,7 +1315,7 @@ export class Hands {
   /** A floating thing moved by (dx, dz) when that is still its water and clear of the bed; false, unmoved, at the bank. */
   _afloatTo(item, level, dx, dz) {
     const nx = item.x + dx, nz = item.z + dz
-    const next = this.water.levelAt(nx, nz)
+    const next = this.water.levelAt(nx, nz, false, item.y)
     if (next === null || Math.abs(next - level) > LEVEL_EPS || this.walk.heightAt(nx, nz, level) > level - item.r) return false
     item.x = nx; item.z = nz
     return true

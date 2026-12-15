@@ -96,6 +96,7 @@ import { CastleGhost, GHOST } from './render/ghost.js'
 import { CastleFolk, FOLK, maidSays } from './render/castle-folk.js'
 import { RunePanel } from './ui/rune-panel.js'
 import { ChestPanel, CHEST_SLOTS } from './ui/chest-panel.js'
+import { SlotPop } from './ui/slot-pop.js'
 import { buildRuneAtlas } from './render/rune-atlas.js'
 import { WardHum } from './audio/ward-hum.js'
 import { Sheets } from './render/sheets.js'
@@ -155,8 +156,10 @@ import { setSnow, setMoss, setPropClock, setDissolves, setStripTiling, getStripT
 import { Player, LOCOMOTION } from '../player.js'
 import { EyeLevel } from './eye-level.js'
 import { WalkSurface, lobLanding } from './walk.js'
+import { BodyPush, peopleLayer } from './body-push.js'
 import { Hands, REACH_M, sameThing } from './hands.js'
 import { HoverGlow } from './render/hover-glow.js'
+import { DIAL, RING, DropDials, dropNeedsHold } from './render/drop-dial.js'
 import { HandsNet } from './hands-net.js'
 import { FLAREGUN_GLB, FlareGuns, GunWindows, ShotFlash, KIND as FLAREGUN, CHARGES as FLARE_CHARGES, PALETTE, MUZZLE, RECALL_M, RECALL_DEG, aimTarget, strikeAt, pressSafety, roomKey } from './flaregun.js'
 import { CAP as FLARE_CAP, FLARE, Flares, fromWire, toWire, recallFromWire, recallToWire, REST_M, GROUND_M, LIFT_M } from './render/flares.js'
@@ -2185,13 +2188,13 @@ const QUEST_SETTING_GAP = 0.10
 const QUEST_SETTING_ROW_H = 0.34
 const QUEST_SETTING_BTN_H = 0.26
 const QUEST_SETTING_TOP = 0.78
-// The backpack view: the purse's 5 brown cells and the red Drop cell in a row
-// the panel's full width, over the 4 columns of large slots, all on one canvas
-// plane from the view's top with half a gap of margin inside each edge.
+// The backpack view: the purse's 5 brown cells in a row as wide as the 4
+// columns of large slots under it, all on one canvas plane from the view's top
+// with half a gap of margin over the row.
 const QUEST_SLOT = 0.40
 const QUEST_SLOT_GAP = 0.08
 const QUEST_SLOT_COLS = 4
-const QUEST_PURSE_SLOT = PANEL_W / (SMALL.length + 1) - QUEST_SLOT_GAP
+const QUEST_PURSE_SLOT = (QUEST_SLOT_COLS * (QUEST_SLOT + QUEST_SLOT_GAP)) / SMALL.length - QUEST_SLOT_GAP
 const QUEST_SLOTS_H = QUEST_PURSE_SLOT + QUEST_SLOT_GAP + (BACKPACK_SLOTS / QUEST_SLOT_COLS) * (QUEST_SLOT + QUEST_SLOT_GAP)
 const QUEST_SLOTS_TOP = QUEST_VIEW_TOP
 // The help view: one canvas plane of text, QUEST_HELP_H tall, from QUEST_VIEW_TOP.
@@ -2489,19 +2492,17 @@ function buildQuestPlate(bottom) {
 }
 
 // The backpack's cells, top to bottom: the purse's brown row, each with its
-// `kind`, ending in the Drop cell (`drop`), then the large slots, each with its
-// backpack index `i`; centres and sides in panel metres.
+// `kind`, then the large slots, each with its backpack index `i`; centres and
+// sides in panel metres.
 function backpackCells() {
   const cells = []
   const pitch = QUEST_PURSE_SLOT + QUEST_SLOT_GAP
-  const top = (c) => ({ i: -1, drop: false, side: QUEST_PURSE_SLOT, x: (c - SMALL.length / 2) * pitch, y: QUEST_SLOTS_TOP - pitch / 2 })
-  SMALL.forEach((kind, c) => cells.push({ ...top(c), kind }))
-  cells.push({ ...top(SMALL.length), kind: null, drop: true })
+  SMALL.forEach((kind, c) => cells.push({ kind, i: -1, side: QUEST_PURSE_SLOT, x: (c - (SMALL.length - 1) / 2) * pitch, y: QUEST_SLOTS_TOP - pitch / 2 }))
   const big = QUEST_SLOT + QUEST_SLOT_GAP
   for (let i = 0; i < BACKPACK_SLOTS; i++) {
     const col = i % QUEST_SLOT_COLS
     const row = Math.floor(i / QUEST_SLOT_COLS)
-    cells.push({ kind: null, i, drop: false, side: QUEST_SLOT, x: (col - (QUEST_SLOT_COLS - 1) / 2) * big, y: QUEST_SLOTS_TOP - pitch - row * big - big / 2 })
+    cells.push({ kind: null, i, side: QUEST_SLOT, x: (col - (QUEST_SLOT_COLS - 1) / 2) * big, y: QUEST_SLOTS_TOP - pitch - row * big - big / 2 })
   }
   return cells
 }
@@ -2509,7 +2510,7 @@ function backpackCells() {
 // The slots are rounded squares, so they are drawn on one canvas plane rather
 // than built as quads. Over each sits a quad of the thing in it, photographed
 // by hands.js into one render target -- the quads are one mesh on that one
-// texture, as buildQuestGrid's are on its atlas -- and a press on a quad is
+// texture, as buildQuestGrid's are on its atlas -- and a press on a cell is
 // the thing back in her hand. A brown cell shows one of its kind and the count.
 function buildBackpackView() {
   if (!hands) throw new Error('buildBackpackView: the hands are not built, and the slots are their photographs')
@@ -2529,7 +2530,7 @@ function buildBackpackView() {
   const rectOf = (n) => ({ x: (n % cols) * PX, y: (rows - 1 - Math.floor(n / cols)) * PX, w: PX, h: PX })
   // One unchanging slot a small kind, so a brown cell is photographed once.
   const one = Object.fromEntries(SMALL.map((k) => [k, items.slot(k, 1)]))
-  const shown = (cell) => (cell.drop ? null : cell.kind === null ? backpack[cell.i] : purse[cell.kind] > 0 ? one[cell.kind] : null)
+  const shown = (cell) => (cell.kind === null ? backpack[cell.i] : purse[cell.kind] > 0 ? one[cell.kind] : null)
   // The packed slot each cell is a photograph of, so a repaint photographs only what changed -- and a slot whose source has not landed its asset stays unshot until the next paint.
   const shot = new Array(cells.length).fill(null)
   paintBackpack = () => {
@@ -2539,18 +2540,11 @@ function buildBackpackView() {
       const y = (QUEST_SLOTS_TOP - cell.y - cell.side / 2) * px
       ctx.beginPath()
       ctx.roundRect(x, y, cell.side * px, cell.side * px, 0.08 * px)
-      ctx.fillStyle = cell.drop ? '#401424' : cell.kind === null ? '#173154' : '#3d2a17'
+      ctx.fillStyle = cell.kind === null ? '#173154' : '#3d2a17'
       ctx.fill()
       ctx.lineWidth = 4
-      ctx.strokeStyle = cell.drop ? '#86324a' : cell.kind === null ? '#2f5f95' : '#8a6234'
+      ctx.strokeStyle = cell.kind === null ? '#2f5f95' : '#8a6234'
       ctx.stroke()
-      if (cell.drop) {
-        setQuestFont(ctx, QUEST_SERIF(40))
-        ctx.textAlign = 'center'
-        ctx.textBaseline = 'middle'
-        ctx.fillStyle = '#e6c3cb'
-        ctx.fillText('Drop', x + (cell.side * px) / 2, y + (cell.side * px) / 2)
-      }
       const slot = shown(cell)
       if (shot[n] !== slot) {
         const taken = hands.photograph(renderer, slot, photos, rectOf(n))
@@ -2571,35 +2565,36 @@ function buildBackpackView() {
   slots.position.set(0, QUEST_SLOTS_TOP - QUEST_SLOTS_H / 2, 0.02)
   group.add(slots)
 
-  // The photograph quads: one loose quad a cell, inset from the frame, over the target as an atlas; a brown cell's over its count.
-  const positions = new Float32Array(cells.length * 4 * 3)
+  // The photograph quads: one loose quad a cell, just inside the frame, over the target as an atlas; a brown cell's over its count.
+  const pop = new SlotPop(cells.map((cell) => ({
+    x: cell.x, y: cell.kind === null ? cell.y : cell.y + cell.side * 0.09, z: 0.03, half: cell.side * (cell.kind === null ? 0.46 : 0.39),
+  })))
   const uvs = new Float32Array(cells.length * 4 * 2)
   const indices = new Uint16Array(cells.length * 6)
   cells.forEach((cell, n) => {
-    const half = cell.side * (cell.kind === null ? 0.42 : 0.32)
-    const cy = cell.kind === null ? cell.y : cell.y + cell.side * 0.12
-    const x0 = cell.x - half, x1 = cell.x + half, y0 = cy - half, y1 = cy + half
     const col = n % cols
     const row = Math.floor(n / cols)
     const u0 = col / cols, u1 = (col + 1) / cols
     const v1 = 1 - row / rows, v0 = 1 - (row + 1) / rows
-    positions.set([x0, y0, 0.03, x1, y0, 0.03, x1, y1, 0.03, x0, y1, 0.03], n * 12)
     uvs.set([u0, v0, u1, v0, u1, v1, u0, v1], n * 8)
     const v = n * 4
     indices.set([v, v + 1, v + 2, v + 2, v + 3, v], n * 6)
   })
   const geometry = new THREE.BufferGeometry()
-  geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3))
+  geometry.setAttribute('position', pop.position)
   geometry.setAttribute('uv', new THREE.BufferAttribute(uvs, 2))
   geometry.setIndex(new THREE.BufferAttribute(indices, 1))
-  const mesh = new THREE.Mesh(geometry, questCanvasMaterial(photos.texture))
-  group.add(mesh)
+  group.add(new THREE.Mesh(geometry, questCanvasMaterial(photos.texture)))
+  // The pointer lands on the frames' plane, which stays put under a picture that pops out.
   questBackpackSlots = {
-    mesh,
+    mesh: slots,
     cellAt(hit) {
-      if (!hit || hit.object !== mesh || hit.faceIndex === undefined || hit.faceIndex === null) return null
-      return cells[Math.floor(hit.faceIndex / 2)]
+      if (!hit || hit.object !== slots) return null
+      const x = (hit.uv.x - 0.5) * PANEL_W, y = QUEST_SLOTS_TOP - (1 - hit.uv.y) * QUEST_SLOTS_H
+      return cells.find((c) => Math.abs(x - c.x) <= c.side / 2 && Math.abs(y - c.y) <= c.side / 2) ?? null
     },
+    /** Each frame: `hot`, the cell pointed at or null, popped out. */
+    step: (dt, hot) => pop.step(dt, cells.indexOf(hot)),
   }
   return group
 }
@@ -2633,11 +2628,6 @@ function pressBackpackSlot(i) {
   }
   if (was !== null) { hands.give(key, was, handsHead()); playPick() }
   paintBackpack()
-}
-
-/** A press on the Drop cell: what the pressing hand holds, a whole fistful, let fall where the hand is. The headset's only way to let go. */
-function pressDrop() {
-  hands.drop(pressKey(), handsHead())
 }
 
 // A press on a brown cell (design/42-valuables.md, A fistful): one more of its
@@ -3725,7 +3715,7 @@ function buildQuestPanel() {
       if (pullRope(key, ray.origin, ray.direction)) return
       if (holdsGun(key) && !hands.wouldStow(key, handsHead())) fireFlare(key)
       else if (holdsFlint(key) && !hands.wouldStow(key, handsHead())) strikeFlint(key)
-      // Chalk keeps to the hand: its trigger draws along the beam (stepChalk), and the backpack's Drop cell lets it go.
+      // Chalk keeps to the hand: its trigger draws along the beam (stepChalk), and the grip lets it go.
       else if (hands.holding(key)?.kind === CHALK && !hands.wouldStow(key, handsHead())) return
       else {
         const empty = hands.holding(key) === null
@@ -3860,6 +3850,85 @@ function stepHover() {
   }
 }
 
+// The "Drop?" dials (render/drop-dial.js), one a headset hand, over the world and the menu and under the pointer; her hands and what they hold draw over one (placeHeld).
+// The desktop's hand does not aim, so its dial is fixed in the middle of the view and only the key's release cancels it.
+const dropFace = paintDropDial()
+const dropDials = new DropDials(xrHands.map((h) => h.key), dropFace, QUEST_POINTER_ORDER - 2)
+const deskDropDial = new DropDials(['desk'], dropFace, QUEST_POINTER_ORDER - 2)
+const DESK_DROP_RAY = { origin: new THREE.Vector3(), dir: new THREE.Vector3(0, 0, -1) }
+rig.add(dropDials.group)
+camera.add(deskDropDial.group)
+worldProbe.exclude(dropDials.group, deskDropDial.group)
+// The buzz as a full dial lets go: intensity and milliseconds.
+const DROP_PULSE = [0.8, 150]
+const dropRay = { origin: new THREE.Vector3(), dir: new THREE.Vector3() }
+
+/** The dial's face: a brown disc, the ring's dark track round it, and the question. */
+function paintDropDial() {
+  const px = Math.round(DIAL.across * QUEST_PX_PER_M)
+  const { ctx, texture } = questCanvasTexture(px, px)
+  const c = px / 2
+  ctx.beginPath()
+  ctx.arc(c, c, c - 2, 0, 2 * Math.PI)
+  ctx.fillStyle = '#3d2a17'
+  ctx.fill()
+  ctx.lineWidth = 3
+  ctx.strokeStyle = '#8a6234'
+  ctx.stroke()
+  ctx.beginPath()
+  ctx.arc(c, c, (c * (RING[0] + RING[1])) / 2, 0, 2 * Math.PI)
+  ctx.lineWidth = c * (RING[1] - RING[0])
+  ctx.strokeStyle = '#22160b'
+  ctx.stroke()
+  setQuestFont(ctx, QUEST_SERIF(52))
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
+  ctx.fillStyle = '#ffe9c0'
+  ctx.fillText('Drop?', c, c)
+  uploadQuestTexture(texture)
+  return texture
+}
+
+/** The hand's pointing ray in the rig's frame, where the dials hang. */
+function rigRay(xrHand) {
+  dropRay.origin.copy(xrHand.rayOrigin).applyMatrix4(xrHand.grip.matrix)
+  dropRay.dir.copy(xrHand.rayDirection).transformDirection(xrHand.grip.matrix)
+  return dropRay
+}
+
+/** A grip closing on what a headset hand holds: dropped at once, a whole fistful, or the dial opened for a thing she would miss. */
+function gripDrop(xrHand) {
+  const rec = hands.holding(xrHand.key)
+  // With no controller its buttons are the last it sent.
+  if (rec === null || !xrHand.connected) return
+  if (!dropNeedsHold(rec)) { hands.drop(xrHand.key, handsHead()); return }
+  const { origin, dir } = rigRay(xrHand)
+  dropDials.open(xrHand.key, rec, origin, dir, camera.position)
+}
+
+/** The desktop's drop key going down: gripDrop's twin. */
+function deskDrop() {
+  const rec = hands.holding('desk')
+  if (rec === null) return
+  if (!dropNeedsHold(rec)) { hands.drop('desk', handsHead()); return }
+  deskDropDial.open('desk', rec, DESK_DROP_RAY.origin, DESK_DROP_RAY.dir, DESK_DROP_RAY.origin)
+}
+
+/** Each frame, whatever else has her: the dials filled, let go of or shrinking away. */
+function stepDropDials(dt, st) {
+  const off = hands === null || !renderer.xr.isPresenting || vitalsHold()
+  for (const xrHand of xrHands) {
+    const key = xrHand.key
+    const held = !off && xrHand.connected && st[key].buttons.GRIP.pressed && hands.holding(key) === dropDials.asking(key)
+    const { origin, dir } = rigRay(xrHand)
+    if (!dropDials.step(key, dt, held, origin, dir)) continue
+    xrHand.pulse(...DROP_PULSE)
+    hands.drop(key, handsHead())
+  }
+  const deskHeld = hands !== null && !renderer.xr.isPresenting && !vitalsHold() && on('drop') && hands.holding('desk') === deskDropDial.asking('desk')
+  if (deskDropDial.step('desk', dt, deskHeld, DESK_DROP_RAY.origin, DESK_DROP_RAY.dir)) hands.drop('desk', handsHead())
+}
+
 // Whether a ray lands anywhere on the open menu -- a button or the plate
 // between them -- so a press there ends at the menu and only one past it
 // reaches the world. The hidden views' plates are skipped by hand, since
@@ -3875,7 +3944,7 @@ function questActionAt(hit) {
   const t = questTabs.indexAt(hit)
   if (t >= 0) return () => setQuestView(QUEST_VIEWS[t])
   const cell = questBackpackSlots.cellAt(hit)
-  if (cell !== null) return cell.drop ? pressDrop : cell.kind === null ? () => pressBackpackSlot(cell.i) : () => pressPurse(cell.kind)
+  if (cell !== null) return cell.kind === null ? () => pressBackpackSlot(cell.i) : () => pressPurse(cell.kind)
   const s = questSettingsGrid.indexAt(hit)
   if (s >= 0) return () => activateQuestButton(QUEST_SETTING_ROWS[s].key)
   const d = questDebugGrid.indexAt(hit)
@@ -4009,7 +4078,21 @@ function toggleQuestPanel() {
   updateQuestPointer()
 }
 
-function updateQuestPanel() {
+const menuNdc = new THREE.Vector2()
+const menuRay = new THREE.Raycaster()
+
+/** The backpack cell pointed at: by the beam in the headset, by the cursor (or the crosshair, with the mouse captured) on a desktop. */
+function hotBackpackCell() {
+  if (!questPanelGroup.visible) return null
+  if (renderer.xr.isPresenting) return questBackpackSlots.cellAt(questPointer.hit)
+  if (mouseCaptured()) menuNdc.set(0, 0)
+  else if (cursorNdc.seen) menuNdc.set(cursorNdc.x, cursorNdc.y)
+  else return null
+  menuRay.setFromCamera(menuNdc, camera)
+  return questBackpackSlots.cellAt(menuRay.intersectObjects(questHitMeshes)[0])
+}
+
+function updateQuestPanel(dt) {
   if (questPanelGroup.visible) {
     const dx = rig.position.x - questPanelGroup.position.x
     const dz = rig.position.z - questPanelGroup.position.z
@@ -4017,6 +4100,7 @@ function updateQuestPanel() {
     if (dx * dx + dz * dz > leave * leave) toggleQuestPanel()
   }
   updateQuestPointer()
+  questBackpackSlots.step(dt, hotBackpackCell())
 }
 
 // WHETHER BatchedMesh IS ONE DRAW CALL OR N OF THEM, which is a property of the
@@ -4308,6 +4392,7 @@ let terrainWire = null
 let obstacleWire = null
 let terrainTint = null
 let player = null
+let bodyPush = null
 let walk = null
 let markers = null
 let waterSurfaces = null
@@ -5154,7 +5239,7 @@ function disposeRoom() {
   leafkin = villagers = hobs = entrances =dragons = roosts = creatureNet = handsNet = skeletons = wisps = treats = castleGhost = hands =snowmen = wildlife = spiders = fireflies = grasshoppers = butterflies = crabs = frogs = fishLeap = fish = seaweed = null
   boats = rowboats = carrots = pumpkins = bones = mushrooms = litter = grass = ferns = trees = deadwood = litterCards = sticks = wildfire = rocks = roomProps = lamps = hearth = stools = boulders = shell = markers = waterSurfaces = terrainWire = terrain = null
   roofPlants = []
-  terrainTint = player = walk = height = layers = roomSpec = roomHeightmap = null
+  terrainTint = player = bodyPush = walk = height = layers = roomSpec = roomHeightmap = null
   camera.remove(deskHand)
   deskHand = null
   portalIn = null
@@ -5848,7 +5933,7 @@ async function openCave(sys, door, back, at = null) {
   skeletons.intoCave(sys, plan.graph, CAVE_OY, inner)
   player.setGround(inner)
   peerAvatars.ground(inner)
-  hands.setWorld(caveWorld(sys), inner, caveWater)
+  hands.setWorld(caveWorld(sys), inner, inner.looseWater())
   const pools = inner.fishWorld()
   aimFish(pools.bed, pools.water, pools.spots, sys.seed, at.x, at.z)
   player.teleportTo(at.x, at.z, at.y)
@@ -6152,8 +6237,6 @@ function darkCave() {
   sinkCave()
 }
 const caveAir = new THREE.Vector3()
-// The cave's water as hands.js asks it of a dropped thing.
-const caveWater = { levelAt: (x, z) => cave.walk.trueWaterAt(x, z, cave.walk.hintY), flowAt: () => 0 }
 
 /** The fish layer's beds over `water` and `bed` from `seed`, drawn from `spots` (Fish.setSpots), rebuilt round (x, z): the cave's pools on the way in, the overworld's on the way out. */
 function aimFish(bed, water, spots, seed, x, z) {
@@ -6655,6 +6738,7 @@ async function buildRoom(room, at) {
   worldProbe.setVantage(probeVantage)
   window.v2probe = worldProbe // console: `v2probe.anchor`, `v2probe.origin`
   player = new Player(rig, camera, walk, { scale: herScale() })
+  bodyPush = window.v2bodyPush = new BodyPush(player, [standingPeople])
   climb = palisades || castles ? new Climb(player, [palisades, castles].filter((q) => q !== null), (act) => castlePortal(act).catch(reportRuntimeError)) : null
   window.v2climb = climb // console: `v2climb.startRope(v2palisades.ropeAt(site))`
   netplay.scale = herScale()
@@ -6967,6 +7051,7 @@ async function buildRoom(room, at) {
     console.log(`[v2] wildlife ${JSON.stringify(wildlife.stats.alive)} on ${wildlife.stats.tiles} tiles`)
   })
   window.v2wildlife = wildlife
+  bodyPush.soft.push(wildlife)
   if (!room.village) {
     wildStriders = new WildStriders(scene, { walk, cards: litterCards, avoid: wildAvoid, crowd: townsfolk ? townsfolk.crowd : null, harm, eat: (lure) => hands.eatLure(lure, 'strider'), bond: striderBond, returned: (key) => townsfolk.unlend(key), lend: (key) => townsfolk.lendKey(key) })
     wildStriders.her = her
@@ -7155,6 +7240,7 @@ async function buildRoom(room, at) {
       console.log(`[v2] dragons: fly pose ${(2 * dragons.fly.halfZ * dragons.asset.sizeM / dragons.asset.span).toFixed(1)} m across`)
     })
     window.v2dragons = dragons
+    bodyPush.soft.push(dragons)
     creatureNet.add(dragons, ['dr'])
   }
 
@@ -7816,11 +7902,11 @@ const HOTKEYS = [
       { keys: 'shift', what: 'fly down while flying' },
       { keys: 't', what: 'hold to lob a teleport arc at the cursor, release to go -- the same throw the headset makes' },
       { keys: 'u', what: 'unstick: hop to the nearest walkable ground when wedged on a slope' },
-      { keys: 'g', what: 'take the nearest thing under two metres within reach of a hand under the camera -- a mushroom, carrot, fern, stone, skull, dragon egg, spider, butterfly, grasshopper, fish or crab -- and stow what it holds if the hand is over the backpack; the trigger in the headset, and the backpack\'s Drop cell lets go of what a hand holds' },
+      { keys: 'g', what: 'take the nearest thing under two metres within reach of a hand under the camera -- a mushroom, carrot, fern, stone, skull, dragon egg, spider, butterfly, grasshopper, fish or crab -- and stow what it holds if the hand is over the backpack; the trigger in the headset, where the grip lets go of what a hand holds -- held for a tool, a key or a lit torch, until its dial is full' },
       { keys: 'click', what: `take the thing under the cursor -- the centre of the view while the mouse is captured -- within ${DESK_CLICK_M} m, or with an empty hand hail the townsperson or leafkin under it within a few metres, or fire the flare gun or strike the flint it holds, or stow what it holds over the backpack; with the backpack open, press a slot to stow, take or swap, and a click past the menu still reaches the world` },
       { keys: 'hold click', what: `with a carrot, fish or mushroom in the hand, hold for ${EAT.holdS} s to eat it; in the headset, hold it to your mouth` },
       { keys: 'drag', what: `with chalk in the hand in a cave, draw on the rock under the cursor within ${DESK_CLICK_M} m; in the headset, hold the chalk to the rock` },
-      { keys: 'e', what: 'let go of what the hand holds, where the hand is (a click no longer does)' },
+      { keys: 'e', what: `let go of what the hand holds, where the hand is; a tool, a key or a lit torch asks first, and drops once the key is held ${DIAL.holdS} s` },
       { keys: 'v', what: 'put what the hand holds in the backpack; over the shoulder in the headset' },
       { keys: 'on a strider', what: 'click its back from the side to mount a strider that trusts you; up / W walks it on, with shift gallops, back backs it up, left / right steers, and space gets off -- A / X with an empty hand in the headset' },
       { keys: 'q', what: 'the flare gun in the hand: on safe, or armed with the next colour, shown in its window -- it fires only armed, and on safe recalls the flare it is aimed at for a charge back; A / X in the headset' },
@@ -8026,7 +8112,7 @@ addEventListener('keydown', (e) => {
 
   if (fresh.includes('timeSkip')) skipTime()
   if (fresh.includes('grab') && hands && hands.press('desk', handsHead()) === 'pick') playPick()
-  if (fresh.includes('drop') && hands) hands.drop('desk', handsHead())
+  if (fresh.includes('drop') && hands) deskDrop()
   if (fresh.includes('stow') && hands) hands.stowPress('desk')
   if (fresh.includes('flareColor') && hands && holdsGun('desk')) cycleFlareColor('desk')
   if (fresh.includes('auroraPattern')) cycleAurora()
@@ -8722,6 +8808,23 @@ function peerHeadsNow() {
   return peerHeads
 }
 
+// Everyone upright who may push her aside (body-push.js): townsfolk afoot and at home, a castle's household, and the other players.
+const castleHere = []
+const standingPeople = peopleLayer((add) => {
+  const g = TOWNSFOLK.girth
+  if (townsfolk) {
+    for (const c of townsfolk.shown) if (c.pose.hop === 0) add(c.pose.x, c.pose.y, c.pose.z, g, c.size)
+    if (townsfolk.inside !== null) for (const r of townsfolk.inside.all) add(r.pose.x, r.pose.y, r.pose.z, g, r.size)
+  }
+  if (castleFolk) {
+    castleHere.length = 0
+    for (const p of castleFolk.talkers(castleHere)) add(p.pose.x, p.pose.y, p.pose.z, g, p.size)
+  }
+  for (const peer of netplay.peers.values()) {
+    if (peer.alpha > 0 && !peer.aboard && Number.isFinite(peer.foot)) add(peer.pose[0], peer.foot, peer.pose[2], g * herScale(), peer.pose[1] - peer.foot)
+  }
+})
+
 // The players in dreaper form (stepForm) this frame, hers first: a head `{ x, y, z, m, mine }` each, `m` how far townsfolk flee one (TOWNSFOLK.dread).
 const dreaperHeads = [], dreaperHeadPool = []
 function addDreaperHead(x, y, z, mine) {
@@ -8756,12 +8859,13 @@ function dreapersNow(head) {
 //   either stick  click   recentre
 //   B / Y             recall the toggle panel to where you are standing
 //   A / X             the next flare colour, on a hand holding the flare gun
-//   grips             hold a ladder's rung
+//   grips             hold a ladder's rung; let go of what the hand holds
 //
 // A grip is the button a hand presses by accident just holding a controller (a
-// sword swing squeezes it), so it carries nothing that cannot be pressed by
-// accident: not even a drop, which is the backpack's Drop cell. There is no one-press fly: it would make the
-// far side of the map a snap of the fingers. Flight in the headset lives on the
+// sword swing squeezes it), so it carries only a drop, at once for what the
+// world gives away and by holding a dial full for what she would miss
+// (render/drop-dial.js). There is no one-press fly: it would make the far side
+// of the map a snap of the fingers. Flight in the headset lives on the
 // debug view's `fly` row, reached by opening the menu on purpose. Flying still
 // steers off whichever HAND is pushing its stick, wherever that hand points. A
 // desktop keeps space / shift for previewing.
@@ -9379,6 +9483,7 @@ function readInput(dt) {
   stepHover()
   spikes.lap('hover')
   const st = input.update()
+  stepDropDials(dt, st)
   spikes.lap('pads')
   questInputSource = st.connected > 0 ? 'xr' : 'none'
   if (st.connected > 0) {
@@ -9436,6 +9541,7 @@ function readInput(dt) {
       for (const hand of ['left', 'right']) {
         const grip = st[hand].buttons.GRIP
         if (climb !== null && player.th === walk) climb.grip(hand, !!grip?.pressed, !!grip?.justPressed, hands.holding(hand) === null, (hand === 'left' ? leftGrip : rightGrip).getWorldPosition(climbHand))
+        if (grip?.justPressed) gripDrop(hand === 'left' ? leftHand : rightHand)
         if (st[hand].buttons.PRIMARY?.justPressed && holdsGun(hand)) cycleFlareColor(hand)
         else if (st[hand].buttons.PRIMARY?.justPressed && hands.holding(hand) === null && wildStriders && wildStriders.riding) wildStriders.dismount(player)
       }
@@ -9849,6 +9955,7 @@ function tick() {
       }
       player.update(dt, moveInput)
     }
+    bodyPush.update(dt, player.standY !== null && !player.travel && !player.flying && !player.swimming && !player.held && !(boats && boats.aboard) && !(wildStriders && wildStriders.riding))
     if (!effects.floating) harm(fallDamage(player.fell), `a fall of ${player.fell.toFixed(1)} m`)
     // Feet on a palisade's points: they hurt, and she topples off to one side or the other.
     const o = player.originPosition()
@@ -9868,7 +9975,7 @@ function tick() {
   if (!ready) return
   if (obstacleWire !== null) obstacleWire.update(cave !== null ? cave.walk : walk, player.originPosition(), herScale(), now)
 
-  updateQuestPanel()
+  updateQuestPanel(dt)
 
   // The clock the prop LOD cross-dissolves run on, and the only per-frame cost
   // any of them has. Set BEFORE the scatters update, so the sweep that retires
@@ -10255,8 +10362,8 @@ function stepOverworld(dt, now) {
 
 // HER HANDS AND WHAT THEY HOLD (her hand meshes, hands.js `over`, and the flare gun's window on it) are `heldLayer`, one layer, so a
 // hilt runs through her fist and her fingers wrap a shield's bar whichever pass draws them (AGENTS.md "Held things"). With the menu
-// closed it is in the scene, so the world hides it like anything else. With the menu open it moves to `overlay`, drawn here
-// after the frame with the depth cleared, so the menu (which has no depth) does not cover it; the pass runs only then.
+// closed it is in the scene, so the world hides it like anything else. With the menu or a "Drop?" dial open it moves to `overlay`, drawn here
+// after the frame with the depth cleared, so neither (they have no depth) covers it; the pass runs only then.
 // The overlay's lights are this frame's sun and sky copied, and the scene's own fog, so the pool materials keep the one program.
 const heldLayer = new THREE.Group()
 heldLayer.name = 'v2-held'
@@ -10271,7 +10378,7 @@ const gunWindows = new GunWindows(heldLayer, HAND_KEYS)
 const shotFlash = new ShotFlash(scene)
 worldProbe.exclude(shotFlash.mesh)
 const flarePx = new THREE.Vector2()
-/** Before the frame, after hands.update: her hands seated on their grips and, with what they hold, into the world, or over it while the menu is open. */
+/** Before the frame, after hands.update: her hands seated on their grips and, with what they hold, into the world, or over it while the menu or a drop dial is open. */
 function placeHeld() {
   if (hands.over.parent !== heldLayer) heldLayer.add(hands.over)
   if (chimeskinks.held.parent !== heldLayer) heldLayer.add(chimeskinks.held)
@@ -10283,7 +10390,7 @@ function placeHeld() {
     hand.matrix.makeScale(hand.scale.x, hand.scale.y, hand.scale.z).premultiply(xrHand.grip.matrixWorld)
     hand.matrixWorldNeedsUpdate = true
   }
-  const parent = questPanelGroup.visible ? overlay : scene
+  const parent = questPanelGroup.visible || dropDials.showing || deskDropDial.showing ? overlay : scene
   if (heldLayer.parent !== parent) parent.add(heldLayer)
 }
 function renderOverlay() {

@@ -448,14 +448,15 @@ export class Striders {
   }
 
   /**
-   * Whether (x, z) is within `pad` of `m`'s body, a capsule along its heading;
+   * Whether (x, z) is within `pad` of `m`'s body, a capsule along its heading, and the body level with her on `walk` if one is given;
    * if so the nearest point of its axis and the capsule's radius and pad into
    * `out` {x, z, r}, as WalkSurface.obstacleAt answers.
    */
-  bodyAt(m, x, z, pad, out) {
+  bodyAt(m, x, z, pad, out, walk) {
     const p = m.pose, L = this.asset.sizeM * p.size, half = 0.25 * L, r = 0.2 * L + pad
     const dx = x - p.x, dz = z - p.z
     if (dx * dx + dz * dz > (half + r) * (half + r)) return null
+    if (walk !== undefined && !walk.level(p.y, p.y + this.asset.height * this.k * p.size)) return null
     const c = Math.cos(p.heading), s = -Math.sin(p.heading)
     const u = clamp(dx * c + dz * s, -half, half)
     const ax = p.x + c * u, az = p.z + s * u

@@ -92,9 +92,16 @@ const SIZE_SKEW = 2.0
 // The share of dry skeleton sites that hold a sleeping bone drake (bone-drakes.js) instead, at the length the skeleton would have had.
 export const DRAKE_SHARE = 0.5
 
-// How far the tint is pulled toward the terrain colour underfoot, luminance-
-// renormalised so only the hue survives (ferns.js). Mild: bone is bone.
+// How far the tint is pulled toward the hue of the ground underfoot (boneTint). Mild: bone is bone.
 const GROUND_CUE = 0.25
+
+/** The multiplier on a bone's texture that leans it toward ground of linear colour `ground`: GROUND_CUE of the way to its hue at unit luminance, so it never pales or darkens. Into `out`, a THREE.Color. */
+export function boneTint(ground, out) {
+  const l = 0.2126 * ground[0] + 0.7152 * ground[1] + 0.0722 * ground[2]
+  if (!(l > 1e-5)) return out.setRGB(1, 1, 1)
+  const ch = (i) => 1 - GROUND_CUE + (GROUND_CUE * ground[i]) / l
+  return out.setRGB(ch(0), ch(1), ch(2))
+}
 
 // Mixed into the world seed so this layer does not draw the forest's positions
 // (deadwood.js's SEED_SALT).
@@ -530,13 +537,8 @@ export class Bones {
     this._s.set(scale, scale, scale)
     this.batch.setMatrixAt(id, this._m.compose(this._p, this._q, this._s))
 
-    // The terrain's colour underfoot renormalised to unit luminance, so only the hue survives (ferns.js), and a value swing so two finds differ.
-    const gl = 0.2126 * gc[0] + 0.7152 * gc[1] + 0.0722 * gc[2]
-    const k1 = gl > 1e-5 ? GROUND_CUE / gl : 0
-    const k0 = gl > 1e-5 ? 1 - GROUND_CUE : 1
-    const v = 0.9 + tintV * 0.15
-    this._c.setRGB((k0 + gc[0] * k1) * v, (k0 + gc[1] * k1) * v, (k0 + gc[2] * k1) * v)
-    this.batch.setColorAt(id, this._c)
+    // A value swing over the ground's hue, so two finds differ.
+    this.batch.setColorAt(id, boneTint(gc, this._c).multiplyScalar(0.9 + tintV * 0.15))
 
     // Born as a card on no rung yet; `update` takes it to its rung on the next
     // frame. Gone at its own size's cull, or the draw radius if that is nearer.
@@ -556,15 +558,16 @@ export class Bones {
     return this._gc
   }
 
-  /** The skeleton whose ribcage (x, z) is within `pad` of, as WalkSurface.obstacleAt answers (addBody); a skull is stepped over. */
-  bodyAt(x, z, pad, out) {
+  /** The skeleton whose ribcage (x, z) is within `pad` of, as WalkSurface.obstacleAt answers (addBody), and level with her on `walk` if one is given; a skull is stepped over. */
+  bodyAt(x, z, pad, out, skip, walk) {
     const tx = Math.floor(x / TILE), tz = Math.floor(z / TILE)
     for (let gz = tz - 1; gz <= tz + 1; gz++) {
       for (let gx = tx - 1; gx <= tx + 1; gx++) {
         const tile = this.tiles.get(gx * 0x10000 + gz)
         if (tile === undefined || tile.n === 0) continue
-        const id = tile.ids[0], v = this.variantAt[id]
-        if (this.isSkeleton[v] === 1 && shapeAt(x, z, this.instX[id], this.instZ[id], this.instYaw[id], this.instSize[id] / this.vLod[v], RIBCAGE, pad, out) !== null) return out
+        const id = tile.ids[0], v = this.variantAt[id], k = this.instSize[id] / this.vLod[v]
+        if (this.isSkeleton[v] !== 1 || (walk !== undefined && !walk.level(this.instY[id], this.instY[id] + this.vHeight[v] * k))) continue
+        if (shapeAt(x, z, this.instX[id], this.instZ[id], this.instYaw[id], k, RIBCAGE, pad, out) !== null) return out
       }
     }
     return null
