@@ -10,7 +10,9 @@ import { planCave } from '../src/v2/caves/build.js'
 import { MOUTH_CLEAR_M, buildNet, pastMouths } from '../src/v2/caves/route.js'
 import { keyHash, swing } from '../src/sim/score.js'
 import { CaveHost } from '../src/v2/cave-host.js'
-import { CLIPS, LITHIAN, Lithians, MAX_DRAWN, checkGait, lithianHomes } from '../src/v2/render/lithians.js'
+import { CLIPS, LITHIAN, Lithians, MAX_DRAWN, STANDING, checkGait, lithianHomes } from '../src/v2/render/lithians.js'
+import { shapeAt } from '../src/v2/walk.js'
+import { restVertices } from './lib/creature-rest.mjs'
 import { dryWays, wet } from '../src/v2/render/stalkers.js'
 import { bodyGlow, glowOf, glowSlots } from '../src/v2/render/body-glow.js'
 import { GEMS } from '../src/v2/caves/veins.js'
@@ -335,6 +337,26 @@ lith.dispose()
 }
 
 // The shipped asset's gait matches the pace constants, by the same check its load runs.
+// In her way: standing, the shipped body per metre of its length, head on +x, holds haunch to jaw and leaves the thin tail out.
+{
+  const o = { x: 0, z: 0, r: 0 }, { vertices, extras } = restVertices(new URL('../public/creatures/lithian.glb', import.meta.url))
+  let trunk = 0, trunkIn = 0, tail = 0, tailIn = 0
+  for (const [x, , z] of vertices) {
+    const inside = shapeAt(x, z, 0, 0, 0, extras.lithian.span, STANDING, 0, o) !== null, f = x / extras.lithian.span
+    if (f >= -0.2 && f < 0.35) { trunk++; trunkIn += inside }
+    if (f < -0.4) { tail++; tailIn += inside }
+  }
+  check(trunkIn >= 0.95 * trunk && tail > 0 && tailIn === 0, 'standing, the shipped body is in its shape and its tail tip is not', `${trunkIn}/${trunk} trunk, ${tailIn}/${tail} tail vertices`)
+  const sim = new Lithians({ draw: false, wall: () => 0 })
+  sim.durations = DURATIONS
+  sim.setCave(room(plan))
+  const d = sim.list[0], p = sim._at(d, { x: 0, y: 0, z: 0, h: 0 }), floor = { level: () => true }
+  const at = (f, skip = null, walk = floor) => sim.bodyAt(p.x + d.size * f * Math.cos(p.h), p.z - d.size * f * Math.sin(p.h), 0, o, skip, walk) !== null
+  check(at(0.1) && at(0.4) && !at(0.7) && !at(-0.3), 'a lithian turns her from haunch to jaw, and not past its snout or at its tail')
+  check(!at(0.1, d) && !at(0.1, null, { level: () => false }), 'not for itself, or on another floor')
+  d.state = 'dead'
+  check(!at(0.1), 'and not once it is dead')
+}
 {
   let err = null
   try { checkGait(readGlb(new URL('../public/creatures/lithian.glb', import.meta.url)).json.scenes[0].extras.lithian) } catch (e) { err = e }

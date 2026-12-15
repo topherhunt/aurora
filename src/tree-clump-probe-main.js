@@ -84,7 +84,7 @@ async function run() {
   const bank = buildTreeBank({ billboard: true })
   const pineIdx = bank.variants.findIndex((v) => v.species === 'pine')
   if (pineIdx < 0) throw new Error('no pine in the bank')
-  const pineCard = bank.tiers[2].geometries[pineIdx]
+  const pineCard = bank.tiers[bank.tiers.length - 1].geometries[pineIdx]
   const pineCardBox = treeClumpCards(bank)[pineIdx]
   const singles = bakeTreeImpostors(renderer, tex)
   const clumps = bakeTreeClumps(renderer, tex, bank).filter((c) => c.species === 'pine')

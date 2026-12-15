@@ -66,9 +66,9 @@ const GPU_GROUPS = [
   { name: 'trees+animals', off: ['trees', 'animals'], drill: [] },
   { name: 'solid trees+animals', off: ['treeCutout', 'animals'], drill: [] },
   { name: 'trees as cards+animals', off: ['treeMeshes', 'animals'], drill: [] },
-  // The holed LOD0 tier off: the solid LOD1 art over both mesh bands, then only over LOD0's band with cards past it.
-  { name: 'lod1 for lod0+animals', off: ['treeLod0', 'animals'], drill: [] },
-  { name: 'lod1 to lod0 edge+animals', off: ['treeLod0', 'treeLod1Far', 'animals'], drill: [] },
+  // The near tiers on the program their dissolves use (a saving below `animals` is what the solid program buys), then the far card from LOD1's edge.
+  { name: 'trees on fade program+animals', off: ['treeSolid', 'animals'], drill: [] },
+  { name: 'no lod2+animals', off: ['treeLod2', 'animals'], drill: [] },
   { name: 'water+animals', off: ['water', 'reflections', 'animals'], drill: [] },
   { name: 'gpu stack', off: STACK, drill: [] },
   { name: 'rows', off: ROWS, drill: [], once: true },

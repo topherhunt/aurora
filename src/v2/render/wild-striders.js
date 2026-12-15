@@ -3,7 +3,7 @@ import { lazyLoad } from '../lazy-load.js'
 import { CHAPTER_S, hash32, keyHash, swing } from '../../sim/score.js'
 import { snap } from '../creature-net.js'
 import { ANCHOR_S, ANCHOR_STALE_S, CORRECT_S } from './snowmen.js'
-import { asCard, clearAhead, dashAim, fromSide, Striders, loadStriderGlb, mountFields, poseMatrix, saddleOf, STRIDER, striderSize } from './striders.js'
+import { clearAhead, dashAim, fromSide, Striders, loadStriderGlb, mountFields, poseMatrix, saddleOf, STRIDER, striderSize } from './striders.js'
 import { FALL, fallDamage } from '../vitals.js'
 import { MAX_TRAVEL_S } from './avatar-rig.js'
 import { solverStub, tintFor } from './baked-puppet.js'
@@ -20,6 +20,8 @@ export const WILD = {
   rescan: { m: 1, s: 1 },
   // A calm one goes between up to `posts` spots within `home` m of its home, one a `grid` s segment, walking at least `amble` of its walk and done walking within `walking` of the segment; one more than `snap` m off its spot is put there.
   home: 12, amble: 0.9, posts: 5, grid: 16, walking: 0.7, snap: 30,
+  // A calm one of this client's drawn at puppet tier `doze` or coarser (about 25 to 36 m by its size; the card is tier 3) steps once a STRIDER.glide beat (_doze).
+  doze: 2,
   // Wary within `see` m of her head, charges within `strike`, calm again past `calm`; backs off at `back` m/s once it faces her within `facing` rad.
   see: 10, strike: 4, calm: 12, back: 0.8, facing: 0.5,
   // One tamed by anyone never charges and trusts every player. Singed (SINGE), or a crab or spider in anyone's hand within `scare` m, a tamed one shies: runs off `run` m at `pace` of its run and calms there; a wild one flees; her mount bolts (ride.bolt).
@@ -308,8 +310,8 @@ export class WildStriders {
     const m = Object.assign(mountFields(base * (this.bond.grown.get(key) ?? 1), key), {
       // lent: a town's strider its town lent this layer (townsfolk.js lend), owed back when it goes.
       id: this.ids++, key, tack, lent: false, home: { x: home.x, z: home.z }, posts: null, hash: h, phase: (h % 1000) / 1000 * WILD.grid, seg: null,
-      // Dozing (_doze): seconds since its last step, and the beat it was taken on.
-      state: 'calm', nap: 0, beat: 0, fell: null, t: 0, voice: 0, cue: 0, hit: false, lure: null, moving: false, by: null, anchor: null, sendAt: 0, way: headway(), err: { x: 0, z: 0, h: 0 }, v: 0, run: 0, singe: 0, red: false, aim: 0,
+      // Dozing (_doze): the beat it last stepped on.
+      state: 'calm', beat: 0, fell: null, t: 0, voice: 0, cue: 0, hit: false, lure: null, moving: false, by: null, anchor: null, sendAt: 0, way: headway(), err: { x: 0, z: 0, h: 0 }, v: 0, run: 0, singe: 0, red: false, aim: 0,
       // Room time this client took it live from calm (apply's tie-break), and (a peer's ridden copy) until its relayed shake ends.
       since: 0, shake: 0, trip: null,
       look: { yaw: 0, pitch: 0, roll: 0 }, want: { yaw: 0, pitch: 0, roll: 0 },
@@ -400,11 +402,11 @@ export class WildStriders {
         continue
       }
       if (m.fell === null && m !== this.ridden && this._dead(m.key)) this._fell(m)
-      const doze = m.fell === null && m.by === null && m !== this.ridden && m.state === 'calm' && asCard(m)
-      if (!doze) { m.glide = null; m.nap = 0 }
+      const doze = m.fell === null && m.by === null && m !== this.ridden && m.state === 'calm' && m.lod >= WILD.doze
+      if (!doze) m.glide = null
       if (m.fell !== null) m.gone = this.now - m.fell >= FELL.lie
       else if (m.by === null) {
-        if (doze) this._doze(m, dt, head, feet, lures)
+        if (doze) this._doze(m, head, feet, lures)
         else if (m !== this.ridden) this._step(m, dt, head, feet, lures)
         if (m.state !== 'calm' && this.now >= m.sendAt) this._owe(m, m.state)
       } else this._theirs(m, dt)
@@ -625,28 +627,29 @@ export class WildStriders {
     return true
   }
 
-  /** A calm body of this client's drawn as its card alone (asCard), too far to meet her or be told from another client's: stepped once a STRIDER.glide s beat of the room's clock, each body on its own, with the seconds since, and walked from step to step by its glide (Striders.glide). */
-  _doze(m, dt, head, feet, lures) {
-    const S = this.inner, p = m.pose
+  /**
+   * A calm body of this client's at puppet tier WILD.doze or coarser, too far to meet her: stepped once a STRIDER.glide s beat of the room's clock (each body on its own, and at once when it has no glide) toward where the score has it a beat on, and walked there by its glide (Striders.glide), so it is on the score at each beat rather than a beat behind it. A dozing puppet still animates every frame.
+   */
+  _doze(m, head, feet, lures) {
+    const S = this.inner, p = m.pose, G = STRIDER.glide
     if (m.glide) S.glided(m)
-    m.nap += dt
-    const beat = Math.floor((this.now + m.phase) / STRIDER.glide)
-    if (beat === m.beat) return
+    const beat = Math.floor((this.now + m.phase) / G)
+    if (beat === m.beat && m.glide) return
     m.beat = beat
-    const x = p.x, y = p.y, z = p.z
-    this._step(m, m.nap, head, feet, lures)
-    m.nap = 0
+    const x = p.x, y = p.y, z = p.z, h = p.heading
+    this._step(m, G, head, feet, lures, G)
     m.glide = null
     // Put outright (WILD.snap), it is not walked there.
-    if (m.state === 'calm' && Math.hypot(p.x - x, p.z - z) <= WILD.snap) S.glide(m, x, y, z)
+    if (m.state === 'calm' && Math.hypot(p.x - x, p.z - z) <= WILD.snap) S.glide(m, x, y, z, h)
   }
 
   /**
    * A body's frame by its state, against `head` and `feet`: hers for one of
    * this client's, which alone decides when it changes state; its player's for
-   * a peer's (_theirs), which only moves as its anchors say it is.
+   * a peer's (_theirs), which only moves as its anchors say it is. A calm one
+   * grazes toward the score `ahead` s on (_doze).
    */
-  _step(m, dt, head, feet, lures) {
+  _step(m, dt, head, feet, lures, ahead = 0) {
     const p = m.pose, W = WILD, mine = m.by === null
     m.t += dt
     // A sphere, its feet to hers (at her head across the ground), so one ignores her flying overhead.
@@ -695,7 +698,7 @@ export class WildStriders {
         }
         if (trusted && near < W.see) this._lookAt(m, head.x, head.y, head.z)
         else m.want.yaw = m.want.pitch = 0
-        this._graze(m, dt)
+        this._graze(m, dt, false, ahead)
         return
       }
       case 'charge': {
@@ -995,9 +998,9 @@ export class WildStriders {
     return out
   }
 
-  /** A calm body after where it is meant to be (_calmAt): walking there, or at its spot playing the act; `still` keeps it on the spot, only acting. Put there outright once it is WILD.snap off. */
-  _graze(m, dt, still = false) {
-    const p = m.pose, c = this._calmAt(m, this.now, _calm)
+  /** A calm body after where it is meant to be `ahead` s from now (_calmAt): walking there, or at its spot playing the act; `still` keeps it on the spot, only acting. Put there outright once it is WILD.snap off. */
+  _graze(m, dt, still = false, ahead = 0) {
+    const p = m.pose, c = this._calmAt(m, this.now + ahead, _calm)
     const dx = c.x - p.x, dz = c.z - p.z, d = Math.hypot(dx, dz)
     let act = c.act === 'walk' ? 'idle' : c.act
     if (!still && d > WILD.snap) {

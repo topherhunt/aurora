@@ -116,30 +116,22 @@ import { PLACEMENT, TREELINE, BIOME, forestKeepAt, forestScaleAt } from '../laye
 // elevation floor or the slope limit would appear and vanish as chunks re-split
 // under it, and the walk-away-and-come-back property would go.
 //
-// THE LADDER. Four tiers, and the two far ones carry almost every instance.
-// Measured on a flat headless world at standing eye height,
-// 25,997 trees placed inside 1500 m of which the rim dissolves 6,247 away:
+// THE LADDER. Five tiers, and the two far ones carry almost every instance.
+// Measured on a flat headless world at standing eye height (check-trees):
 //
-//   tier 0   LOD0 mesh    < 8 m             8 instances     2.8k
-//   tier 1   LOD1 mesh    8 - 24 m         77              15.5k
-//   tier 2   billboard    to 1500 m     11,826             11.8k
-//   tier 3   clump card   55 - 1500 m    7,839             15.7k
+//   tier 0   LOD0 mesh     < 8 m, off as shipped (`setLod0`)
+//   tier 1   LOD1 mesh     < 24 m              85 instances   17.1k
+//   tier 2   LOD2 cutout   24 - 50 m          311             12.4k
+//   tier 3   far card      50 - 1500 m     11,515             11.5k
+//   tier 4   clump card    55 - 1500 m      7,839             15.7k
 //
-// 45.8k against §5's 350k ceiling with terrain taking 45k. The mesh tiers cost
-// 507 and 179 triangles a tree averaged over the bank, so what a spot pays is
-// which species stand near it -- which is why those two rows wander by a third
-// and the card rows do not. The clump tier is the SAME instances the single
-// cards would be, not more of them: see THE CLUMP TIER below.
+// 56.7k against §5's 350k ceiling with terrain taking 45k. The clump tier is the SAME instances the single cards would be, not more of them: see THE CLUMP TIER below.
 //
-// TRIANGLES WERE NEVER THE PROBLEM ON THE HEADSET, FILL WAS, and that is what
-// sets the rung count. The A/B on the device: raising the thinning exponent to 3
-// halved the tree cost while cutting the cull radius from 1500 m to 400 m barely
-// moved it. Distance was not the bill; shaded pixels were. The fourth rung, a
-// three-plane cross, was 46% of the layer's shaded area on 4% of its instances
-// for 8 of its draw calls, and tree-bank.js has the argument that retired it.
-// Without it the layer's shaded area falls 45%, and what is left splits
-// 52 / 33 / 15 across the three tiers -- solid angle, so 85 near meshes outweigh
-// 19,665 cards three to one, which is the shape a LOD ladder should have.
+// FILL IS THE BILL ON THE HEADSET, NOT TRIANGLES OR DISTANCE: the trees inside 24 m are a hundredth of the instances and most of the layer's shaded pixels, which is solid angle. So what the near tiers draw WITH matters more than what they draw.
+//
+// THE SOLID PROGRAM. LOD1 and LOD2 draw with a program that has no `discard` in it: no alpha test, no hem fray, no dissolve. A discard anywhere in a fragment shader takes the draw off the tiler's early depth reject, so a cut-out near tree is overdrawn by the forest behind it where a solid one occludes it (_notes/perf-ledger.md). LOD1 is solid art and LOD2 is the far card's picture on a polygon fitted to its alpha (props/pine-cutout.js), so neither has a pixel to reject.
+//
+// A DISSOLVE STILL NEEDS A DISCARD, so a tree whose fade slot is running -- either half of an LOD swap, the rim's fade in or out -- is drawn by its tier's TWIN: the same geometry in an InstancedMesh of its own, on a program that differs from the solid one by the dissolve alone, so moving between the two changes no pixel. TreeArena moves it off the fade slot itself, so nothing that starts or ends a fade knows, and a twin holds instances, and costs a draw, only while a fade runs. LOD0, the far card and the clump card keep a cutout program and dissolve in place.
 //
 // THE TWO MESH TIERS ARE THE SAME TREE FROM THE SAME SEED (tree-bank.js): the
 // pine's LOD1 keeps every bough and drops a station from each, a broadleaf's
@@ -149,27 +141,15 @@ import { PLACEMENT, TREELINE, BIOME, forestKeepAt, forestScaleAt } from '../laye
 // wide and mostly behind its own leaves, which is why the swap can be spent
 // this close in.
 //
-// WHY THE MESH STOPS AT 24 m. Both generators carry an LOD2 that thins the
-// crown, and the ladder does not ask for it: a tier past LOD1 that still draws
-// the crown as geometry saves little against a card that draws it in one
-// triangle, so there is nothing between LOD1 and the card worth a band.
-//
-// 24 m IS WHERE FLATNESS STOPS BEING FREE, which is what sets it. Stereo acuity
-// of half an arcminute over a 65 mm baseline resolves depth to about d^2 x
-// eta / IPD: 1.3 m at 24 m, 5.6 m at 50 m. A crown is 3 to 6 m deep, so a flat
-// card is detectable AS flat at 24 m and not at 50. The band is set at the near
-// end of that and left as a knob (`setMeshBand`, the menu's `tree LOD1 band` row)
-// because the honest test is a headset, not this arithmetic.
-//
-// THE FAR TIER IS A REAL CAMERA-FACING BILLBOARD, spun about its own trunk in
-// the vertex shader (material.js, billboardVertex): no CPU, no second material,
-// no per-frame matrix write, and the far field stays ONE DRAW CALL PER SPECIES.
+// LOD2 AND THE FAR CARD ARE REAL CAMERA-FACING BILLBOARDS, spun about their own trunk in
+// the vertex shader (material.js, billboardVertex): no CPU,
+// no per-frame matrix write, and the far field stays ONE DRAW CALL PER SPECIES. Both are turned over, outline and picture together, on the trees whose yaw points one way (`billboardMirror`), so a stand is not one outline repeated and a tree does not flip where it changes tier at 50 m. The far card is
 // ONE triangle -- apex up for a conifer, apex down for a crown on a bare trunk,
 // the shape each species already is, and SUNK below the ground on the apex-down
 // ones so the trunk does not taper to a point where it meets the terrain. It
 // gives up two corners of its photograph; the per-species cost and the sink are
-// the `tri` note in props/impostor.js. This band is 99% of the instances and
-// nearly all of the bill, and there is no second halving in it -- one triangle is
+// the `tri` note in props/impostor.js. This band is 99% of the instances,
+// and there is no second halving in it -- one triangle is
 // the floor for one tree.
 //
 // HOW THE SHADER KNOWS TO SPIN IT: by the vertex NORMAL, not by corner count --
@@ -288,40 +268,20 @@ import { PLACEMENT, TREELINE, BIOME, forestKeepAt, forestScaleAt } from '../laye
 export const DENSITY = 0.05
 
 // Metres. Inside this every tree stands. Past it the density is scaled by
-// FULL_RADIUS / d. It wants to be past the last mesh band, so the forest you
+// FULL_RADIUS / d. It is LOD2's outer edge, so the forest you
 // walk through is uniform and the thinning only starts where a tree is already
-// a one-triangle card -- but only just past it, because the card ring's cost is
+// a one-triangle card -- and no further out, because the card ring's cost is
 // dominated by its NEAR end. Card fill goes as the integral of 1/d^2, so
 // starting the taper at the first distance where it cannot be seen is worth more
-// than any amount of work at the horizon. Twice the 24 m band is the margin the
-// swap wants; further out was buying uniformity nobody could see.
+// than any amount of work at the horizon.
 const FULL_RADIUS = 50
 
-// Metres. LOD0 inside 8, LOD1 to 24, billboard out to the draw radius.
+// Metres: LOD0 inside 8, LOD1 to 24, LOD2 to 50, the far card past it. One entry per tier of tree-bank.js below its card, which check-trees asserts.
 //
-// BOTH NUMBERS ARE THE NEAR FIELD'S QUALITY KNOBS and they are priced very
-// differently. Both bands grow as the SQUARE of their reach, but a tree in the
-// first costs 550 triangles and one in the second 380, so widening the SECOND is
-// what buys geometry cheaply: putting LOD0 alone out to 24 m costs about a third
-// more than the two tiers do for the same trees.
+// LOD0 IS OFF AS SHIPPED (`lod0Off`, `setLod0`) and LOD1 draws from the camera out: LOD0's holed hem needs the cutout program, and the trees nearest the eye are where a discard costs most (header, THE SOLID PROGRAM).
 //
-// Moving the FIRST number is nearly free in both directions, because the two
-// mesh tiers are within 31% of each other -- that is what makes it safe to keep
-// LOD0 as tight as this. Moving the SECOND is the real spend and it is the one
-// the menu's `tree LOD1 band` row exists to A/B, because it is now the ONLY boundary
-// between a real tree and a flat picture of one. `setMeshBand` moves it; the
-// tier caps are sized for MESH_BAND_MAX so it can travel outward as well as in.
-//
-// Two entries here, three tiers in tree-bank.js; they have to keep agreeing and
-// check-trees asserts that they do.
-const LOD_BANDS = [8, 24]
-
-// The furthest out `setMeshBand` may push LOD1, and therefore the radius
-// `_tierCaps` sizes the mesh tiers against. It is a MEMORY bound and nothing
-// else -- a 45 m disc at full density is a few hundred trees split four ways, so
-// sizing for it rather than for the shipped 24 m costs kilobytes and buys the
-// knob its outward half.
-const MESH_BAND_MAX = 45
+// 24 m IS WHERE FLATNESS STOPS BEING OBVIOUS. Stereo acuity of half an arcminute over a 65 mm baseline resolves depth to about d^2 x eta / IPD: 1.3 m at 24 m, 5.6 m at 50 m, against a crown 3 to 6 m deep. So a tree is a mesh inside 24 m, a flat picture with its own outline to 50 m, and one triangle past that.
+const LOD_BANDS = [8, 24, 50]
 
 // The band test measures to a tree's ROOT, and a tree is not at its root -- it
 // is nine metres of canopy standing on it. So the sphere is centred low, and
@@ -388,16 +348,16 @@ const LOD_HYSTERESIS = 0.12
 // loss of polish and never a loss of trees.
 //
 // THIS ARENA HAS A THIRD CEILING THE OTHER BEDS DO NOT, and it is the one that
-// actually binds. A duplicate lives in the DEPARTING tier's own mesh, whose cap
-// was sized from that band's population and nothing else: the tier-1 meshes hold
-// a few hundred trees each and run a fraction full, so a fly-through that
-// carried every tree across 24 m at once would fill one. `_crossFade` asks the
+// actually binds. A duplicate lives in the mesh that draws the DEPARTING tier's
+// fades (its twin, or its own where the program dissolves in place), whose cap
+// was sized from that band's population and nothing else, so a fly-through that
+// carried every tree across a band at once would fill one. `_crossFade` asks the
 // arena for room and refuses rather than throwing -- see PropArena.roomAt.
 //
-// The numbers are what a sweep of the boundary actually needs. At 60 m/s the
-// 24 m band sweeps 2 * 24 * 60 * 0.25 = 720 m^2 in one fade window, ~36 trees at
-// full density spread over four species meshes. 256 is an order above
-// that and still an order under any mesh's headroom.
+// The numbers are what a sweep of the boundaries actually needs. At 60 m/s the
+// 50 m band sweeps 2 * 50 * 60 * 0.25 = 1500 m^2 in one fade window and the 24 m
+// band half that, ~110 trees at full density between them. 256 is over twice
+// that and still under any mesh's headroom.
 const FADE_MAX_INFLIGHT = 256
 const FADE_POOL_RESERVE = 1024
 const FADE_MESH_RESERVE = 8
@@ -590,6 +550,52 @@ function tileSeed(tx, tz, seed) {
 
 const plantKey = (p) => Math.floor(p.x / TILE) * 0x10000 + Math.floor(p.z / TILE)
 
+/**
+ * The trees' arena (header, THE SOLID PROGRAM). `twin[g]` is the mesh that draws solid mesh `g`'s instances while their fade slot runs, `g` itself where the tier's own program dissolves. A caller names a tier by its solid mesh; which of the two an instance sits in follows from its fade slot, and is settled again whenever either is written.
+ *
+ * A FULL MESH REFUSES THE MOVE (PropArena.setGeometryIdAt) and the instance stays where it is: in the solid mesh its fade pops, in the twin it draws the same picture on the dissolving program until its tier next changes.
+ */
+class TreeArena extends PropArena {
+  constructor(maxInstances, tiers, caps, material, name, opts, twin) {
+    super(maxInstances, tiers, caps, material, name, opts)
+    this.twin = twin
+    this.solidOf = twin.map((_, g) => g)
+    twin.forEach((t, g) => { if (t !== g) this.solidOf[t] = g })
+    // `setAllTwin`: every instance of a twinned tier draws in its twin.
+    this.allTwin = false
+  }
+
+  _meshFor(g, fade) {
+    return g < this.cardBase && (this.allTwin || fade !== 1) ? this.twin[g] : g
+  }
+
+  setGeometryIdAt(instanceId, geometryId) {
+    return super.setGeometryIdAt(instanceId, this._meshFor(geometryId, this.fade[instanceId]))
+  }
+
+  setFadeSlotAt(instanceId, value) {
+    // The shadow first, so the move's own slot fill carries the new value.
+    this.fade[instanceId] = value
+    this._settle(instanceId)
+    super.setFadeSlotAt(instanceId, value)
+  }
+
+  _settle(instanceId) {
+    const at = this.geoAt[instanceId]
+    if (at >= 0 && at < this.cardBase) super.setGeometryIdAt(instanceId, this._meshFor(this.solidOf[at], this.fade[instanceId]))
+  }
+
+  /** Room for one more FADING instance of solid mesh `g`; see PropMeshes.roomAt. */
+  fadeRoomAt(g) {
+    return this.roomAt(g < this.cardBase ? this.twin[g] : g)
+  }
+
+  setAllTwin(on) {
+    this.allTwin = on
+    for (let i = 0; i < this._next; i++) this._settle(i)
+  }
+}
+
 export class Trees {
   /**
    * @param scene         THREE.Scene to add the tree arena to.
@@ -688,19 +694,21 @@ export class Trees {
     this.density = density
     this.fullRadius = fullRadius
     this.fullSq = fullRadius * fullRadius
-    // Copied, not shared: `setMeshBand` writes the last entry in place.
-    this.lodBands = LOD_BANDS.slice()
+    this.lodBands = LOD_BANDS
 
     // Candidates per tile at FULL density. Far tiles walk the same candidate
     // list and cut most of it on rank before paying for a field sample.
     this.perTile = Math.max(1, Math.round(TILE * TILE * density))
     // The diagnostic switch behind `setCardsOnly`, read by `_near`.
     this.cardsOnly = false
-    this.lod0Off = false
+    this.lod0Off = true
+    // `setLod2`'s switch, and whether the cards LOD2 samples are baked (`fillCards`): the tier has no alpha test, so over an unbaked layer it would draw its whole polygon blank.
+    this.lod2Off = false
+    this.cardsIn = false
     // The diagnostic switch behind `setClumps`, read by `_farFor`.
     this.clumpsOff = false
 
-    this.nearSq = this._near(this.lodBands[this.lodBands.length - 1])
+    this._bands()
     // The room's disc, if it has one (tile-pool.js): no tile outside it, and a
     // draw radius cut to what fits inside it.
     this.bounds = bounds
@@ -721,7 +729,7 @@ export class Trees {
     this.loosePlanted = 0
 
     // Sized ONCE, from the ladder this was booted on. `setScatter` may only move
-    // to a ladder that fits inside this: the arena's twelve meshes are
+    // to a ladder that fits inside this: the arena's meshes are
     // allocated against it and cannot grow afterwards.
     this.maxInstances = this._poolBound() + plants.length + plantRoom
 
@@ -729,22 +737,36 @@ export class Trees {
     const bank = buildTreeBank({ billboard: true })
     this.bank = bank
     this.variantCount = bank.variants.length
-    // The arena's meshes are the bank's ladder. The clump tier after it draws a
-    // single card's instance with a picture of several trees, and lives in the
+    // The tiers are the bank's ladder and then the clump tier, which draws a
+    // single card's instance with a picture of several trees and lives in the
     // shared card pool (header, THE CLUMP TIER).
-    const arenaTiers = bank.tiers
-    this.tierCount = arenaTiers.length + 1
-    this.cardTier = arenaTiers.length - 1
-    this.clumpTier = arenaTiers.length
+    this.tierCount = bank.tiers.length + 1
+    this.cardTier = bank.tiers.length - 1
+    this.clumpTier = bank.tiers.length
+    // The arena's meshes: the bank's, then a twin of each solid tier sharing its vertex buffers. A geometry of its own because the per-instance attributes live on it.
+    const SOLID_TIERS = [1, 2]
+    const arenaTiers = [...bank.tiers, ...SOLID_TIERS.map((t) => ({
+      geometries: bank.tiers[t].geometries.map((geo) => {
+        const twin = new THREE.BufferGeometry()
+        for (const name in geo.attributes) twin.setAttribute(name, geo.attributes[name])
+        twin.setIndex(geo.index)
+        twin.boundingBox = geo.boundingBox
+        twin.boundingSphere = geo.boundingSphere
+        return twin
+      }),
+    }))]
+    const meshOf = (t, v) => t * this.variantCount + v
+    const twin = Array.from({ length: arenaTiers.length * this.variantCount }, (_, g) => g)
+    SOLID_TIERS.forEach((t, k) => {
+      for (let v = 0; v < this.variantCount; v++) twin[meshOf(t, v)] = meshOf(bank.tiers.length + k, v)
+    })
 
-    // The billboard list is what ties the material to the impostor layers. Every
-    // other geometry in this arena wears a bark or leaf layer and is left alone,
-    // so all the meshes share ONE material and therefore one program --
-    // DESIGN.md §5's rule as far as an instanced ladder can keep it, and the
-    // whole reason this is a shader trick rather than a second material.
+    // Three programs (header, THE SOLID PROGRAM), alike in everything but what they discard. The billboard list is what ties them to the impostor layers; every other geometry wears a bark or leaf layer and is left alone.
     const cardLayers = treeImpostorLayers()
-    this.material = createPropMaterial(textureArray, {
+    const options = {
       billboardLayers: cardLayers,
+      // The spun cards are turned over, outline and picture, on half the trees.
+      billboardMirror: true,
       // Every single card pitches CARD_TILT of the way to face an eye above it
       // (the clump pictures carry the same tilt in the pool), so a hillside
       // from a summit is a wood and not a stack of edges. The mesh tiers are
@@ -758,27 +780,35 @@ export class Trees {
       // No colour alpha to hide a fade timer in on an InstancedMesh; the arena
       // carries a per-instance float instead. See material.js's FADE_VERTEX.
       instancedFade: true,
-      // The ragged edge and the holed mat ride on the near tier alone
-      // (tree-bank.js), so nothing past 8 m is touched by either.
-      hemFray: HEM_FRAY,
       // The single cards light as the clump pictures do (litter-cards.js CANOPY).
       billboardFacing: cardFacing,
       meshGain: treeMeshGain,
-    })
+    }
+    // LOD0 and the far card: alpha test, dissolve, and LOD0's ragged hem and holed mat (tree-bank.js).
+    const cutout = createPropMaterial(textureArray, { ...options, hemFray: HEM_FRAY })
     // What the layer SHIPS at, so `setCutout` restores the material's own
     // threshold rather than a number typed here that could drift from it.
-    this.shippedAlphaTest = this.material.alphaTest
+    this.shippedAlphaTest = cutout.alphaTest
+    // The twins: the dissolve and nothing else.
+    const fade = createPropMaterial(textureArray, options)
+    fade.alphaTest = 0
+    // LOD1 and LOD2: no discard at all.
+    const solid = createPropMaterial(textureArray, options)
+    solid.alphaTest = 0
+    solid.userData.noDiscard = true
+    this.materials = { cutout, solid, fade }
+    const materialFor = (t) => (t >= bank.tiers.length ? fade : SOLID_TIERS.includes(t) ? solid : cutout)
 
     // tierIds[t][v] -> the arena's geometry id for tier t of variant v, which is
-    // also the index of the mesh that draws it.
+    // also the index of its solid mesh.
     this.tierIds = []
     this.tierTris = []
-    for (let t = 0; t < arenaTiers.length; t++) {
-      this.tierIds.push(arenaTiers[t].geometries.map((_, v) => t * this.variantCount + v))
-      this.tierTris.push(arenaTiers[t].triangles.slice())
+    for (let t = 0; t < bank.tiers.length; t++) {
+      this.tierIds.push(bank.tiers[t].geometries.map((_, v) => meshOf(t, v)))
+      this.tierTris.push(bank.tiers[t].triangles.slice())
     }
     // The clump tier is the card pool's one quad: every species' geometry id is the pool's first, and the picture is the instance's layer shift (`_clumpShift`).
-    const cardBase = this.clumpTier * this.variantCount
+    const cardBase = arenaTiers.length * this.variantCount
     this.tierIds.push(new Array(this.variantCount).fill(cardBase))
     this.tierTris.push(new Array(this.variantCount).fill(cards.cardTris))
     this.litterCards = cards
@@ -793,13 +823,16 @@ export class Trees {
     // question the headset has to answer -- see the menu's tree row.
     this.tierN = new Int32Array(this.tierCount)
 
-    this.batch = new PropArena(
+    const caps = this._tierCaps()
+    this.batch = new TreeArena(
       this.maxInstances,
       arenaTiers,
-      this._tierCaps(),
-      this.material,
+      // A twin is capped as the tier whose fades it draws.
+      [...caps, ...SOLID_TIERS.map((t) => caps[t])],
+      materialFor,
       'v2-trees',
-      { cards: cards.meshes, cardBase, budget }
+      { cards: cards.meshes, cardBase, budget },
+      twin
     )
 
     // The trunk's world radius WHERE IT MEETS THE GROUND, per variant, at
@@ -937,8 +970,6 @@ export class Trees {
     this.fades = []
     this.fadeAt = new Int32Array(this.maxInstances).fill(-1)
     this.fadeTris = 0
-
-    this._bands()
 
     // key -> tile; the shape is the literal at the foot of _growTile.
     this.tiles = new Map()
@@ -1118,126 +1149,75 @@ export class Trees {
     this.place(camX, camZ)
   }
 
-  /**
-   * Move the LOD1 band's outer edge. The menu's `tree mesh` row.
-   *
-   * THE ONE BOUNDARY LEFT BETWEEN A TREE AND A PICTURE OF ONE, and the lever
-   * neither `setScatter` row reaches. Outward buys depth on trees that are still
-   * big enough for stereo to catch a flat card (see the band note above: the
-   * threshold is ~1.3 m of depth at 24 m and a crown is 3 to 6 m deep) and pays
-   * ~380 triangles a tree over an area that grows as the square. Inward is
-   * nearly free in triangles and is where the honest test of `is 24 m actually
-   * needed` lives.
-   *
-   * Passing the band's INNER edge switches the tier off: `update`'s tier walk
-   * takes the first band an instance falls inside, so a tier whose band starts
-   * where it ends is never claimed. The arena's four LOD1 meshes then carry zero
-   * instances, and three.js returns out of `renderInstances` before the draw --
-   * so an off band really is four fewer calls per eye, not four empty ones.
-   *
-   * Bounded OUTWARD by MESH_BAND_MAX, which is what `_tierCaps` sized the mesh
-   * meshes against; past it a sweep would run one out of slots. Re-tiering is
-   * what `update` already does to every near instance every frame, so there is
-   * no regrow here and no hitch beyond the one frame that demotes the tiles
-   * leaving the near set.
-   */
-  setMeshBand(end) {
-    const inner = LOD_BANDS[LOD_BANDS.length - 2]
-    if (end > MESH_BAND_MAX) {
-      throw new Error(`Trees: a ${end} m mesh band exceeds the ${MESH_BAND_MAX} m the meshes were sized for`)
-    }
-    if (end < inner) throw new Error(`Trees: a ${end} m mesh band falls inside the ${inner} m LOD0 band`)
-    this.lodBands[this.lodBands.length - 1] = end
-    this._bands()
-    this.nearSq = this._near(end)
-    this.walkAll = true
-  }
-
-  /**
-   * The battery's `treeLod0` row. Off, the holed LOD0 tier claims nothing and the solid LOD1 art takes its distances; with the mesh band
-   * also pulled in to LOD0's edge (`treeLod1Far`), LOD1 draws only where LOD0 did and everything past it is a card.
-   */
+  /** On, the holed LOD0 tier draws inside 8 m on the cutout program; off, as shipped, LOD1 takes its distances. */
   setLod0(on) {
     this.lod0Off = !on
     this._bands()
-    this.walkAll = true
   }
 
-  /** The battery's `treeLod1Far` row. Off, the mesh band ends at LOD0's edge. */
-  setLod1Far(on) {
-    this.setMeshBand(LOD_BANDS[LOD_BANDS.length - (on ? 1 : 2)])
+  /** The battery's `treeLod2` row. Off, the far card starts where LOD1 ends. */
+  setLod2(on) {
+    this.lod2Off = !on
+    this._bands()
   }
 
-  /** The tier walk's squared band edges, from `lodBands` and `lod0Off`. */
-  _bands() {
-    const last = this.lodBands.length - 1
-    this.bandSq = Float32Array.from(this.lodBands, (b) => b * b)
-    this.bandSqOut = Float32Array.from(this.lodBands, (b) => (b * (1 + LOD_HYSTERESIS)) ** 2)
-    if (this.lod0Off) this.bandSq[0] = this.bandSqOut[0] = 0
-    // A band with no width gets no dead band: the hysteresis shell past its edge would hold instances, and the tier's draws, on a band that is off.
-    else if (this.lodBands[last] === this.lodBands[last - 1]) this.bandSqOut[last] = this.bandSq[last]
+  /** The battery's `treeSolid` row. Off, LOD1 and LOD2 draw in their twins: the same picture on a program with the dissolve's discard in it, which is what the solid program is measured against. */
+  setSolid(on) {
+    this.batch.setAllTwin(!on)
+  }
+
+  /** The atlas holds the single cards from here on, so LOD2 may draw them. `fillCards` calls it; a headless caller with no bake to wait for calls it to stand the shipped ladder. */
+  cardsReady() {
+    this.cardsIn = true
+    this._bands()
   }
 
   /**
-   * The near set is the tiles `update` is willing to re-tier at all, and it is
-   * the mesh band plus a margin -- or NOTHING when `cardsOnly` is set, which is
-   * what makes that switch a one-line change rather than a second tier walk.
+   * The tier walk's squared band edges, and the near set: the tiles `update` is willing to re-tier at all, which is the widest band plus a margin -- or NOTHING when `cardsOnly` is set, which is what makes that switch a one-line change rather than a second tier walk.
    */
-  _near(end) {
-    return this.cardsOnly ? 0 : (end + NEAR_MARGIN) ** 2
+  _bands() {
+    this.bandSq = Float32Array.from(this.lodBands, (b) => b * b)
+    this.bandSqOut = Float32Array.from(this.lodBands, (b) => (b * (1 + LOD_HYSTERESIS)) ** 2)
+    // A tier that is off claims nothing: no band, and no hysteresis shell to hold instances and the tier's draws on it.
+    if (this.lod0Off) this.bandSq[0] = this.bandSqOut[0] = 0
+    if (this.lod2Off || !this.cardsIn) this.bandSq[2] = this.bandSqOut[2] = 0
+    this.nearSq = this.cardsOnly ? 0 : (Math.sqrt(Math.max(...this.bandSq)) + NEAR_MARGIN) ** 2
+    this.walkAll = true
   }
 
   /**
    * Draw the whole forest as billboards. The battery's `treeMeshes` row.
    *
    * A DIAGNOSTIC, NOT A QUALITY SETTING -- every tree you can touch becomes a
-   * spun triangle. What it isolates is the two mesh tiers' share of the bill,
-   * which is 85 instances carrying 85% of the layer's shaded area, against a
-   * card ring that can then be swept through the reach and falloff rows without
-   * the near meshes underneath it moving.
+   * spun triangle. What it isolates is the near tiers' share of the bill
+   * against a card ring that can then be swept through the reach and falloff
+   * rows without the near tiers underneath it moving.
    *
    * Zeroing the near radius is the whole switch: `update` demotes every tile
    * that leaves the near set, and with the set empty that path runs once for
-   * each tile and then the tier walk is never reached. The four LOD0 and four
-   * LOD1 meshes end the frame at zero instances, and three.js returns out of
-   * `renderInstances` before the draw -- so this is 8 fewer calls an eye rather
-   * than 8 empty ones. Turning it back on re-tiers through the same
+   * each tile and then the tier walk is never reached. The near tiers' meshes
+   * end the frame empty and hidden (PropMeshes). Turning it back on re-tiers through the same
    * `_crossFade` every band crossing uses, so the meshes dissolve back in.
    */
   setCardsOnly(on) {
     this.cardsOnly = !!on
-    this.nearSq = this._near(this.lodBands[this.lodBands.length - 1])
-    this.walkAll = true
+    this._bands()
   }
 
   /**
    * Turn the leaf CUTOUT off. The battery's `treeCutout` row.
    *
-   * A tree is mostly alpha: every foliage card and every billboard is a
-   * rectangle whose silhouette exists only in the texture's alpha, rejected per
-   * fragment by `alphaTest`. Off, the cards draw as solid rectangles -- which
-   * looks like nothing at all, and is the point: it prices the cutout.
-   *
-   * WHAT THE A/B ACTUALLY MEASURES IS THREE THINGS. The reject itself goes
-   * away; so does the transparency, so an opaque card writes depth over its
-   * whole rectangle, a near tree starts occluding the forest behind it and the
-   * layer's overdraw collapses; and so does EVERY `discard` in the program --
-   * the dissolve's (FADE_FRAGMENT) and the near tier's hem fray are compiled
-   * out along with the alpha test's, so this is the one state in which a
-   * tiler's early depth reject (Adreno's LRZ) is on for the tree draws.
-   * Alpha-to-coverage would not get there: Qualcomm lists it beside `discard`
-   * as disabling LRZ for the draw. So "off" is the UPPER BOUND on what any
-   * discard-free scheme could win; a layer that gains nothing here has nothing
-   * to gain from one.
+   * Off, no tree program has a `discard` left: the far card (and LOD0, where it is on) loses its alpha test, hem fray and dissolve and draws its whole triangle, and the twins lose their dissolve. LOD1 and LOD2 ship that way already, so what the row prices is the far card's cutout: the reject, and the early depth reject (Adreno's LRZ) a discard anywhere in the program turns off for the draw. Alpha-to-coverage would not get there: Qualcomm lists it beside `discard` as disabling LRZ.
    *
    * Recompiles rather than setting the threshold to zero -- three keys
    * USE_ALPHATEST off `alphaTest > 0`, so this really does remove the
    * instruction. Expect a one-off hitch on the frame you press it, as with wind.
    */
   setCutout(on) {
-    this.material.alphaTest = on ? this.shippedAlphaTest : 0
-    this.material.userData.noDiscard = !on
-    this.material.needsUpdate = true
+    const { cutout, fade } = this.materials
+    cutout.alphaTest = on ? this.shippedAlphaTest : 0
+    cutout.userData.noDiscard = fade.userData.noDiscard = !on
+    cutout.needsUpdate = fade.needsUpdate = true
   }
 
   /**
@@ -1279,9 +1259,8 @@ export class Trees {
    * sized to the boot share would overflow at a steeper one. It is a matrix
    * buffer's worth of memory and nothing else.
    *
-   * THE FINER TIERS ARE SIZED FROM THEIR OWN DISC at the furthest out
-   * `setMeshBand` may push them, at FULL density, pushed out by the hysteresis
-   * and then multiplied by four. The disc is the honest bound
+   * THE FINER TIERS ARE SIZED FROM THEIR OWN DISC at FULL density, pushed out
+   * by the hysteresis and then multiplied by four. The disc is the honest bound
    * rather than the annulus: the ellipsoid bands are widest where they meet the
    * ground (see Y_SQUASH), so a horizontal section can never hold more than the
    * flat disc of the same radius. The 4x on top is for the terrain being lumpy
@@ -1295,9 +1274,7 @@ export class Trees {
         caps.push(Math.ceil(this.maxInstances / this.variantCount) + 1024)
         continue
       }
-      // Only the LAST mesh band moves, so only it is sized for the ceiling.
-      const movable = t === this.lodBands.length - 1
-      const r = (movable ? Math.max(this.lodBands[t], MESH_BAND_MAX) : this.lodBands[t]) * (1 + LOD_HYSTERESIS)
+      const r = this.lodBands[t] * (1 + LOD_HYSTERESIS)
       const inBand = Math.PI * r * r * this.density
       caps.push(Math.max(64, Math.ceil((inBand / this.variantCount) * 4)))
     }
@@ -2588,7 +2565,8 @@ export class Trees {
     if (this.fades.length >= FADE_MAX_INFLIGHT) return
     if (this.freeCount <= FADE_POOL_RESERVE) return
     const geo = this.tierIds[oldTier][variant]
-    if (this.batch.roomAt(geo) <= FADE_MESH_RESERVE) return
+    if (this.batch.fadeRoomAt(geo) <= FADE_MESH_RESERVE) return
+    if (this.batch.fadeRoomAt(this.tierIds[this.tierAt[i]][variant]) <= FADE_MESH_RESERVE) return
 
     const dup = this.free[--this.freeCount]
     // Composed for the tier the ghost wears, not copied: a clump card and a
@@ -2600,9 +2578,10 @@ export class Trees {
     // below is safe to stamp after it.
     this.batch.getColorAt(i, this._c)
     this.batch.setColorAt(dup, this._c)
+    // Timed before it is shown, so the ghost goes straight into the mesh that draws its tier's fades.
     this.batch.setGeometryIdAt(dup, geo)
-    this.batch.setVisibleAt(dup, true)
     setPropFadeTimerAt(this.batch, dup, now, false)
+    this.batch.setVisibleAt(dup, true)
     setPropFadeTimerAt(this.batch, i, now, true)
 
     const tris = this.tierTris[oldTier][variant]
@@ -2723,6 +2702,7 @@ export class Trees {
       if (mine.length !== CLUMP_VARIANTS) throw new Error(`Trees.fillCards: ${v.species} has ${mine.length} clump pictures, not ${CLUMP_VARIANTS}`)
       for (const c of mine) this.litterCards.setPixels(this.clumpPicture[vi][c.variant], c.pixels)
     })
+    this.cardsReady()
   }
 
   /**
@@ -2746,7 +2726,7 @@ export class Trees {
    * still has leaves in it.
    *
    * The roll is per instance and hashes the tree's own root position, so it is
-   * stable across all three tiers -- a tier swap moves the instance between
+   * stable across the tiers -- a tier swap moves the instance between
    * meshes and never touches its matrix -- so a tree does not change its snow
    * load when it changes LOD.
    */
@@ -2773,10 +2753,11 @@ export class Trees {
       fullRadius: this.fullRadius,
       radius: this.radius,
       falloff: this.falloff,
-      meshBand: this.lodBands[this.lodBands.length - 1],
       cardsOnly: this.cardsOnly,
       lod0: !this.lod0Off,
-      cutout: this.material.alphaTest > 0,
+      lod2: !this.lod2Off && this.cardsIn,
+      solid: !this.batch.allTwin,
+      cutout: this.materials.cutout.alphaTest > 0,
       tiers: Array.from(this.tierN),
       farClumps: this.farClumps,
       bankKB: Math.round(this.bank.bytes / 1024),
@@ -2792,7 +2773,7 @@ export class Trees {
     // The arena OWNS the bank's geometries -- an InstancedMesh draws the object
     // it was handed rather than a copy -- so disposing it disposes them.
     this.batch.dispose()
-    this.material.dispose()
+    for (const material of Object.values(this.materials)) material.dispose()
   }
 }
 

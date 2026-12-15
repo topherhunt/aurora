@@ -12,7 +12,7 @@
 
 import THREE from '../src/three-instance.js'
 import { Bones, bonesBankFrom } from '../src/v2/render/bones.js'
-import { BURIED, BoneDrakes, DOWN_S, DOZE_S, DRAKE_URL, LEG_S, LIVE, RESTS, RING_PER_M, TURN_RATE, WAKE_M, liftFor, overworld, sleepTint, wakeBit } from '../src/v2/render/bone-drakes.js'
+import { BURIED, BoneDrakes, DOWN_S, DOZE_S, DRAKE_URL, LEG_S, LIVE, RESTS, RING_PER_M, STANDING, TURN_RATE, WAKE_M, liftFor, overworld, sleepTint, wakeBit } from '../src/v2/render/bone-drakes.js'
 import { GLOW, glowOf } from '../src/v2/render/body-glow.js'
 import { GEMS } from '../src/v2/caves/veins.js'
 import { boneSites, caveWorld } from '../src/v2/render/cave-bones.js'
@@ -28,6 +28,8 @@ import { Loot } from '../src/v2/loot.js'
 import { swing } from '../src/sim/score.js'
 import { readShippedLadder } from './lib/gen-prop-node.mjs'
 import { readGlb } from '../tools/creatures/apply-rig-edit.mjs'
+import { shapeAt } from '../src/v2/walk.js'
+import { restVertices } from './lib/creature-rest.mjs'
 
 setPuppetMode('skinned')
 
@@ -360,11 +362,13 @@ console.log('\nlured, fed and following')
   check(pc.live === null && Math.abs(pc.home.x - last[2]) < 1e-9 && Math.abs(pc.home.z - last[4]) < 1e-9, `a peer that hears nothing for ${LIVE.staleS} s lets it go where it was last told of`, `${pc.live && pc.live.mode}`)
 }
 {
-  // A wall of rock 3 m high and 14 m long across her way: it goes round, its body (as wide as its path's capsule) never a hand's breadth into it.
+  // A wall of rock 3 m high and 14 m long across her way: it goes round, its body (as wide as its path's capsule) never a hand's breadth into it. The drakes' bodies are in the walk it plans on, its own passed over.
   const ld = make(drakes.loot)
   let t = 8000
   ld.update(DT, t, WATCH, 1)
   const lc = ld.drakes.get(home.key)
+  const layer = ld.bodiesOf(ld.world)
+  WALK.obstacleAt = (x, z, out, skip) => layer.bodyAt(x, z, 0.15, out, skip)
   const me = { x: lc.x + 12, y: H + 1.6, z: lc.z }
   Object.assign(wall, { x0: lc.x + 5, x1: lc.x + 6, z0: lc.z - 7, z1: lc.z + 7 })
   const opts = { lures: [{ kind: 'ruby', x: me.x + 1, y: H + 1.2, z: me.z, by: null }], feed: () => ({}) }
@@ -381,6 +385,30 @@ console.log('\nlured, fed and following')
   check(inside === 0 && wide > 7 && gap < LIVE.snoutM + 0.2, 'round a wall across her way by its path, and up to her', `${gap.toFixed(2)} m snout to her, ${wide.toFixed(1)} m out round the wall, ${inside} frames in it`)
   check(S.plans > 0 && S.ms / S.plans < 20, 'its plans are cheap', `${S.plans} plans, ${(S.ms / S.plans).toFixed(2)} ms and ${(S.frames / S.plans).toFixed(0)} frames each, ${(S.probes / S.plans).toFixed(0)} cells read`)
   Object.assign(wall, { x0: 0, x1: 0, z0: 0, z1: 0 })
+  WALK.obstacleAt = () => null
+}
+
+console.log('\nin her way')
+{
+  // The shipped mesh at bind, head on +x: its standing shape holds haunch to head and leaves the thin tail out.
+  const o = { x: 0, z: 0, r: 0 }
+  let trunk = 0, trunkIn = 0, tail = 0, tailIn = 0
+  for (const [x, , z] of restVertices(new URL(`../public/${DRAKE_URL}`, import.meta.url)).vertices) {
+    const inside = shapeAt(x, z, 0, 0, 0, 1, STANDING, 0, o) !== null
+    if (x >= -0.1 && x < 0.35) { trunk++; trunkIn += inside }
+    if (x < -0.4) { tail++; tailIn += inside }
+  }
+  check(trunkIn >= 0.97 * trunk && tail > 0 && tailIn === 0, 'standing, the shipped body is in its shape and its tail tip is not', `${trunkIn}/${trunk} trunk, ${tailIn}/${tail} tail vertices`)
+  const bd = make()
+  run(bd, 0, 0.1, FAR, 1)
+  const d = [...bd.drakes.values()][0], layer = bd.bodiesOf(bd.world)
+  // Back along its length by 0.35 of it: inside the stand-in's rest box, past the standing shape's haunch.
+  const along = (f, side = 0) => [d.x + d.k * (f * Math.cos(d.heading) + side * Math.sin(d.heading)), d.z + d.k * (side * Math.cos(d.heading) - f * Math.sin(d.heading))]
+  const at = (p, skip = null, walk = undefined) => layer.bodyAt(p[0], p[1], 0, o, skip, walk) !== null
+  check(at(along(0)) && at(along(-0.35)) && !at(along(0, 0.3)) && !at(along(0.6)), 'asleep, its rest pose turns her, and not a step past it')
+  check(!at(along(0), d) && !bd.bodiesOf(null).bodyAt(d.x, d.z, 0, o) && !at(along(0), null, { level: () => false }), 'not for itself, another world, or another floor')
+  d.rise = 1
+  check(at(along(0.4)) && !at(along(-0.35)), 'standing, its body from haunch to head turns her, and its tail does not')
 }
 
 console.log('\nin caves')

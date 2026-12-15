@@ -733,3 +733,19 @@ export class Puppet {
     this._apply()
   }
 }
+
+/** The bounding box, in its own units, of `asset` (loadSkinnedAsset's) at the top of `clip`, off a throwaway puppet. */
+export function poseBox(asset, clip) {
+  const flat = new THREE.MeshBasicMaterial()
+  const p = new Puppet(asset, { plain: flat, in: flat, out: flat, uCut: { value: 1 } }, {})
+  p.show(0)
+  p.play(clip)
+  p.step(0)
+  p.group.updateMatrixWorld(true)
+  p.meshes[0].computeBoundingBox()
+  const box = p.meshes[0].boundingBox.clone()
+  p.release()
+  p.skeleton.dispose()
+  flat.dispose()
+  return box
+}

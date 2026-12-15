@@ -1311,7 +1311,7 @@ const leafThroughApply = (through) => /* glsl */ `
 // is also the whole of its GPU saving, and it is a FILL saving rather than a
 // vertex one -- the spin is a 2D complex multiply on four vertices, nothing next
 // to what a bed of alpha-tested cards costs per pixel.
-function billboardVertex(grow, spin = true, tilt = null) {
+function billboardVertex(grow, spin = true, tilt = null, mirror = false) {
   // The pitch half of a spherical billboard, for the layers that ask for it:
   // the card turns about its base to FACE the eye by `amount` of the eye's
   // elevation, which from above means its top leans away and its picture
@@ -1377,11 +1377,25 @@ ${spin ? spinBody : ''}
       // just thrown away, decides whether this card reads its picture
       // backwards. Stable per instance -- it does not flicker as the camera
       // moves -- and it doubles the number of distinct silhouettes in the bed
-      // without a second bake or a second layer.
-      if ( bbA.x < 0.0 ) vUvProj.x = 1.0 - vUvProj.x;
+      // without a second bake or a second layer. Under 'mirror' the geometry
+      // has already turned over with its picture (BILLBOARD_MIRROR_VERTEX).
+      ${mirror ? '' : 'if ( bbA.x < 0.0 ) vUvProj.x = 1.0 - vUvProj.x;'}
     }
   }`
 }
+
+// 'billboardMirror': the same yaw bit turns the card's GEOMETRY over instead of its u, so a card that is not symmetric about u = 0.5 (a fitted cutout) keeps its outline on its picture; a symmetric one looks as the u-flip left it. Emitted before the wind, whose sway is written into the card's x and must not turn over with it. A negative instance scale is not a substitute: the spin reads the instance's +X as its yaw.
+const BILLBOARD_MIRROR_VERTEX = /* glsl */ `
+  if ( propSpun > 0.0 ) {
+    vec4 bmAxis = vec4( 1.0, 0.0, 0.0, 0.0 );
+    #ifdef USE_BATCHING
+      bmAxis = batchingMatrix * bmAxis;
+    #endif
+    #ifdef USE_INSTANCING
+      bmAxis = instanceMatrix * bmAxis;
+    #endif
+    if ( ( modelMatrix * bmAxis ).x < 0.0 ) transformed.x = -transformed.x;
+  }`
 
 // ---------------------------------------------------------------------------
 // DISSOLVE: a prop appears and disappears by fading, not by popping.
@@ -2120,12 +2134,12 @@ const STRIP_SAMPLE = /* glsl */ `
 // only by a fraction so the front still visibly arrives.
 //
 // THE DISTANCE RAMP IS THE WHOLE COST CONTROL, and a ramp rather than a tier
-// test on purpose. Sway is not meant to read past ~100 m, and for the forest
-// that line falls exactly on trees.js LOD_BANDS[2] where the billboard tier
-// starts -- so gating on the tier looks obvious and is wrong. A tier swap is
+// test on purpose. Sway is not meant to read past ~100 m, and the forest's
+// tiers change well inside that (trees.js LOD_BANDS) -- so gating on the tier
+// looks obvious and is wrong. A tier swap is
 // CROSS-DISSOLVED over PROP_FADE_SECONDS with both tiers at the same matrix, so
-// gating on tier would make the departing crossed card sway while the arriving
-// billboard stands still, as a double image, every time a tree crosses 100 m.
+// gating on tier would make the departing half sway while the arriving one
+// stands still, as a double image, every time a tree crosses a band.
 // Amplitude off the root's DISTANCE gives both halves the same number from the
 // same root, so the dissolve stays coherent for free -- and it generalises where
 // a tier test would not: ferns draw to 90 m and grass to 70, so those beds are
@@ -2549,6 +2563,7 @@ export function createPropMaterial(
     billboardGrow = null, billboardSpin = true, instancedFade = false, wind = null,
     side = THREE.DoubleSide, bump = false, seasons = false, hemFray = null,
     layerShift = false, billboardTilt = null, leafThrough = 0, billboardFacing = false, meshGain = false,
+    billboardMirror = false,
   } = {}
 ) {
   const billboards = billboardLayers && billboardLayers.length ? Array.from(billboardLayers) : null
@@ -2582,6 +2597,9 @@ export function createPropMaterial(
     throw new Error('createPropMaterial: billboardFacing needs spun billboardLayers to light')
   }
   if (meshGain && !billboardFacing) throw new Error('createPropMaterial: meshGain tells meshes from cards by billboardFacing\'s vPropSpun')
+  if (billboardMirror && (!billboardSpin || !billboards)) {
+    throw new Error('createPropMaterial: billboardMirror needs spun billboardLayers to turn over')
+  }
   if (billboardGrow) {
     if (!billboards) {
       throw new Error('createPropMaterial: billboardGrow needs billboardLayers to grow')
@@ -2718,10 +2736,11 @@ export function createPropMaterial(
         vUvProj = uvProj;
         ${billboardFacing ? 'vPropSpun = propSpun;' : ''}
         ${hemFray ? HEM_FRAY_GLSL.vertexBegin : ''}
+        ${billboardMirror ? BILLBOARD_MIRROR_VERTEX : ''}
         vec3 propObjPos = transformed;
         ${FADE_VERTEX}
         ${windSpec && windCompiled ? windVertex(windSpec, { strip: stripTiling, cards: !!billboards }) : ''}
-        ${billboards ? billboardVertex(billboardGrow, billboardSpin, billboardTilt) : ''}
+        ${billboards ? billboardVertex(billboardGrow, billboardSpin, billboardTilt, billboardMirror) : ''}
         ${stripTiling ? STRIP_VERTEX : ''}`
       )
       .replace(
@@ -2817,9 +2836,10 @@ export function createPropMaterial(
   // material that is already built. `userData.noDiscard` compiles FADE_FRAGMENT
   // and the hem fray out, which with alphaTest 0 leaves a program with NO
   // discard at all -- the only state in which a tiler's early depth reject is
-  // on for these draws. A diagnostic: mid-dissolve instances draw solid and the
-  // frayed edge draws square while it holds. Strip tiling's discards are the
-  // tiling itself and are not gated; no strip material sets the flag.
+  // on for these draws. A fade timer is ignored by such a program, so whoever
+  // sets the flag draws its dissolves elsewhere (trees.js THE SOLID PROGRAM).
+  // Strip tiling's discards are the tiling itself and are not gated; no strip
+  // material sets the flag.
   //
   // `side` is NOT here and must not be: three keys DOUBLE_SIDED and FLIP_SIDED
   // itself (WebGLPrograms.getProgramCacheKey), and a second copy would only be
@@ -2831,7 +2851,7 @@ export function createPropMaterial(
     : ''
   const hemKey = hemFray ? hemFrayKey(hemFray) : ''
   const tiltKey = billboardTilt ? `-tilt${billboardTilt.amount}.${billboardTilt.layers[0]}.${billboardTilt.layers[1]}` : ''
-  const key = `prop-moss-v6${vertexColors ? '-vc' : ''}${billboards ? `-bb${billboards.join('.')}` : ''}${billboardSpin ? '' : '-nospin'}${tiltKey}${stripTiling ? '-strip' : ''}${growKey}${instancedFade ? '-ifade' : ''}${layerShift ? '-lshift' : ''}${bump ? '-bump' : ''}${seasons ? '-seasons' : ''}${hemKey}${leafThrough ? `-leaf${leafThrough}` : ''}${billboardFacing ? '-facing' : ''}${meshGain ? '-mgain' : ''}`
+  const key = `prop-moss-v6${vertexColors ? '-vc' : ''}${billboards ? `-bb${billboards.join('.')}` : ''}${billboardSpin ? '' : '-nospin'}${tiltKey}${stripTiling ? '-strip' : ''}${growKey}${instancedFade ? '-ifade' : ''}${layerShift ? '-lshift' : ''}${bump ? '-bump' : ''}${seasons ? '-seasons' : ''}${hemKey}${leafThrough ? `-leaf${leafThrough}` : ''}${billboardFacing ? '-facing' : ''}${meshGain ? '-mgain' : ''}${billboardMirror ? '-mirror' : ''}`
   material.customProgramCacheKey = () =>
     `${key}${windSpec && !windCompiled ? '-nowind' : ''}${material.userData.noDiscard ? '-nodiscard' : ''}`
 

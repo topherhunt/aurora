@@ -8,10 +8,11 @@ import { columnAt } from '../caves/props.js'
 import { reliefAt } from '../caves/graph.js'
 import { place } from '../loot.js'
 import { RING_PER_M } from './bone-drakes.js'
-import { SKELETON_LENGTH } from './bones.js'
+import { RIBCAGE, SKELETON_LENGTH } from './bones.js'
 import { wet } from './stalkers.js'
 import { CaveWalk } from '../caves/walk.js'
 import { Pather } from '../pathing.js'
+import { shapeAt } from '../walk.js'
 
 const PER_CAVE = 3
 // Spots tried in a room for one kind.
@@ -54,6 +55,19 @@ export function boneSites(plan) {
     }
   }
   return sites
+}
+
+/** The skeletons a cave lays (boneSites' rows that are no drake's) as a body layer of its walk (CaveWalk.addBody), each its ribcage; `bank` the bones' mesh bank. */
+export function caveRibs(rows, bank, oy) {
+  const v = bank.variants.find((b) => b.kind === 'skeleton')
+  if (v === undefined) throw new Error('caveRibs: the bones\' bank has no skeleton')
+  const ribs = rows.map((b) => ({ x: b.x, y: b.y + oy, z: b.z, yaw: b.yaw, k: b.length / v.long }))
+  return {
+    bodyAt(x, z, pad, out, skip, walk) {
+      for (const b of ribs) if (walk.level(b.y, b.y + v.height * b.k) && shapeAt(x, z, b.x, b.z, b.yaw, b.k, RIBCAGE, pad, out) !== null) return out
+      return null
+    },
+  }
 }
 
 // A spot in room n clear for one, its length shrinking from `size` of the span to the least over the tries; or null.

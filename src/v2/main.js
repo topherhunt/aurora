@@ -102,7 +102,7 @@ import { Sheets } from './render/sheets.js'
 import { TREAT, Treats, doorOnRay, nightOf } from './treats.js'
 import { Giants } from './render/giants.js'
 import { BoneDrakes, overworld as drakeOverworld } from './render/bone-drakes.js'
-import { boneSites, caveWorld as drakeCave } from './render/cave-bones.js'
+import { boneSites, caveRibs, caveWorld as drakeCave } from './render/cave-bones.js'
 import { COAT_BASE, DREAPER, Dreapers } from './render/dreapers.js'
 import { Ambush } from './render/ambush.js'
 import { Lithians } from './render/lithians.js'
@@ -1958,7 +1958,7 @@ const QUEST_TOGGLE_ROWS = [
 ]
 
 // Toggles the perf-trace battery drives (perf-suite.js) that have no cell on the panel: one per animal species under the `animals` row, the parts of `townsfolk` and `litter`, the A/B rows (off applies the experiment the key names), and `world` (the scene's render hooks beside `questToggles`).
-const TRACE_ONLY_ROWS = ['world', 'terrainStipple', 'terrainFlat', 'terrainSort', 'terrainLast', 'treeClumps', 'treeMeshes', 'treeCutout', 'treeLod0', 'treeLod1Far', 'msaa4', 'msaa0','fish', 'frogs', 'crabs', 'butterflies', 'grasshoppers', 'fireflies', 'spiders', 'wildlife', 'snowmen', 'leafkin', 'dragons', 'townsPeople', 'townsStriders', 'townsFires', 'cardsHalf', 'litterHalf', 'litterDiscard', 'grassHalf', 'grassDiscard', 'litterPebbles', 'litterSticks', 'litterMushrooms', 'litterDeadwood', 'litterBones'].map((key) => ({ key, text: key }))
+const TRACE_ONLY_ROWS = ['world', 'terrainStipple', 'terrainFlat', 'terrainSort', 'terrainLast', 'treeClumps', 'treeMeshes', 'treeCutout', 'treeSolid', 'treeLod2', 'msaa4', 'msaa0','fish', 'frogs', 'crabs', 'butterflies', 'grasshoppers', 'fireflies', 'spiders', 'wildlife', 'snowmen', 'leafkin', 'dragons', 'townsPeople', 'townsStriders', 'townsFires', 'cardsHalf', 'litterHalf', 'litterDiscard', 'grassHalf', 'grassDiscard', 'litterPebbles', 'litterSticks', 'litterMushrooms', 'litterDeadwood', 'litterBones'].map((key) => ({ key, text: key }))
 
 // The ground's renderOrder: after every opaque layer at 0, before the boat lids' depth mask (900, boats.js), which must follow all it masks, and the sky (950).
 const GROUND_ORDER = 800
@@ -1994,13 +1994,14 @@ function applyQuestToggle(key) {
     // Off, the ground draws where its program sorts, first in the frame, and is shaded under every prop.
     case 'terrainLast': terrain.batch.renderOrder = enabled ? GROUND_ORDER : 0; break
     case 'treeClumps': trees.setClumps(enabled); break
-    // Off, the two mesh tiers draw as cards: the saving is the near meshes' share of the trees.
+    // Off, the near tiers draw as far cards: the saving is the near tiers' share of the trees.
     case 'treeMeshes': trees.setCardsOnly(!enabled); break
-    // Off, every tree card and leaf is a solid rectangle with no discard in its program: the most any discard-free tree could save.
+    // Off, the far cards are whole triangles and no tree program has a discard: what the far card's cutout costs.
     case 'treeCutout': trees.setCutout(enabled); break
-    // Off, the solid LOD1 art draws at LOD0's distances; with `treeLod1Far` off as well, only there, and cards past it.
-    case 'treeLod0': trees.setLod0(enabled); break
-    case 'treeLod1Far': trees.setLod1Far(enabled); break
+    // Off, LOD1 and LOD2 draw on the program their dissolves use: the cost the solid program avoids, negated.
+    case 'treeSolid': trees.setSolid(enabled); break
+    // Off, the far card starts at LOD1's edge.
+    case 'treeLod2': trees.setLod2(enabled); break
     // Off, the XR target is rebuilt at 4 samples (three's own count) or at none. Read from both rows, since the battery flips one off and the other
     // back on in the same frame, in either order.
     case 'msaa4': case 'msaa0': xrMsaa.ask = !renderer.xr.isPresenting ? null : !questToggles.msaa0 ? 0 : !questToggles.msaa4 ? 4 : XR_SAMPLES; break
@@ -4557,7 +4558,7 @@ const questToggles = {
   teleport: true, standHeight: true,
   world: true,
   // Trace-only A/B rows: true is the world as it ships.
-  terrainStipple: true, terrainFlat: true, terrainSort: true, terrainLast: true, treeClumps: true, treeMeshes: true, treeCutout: true, treeLod0: true, treeLod1Far: true, msaa4: true, msaa0: true,
+  terrainStipple: true, terrainFlat: true, terrainSort: true, terrainLast: true, treeClumps: true, treeMeshes: true, treeCutout: true, treeSolid: true, treeLod2: true, msaa4: true, msaa0: true,
 }
 // `world` off draws the dome and what rides on her rig and nothing else, whichever layer added it and whatever its update
 // sets: every other top-level object is hidden for the length of each render of the scene. A row's own switch can miss
@@ -5654,8 +5655,8 @@ function buildCave(sys, door, from = null) {
   caveWorker.postMessage({ id, seed: sys.seed, graph: plan.graph, lights: plan.lights, from: { x: at.x, y: at.y, z: at.z } })
   const room = new CaveRoom(plan, CAVE_OY, lighting, caveStone, caveGrain, propTextures, sky.uniforms)
   room.probe.exclude(...worldProbe.hidden)
-  const boneSpots = boneSites(plan)
-  room.layBones(boneSpots.filter((s) => !s.drake), bones.bank)
+  const boneSpots = boneSites(plan), skeletonSpots = boneSpots.filter((s) => !s.drake)
+  room.layBones(skeletonSpots, bones.bank)
   // The cave spiders are the woods' shipped spider, drawn once it lands.
   shippedSpider().then((asset) => { if (caveBuild !== null && caveBuild.room === room) room.spiders.setAsset(asset) }).catch(reportRuntimeError)
   // The veins are the items they yield, drawn once those have landed.
@@ -5664,7 +5665,7 @@ function buildCave(sys, door, from = null) {
   chalkStones.setRoom(room)
   caveCaps.setRoom(room)
   chalkShown = -1
-  caveBuild = { sys, plan, planMs, room, veins: veinsOf(room), near: null, nearIn: null, drakes: drakeCave(plan, CAVE_OY, boneSpots, (s) => room.rockColour(s.x, s.y, s.z)) }
+  caveBuild = { sys, plan, planMs, room, veins: veinsOf(room), near: null, nearIn: null, drakes: drakeCave(plan, CAVE_OY, boneSpots, (s) => room.rockColour(s.x, s.y, s.z)), ribs: caveRibs(skeletonSpots, bones.bank, CAVE_OY) }
   caveBuild.near = new Promise((resolve) => { caveBuild.nearIn = resolve })
   room.setMined(minedOf(sys.seed, caveBuild.veins))
   const build = caveBuild
@@ -5827,6 +5828,9 @@ async function openCave(sys, door, back, at = null) {
   if (doorway !== way) return false
   const tNear = performance.now()
   const inner = new CaveWalk(plan.field, plan.graph, plan.props.obstacles, CAVE_OY)
+  inner.addBody(caveBuild.ribs)
+  inner.addBody(lithians)
+  if (boneDrakes) inner.addBody(boneDrakes.bodiesOf(caveBuild.drakes))
   scene.add(room.group)
   caveBroken.clear()
   cavePart('dreapers', () => dreapers.setCave(room), () => dreapers.setCave(null))
@@ -6594,10 +6598,10 @@ async function buildRoom(room, at) {
   // shadow lookup is worth. Skipping this is a visible failure -- the trees
   // would be the one surface the night lift never reaches.
   // The cacheKey MUST differ from the ferns' below. three keys its program cache
-  // on it, and these two materials compile DIFFERENT shader source -- the tree
-  // material's uBillboardLayers is four long, the ferns' is one -- so sharing a
-  // key would hand one of them the other's program.
-  lighting.patch(trees.material, { mode: 'vertex', cacheKey: 'v2-tree-bb', torchFlat: true, liftAlbedo: TREE_LIFT })
+  // on it, and these materials compile DIFFERENT shader source -- the trees'
+  // uBillboardLayers is four long, the ferns' is one -- so sharing a
+  // key would hand one of them the other's program. The trees' three differ in their own keys (material.js).
+  for (const material of Object.values(trees.materials)) lighting.patch(material, { mode: 'vertex', cacheKey: 'v2-tree-bb', torchFlat: true, liftAlbedo: TREE_LIFT })
   // So a tree and the ground it stands on cross the snow line together.
   trees.syncSnowLine(layers)
   trees.place(spawn.x, spawn.z)
@@ -6803,6 +6807,7 @@ async function buildRoom(room, at) {
   bones = new Bones(scene, height, waterSurfaces, layers, { seed, bank: await banks.bones, none: !!room.village, bounds, cards: litterCards })
   for (const m of bones.materials) lighting.patch(m, { mode: 'vertex', cacheKey: 'v2-gen-prop' })
   bones.place(spawn.x, spawn.z)
+  walk.addBody(bones)
   bones.bakeCards(renderer)
   const bs = bones.stats
   console.log(
@@ -7012,6 +7017,7 @@ async function buildRoom(room, at) {
   // The bone drakes asleep on half the dry skeleton sites (render/bone-drakes.js).
   drakeWorld = drakeOverworld(bones, height, waterSurfaces, walk)
   boneDrakes = new BoneDrakes(scene, { world: drakeWorld, cards: litterCards, loot })
+  walk.addBody(boneDrakes.bodiesOf(drakeWorld))
   for (const m of boneDrakes.materials) lighting.patch(m, { mode: 'vertex', cacheKey: 'v2-bone-drakes' })
   creatureNet.add(boneDrakes, ['bd'])
   boneDrakes.ready.then(() => { if (build === roomBuild) boneDrakes.bakeCards(renderer) })

@@ -2,7 +2,7 @@
 //
 //   node scripts/check-strider-far.mjs
 //
-// What can go wrong without throwing: a far body stepped every frame again (the cost this exists to cut); a card that stops short of the step's spot and jumps there each second (the pool's reach shorter than the beat); a card and a pose that part, so a body taken near pops; a near body stepped once a second.
+// What can go wrong without throwing: a far body stepped every frame again (the cost this exists to cut); a card that stops short of the step's spot and jumps there each second (the pool's reach shorter than the beat); a card and a pose that part, so a body taken near pops; a near body stepped once a second; a dozing puppet a beat behind the score, stalling as it dozes off, or snapping round once a beat.
 
 import * as THREE from 'three'
 import { getPropClock, setPropClock } from '../src/material.js'
@@ -118,7 +118,7 @@ console.log('a far calm strider')
     most = Math.max(most, far.pose.z - before)
     was = c
   }
-  check(far.steps.length >= 3 && far.steps.length <= 5 && far.steps.every((dt) => Math.abs(dt - G) < 2 * DT), 'is stepped once a STRIDER.glide beat, with the seconds since', `${far.steps.length} steps in ${N} frames, of ${far.steps.map((d) => d.toFixed(3)).join(', ')} s`)
+  check(far.steps.length >= 3 && far.steps.length <= 5 && far.steps.every((dt) => Math.abs(dt - G) < 2 * DT), 'is stepped once a STRIDER.glide beat, a beat ahead', `${far.steps.length} steps in ${N} frames, of ${far.steps.map((d) => d.toFixed(3)).join(', ')} s`)
   check(near.steps.length === N && near.steps.every((dt) => dt === DT), 'while the near one is stepped every frame', `${near.steps.length} steps`)
   check(least > 0.5 * V * DT && most < 1.5 * V * DT, 'between steps its pose walks on every frame at the score\'s pace', `${(least / DT).toFixed(3)} to ${(most / DT).toFixed(3)} m/s`)
   check(short < 2 * V * DT, 'and each glide ends on its step\'s spot', `${short.toFixed(4)} m short at most`)
@@ -176,17 +176,65 @@ console.log('leaving the doze')
 }
 {
   const { S, I, lc } = layer()
-  // The score puts it WILD.snap and more away at 4 s.
+  // The score puts it WILD.snap and more away at 4 s, which a step a beat ahead sees up to a beat early.
   const m = body(S, 'far', 80, 0, (now) => ({ seg: 0, x: 80, z: now < 4 ? 0 : WILD.snap + 10, heading: NORTH, speed: 0, act: 'idle' }))
-  while (S.t < 3.9) frame(S)
+  while (S.t < 3.9 - G) frame(S)
   let hops = 0
-  for (let i = 0; i < 2 / DT; i++) {
+  for (let i = 0; i < (2 + G) / DT; i++) {
     const z = m.pose.z
     frame(S)
     if (m.pose.z - z > 1) hops++
   }
   const c = card(I, lc, m)
   check(hops === 1 && m.pose.z === WILD.snap + 10 && c.drift[2] === 0 && Math.abs(c.mat[14] - m.pose.z) < 1e-4, 'put outright past WILD.snap, it is there in one frame and not glided', `${hops} hop to z ${m.pose.z}`)
+}
+
+console.log('a calm puppet at WILD.doze')
+{
+  // Flat ground, a body 2 m long: tier 2 runs from about 18 to 36 m, the card past it.
+  const { S } = layer()
+  const m = body(S, 'mid', 25, 0, ambler(25, 0, 99))
+  for (let i = 0; i < 2.5 / DT; i++) frame(S)
+  m.steps.length = 0
+  let off = 0
+  for (let i = 0; i < 4 / DT; i++) {
+    frame(S)
+    off = Math.max(off, Math.abs(m.pose.z - m.script(S.t).z))
+  }
+  check(m.lod === WILD.doze && !asCard(m) && m.steps.length >= 3 && m.steps.length <= 5, 'dozes too, short of its card', `tier ${m.lod}, ${m.steps.length} steps in ${4 / DT} frames`)
+  check(off < 0.01, 'and walks on the score, not a beat behind it', `${off.toFixed(4)} m off at most`)
+}
+{
+  const { S } = layer()
+  // Standing, it turns from north to east at 3 s.
+  const m = body(S, 'mid', 25, 0, (now) => ({ seg: 0, x: 25, z: 0, heading: now < 3 ? NORTH : 0, speed: 0, act: 'idle' }))
+  for (let i = 0; i < 2 / DT; i++) frame(S)
+  let most = 0
+  while (S.t < 5) {
+    const h = m.pose.heading
+    frame(S)
+    most = Math.max(most, Math.abs(Math.atan2(Math.sin(m.pose.heading - h), Math.cos(m.pose.heading - h))))
+  }
+  check(Math.abs(m.pose.heading) < 1e-6 && most < (Math.PI / 2) * (2 * DT / G), 'turns across the beat, not at once', `${most.toFixed(4)} rad in a frame at most`)
+}
+{
+  const { S } = layer()
+  const m = body(S, 'mid', 25, 0, ambler(25, 0, 99))
+  // She starts at tier 1, past WILD.see, and walks off: it is stepped every frame, then dozes.
+  S.head = { x: 10, y: 1.6, z: 0 }
+  for (let i = 0; i < 1 / DT; i++) frame(S)
+  const per = m.steps.length
+  // Over each 0.1 s, since the graze stepped every frame idles a frame now and then (it walks only once 5 cm behind).
+  const W = Math.round(0.1 / DT), zs = []
+  for (let i = 0; i < 3 / DT; i++) {
+    S.head = { x: S.head.x - 0.05, y: 1.6, z: 0 }
+    frame(S)
+    zs.push(m.pose.z)
+  }
+  let least = Infinity
+  for (let i = W; i < zs.length; i++) least = Math.min(least, (zs[i] - zs[i - W]) / (W * DT))
+  check(per === 1 / DT && m.glide !== null && m.lod >= WILD.doze, 'one near is stepped every frame, and dozes once she has gone', `${per} steps in ${1 / DT} frames`)
+  check(least > 0.75 * V, 'walking on as it dozes off, with no stall', `${least.toFixed(3)} m/s at least over 0.1 s`)
 }
 
 console.log(failures ? `\n${failures} FAILED` : '\nall ok')

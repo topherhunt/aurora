@@ -817,8 +817,8 @@ console.log('\n-- the shipped ladder --')
 {
   const noBillboard = buildTreeBank({ billboard: false })
 
-  check(bank.tiers.length === 3,
-    'the shipped bank is three tiers: the LOD0 mesh, the LOD1 mesh, the billboard',
+  check(bank.tiers.length === 4,
+    'the shipped bank is four tiers: the LOD0 mesh, the LOD1 mesh, the LOD2 cutout, the billboard',
     `${bank.tiers.length} tiers of ${bank.variants.length} variants each`)
   check(noBillboard.tiers.length === 2,
     'without a billboard the bank is two tiers and LOD1 is the last one',
@@ -832,20 +832,40 @@ console.log('\n-- the shipped ladder --')
 
   // Both ends of the card tier, over every variant: the billboard is one
   // triangle whatever the species or the size.
-  const cardTris = bank.tiers[2].triangles
+  const cardTris = bank.tiers[3].triangles
   check(cardTris.every((t) => t === 1),
-    'every tier-2 geometry is exactly one triangle, the spun billboard',
+    'every tier-3 geometry is exactly one triangle, the spun billboard',
     `${Math.min(...cardTris)}-${Math.max(...cardTris)} over ${cardTris.length} variants`)
+
+  // LOD2 is the fitted silhouette: a spun card (the +Y normal the shader keys on), flat in its own frame, of the triangles the fit was chosen at.
+  const lod2 = bank.tiers[2]
+  const flatSpun = lod2.geometries.every((g) => {
+    const p = g.attributes.position, n = g.attributes.normal
+    for (let i = 0; i < p.count; i++) if (p.getZ(i) !== 0 || n.getY(i) !== 1 || n.getX(i) !== 0 || n.getZ(i) !== 0) return false
+    return true
+  })
+  check(lod2.triangles.every((t) => t === 40) && flatSpun,
+    'every tier-2 geometry is the 40-triangle cutout of its far card, a flat spun card',
+    `${lod2.triangles.join(' ')} triangles, flat and spun: ${flatSpun}`)
+  // The fit's whole point is that the polygon stays inside the card it was cut from.
+  const inCard = lod2.geometries.every((g, v) => {
+    g.computeBoundingBox()
+    const card = bank.tiers[3].geometries[v]
+    card.computeBoundingBox()
+    const a = g.boundingBox, b = card.boundingBox
+    return a.min.x >= b.min.x - 1e-3 && a.max.x <= b.max.x + 1e-3 && a.min.y >= b.min.y - 1e-3 && a.max.y <= b.max.y + 1e-3
+  })
+  check(inCard, 'and it lies inside the far card it was cut from, so the swap at the band edge moves no outline')
 
   // The other half of the same statement: exactly two rungs are real trees, so a
   // third mesh tier appearing on the ladder fails here rather than passing as a
   // slightly dearer forest -- and a mesh tier quietly becoming cards fails too,
   // which is the direction that costs the near field its silhouettes.
-  const overSix = bank.tiers.map((t) => t.triangles.filter((n) => n > 6).length)
-  check(overSix[0] === bank.variants.length && overSix[1] === bank.variants.length
-    && overSix.slice(2).every((n) => n === 0),
-    'tiers 0 and 1 are the only tiers that cost more than six triangles, so the near field is the only mesh',
-    `variants over six triangles per tier: ${overSix.join(' / ')}`)
+  const overForty = bank.tiers.map((t) => t.triangles.filter((n) => n > 40).length)
+  check(overForty[0] === bank.variants.length && overForty[1] === bank.variants.length
+    && overForty.slice(2).every((n) => n === 0),
+    'tiers 0 and 1 are the only tiers that cost more than the cutout, so the near field is the only mesh',
+    `variants over forty triangles per tier: ${overForty.join(' / ')}`)
 
   for (const t of noBillboard.tiers) for (const g of t.geometries) g.dispose()
 }
@@ -1118,13 +1138,24 @@ trees.place(0, 0)
     `${drawn} of ${trees.placed} placed, ${Math.round(ideal)} ideal`)
 }
 
+// LOD2 has no alpha test, so over an unbaked card layer it would draw its whole polygon blank: it waits for the bake, which here is `cardsReady`.
+{
+  trees.update(0, EYE, 0)
+  const before = trees.stats
+  check(before.lod2 === false && before.tiers[2] === 0 && before.tiers[1] > 0,
+    'until the cards are in, LOD2 claims nothing and the far card starts at LOD1\'s edge',
+    `${before.tiers.join(' / ')} across the tiers`)
+  trees.cardsReady()
+}
+
 // The tier walk, re-derived with the same ellipsoid and the same out-from-the-
-// finest loop update() uses. Every instance is born a card, so this first
-// update() is the one with no sticky tiers in it and the plain bands apply.
+// finest loop update() uses. The eye has not moved, so no tree is in a
+// hysteresis shell and the plain bands apply. LOD0 ships off.
 {
   trees.update(0, EYE, 0)
   const s = trees.stats
-  const bandSq = LOD_BANDS.map((b) => b * b)
+  check(s.lod0 === false && s.lod2 === true && s.solid === true, 'the shipped ladder is LOD1, LOD2 and the far cards, on the solid program')
+  const bandSq = LOD_BANDS.map((b, t) => (t === 0 ? 0 : b * b))
   const nearSq = (LOD_BANDS[LOD_BANDS.length - 1] + NEAR_MARGIN) ** 2
   const counts = new Array(trees.tierCount).fill(0)
   const tierBill = new Array(trees.tierCount).fill(0)
@@ -1162,9 +1193,9 @@ trees.place(0, 0)
   }
   check(wrong === 0, 'every instance sits in the tier its own ellipsoidal distance asks for',
     `${counts.join(' / ')} across the tiers, ${wrong} wrong`)
-  let widens = counts[0] > 0
-  for (let t = 1; t <= trees.cardTier; t++) if (counts[t] <= counts[t - 1]) widens = false
-  check(widens, 'every bank tier holds more instances than the tier finer than it',
+  let widens = counts[0] === 0 && counts[1] > 0
+  for (let t = 2; t <= trees.cardTier; t++) if (counts[t] <= counts[t - 1]) widens = false
+  check(widens, 'LOD0 holds nothing, and every tier past LOD1 holds more instances than the tier finer than it',
     counts.join(' / '))
   // The row trees.js's ladder table is copied from.
   note('triangles per tier', tierBill.map((t) => `${(t / 1000).toFixed(1)}k`).join(' / '))
@@ -1301,7 +1332,9 @@ trees.place(0, 0)
         const id = tile.ids[k]
         if (trees.rim.isHidden(id)) continue
         shown++
-        const want = trees.tierIds[trees.tierAt[id]][trees.variantAt[id]]
+        // A tree with a fade timer draws in its tier's twin.
+        const solid = trees.tierIds[trees.tierAt[id]][trees.variantAt[id]]
+        const want = arena.fade[id] !== 1 && solid < arena.cardBase ? arena.twin[solid] : solid
         if (arena.geoAt[id] !== want || arena.slot[id] < 0) misplaced++
       }
     }
@@ -1312,6 +1345,33 @@ trees.place(0, 0)
       'every drawn tree occupies exactly one slot, in the mesh for its own tier and species',
       `${live} slots across ${arena.meshes.length} meshes, ${shown} trees drawn, ` +
       `${trees.fades.length} dissolving duplicates, ${misplaced} misplaced`)
+
+    // THE SOLID PROGRAM (trees.js header): LOD1 and LOD2 draw on a program with no discard, which ignores a fade timer, so nothing dissolving may sit in their meshes -- the trees and the ghosts both.
+    const solidIds = arena.twin.map((t, g) => (t !== g ? g : -1)).filter((g) => g >= 0)
+    const timedIn = (ids, timed) => {
+      let n = 0
+      for (const g of ids) for (let k = 0; k < arena.meshes[g].count; k++) if ((arena.fade[arena.shared.owner[g][k]] !== 1) === timed) n++
+      return n
+    }
+    const inTwins = () => solidIds.reduce((n, g) => n + arena.meshes[arena.twin[g]].count, 0)
+    const inSolids = () => solidIds.reduce((n, g) => n + arena.meshes[g].count, 0)
+    const fading = inTwins()
+    check(solidIds.length === 2 * bank.variants.length && fading > 0 && timedIn(solidIds, true) === 0 && timedIn(solidIds.map((g) => arena.twin[g]), false) === 0,
+      'no tree in a LOD1 or LOD2 mesh carries a fade timer: every dissolving one draws in its tier\'s twin, and nothing else does',
+      `${inSolids()} in the solid meshes, ${fading} in the twins, ${timedIn(solidIds, true)} timed in a solid mesh`)
+    check(solidIds.every((g) => arena.meshes[g].material === trees.materials.solid && arena.meshes[arena.twin[g]].material === trees.materials.fade
+      && arena.meshes[g].geometry !== arena.meshes[arena.twin[g]].geometry
+      && arena.meshes[g].geometry.attributes.position === arena.meshes[arena.twin[g]].geometry.attributes.position)
+      && [0, trees.cardTier].every((t) => trees.tierIds[t].every((g) => arena.meshes[g].material === trees.materials.cutout)),
+      'the twins draw the same vertex buffers on the fade program, and LOD0 and the far card keep the cutout program')
+    // The dissolve over, a tree goes back to the solid mesh and the twins draw nothing.
+    const clock = getPropClock()
+    setPropClock(clock + PROP_FADE_SECONDS * 2)
+    trees.update(0, EYE, 0)
+    check(inTwins() === 0 && inSolids() === trees.stats.tiers[1] + trees.stats.tiers[2] && solidIds.every((g) => !arena.meshes[arena.twin[g]].visible),
+      'and once the dissolves end every tree is back in its solid mesh and the twins are empty and hidden',
+      `${inTwins()} in the twins, ${inSolids()} solid against ${trees.stats.tiers[1] + trees.stats.tiers[2]} on LOD1 and LOD2`)
+    setPropClock(clock)
 
     // The slot map is a bijection both ways -- the swap-remove in _free is where
     // that would break, and it would break as one tree wearing another's matrix.
@@ -1353,9 +1413,9 @@ trees.place(0, 0)
 {
   const meshTiers = bank.tiers.length - 1
   // The arena ids of every MESH tier, asked of the same map update() steers by.
-  const meshGeo = []
-  for (let t = 0; t < meshTiers; t++) meshGeo.push(...trees.tierIds[t])
-  const meshInstances = () => meshGeo.reduce((n, g) => n + trees.batch.meshes[g].count, 0)
+  const meshGeo = new Set()
+  for (let t = 0; t < meshTiers; t++) for (const g of trees.tierIds[t]) meshGeo.add(g).add(trees.batch.twin[g])
+  const meshInstances = () => [...meshGeo].reduce((n, g) => n + trees.batch.meshes[g].count, 0)
 
   trees.setCardsOnly(true)
   trees.update(0, EYE, 0)
@@ -1376,7 +1436,7 @@ trees.place(0, 0)
     'and turning it back on refills the mesh tiers, so the ablation is a measurement and not a one-way door',
     `${backOnMesh} instances back on the mesh tiers`)
 
-  // The battery's `treeLod0` and `treeLod1Far` rows.
+  // `setLod0`, and the battery's `treeLod2` and `treeSolid` rows.
   const count = (t) => trees.stats.tiers[t]
   const furthest = (t) => {
     let far = 0
@@ -1388,63 +1448,99 @@ trees.place(0, 0)
     }
     return far
   }
-  const lod0Shipped = count(0), lod1Shipped = count(1)
-  trees.setLod0(false)
-  trees.update(0, EYE, 0)
-  check(lod0Shipped > 0 && count(0) === 0 && count(1) === lod0Shipped + lod1Shipped && trees.stats.lod0 === false,
-    'LOD0 off hands every one of its trees to the solid LOD1 art',
-    `LOD0 ${lod0Shipped} -> ${count(0)}, LOD1 ${lod1Shipped} -> ${count(1)}`)
-  trees.setLod1Far(false)
-  trees.update(0, EYE, 0)
-  const edge = LOD_BANDS[0] * 1.12
-  check(count(0) === 0 && count(1) > 0 && furthest(1) <= edge,
-    'and with the mesh band pulled in too, LOD1 draws only inside the LOD0 band and everything past it is a card',
-    `${count(1)} on LOD1, the furthest at ${furthest(1).toFixed(1)} m of ${edge.toFixed(1)}`)
-  trees.setLod1Far(true)
+  const lod1Shipped = count(1), lod2Shipped = count(2)
+  const edge1 = LOD_BANDS[1] * (1 + LOD_HYSTERESIS)
+  check(count(0) === 0 && lod1Shipped > 0 && lod2Shipped > lod1Shipped && furthest(1) <= edge1 && furthest(2) > edge1 && furthest(2) <= LOD_BANDS[2] * (1 + LOD_HYSTERESIS),
+    `as shipped LOD1 runs from the eye to ${LOD_BANDS[1]} m and LOD2 from there to ${LOD_BANDS[2]} m`,
+    `LOD1 ${lod1Shipped} out to ${furthest(1).toFixed(1)} m, LOD2 ${lod2Shipped} out to ${furthest(2).toFixed(1)} m`)
   trees.setLod0(true)
   trees.update(0, EYE, 0)
-  check(count(0) > 0 && furthest(1) > edge && trees.stats.lod0 === true,
-    'and both back on bring LOD0 and the far half of the LOD1 band back',
-    `LOD0 ${count(0)}, LOD1 ${count(1)} out to ${furthest(1).toFixed(1)} m`)
+  const lod0On = count(0)
+  check(lod0On > 0 && count(1) === lod1Shipped - lod0On && furthest(0) <= LOD_BANDS[0] && trees.stats.lod0 === true,
+    'LOD0 switched on takes the trees inside its band from LOD1',
+    `LOD0 ${lod0On} out to ${furthest(0).toFixed(1)} m, LOD1 ${lod1Shipped} -> ${count(1)}`)
+  trees.setLod0(false)
+  trees.update(0, EYE, 0)
+  check(count(0) === 0 && count(1) === lod1Shipped && trees.stats.lod0 === false, 'and off again hands them back',
+    `LOD0 ${count(0)}, LOD1 ${count(1)}`)
+  trees.setLod2(false)
+  trees.update(0, EYE, 0)
+  check(count(2) === 0 && count(1) === lod1Shipped && trees.stats.lod2 === false && trees.tierIds[2].every((g) => trees.batch.meshes[g].count === 0),
+    'LOD2 off empties its meshes and the far card starts at LOD1\'s edge',
+    `LOD2 ${lod2Shipped} -> ${count(2)}, LOD1 ${count(1)}`)
+  trees.setLod2(true)
+  trees.update(0, EYE, 0)
+  check(count(2) === lod2Shipped && trees.stats.lod2 === true, 'and on again brings the same trees back', `LOD2 ${count(2)}`)
 
-  const shipped = trees.material.alphaTest
-  check(shipped > 0, 'the shipped forest is an alpha CUTOUT, which is what makes the other switch worth throwing',
-    `alphaTest ${shipped}`)
-  const version = trees.material.version
-  trees.setCutout(false)
-  check(trees.material.alphaTest === 0 && trees.material.version > version,
-    'no cutout zeroes the reject and recompiles, since USE_ALPHATEST is keyed off the threshold at compile time',
-    `alphaTest ${trees.material.alphaTest}, version ${version} -> ${trees.material.version}`)
-  check(trees.stats.cutout === false, 'and the stats row says so')
-  // Assemble the program the way check-shaders does, so the claim is about
-  // the GLSL and not the flag: off, no `discard` survives anywhere in it.
-  const assemble = () => {
+  // `treeSolid` off: the same trees, every one in its tier's twin. On again, all but the ones mid-dissolve are back.
+  const solidGeo = [...trees.tierIds[1], ...trees.tierIds[2]]
+  const drawnIn = (ids) => ids.reduce((n, g) => n + trees.batch.meshes[g].count, 0)
+  const nearDrawn = drawnIn(solidGeo) + drawnIn(solidGeo.map((g) => trees.batch.twin[g]))
+  trees.setSolid(false)
+  check(drawnIn(solidGeo) === 0 && drawnIn(solidGeo.map((g) => trees.batch.twin[g])) === nearDrawn && trees.stats.solid === false,
+    'solid off moves every LOD1 and LOD2 instance to the fade program and leaves the solid meshes empty',
+    `${drawnIn(solidGeo)} solid, ${drawnIn(solidGeo.map((g) => trees.batch.twin[g]))} of ${nearDrawn} in the twins`)
+  trees.setSolid(true)
+  const timed = solidGeo.reduce((n, g) => {
+    const twin = trees.batch.twin[g]
+    for (let k = 0; k < trees.batch.meshes[twin].count; k++) if (trees.batch.fade[trees.batch.shared.owner[twin][k]] === 1) n++
+    return n
+  }, 0)
+  check(timed === 0 && drawnIn(solidGeo) + drawnIn(solidGeo.map((g) => trees.batch.twin[g])) === nearDrawn && trees.stats.solid === true,
+    'and on again returns every one that is not mid-dissolve',
+    `${drawnIn(solidGeo)} solid, ${timed} untimed left in the twins`)
+
+  // Assemble each program the way check-shaders does, so the claims are about the GLSL and not the flags.
+  const { cutout, solid, fade } = trees.materials
+  const assemble = (material) => {
     const shader = {
       uniforms: {},
       vertexShader: THREE.ShaderLib.lambert.vertexShader,
       fragmentShader: THREE.ShaderLib.lambert.fragmentShader,
     }
-    trees.material.onBeforeCompile(shader, { capabilities: { isWebGL2: true } })
+    material.onBeforeCompile(shader, { capabilities: { isWebGL2: true } })
     return shader.fragmentShader
   }
-  const offKey = trees.material.customProgramCacheKey()
-  check(!assemble().includes('discard'),
-    'and it compiles the dissolve discard out with it, so the opaque program has no discard at all and early depth reject is on',
+  const DISSOLVE = 'abs( vPropFade ) <= fadeT ) discard'
+  const keys = [cutout, solid, fade].map((m) => m.customProgramCacheKey())
+  check(solid.alphaTest === 0 && !assemble(solid).includes('discard'),
+    'the solid program has no alpha test and no discard anywhere in it, so early depth reject is on for LOD1 and LOD2',
+    `key ${keys[1]}`)
+  const fadeSrc = assemble(fade)
+  check(fade.alphaTest === 0 && fadeSrc.includes(DISSOLVE) && fadeSrc.split('discard').length === 2,
+    'the fade program has the dissolve and no other discard, so a tree looks the same in its twin as in its solid mesh',
+    `${fadeSrc.split('discard').length - 1} discards`)
+  check(new Set(keys).size === 3 && keys.every((k) => k.includes('-mirror')),
+    'the three programs have three keys, and each turns its spun cards over on half the trees',
+    keys.join('  '))
+
+  const shipped = cutout.alphaTest
+  check(shipped > 0 && assemble(cutout).includes(DISSOLVE), 'LOD0 and the far card are an alpha CUTOUT with the dissolve, which is what makes the other switch worth throwing',
+    `alphaTest ${shipped}`)
+  const version = cutout.version
+  trees.setCutout(false)
+  check(cutout.alphaTest === 0 && cutout.version > version,
+    'no cutout zeroes the reject and recompiles, since USE_ALPHATEST is keyed off the threshold at compile time',
+    `alphaTest ${cutout.alphaTest}, version ${version} -> ${cutout.version}`)
+  check(trees.stats.cutout === false, 'and the stats row says so')
+  const offKey = cutout.customProgramCacheKey()
+  check(!assemble(cutout).includes('discard') && !assemble(fade).includes('discard'),
+    'and it compiles the dissolve out of the far card and the twins with it, so no tree program has a discard at all',
     `key ${offKey}`)
   trees.setCutout(true)
-  check(trees.material.alphaTest === shipped && trees.stats.cutout === true,
+  check(cutout.alphaTest === shipped && trees.stats.cutout === true,
     'and turning it back on restores the threshold the material shipped with rather than a number typed beside it',
-    `alphaTest ${trees.material.alphaTest}, shipped ${shipped}`)
-  check(assemble().includes('abs( vPropFade ) <= fadeT ) discard') && trees.material.customProgramCacheKey() !== offKey,
-    'and the dissolve discard comes back under a different program key, so the two programs are never conflated',
-    `key ${trees.material.customProgramCacheKey()}`)
+    `alphaTest ${cutout.alphaTest}, shipped ${shipped}`)
+  check(assemble(cutout).includes(DISSOLVE) && assemble(fade).includes(DISSOLVE) && cutout.customProgramCacheKey() !== offKey && !assemble(solid).includes('discard'),
+    'and the dissolve comes back under a different program key, with the solid program still free of it',
+    `key ${cutout.customProgramCacheKey()}`)
   // The pitch is compiled over one range of layers; the single card's layer has to fall inside it, and the clump pictures in the card pool carry the same tilt.
   const cardLayers = trees.tierIds[trees.cardTier].map((g) => trees.batch.meshes[g].geometry.attributes.texLayer.array[0])
-  const tilt = trees.material.customProgramCacheKey().match(/-tilt([\d.]+)\.(\d+)\.(\d+)/)
+  const tilt = cutout.customProgramCacheKey().match(/-tilt([\d.]+)\.(\d+)\.(\d+)/)
   const pictures = trees.clumpPicture.flat()
   check(tilt && Number(tilt[1]) === CARD_TILT && cardLayers.every((l) => l >= Number(tilt[2]) && l <= Number(tilt[3])) && pictures.every((i) => trees.litterCards.mode[i].y === CARD_TILT),
     `every card, single and clump, pitches ${CARD_TILT} of the way to face an eye above it`,
-    `key ${trees.material.customProgramCacheKey()}, card layers ${cardLayers.join(' ')}, clump pictures ${pictures.join(' ')}`)
+    `key ${cutout.customProgramCacheKey()}, card layers ${cardLayers.join(' ')}, clump pictures ${pictures.join(' ')}`)
 }
 
 // --- 9b2. a dissolve never retracts -----------------------------------------
@@ -1571,6 +1667,7 @@ console.log('\n-- the LOD swap dissolves --')
   const SPEED = 4
   const SECONDS = 5
   const walk = new Trees(new THREE.Scene(), flat, dry, texArray, { cards: new LitterCards(12288), seed: 7, radius: DRAW_RADIUS })
+  walk.cardsReady()
   walk.place(0, 0)
   const n = walk.maxInstances
   const prevTier = new Int8Array(n).fill(-1)
@@ -1655,10 +1752,13 @@ console.log('\n-- the LOD swap dissolves --')
     // is what "the same start, opposite directions" reduces to once
     // material.js has packed them.
     for (const fade of walk.fades) {
-      const g = walk.batch.geoAt[fade.dup]
+      const drawnIn = walk.batch.geoAt[fade.dup]
+      const pooled = drawnIn >= walk.batch.cardBase
+      const g = pooled ? drawnIn : walk.batch.solidOf[drawnIn]
       const vc = walk.variantCount
-      const ghostTier = Math.floor(g / vc)
-      if (g % vc !== walk.variantAt[fade.orig] || ghostTier === walk.tierAt[fade.orig]) {
+      const ghostTier = pooled ? walk.clumpTier : Math.floor(g / vc)
+      // A ghost is dissolving by definition, so it draws in the twin of any tier that has one.
+      if (g % vc !== walk.variantAt[fade.orig] || ghostTier === walk.tierAt[fade.orig] || (!pooled && drawnIn !== walk.batch.twin[g])) {
         wrongGhost++
         continue
       }
@@ -1676,16 +1776,23 @@ console.log('\n-- the LOD swap dissolves --')
     }
   }
 
-  // Every band, crossed both ways: two pairs per boundary, a boundary per
-  // entry in lodBands, and the single-to-clump flip both ways past the full
-  // ring. Derived so the gate keeps covering the WHOLE ladder when a rung is
-  // added or retired rather than silently covering less of it.
-  const wantPairs = walk.lodBands.length * 2 + 2
-  check(swaps > 50 && pairs.size === wantPairs,
+  // Every band that is on, crossed both ways, and the single-to-clump flip both
+  // ways past the full ring. Derived so the gate keeps covering the WHOLE ladder
+  // when a rung is added or retired rather than silently covering less of it.
+  // The last band ends at the full ring, so a tree may also cross straight between it and a clump; whether one does on this walk is the tiles' re-cut timing.
+  const on = [...walk.bandSq].map((b, t) => (b > 0 ? t : -1)).filter((t) => t >= 0)
+  const wantPairs = [`${walk.cardTier}>${walk.clumpTier}`, `${walk.clumpTier}>${walk.cardTier}`]
+  on.forEach((t, k) => {
+    const next = k + 1 < on.length ? on[k + 1] : walk.cardTier
+    wantPairs.push(`${t}>${next}`, `${next}>${t}`)
+  })
+  const last = on[on.length - 1]
+  const mayPairs = [`${last}>${walk.clumpTier}`, `${walk.clumpTier}>${last}`]
+  check(swaps > 50 && on.length === 2 && wantPairs.every((p) => pairs.has(p)) && [...pairs].every((p) => wantPairs.includes(p) || mayPairs.includes(p)),
     'walking crosses every band in both directions, and the clump band both ways, so this gate covers the whole ladder',
-    `${swaps} swaps: ${[...pairs].sort().join(' ')}, ${wantPairs} pairs wanted`)
+    `${swaps} swaps: ${[...pairs].sort().join(' ')}, wanted ${wantPairs.sort().join(' ')}`)
   check(missed === 0,
-    'and every one of them dissolved rather than cut -- including the 8 m wood swap',
+    'and every one of them dissolved rather than cut -- including the swap between the mesh and its cutout',
     `${missed} swaps with no duplicate and no rim fade to explain it`)
   check(peakFlight > 0 && peakFlight < TREE_TUNING.FADE_MAX_INFLIGHT,
     'a walking player never reaches the in-flight ceiling, so no swap of theirs pops',

@@ -12,7 +12,7 @@
 
 import * as THREE from 'three'
 
-import { WalkSurface, WALK } from '../src/v2/walk.js'
+import { WalkSurface, WALK, boxShape, shapeAt } from '../src/v2/walk.js'
 import { Player, LOCOMOTION } from '../src/player.js'
 
 let failures = 0
@@ -396,6 +396,30 @@ console.log('going down and swimming (§4, §12)')
   check(Math.abs(up - (LOCOMOTION.deskSpeed - LOCOMOTION.swimCurrent)) < 0.01, 'and she can swim up it, at her pace less its', `${up.toFixed(3)} m/s upstream`)
   for (let f = 0; f < Math.round(30 / DT); f++) p.update(DT, { ...INPUT, move: 0 })
   check(p.swimming && p.rig.position.z <= 6 && p.rig.position.z > 5.9, 'a bank she cannot mantle holds her against it', `z = ${p.rig.position.z.toFixed(2)}`)
+}
+
+console.log('bodies in her way')
+{
+  // Heading PI/2 faces -z, its side +x; a capsule centred 1 forward, reaching 2 either way, radius 0.5, all times k = 2, padded 0.1.
+  const S = { f: 1, s: 0, half: 2, r: 0.5, cross: false }, o = { x: 0, z: 0, r: 0 }, h = Math.PI / 2
+  const at = (x, z, shape = S) => shapeAt(x, z, 0, 0, h, 2, shape, 0.1, o)
+  check(at(0.5, -5) !== null && Math.abs(o.x) < 1e-9 && Math.abs(o.z + 5) < 1e-9 && Math.abs(o.r - 1.1) < 1e-9, 'a body shape takes a point beside its axis, answering the axis point she slides round', `${o.x.toFixed(2)}, ${o.z.toFixed(2)} r ${o.r.toFixed(2)}`)
+  check(at(0, -7.05) !== null && at(0, -7.15) === null && at(0, 3.15) === null && at(1.05, -2) !== null && at(1.15, -2) === null, 'reaching its half and r times k, plus the pad, and no further')
+  check(at(5, -2, { ...S, cross: true }) !== null && at(0, -5, { ...S, cross: true }) === null, 'a cross shape lies along its side')
+  const b = boxShape({ min: { x: -1, z: -0.2 }, max: { x: 1, z: 0.6 } })
+  check(!b.cross && b.f === 0 && Math.abs(b.s - 0.2) < 1e-9 && Math.abs(b.r - 0.36) < 1e-9 && Math.abs(b.half + b.r - 0.9) < 1e-9 && boxShape({ min: { x: 0, z: -2 }, max: { x: 1, z: 2 } }).cross, 'a pose\'s box gives a capsule along its longer side, at its middle, reaching 0.45 of it')
+  // A body 4 m wide across her line at x = 10, walked at from x = 5; the same body asked for with itself as `skip` is not there.
+  const body = { bodyAt: (x, z, pad, out, skip) => (skip === body ? null : shapeAt(x, z, 10, 0, 0, 1, { f: 0, s: 0, half: 1.5, r: 0.5, cross: true }, pad, out)) }
+  const p = walker(stone([]), 5, 0, -Math.PI / 2)
+  p.th.addBody(body)
+  let into = 0
+  for (let f = 0; f < Math.round(6 / DT); f++) {
+    p.update(DT, INPUT)
+    p.rig.updateMatrixWorld(true)
+    if (Math.abs(p.rig.position.x - 10) < 0.5 && Math.abs(p.rig.position.z) < 1.5) into++
+  }
+  check(into === 0 && p.rig.position.x > 11, 'she never steps into a body, sidling round it', `${into} frames in it, at x = ${p.rig.position.x.toFixed(2)}, z = ${p.rig.position.z.toFixed(2)}`)
+  check(p.th.obstacleAt(10, 0, o) !== null && p.th.obstacleAt(10, 0, o, body) === null, 'while a body asking for its own way passes over itself')
 }
 
 console.warn = warn

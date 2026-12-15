@@ -4,7 +4,7 @@
 //
 // A column of rock from over her reach down past her feet is a wall, and heightAt answers it WALL over her, so the swim's bank test and the slope limiter both refuse it. Without that a swimmer would pass straight through a sump's sides, which nothing else checks.
 
-import { WALK } from '../walk.js'
+import { TRUNK_PAD, WALK } from '../walk.js'
 import { streamAt, wetAt } from './water.js'
 
 const WALL = 1000
@@ -27,6 +27,9 @@ export class CaveWalk {
     this.radius = WALK.radius
     this.slopeEps = 0.75
     this.hintY = 0
+    this.trunkPad = TRUNK_PAD
+    // Layers of bodies in her way as a stalagmite is (addBody).
+    this.bodies = []
     this._obins = new Map()
     for (let o of obstacles) {
       o = { ...o, y0: o.y0 + oy, y1: o.y1 + oy }
@@ -134,17 +137,30 @@ export class CaveWalk {
     return null
   }
 
-  /** A stalagmite or column standing in her way at (x, z) about hintY, as {x, z, r}. */
+  /** A stalagmite, column or body (addBody) standing in her way at (x, z) about hintY, as {x, z, r}; a body that is `skip` is passed over. */
   obstacleAt(x, z, out, skip = null) {
     const list = this._obins.get(Math.floor(x / OBIN) * 65536 + Math.floor(z / OBIN))
-    if (list === undefined) return null
-    for (const o of list) {
-      if (o === skip || o.y1 < this.hintY + 0.3 || o.y0 > this.hintY + this.height) continue
-      if (Math.hypot(x - o.x, z - o.z) > o.r) continue
-      out.x = o.x; out.z = o.z; out.r = o.r
-      return out
+    if (list !== undefined) {
+      for (const o of list) {
+        if (o === skip || !this.level(o.y0, o.y1)) continue
+        if (Math.hypot(x - o.x, z - o.z) > o.r) continue
+        out.x = o.x; out.z = o.z; out.r = o.r
+        return out
+      }
     }
+    for (const layer of this.bodies) if (layer.bodyAt(x, z, this.trunkPad, out, skip, this) !== null) return out
     return null
+  }
+
+  /** Whether something standing from world y0 to y1 is in the way of feet at hintY. */
+  level(y0, y1) {
+    return y1 >= this.hintY + 0.3 && y0 <= this.hintY + this.height
+  }
+
+  /** Another layer whose bodies stand in her way: `bodyAt(x, z, pad, out, skip, walk)` answers as WalkSurface's, and asks `walk.level` of each body's heights. */
+  addBody(layer) {
+    if (!layer || typeof layer.bodyAt !== 'function') throw new Error('CaveWalk.addBody: needs a layer with bodyAt')
+    this.bodies.push(layer)
   }
 
   /**

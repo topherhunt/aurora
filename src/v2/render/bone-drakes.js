@@ -10,7 +10,7 @@ import { hash32, keyHash, swing } from '../../sim/score.js'
 import { lazyLoad } from '../lazy-load.js'
 import { place } from '../loot.js'
 import { CARD_RUNGS, LOD_DEG, LOD_RUNGS, LOD_STEP, distAt, ladderTier } from './critters.js'
-import { Puppet, groundFeet, loadSkinnedAsset, lodFadeS, makePuppetMaterials, makeSettledMaterial } from './puppet.js'
+import { Puppet, groundFeet, loadSkinnedAsset, lodFadeS, makePuppetMaterials, makeSettledMaterial, poseBox } from './puppet.js'
 import { makePuppet } from './baked-puppet.js'
 import { cardPicture } from './litter-cards.js'
 import { PropArena } from './prop-arena.js'
@@ -18,6 +18,7 @@ import { LITHIAN, WAKE_CUES } from './lithians.js'
 import { NIGHT_DAY } from './fireflies.js'
 import { GEMS } from '../caves/veins.js'
 import { Pather } from '../pathing.js'
+import { boxShape, shapeAt } from '../walk.js'
 import { GLOW, bodyGlow, breath, easeGlow, glowOf, glowSlots } from './body-glow.js'
 
 export const DRAKE_URL = 'creatures/bone-drake.glb'
@@ -77,6 +78,8 @@ export const DOZE_S = 1
 // leashM or after persistS with no progressM nearer; one felled while hers follows her again once up, if she is within leashM.
 export const LIVE = { lureM: 15, snoutM: 1, feedM: 0.6, feedK: 0.1, feedS: 2, followM: 3, leashM: 40, turn: 1.6, anchorS: 0.5, staleS: 3, purr: [1.1, 1.2], purrS: [1.5, 3], step: 0.05, slope: 1, persistS: 20, progressM: 1 }
 const SUBS = ['lure', 'eat', 'tame']
+// Its standing body as an obstacle (walk.js shapeAt), in the asset's units: haunch to head, the thin tail left out.
+export const STANDING = { f: 0.15, s: 0, half: 0.18, r: 0.14, cross: false }
 // [second into the eat clip, sound, gain, rate], as lithians.js CUES.
 const EAT_CUES = [[1.0, 'rockslide2', 0.4, 1.3], [1.6, 'rockslide2', 0.35, 1.4], [2.2, 'rockslide2', 0.35, 1.3], [3.4, 'lithianGrowl', 0.6, 1.25], [3.8, 'lithianGrowl', 0.5, 1.35]]
 
@@ -192,8 +195,8 @@ export class BoneDrakes {
     this.durations = Object.fromEntries(asset.clips.map((c) => [c.name, c.duration]))
     for (const name of CLIPS) if (!(this.durations[name] > 0)) throw new Error(`BoneDrakes: the asset carries no ${name} clip`)
     this.rests = Object.fromEntries(RESTS.map((r) => {
-      const b = this._poseBounds(`rest-${r}`)
-      return [r, { min: b.min, max: b.max, lift: liftFor(b) }]
+      const b = poseBox(asset, `rest-${r}`)
+      return [r, { min: b.min, max: b.max, lift: liftFor(b), shape: boxShape(b) }]
     }))
     this.plain.map = asset.map
     this.plain.needsUpdate = true
@@ -202,6 +205,20 @@ export class BoneDrakes {
       this.puppets.push(makePuppet(asset, mats, { clipFade: FADE_S, oneShot: ONE_SHOT }))
     }
     this.free = this.puppets.slice()
+  }
+
+  /** A body layer (WalkSurface / CaveWalk addBody) of the drakes while `world` is the one it draws. */
+  bodiesOf(world) {
+    return { bodyAt: (x, z, pad, out, skip, walk) => (this.world === world ? this.bodyAt(x, z, pad, out, skip, walk) : null) }
+  }
+
+  /** The drake other than `skip` whose body (x, z) is within `pad` of, as obstacleAt answers: its sleeping pose until it is half risen, then standing; on a CaveWalk `walk`, only one level with her. */
+  bodyAt(x, z, pad, out, skip, walk) {
+    for (const c of this.drakes.values()) {
+      if (c === skip || (walk !== undefined && !walk.level(c.y, c.y + this.asset.height * c.k))) continue
+      if (shapeAt(x, z, c.x, c.z, c.heading, c.k, c.rise < 0.5 ? this.rests[c.rest].shape : STANDING, pad, out) !== null) return out
+    }
+    return null
   }
 
   _flatPuppet(clip, at = null) {
@@ -213,15 +230,6 @@ export class BoneDrakes {
     if (at) at(p.group.matrix)
     p.group.updateMatrixWorld(true)
     return { p, done: () => { p.release(); p.skeleton.dispose(); flat.dispose() } }
-  }
-
-  _poseBounds(clip) {
-    const { p, done } = this._flatPuppet(clip)
-    const mesh = p.meshes[0]
-    mesh.computeBoundingBox()
-    const box = mesh.boundingBox.clone()
-    done()
-    return box
   }
 
   /** Photograph its two cards, asleep (curled, lifted as it lies) and standing. Once, after the asset has landed. */
@@ -616,7 +624,7 @@ export class BoneDrakes {
     const back = this.felled.delete(c.key) && Math.hypot(her.x - c.x, her.z - c.z) <= LIVE.leashM
     if (!back && this._lureNear(c, LIVE.lureM) === null) return
     const gait = { radius: 0.5 * this.asset.width * c.k, height: this.asset.height * c.k, step: LIVE.step, slope: LIVE.slope, giveUpM: LIVE.leashM, persistS: LIVE.persistS, progressM: LIVE.progressM }
-    c.live = { mine: true, mode: back ? 'tame' : 'lure', T0: now, sent: -Infinity, eatT: 0, eatCued: 0, offer: 0, purr: 0, moving: true, route: this.world.pather.route(gait) }
+    c.live = { mine: true, mode: back ? 'tame' : 'lure', T0: now, sent: -Infinity, eatT: 0, eatCued: 0, offer: 0, purr: 0, moving: true, route: this.world.pather.route(gait, c) }
     this._send(c, now)
   }
 

@@ -388,7 +388,7 @@ export class Striders {
       V.setDriftAt(m.card, 0, 0, 0, 0)
     } else if (fresh || g.due) {
       // At the glide's start, whenever it is written: the shader walks it on from the stamp.
-      V.setMatrixAt(m.card, _m.compose(_v.set(g.x, g.y, g.z), _q.setFromAxisAngle(UP, m.pose.heading), _s.setScalar(k)))
+      V.setMatrixAt(m.card, _m.compose(_v.set(g.x, g.y, g.z), _q.setFromAxisAngle(UP, g.to), _s.setScalar(k)))
       V.setDriftAt(m.card, g.vx, g.vy, g.vz, g.at)
       g.due = false
     }
@@ -401,10 +401,10 @@ export class Striders {
     return true
   }
 
-  /** `m` walks from (x, y, z) to where its pose is now over STRIDER.glide s: its card on the GPU (litter-cards.js drift), its pose by `glided`. For a mount its layer steps that seldom; `m.glide` null again poses it every frame. */
-  glide(m, x, y, z) {
+  /** `m` walks from (x, y, z) facing `heading` to where its pose is now over STRIDER.glide s: its card on the GPU (litter-cards.js drift), facing the end heading throughout, its pose by `glided`, turning as it goes. For a mount its layer steps that seldom; `m.glide` null again poses it every frame. */
+  glide(m, x, y, z, heading) {
     const p = m.pose, G = STRIDER.glide
-    m.glide = { x, y, z, vx: (p.x - x) / G, vy: (p.y - y) / G, vz: (p.z - z) / G, at: getPropClock(), due: true }
+    m.glide = { x, y, z, vx: (p.x - x) / G, vy: (p.y - y) / G, vz: (p.z - z) / G, heading, turn: wrap(p.heading - heading), to: p.heading, at: getPropClock(), due: true }
     this.glided(m)
   }
 
@@ -414,6 +414,7 @@ export class Striders {
     p.x = g.x + g.vx * t
     p.y = g.y + g.vy * t
     p.z = g.z + g.vz * t
+    p.heading = wrap(g.heading + (g.turn * t) / STRIDER.glide)
   }
 
   /** `m`'s card, if any, dissolving out (finished in end). */

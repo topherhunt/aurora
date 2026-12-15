@@ -2,7 +2,7 @@ import THREE from './three-instance.js'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { buildTree, resolveTree, treeLod, crownProfile, TREE_DEFAULTS, TREE_SPECIES, BUSH_OVERRIDES } from './props/tree.js'
 import { bakeImpostor, buildImpostorCard, impostorCardExtents } from './props/impostor.js'
-import { cardFoot, treeImpostorLayers } from './props/tree-bank.js'
+import { cardFoot, treeImpostorLayers, TREE_BANK_SPECIES } from './props/tree-bank.js'
 import { geometryBytes } from './props/fern.js' // generic; it lives there for historical reasons
 import { buildTextureArray, loadImageLayers, IMAGE_LAYERS, TEX_SIZE } from './textures.js'
 import { createPropMaterial, setSnow } from './material.js'
@@ -464,21 +464,20 @@ const fmt = (b) =>
 
 // The ladder the world actually runs, priced for the tree on the stage.
 //
-// NOTHING HERE IS TYPED. The rung count is LOD_BANDS' own length, the distances
-// are LOD_BANDS and DRAW_RADIUS, the mesh triangles come from resolveTree -- the
-// same function buildTree grows from -- and the card's shape and triangle come
-// from building the card. A rung added or retired in trees.js moves this table
-// with it, and if the two ever disagree about how many rungs there are the page
-// dies rather than printing a band nothing draws in. That is what the old table
-// did: it stated four rungs against a three-rung ladder, so the card's row
-// showed no band at all and the row above it claimed everything past 24 m.
+// NOTHING HERE IS TYPED but the count of mesh rungs. The distances are LOD_BANDS
+// and DRAW_RADIUS, the mesh triangles come from resolveTree -- the same function
+// buildTree grows from -- LOD2's come from the species' fitted polygon, and the
+// card's shape and triangle come from building the card. If this table and
+// trees.js ever disagree about how many rungs there are the page dies (lodTable)
+// rather than printing a band nothing draws in.
 //
 // It is per-tier for THIS tree rather than a class average because that is the
 // question the bench is open to answer: a 3 m sapling and a 25 m pine sit at
 // opposite ends of a 4x spread, and the class number describes neither.
+const MESH_TIERS = 2
 function ladderRows(u) {
   const rows = []
-  for (let t = 0; t < TREE_TUNING.LOD_BANDS.length; t++) {
+  for (let t = 0; t < MESH_TIERS; t++) {
     const p = treeLod(params, t)
     const bs = Math.round(p.branchSides)
     rows.push({
@@ -487,6 +486,13 @@ function ladderRows(u) {
       tris: resolveTree(p).triangles,
     })
   }
+  // Only a planted species has a polygon (tree-bank.js); the bank refuses to build LOD2 for one without.
+  const { cutout } = TREE_BANK_SPECIES[speciesKey]
+  rows.push({
+    name: 'LOD2',
+    what: cutout ? 'the card\'s picture on a polygon fitted to its outline' : 'no polygon fitted',
+    tris: cutout ? cutout.index.length / 3 : 0,
+  })
   // The last rung is the photograph, and it is priced by building it: its
   // triangle count is a property of the builder and its sink is a property of
   // this species' trunk, so both are asked for rather than asserted.
@@ -575,6 +581,8 @@ function refresh() {
   // the one the height slider names. The panel below borrows this tier's NAME
   // from it too, so the two tables cannot call the same rung different things.
   const ladder = ladderRows(s.measured)
+  // The stage shows LOD0, LOD1 or the card; the card is the ladder's last row.
+  const ladderRow = lodTier === 2 ? ladder.length - 1 : lodTier
   // What the tier actually builds, which at LOD1 is not what the sliders say.
   const shown = treeLod(params, Math.min(lodTier, 1))
 
@@ -618,7 +626,7 @@ function refresh() {
     ['drawn here', s.count],
     ['geometry in RAM', fmt(s.bytes)],
     [
-      `${bushMode ? 'bush' : 'tree'}-class ${ladder[lodTier].name}`,
+      `${bushMode ? 'bush' : 'tree'}-class ${ladder[ladderRow].name}`,
       `${per} / ${budget} tris`,
       per <= budget ? 'ok' : 'warn',
     ],
@@ -631,7 +639,7 @@ function refresh() {
   if (bushMode) {
     lodEl.innerHTML = '<tr><td class="k">bush class &mdash; its own ladder, priced in gen-fern</td></tr>'
   } else {
-    lodTable(lodEl, ladder, lodTier)
+    lodTable(lodEl, ladder, ladderRow)
   }
 
   // The numbers that say whether a SIZE is believable, in metres. Every shape

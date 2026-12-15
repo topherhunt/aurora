@@ -13,8 +13,11 @@
 
 import * as THREE from 'three'
 import {
-  Bones, DRAKE_SHARE, RUNGS, SKELETON_LENGTH, SKELETON_LENGTH_CAP, SKULL_SIZE, bonesBankFrom,
+  Bones, DRAKE_SHARE, RIBCAGE, RUNGS, SKELETON_LENGTH, SKELETON_LENGTH_CAP, SKULL_SIZE, bonesBankFrom,
 } from '../src/v2/render/bones.js'
+import { shapeAt } from '../src/v2/walk.js'
+import { CaveWalk } from '../src/v2/caves/walk.js'
+import { caveRibs } from '../src/v2/render/cave-bones.js'
 import { LitterCards } from '../src/v2/render/litter-cards.js'
 import { GEN_PROP_LODS, PROP_MESH_TIERS, PROP_STEPS, propCull, propReach } from '../src/v2/render/gen-props.js'
 import { LOD_DEG, LOD_HYSTERESIS, distAt, ladderTier } from '../src/v2/render/critters.js'
@@ -365,6 +368,46 @@ const range = (a) => `${Math.min(...a).toFixed(2)}-${Math.max(...a).toFixed(2)} 
   check(whole.evict(ke, ex + 0.03, ez - 0.03) === true && te.n === 0 && whole.placed === placedWere - 1 && taken.has(ke, ex, ez), `evict carries off the ${ke} a peer took, ${whole.rim.isHidden(te.ids[0]) ? 'rim-hidden' : 'shown'}, and records its spot`)
   check(whole.evict(ke, ex, ez) === false, 'and is false for the spot once emptied')
   b.dispose(); again.dispose(); whole.dispose()
+}
+
+// --- in her way -------------------------------------------------------------
+{
+  console.log('\na skeleton is in her way at its ribcage alone')
+  const bank = shippedBank()
+  const v = bank.variants.findIndex((b) => b.kind === 'skeleton')
+  const pos = bank.tiers[0].geometries[v].attributes.position, top = bank.variants[v].height, o = { x: 0, z: 0, r: 0 }
+  let ribs = 0, ribsIn = 0, legs = 0, legsIn = 0
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i), inside = shapeAt(x, z, 0, 0, 0, 1, RIBCAGE, 0, o) !== null
+    if (y > 0.6 * top && z > -0.05 && z < 0.3) { ribs++; ribsIn += inside }
+    if (y < 0.15 * top && Math.abs(x) > 0.3) { legs++; legsIn += inside }
+  }
+  check(ribsIn >= 0.97 * ribs && legsIn === 0, 'the shipped mesh\'s ribcage is inside its shape and its splayed legs are not', `${ribsIn}/${ribs} rib, ${legsIn}/${legs} leg vertices`)
+
+  // Its mesh's rib and leg points, placed as each skeleton is drawn, asked of the scatter.
+  const b = place(flatField(10), DRY, 8)
+  const m = new THREE.Matrix4(), p = new THREE.Vector3()
+  let n = 0, blocked = 0, open = 0
+  for (const tile of b.tiles.values()) {
+    if (!tile.n || !b.isSkeleton[b.variantAt[tile.ids[0]]]) continue
+    b.batch.getMatrixAt(tile.ids[0], m)
+    n++
+    if (b.bodyAt(p.set(-0.05, 0.25, 0.12).applyMatrix4(m).x, p.z, 0.15, o) !== null) blocked++
+    if (b.bodyAt(p.set(0.45, 0.02, 0).applyMatrix4(m).x, p.z, 0.15, o) === null) open++
+  }
+  check(n > 0 && blocked === n && open === n, 'every skeleton in the scatter turns her at its ribs and lets her over its legs, whichever way it lies', `${n} skeletons, ${blocked} ribs, ${open} legs`)
+  b.dispose()
+
+  // A cave's, on the cave walk: at its floor, and not to feet on a floor over it.
+  const OY = -2000, row = { x: 3, y: 5, z: -4, yaw: 1.1, length: 4 }
+  const walk = new CaveWalk({ at: () => 1 }, { pools: [], rivers: [] }, [], OY)
+  walk.addBody(caveRibs([row], bank, OY))
+  const k = row.length / bank.variants[v].long
+  p.set(-0.05, 0.25, 0.12).applyMatrix4(m.compose(new THREE.Vector3(row.x, row.y, row.z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), row.yaw), new THREE.Vector3(k, k, k)))
+  walk.hintY = row.y + OY
+  const there = walk.obstacleAt(p.x, p.z, o) !== null
+  walk.hintY = row.y + OY + 4
+  check(there && walk.obstacleAt(p.x, p.z, o) === null, 'a cave\'s skeleton turns her at its ribs on its own floor, and not on the floor over it')
 }
 
 console.log(failures ? `\n${failures} bones check(s) FAILED` : '\nall bones checks passed')

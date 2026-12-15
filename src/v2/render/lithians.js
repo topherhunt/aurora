@@ -12,7 +12,8 @@ import { PALETTES } from '../caves/regions.js'
 import { GEMS, ORES } from '../caves/veins.js'
 import { ROCK_TILE_MEAN } from '../../textures.js'
 import { CRITTER_GLB } from './critters.js'
-import { loadSkinnedAsset, makePuppetMaterials, makeSettledMaterial } from './puppet.js'
+import { loadSkinnedAsset, makePuppetMaterials, makeSettledMaterial, poseBox } from './puppet.js'
+import { boxShape, shapeAt } from '../walk.js'
 import { makePuppet } from './baked-puppet.js'
 import { GLOW, bodyGlow, breath, easeGlow, glowOf, glowSlots } from './body-glow.js'
 import { snap } from '../creature-net.js'
@@ -99,6 +100,9 @@ const UP = new THREE.Vector3(0, 1, 0)
 const _quat = new THREE.Quaternion()
 const _pos = new THREE.Vector3()
 const _pose = { x: 0, y: 0, z: 0, h: 0 }
+const _body = { x: 0, y: 0, z: 0, h: 0 }
+// Its standing body as an obstacle (walk.js shapeAt), per metre of its length: haunch to jaw, the thin tail left out.
+export const STANDING = { f: 0.115, s: 0.015, half: 0.2, r: 0.14, cross: false }
 const _scl = new THREE.Vector3()
 const _glow = new THREE.Color()
 
@@ -292,6 +296,8 @@ export class Lithians extends Stalkers {
     this.freePuppets = []
     this.asset = null
     this.durations = null
+    // Each rest pose's obstacle shape per metre (walk.js boxShape), once the asset is in; a sim alone stands in its STANDING one asleep.
+    this.rests = null
     this.loaded = false
     this.draw = draw
     if (draw) this.lazy = lazyLoad(() => this.load())
@@ -314,6 +320,7 @@ export class Lithians extends Stalkers {
       return i
     }
     this.mouth.value.set(bone('Palate'), bone('Tongue'))
+    this.rests = Object.fromEntries(RESTS.map((r) => [r, boxShape(poseBox(asset, `rest-${r}`), asset.span)]))
     for (const m of this.materials) { m.map = asset.map; m.needsUpdate = true }
     for (const mats of this.puppetMats) {
       const p = makePuppet(asset, mats, { oneShot: ONE_SHOT })
@@ -385,6 +392,19 @@ export class Lithians extends Stalkers {
       if (k.asleep || now - k.stirredAt >= LITHIAN.sleepS) this._play(d, `rest-${d.rest}`, 0)
       else this._wander(d)
     }
+  }
+
+  /** The lithian other than `skip` whose body (x, z) is within `pad` of, as CaveWalk.obstacleAt answers: lying as it rests until its skin is half through, then standing; only one level with her on `walk`. */
+  bodyAt(x, z, pad, out, skip, walk) {
+    if (this.plan === null) return null
+    for (const d of this.list) {
+      if (d === skip || d.state === 'dead') continue
+      const { x: bx, y, z: bz, h } = this._at(d, _body)
+      if (!walk.level(y + this.oy, y + this.oy + LITHIAN.heightK * d.size)) continue
+      const shape = this.rests !== null && this._skin(d) < 0.5 ? this.rests[d.rest] : STANDING
+      if (shapeAt(x, z, bx, bz, h, d.size, shape, pad, out) !== null) return out
+    }
+    return null
   }
 
   /** Every drawn Lithian, for the ear: x, y, z (world), size, clip, cycle and speed. */

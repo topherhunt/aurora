@@ -12,6 +12,7 @@ import { PropArena } from './prop-arena.js'
 import { RimFade } from './rim.js'
 import { taken, TOLERANCE_M } from '../taken.js'
 import { shade } from '../terrain/chunk-mesh-v2.js'
+import { shapeAt } from '../walk.js'
 
 // ---------------------------------------------------------------------------
 // The deer skeleton and the elk skull: two generated props (DESIGN.md §29) as a
@@ -84,6 +85,8 @@ const PLACEMENT = {
 export const SKELETON_LENGTH = [2.0, 5.0]
 // The ceiling a skeleton's band runs to on a submerged site or above the snowline.
 export const SKELETON_LENGTH_CAP = 10.0
+// A skeleton's ribcage as an obstacle (walk.js shapeAt), in its mesh's units: its splayed legs and skull are stepped over.
+export const RIBCAGE = { f: -0.05, s: 0.125, half: 0.07, r: 0.16, cross: true }
 export const SKULL_SIZE = [0.5, 3.0]
 const SIZE_SKEW = 2.0
 // The share of dry skeleton sites that hold a sleeping bone drake (bone-drakes.js) instead, at the length the skeleton would have had.
@@ -278,6 +281,7 @@ export class Bones {
     this.instZ = new Float32Array(this.maxInstances)
     // The instance's ladder size in world metres: its variant's longest axis times its scale.
     this.instSize = new Float32Array(this.maxInstances)
+    this.instYaw = new Float32Array(this.maxInstances)
     // One fade slot per instance, shared by the rim and the tier
     // cross-dissolve: the rim retires a swap it writes over and outranks it.
     this.rim = new RimFade(this.batch, this.maxInstances, (id) => {
@@ -512,6 +516,7 @@ export class Bones {
     this.instY[id] = this._seated.y
     this.instZ[id] = z
     this.instSize[id] = this.vLod[variant] * scale
+    this.instYaw[id] = yaw
 
     this._p.set(x, this._seated.y, z)
     this._qYaw.setFromAxisAngle(this._up, yaw)
@@ -549,6 +554,20 @@ export class Bones {
     const { altLo, altSpan } = this.field.bands
     shade(h, 1 / Math.hypot(tan, 1), snowLine, this.layers.snow.band, road ? this.layers.dirtAt(x, z) : 0, 0, altLo, altSpan, x, z, this._gc, 0)
     return this._gc
+  }
+
+  /** The skeleton whose ribcage (x, z) is within `pad` of, as WalkSurface.obstacleAt answers (addBody); a skull is stepped over. */
+  bodyAt(x, z, pad, out) {
+    const tx = Math.floor(x / TILE), tz = Math.floor(z / TILE)
+    for (let gz = tz - 1; gz <= tz + 1; gz++) {
+      for (let gx = tx - 1; gx <= tx + 1; gx++) {
+        const tile = this.tiles.get(gx * 0x10000 + gz)
+        if (tile === undefined || tile.n === 0) continue
+        const id = tile.ids[0], v = this.variantAt[id]
+        if (this.isSkeleton[v] === 1 && shapeAt(x, z, this.instX[id], this.instZ[id], this.instYaw[id], this.instSize[id] / this.vLod[v], RIBCAGE, pad, out) !== null) return out
+      }
+    }
+    return null
   }
 
   /** The kinds a hand can take from here: each variant's, so a source registers them all. For hands.js. */

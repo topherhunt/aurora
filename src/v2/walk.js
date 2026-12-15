@@ -29,7 +29,7 @@
 const ROCK_WALK_MIN = 0.5
 // The trunk footprint is widened by this so she stops at the bark rather than
 // with her origin on the axis.
-const TRUNK_PAD = 0.15
+export const TRUNK_PAD = 0.15
 // Half of LOCOMOTION.stride, the same 1.5 m the slope limiter measures over,
 // so slopeAt and the limiter keep asking the same question.
 const SLOPE_EPS = 0.75
@@ -287,6 +287,31 @@ export class WalkSurface {
     for (const layer of this.bodies) if (layer.bodyAt(x, z, this.trunkPad, out, skip)) return out
     return null
   }
+}
+
+/**
+ * A body's footprint as obstacleAt answers it, if (x, z) is in it: `shape` { f, s, half, r, cross } is a capsule centred f along
+ * its forward (cos h, -sin h) and s along its side (sin h, cos h), reaching `half` either way along the forward, or along the side
+ * where `cross`, all times k; r is widened by `pad`. Into `out` its axis's nearest point and padded r, so she slides round the axis.
+ */
+export function shapeAt(x, z, bx, bz, h, k, shape, pad, out) {
+  const lim = k * (Math.abs(shape.f) + Math.abs(shape.s) + shape.half + shape.r) + pad
+  if (Math.abs(x - bx) > lim || Math.abs(z - bz) > lim) return null
+  const c = Math.cos(h), s = Math.sin(h)
+  const cx = bx + k * (shape.f * c + shape.s * s), cz = bz + k * (shape.s * c - shape.f * s)
+  const ux = shape.cross ? s : c, uz = shape.cross ? c : -s, r = k * shape.r + pad
+  const t = Math.max(-k * shape.half, Math.min(k * shape.half, (x - cx) * ux + (z - cz) * uz))
+  const ax = cx + t * ux, az = cz + t * uz
+  if ((x - ax) ** 2 + (z - az) ** 2 > r * r) return null
+  out.x = ax; out.z = az; out.r = r
+  return out
+}
+
+/** The capsule shape (shapeAt) inside a pose's bounding box, its x forward and z to the side: along its longer side, reaching 0.45 of it. */
+export function boxShape(box, per = 1) {
+  const lx = (box.max.x - box.min.x) / per, lz = (box.max.z - box.min.z) / per, cross = lz > lx
+  const r = 0.45 * Math.min(lx, lz)
+  return { f: (box.max.x + box.min.x) / 2 / per, s: (box.max.z + box.min.z) / 2 / per, half: Math.max(0, 0.45 * Math.max(lx, lz) - r), r, cross }
 }
 
 /** Where a teleport lob that crossed into something at `end`, clear just before at `back`, sets her: on the tread of a stair, one
