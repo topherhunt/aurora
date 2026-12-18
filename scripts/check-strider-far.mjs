@@ -35,7 +35,7 @@ function layer() {
   I.picture = lc.addPicture({ kind: 'heading', cx: 0, cy: 1, hw: 1, hh: 1, drift: G })
   const S = Object.create(WildStriders.prototype)
   Object.assign(S, {
-    inner: I, loaded: true, walk, live: new Map(), list: [], feet: { x: 0, z: 0 }, ridden: null, led: null, scars: new Map(), struck: new Set(), bond: { grown: new Map() },
+    inner: I, loaded: true, walk, live: new Map(), list: [], feet: { x: 0, z: 0 }, ridden: null, led: null, scars: new Map(), pats: new Map(), petters: [], struck: new Set(), bond: { grown: new Map() },
     ids: 0, maddened: false, walkV: 1, runV: 4, dur: { attack: 1, peck: 1, fidget: 1, sit: 1 }, now: 0, head: { x: 0, y: 1.6, z: 0 }, t: 0,
   })
   S._scan = S._chirp = S._owe = () => {}

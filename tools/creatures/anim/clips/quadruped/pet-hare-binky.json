@@ -1,0 +1,282 @@
+{
+ "kind": "pose",
+ "cast": [
+  "snow-hare"
+ ],
+ "note": "The binky: the hare crouches, springs straight up with a twist of the body and a kick of the hind legs, lands where it took off, then does one smaller hop the other way and settles. One-shot, starts and ends at the idle stance.",
+ "samples": 66,
+ "limits": {
+  "hipLimit": 1.5,
+  "fold": 2.5
+ },
+ "keys": [
+  {
+   "t": 0.0,
+   "pose": {
+    "tail": {
+     "pitch": 0.9
+    }
+   }
+  },
+  {
+   "t": 0.45,
+   "pose": {
+    "root": {
+     "lift": -0.1,
+     "fore": -0.0
+    },
+    "spine": {
+     "pitch": 0.2
+    },
+    "head": {
+     "pitch": 0.15
+    },
+    "tail": {
+     "pitch": 0.9
+    },
+    "legs": {
+     "hindLeft": {
+      "fore": 0.06
+     },
+     "hindRight": {
+      "fore": 0.06
+     }
+    }
+   }
+  },
+  {
+   "t": 0.8,
+   "pose": {
+    "root": {
+     "lift": 0.34,
+     "yaw": 0.55,
+     "roll": 0.35
+    },
+    "spine": {
+     "pitch": -0.25,
+     "roll": -0.175
+    },
+    "head": {
+     "pitch": -0.25,
+     "roll": 0.21
+    },
+    "tail": {
+     "pitch": 1.5,
+     "yaw": -0.33
+    },
+    "legs": {
+     "frontLeft": {
+      "lift": 0.30600000000000005,
+      "fore": 0.08
+     },
+     "frontRight": {
+      "lift": 0.30600000000000005,
+      "fore": 0.08
+     },
+     "hindLeft": {
+      "lift": 0.46,
+      "fore": -0.16799999999999998,
+      "lat": 0.04
+     },
+     "hindRight": {
+      "lift": 0.43600000000000005,
+      "fore": -0.16799999999999998,
+      "lat": -0.04
+     }
+    }
+   }
+  },
+  {
+   "t": 1.1,
+   "pose": {
+    "root": {
+     "lift": 0.38,
+     "yaw": -0.5,
+     "roll": -0.35
+    },
+    "spine": {
+     "pitch": -0.25,
+     "roll": 0.175
+    },
+    "head": {
+     "pitch": -0.25,
+     "roll": -0.21
+    },
+    "tail": {
+     "pitch": 1.5,
+     "yaw": 0.3
+    },
+    "legs": {
+     "frontLeft": {
+      "lift": 0.342,
+      "fore": 0.08
+     },
+     "frontRight": {
+      "lift": 0.342,
+      "fore": 0.08
+     },
+     "hindLeft": {
+      "lift": 0.56,
+      "fore": -0.192,
+      "lat": 0.04
+     },
+     "hindRight": {
+      "lift": 0.524,
+      "fore": -0.192,
+      "lat": -0.04
+     }
+    }
+   }
+  },
+  {
+   "t": 1.4,
+   "pose": {
+    "tail": {
+     "pitch": 1.1
+    },
+    "head": {
+     "pitch": 0.1
+    }
+   }
+  },
+  {
+   "t": 1.65,
+   "pose": {
+    "root": {
+     "lift": -0.13,
+     "fore": -0.0
+    },
+    "spine": {
+     "pitch": 0.26
+    },
+    "head": {
+     "pitch": 0.195
+    },
+    "tail": {
+     "pitch": 0.9
+    },
+    "legs": {
+     "hindLeft": {
+      "fore": 0.078
+     },
+     "hindRight": {
+      "fore": 0.078
+     }
+    }
+   }
+  },
+  {
+   "t": 1.95,
+   "pose": {
+    "root": {
+     "lift": -0.08000000000000002,
+     "fore": -0.0
+    },
+    "spine": {
+     "pitch": 0.16000000000000003
+    },
+    "head": {
+     "pitch": 0.12
+    },
+    "tail": {
+     "pitch": 0.9
+    },
+    "legs": {
+     "hindLeft": {
+      "fore": 0.048
+     },
+     "hindRight": {
+      "fore": 0.048
+     }
+    }
+   }
+  },
+  {
+   "t": 2.3,
+   "pose": {
+    "root": {
+     "lift": 0.2,
+     "yaw": -0.4,
+     "roll": 0.2
+    },
+    "spine": {
+     "pitch": -0.25,
+     "roll": -0.1
+    },
+    "head": {
+     "pitch": -0.25,
+     "roll": 0.12
+    },
+    "tail": {
+     "pitch": 1.5,
+     "yaw": 0.24
+    },
+    "legs": {
+     "frontLeft": {
+      "lift": 0.18000000000000002,
+      "fore": 0.08
+     },
+     "frontRight": {
+      "lift": 0.18000000000000002,
+      "fore": 0.08
+     },
+     "hindLeft": {
+      "lift": 0.30000000000000004,
+      "fore": -0.16,
+      "lat": 0.04
+     },
+     "hindRight": {
+      "lift": 0.28,
+      "fore": -0.16,
+      "lat": -0.04
+     }
+    }
+   }
+  },
+  {
+   "t": 2.6,
+   "pose": {
+    "tail": {
+     "pitch": 1.1
+    },
+    "head": {
+     "pitch": 0.1
+    }
+   }
+  },
+  {
+   "t": 2.85,
+   "pose": {
+    "root": {
+     "lift": -0.08000000000000002,
+     "fore": -0.0
+    },
+    "spine": {
+     "pitch": 0.16000000000000003
+    },
+    "head": {
+     "pitch": 0.12
+    },
+    "tail": {
+     "pitch": 0.9
+    },
+    "legs": {
+     "hindLeft": {
+      "fore": 0.048
+     },
+     "hindRight": {
+      "fore": 0.048
+     }
+    }
+   }
+  },
+  {
+   "t": 3.3,
+   "pose": {
+    "tail": {
+     "pitch": 0.9
+    }
+   }
+  }
+ ]
+}

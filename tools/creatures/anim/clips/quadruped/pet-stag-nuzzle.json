@@ -1,0 +1,42 @@
+{
+  "kind": "pose",
+  "cast": ["moor-stag"],
+  "note": "The stag lowers its head a little, presses its muzzle forward into the hand in front of its face and rubs side to side with the neck following, then lifts back to the idle stand.",
+  "loops": false,
+  "samples": 50,
+  "duration": 3.4,
+  "keys": [
+    { "t": 0.0, "pose": {} },
+    { "t": 0.6, "pose": {
+      "root": { "fore": 0.012, "lift": -0.006 },
+      "spine": { "pitch": 0.08 },
+      "head": { "pitch": 0.4 },
+      "tail": { "pitch": 0.1 }
+    } },
+    { "t": 1.0, "pose": {
+      "root": { "fore": 0.02, "lift": -0.01 },
+      "spine": { "pitch": 0.12, "yaw": 0.04 },
+      "head": { "pitch": 0.5, "yaw": 0.3, "roll": 0.2 },
+      "tail": { "pitch": 0.15 }
+    } },
+    { "t": 1.5, "pose": {
+      "root": { "fore": 0.02, "lift": -0.01 },
+      "spine": { "pitch": 0.12, "yaw": -0.04 },
+      "head": { "pitch": 0.5, "yaw": -0.3, "roll": -0.2 },
+      "tail": { "pitch": 0.15 }
+    } },
+    { "t": 2.0, "pose": {
+      "root": { "fore": 0.02, "lift": -0.01 },
+      "spine": { "pitch": 0.12, "yaw": 0.04 },
+      "head": { "pitch": 0.5, "yaw": 0.3, "roll": 0.2 },
+      "tail": { "pitch": 0.15 }
+    } },
+    { "t": 2.5, "pose": {
+      "root": { "fore": 0.012, "lift": -0.006 },
+      "spine": { "pitch": 0.08 },
+      "head": { "pitch": 0.4, "yaw": -0.1, "roll": -0.06 },
+      "tail": { "pitch": 0.1 }
+    } },
+    { "t": 3.4, "pose": {} }
+  ]
+}

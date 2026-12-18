@@ -1,0 +1,170 @@
+{
+ "kind": "pose",
+ "loops": false,
+ "cast": [
+  "frost-strider"
+ ],
+ "note": "Crouches low on bent knees and stretches the neck down and forward with the head tipped up to be scratched, bobs slowly in contentment, then rises.",
+ "samples": 60,
+ "crouch": 0.03,
+ "limits": {
+  "hipLimit": 1.5,
+  "fold": 2.6
+ },
+ "keys": [
+  {
+   "t": 0,
+   "pose": {
+    "wings": {
+     "sweep": 1.5,
+     "tuck": -0.9
+    }
+   }
+  },
+  {
+   "t": 0.8,
+   "pose": {
+    "root": {
+     "lift": -0.12,
+     "pitch": 0.12
+    },
+    "spine": {
+     "pitch": 0.21
+    },
+    "head": {
+     "pitch": 0.2
+    },
+    "tail": {
+     "pitch": 0.1
+    },
+    "wings": {
+     "sweep": 1.5,
+     "tuck": -0.9
+    }
+   }
+  },
+  {
+   "t": 1.3,
+   "pose": {
+    "root": {
+     "lift": -0.2,
+     "pitch": 0.2
+    },
+    "spine": {
+     "pitch": 0.35
+    },
+    "head": {
+     "pitch": -0.25,
+     "roll": 0.15
+    },
+    "tail": {
+     "pitch": 0.15
+    },
+    "wings": {
+     "sweep": 1.5,
+     "tuck": -0.9
+    }
+   }
+  },
+  {
+   "t": 1.8,
+   "pose": {
+    "root": {
+     "lift": -0.2,
+     "pitch": 0.2
+    },
+    "spine": {
+     "pitch": 0.40599999999999997
+    },
+    "head": {
+     "pitch": -0.13,
+     "roll": 0.15,
+     "yaw": 0.1
+    },
+    "tail": {
+     "pitch": 0.15
+    },
+    "wings": {
+     "sweep": 1.5,
+     "tuck": -0.9
+    }
+   }
+  },
+  {
+   "t": 2.3,
+   "pose": {
+    "root": {
+     "lift": -0.2,
+     "pitch": 0.2
+    },
+    "spine": {
+     "pitch": 0.294
+    },
+    "head": {
+     "pitch": -0.37,
+     "roll": 0.15,
+     "yaw": -0.1
+    },
+    "tail": {
+     "pitch": 0.15
+    },
+    "wings": {
+     "sweep": 1.5,
+     "tuck": -0.9
+    }
+   }
+  },
+  {
+   "t": 2.8,
+   "pose": {
+    "root": {
+     "lift": -0.2,
+     "pitch": 0.2
+    },
+    "spine": {
+     "pitch": 0.40599999999999997
+    },
+    "head": {
+     "pitch": -0.13,
+     "roll": 0.15,
+     "yaw": 0.1
+    },
+    "tail": {
+     "pitch": 0.15
+    },
+    "wings": {
+     "sweep": 1.5,
+     "tuck": -0.9
+    }
+   }
+  },
+  {
+   "t": 3.3,
+   "pose": {
+    "root": {
+     "lift": -0.08,
+     "pitch": 0.06
+    },
+    "spine": {
+     "pitch": 0.11199999999999999
+    },
+    "head": {
+     "pitch": -0.05
+    },
+    "wings": {
+     "sweep": 1.5,
+     "tuck": -0.9
+    }
+   }
+  },
+  {
+   "t": 3.8,
+   "pose": {
+    "wings": {
+     "sweep": 1.5,
+     "tuck": -0.9
+    }
+   }
+  }
+ ]
+}

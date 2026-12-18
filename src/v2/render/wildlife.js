@@ -151,6 +151,7 @@ import { getPropClock, setPropSolidAt } from '../../material.js'
 import { cardPicture } from './litter-cards.js'
 import { PropArena } from './prop-arena.js'
 import { shapeAt } from '../walk.js'
+import { PET, Strokes, petClip, petCounts } from '../petting.js'
 
 export const TILE = 32
 // A standing stag's trunk, rump to chest, in the shipped mesh's units (walk.js shapeAt).
@@ -286,6 +287,8 @@ const FREE_PLANS = 256
 export const ANCHOR_STALE_S = 3
 export const CORRECT_S = 1
 const NO_LURES = []
+// A peer's pet heard petted this long after the fact still plays its reaction; later, the pet is only counted.
+const PET_HEARD_S = 2
 // The modes an anchor may carry besides 'rejoin', each a live animal.
 const LIVE_MODES = new Set(['lure', 'flee', 'shy', 'tame', 'mad', 'look', 'hunt', 'butt'])
 // Under her chanterelle (eating.js), an animal within `m` m of her comes for her and strikes from `reach` body lengths: `harm` every strike, a strike `strikeS` then `idleS` before the next.
@@ -301,9 +304,14 @@ export const FEAR = { look: 0.5, lookS: 2.5, againS: 30, hunt: { fits: 0.25, m: 
 // A species that `preys` looks at each phrase of its plan for prey whose free plan has it within `m` and `cone` radians of its nose (_sight). Both startle for STARTLE_S, turned to each other; then the prey runs from it on its flee gait, and it runs after on its own at `ofPrey` of the prey's pace (the two species at their nominal sizes), stopping `reach` body lengths short of where the prey ends up. Not again for `againS`; a prey has one chaser a chapter (_chaserOf). It is in both scores (the prey's plan cut at it, _chasedIn), so every client sees the one chase.
 export const CHASE = { m: 14, cone: 1.9, reach: 0.5, againS: 30, ofPrey: 0.9 }
 
-// Every clip the shipped file must carry. One-shots play once and hold their last frame; the rest cycle.
+// Every clip the shipped file must carry, and each species' pet reactions besides (PET_CLIPS, its `pets`). One-shots play once and hold their last frame; the rest cycle.
 export const CLIPS = ['idle', 'alert', 'walk', 'trot', 'run', 'hop', 'bound', 'sit', 'lie', 'dig', 'eat-down', 'eat-loop', 'eat-up', 'dead']
-export const ONE_SHOT = new Set(['eat-down', 'eat-up', 'sit', 'lie', 'dead'])
+export const PET_CLIPS = {
+  stag: ['pet-stag-nuzzle', 'pet-stag-lean', 'pet-stag-rub'],
+  fox: ['pet-fox-rub', 'pet-fox-wiggle', 'pet-fox-roll'],
+  hare: ['pet-hare-nudge', 'pet-hare-flop', 'pet-hare-binky'],
+}
+export const ONE_SHOT = new Set(['eat-down', 'eat-up', 'sit', 'lie', 'dead', ...Object.values(PET_CLIPS).flat()])
 // A seized body is drawn about the point the talons hold -- the top of its
 // back, this fraction of its STANDING height up, which is where the `dead`
 // pose's sagging spine tops out (the stag's back, hips tilted down and neck
@@ -333,6 +341,7 @@ export const PLANTED = new Set(['idle', 'alert', 'eat-down', 'eat-loop', 'eat-up
  * lure of hers at its face and is then her pet (MEAL), following her to its `heel` and voicing
  * its `call` (an ambience SOUNDS key, at a rate rolled in `rate`) as it eats;
  * one with a `cry` voices it, under that ambience rule, as it starts to run, and its `hurt` when a torch singes it.
+ * Petted (petting.js), a pet plays the next of its `pets` and voices its `purr`, `gain` times the rule's level.
  * `prefix` is the first word of its creatures' keys. `pace` plays a gait's
  * clip and ground speed together faster than the shipped stride, so the feet
  * still do not skate. A fox `preys` on the kinds it names (CHASE).
@@ -343,7 +352,7 @@ export const SPECIES = [
     acts: [['graze', 5], ['stand', 3], ['roam', 4], ['rest', 1]],
     gaits: [['walk', 7], ['trot', 3]],
     lures: ['carrot', 'mushroom'], standoff: 2, follow: [['walk', 4], ['trot', 10], ['run', Infinity]], court: 'gaze',
-    wary: true, flee: 'run', heel: 3.5, call: { sound: 'deerGrunt', rate: [1.1, 1.3] }, cry: { sound: 'deerGrunt', rule: 'alarm', rate: [1, 1] }, hurt: { sound: 'deerGrunt', rule: 'alarm', rate: [1.4, 1.6] },
+    wary: true, flee: 'run', heel: 3.5, call: { sound: 'deerGrunt', rate: [1.1, 1.3] }, pets: PET_CLIPS.stag, purr: { sound: 'deerGrunt', rate: [0.85, 0.95] }, cry: { sound: 'deerGrunt', rule: 'alarm', rate: [1, 1] }, hurt: { sound: 'deerGrunt', rule: 'alarm', rate: [1.4, 1.6] },
     tint: tintRange([[0.8, 0.92, 1.2], [1, 1, 1], [1.15, 0.9, 0.8]]), // greyer, brown, redder
   },
   {
@@ -351,7 +360,7 @@ export const SPECIES = [
     acts: [['roam', 5], ['stand', 3], ['dig', 2], ['rest', 2], ['graze', 1]],
     gaits: [['walk', 2], ['trot', 8]],
     lures: ['fish', 'crab'], standoff: 1.2, follow: [['trot', 8], ['run', Infinity]], court: 'gaze',
-    flee: 'run', hunts: true, preys: ['hare'], heel: 1.5, call: { sound: 'foxYip', rate: [1.1, 1.3] }, hurt: { sound: 'foxYip', rule: 'alarm', rate: [1.3, 1.5] },
+    flee: 'run', hunts: true, preys: ['hare'], heel: 1.5, call: { sound: 'foxYip', rate: [1.1, 1.3] }, pets: PET_CLIPS.fox, purr: { sound: 'foxYip', rate: [1.4, 1.6], gain: 3 }, hurt: { sound: 'foxYip', rule: 'alarm', rate: [1.3, 1.5] },
     tint: tintRange([[0.8, 0.92, 1.2], [1, 1, 1], [1.12, 0.85, 0.8]]),
   },
   {
@@ -359,8 +368,8 @@ export const SPECIES = [
     acts: [['graze', 5], ['stand', 4], ['roam', 4], ['dig', 1], ['rest', 1]],
     gaits: [['hop', 6], ['bound', 4]], pace: { hop: 2, bound: 2 },
     lures: ['carrot'], standoff: 0.6, follow: [['hop', 3], ['bound', Infinity]], court: 'gaze',
-    // The grunt pitched up near two octaves: there is no hare clip.
-    wary: true, flee: 'bound', heel: 1.2, call: { sound: 'deerGrunt', rate: [1.9, 2.3] }, hurt: { sound: 'deerGrunt', rule: 'alarm', rate: [2.8, 3.2] },
+    // The grunt pitched up near two octaves: there is no hare clip. Petted, it purrs as a rabbit does, the chimeskink's purr pitched up.
+    wary: true, flee: 'bound', heel: 1.2, call: { sound: 'deerGrunt', rate: [1.9, 2.3] }, pets: PET_CLIPS.hare, purr: { sound: 'chimeskinkPurr', rate: [1.5, 1.7], gain: 0.6 }, hurt: { sound: 'deerGrunt', rule: 'alarm', rate: [2.8, 3.2] },
     tint: tintRange([[1.05, 1.05, 1.06], [0.62, 0.62, 0.63], [0.78, 0.58, 0.4]]), // white, grey, brown
   },
 ]
@@ -409,6 +418,7 @@ const _lay = new THREE.Matrix4().makeRotationX(Math.PI / 2)
 const _cargo = new THREE.Matrix4()
 const _hang = new THREE.Matrix4()
 const _dim = new THREE.Color()
+const _rel = { x: 0, y: 0, z: 0 }
 const _norm = { x: 0, y: 1, z: 0 }
 const _stone = { x: 0, z: 0, r: 0 }
 const _tickPose = { x: 0, z: 0, heading: 0 }
@@ -437,8 +447,8 @@ function poseIn(ph, n, out) {
  * squares them up rides on the ROOT JOINT, so anything drawn through the
  * skeleton is already straight and nothing here has to know about it.
  */
-export async function loadQuadrupedGlb(url) {
-  const asset = await loadSkinnedAsset(url, { tiers: LOD_RUNGS, clips: CLIPS, extras: 'quadruped' })
+export async function loadQuadrupedGlb(url, clips = CLIPS) {
+  const asset = await loadSkinnedAsset(url, { tiers: LOD_RUNGS, clips, extras: 'quadruped' })
   if (!(asset.extras.span > 0)) throw new Error(`${url}: no turned span in its extras -- re-ship it`)
   if (asset.extras.legs?.length !== 4) throw new Error(`${url}: no four legs in its extras -- re-ship it`)
   return { ...asset, ...asset.extras }
@@ -586,6 +596,10 @@ export class Wildlife {
     this.scars = new Map()
     // key -> the meals a pet has eaten (MEAL), hers and the room's, kept through sleep.
     this.meals = new Map()
+    // key -> { at, n }: when a pet was last petted, and how many times (PET), hers and the room's; the hands that may pet one this frame (main.js), and their strokes.
+    this.pats = new Map()
+    this.petters = NO_LURES
+    this.strokes = new Strokes()
     // The anchors this client owes the room (pending).
     this.outbox = []
     // Where her head was when the tiles were last walked.
@@ -639,7 +653,7 @@ export class Wildlife {
   }
 
   async load() {
-    const loaded = await Promise.all(this.species.map((sp) => loadQuadrupedGlb(sp.glb)))
+    const loaded = await Promise.all(this.species.map((sp) => loadQuadrupedGlb(sp.glb, [...CLIPS, ...sp.pets])))
     this.setAssets(Object.fromEntries(this.species.map((sp, i) => [sp.key, loaded[i]])))
     return true
   }
@@ -982,7 +996,8 @@ export class Wildlife {
   _lose(c, now) {
     const at = { x: c.sx, y: c.y, z: c.sz, heading: c.sh }
     const meals = this.meals.has(c.key) ? this.meals.get(c.key) : null
-    this.outbox.push([c.key, now, at.x, at.y, at.z, at.heading, -1, WAIT, null, null, null, meals])
+    const pat = this.pats.get(c.key)
+    this.outbox.push([c.key, now, at.x, at.y, at.z, at.heading, -1, WAIT, null, null, null, meals, pat ? pat.at : null, pat ? pat.n : null])
     this._wait(c.key, { ...at, mine: true })
   }
 
@@ -1111,8 +1126,8 @@ export class Wildlife {
   }
 
   /** A wary animal's contented call, or another voice of its species', from where it stands. */
-  _say(c, { sound, rule, rate } = c.sp.call) {
-    this.said.push({ sound, rule, x: c.sx, y: c.y, z: c.sz, rate: between(c.live.rand, rate) })
+  _say(c, { sound, rule, rate, gain } = c.sp.call) {
+    this.said.push({ sound, rule, x: c.sx, y: c.y, z: c.sz, rate: between(c.live.rand, rate), gain })
   }
 
   // -------------------------------------------------------------------------
@@ -1725,6 +1740,9 @@ export class Wildlife {
       q.push([c.live.dash ? c.sp.flee : c.sp.follow.find(([, m]) => behind < m)[0], FOLLOW_STEP_S])
     } else if (act === 'circle') {
       q.push(['trot', onGrid((2 * Math.PI * FOX_IDLE.ring) / this._mps(c, 'trot'))])
+    } else if (act === 'pet') {
+      const clip = petClip(c.sp.pets, this.pats.get(c.key).n)
+      q.push([clip, onGrid(c.sp.durations[clip])])
     } else {
       if (act === 'eat') {
         if (this.eat === null) throw new Error('Wildlife: a carrot of hers at its face, and no eat() to take it with')
@@ -2214,7 +2232,8 @@ export class Wildlife {
     // A runner's heading is where it is running to, its body not turned there yet when the run begins.
     const scar = this.scars.get(c.key)
     const meals = this.meals.has(c.key) ? this.meals.get(c.key) : null
-    const anchor = [c.key, now, c.sx, c.y, c.sz, RUNS.has(mode) ? c.aim : c.sh, -1, mode, null, scar ? scar.hp : null, scar ? scar.at : null, meals]
+    const pat = this.pats.get(c.key)
+    const anchor = [c.key, now, c.sx, c.y, c.sz, RUNS.has(mode) ? c.aim : c.sh, -1, mode, null, scar ? scar.hp : null, scar ? scar.at : null, meals, pat ? pat.at : null, pat ? pat.n : null]
     this.outbox.push(anchor)
     this.anchored.set(c.key, anchor)
   }
@@ -2299,8 +2318,9 @@ export class Wildlife {
 
   /**
    * An anchor heard from the room, `[key, T, x, y, z, heading, phraseIndex,
-   * mode, by, hp, hurtAt, meals]`, `by` the client it came from (null for this client's own,
-   * which is ignored), hp and hurtAt its scar (SINGE) or null, meals what it has eaten (MEAL) or null. Kept for an animal not yet woken; on one that is, a
+   * mode, by, hp, hurtAt, meals, pettedAt, pets]`, `by` the client it came from (null for this client's own,
+   * which is ignored), hp and hurtAt its scar (SINGE) or null, meals what it has eaten (MEAL) or null,
+   * pettedAt and pets its last pet and how many (PET) or null; a pet fresh within PET_HEARD_S plays out here too. Kept for an animal not yet woken; on one that is, a
    * live anchor puts it live or nudges it, a rejoin anchor puts it on that
    * rejoin from the anchor's time. A WAIT anchor is a peer's pet lost (LOST):
    * it waits there here too, until any other anchor of it.
@@ -2310,7 +2330,9 @@ export class Wildlife {
     if (!Number.isFinite(T)) throw new Error(`Wildlife: an anchor with no time: ${JSON.stringify(anchor)}`)
     if (by === null) return
     if (!LIVE_MODES.has(mode) && mode !== 'rejoin' && mode !== WAIT) throw new Error(`Wildlife: no anchor mode ${mode}`)
-    if (anchor.length !== 12) throw new Error(`Wildlife: an anchor of ${anchor.length} fields, not 12: ${JSON.stringify(anchor)}`)
+    if (anchor.length !== 14) throw new Error(`Wildlife: an anchor of ${anchor.length} fields, not 14: ${JSON.stringify(anchor)}`)
+    const petAt = anchor[12], pat = this.pats.get(key), petted = petAt !== null && !(pat && pat.at >= petAt)
+    if (petted) this.pats.set(key, { at: petAt, n: anchor[13] })
     if (mode === WAIT) {
       if (anchor[11] !== null) this.meals.set(key, anchor[11])
       this._wait(key, { x: anchor[2], y: anchor[3], z: anchor[4], heading: anchor[5], mine: false })
@@ -2338,6 +2360,7 @@ export class Wildlife {
       c.live.by = by
       this._level(c, anchor)
       if (fed && mode === 'tame') this._say(c)
+      if (petted && mode === 'tame' && now - petAt < PET_HEARD_S) this._petted(c, now)
       if (hurt && now - at < SINGE.pulse) this._say(c, c.sp.hurt)
     } else {
       c.live = c.lure = null
@@ -2376,6 +2399,52 @@ export class Wildlife {
     this._grown(c, c.spawn.size)
     const scar = this.scars.get(c.key)
     if (scar) this.scars.set(c.key, { hp: Math.min(SINGE.max, scar.hp + SINGE.hp), at: scar.at })
+  }
+
+  /** Petted at `now`, this client its authority: unless PET.coolS has not passed since the last, the next of its reactions, and the room told this tick. */
+  _pet(c, now) {
+    const pat = this.pats.get(c.key)
+    if (!petCounts(pat ? pat.at : null, now)) return
+    this.pats.set(c.key, { at: now, n: pat ? pat.n + 1 : 1 })
+    c.live.sendTick = tickOf(now)
+    this._petted(c, now)
+  }
+
+  /** Its pet reaction and its purr, as its last pet (pats) has them. */
+  _petted(c, now) {
+    this._say(c, c.sp.purr)
+    if (c.act !== 'eat' && c.act !== 'dead') this._begin(c, 'pet', now)
+  }
+
+  /** The pet of hers that hand point (x, y, z) is in, padded `slack` m, or null; `rel` gets the point in its frame (along, up, across). */
+  _pettedBy(x, y, z, slack, rel) {
+    for (const c of this.byKey.values()) {
+      if (c.live === null || c.live.mode !== 'tame' || c.live.by !== null || c.act === 'dead') continue
+      const a = c.sp.asset, dx = x - c.sx, dz = z - c.sz, cos = Math.cos(c.sh), sin = Math.sin(c.sh)
+      const along = dx * cos - dz * sin, across = dx * sin + dz * cos, up = y - c.y
+      if (Math.abs(along) > c.size / 2 + slack || Math.abs(across) > (c.size * a.width) / a.span / 2 + slack || up < -slack || up > (c.size * a.height) / a.span + slack) continue
+      rel.x = along; rel.y = up; rel.z = across
+      return c
+    }
+    return null
+  }
+
+  /** This frame's strokes: each of `petters` ({ id, x, y, z }) in a pet of hers strokes it, a stroke long enough petting it. */
+  _strokes(now) {
+    for (const h of this.petters) {
+      const c = this._pettedBy(h.x, h.y, h.z, PET.slackM, _rel)
+      if (this.strokes.stroke(h.id, c === null ? null : c.key, _rel.x, _rel.y, _rel.z, now) && c !== null) this._pet(c, now)
+    }
+  }
+
+  /** A desktop click along the ray from `origin` (unit `dir`) out to `reach` m: true, and the pet of hers it lands on petted, or false for none. */
+  petAlong(origin, dir, reach) {
+    if (!this.loaded || this.last === null) return false
+    for (let d = 0; d <= reach; d += PET.slackM) {
+      const c = this._pettedBy(origin.x + dir.x * d, origin.y + dir.y * d, origin.z + dir.z * d, PET.slackM, _rel)
+      if (c !== null) { this._pet(c, this.last); return true }
+    }
+    return false
   }
 
   /** Whether her blade is in it this tick and it may be cut again (SWORD). */
@@ -2609,6 +2678,7 @@ export class Wildlife {
     this._head.x = hx
     this._head.y = hy
     this._head.z = hz
+    this._strokes(now)
     const kept = this.kept.spawns
     for (let i = kept.length - 1; i >= 0; i--) {
       if (this._followed(kept[i])) continue

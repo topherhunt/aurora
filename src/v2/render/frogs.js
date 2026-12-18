@@ -93,6 +93,7 @@ import { PropArena } from './prop-arena.js'
 import { getPropClock } from '../../material.js'
 import { MEAL } from '../eating.js'
 import { KEEP_UP, headway } from '../keep-up.js'
+import { PET, Strokes, petCounts } from '../petting.js'
 import { PhraseTable, ROW_W, motionSplice } from './gpu-motion.js'
 import { FROG_ANIM_NORMAL, FROG_ANIM_PARS, FROG_ANIM_VERTEX, hopWeight, idleWeight, loadFrogAnim, writeAnim } from './frog-anim.js'
 
@@ -162,6 +163,9 @@ const AWAY_M = [1.5, 3]
 const WANDER = { turn: 1.2, away: 0.3, rest: 0.2 }
 export const FED = 'fed'
 export const TOOK = 'took'
+// A pet frog petted (petting.js): it croaks, higher than a hop's. A peer's heard this long after still croaks.
+export const PAT = 'pat'
+const PAT_HEARD_S = 2
 /** A loose frog's key: where it was let go, to the centimetre, and the way from her it faced. */
 export const dropKey = (x, z, yaw) => `fg@${x.toFixed(2)},${z.toFixed(2)},${Math.round(yaw * 1000)}`
 export const NOTICE_S = 0.3
@@ -392,7 +396,7 @@ export class Frogs {
     for (let i = 0; i < MAX; i++) {
       this.slots.push(new Frog(this, {
         id: i, tile: null, key: '', index: 0, offset: 0,
-        x: 0, y: 0, z: 0, homeX: 0, homeZ: 0, yaw: 0, size: 0.36, breath: 0, r: 1, g: 1, b: 1, hue: 0, lod: RUNGS,
+        x: 0, y: 0, z: 0, homeX: 0, homeZ: 0, bed: null, yaw: 0, size: 0.36, breath: 0, r: 1, g: 1, b: 1, hue: 0, lod: RUNGS,
         // Its far card: shown, the phrase it was written at, and the sweep that last kept it.
         cardOn: false, cardPh: null, cardStamp: -1,
         // The ground normal the frog sits along.
@@ -457,6 +461,11 @@ export class Frogs {
     // This frame's one-shots for the ear, drained by voices(): { sound, rule, x, y, z }.
     this.calls = []
     this.mates = []
+    // key -> when a pet frog was last petted (PET), hers and the room's; the hands that may pet one this frame (main.js), and their strokes; croaks heard from the room for the next update.
+    this.pats = new Map()
+    this.petters = NO_LURES
+    this.strokes = new Strokes()
+    this.heard = []
 
     if (assets) {
       if (!anim) throw new Error('Frogs: an asset needs its anim')
@@ -1232,7 +1241,7 @@ export class Frogs {
     if (!f) { this.overflow++; return null }
     const key = dropKey(drop.x, drop.z, drop.yaw)
     Object.assign(f, { tile: null, key, index: -1, offset: 0, homeX: from.x, homeZ: from.z, size: look.size, hue: look.hue, r: look.color[0], g: look.color[1], b: look.color[2] })
-    Object.assign(f, { breath: (keyHash(key) % 628) / 100, lod: RUNGS, seg: null, lured: false, lure: null, caught: null, calm: -Infinity, pet: null, drop, under: this.cave !== null && from.y < this.cave.apron.y - 100 })
+    Object.assign(f, { breath: (keyHash(key) % 628) / 100, lod: RUNGS, seg: null, lured: false, lure: null, caught: null, calm: -Infinity, pet: null, bed: null, drop, under: this.cave !== null && from.y < this.cave.apron.y - 100 })
     f.rand = mulberry32(hash32(keyHash(key), 0x1e))
     this.drops.add(key)
     this._in = f.under ? this.cave.walk : null
@@ -1280,6 +1289,7 @@ export class Frogs {
       f.key = dropKey(f.drop.x, f.drop.z, f.drop.yaw)
       f.rand = mulberry32(hash32(keyHash(f.key), 0x1e))
       this.drops.add(f.key)
+      f.bed = home
     }
     f.size *= f.pet === null ? GROW : 1 + MEAL.grow
     f.pet = { by, at: now }
@@ -1297,7 +1307,7 @@ export class Frogs {
    * Loose frog `f` to the room as one anchor in `mode`: `[wire, T, x, y, z,
    * yaw, 0, mode, by, size, hue, r, g, b, dropX, dropZ, dropYaw, homeX,
    * homeZ]`, where it is (a DROP: where the hand let it go), its look, the
-   * drop that keys it, and for a bed frog fed the home it is evicted from.
+   * drop that keys it, and for a bed frog fed (FED, PAT) the home it is evicted from.
    * Nothing while a peer's anchor is being applied.
    */
   _tell(f, mode, T, home, at = f) {
@@ -1313,7 +1323,7 @@ export class Frogs {
     return into
   }
 
-  /** A peer's loose frog: let go (DROP) where their hand did, fed (FED) and following them, or taken (TOOK). For creature-net.js. */
+  /** A peer's loose frog: let go (DROP) where their hand did, fed (FED) and following them, petted (PAT: a pet already, so fed first when it is news here), or taken (TOOK). For creature-net.js. */
   apply(anchor, now) {
     if (anchor.length !== 19) throw new Error(`Frogs: an anchor of ${anchor.length} fields, not 19: ${JSON.stringify(anchor)}`)
     const [, T, x, y, z, yaw, , mode, by, size, hue, r, g, b, dx, dz, dyaw, hx, hz] = anchor
@@ -1326,13 +1336,18 @@ export class Frogs {
     try {
       if (mode === DROP) {
         if (!this.drops.has(key)) this._loosen({ x: dx, z: dz, yaw: dyaw }, look, { x, y, z, yaw }, T, true)
-      } else if (mode === FED) {
+      } else if (mode === FED || (mode === PAT && (f === null || f.pet === null))) {
         if (f !== null && f.pet !== null) f.size = size / (1 + MEAL.grow)
         const fed = f ?? (hx !== null ? this._bedFrog(hx, hz) : null) ?? this._loosen({ x: dx, z: dz, yaw: dyaw }, { ...look, size: size / GROW }, { x, y, z, yaw }, T, false)
         if (fed !== null) this._feed(fed, by, now, { x: dx, z: dz, yaw: dyaw })
       } else if (mode === TOOK) {
         if (f !== null) this._unloose(f)
-      } else throw new Error(`Frogs: no anchor mode ${mode}`)
+      } else if (mode !== PAT) throw new Error(`Frogs: no anchor mode ${mode}`)
+      if (mode === PAT && !(this.pats.has(key) && this.pats.get(key) >= T)) {
+        this.pats.set(key, T)
+        const pet = this.loose.find((l) => l.key === key)
+        if (pet !== undefined && now - T < PAT_HEARD_S) this.heard.push(pet)
+      }
     } finally {
       this.applying = false
     }
@@ -1363,7 +1378,31 @@ export class Frogs {
     this.owed.push([t.key, 'fg', null, mine === '' ? [] : mine.slice(0, -1).split(',').map(Number)])
   }
 
-  /** The one-shots since the last call, each `{ sound, rule, x, y, z }`, drained. */
+  /** A pet frog's croak at being petted, higher than a hop's. */
+  _croak(f) {
+    this.calls.push({ sound: Math.random() < 0.5 ? 'croak1' : 'croak2', rule: 'frogCroak', x: f.x, y: f.y, z: f.z, rate: 1.1 + 0.2 * Math.random() })
+  }
+
+  /** This frame's strokes: each of `petters` ({ id, x, y, z }) within a pet frog of hers strokes it, measured against it; a stroke long enough pets it, unless it was petted inside PET.coolS. */
+  _strokes(now) {
+    for (const h of this.petters) {
+      let pet = null
+      for (const f of this.loose) {
+        if (f.pet === null || f.pet.by !== null) continue
+        const r = 0.5 * f.size + PET.slackM
+        if (Math.hypot(h.x - f.x, h.y - (f.y + 0.3 * f.size), h.z - f.z) > r) continue
+        pet = f
+        break
+      }
+      if (!this.strokes.stroke(h.id, pet === null ? null : pet.key, pet === null ? 0 : h.x - pet.x, pet === null ? 0 : h.y - pet.y, pet === null ? 0 : h.z - pet.z, now) || pet === null) continue
+      if (!petCounts(this.pats.has(pet.key) ? this.pats.get(pet.key) : null, now)) continue
+      this.pats.set(pet.key, now)
+      this._croak(pet)
+      this._tell(pet, PAT, now, pet.bed)
+    }
+  }
+
+  /** The one-shots since the last call, each `{ sound, rule, x, y, z }` and a petted croak's `rate`, drained. */
   voices(into) {
     for (const v of this.calls) into.push(v)
     this.calls.length = 0
@@ -1684,6 +1723,9 @@ export class Frogs {
     mates.push(this.me)
     for (const p of peers) mates.push({ kind: 'mate', x: p.x, y: p.y, z: p.z, by: p.by })
     this.calls.length = 0
+    for (const f of this.heard) if (this.loose.includes(f)) this._croak(f)
+    this.heard.length = 0
+    this._strokes(now)
     if (Math.hypot(hx - this.walkedX, hz - this.walkedZ) > WALK_M) {
       walkTiles(this.tiles, hx, hz, TILE, RADIUS, (tx, tz) => this._enter(tx, tz), (t) => this._leave(t), this.later)
       this.walkedX = hx

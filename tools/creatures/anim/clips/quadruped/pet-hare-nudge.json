@@ -1,0 +1,19 @@
+{
+  "kind": "pose",
+  "cast": ["snow-hare"],
+  "note": "The hare stretches its neck up toward a hand above it and bumps its nose into it three times, head tilting, then settles back to stand. One-shot, starts and ends at the idle stance.",
+  "samples": 60,
+  "limits": { "hipLimit": 1.5 },
+  "keys": [
+    { "t": 0.0, "pose": { "tail": { "pitch": 0.9 } } },
+    { "t": 0.5, "pose": { "spine": { "pitch": -0.1 }, "head": { "pitch": -0.55, "roll": 0.2 }, "tail": { "pitch": 1.0 } } },
+    { "t": 0.8, "pose": { "root": { "lift": 0.01 }, "spine": { "pitch": -0.16 }, "head": { "pitch": -0.95, "roll": 0.25 }, "tail": { "pitch": 1.2 } } },
+    { "t": 1.0, "pose": { "spine": { "pitch": -0.1 }, "head": { "pitch": -0.5, "roll": 0.22 }, "tail": { "pitch": 1.0 } } },
+    { "t": 1.25, "pose": { "root": { "lift": 0.01 }, "spine": { "pitch": -0.16 }, "head": { "pitch": -1.0, "roll": -0.2 }, "tail": { "pitch": 1.25 } } },
+    { "t": 1.5, "pose": { "spine": { "pitch": -0.1 }, "head": { "pitch": -0.5, "roll": -0.2 }, "tail": { "pitch": 1.0 } } },
+    { "t": 1.75, "pose": { "root": { "lift": 0.012 }, "spine": { "pitch": -0.18 }, "head": { "pitch": -1.05, "roll": 0.2 }, "tail": { "pitch": 1.3 } } },
+    { "t": 2.05, "pose": { "spine": { "pitch": -0.13 }, "head": { "pitch": -0.8, "roll": 0.2 }, "tail": { "pitch": 1.2 } } },
+    { "t": 2.6, "pose": { "spine": { "pitch": -0.05 }, "head": { "pitch": -0.3, "roll": 0.1 }, "tail": { "pitch": 1.0 } } },
+    { "t": 3.2, "pose": { "tail": { "pitch": 0.9 } } }
+  ]
+}

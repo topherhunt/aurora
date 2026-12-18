@@ -1,0 +1,42 @@
+{
+  "kind": "pose",
+  "cast": ["moor-stag"],
+  "note": "The stag dips its head, then sweeps its forehead up and across twice as if rubbing against a tree trunk at chest height in front of it, then settles back to the idle stand.",
+  "loops": false,
+  "samples": 56,
+  "duration": 3.6,
+  "keys": [
+    { "t": 0.0, "pose": {} },
+    { "t": 0.5, "pose": {
+      "root": { "lift": -0.012 },
+      "spine": { "pitch": 0.22 },
+      "head": { "pitch": 0.85, "roll": 0.1 },
+      "tail": { "pitch": 0.1 }
+    } },
+    { "t": 1.0, "pose": {
+      "root": { "fore": 0.018, "lift": -0.004 },
+      "spine": { "pitch": 0.08, "yaw": -0.06 },
+      "head": { "pitch": 0.3, "yaw": 0.4, "roll": -0.3 },
+      "tail": { "pitch": 0.2 }
+    } },
+    { "t": 1.45, "pose": {
+      "root": { "lift": -0.012 },
+      "spine": { "pitch": 0.22 },
+      "head": { "pitch": 0.85, "yaw": -0.05, "roll": 0.1 },
+      "tail": { "pitch": 0.1 }
+    } },
+    { "t": 1.95, "pose": {
+      "root": { "fore": 0.018, "lift": -0.004 },
+      "spine": { "pitch": 0.08, "yaw": 0.06 },
+      "head": { "pitch": 0.3, "yaw": -0.4, "roll": 0.3 },
+      "tail": { "pitch": 0.2 }
+    } },
+    { "t": 2.5, "pose": {
+      "root": { "lift": -0.006 },
+      "spine": { "pitch": 0.1 },
+      "head": { "pitch": 0.45, "roll": 0.05 },
+      "tail": { "pitch": 0.1 }
+    } },
+    { "t": 3.6, "pose": {} }
+  ]
+}

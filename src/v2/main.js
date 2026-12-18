@@ -3841,6 +3841,8 @@ function buildQuestPanel() {
     if (bed) { lieDown(bed, false); return }
     if (takeRein((layer, tamed) => layer.leadableOnRay(raycaster.ray.origin, raycaster.ray.direction, DESK_CLICK_M * herScale(), tamed), 'desk')) return
     if (mountStrider((layer) => layer.mountableOnRay(raycaster.ray.origin, raycaster.ray.direction, DESK_CLICK_M * herScale(), handsHead()))) return
+    // An empty hand's click on a tamed pet of hers pets it.
+    if (hands.holding('desk') === null && (wildlife.petAlong(raycaster.ray.origin, raycaster.ray.direction, DESK_CLICK_M * herScale()) || (wildStriders && wildStriders.loaded && wildStriders.petAlong(raycaster.ray.origin, raycaster.ray.direction, DESK_CLICK_M * herScale())))) return
     if (touchWard(raycaster.ray.origin, raycaster.ray.direction)) return
     if (hands.holding('desk') === null && openChest(raycaster.ray.origin, raycaster.ray.direction)) return
     if (pullRope('desk', raycaster.ray.origin, raycaster.ray.direction)) return
@@ -8899,6 +8901,34 @@ function peerHeadsNow() {
   return peerHeads
 }
 
+// The empty hands that may pet a creature this frame (petting.js), `{ id, x, y, z, hers }`: hers in the headset, and the peers' sent grips (hands-net.js GRIP_AT). A pool, as above.
+const petters = []
+const petterPool = []
+const PEER_GRIP_AT = [7, 14]
+function pettersNow() {
+  petters.length = 0
+  const add = (id, x, y, z, hers) => {
+    const p = petterPool[petters.length] ?? (petterPool[petters.length] = { id: '', x: 0, y: 0, z: 0, hers: false })
+    p.id = id; p.x = x; p.y = y; p.z = z; p.hers = hers
+    petters.push(p)
+  }
+  if (renderer.xr.isPresenting && laid === null) {
+    for (const key of ['left', 'right']) if (hands.holding(key) === null) { hands.pointOf(key, petAt); add(key, petAt.x, petAt.y, petAt.z, true) }
+  }
+  for (const peer of netplay.peers.values()) {
+    if (!(peer.alpha > 0)) continue
+    const pose = peerAvatars.poseOf(peer.id), held = hands.peerHeld.get(peer.id)
+    if (pose === null) continue
+    for (let h = 0; h < 2; h++) {
+      if (!peer.hands[h] || (held !== undefined && held[h] !== null && held[h].item)) continue
+      const at = PEER_GRIP_AT[h]
+      add(`${peer.id}:${h}`, pose[at], pose[at + 1], pose[at + 2], false)
+    }
+  }
+  return petters
+}
+const petAt = new THREE.Vector3()
+
 // Everyone upright who may push her aside (body-push.js): townsfolk afoot and at home, a castle's household, and the other players.
 const castleHere = []
 const standingPeople = peopleLayer((add) => {
@@ -10378,6 +10408,7 @@ function stepOverworld(dt, now) {
     frogLures.length = 0
     frogLures.push(...lures)
     if (hobs) hobs.lures(frogLures)
+    frogs.petters = pettersNow()
     frogs.update(headTmp.x, headTmp.y, headTmp.z, clock.seconds, frogLures, villagers ? villagers.claims : undefined, peerHeadsNow())
   })
   stepAnimal('crabs', () => crabs.update(headTmp.x, headTmp.y, headTmp.z, clock.seconds, submerged, lures, peerHeadsNow()))
@@ -10393,11 +10424,12 @@ function stepOverworld(dt, now) {
   wildlife.blades = blades
   wildlife.foes = dragons ? dragons.grounded(dragonFoes) : dragonFoes
   wildlife.swimming = player.swimming
+  wildlife.petters = pettersNow()
   ambush.group.visible = cave === null
   if (cave === null) ambush.follow(headTmp.x, headTmp.z, clock.seconds)
   ambush.update(dt, headTmp, clock.seconds)
   stepAnimal('wildlife', () => wildlife.update(headTmp.x, headTmp.y, headTmp.z, clock.seconds, lures, herTorches))
-  if (wildStriders) wildStriders.blades = blades
+  if (wildStriders) { wildStriders.blades = blades; wildStriders.petters = pettersNow() }
   if (wildStriders) stepAnimal('wildlife', () => wildStriders.update(dt, headTmp, player.originPosition(), lures, clock.seconds, peerHeadsNow(), herTorches))
   // A lit jack-o'-lantern in her hand puts the giants and yetis to flight.
   const herLantern = HAND_KEYS.some((key) => holdsLantern(key) && hands.holding(key).lit)

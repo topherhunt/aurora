@@ -34,11 +34,12 @@
 import * as THREE from 'three'
 import fs from 'node:fs'
 import {
-  Wildlife, SPECIES, CLIPS, ONE_SHOT, PLANTED, GRIP, LAIN, TILE, RADIUS, DENSITY, MAX, NIGHT_REST, PUPPETS, MAX_SLOPE, SNOW_MARGIN, TETHER_M, TURN_RATE, CARD_BODY_M, PROBE_EVERY, CARD_EVERY,
+  Wildlife, SPECIES, CLIPS, PET_CLIPS, ONE_SHOT, PLANTED, GRIP, LAIN, TILE, RADIUS, DENSITY, MAX, NIGHT_REST, PUPPETS, MAX_SLOPE, SNOW_MARGIN, TETHER_M, TURN_RATE, CARD_BODY_M, PROBE_EVERY, CARD_EVERY,
   LURE_M, LURE_FORGET_M, RESUME_M, FACE_M, HAND_S, SAMPLE_M, ANCHOR_S, ANCHOR_STALE_S, FLEE_M, STARTLE_S, FLEE_CLEAR_M, FLEE_S, SHY_M, FEAR, MAD, BUTT, LOST, WAIT, FOX_IDLE, CAVE_LEAD,
 } from '../src/v2/render/wildlife.js'
 import { MEAL } from '../src/v2/eating.js'
 import { CARD_RUNGS, CRITTER_GLB, CULL_KEEP, LOD_DEG, LOD_HYSTERESIS, LOD_RUNGS, LOD_STEP, critterTier, cullRange, forgetRange, lodReach, setTierTint } from '../src/v2/render/critters.js'
+import { PET } from '../src/v2/petting.js'
 import { LOD_FADE_S, POSE_EVERY, REPLANT } from '../src/v2/render/puppet.js'
 import { CATCH_UP_TICKS, CHAPTER_S, TICK_HZ, TICK_S, chapterOf, swing, tickAfter, tickOf } from '../src/sim/score.js'
 import { CREATURES, shipTexPx } from '../tools/creatures/creature-roster.mjs'
@@ -130,7 +131,8 @@ for (const sp of SPECIES) {
   check(json.skins?.length === 1 && skinned.length === LOD_RUNGS && skinned.every((n) => n.skin === 0), `${id}: ONE skeleton, worn by every rung -- a tier costs its triangles and not its bones`, `${json.skins?.[0]?.joints.length} joints`)
 
   const clips = (json.animations ?? []).map((a) => a.name)
-  check(CLIPS.every((n) => clips.includes(n)) && clips.length === CLIPS.length, `${id}: the whole clip library, ${CLIPS.length} clips`, clips.join(' '))
+  const want = [...CLIPS, ...PET_CLIPS[sp.key]]
+  check(want.every((n) => clips.includes(n)) && clips.length === want.length, `${id}: the whole clip library and its pet reactions, ${want.length} clips`, clips.join(' '))
   const joints = new Set(json.skins?.[0]?.joints ?? [])
   check((json.animations ?? []).every((a) => a.channels.every((ch) => joints.has(ch.target.node))), `${id}: every clip channel targets a joint of the skeleton`)
   const durs = Object.fromEntries((json.animations ?? []).map((a) => [a.name, Math.max(...a.samplers.map((s) => json.accessors[s.input].max[0]))]))
@@ -253,7 +255,7 @@ check(w.materials.length === 3 * (PUPPETS * 2 + 1), 'ONE settled material a spec
 check(w.species.every((sp) => sp.materials.every((m) => m.plain.customProgramCacheKey() === `wildlife-${sp.key}` && m.in.customProgramCacheKey() === `wildlife-${sp.key}-fade` && m.out.customProgramCacheKey() === `wildlife-${sp.key}-fade`)) && new Set(w.materials.map((m) => m.customProgramCacheKey())).size === 6, 'two programs a species and not one a puppet: a settled one with no discard in it at all, and the dissolve both halves of a fade share')
 check(new Set(w.species.map((sp) => sp.picture)).size === 3 && w.species.every((sp) => sp.picture >= 0) && w.litterCards.owners.includes(`wildlife:${Math.min(32, 3 * MAX + 8)}`), 'the cards are pictures in the shared litter-card pool, one a species, and the layer has claimed its ids there')
 check(w.batch.children.length === 0 && w.carded.size === 0 && w.cardIds.length === 3 * MAX + 8, 'the batch holds only the puppets it lends out, none yet, and no pool card is taken until an animal is drawn as one')
-check(w.species.every((sp) => sp.puppets.every((p) => p.skeleton !== sp.asset.skeleton && p.skeleton.bones.length === STAND_IN_BONES && p.meshes.length === LOD_RUNGS && p.meshes.every((m) => m.skeleton === p.skeleton && !m.visible) && !p.group.matrixAutoUpdate && p.actions.size === CLIPS.length)), 'each puppet has its own copy of the skeleton, every shared tier bound to it, none shown, and an action per clip')
+check(w.species.every((sp) => sp.puppets.every((p) => p.skeleton !== sp.asset.skeleton && p.skeleton.bones.length === STAND_IN_BONES && p.meshes.length === LOD_RUNGS && p.meshes.every((m) => m.skeleton === p.skeleton && !m.visible) && !p.group.matrixAutoUpdate && p.actions.size === CLIPS.length + sp.pets.length)), 'each puppet has its own copy of the skeleton, every shared tier bound to it, none shown, and an action per clip')
 check(w.species.every((sp) => sp.puppets.every((p) => [...p.actions].every(([name, a]) => (ONE_SHOT.has(name) ? a.loop === THREE.LoopOnce && a.clampWhenFinished : a.loop === THREE.LoopRepeat)))), `${[...ONE_SHOT].join(', ')} play once and hold, the rest cycle`)
 {
   const compile = (m) => {
@@ -913,7 +915,7 @@ const differ = (p, q) => {
     const owed = k.pending()
     const ticks = owed.map((a) => tickOf(a[1]))
     const every = Math.round(ANCHOR_S * TICK_HZ)
-    check((owed.length === 8 || owed.length === 9) && ticks.every((t, i) => i === 0 || t - ticks[i - 1] === every) && owed[0][1] <= wentLive + TICK_S + 1e-9 && owed.every((a) => a.length === 12 && a[0] === c.key && a[7] === 'lure' && a[8] === null && a[6] === -1 && onTicks(a[1])), `${key}: owing the room [key, T, x, y, z, heading, -1, "lure", null, hp, hurtAt, meals] every ${ANCHOR_S} s on the tick grid`, `${owed.length} anchors, ticks ${ticks.join(' ')}`)
+    check((owed.length === 8 || owed.length === 9) && ticks.every((t, i) => i === 0 || t - ticks[i - 1] === every) && owed[0][1] <= wentLive + TICK_S + 1e-9 && owed.every((a) => a.length === 14 && a[0] === c.key && a[7] === 'lure' && a[8] === null && a[6] === -1 && onTicks(a[1])), `${key}: owing the room [key, T, x, y, z, heading, -1, "lure", null, hp, hurtAt, meals, pettedAt, pets] every ${ANCHOR_S} s on the tick grid`, `${owed.length} anchors, ticks ${ticks.join(' ')}`)
     check(k.anchored.get(c.key) === owed[owed.length - 1], `${key}: and keeping its latest as the room's`)
     hold(carrot.x + 4, z0)
     seen = run(4, [carrot])
@@ -1130,7 +1132,7 @@ const differ = (p, q) => {
   const asleep = (of) => { for (let f = 0; f < 900 && of.byKey.size > 0; f++) step(of, ca.home.x, 1e4, ca.home.z, dt); return of.byKey.size === 0 }
   check(asleep(b) && cb.spawn === null, 'her head ten kilometres up, b\'s stag is put back to sleep')
   const T0 = timeOf(b)
-  const lureAnchor = [ca.key, T0, ca.home.x + 5, ca.y, ca.home.z + 5, 1.2, -1, 'lure', 7, null, null, null]
+  const lureAnchor = [ca.key, T0, ca.home.x + 5, ca.y, ca.home.z + 5, 1.2, -1, 'lure', 7, null, null, null, null, null]
   b.apply(lureAnchor, timeOf(b))
   check(b.anchored.get(ca.key) === lureAnchor, 'an anchor for a sleeping animal is kept')
   step(b, ca.home.x, GROUND + 1.6, ca.home.z, 1 / 60)
@@ -1142,7 +1144,7 @@ const differ = (p, q) => {
   const stale = b.byKey.get(ca.key)
   check(stale !== undefined && stale.live === null && stale.rejoin !== null && stale.rejoin.start === T0 + ANCHOR_STALE_S, `woken after one has gone stale, it is on the rejoin from ${ANCHOR_STALE_S} s past the anchor -- when every client gave the lure up`, `rejoin from ${stale?.rejoin?.start} of anchor ${T0}`)
   asleep(b)
-  const old = [ca.key, chapterOf(timeOf(b), ca.key).start - 1, 0, 0, 0, 0, -1, 'rejoin', 7, null, null, null]
+  const old = [ca.key, chapterOf(timeOf(b), ca.key).start - 1, 0, 0, 0, 0, -1, 'rejoin', 7, null, null, null, null, null]
   b.apply(old, timeOf(b))
   step(b, ca.home.x, GROUND + 1.6, ca.home.z, 1 / 60)
   const planned = b.byKey.get(ca.key)
@@ -1481,6 +1483,44 @@ const differ = (p, q) => {
     a.dispose()
   }
   {
+    // Petting (petting.js): her hand stroked through her pet fox purrs it and plays its first reaction, for the room too; again inside PET.coolS is nothing; past it, the next reaction.
+    const a = make(7, { walk: plain, water: noWater }), b = make(7, { walk: plain, water: noWater })
+    for (const w of [a, b]) { w.place(0, 0); w.her = new Her() }
+    const fox = beside(a, 'fox'), key = fox.key
+    a._golive(fox, 'tame', null, null, timeOf(a))
+    const dt = 1 / 30, x = fox.sx + 1, z = fox.sz, said = []
+    let peerClips = new Set()
+    const run = (s, stroking) => {
+      for (let f = 0; f < s / dt; f++) {
+        const u = fox.size * 0.3 * Math.sin(2 * Math.PI * f * dt), y = fox.y + (fox.size * fox.sp.asset.height) / fox.sp.asset.span / 2
+        a.petters = stroking ? [{ id: 'her:right', x: fox.sx + u * Math.cos(fox.sh), y, z: fox.sz - u * Math.sin(fox.sh) }] : []
+        for (const w of [a, b]) { w.her.update(x, z, 1, 0, timeOf(w) + dt); step(w, x, GROUND + 1.6, z, dt) }
+        for (const m of a.pending()) b.apply([...m.slice(0, 8), 7, ...m.slice(9)], timeOf(b))
+        said.push(...a.voices([]).filter((v) => v.sound === fox.sp.purr.sound && v.gain === fox.sp.purr.gain))
+        const c = b.byKey.get(key)
+        if (c) peerClips.add(c.clip)
+      }
+    }
+    run(1, false)
+    run(1.5, true)
+    check(said.length === 1 && fox.clip === PET_CLIPS.fox[0] && a.pats.get(key).n === 1 && peerClips.has(PET_CLIPS.fox[0]), 'a hand stroked through her pet fox: one purr, its first reaction, and the room sees it react', `${said.length} purrs, clip ${fox.clip}, peer ${[...peerClips].join(' ')}`)
+    said.length = 0
+    peerClips = new Set()
+    run(PET.coolS - 4, false)
+    run(1.5, true)
+    check(said.length === 0 && a.pats.get(key).n === 1 && !peerClips.has(PET_CLIPS.fox[1]), `petted again inside ${PET.coolS} s, nothing`, `${said.length} purrs, ${a.pats.get(key).n} pets`)
+    run(3, false)
+    run(1.5, true)
+    check(said.length === 1 && fox.clip === PET_CLIPS.fox[1] && b.pats.get(key).n === 2 && peerClips.has(PET_CLIPS.fox[1]), `past ${PET.coolS} s, the next reaction, the room's count with hers`, `${said.length} purrs, clip ${fox.clip}, peer count ${b.pats.get(key)?.n}`)
+    said.length = 0
+    run(PET.coolS + 1, false)
+    for (let f = 0; f < 60; f++) { a.petters = [{ id: 'her:right', x: fox.sx + 0.5 * f * fox.size, y: fox.y + 0.1, z: fox.sz }]; step(a, x, GROUND + 1.6, z, dt) }
+    said.push(...a.voices([]).filter((v) => v.sound === fox.sp.purr.sound && v.gain === fox.sp.purr.gain))
+    check(said.length === 0, 'a hand swept through it too fast for a stroke is no pet', `${said.length} purrs`)
+    a.dispose()
+    b.dispose()
+  }
+  {
     // Two in the room: one's pet fox, followed far past its home tile, down into a cave and up again, as the other has it.
     const up = (x, z, eps, out = { x: 0, y: 1, z: 0 }) => { out.x = 0; out.y = 1; out.z = 0; return out }
     const CY = GROUND - 2000
@@ -1543,7 +1583,7 @@ const differ = (p, q) => {
     const fox = beside(b, 'fox'), dt = 1 / 30
     const at = { x: fox.sx + 1, z: fox.sz }
     b.goUnder(cave, { x: at.x, y: GROUND, z: at.z }, { x: at.x, y: CY, z: at.z, dx: 1, dz: 0 }, timeOf(b))
-    b.apply([fox.key, timeOf(b), at.x + 2, CY, at.z, 0, 0, 'tame', 7, null, 0, 1], timeOf(b))
+    b.apply([fox.key, timeOf(b), at.x + 2, CY, at.z, 0, 0, 'tame', 7, null, 0, 1, null, null], timeOf(b))
     const stand = (s, y) => { for (let f = 0; f < s / dt; f++) step(b, at.x, y + 1.6, at.z, dt) }
     stand(1, CY)
     const held = fox.under && fox.y === CY
@@ -1671,13 +1711,13 @@ const differ = (p, q) => {
   p.her = new Her()
   p.place(400, 0)
   go(p, 400, 0, 0.1)
-  p.apply([sent[0], timeOf(p), sent[2], sent[3], sent[4], sent[5], -1, WAIT, 9, null, null, 2], timeOf(p))
+  p.apply([sent[0], timeOf(p), sent[2], sent[3], sent[4], sent[5], -1, WAIT, 9, null, null, 2, null, null], timeOf(p))
   check(p.lost.get(key)?.mine === false && p.pets().length === 0, 'a peer\'s lost pet waits here too, and is not hers to save')
   go(p, spot.x + LOST.m + 15, spot.z, 4)
   const pw = p.byKey.get(key)
   for (let f = 0; f < 3 / dt && pw; f++) { p.her.update(pw.sx + 3, pw.sz, 1, 0, timeOf(p) + dt); step(p, pw.sx + 3, GROUND + 1.6, pw.sz, dt) }
   check(pw !== undefined && !(pw.live?.mode === 'tame' && pw.live.by === null) && p.lost.has(key), 'she walks up to it and it does not know her', `${pw?.live?.mode}`)
-  p.apply([key, timeOf(p), pw.sx, pw.y, pw.sz, 0, -1, 'tame', 9, null, null, 2], timeOf(p))
+  p.apply([key, timeOf(p), pw.sx, pw.y, pw.sz, 0, -1, 'tame', 9, null, null, 2, null, null], timeOf(p))
   check(!p.lost.has(key) && pw.live?.mode === 'tame' && pw.live.by === 9, 'the peer finds it: it waits no more, and is the peer\'s pet here')
   for (const x of [a, b, p]) x.dispose()
 }

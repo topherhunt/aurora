@@ -1,0 +1,56 @@
+{
+  "kind": "pose",
+  "cast": ["red-fox"],
+  "loops": false,
+  "note": "Rolls over to show its belly: drops low, rolls onto its back with the legs unweighted and paddling loosely, holds a moment, then rolls back and stands.",
+  "samples": 80,
+  "duration": 4.0,
+  "unweighted": ["frontLeft", "frontRight", "hindLeft", "hindRight"],
+  "limits": { "fold": 2.4 },
+  "keys": [
+    { "t": 0.0, "pose": { "tail": { "pitch": 0.9 } } },
+    { "t": 0.6, "pose": {
+      "root": { "lift": -0.2, "roll": 0.0 },
+      "spine": { "pitch": 0.1 },
+      "head": { "pitch": 0.1 },
+      "tail": { "pitch": 1.0 }
+    } },
+    { "t": 1.3, "pose": {
+      "root": { "lift": -0.35, "roll": 1.8 },
+      "spine": { "roll": 0.2 },
+      "head": { "pitch": -0.3, "roll": -0.4 },
+      "tail": { "pitch": 0.6, "yaw": 0.4 },
+      "legs": {
+        "frontLeft": { "lift": 0.25, "fore": 0.05 }, "frontRight": { "lift": 0.2, "fore": 0.1 },
+        "hindLeft": { "lift": 0.2, "fore": 0.0 }, "hindRight": { "lift": 0.25, "fore": 0.05 }
+      }
+    } },
+    { "t": 1.9, "pose": {
+      "root": { "lift": -0.35, "roll": 2.1 },
+      "spine": { "roll": 0.2 },
+      "head": { "pitch": -0.3, "roll": -0.4 },
+      "tail": { "pitch": 0.6, "yaw": 0.4 },
+      "legs": {
+        "frontLeft": { "lift": 0.3, "fore": 0.12 }, "frontRight": { "lift": 0.15, "fore": 0.0 },
+        "hindLeft": { "lift": 0.15, "fore": 0.08 }, "hindRight": { "lift": 0.3, "fore": -0.05 }
+      }
+    } },
+    { "t": 2.5, "pose": {
+      "root": { "lift": -0.35, "roll": 2.1 },
+      "spine": { "roll": 0.2 },
+      "head": { "pitch": -0.3, "roll": -0.4 },
+      "tail": { "pitch": 0.6, "yaw": 0.4 },
+      "legs": {
+        "frontLeft": { "lift": 0.15, "fore": 0.0 }, "frontRight": { "lift": 0.3, "fore": 0.12 },
+        "hindLeft": { "lift": 0.3, "fore": -0.05 }, "hindRight": { "lift": 0.15, "fore": 0.08 }
+      }
+    } },
+    { "t": 3.1, "pose": {
+      "root": { "lift": -0.2, "roll": 0.0 },
+      "spine": { "pitch": 0.1 },
+      "head": { "pitch": 0.1 },
+      "tail": { "pitch": 1.0 }
+    } },
+    { "t": 4.0, "pose": { "tail": { "pitch": 0.9 } } }
+  ]
+}

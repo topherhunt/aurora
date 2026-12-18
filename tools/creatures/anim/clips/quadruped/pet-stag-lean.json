@@ -1,0 +1,42 @@
+{
+  "kind": "pose",
+  "cast": ["moor-stag"],
+  "note": "The whole body leans forward into her with the neck curving and the head tilted as if pressing a cheek into her hand, sways slowly, then gives a small contented toss of the head and settles back to the idle stand.",
+  "loops": false,
+  "samples": 56,
+  "duration": 3.8,
+  "keys": [
+    { "t": 0.0, "pose": {} },
+    { "t": 0.8, "pose": {
+      "root": { "fore": 0.035, "lift": -0.012 },
+      "spine": { "pitch": 0.1 },
+      "head": { "pitch": 0.25, "roll": 0.3 },
+      "tail": { "pitch": 0.15 }
+    } },
+    { "t": 1.5, "pose": {
+      "root": { "fore": 0.04, "lift": -0.012, "lat": 0.012, "roll": 0.03 },
+      "spine": { "pitch": 0.1, "yaw": 0.1, "roll": 0.05 },
+      "head": { "pitch": 0.3, "yaw": 0.12, "roll": 0.38 },
+      "tail": { "pitch": 0.2, "yaw": 0.2 }
+    } },
+    { "t": 2.3, "pose": {
+      "root": { "fore": 0.04, "lift": -0.012, "lat": -0.012, "roll": -0.03 },
+      "spine": { "pitch": 0.1, "yaw": -0.1, "roll": -0.05 },
+      "head": { "pitch": 0.3, "yaw": -0.12, "roll": 0.38 },
+      "tail": { "pitch": 0.2, "yaw": -0.2 }
+    } },
+    { "t": 2.8, "pose": {
+      "root": { "fore": 0.02 },
+      "spine": { "pitch": -0.04 },
+      "head": { "pitch": -0.45, "roll": 0.05 },
+      "tail": { "pitch": 0.5 }
+    } },
+    { "t": 3.15, "pose": {
+      "root": { "fore": 0.008 },
+      "spine": { "pitch": 0.02 },
+      "head": { "pitch": 0.12 },
+      "tail": { "pitch": 0.2 }
+    } },
+    { "t": 3.8, "pose": {} }
+  ]
+}

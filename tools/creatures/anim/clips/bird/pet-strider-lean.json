@@ -1,0 +1,176 @@
+{
+ "kind": "pose",
+ "loops": false,
+ "cast": [
+  "frost-strider"
+ ],
+ "note": "Lowers its head and neck forward and presses the side of its head into her hand, rubbing slowly side to side, then settles with a small contented fluff of the wings.",
+ "samples": 60,
+ "crouch": 0.03,
+ "limits": {
+  "hipLimit": 1.3,
+  "fold": 2.2
+ },
+ "keys": [
+  {
+   "t": 0,
+   "pose": {
+    "wings": {
+     "sweep": 1.5,
+     "tuck": -0.9
+    }
+   }
+  },
+  {
+   "t": 0.7,
+   "pose": {
+    "spine": {
+     "pitch": 0.324
+    },
+    "head": {
+     "pitch": 0.367,
+     "yaw": 0.2,
+     "roll": 0.2
+    },
+    "tail": {
+     "pitch": 0.05
+    },
+    "wings": {
+     "sweep": 1.5,
+     "tuck": -0.9
+    }
+   }
+  },
+  {
+   "t": 1.1,
+   "pose": {
+    "spine": {
+     "pitch": 0.396,
+     "yaw": -0.13999999999999999
+    },
+    "head": {
+     "pitch": 0.42,
+     "yaw": -0.48999999999999994,
+     "roll": -0.27999999999999997
+    },
+    "tail": {
+     "pitch": 0.05,
+     "yaw": 0.06999999999999999
+    },
+    "wings": {
+     "sweep": 1.5,
+     "tuck": -0.9
+    }
+   }
+  },
+  {
+   "t": 1.6,
+   "pose": {
+    "spine": {
+     "pitch": 0.396,
+     "yaw": 0.13999999999999999
+    },
+    "head": {
+     "pitch": 0.42,
+     "yaw": 0.48999999999999994,
+     "roll": 0.27999999999999997
+    },
+    "tail": {
+     "pitch": 0.05,
+     "yaw": -0.06999999999999999
+    },
+    "wings": {
+     "sweep": 1.5,
+     "tuck": -0.9
+    }
+   }
+  },
+  {
+   "t": 2.1,
+   "pose": {
+    "spine": {
+     "pitch": 0.396,
+     "yaw": -0.13999999999999999
+    },
+    "head": {
+     "pitch": 0.42,
+     "yaw": -0.48999999999999994,
+     "roll": -0.27999999999999997
+    },
+    "tail": {
+     "pitch": 0.05,
+     "yaw": 0.06999999999999999
+    },
+    "wings": {
+     "sweep": 1.5,
+     "tuck": -0.9
+    }
+   }
+  },
+  {
+   "t": 2.6,
+   "pose": {
+    "spine": {
+     "pitch": 0.396,
+     "yaw": 0.12
+    },
+    "head": {
+     "pitch": 0.42,
+     "yaw": 0.42,
+     "roll": 0.24
+    },
+    "tail": {
+     "pitch": 0.05,
+     "yaw": -0.06
+    },
+    "wings": {
+     "sweep": 1.5,
+     "tuck": -0.9
+    }
+   }
+  },
+  {
+   "t": 3.0,
+   "pose": {
+    "spine": {
+     "pitch": 0.27
+    },
+    "head": {
+     "pitch": 0.315,
+     "yaw": 0.05,
+     "roll": 0.1
+    },
+    "wings": {
+     "sweep": 1.5,
+     "tuck": -0.9,
+     "spread": 0.25
+    }
+   }
+  },
+  {
+   "t": 3.4,
+   "pose": {
+    "spine": {
+     "pitch": 0.09000000000000001
+    },
+    "head": {
+     "pitch": 0.105
+    },
+    "wings": {
+     "sweep": 1.5,
+     "tuck": -0.9,
+     "spread": 0.12
+    }
+   }
+  },
+  {
+   "t": 3.8,
+   "pose": {
+    "wings": {
+     "sweep": 1.5,
+     "tuck": -0.9
+    }
+   }
+  }
+ ]
+}

@@ -1,0 +1,226 @@
+{
+ "kind": "pose",
+ "cast": [
+  "red-fox"
+ ],
+ "loops": false,
+ "note": "Happy wiggle: a quick play-bow with the front end down and the rump up, the tail whipping fast and the hindquarters swinging side to side, the head tilted up toward her, then back up to stand.",
+ "samples": 72,
+ "duration": 3.0,
+ "keys": [
+  {
+   "t": 0.0,
+   "pose": {
+    "tail": {
+     "pitch": 0.9
+    }
+   }
+  },
+  {
+   "t": 0.35,
+   "pose": {
+    "root": {
+     "lift": -0.1,
+     "pitch": 0.3,
+     "yaw": 0
+    },
+    "spine": {
+     "pitch": 0.2,
+     "yaw": 0
+    },
+    "head": {
+     "pitch": -0.75
+    },
+    "tail": {
+     "pitch": 1.6,
+     "yaw": 1.0
+    },
+    "legs": {
+     "frontLeft": {
+      "fore": 0.1
+     },
+     "frontRight": {
+      "fore": 0.1
+     }
+    }
+   }
+  },
+  {
+   "t": 0.65,
+   "pose": {
+    "root": {
+     "lift": -0.1,
+     "pitch": 0.3,
+     "yaw": 0.3
+    },
+    "spine": {
+     "pitch": 0.2,
+     "yaw": -0.5
+    },
+    "head": {
+     "pitch": -0.75,
+     "roll": 0.2
+    },
+    "tail": {
+     "pitch": 1.6,
+     "yaw": -1.0
+    },
+    "legs": {
+     "frontLeft": {
+      "fore": 0.1
+     },
+     "frontRight": {
+      "fore": 0.1
+     }
+    }
+   }
+  },
+  {
+   "t": 0.95,
+   "pose": {
+    "root": {
+     "lift": -0.1,
+     "pitch": 0.3,
+     "yaw": -0.3
+    },
+    "spine": {
+     "pitch": 0.2,
+     "yaw": 0.5
+    },
+    "head": {
+     "pitch": -0.75,
+     "roll": -0.2
+    },
+    "tail": {
+     "pitch": 1.6,
+     "yaw": 1.0
+    },
+    "legs": {
+     "frontLeft": {
+      "fore": 0.1
+     },
+     "frontRight": {
+      "fore": 0.1
+     }
+    }
+   }
+  },
+  {
+   "t": 1.25,
+   "pose": {
+    "root": {
+     "lift": -0.1,
+     "pitch": 0.3,
+     "yaw": 0.3
+    },
+    "spine": {
+     "pitch": 0.2,
+     "yaw": -0.5
+    },
+    "head": {
+     "pitch": -0.75,
+     "roll": 0.2
+    },
+    "tail": {
+     "pitch": 1.6,
+     "yaw": -1.0
+    },
+    "legs": {
+     "frontLeft": {
+      "fore": 0.1
+     },
+     "frontRight": {
+      "fore": 0.1
+     }
+    }
+   }
+  },
+  {
+   "t": 1.55,
+   "pose": {
+    "root": {
+     "lift": -0.1,
+     "pitch": 0.3,
+     "yaw": -0.3
+    },
+    "spine": {
+     "pitch": 0.2,
+     "yaw": 0.5
+    },
+    "head": {
+     "pitch": -0.75,
+     "roll": -0.2
+    },
+    "tail": {
+     "pitch": 1.6,
+     "yaw": 1.0
+    },
+    "legs": {
+     "frontLeft": {
+      "fore": 0.1
+     },
+     "frontRight": {
+      "fore": 0.1
+     }
+    }
+   }
+  },
+  {
+   "t": 1.85,
+   "pose": {
+    "root": {
+     "lift": -0.1,
+     "pitch": 0.3,
+     "yaw": 0.3
+    },
+    "spine": {
+     "pitch": 0.2,
+     "yaw": -0.5
+    },
+    "head": {
+     "pitch": -0.75,
+     "roll": 0.2
+    },
+    "tail": {
+     "pitch": 1.6,
+     "yaw": -1.0
+    },
+    "legs": {
+     "frontLeft": {
+      "fore": 0.1
+     },
+     "frontRight": {
+      "fore": 0.1
+     }
+    }
+   }
+  },
+  {
+   "t": 2.2,
+   "pose": {
+    "root": {
+     "lift": -0.01
+    },
+    "spine": {
+     "pitch": 0.1,
+     "yaw": 0.1
+    },
+    "head": {
+     "pitch": -0.25
+    },
+    "tail": {
+     "pitch": 1.3,
+     "yaw": 0.3
+    }
+   }
+  },
+  {
+   "t": 3.0,
+   "pose": {
+    "tail": {
+     "pitch": 0.9
+    }
+   }
+  }
+ ]
+}

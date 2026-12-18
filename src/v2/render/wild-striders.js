@@ -10,6 +10,7 @@ import { solverStub, tintFor } from './baked-puppet.js'
 import { EAT } from '../eating.js'
 import { FELL, SINGE, SWORD, recut, redAt, reddened, touches } from '../singe.js'
 import { KEEP_UP, headway } from '../keep-up.js'
+import { PET, Strokes, petClip, petCounts } from '../petting.js'
 
 // The overworld's unsaddled frost striders and her ride on one (DESIGN.md §32 "Wild striders"). A calm one is closed form on the room clock; a live one is its player's client's, anchored to the room as `ws:<key>` (creature-net.js).
 
@@ -72,14 +73,22 @@ export const WILD = {
 
 // Straight on, then each of ride.slide to either side.
 const SLIDES = [0, ...WILD.ride.slide.flatMap((a) => [a, -a])]
-const MORE_CLIPS = ['peck', 'sit', 'attack']
+// Its reactions to a pet (petting.js), cycled through one a pet.
+export const PET_CLIPS = ['pet-strider-lean', 'pet-strider-ruffle', 'pet-strider-bow']
+const MORE_CLIPS = ['peck', 'sit', 'attack', ...PET_CLIPS]
 const WIRE = 'ws:'
 // The live states a client anchors to the room; `rejoin` is one gone calm there.
-const LIVE = ['wary', 'charge', 'attack', 'flee', 'meek', 'eat', 'follow', 'led', 'ridden', 'panic', 'shy', 'swim']
+const LIVE = ['wary', 'charge', 'attack', 'flee', 'meek', 'eat', 'follow', 'led', 'ridden', 'panic', 'shy', 'swim', 'pet']
 // The states her chanterelle turns to a charge: not one led, ridden, eating, fleeing, shying, panicked or afloat.
-const MADDENS = new Set(['calm', 'wary', 'follow', 'meek'])
+const MADDENS = new Set(['calm', 'wary', 'follow', 'meek', 'pet'])
+// A tamed one petted in one of these chirps; in one of PET_REACTS it plays a reaction (the `pet` state) and goes back to it. Led or ridden it only chirps, keeping her rein and her seat.
+const PETTABLE = new Set(['calm', 'follow', 'led', 'ridden'])
+const PET_REACTS = new Set(['calm', 'follow'])
+// A hand within this many bites (STRIDER.bite) of its head's middle is on its head or neck; a peer's pet heard petted this long after still chirps.
+const PET_REACH = 2
+const PET_HEARD_S = 2
 // The states a crab or spider in anyone's hand scares it out of (WILD.shy).
-const SCARES = new Set(['calm', 'wary', 'follow', 'meek', 'led', 'charge'])
+const SCARES = new Set(['calm', 'wary', 'follow', 'meek', 'led', 'charge', 'pet'])
 // What a calm one does at its spot, weighted, each played one to three times and then stood idle.
 const ACTS = [['peck', 0.45], ['idle', 0.5], ['fidget', 0.05]]
 const _calm = { x: 0, z: 0, heading: 0, speed: 0, act: 'idle', seg: 0 }
@@ -99,6 +108,7 @@ const _t = new THREE.Quaternion()
 const _acc = new THREE.Quaternion()
 const _e = new THREE.Euler()
 const _trunk = { x: 0, z: 0, r: 0 }
+const _rel = { x: 0, y: 0, z: 0 }
 const _flow = { x: 0, z: 0 }
 const _fall = new THREE.Matrix4()
 const _sat = new THREE.Vector3()
@@ -197,6 +207,10 @@ export class WildStriders {
     this.blades = []
     this.cuts = new Map()
     this.lures = []
+    // key -> { at, n }: when each tamed one was last petted and how many times (PET), hers and the room's; the hands that may pet one this frame (main.js), and their strokes.
+    this.pats = new Map()
+    this.petters = []
+    this.strokes = new Strokes()
     this.warned = false
     // Whether every one of hers within EAT.chanterelle.m charges her, tamed or not (madden).
     this.maddened = false
@@ -251,6 +265,7 @@ export class WildStriders {
     for (const p of this.inner.puppets) p.solver = p.baked ? solverStub() : new HeadTurn(p, chain)
     const d = (name) => asset.clips.find((c) => c.name === name).duration
     this.dur = { attack: d('attack'), peck: d('peck'), fidget: d('fidget'), sit: d('sit') }
+    for (const name of PET_CLIPS) this.dur[name] = d(name)
     // At the shipped size; a body's are these times its size.
     this.k = this.inner.k
     this.walkV = asset.gait.walk * this.k
@@ -392,6 +407,7 @@ export class WildStriders {
     this.feet.x = feet.x
     this.feet.z = feet.z
     this._scan(feet.x, feet.z)
+    this._strokes()
     const list = this.list
     list.length = 0
     for (const m of this.live.values()) {
@@ -488,6 +504,8 @@ export class WildStriders {
       // A peer's copy never makes for the shore itself: the anchors' error carries it out after the owner's.
       m.run = m.by === null ? between(S.adrift) : Infinity
       this._set(m, 'idle', 0, true)
+    } else if (state === 'pet') {
+      this._set(m, petClip(PET_CLIPS, this.pats.get(m.key).n), 0, true)
     } else if (state === 'shy') {
       // A peer's copy runs on till the owner's rejoin stops it, rather than stopping short on its own roll.
       m.run = m.by === null ? between(WILD.shy.run) : Infinity
@@ -741,6 +759,10 @@ export class WildStriders {
         this._lookAt(m, fish.x, fish.y, fish.z)
         if ((m.voice -= dt) <= 0) { m.voice = between(W.whimper); this._say(m, 'striderWhine', between([0.9, 1.1]), 0.6) }
         if (mine && this._offered(m, lures)) this._enter(m, 'eat')
+        return
+      }
+      case 'pet': {
+        if (mine && m.t >= this.dur[p.clip]) this._enter(m, m.after)
         return
       }
       case 'eat': {
@@ -1041,6 +1063,51 @@ export class WildStriders {
     return false
   }
 
+  // -- petting (petting.js) ---------------------------------------------------
+
+  /** A tamed one of this client's, petted now: unless PET.coolS has not passed since the last, a chirp, and from calm or following its next reaction, the room told either way. */
+  _pet(m) {
+    const pat = this.pats.get(m.key)
+    if (!petCounts(pat ? pat.at : null, this.now)) return
+    this.pats.set(m.key, { at: this.now, n: pat ? pat.n + 1 : 1 })
+    this._purr(m)
+    if (PET_REACTS.has(m.state)) {
+      m.after = m.state
+      this._enter(m, 'pet')
+    } else this._owe(m, m.state)
+  }
+
+  _purr(m) { this._chirp(m, between([1.1, 1.2]), 0.8) }
+
+  /** One of this client's that her hand, or a peer's on one live here, may pet at (x, y, z), or null; `rel` gets the point in its body's frame. Calm, every client steps its own copy, so only her hand counts. */
+  _pettedBy(x, y, z, hers, rel) {
+    for (const m of this.live.values()) {
+      if (m.by !== null || m.fell !== null || !PETTABLE.has(m.state) || !this.isTamed(m.key) || (!hers && m.state === 'calm')) continue
+      if (!this.inner.bites(m, x, y, z, PET_REACH)) continue
+      const p = m.pose, dx = x - p.x, dz = z - p.z, cos = Math.cos(p.heading), sin = Math.sin(p.heading)
+      rel.x = dx * cos - dz * sin; rel.y = y - p.y; rel.z = dx * sin + dz * cos
+      return m
+    }
+    return null
+  }
+
+  /** This frame's strokes: each of `petters` ({ id, x, y, z, hers }) on a strider's head or neck strokes it, a stroke long enough petting it. */
+  _strokes() {
+    for (const h of this.petters) {
+      const m = this._pettedBy(h.x, h.y, h.z, h.hers, _rel)
+      if (this.strokes.stroke(h.id, m === null ? null : m.key, _rel.x, _rel.y, _rel.z, this.now) && m !== null) this._pet(m)
+    }
+  }
+
+  /** A desktop click along the ray from `origin` (unit `dir`) out to `reach` m: true, and the tamed one of hers it lands on petted, or false for none. */
+  petAlong(origin, dir, reach) {
+    for (let d = 0; d <= reach; d += PET.slackM) {
+      const m = this._pettedBy(origin.x + dir.x * d, origin.y + dir.y * d, origin.z + dir.z * d, true, _rel)
+      if (m !== null) { this._pet(m); return true }
+    }
+    return false
+  }
+
   // -- the room: anchors (creature-net.js) -------------------------------------
 
   /** Whether any player in the room has tamed the strider keyed `key`. */
@@ -1048,7 +1115,7 @@ export class WildStriders {
 
   /** Her taming of the tied town strider keyed `key` standing at `pose`, told the room as a rejoin: live on no client, apply only marks it tamed. */
   tellTamed(key, pose) {
-    this.outbox.push([WIRE + key, snap(this.now), snap(pose.x), snap(pose.y), snap(pose.z), snap(pose.heading), -1, 'rejoin', null, snap(pose.size), 0, 1, 0, 0, 0, null, null])
+    this.outbox.push([WIRE + key, snap(this.now), snap(pose.x), snap(pose.y), snap(pose.z), snap(pose.heading), -1, 'rejoin', null, snap(pose.size), 0, 1, 0, 0, 0, null, null, null, null])
   }
 
   /** Her chanterelle (eating.js): `on`, those near her charge her; `dark` 0..1, every body drawn that much toward black. */
@@ -1060,8 +1127,8 @@ export class WildStriders {
   /** Its anchor owed the room now, in `mode`, and kept as the room's latest for it. */
   _owe(m, mode) {
     const p = m.pose
-    const shake = m === this.ridden ? Math.max(0, m.ride.fid) : 0, scar = this.scars.get(m.key)
-    const a = [WIRE + m.key, snap(this.now), snap(p.x), snap(p.y), snap(p.z), snap(p.heading), -1, mode, null, snap(p.size), snap(m.t), this.isTamed(m.key) ? 1 : 0, snap(m.aim), snap(m.since), snap(shake), scar ? scar.hp : null, scar ? scar.at : null]
+    const shake = m === this.ridden ? Math.max(0, m.ride.fid) : 0, scar = this.scars.get(m.key), pat = this.pats.get(m.key)
+    const a = [WIRE + m.key, snap(this.now), snap(p.x), snap(p.y), snap(p.z), snap(p.heading), -1, mode, null, snap(p.size), snap(m.t), this.isTamed(m.key) ? 1 : 0, snap(m.aim), snap(m.since), snap(shake), scar ? scar.hp : null, scar ? scar.at : null, pat ? snap(pat.at) : null, pat ? pat.n : null]
     this.outbox.push(a)
     // Alone in the room nothing drains it: only the latest few could matter.
     if (this.outbox.length > 64) this.outbox.shift()
@@ -1071,8 +1138,8 @@ export class WildStriders {
 
   /**
    * An anchor heard from the room, `[key, T, x, y, z, heading, -1, mode, by,
-   * size, t, tamed, aim, since, shake, hp, hurtAt]` (hp and hurtAt null for one
-   * never singed). A live one puts the body live on that
+   * size, t, tamed, aim, since, shake, hp, hurtAt, pettedAt, pets]` (hp and hurtAt null for one
+   * never singed, pettedAt and pets for one never petted). A live one puts the body live on that
    * peer's player where the anchor has it (a town's strider a peer rides lent
    * here first where its town is awake, else saddled on its own); a rejoin calms it where the anchor had it. One ridden by her
    * keeps its own; so does one live on this client, unless the peer took it
@@ -1083,8 +1150,8 @@ export class WildStriders {
     if (by === null) return
     if (!Number.isFinite(T)) throw new Error(`WildStriders: an anchor with no time: ${JSON.stringify(anchor)}`)
     if (mode !== 'rejoin' && !LIVE.includes(mode)) throw new Error(`WildStriders: no anchor mode ${mode}`)
-    if (anchor.length !== 17) {
-      // From a build before hp and hurtAt: the relay keeps those a chapter past a deploy, and a throw here would repeat every frame.
+    if (anchor.length !== 19) {
+      // From another build: the relay keeps those a chapter past a deploy, and a throw here would repeat every frame.
       if (!this.warned) { this.warned = true; console.warn(`[net] a strider anchor from an older build, dropped: ${JSON.stringify(anchor)}`) }
       return
     }
@@ -1094,6 +1161,8 @@ export class WildStriders {
     const at = anchor[16], was = this.scars.get(key)
     // An equal `at` is a meal's healing (_heal), taken without a cry.
     if (at !== null && !(was && was.at > at)) this.scars.set(key, { hp: anchor[15], at })
+    const petAt = anchor[17], pat = this.pats.get(key), petted = petAt !== null && !(pat && pat.at >= petAt)
+    if (petted) this.pats.set(key, { at: petAt, n: anchor[18] })
     if (now - T > CHAPTER_S) return
     let m = this.live.get(key)
     // Felled, the update loop lays it down.
@@ -1122,6 +1191,7 @@ export class WildStriders {
     else {
       this._fromAnchor(m, anchor)
       if (at !== null && !(was && was.at >= at) && now - at < SINGE.pulse) this._cry(m)
+      if (petted && now - petAt < PET_HEARD_S) this._purr(m)
     }
   }
 
@@ -1181,12 +1251,12 @@ export class WildStriders {
   _seat(m, out) { return out.copy(this._saddle(m).rest).applyMatrix4(poseMatrix(m.pose, this.k * m.pose.size, _m)) }
 
   _mountable(m, head) {
-    return m !== this.ridden && m.by === null && this.isTamed(m.key) && ['calm', 'follow', 'led', 'swim'].includes(m.state) && fromSide(m.pose, head)
+    return m !== this.ridden && m.by === null && this.isTamed(m.key) && ['calm', 'follow', 'led', 'swim', 'pet'].includes(m.state) && fromSide(m.pose, head)
   }
 
   /** Whether her hand may take `m`'s rein, or let go of it: tamed by anyone, and standing or after her. */
   _leadable(m) {
-    return m !== this.ridden && m.by === null && this.isTamed(m.key) && ['calm', 'wary', 'follow', 'led'].includes(m.state)
+    return m !== this.ridden && m.by === null && this.isTamed(m.key) && ['calm', 'wary', 'follow', 'led', 'pet'].includes(m.state)
   }
 
   /** WILD.lead.grab for `m`'s size. */

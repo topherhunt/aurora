@@ -81,7 +81,7 @@ console.log("a peer's ride")
   /** A layer with only what an anchor reads, her feet at the origin, flat dry ground everywhere. */
   const room = () => {
     const S = Object.create(WildStriders.prototype)
-    Object.assign(S, { walk: { heightAt: () => 0, slopeAt: () => 0 }, avoid: null, bond: { trusted: new Set(), grown: new Map() }, tamed: new Set(), scars: new Map(), anchors: new Map(), live: new Map(), away: new Set(), homes: new Map(), struck: new Set() })
+    Object.assign(S, { walk: { heightAt: () => 0, slopeAt: () => 0 }, avoid: null, bond: { trusted: new Set(), grown: new Map() }, tamed: new Set(), scars: new Map(), pats: new Map(), petters: [], anchors: new Map(), live: new Map(), away: new Set(), homes: new Map(), struck: new Set() })
     Object.assign(S, { now: 100, feet: { x: 0, z: 0 }, booted: true, loaded: true, ridden: null, ids: 0, runV: 4 })
     S._dry = () => true
     S._set = S._say = () => {}
@@ -91,7 +91,7 @@ console.log("a peer's ride")
   let ix = 20
   while (!S0._home(ix, 0)) ix++
   const key = `${ix},0`
-  const ridden = (x, z) => [`ws:${key}`, 100, x, 0, z, 0, -1, 'ridden', 'peer', 1.5, 3, 1, 0, 90, 0, null, null]
+  const ridden = (x, z) => [`ws:${key}`, 100, x, 0, z, 0, -1, 'ridden', 'peer', 1.5, 3, 1, 0, 90, 0, null, null, null, null]
   const S = room()
   S.apply(ridden(10, 5), 100)
   const m = S.live.get(key)
@@ -103,7 +103,7 @@ console.log("a peer's ride")
   const U = room()
   U.apply(ridden(WILD.spawn + 10, 0), 100)
   check(!U.live.has(key), 'but not while their anchor has it out of her range')
-  const town = (x, z) => ['ws:town:3:1', 100, x, 0, z, 0, -1, 'ridden', 'peer', 1.5, 3, 1, 0, 90, 0, null, null]
+  const town = (x, z) => ['ws:town:3:1', 100, x, 0, z, 0, -1, 'ridden', 'peer', 1.5, 3, 1, 0, 90, 0, null, null, null, null]
   const asleep = room()
   const owed = []
   Object.assign(asleep, { lend: () => null, returned: (k) => owed.push(k) })
@@ -122,7 +122,7 @@ console.log("a peer's ride")
   far.apply(town(WILD.spawn + 10, 0), 100)
   check(!far.live.has('town:3:1'), 'but none while their anchor has it out of her range')
   const V = room()
-  V.apply([`ws:${key}`, 100, 300, 0, 0, 0, -1, 'shy', 'peer', 1.5, 0, 1, 0, 90, 0, 80, 99.5], 100)
+  V.apply([`ws:${key}`, 100, 300, 0, 0, 0, -1, 'shy', 'peer', 1.5, 0, 1, 0, 90, 0, 80, 99.5, null, null], 100)
   check(V.scars.get(key)?.hp === 80 && V.scars.get(key).at === 99.5, "a peer's singeing is kept, though the body is out of her range", JSON.stringify(V.scars.get(key)))
 
   console.log('felled')
@@ -141,8 +141,8 @@ console.log("a peer's ride")
     return S
   }
   const W = quiet(room())
-  W.apply([`ws:${key}`, 100, 10, 0, 5, 0, -1, 'shy', 'peer', 1.5, 0, 1, 0, 90, 0, 80, 99.5], 100)
-  W.apply([`ws:${key}`, 100.5, 10, 0, 5, 0, -1, 'rejoin', 'peer', 1.5, 0, 1, 0, 90, 0, 0, 100.5], 100.5)
+  W.apply([`ws:${key}`, 100, 10, 0, 5, 0, -1, 'shy', 'peer', 1.5, 0, 1, 0, 90, 0, 80, 99.5, null, null], 100)
+  W.apply([`ws:${key}`, 100.5, 10, 0, 5, 0, -1, 'rejoin', 'peer', 1.5, 0, 1, 0, 90, 0, 0, 100.5, null, null], 100.5)
   const w = W.live.get(key)
   W.now = 100.5
   W.cried = 0
@@ -167,10 +167,10 @@ console.log("a peer's ride")
   W.now += WILD.rescan.s
   W._scan(WILD.rescan.m, 0)
   check(idle === first && moved > idle && spawned.length > moved, 'the homes are looked over again only once she has moved WILD.rescan.m or WILD.rescan.s has passed', `${first}, ${idle}, ${moved}, ${spawned.length}`)
-  W.apply([`ws:${key}`, 101, 10, 0, 5, 0, -1, 'shy', 'peer', 1.5, 0, 1, 0, 90, 0, 0, 100.5], 101)
+  W.apply([`ws:${key}`, 101, 10, 0, 5, 0, -1, 'shy', 'peer', 1.5, 0, 1, 0, 90, 0, 0, 100.5, null, null], 101)
   check(!W.live.has(key), "nor brought back by a peer's anchor")
   const X = quiet(room())
-  X.apply([`ws:${key}`, 100, 10, 0, 5, 0, -1, 'shy', 'peer', 1.5, 0, 1, 0, 90, 0, 10, 99.5], 100)
+  X.apply([`ws:${key}`, 100, 10, 0, 5, 0, -1, 'shy', 'peer', 1.5, 0, 1, 0, 90, 0, 10, 99.5, null, null], 100)
   const x = X.live.get(key)
   x.by = null
   X._enter = () => { throw new Error('a strider singed to death fled') }

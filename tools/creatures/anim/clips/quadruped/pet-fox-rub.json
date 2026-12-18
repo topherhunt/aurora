@@ -1,0 +1,122 @@
+{
+ "kind": "pose",
+ "cast": [
+  "red-fox"
+ ],
+ "loops": false,
+ "note": "The cat rub: the fox leans forward and pushes its cheek into a hand ahead of it, the spine curving one way then the other as it rubs along, the tail curling up and over, then settles back to stand.",
+ "samples": 60,
+ "duration": 3.4,
+ "keys": [
+  {
+   "t": 0.0,
+   "pose": {
+    "tail": {
+     "pitch": 0.9
+    }
+   }
+  },
+  {
+   "t": 0.6,
+   "pose": {
+    "root": {
+     "lift": -0.05,
+     "fore": 0.07,
+     "pitch": 0.18
+    },
+    "spine": {
+     "pitch": 0.12,
+     "yaw": 0.4
+    },
+    "head": {
+     "pitch": 0.3,
+     "yaw": 0.44999999999999996,
+     "roll": 0.4
+    },
+    "tail": {
+     "pitch": 1.3,
+     "yaw": 0.4
+    }
+   }
+  },
+  {
+   "t": 1.3,
+   "pose": {
+    "root": {
+     "lift": -0.05,
+     "fore": 0.07,
+     "lat": 0.03,
+     "pitch": 0.18
+    },
+    "spine": {
+     "pitch": 0.14,
+     "yaw": -0.6
+    },
+    "head": {
+     "pitch": 0.3,
+     "yaw": -0.5249999999999999,
+     "roll": -0.48
+    },
+    "tail": {
+     "pitch": 1.6,
+     "yaw": -0.8
+    }
+   }
+  },
+  {
+   "t": 2.0,
+   "pose": {
+    "root": {
+     "lift": -0.05,
+     "fore": 0.07,
+     "lat": -0.03,
+     "pitch": 0.18
+    },
+    "spine": {
+     "pitch": 0.14,
+     "yaw": 0.6
+    },
+    "head": {
+     "pitch": 0.3,
+     "yaw": 0.5249999999999999,
+     "roll": 0.48
+    },
+    "tail": {
+     "pitch": 1.8,
+     "yaw": 0.8
+    }
+   }
+  },
+  {
+   "t": 2.6,
+   "pose": {
+    "root": {
+     "lift": -0.05,
+     "fore": 0.07,
+     "pitch": 0.18
+    },
+    "spine": {
+     "pitch": 0.1,
+     "yaw": -0.3
+    },
+    "head": {
+     "pitch": 0.3,
+     "yaw": -0.22499999999999998,
+     "roll": -0.24
+    },
+    "tail": {
+     "pitch": 1.4,
+     "yaw": -0.4
+    }
+   }
+  },
+  {
+   "t": 3.4,
+   "pose": {
+    "tail": {
+     "pitch": 0.9
+    }
+   }
+  }
+ ]
+}

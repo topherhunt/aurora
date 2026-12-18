@@ -5,9 +5,10 @@
 // What can go wrong without throwing: a saddled town strider her torch never harms; a peer's tamed strider that shies from her; a led one that stands off at the wild follow's distances, or never lets go; a rein left in her hand after she mounts it; a singed one that never tells the room its hurt, or runs on out of sight.
 
 import * as THREE from 'three'
-import { WILD, WildStriders } from '../src/v2/render/wild-striders.js'
+import { PET_CLIPS, WILD, WildStriders } from '../src/v2/render/wild-striders.js'
 import { Townsfolk } from '../src/v2/render/townsfolk.js'
 import { SINGE, redAt } from '../src/v2/singe.js'
+import { PET, Strokes } from '../src/v2/petting.js'
 
 let failures = 0
 const check = (ok, label, detail = '') => {
@@ -26,6 +27,7 @@ function layer(trusted) {
   S.live = new Map()
   S.struck = new Set()
   S.scars = new Map()
+  S.pats = new Map()
   S.torches = []
   S.blades = []
   S.cuts = new Map()
@@ -202,6 +204,50 @@ console.log('a torch held to a saddled strider at its rail')
   for (; t < 1.2 && m.shy === null; t += 1 / 72) T._singe(m, 1 / 72, head, t)
   check(m.shy !== null && m.shy.phase === 'run' && redAt(m.hurtAt, t) > 0, 'held a second, a tamed one pulses red and bolts off its rail', m.shy && m.shy.phase)
   check(T.outbox.length === 1 && T.outbox[0][0] === 'ts:0:1' && T.outbox[0][7] === 'run', 'and the room hears its startle', JSON.stringify(T.outbox[0]))
+}
+
+console.log('petting')
+{
+  // A hand at its head (bites stubbed true) stroked back and forth 30 cm a second, `hers` or a peer's.
+  const petted = (trusted) => {
+    const { S, m } = layer(trusted)
+    Object.assign(S, { pats: new Map(), strokes: new Strokes(), petters: [], purrs: 0, dur: Object.fromEntries(PET_CLIPS.map((c) => [c, 1])) })
+    S.inner.bites = () => true
+    S._chirp = () => S.purrs++
+    m.fell = null
+    return { S, m }
+  }
+  // Stroking stops the frame it pets.
+  const run = (S, m, s, hand) => {
+    const n = S.purrs
+    for (let t = 0; t < s && (!hand || S.purrs === n); t += 1 / 72) {
+      S.now += 1 / 72
+      S.petters = hand ? [{ ...hand, x: 0.8 + 0.15 * Math.sin(2 * Math.PI * S.now), y: 1.5, z: 0 }] : []
+      S._strokes()
+      step(S, m, 2, 0)
+    }
+  }
+  const her = { id: 'her:left', hers: true }
+  const { S, m } = petted(true)
+  run(S, m, 1.5, her)
+  const a = S.outbox.at(-1)
+  check(m.state === 'pet' && m.pose.clip === PET_CLIPS[0] && S.purrs === 1 && a[7] === 'pet' && a[17] !== null && a[18] === 1, 'her hand stroked on its head: a chirp, its first reaction, and the room told', `${m.state} ${m.pose.clip}, ${S.purrs} chirps, ${JSON.stringify(a)}`)
+  run(S, m, 1.2)
+  check(m.state === 'calm' && S.outbox.at(-1)[7] === 'rejoin', 'its reaction played, it goes back to grazing', m.state)
+  run(S, m, 1.5, her)
+  check(m.state === 'calm' && S.purrs === 1 && S.pats.get('k').n === 1, `petted again inside ${PET.coolS} s, nothing`, `${m.state}, ${S.purrs} chirps`)
+  run(S, m, PET.coolS, null)
+  run(S, m, 1.5, her)
+  check(m.state === 'pet' && m.pose.clip === PET_CLIPS[1] && S.purrs === 2, `past ${PET.coolS} s, the next reaction`, `${m.state} ${m.pose.clip}`)
+  const calm = petted(true)
+  run(calm.S, calm.m, 1.5, { id: 'peer:0', hers: false })
+  check(calm.m.state === 'calm' && calm.S.purrs === 0, "a peer's hand on a calm one counts not here: that peer's client steps its own copy and pets it there", calm.m.state)
+  const led = petted(true)
+  led.m.state = 'led'
+  led.S.petters = [{ ...her, x: 0.8, y: 1.5, z: 0 }]
+  led.S._strokes()
+  for (let t = 0; t < 1.5; t += 1 / 72) { led.S.now += 1 / 72; led.S.petters[0].x = 0.8 + 0.15 * Math.sin(2 * Math.PI * led.S.now); led.S._strokes() }
+  check(led.m.state === 'led' && led.S.purrs === 1 && led.S.outbox.at(-1)[7] === 'led' && led.S.outbox.at(-1)[18] === 1, 'led, it only chirps, keeping her rein, and the room is told', `${led.m.state}, ${led.S.purrs} chirps`)
 }
 
 if (failures) { console.log(`\n${failures} FAILED`); process.exit(1) }

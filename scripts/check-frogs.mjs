@@ -38,6 +38,7 @@ import * as THREE from 'three'
 import fs from 'node:fs'
 import { Frogs, DENSITY, TILE, SHORE_M, SIZE_M, MAX, TETHER_M, BREATH_S, BREATH_AMP, SINK, BOB_S, BOB_AMP, SIT_S, WALK, LEAP, HOPS_MAX, WET_PAUSE_S, WADE_M, WET_ROUGHNESS, MORPHS, LOD_TIERS, LOD_LEVELS, LOD_STEPS, CARD, RUNGS, frogTier, LURES, LURE_M, LURE_FORGET_M, CHASE, ORBIT_M, NOTICE_S, REJOIN_MIN_S, GROW, bedKey, keyOf } from '../src/v2/render/frogs.js'
 import { MEAL } from '../src/v2/eating.js'
+import { PET } from '../src/v2/petting.js'
 import { LitterCards } from '../src/v2/render/litter-cards.js'
 import { taken } from '../src/v2/taken.js'
 import { GRID_S, keyHash } from '../src/sim/score.js'
@@ -817,6 +818,31 @@ let NOW = T0 + SECONDS + 10
   const feeder = { x: pg.x + 5, y: GROUND + 1.6, z: pg.z, by: 7 }
   for (let i = 0; i < 10 / DT; i++) step([], [feeder])
   check(Math.hypot(pg.x - feeder.x, pg.z - feeder.z) < LURE_M, 'and follows the feeder there', `${Math.hypot(pg.x - feeder.x, pg.z - feeder.z).toFixed(2)} m off them`)
+
+  // Petting (petting.js): her hand stroked 10 cm to and fro over her pet. A petted croak carries a rate; a hop's does not.
+  const petCroaks = (F) => F.voices([]).filter((v) => v.rule === 'frogCroak' && v.rate !== undefined).length
+  const stroke = (s) => {
+    let n = 0
+    for (let i = 0; i < s / DT; i++) { me.petters = [{ id: 'her:right', x: g.x + 0.1 * Math.sin(2 * Math.PI * i * DT), y: g.y + 0.3 * g.size, z: g.z }]; step(); n += petCroaks(me) }
+    me.petters = []
+    return n
+  }
+  me.pending([])
+  head = [g.x - 1, GROUND + 1.6, g.z]
+  const firstPat = stroke(1.5)
+  const pats = me.pending([]).filter((a) => a[7] === 'pat')
+  check(firstPat === 1 && pats.length === 1 && Math.abs(pats[0][17] - gHome.x) < 0.001 && JSON.stringify(pats[0]).length <= 256, 'her hand stroked over her pet frog: one higher croak, and the room told, from its home', `${firstPat} croaks, ${JSON.stringify(pats[0])}`)
+  peer.apply(heard(pats[0]), NOW)
+  step()
+  check(petCroaks(peer) === 1 && pg.pet.by === 7, "the peer's client hears it croak, still the feeder's pet")
+  const againPat = stroke(2)
+  check(againPat === 0 && !me.pending([]).some((a) => a[7] === 'pat'), `petted again inside ${PET.coolS} s, nothing`, `${againPat} croaks`)
+  const late = new Frogs(new THREE.Scene(), height, water, { seed: 7, rocks, ground, assets: asset, anim: ANIM, cards: new LitterCards(4096) })
+  late.place(0, 0)
+  late.update(...head, NOW)
+  late.apply(heard(pats[0]), NOW)
+  const lg = late.loose.find((h) => h.key === g.key)
+  check(lg !== undefined && lg.pet.by === 7 && Math.abs(lg.size - g.size) < 1e-3, 'a client that hears only the pat (the relay keeps the latest) has it loose, grown, the feeder\'s pet', lg && `${lg.size.toFixed(3)} vs ${g.size.toFixed(3)}`)
 
   // Her pet eats again, MEAL.grow bigger; the same feeding heard from a peer makes it theirs, on her client and the peer's.
   const before = g.size
