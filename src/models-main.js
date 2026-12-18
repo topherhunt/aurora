@@ -1,6 +1,6 @@
 // models.html: every shipped model (tools/models/index.mjs) four to a row under a filter bar, each as a still the page draws once and the dev
 // server keeps; `#<id>` opens one in 3D with each of its clips side by side, turned, zoomed and panned together, and a switch between its LOD
-// tiers and the far card the game bakes of it. One WebGL canvas fixed over the page draws each detail view into its element's rectangle.
+// tiers, the far card the game bakes of it and the generated mesh it came from. One WebGL canvas fixed over the page draws each detail view into its element's rectangle.
 
 import THREE from './three-instance.js'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
@@ -63,10 +63,10 @@ function aim(camera, frame, orbit, face, aspect) {
 
 // --- loading: a GLB's meshes sorted into its LOD tiers ---------------------------------
 
-// A tier is named on its mesh's node or an ancestor's: `<id>-lodN-mesh` (shipped creatures), `lodN` (the baked bridge), `<id>_LODN` and
-// `<id>_BB` (the props library). Anything else is LOD0.
+// A tier is named on its mesh's node or an ancestor's: `<id>-lodN-mesh` or `<id>-lodN` (shipped creatures), `lodN` (the baked bridge),
+// `<id>_LODN` and `<id>_BB` (the props library). Anything else is LOD0, so a missed name draws every tier stacked as one.
 function tierName(name) {
-  const m = name.match(/-lod(\d+)-mesh$/) ?? name.match(/^lod(\d+)$/) ?? name.match(/_LOD(\d+)$/)
+  const m = name.match(/-lod(\d+)(?:-mesh)?$/) ?? name.match(/^lod(\d+)$/) ?? name.match(/_LOD(\d+)$/)
   if (m) return `L${m[1]}`
   return /_BB$/.test(name) ? 'bb' : null
 }
@@ -102,7 +102,7 @@ function loadGlb(url, layers) {
         map = layers[p.name] && (await layerTexture(layers[p.name]))
       }
       o.material = new THREE.MeshLambertMaterial({
-        map, color: map ? 0xffffff : m.color, vertexColors: m.vertexColors,
+        map, normalMap: m.normalMap, color: map ? 0xffffff : m.color, vertexColors: m.vertexColors,
         side: layers ? THREE.DoubleSide : m.side, alphaTest: m.alphaTest || (layers || m.transparent ? 0.5 : 0),
       })
       o.userData.tier = tierOf(o, gltf.scene)
@@ -197,6 +197,16 @@ async function tiersOf(m) {
     out.push({ key: `L${r.n}`, url: r.glb, tier: 'L0' })
   }
   return out.sort((a, b) => (a.key === 'bb') - (b.key === 'bb') || a.key.localeCompare(b.key, undefined, { numeric: true }))
+}
+
+/** The generated mesh as picked, before any remesh: every mesh in its file, at rest. */
+async function origBody(m) {
+  const gltf = await loadGlb(m.orig, null)
+  const root = gltf.scene.clone()
+  const meshes = []
+  root.traverse((o) => { if (o.isMesh) { o.visible = true; meshes.push(o) } })
+  const s = meshStats(meshes)
+  return { root, tick() {}, frame: frameOf(boxOf(root)), stats: `original: ${s.tris.toLocaleString()} triangles · texture ${s.maps}`, dispose() {} }
 }
 
 // --- the far card: photographed by the game's own bake (critters.js), as the game's layer photographs this model -----------------------
@@ -374,7 +384,7 @@ applyFilters()
 
 // --- the detail view ----------------------------------------------------------------
 
-const modeLabel = (k) => (k === 'card' ? 'far card' : k === 'bb' ? 'billboard' : k)
+const modeLabel = (k) => (k === 'card' ? 'far card' : k === 'orig' ? 'original' : k === 'bb' ? 'billboard' : k)
 let mode = 'L0'
 
 const detailOrbit = orbitOf('three')
@@ -419,7 +429,7 @@ async function openDetail(id, sameModel = false) {
 
   const tiers = await tiersOf(m)
   if (token !== openToken) return
-  const keys = [...tiers.map((t) => t.key), ...(m.card ? ['card'] : [])]
+  const keys = [...tiers.map((t) => t.key), ...(m.card ? ['card'] : []), ...(m.orig ? ['orig'] : [])]
   if (!keys.includes(mode)) mode = 'L0'
   for (const k of keys) {
     const b = h('button', `qa-lod qa-lod-${k}${k === mode ? ' on' : ''}`, modeLabel(k))
@@ -440,6 +450,7 @@ async function openDetail(id, sameModel = false) {
   if (token !== openToken) return
   head.append(table, h('p', 'dim', `${m.glb} · ${kb(m.bytes)} with its textures${m.rungs.length ? ` · rungs ${m.rungs.map((r) => `-lod${r.n}`).join(', ')}` : ''}`))
   if (m.puppet) head.append(h('p', 'dim qa-puppet', `Its clips live in ${m.id}-anim.bin, played by its layer's shader; here it stands at rest.`))
+  if (m.clipsNote) head.append(h('p', 'dim qa-clips-note', `In the game: ${m.clipsNote}`))
 
   const box = $('#clips')
   const show = (body, label) => {
@@ -451,12 +462,12 @@ async function openDetail(id, sameModel = false) {
     scene.add(body.root)
     detailViews.push({ el: view, scene, body, face: faceOf(m), camera: new THREE.PerspectiveCamera(30, 1, 0.01, 100) })
   }
-  if (mode === 'card') {
-    const body = await cardBody(m)
+  if (mode === 'card' || mode === 'orig') {
+    const body = await (mode === 'card' ? cardBody(m) : origBody(m))
     if (token !== openToken) { body.dispose(); return }
     box.classList.add('one')
     stats.textContent = body.stats
-    show(body, 'far card')
+    show(body, modeLabel(mode))
   } else {
     const t = tiers.find((x) => x.key === mode)
     const gltf = await loadGlb(t.url, m.layers)

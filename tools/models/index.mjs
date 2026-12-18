@@ -9,7 +9,7 @@ import { CREATURES } from '../creatures/creature-roster.mjs'
 
 export const THUMBS = 'tmp/model-thumbs'
 // Raise it when models-main.js draws its stills differently: every key changes, so every still is drawn again.
-const THUMB_REV = 1
+const THUMB_REV = 2
 const RUNG = /-lod(\d+)\.glb$/
 // The townsfolk (tools/characters/characters.json), and the one roster human outside it.
 const NPCS = new Set([...JSON.parse(fs.readFileSync(new URL('../characters/characters.json', import.meta.url), 'utf8')).characters.map((c) => c.id), 'wandering-trader'])
@@ -24,6 +24,10 @@ const CARDS = {
   'log-fallen': 'axial', 'skeleton-deer': 'axial', 'rowboat-viking': 'axial',
   'cave-mouth': 'fixed',
 }
+// Models whose GLB clips the game never plays, and what moves them instead.
+const CLIPS_UNPLAYED = { 'birch-spider': 'spiders.js swings its legs in the vertex shader (bakeLegs) and never plays these clips.' }
+// Where a model's generation work dir lives: its `state.json` names the picked mesh, kept in `meshes/` as generated (before any remesh).
+const WORK = { creatures: 'tools/creatures/work', 'gen-props': 'tools/props/gen/work', items: 'tools/props/gen/work' }
 const GEN_PROP_KIND = { 'house-leafkin': 'building', 'bridge-stone': 'building', carrot: 'flora' }
 const LIBRARY_FLORA = /tree|gen_|bush|grass|fern|horsetail/
 
@@ -51,11 +55,23 @@ export function saveThumb(root, id, key, webp) {
   fs.writeFileSync(path.join(dir, `${id}@${key}.webp`), webp)
 }
 
+/** The picked generated GLB of model `id` in `set`, as a path under `root`, or null when it has no work dir or picked GLB here. */
+function origFile(root, set, id) {
+  if (!WORK[set]) return null
+  const state = path.join(root, WORK[set], id, 'state.json')
+  if (!fs.existsSync(state)) return null
+  const pick = JSON.parse(fs.readFileSync(state, 'utf8')).pickedMesh
+  if (!pick?.endsWith('.glb')) return null
+  const file = path.join(WORK[set], id, 'meshes', pick)
+  if (!fs.existsSync(path.join(root, file))) throw new Error(`models: ${id}'s state.json picks ${file}, which is not on disk`)
+  return file
+}
+
 /**
- * Every model as { id, kind, name, set, plan, glb, rungs, clips, puppet, unused, layers, card, batch, thumb, thumbKey, bytes }.
+ * Every model as { id, kind, name, set, plan, glb, rungs, clips, puppet, clipsNote, orig, unused, layers, card, batch, thumb, thumbKey, bytes }.
  * `rungs` are the `<id>-lodN.glb` files beside it as [{ n, glb }]; `puppet` says its clips live in `<id>-anim.bin`, drawn by its layer's
  * shader and not here; `layers` maps a mesh name to the texture the game draws it with in place of the GLB's stub, null for one coloured by its vertices (the props library);
- * `card` the far card the game bakes of it (CARDS).
+ * `card` the far card the game bakes of it (CARDS); `clipsNote` CLIPS_UNPLAYED's; `orig` the URL of its generated mesh as picked (origFile).
  */
 export function modelIndex(root) {
   const out = []
@@ -74,6 +90,8 @@ export function modelIndex(root) {
         clips: (json.animations ?? []).map((a) => a.name).sort((x, y) => (y === 'idle') - (x === 'idle')),
         plan: Object.keys(json.scenes[0].extras ?? {})[0] ?? null,
         puppet: fs.existsSync(path.join(root, dir, `${id}-anim.bin`)),
+        clipsNote: CLIPS_UNPLAYED[id] ?? null,
+        orig: origFile(root, set, id) && `/__models/orig/${set}/${id}.glb`,
         unused: false, layers: null, card: CARDS[id] ?? null,
         images: (json.images ?? []).map((i) => i.uri).filter(Boolean).map((u) => `${dir}/${u}`),
         ...kindOf(id), ...extra(id),
@@ -131,6 +149,13 @@ export function modelsPlugin() {
             res.setHeader('content-type', 'image/webp')
             res.setHeader('cache-control', 'max-age=31536000, immutable')
             return res.end(fs.readFileSync(path.join(root, THUMBS, name)))
+          }
+          if (at.pathname.startsWith('/orig/')) {
+            const m = decodeURIComponent(at.pathname).match(/^\/orig\/([a-z-]+)\/([a-z0-9_-]+)\.glb$/)
+            const file = m && origFile(root, m[1], m[2])
+            if (!file) throw new Error(`models: no original at ${at.pathname}`)
+            res.setHeader('content-type', 'model/gltf-binary')
+            return res.end(fs.readFileSync(path.join(root, file)))
           }
           if (at.pathname === '/thumb' && req.method === 'POST') {
             const chunks = []
