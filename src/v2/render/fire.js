@@ -57,6 +57,35 @@ export const FLICKER = { mean: 0.84, slow: 0.16, slowHz: 5.65, fast: 0.09, fastH
 
 export const flicker = (t, phase) => FLICKER.mean + FLICKER.slow * Math.sin(t * FLICKER.slowHz + phase) + FLICKER.fast * Math.sin(t * FLICKER.fastHz + phase * 2.3)
 
+// Every flame draw, Flames and TriFlames alike, from its construction to its dispose: what flamesNear asks.
+export const FLAME_DRAWS = new Set()
+const _inst = new THREE.Matrix4()
+
+/** Whether `o` is in a scene with it and every parent visible: a lamp's flames, hidden by day, and a room's, out of the scene, burn nothing. */
+const shown = (o) => {
+  for (let p = o; p !== null; p = p.parent) {
+    if (!p.visible) return false
+    if (p.isScene) return true
+  }
+  return false
+}
+
+/** Into `out`, as { x, y, z, radius, height, draw } in world metres, every placed flame of a shown draw whose column (its half-width round its axis, foot to tip) comes within `pad` of the upright segment at (x, z) from y0 to y1. Reads the world matrices the last render left. */
+export function flamesNear(x, z, y0, y1, pad, out) {
+  out.length = 0
+  for (const draw of FLAME_DRAWS) {
+    if (draw.count === 0 || !shown(draw.group)) continue
+    for (let i = 0; i < draw.count; i++) {
+      draw.mesh.getMatrixAt(i, _inst)
+      const e = _inst.premultiply(draw.mesh.matrixWorld).elements
+      const radius = Math.hypot(e[0], e[1], e[2]), height = Math.hypot(e[4], e[5], e[6])
+      if (Math.hypot(e[12] - x, e[14] - z) > radius + pad || e[13] - pad > y1 || e[13] + height + pad < y0) continue
+      out.push({ x: e[12], y: e[13], z: e[14], radius, height, draw })
+    }
+  }
+  return out
+}
+
 // Tileable value noise on a g x g lattice, the same wrap preview-stage.js uses for its ground.
 function lattice(rand, g) {
   const v = new Float32Array(g * g)
@@ -277,6 +306,7 @@ export class Flames {
     this._q = new THREE.Quaternion()
     this._s = new THREE.Vector3()
     this.set(params)
+    FLAME_DRAWS.add(this)
   }
 
   /** Push a FIRE-shaped object into the uniforms; rebuilds the card when `sheets` changes. */
@@ -333,6 +363,7 @@ export class Flames {
   }
 
   dispose() {
+    FLAME_DRAWS.delete(this)
     this.group.remove(this.mesh)
     this.mesh.geometry.dispose()
     this.mesh.dispose()

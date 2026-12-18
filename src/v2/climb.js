@@ -85,16 +85,17 @@ export class Climb {
     input.move = 0
   }
 
-  /** A headset hand's trigger pressed, its world position `at`: true when it touches a ladder's rung, so whatever it holds does nothing. It takes the rung unless something stands between it and her body (`body`, the points her reach runs through) or she is off her feet. */
+  /** A headset hand's trigger pressed, its world position `at`: true when it touches a ladder's rung, so whatever it holds does nothing. It takes the rung unless her feet (`body[0]`) are behind its face, something stands between it and her body (`body`, the points her reach runs through) or she is off her feet. */
   take(hand, at, body) {
     const p = this.player
     for (const s of this.sources) {
       const r = s.rungAt(at.x, at.y, at.z, CLIMB.grip)
       if (r === null) continue
       const on = p.held && this.ladder !== null && this.ladder.x === r.x && this.ladder.z === r.z && this.ladder.bottom === r.bottom
+      if (!on && (body[0].x - r.px) * r.ux + (body[0].z - r.pz) * r.uz <= 0) return true
       if (!on && body.some((b, i) => s.barred(b, i + 1 < body.length ? body[i + 1] : at))) return true
-      // From the deck, out past its posts to the ladder's foot line, as the top steps her on.
-      if (!p.held && Math.abs(p.standY - r.top) < 0.1) {
+      // Onto the ladder's foot line, from the ground or from the deck (out past its posts), so the climb runs up through its hatch.
+      if (!p.held) {
         p.rig.position.x = r.x
         p.rig.position.z = r.z
       }

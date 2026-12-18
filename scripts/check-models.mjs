@@ -1,0 +1,181 @@
+// Headless check of the dev-only model viewer (/models): every model is in a batch; then on its own dev server and Chrome, the list draws a
+// still for every model, the filters narrow it, a creature opens with a cell per clip and its tiers and far card, a static prop opens as one
+// view, and Back returns to the list where it was. Fails on console errors. Set SHOT_DIR to also save a screenshot of each view.
+//
+//   node scripts/check-models.mjs
+
+import { spawn } from 'node:child_process'
+import { rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { batchOf, readBatches } from '../tools/models/batch.mjs'
+import { modelIndex } from '../tools/models/index.mjs'
+
+const ROOT = resolve(import.meta.dirname, '..')
+const CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+const VITE_PORT = 5196
+const CDP_PORT = 9342
+const PROFILE = join(tmpdir(), 'aurora-models-check')
+const BASE = `http://localhost:${VITE_PORT}/models`
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+
+let failures = 0
+function check(ok, name, detail = '') {
+  console.log(`${ok ? 'pass' : 'FAIL'}  ${name}${ok || detail === '' ? '' : `\n      ${detail}`}`)
+  if (!ok) failures++
+}
+
+const index = modelIndex(ROOT)
+const batches = readBatches()
+const tagged = batchOf()
+const untagged = index.filter((m) => !tagged.has(m.id)).map((m) => m.id)
+check(untagged.length === 0, 'every model is in a batch (node tools/models/batch.mjs <ids>)', untagged.join(', '))
+const fox = index.find((m) => m.id === 'red-fox')
+if (!fox || fox.card !== 'heading' || !fox.clips.length) throw new Error('red-fox should be an animated creature with a heading card')
+const fern = index.find((m) => m.set === 'props library' && !m.clips.length)
+if (!fern) throw new Error('no static model in the props library')
+
+rmSync(PROFILE, { recursive: true, force: true })
+const vite = spawn('npx', ['vite', '--port', String(VITE_PORT), '--strictPort'], { cwd: ROOT, stdio: 'ignore', env: { ...process.env, AURORA_HTTP: '1' } })
+const chrome = spawn('/usr/bin/perl', ['-e', 'alarm shift; exec @ARGV', '900', CHROME,
+  '--headless=new', `--remote-debugging-port=${CDP_PORT}`, `--user-data-dir=${PROFILE}`,
+  '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--window-size=1400,900', '--hide-scrollbars', 'about:blank'], { stdio: 'ignore' })
+process.on('exit', () => { vite.kill(); chrome.kill() })
+for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => process.exit(130))
+
+async function until(what, fn, ms = 60_000) {
+  const end = Date.now() + ms
+  for (;;) {
+    try { const v = await fn(); if (v) return v } catch {}
+    if (Date.now() > end) throw new Error(`timed out waiting for ${what}`)
+    await sleep(250)
+  }
+}
+
+await until('dev server', async () => (await fetch(BASE)).ok)
+const page = await until('chrome', async () => (await (await fetch(`http://127.0.0.1:${CDP_PORT}/json/list`)).json()).find((t) => t.type === 'page'))
+const ws = new WebSocket(page.webSocketDebuggerUrl)
+await new Promise((res, rej) => { ws.onopen = res; ws.onerror = rej })
+let nextId = 0
+const pending = new Map()
+const problems = []
+ws.onmessage = (e) => {
+  const msg = JSON.parse(e.data)
+  if (msg.id && pending.has(msg.id)) {
+    const { res, rej } = pending.get(msg.id)
+    pending.delete(msg.id)
+    msg.error ? rej(new Error(JSON.stringify(msg.error))) : res(msg.result)
+  } else if (msg.method === 'Runtime.exceptionThrown') problems.push(JSON.stringify(msg.params.exceptionDetails).slice(0, 300))
+  else if (msg.method === 'Runtime.consoleAPICalled' && msg.params.type === 'error') problems.push(JSON.stringify(msg.params.args.map((a) => a.value ?? a.description)).slice(0, 300))
+  else if (msg.method === 'Log.entryAdded' && msg.params.entry.level === 'error') problems.push(`${msg.params.entry.text} ${msg.params.entry.url ?? ''}`)
+}
+const send = (method, params = {}) => new Promise((res, rej) => {
+  const id = ++nextId
+  pending.set(id, { res, rej })
+  ws.send(JSON.stringify({ id, method, params }))
+})
+const ev = async (expression) => (await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true })).result.value
+const count = (sel) => ev(`document.querySelectorAll('${sel}').length`)
+const visible = (sel) => ev(`[...document.querySelectorAll('${sel}')].filter((e) => !e.hidden).length`)
+const shot = async (name) => {
+  if (!process.env.SHOT_DIR) return
+  writeFileSync(join(process.env.SHOT_DIR, name), Buffer.from((await send('Page.captureScreenshot', { format: 'png' })).data, 'base64'))
+}
+const setFilter = (cls, value) => ev(`(() => { const s = document.querySelector('.${cls}'); s.value = ${JSON.stringify(value)}; s.dispatchEvent(new Event(s.tagName === 'INPUT' ? 'input' : 'change')) })()`)
+
+await send('Page.enable'); await send('Runtime.enable'); await send('Log.enable')
+await send('Emulation.setDeviceMetricsOverride', { width: 1400, height: 900, deviceScaleFactor: 1, mobile: false })
+
+try {
+  await send('Page.navigate', { url: BASE })
+  await until('the grid', async () => (await count('.qa-tile')) > 0)
+  check(await count('.qa-tile') === index.length, `the list has one tile per model (${index.length})`)
+  check(await ev(`document.querySelector('.qa-count').textContent`) === `${index.length} of ${index.length}`, 'the count reads N of N')
+  check(await count('canvas') === 1, 'one shared canvas')
+
+  // Scroll the whole list so every missing still is queued, then wait for the queue to drain.
+  await until('every still drawn', async () => {
+    await ev('window.scrollBy(0, 600)')
+    const atEnd = await ev('document.documentElement.scrollHeight - innerHeight - scrollY < 2')
+    return atEnd && (await ev('window.__models.queued')) === 0 && (await count('.qa-tile .qa-still')) + (await count('.qa-still-error')) === index.length
+  }, 900_000)
+  const errs = await ev(`[...document.querySelectorAll('.qa-still-error')].map((e) => e.closest('.tile').dataset.id + ': ' + e.textContent).join('\\n      ')`)
+  check(errs === '', 'every model drew a still', errs)
+  await ev('window.scrollTo(0, 0)')
+  await shot('models-list.png')
+
+  await setFilter('qa-search', 'fox')
+  check(await visible('.qa-tile') === index.filter((m) => [m.id, m.name, m.kind, m.plan, m.set].some((s) => s && s.toLowerCase().includes('fox'))).length, 'search "fox" leaves the foxes')
+  await setFilter('qa-search', '')
+  await setFilter('qa-kind', 'flora')
+  check(await visible('.qa-tile') === index.filter((m) => m.kind === 'flora').length, 'the type filter leaves only flora')
+  check(await ev(`location.search`) === '?kind=flora', 'the filter is kept in the URL', await ev('location.search'))
+  await setFilter('qa-kind', '')
+  await setFilter('qa-batch', String(batches.length))
+  check(await visible('.qa-tile') === batches.at(-1).ids.length, 'the batch filter leaves the latest batch')
+  await setFilter('qa-batch', '')
+  await setFilter('qa-kind', 'creature')
+
+  // Open the fox from the list, deep enough down that coming back has to restore the scroll.
+  await ev(`document.querySelector('.qa-tile[data-id="red-fox"]').scrollIntoView({ block: 'center' })`)
+  const listY = await ev('scrollY')
+  await ev(`document.querySelector('.qa-tile[data-id="red-fox"]').click()`)
+  await until('fox cells', async () => (await count('.qa-clip')) === fox.clips.length)
+  check(true, `#red-fox has one cell per clip (${fox.clips.length})`)
+  check(await ev(`[...document.querySelectorAll('#clips .label')].map((e) => e.textContent).join(',')`) === fox.clips.join(','), 'its cells are labelled by clip, idle first')
+  const lods = await ev(`[...document.querySelectorAll('.qa-lod')].map((b) => b.textContent).join(',')`)
+  check(lods.startsWith('L0,L1') && lods.endsWith('far card'), 'its tier buttons run L0, L1 ... far card', lods)
+  check(/triangles/.test(await ev(`document.querySelector('.qa-stats').textContent`)), 'its stats give a triangle count')
+  check(await count('.qa-tiers tr') > 2, 'its tier table lists every tier')
+  await shot('models-red-fox.png')
+
+  const before = await ev('JSON.stringify(window.__models.orbit)')
+  const r = await ev(`(() => { const r = document.querySelector('.qa-clip').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 } })()`)
+  await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: r.x, y: r.y, button: 'left', clickCount: 1 })
+  await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: r.x + 60, y: r.y, button: 'left', buttons: 1 })
+  await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: r.x + 60, y: r.y, button: 'left', clickCount: 1 })
+  check(await ev('JSON.stringify(window.__models.orbit)') !== before, 'a drag turns the view')
+  check(await ev(`document.querySelector('.qa-cell').classList.contains('focus') && document.querySelectorAll('.qa-cell.focus').length === 1`), 'a click focuses that cell alone')
+  const zoom = () => ev('window.__models.orbit.zoom')
+  const z0 = await zoom()
+  await send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: r.x, y: r.y, deltaX: 0, deltaY: 200 })
+  const z1 = await zoom()
+  check(z1 !== z0, 'the wheel zooms over the focused cell')
+  const r2 = await ev(`(() => { const r = document.querySelectorAll('.qa-clip')[1].getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 } })()`)
+  const y0 = await ev(`document.querySelector('#detail').scrollTop`)
+  await send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: r2.x, y: r2.y, deltaX: 0, deltaY: 200 })
+  await sleep(300)
+  check(await zoom() === z1 && (await ev(`document.querySelector('#detail').scrollTop`)) > y0, 'the wheel over another cell scrolls the page')
+  await ev(`document.querySelector('#detail').scrollTop = 0`)
+
+  await ev(`document.querySelector('.qa-lod-card').click()`)
+  await until('the far card', async () => (await ev(`window.__models.mode`)) === 'card' && (await count('.qa-clip')) === 1)
+  check(/far card, heading/.test(await ev(`document.querySelector('.qa-stats').textContent`)), 'the far card says what kind it is')
+  await shot('models-red-fox-card.png')
+  await ev(`document.querySelector('.qa-lod-L1').click()`)
+  await until('L1', async () => (await ev(`window.__models.mode`)) === 'L1' && (await count('.qa-clip')) === fox.clips.length)
+  check(true, 'L1 shows every clip again')
+
+  await ev(`document.querySelector('.qa-back').click()`)
+  await until('the list', () => ev(`!document.querySelector('#detail').classList.contains('open')`))
+  check(Math.abs((await ev('scrollY')) - listY) < 2, 'Back returns the list to where it was scrolled', `${await ev('scrollY')} vs ${listY}`)
+  check(await ev(`location.search`) === '?kind=creature' && await ev(`location.hash`) === '', 'Back keeps the filter and drops the hash', await ev('location.href'))
+
+  await setFilter('qa-kind', '')
+  await ev(`location.hash = ${JSON.stringify(fern.id)}`)
+  await until('the static view', async () => (await count('#clips.one .qa-clip')) === 1)
+  check(true, `#${fern.id} opens as one big view`)
+  check(await count('.qa-lod') >= 2, 'a library model offers its tiers', await ev(`[...document.querySelectorAll('.qa-lod')].map((b) => b.textContent).join(',')`))
+  await shot('models-static.png')
+
+  check(await ev(`document.querySelector('.qa-detail-error') === null`), 'no error panel')
+  check(problems.length === 0, 'no console errors', problems.join('\n      '))
+} catch (e) {
+  check(false, 'check ran to completion', `${e.stack}\n${problems.join('\n')}`)
+}
+
+ws.close()
+vite.kill()
+chrome.kill()
+console.log(failures === 0 ? 'ok' : `${failures} failure(s)`)
+process.exit(failures === 0 ? 0 : 1)

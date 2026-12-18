@@ -2549,6 +2549,21 @@ export const HEM_FRAY_GLSL = {
   fragment: hemFrayFragment,
 }
 
+// ROPE STRIPS (`ropeStrips`): each vertex sits on a rope's centre line, `ropeAxis` its unit direction and `ropeSide` its radius, signed by the edge it makes. The strip turns about the axis to face the head, its + edge always the one toward ROPE_LIT so a vertex colour can light that edge and shade the other, with v run along the unturned side so the lay's twist keeps its hand from every side. It is never narrower than ROPE_MIN_PX of a Quest 2 pixel, past which a thinner one shimmers in and out.
+const ROPE_LIT = 'vec3( 0.3, 1.0, 0.2 )'
+const ROPE_MIN_PX = 1
+const ROPE_NORMAL = `
+  vec3 ropeEye = ( inverse( modelMatrix ) * vec4( ${HEAD_EYE_GLSL}, 1.0 ) ).xyz - position;
+  vec3 ropeX = cross( ropeAxis, ropeEye );
+  float ropeFlip = dot( ropeX, ${ROPE_LIT} ) < 0.0 ? -1.0 : 1.0;
+  vec3 ropeS = ropeFlip * ropeX / max( length( ropeX ), 1e-6 );
+  vec3 ropeF = ropeEye - ropeAxis * dot( ropeEye, ropeAxis );
+  float ropeEdge = sign( ropeSide );
+  objectNormal = normalize( ropeF / max( length( ropeF ), 1e-6 ) + ropeS * ropeEdge );`
+const ROPE_VERTEX = `
+  transformed += ropeS * ropeEdge * max( abs( ropeSide ), length( ropeEye ) * ${(((ROPE_MIN_PX / 2) * Math.PI) / 180 / 16.2).toFixed(6)} );
+  if ( ropeFlip < 0.0 ) vUvProj.y = 1.0 - vUvProj.y;`
+
 /**
  * `vertexColors` opts into a per-vertex tint multiplied over the array sample.
  *
@@ -2571,7 +2586,7 @@ export function createPropMaterial(
     billboardGrow = null, billboardSpin = true, instancedFade = false, wind = null,
     side = THREE.DoubleSide, bump = false, seasons = false, hemFray = null,
     layerShift = false, billboardTilt = null, leafThrough = 0, billboardFacing = false, meshGain = false,
-    billboardMirror = false, billboardFacade = false,
+    billboardMirror = false, billboardFacade = false, ropeStrips = false,
   } = {}
 ) {
   const billboards = billboardLayers && billboardLayers.length ? Array.from(billboardLayers) : null
@@ -2612,6 +2627,7 @@ export function createPropMaterial(
   if (billboardFacade && (!billboardSpin || !billboards)) {
     throw new Error('createPropMaterial: billboardFacade needs spun billboardLayers to spin beside')
   }
+  if (ropeStrips && billboards) throw new Error('createPropMaterial: ropeStrips turns its own strips and cannot share a program with billboardLayers')
   if (billboardGrow) {
     if (!billboards) {
       throw new Error('createPropMaterial: billboardGrow needs billboardLayers to grow')
@@ -2681,6 +2697,7 @@ export function createPropMaterial(
       shader.uniforms.uBillboardLayers = { value: billboards }
       bindHeadEye(shader.uniforms)
     }
+    if (ropeStrips) bindHeadEye(shader.uniforms)
     if (billboardFacing) shader.uniforms.uCardFacing = cardFacing
     if (meshGain) shader.uniforms.uMeshGain = treeMeshGain
     if (windSpec && windCompiled) {
@@ -2708,7 +2725,8 @@ export function createPropMaterial(
         '#include <beginnormal_vertex>',
         `#include <beginnormal_vertex>
         float propLayer = texLayer${layerShift ? ' + aLayerShift' : ''};
-        ${propCardMask(billboards ? billboards.length : 0, billboardFacade)}`
+        ${propCardMask(billboards ? billboards.length : 0, billboardFacade)}
+        ${ropeStrips ? ROPE_NORMAL : ''}`
       )
       .replace(
         '#include <common>',
@@ -2728,6 +2746,9 @@ export function createPropMaterial(
         ${billboardFacing ? 'varying float vPropSpun;' : ''}
         ${billboards ? `uniform float uBillboardLayers[ ${billboards.length} ];
         ${HEAD_EYE_DECL}` : ''}
+        ${ropeStrips ? `attribute vec3 ropeAxis;
+        attribute float ropeSide;
+        ${HEAD_EYE_DECL}` : ''}
         ${windSpec && windCompiled ? `uniform vec2 uWindDir;
         uniform float uWindStrength;` : ''}
         ${stripTiling ? `varying float vStripSeed;
@@ -2746,6 +2767,7 @@ export function createPropMaterial(
         `#include <begin_vertex>
         vTexLayer = propLayer;
         vUvProj = uvProj;
+        ${ropeStrips ? ROPE_VERTEX : ''}
         ${billboardFacing ? 'vPropSpun = propSpun;' : ''}
         ${hemFray ? HEM_FRAY_GLSL.vertexBegin : ''}
         ${billboardMirror ? BILLBOARD_MIRROR_VERTEX : ''}
@@ -2863,7 +2885,7 @@ export function createPropMaterial(
     : ''
   const hemKey = hemFray ? hemFrayKey(hemFray) : ''
   const tiltKey = billboardTilt ? `-tilt${billboardTilt.amount}.${billboardTilt.layers[0]}.${billboardTilt.layers[1]}` : ''
-  const key = `prop-moss-v6${vertexColors ? '-vc' : ''}${billboards ? `-bb${billboards.join('.')}` : ''}${billboardSpin ? '' : '-nospin'}${tiltKey}${stripTiling ? '-strip' : ''}${growKey}${instancedFade ? '-ifade' : ''}${layerShift ? '-lshift' : ''}${bump ? '-bump' : ''}${seasons ? '-seasons' : ''}${hemKey}${leafThrough ? `-leaf${leafThrough}` : ''}${billboardFacing ? '-facing' : ''}${meshGain ? '-mgain' : ''}${billboardMirror ? '-mirror' : ''}${billboardFacade ? '-facade' : ''}`
+  const key = `prop-moss-v6${vertexColors ? '-vc' : ''}${billboards ? `-bb${billboards.join('.')}` : ''}${billboardSpin ? '' : '-nospin'}${tiltKey}${stripTiling ? '-strip' : ''}${growKey}${instancedFade ? '-ifade' : ''}${layerShift ? '-lshift' : ''}${bump ? '-bump' : ''}${seasons ? '-seasons' : ''}${hemKey}${leafThrough ? `-leaf${leafThrough}` : ''}${billboardFacing ? '-facing' : ''}${meshGain ? '-mgain' : ''}${billboardMirror ? '-mirror' : ''}${billboardFacade ? '-facade' : ''}${ropeStrips ? '-rope' : ''}`
   material.customProgramCacheKey = () =>
     `${key}${windSpec && !windCompiled ? '-nowind' : ''}${material.userData.noDiscard ? '-nodiscard' : ''}`
 

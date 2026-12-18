@@ -1073,7 +1073,7 @@ console.log('\nthe boot')
     run(6, { move: 1 })
     if (!inHull(rig.position.x, rig.position.y, rig.position.z)) walkedOut++
     const past = R + PAST.in + ENTER_M + 2
-    if (player.pathClear(c * (R - 6), s * (R - 6), c * past, s * past)) landedPast++
+    if (player.pathClear(c * (R - 6), s * (R - 6), c * past, s * past, undefined, -Infinity)) landedPast++
   }
   check(walkedOut === 0, 'walked at the wall on every bearing, she stays in the hull', `${walkedOut} of 12 bearings out`)
   check(landedPast === 0, 'no teleport lands past the wall', `${landedPast} of 12 bearings clear`)
@@ -1085,7 +1085,7 @@ console.log('\nthe boot')
       if (walk.fits(x, z, y) && !walk.obstacleAt(x, z, {})) continue
       inside++
       let out = false
-      for (let b = 0; b < 16 && !out; b++) for (const d of [1, 2, 3]) if (player.pathClear(x, z, x + Math.cos(b * Math.PI / 8) * d, z + Math.sin(b * Math.PI / 8) * d, y)) { out = true; break }
+      for (let b = 0; b < 16 && !out; b++) for (const d of [1, 2, 3]) if (player.pathClear(x, z, x + Math.cos(b * Math.PI / 8) * d, z + Math.sin(b * Math.PI / 8) * d, y, -Infinity)) { out = true; break }
       if (!out) trapped++
     }
   }

@@ -505,7 +505,7 @@ export class WildStriders {
       m.run = m.by === null ? between(S.adrift) : Infinity
       this._set(m, 'idle', 0, true)
     } else if (state === 'pet') {
-      this._set(m, petClip(PET_CLIPS, this.pats.get(m.key).n), 0, true)
+      this._set(m, petClip(PET_CLIPS, m.key, this.pats.get(m.key).n), 0, true)
     } else if (state === 'shy') {
       // A peer's copy runs on till the owner's rejoin stops it, rather than stopping short on its own roll.
       m.run = m.by === null ? between(WILD.shy.run) : Infinity

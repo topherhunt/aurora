@@ -6,7 +6,7 @@ import { bakeImpostor, bakeImpostorView, impostorCardExtents } from '../../props
 import { POST, POST_CARD_FRAME, RUNG, TORCH_POLE, buildLadder, buildPalisadePost, buildPlinth, buildRopeCoil, buildRopeHang, buildTorchPole, buildTowerDeck, tonePostCard } from '../../props/palisade.js'
 import { ALTAR, BEACON, POST_HEIGHT, POST_R, POST_STRIDE, TOWER, altarY } from '../layers/labyrinths.js'
 import { SCAFFOLD } from '../layers/scaffold.js'
-import { OVER, buildHatchDeck, netGeometry, poseScaffold, postTop, scaffoldCross, scaffoldLadders, scaffoldRope, scaffoldSpans } from './scaffold-parts.js'
+import { OVER, PLANK_THICK, buildHatchDeck, netGeometry, poseScaffold, postTop, scaffoldCross, scaffoldLadders, scaffoldRope, scaffoldSpans } from './scaffold-parts.js'
 import { mulberry32 } from '../../sim/mathx.js'
 import { PropArena } from './prop-arena.js'
 import { Flames, TORCH, FLAME_ASPECT, FLICKER, flicker } from './fire.js'
@@ -229,8 +229,10 @@ export class Palisades {
       f.frustumCulled = false
       scene.add(f)
     }
-    // The scaffolds' nets: one mesh of every placed one's ropes, rebuilt when `_netted`, the scaffolds in it, changes.
-    this.net = new THREE.Mesh(new THREE.BufferGeometry(), this.material)
+    // The scaffolds' nets: one mesh of every placed one's ropes, rebuilt when `_netted`, the scaffolds in it, changes. Its strips turn to the head, so either face may be toward her.
+    this.netMaterial = createPropMaterial(textures, { vertexColors: true, ropeStrips: true })
+    patch(this.netMaterial, 'v2-palisade-net')
+    this.net = new THREE.Mesh(new THREE.BufferGeometry(), this.netMaterial)
     this._netted = []
     this.net.visible = false
     this.net.frustumCulled = false
@@ -412,7 +414,7 @@ export class Palisades {
     this.stats.far = n
   }
 
-  /** The ladder whose foot (x, z) stands within `reach` of, as `{ x, z, ux, uz, exitX, exitZ, bottom, top }`: `x, z` the climber's spot, `ux, uz` the unit out of its face, `exitX, exitZ` where the top steps her off, `bottom` and `top` the heights it joins. A watchtower's foot is TOWER.foot out along u with the deck's middle its exit; a scaffold's (render/scaffold-parts.js) is any of its ladders whose ends her feet `y` are within SCAFFOLD_REACH of. The nearest foot wins; else null. */
+  /** The ladder whose foot (x, z) stands within `reach` of, as `{ x, z, ux, uz, px, pz, exitX, exitZ, bottom, top }`: `x, z` the climber's spot, `ux, uz` the unit out of its face, `px, pz` a point on its face, `exitX, exitZ` where the top steps her off, `bottom` and `top` the heights it joins. A watchtower's foot is TOWER.foot out along u with the deck's middle its exit; a scaffold's (render/scaffold-parts.js) is any of its ladders whose ends her feet `y` are within SCAFFOLD_REACH of. The nearest foot wins; else null. */
   ladderAt(x, z, reach, y) {
     const s = this.labyrinths.siteAt(x, z)
     if (s === null || Math.hypot(x - s.cx, z - s.cz) > s.reach) return null
@@ -423,7 +425,7 @@ export class Palisades {
       const d = Math.hypot(x - fx, z - fz)
       if (d > reach || d >= bestD) continue
       bestD = d
-      best = { x: fx, z: fz, ux: t.ux, uz: t.uz, exitX: t.x, exitZ: t.z, bottom: this.field.heightAt(fx, fz), top: this.field.heightAt(t.x, t.z) + TOWER.deck }
+      best = { x: fx, z: fz, ux: t.ux, uz: t.uz, px: t.x + t.ux * TOWER.ladderOut, pz: t.z + t.uz * TOWER.ladderOut, exitX: t.x, exitZ: t.z, bottom: this.field.heightAt(fx, fz), top: this.field.heightAt(t.x, t.z) + TOWER.deck }
     }
     if (m.scaffold === null) return best
     for (const l of this._scaffoldLadders(m)) {
@@ -456,7 +458,7 @@ export class Palisades {
       const ground = this.field.heightAt(lx, lz), top = this.field.heightAt(t.x, t.z) + TOWER.deck + LADDER_OVER
       if (y < ground || y > top + reach) continue
       const fx = t.x + t.ux * TOWER.foot, fz = t.z + t.uz * TOWER.foot
-      return { x: fx, z: fz, ux: t.ux, uz: t.uz, exitX: t.x, exitZ: t.z, bottom: this.field.heightAt(fx, fz), top: top - LADDER_OVER, rung: ground + Math.max(1, Math.round((y - ground) / RUNG)) * RUNG }
+      return { x: fx, z: fz, ux: t.ux, uz: t.uz, px: lx, pz: lz, exitX: t.x, exitZ: t.z, bottom: this.field.heightAt(fx, fz), top: top - LADDER_OVER, rung: ground + Math.max(1, Math.round((y - ground) / RUNG)) * RUNG }
     }
     if (m.scaffold === null) return null
     for (const l of this._scaffoldLadders(m)) {
@@ -571,8 +573,9 @@ export class Palisades {
     const al = m.altar
     const au = (x - al.x) * al.ux + (z - al.z) * al.uz, av = -(x - al.x) * al.uz + (z - al.z) * al.ux
     if (Math.abs(au) < ALTAR.half && Math.abs(av) < ALTAR.half) {
+      // Sunk 0.2 m into uneven ground; on a scaffold's plank, only through its boards, which she walks under.
       const top = altarY(m, (px, pz) => this.field.heightAt(px, pz))
-      put(top - 0.2, top + ALTAR.height, false)
+      put(top - (m.scaffold === null ? 0.2 : PLANK_THICK), top + ALTAR.height, false)
     }
     if (n >= out.length / 2) n = this._crowd(n)
     for (let i = 0; i < n; i++) {
@@ -641,5 +644,6 @@ export class Palisades {
     }
     this.flames.dispose()
     this.material.dispose()
+    this.netMaterial.dispose()
   }
 }

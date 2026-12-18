@@ -13,7 +13,7 @@ import { Flames, TORCH } from './fire.js'
 //   object, and holds them to the object's burn's end;
 //   each second a flame has SPREAD_ODDS of lighting another flame on a
 //   flammable within SPREAD_M of it;
-//   a torch's tip held within TOUCH_M of a flammable for IGNITE_S lights a flame on it, again each IGNITE_S it stays;
+//   a torch's tip held within TOUCH_M of a flammable for IGNITE_S lights a flame on it, again each IGNITE_S it stays, asked once a TOUCH_STEP_S;
 //   a flame is a pure function of where and when, so a peer's copy (`remote`)
 //   burns the same and only the lighting machine spreads it.
 //
@@ -30,9 +30,10 @@ export const SPREAD_M = 1
 export const SPREAD_ODDS = 0.12
 export const SPREAD_STEP_S = 1
 export const LIGHT_M = 0.3
-export const TOUCH_M = 0.12
+export const TOUCH_M = 0.2
 export const IGNITE_S = 2
-const TOUCH_STEP_S = 0.1
+// How often a held thing's touch on fire is asked: a torch's on a flammable here, and main.js's on any flame (a stick catching, her standing in one).
+export const TOUCH_STEP_S = 1
 export const CAP = 48
 export const TORCH_CAP = 8
 export const FLAME = { height: 0.3, radius: 0.09 }
@@ -192,7 +193,9 @@ export class Wildfire {
   }
 
   dispose() {
-    this.flames.group?.removeFromParent()
-    this.flames.dispose?.()
+    for (const d of [this.flames, this.torches]) {
+      d.group?.removeFromParent()
+      d.dispose()
+    }
   }
 }

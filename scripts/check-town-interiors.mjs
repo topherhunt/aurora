@@ -208,7 +208,7 @@ function flood(room) {
       for (let s = 0.05; s < d && clear; s += 0.05) clear = clearAt(x0 + ((x1 - x0) * s) / d, z0 + ((z1 - z0) * s) / d)
       if (!clear) continue
       open++
-      if (!player.pathClear(x0, z0, x1, z1, 0)) refused++
+      if (!player.pathClear(x0, z0, x1, z1, 0, 0)) refused++
     }
   }
   check(open > 1000 && refused <= open * 0.01, `a teleport across open floor between the furniture is allowed (${refused} of ${open} refused)`)

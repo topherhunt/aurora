@@ -21,7 +21,7 @@ import { Layers } from '../src/v2/layers/layers.js'
 import { BiomeField } from '../src/v2/layers/biome.js'
 import { CARROTS, CRACK, DEAD_ENDS_MAX, POST_FACE, POST_GIRTH, POST_HEIGHT, POST_R, POST_STRIDE, TOWER } from '../src/v2/layers/labyrinths.js'
 import { Palisades } from '../src/v2/render/palisades.js'
-import { DROPS, SCAFFOLD, fewestDrops, graphOf, levelY } from '../src/v2/layers/scaffold.js'
+import { DROPS, GROUND, PLANK, PLANK_NODE, SCAFFOLD, SIDES, edgeOf, fewestDrops, frameOf, graphOf, inHatch, levelY, nodeOf, placeOf, reachFrom } from '../src/v2/layers/scaffold.js'
 import { NET, netPanels, netRopes, scaffoldLadders } from '../src/v2/render/scaffold-parts.js'
 import { WalkSurface, netLanding } from '../src/v2/walk.js'
 import { LOCOMOTION, Player } from '../src/player.js'
@@ -323,7 +323,7 @@ console.log('\nthe climber on the towers')
     return fell
   }
   const m = labyrinths.mazeOf(sites[0])
-  let ups = 0, downs = 0, holds = 0, drops = 0, pulls = 0
+  let ups = 0, downs = 0, holds = 0, drops = 0, pulls = 0, backs = 0
   for (const t of m.towers) {
     const deck = field.heightAt(t.x, t.z) + TOWER.deck
     const fx = t.x + t.ux * TOWER.foot, fz = t.z + t.uz * TOWER.foot
@@ -350,6 +350,11 @@ console.log('\nthe climber on the towers')
     climb.pull('right', false, hand)
     for (let t2 = 0; t2 < 1; t2 += DT) player.update(DT, still())
     if (Math.abs(rig.position.y - y0 - 0.8) < 0.02 && player.held) pulls++
+    // Round the back of the ladder, between it and the tower: the hand touches its rungs and takes none.
+    const bx = t.x + t.ux * (TOWER.ladderOut - 0.3), bz = t.z + t.uz * (TOWER.ladderOut - 0.3)
+    player.teleportTo(bx, bz, field.heightAt(bx, bz))
+    if (climb.take('right', hand.set(t.x + t.ux * TOWER.ladderOut, rig.position.y + 1.2, t.z + t.uz * TOWER.ladderOut), [{ x: bx, y: rig.position.y + 1.2, z: bz }]) && !player.held) backs++
+    climb.pull('right', false, hand)
   }
   const n = m.towers.length
   const across = { x: 0, z: 0 }, [wx, wz] = m.lines[0].xz, wy = field.heightAt(wx, wz) + POST_HEIGHT
@@ -358,6 +363,7 @@ console.log('\nthe climber on the towers')
   check(ups === n, 'every tower: walked up its ladder onto its deck, unhurt', `${ups}/${n}`)
   check(downs === n, 'and walked off its deck down the ladder to its foot, unhurt', `${downs}/${n}`)
   check(pulls === n, 'a gripped rung drawn down 0.8 m lifts her 0.8 m, held when the hand lets go', `${pulls}/${n}`)
+  check(backs === n, "from behind a tower's ladder a hand touches its rungs and takes none", `${backs}/${n}`)
   check(holds === n && drops === n, 'held 4 m up, she stays; walking back off the ladder is a fall from there', `${holds}/${n} held, ${drops}/${n} fell`)
 }
 
@@ -450,30 +456,188 @@ console.log('\nthe scaffolds and their nets')
   check(lobs > 10000 && sunk === 0, 'no teleport lob passes a net', `${sunk} of ${lobs}`)
   check(floorless === 0, 'a lob stopped by a net lands on the floor under it, not the storey below', `${floorless}`)
 
-  // A hand at chest height on each ladder's rungs: her body at its foot takes one, behind the net wall at its back does not.
+  // A hand at chest height on each ladder's rungs: her body beside its foot takes one and is set on the foot; behind its face, net wall or none, it touches and takes none.
   const rig = new THREE.Group(), camera = new THREE.PerspectiveCamera()
   rig.add(camera)
   const player = new Player(rig, camera, walk), climb = new Climb(player, [palisades], () => {})
-  let fronts = 0, backs = 0, taken = 0, through = 0, missed = 0
+  let fronts = 0, backs = 0, netted = 0, taken = 0, footed = 0, through = 0, missed = 0
   for (const sc of scaffolds) {
     for (const l of scaffoldLadders(sc, ground)) {
       const hand = { x: l.px, y: l.bottom + 1.3, z: l.pz }
-      player.teleportTo(l.x, l.z, l.bottom)
+      const sx = l.x - l.uz * 0.2, sz = l.z + l.ux * 0.2
+      player.teleportTo(sx, sz, l.bottom)
       fronts++
-      if (climb.take('left', hand, [{ x: l.x, y: l.bottom + 1.2, z: l.z }]) && player.held) taken++
+      if (climb.take('left', hand, [{ x: sx, y: l.bottom + 1.2, z: sz }]) && player.held) taken++
+      if (Math.hypot(rig.position.x - l.x, rig.position.z - l.z) < 1e-6) footed++
       climb.pull('left', false, hand)
       const bx = l.px - l.ux * 0.6, bz = l.pz - l.uz * 0.6
       player.teleportTo(l.x, l.z, l.bottom)
-      if (palisades.screenAcross({ x: bx, y: l.bottom + 1.2, z: bz }, hand) === Infinity) continue
       backs++
+      if (palisades.screenAcross({ x: bx, y: l.bottom + 1.2, z: bz }, hand) !== Infinity) netted++
       const touched = climb.take('left', hand, [{ x: bx, y: l.bottom + 1.2, z: bz }])
       if (player.held) through++
       if (!touched) missed++
       climb.pull('left', false, hand)
     }
   }
-  check(taken === fronts, 'a hand takes the rungs of every scaffold ladder from its foot', `${taken}/${fronts}`)
-  check(backs > 100 && through === 0 && missed === 0, 'through a net wall it touches the rungs and takes none', `${through}/${backs} taken`)
+  check(taken === fronts && footed === fronts, 'a hand takes the rungs of every scaffold ladder from beside its foot, and sets her on the foot', `${taken}/${fronts} taken, ${footed} on the foot`)
+  check(netted > 100 && netted < backs && through === 0 && missed === 0, 'from behind its face, through a net wall or out in the open, it touches the rungs and takes none', `${through}/${backs} taken, ${netted} behind a net`)
+}
+
+console.log('\nthe scaffolds walked, climbed and teleported')
+{
+  const DT = 1 / 60, N = SCAFFOLD.bays, B = SCAFFOLD.bay
+  const ground = (x, z) => field.heightAt(x, z)
+  const scaffolds = sites.map((s) => labyrinths.mazeOf(s).scaffold).filter((sc) => sc !== null)
+  const rig = new THREE.Group(), camera = new THREE.PerspectiveCamera()
+  rig.add(camera)
+  camera.position.y = 1.6
+  const player = new Player(rig, camera, walk), climb = new Climb(player, [palisades], () => { throw new Error('a scaffold ladder has no act') })
+  const still = () => ({ move: 0, strafe: 0, lift: 0, turn: 0, unstick: false, instant: true })
+  // Faces her along (fx, fz) and walks for up to `secs` until `until()`; on a ladder's edge the desktop's climb first, as main.js runs it off the headset.
+  const walkFor = (fx, fz, move, secs, until, desk = false) => {
+    rig.rotation.set(0, Math.atan2(-fx, -fz), 0)
+    rig.updateMatrixWorld(true)
+    for (let t = 0; t < secs && !until(); t += DT) {
+      const input = { ...still(), move }
+      if (desk) climb.desk(DT, input, fx, fz)
+      player.update(DT, input)
+      rig.updateMatrixWorld(true)
+    }
+  }
+  // Lanes across a bay, from its middle line out.
+  const LANES = [0, 0.15, -0.15, 0.3, -0.3]
+  // Walks her straight at (x, z) until she is past it.
+  const walkTo = (x, z) => {
+    const dx = x - rig.position.x, dz = z - rig.position.z, d = Math.hypot(dx, dz)
+    walkFor(dx / d, dz / d, 1, 2, () => (rig.position.x - x) * dx + (rig.position.z - z) * dz >= 0)
+  }
+  const settle = () => { for (let t = 0; t < 1.5; t += DT) player.update(DT, still()) }
+  let spots = 0, fit = 0, posts = 0, holed = 0, hops = 0, hopped = 0, scaffoldsDone = 0
+  const edges = { walk: 0, drop: 0, up: 0, down: 0 }
+  const failed = { walk: [], teleport: [], drop: [], up: [], down: [] }
+  const unreached = []
+  for (const sc of scaffolds) {
+    const name = `scaffold at (${sc.cx.toFixed(0)}, ${sc.cz.toFixed(0)})`
+    // Bay (i, j)'s middle on level l, moved (oa, ob) in the frame.
+    const at = (l, i, j, oa = 0, ob = 0) => {
+      const a = (i - (N - 1) / 2) * B + oa, b = (j - (N - 1) / 2) * B + ob
+      return { x: sc.cx + sc.ux * a + sc.vx * b, y: levelY(sc, ground, l), z: sc.cz + sc.uz * a + sc.vz * b }
+    }
+    // Whether she can stand at (oa, ob) from bay (i, j)'s middle: on its floor, not over a hatch, her capsule clear.
+    const standable = (l, i, j, oa, ob) => {
+      const t = at(l, i, j, oa, ob)
+      return !inHatch(sc, l, i, j, (i - (N - 1) / 2) * B + oa, (j - (N - 1) / 2) * B + ob) && walk.fits(t.x, t.z, t.y, null)
+    }
+    // The node her feet stand on: a floored bay of the level they are on, the plank, or the ground.
+    const nodeHere = () => {
+      const x = rig.position.x, z = rig.position.z, y = player.standY
+      const a = (x - sc.cx) * sc.ux + (z - sc.cz) * sc.uz, b = (x - sc.cx) * sc.vx + (z - sc.cz) * sc.vz
+      const l = Math.round((y - levelY(sc, ground, 0)) / SCAFFOLD.rise), i = Math.floor(a / B + N / 2), j = Math.floor(b / B + N / 2)
+      if (Math.abs(y - levelY(sc, ground, l)) > 0.05 || l < 1 || l > PLANK) return Math.abs(y - ground(x, z)) < 0.05 ? GROUND : -1
+      if (l === PLANK) return PLANK_NODE
+      return i >= 0 && j >= 0 && i < N && j < N && sc.floor[l][i * N + j] ? nodeOf(l, i, j) : -1
+    }
+    const done = []
+    for (const [from, to, kind] of graphOf(sc)) {
+      if (to < 0) continue
+      edges[kind]++
+      const p = placeOf(from), q = placeOf(to)
+      let ok = false
+      if (kind === 'walk' || kind === 'drop') {
+        // Its sides: a walk's toward its bay, a drop's into an unwalled pit over its landing (to the ground, every such pit).
+        const sides = SIDES.filter(([di, dj], d) => {
+          const i2 = p.i + di, j2 = p.j + dj
+          if (i2 < 0 || j2 < 0 || i2 >= N || j2 >= N || sc.walls[p.l][edgeOf(p.i, p.j, d)]) return false
+          return q.l === 0 ? !sc.floor[p.l][i2 * N + j2] : q.i === i2 && q.j === j2
+        })
+        // Along a lane of its bay, round a hatch over its middle: on the floor near the middle, to 0.3 m short of the edge, across it to the next bay's lane, and on to near its middle. A drop walks its lane on into the pit.
+        ok = sides.length > 0 && sides.every(([di, dj]) => {
+          const pt = (l, i, j, along, across) => at(l, i, j, along * di - across * dj, along * dj + across * di)
+          const stand = (l, i, j, along, across) => standable(l, i, j, along * di - across * dj, along * dj + across * di)
+          const near = (l, i, j, sign) => LANES.map((o) => [0, 0.3 * sign].find((g) => stand(l, i, j, g, o)) ?? null)
+          const out = near(p.l, p.i, p.j, 1), into = kind === 'walk' ? near(q.l, q.i, q.j, -1) : null
+          const routes = []
+          for (let a = 0; a < LANES.length; a++) {
+            if (out[a] === null) continue
+            if (kind === 'drop') routes.push([pt(p.l, p.i, p.j, out[a], LANES[a])])
+            else for (let b = 0; b < LANES.length; b++) if (into[b] !== null) routes.push([pt(p.l, p.i, p.j, out[a], LANES[a]), pt(p.l, p.i, p.j, 0.45, LANES[a]), pt(q.l, q.i, q.j, -0.45, LANES[b]), pt(q.l, q.i, q.j, into[b], LANES[b])])
+          }
+          routes.sort((u, v) => (u.length > 1 ? Math.hypot(u[1].x - u[2].x, u[1].z - u[2].z) : 0) - (v.length > 1 ? Math.hypot(v[1].x - v[2].x, v[1].z - v[2].z) : 0))
+          const walked = routes.some((w) => {
+            player.teleportTo(w[0].x, w[0].z, w[0].y)
+            if (kind === 'drop') {
+              walkFor(sc.ux * di + sc.vx * dj, sc.uz * di + sc.vz * dj, 1, 2, () => player.standY < w[0].y - 1)
+              settle()
+              return nodeHere() === to
+            }
+            for (const v of w.slice(1)) walkTo(v.x, v.z)
+            return nodeHere() === to && player.fell === 0
+          })
+          // The teleport's question, as main.js `lands` asks it, hop by hop along the route: the line walked from her feet ends on the landing.
+          if (kind === 'walk' && !routes.some((w) => w.every((v, k) => k === 0 || (walk.fits(v.x, v.z, v.y, null) && player.pathFrom(w[k - 1].x, w[k - 1].z, v.x, v.z, w[k - 1].y, v.y))))) failed.teleport.push(`${name} ${from}->${to}`)
+          return walked
+        })
+      } else {
+        const ld = sc.ladders.find((d) => kind === 'up' ? nodeOf(d.l, d.i, d.j) === from && nodeOf(d.l + 1, d.i, d.j) === to : nodeOf(d.l + 1, d.i, d.j) === from && nodeOf(d.l, d.i, d.j) === to)
+        const l = scaffoldLadders(sc, ground)[sc.ladders.indexOf(ld)]
+        if (kind === 'up') {
+          player.teleportTo(l.x + l.ux * 0.3, l.z + l.uz * 0.3, l.bottom)
+          walkFor(-l.ux, -l.uz, 1, 15, () => !player.held && Math.abs(player.standY - l.top) < 0.05, true)
+        } else {
+          player.teleportTo(l.exitX, l.exitZ, l.top)
+          walkFor(l.x - l.exitX, l.z - l.exitZ, 1, 15, () => !player.held && player.standY < l.top - 1, true)
+          settle()
+        }
+        ok = !player.held && nodeHere() === to
+      }
+      if (ok) done.push([from, to, kind])
+      else failed[kind].push(`${name} ${from}->${to}`)
+    }
+    const reach = reachFrom(done, () => true)
+    if (reach.has(PLANK_NODE)) scaffoldsDone++
+    else unreached.push(name)
+
+    for (let l = 1; l <= SCAFFOLD.floors; l++) {
+      const y = levelY(sc, ground, l)
+      for (let c = 0; c < N * N; c++) {
+        const ci = Math.floor(c / N), cj = c % N, m = at(l, ci, cj)
+        if (!sc.floor[l][c] || inHatch(sc, l, ci, cj, (ci - (N - 1) / 2) * B, (cj - (N - 1) / 2) * B)) continue
+        spots++
+        if (!standable(l, ci, cj, 0, 0)) continue
+        fit++
+        // Into each of its four corner posts for a second: she stops at the post and never falls through the floor beside it.
+        for (const [di, dj] of [[-0.5, -0.5], [-0.5, 0.5], [0.5, -0.5], [0.5, 0.5]]) {
+          const p = at(l, ci + di, cj + dj), dx = p.x - m.x, dz = p.z - m.z
+          player.teleportTo(m.x, m.z, y)
+          let hole = null
+          walkFor(dx, dz, 1, 1, () => {
+            if (player.standY >= y - 0.3) return false
+            hole = frameOf(sc, rig.position.x, rig.position.z, [0, 0, 0, 0])
+            return true
+          })
+          posts++
+          if (hole !== null && hole[2] >= 0 && sc.floor[l][hole[2] * N + hole[3]] && !inHatch(sc, l, hole[2], hole[3], hole[0], hole[1])) holed++
+        }
+        // Over a pit to the floored bay beyond it on the same level: a teleport would walk the floor under the pit, so it is refused.
+        for (const [di, dj] of [[1, 0], [0, 1], [-1, 0], [0, -1]]) {
+          const pi = ci + di, pj = cj + dj, fi = ci + 2 * di, fj = cj + 2 * dj
+          if (fi < 0 || fj < 0 || fi >= N || fj >= N || sc.floor[l][pi * N + pj] || !sc.floor[l][fi * N + fj]) continue
+          const f = at(l, fi, fj)
+          hops++
+          if (player.pathFrom(m.x, m.z, f.x, f.z, y, y)) hopped++
+        }
+      }
+    }
+  }
+  check(fit === spots, 'her capsule fits at the middle of every floored bay of every scaffold (but where a hatch covers it), under the plank and its altar too', `${fit}/${spots}`)
+  check(posts > 1000 && holed === 0, 'walking into a corner post from a bay\'s middle never drops her through the floor beside it', `${holed}/${posts}`)
+  check(hops > 100 && hopped === 0, 'no teleport hops a pit to the far bay of the same level', `${hopped}/${hops}`)
+  for (const kind of ['walk', 'drop', 'up', 'down']) {
+    check(failed[kind].length === 0, `every scaffold's ${kind} edge is done for real, ${kind === 'walk' ? 'walked bay to bay' : kind === 'drop' ? 'walked off into the pit onto the bay under it' : kind === 'up' ? 'climbed from its foot onto the floor above' : 'climbed from the floor above down to its foot'}`, `${failed[kind].length} failed of ${edges[kind]}${failed[kind].length ? `: ${failed[kind].slice(0, 4).join('; ')}` : ''}`)
+  }
+  check(failed.teleport.length === 0, 'and every walk edge is teleported too, hop by hop along such a route', `${failed.teleport.length} failed of ${edges.walk}${failed.teleport.length ? `: ${failed.teleport.slice(0, 4).join('; ')}` : ''}`)
+  check(scaffoldsDone === scaffolds.length, 'every scaffold\'s plank is reached from the ground by those walks, drops and climbs', unreached.slice(0, 4).join('; ') || `${scaffoldsDone}/${scaffolds.length}`)
 }
 
 console.log(failures === 0 ? '\nall labyrinth checks passed' : `\n${failures} labyrinth check(s) FAILED`)

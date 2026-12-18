@@ -414,6 +414,13 @@ const PROP_VARIANTS = [
     {},
     { vert: [...PROP_MARKS.vert, 'vStripSeed'], frag: PROP_MARKS.frag },
   ],
+  // The scaffold nets (palisades.js): one plain mesh, its strips turned to the head in the vertex stage.
+  [
+    'ropeStrips',
+    createPropMaterial(atlas, { vertexColors: true, ropeStrips: true }),
+    { vertexColors: true, batched: false },
+    { vert: [...PROP_MARKS.vert, 'attribute vec3 ropeAxis;', 'objectNormal = normalize( ropeF', 'transformed += ropeS * ropeEdge'], frag: PROP_MARKS.frag },
+  ],
   // THE WIND EMITS THREE DIFFERENT BODIES and all three have to be compiled
   // here, because the height weight is chosen at build time from the same two
   // flags: a strip reads its fraction straight out of uvProj, a bed that bakes

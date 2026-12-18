@@ -1,3 +1,5 @@
+import { hash32, keyHash } from '../sim/score.js'
+
 // Petting a tame animal (wildlife.js, wild-striders.js, frogs.js): an empty
 // hand stroked through its body, hers or a peer's. The pet's authority -- the
 // client whose pet it is -- alone counts strokes, takes the pet or turns it
@@ -46,5 +48,11 @@ export class Strokes {
 /** Whether a pet at `now` counts: none yet, or the last (`at`) PET.coolS ago or more. */
 export const petCounts = (at, now) => at === null || now - at >= PET.coolS
 
-/** The candidate reaction for the `n`th pet (counted from 1), cycling through `clips`. */
-export const petClip = (clips, n) => clips[(n - 1) % clips.length]
+/** The reaction to the `n`th pet (counted from 1) of the animal keyed `key`: a roll on both, so every client picks the same, never the last one's twice running. */
+export function petClip(clips, key, n) {
+  if (clips.length < 2) throw new Error(`petting: a pool of ${clips.length} reactions`)
+  const roll = (i) => hash32(keyHash(key), i)
+  let at = roll(1) % clips.length
+  for (let i = 2; i <= n; i++) at = (at + 1 + (roll(i) % (clips.length - 1))) % clips.length
+  return clips[at]
+}

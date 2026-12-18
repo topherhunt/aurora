@@ -95,7 +95,7 @@ const FRESH_FADE = 5
 // How many frames a full sweep of the resident set takes. Lifted from grass's
 // veil, where the number was measured: eight phases is 133 ms of latency at
 // 60 fps, being late to HIDE costs only the triangles the sweep was there to
-// save, and being late to SHOW is bought off with slack rather than frequency.
+// save, and being late to SHOW costs a fade-in a few centimetres nearer.
 export const RIM_PHASES = 8
 
 /**
@@ -176,8 +176,8 @@ const RIM_SLACK_STEP = 0.25
 // over a third of a second of walking at 5 m/s, so head bob and a controller
 // nudge cannot cross it.
 //
-// Both boundaries carry the slack, so the ordering `show < hide` holds at every
-// speed and the separation stays exactly this.
+// Only the hide boundary carries the slack, so the ordering `show < hide` holds
+// at every speed and the separation only grows with it.
 export const RIM_HYST = 2
 export const RIM_HYST_FRAC = RIM_AT - FADE_BAND
 
@@ -375,21 +375,17 @@ export class RimFade {
       const ez = instZ[id] - camZ
       const d2 = ex * ex + ey * ey + ez * ez
       const gone = this.gone[id]
-      // Where the prop goes. The slack pushes BOTH boundaries out together, so
-      // it delays a hide (costing triangles, which is what the sweep saves) and
-      // brings a show forward (costing nothing, and buying off the only artefact
-      // amortising can make).
+      // Where the prop goes. The slack delays a hide (costing triangles, which
+      // is what the sweep saves) and never brings a show forward.
       const from = gone * RIM_AT + slack
       const state = this.state[id]
 
       if (state === FRESH || state === FRESH_FADE) {
-        // Never drawn. Both resolve against `from`, the same boundary a SOLID
-        // instance would be held to -- NOT against the HIDDEN branch's `back`,
-        // which is 2 m nearer. Routing an arrival through the hysteresis would
-        // hold every newly grown clump out for a couple of metres past the
-        // distance the density law says it stands at, which reads as a ring of
-        // bare ground that fills in as you walk into it.
-        if (d2 < from * from) {
+        // Never drawn: shown inside its own trigger and not out at the slack,
+        // for the reason in the HIDDEN branch (a hitch inflates the slack for
+        // half a second, and grass grown in it dissolves back out as it decays).
+        const at = gone * RIM_AT
+        if (d2 < at * at) {
           this.batch.setVisibleAt(id, true)
           if (state === FRESH_FADE) this._startFade(id, now, true)
           else this.state[id] = SOLID

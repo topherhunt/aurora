@@ -138,6 +138,8 @@ const UP = new THREE.Vector3(0, 1, 0)
 const PATH_STEP = 0.3
 // Her shoulder ring's share in pathClear: a table's BLOCK stone at full ring eats most of a metre-wide aisle, and walking keeps the full ring.
 const PATH_SHOULDER = 0.5
+// Metres her walked line may end under the landing it is asked for: past it, the line walked under the landing (across a pit, along the floor below) and never onto it.
+const PATH_UNDER = 0.5
 // The deepest step down she may be pushed (footing), her metres: off a kerb, never off a ledge.
 const PUSH_DROP = 0.5
 // pathFrom's fan: bearings round her (half a degree: 3 cm wide at the 6 m teleport), and how far her feet may drift before it is walked again.
@@ -623,7 +625,7 @@ export class Player {
     const fromX = origin.x
     const fromZ = origin.z
 
-    if (this.speed > 0.001) this._tryMove(this.speed * dt, origin, fwdIn, strafeIn, demand)
+    if (this.speed > 0.001) this._tryMove(this.speed * dt, origin, fwdIn, strafeIn, demand, input.flyDirection)
 
     if (input.unstick) this._unstick(origin)
 
@@ -888,11 +890,12 @@ export class Player {
   // fwdIn/strafeIn are signed; demand is their magnitude. In XR strafeIn is
   // always 0 -- §12 keeps VR locomotion forward-only, and this stays a desktop
   // convenience rather than becoming a second way to move in the headset.
-  _tryMove(dist, origin, fwdIn, strafeIn, demand) {
-    this.camera.getWorldQuaternion(this._quat)
-    this._fwd.set(0, 0, -1).applyQuaternion(this._quat)
+  // `dir`, the headset's pushing hand, steers in place of her gaze.
+  _tryMove(dist, origin, fwdIn, strafeIn, demand, dir = null) {
+    if (dir) this._fwd.copy(dir)
+    else this._fwd.set(0, 0, -1).applyQuaternion(this.camera.getWorldQuaternion(this._quat))
     this._fwd.y = 0
-    if (this._fwd.lengthSq() < 1e-6) return // looking straight up or down
+    if (this._fwd.lengthSq() < 1e-6) return // pointing straight up or down
     this._fwd.normalize()
     // Right-hand perpendicular on the ground plane. Sign matters and is easy to
     // get backwards: facing -Z (three's default forward) must give +X, so it is
@@ -1099,15 +1102,17 @@ export class Player {
   }
 
   /**
-   * Whether she could WALK the straight line from (x0, z0) to (x1, z1): every
-   * step of it passes the slope rule below and none enters a trunk. What the
+   * Whether she could WALK the straight line from (x0, z0) to (x1, z1) and end
+   * at feet `y1`: every step of it passes the slope rule below, none enters a
+   * trunk, and it ends within PATH_UNDER under `y1`. What the
    * teleport asks before it accepts a landing, so a lob over a boulder or round
    * a tree cannot reach ground her feet could not. Straight-line only -- the
    * contour slide might get her round a small obstacle, but "can I go THAT way"
    * is the question being asked. Steps are shorter than the thinnest padded
    * trunk so a sapling cannot fall between two samples.
    */
-  pathClear(x0, z0, x1, z1, y0) {
+  pathClear(x0, z0, x1, z1, y0, y1) {
+    if (typeof y1 !== 'number' || Number.isNaN(y1)) throw new Error(`Player.pathClear: needs the landing's foot height, not ${y1}`)
     const len = Math.hypot(x1 - x0, z1 - z0)
     const n = Math.max(1, Math.ceil(len / PATH_STEP))
     const dx = (x1 - x0) / n
@@ -1141,7 +1146,7 @@ export class Player {
       } else leaving = false
       y = h
     }
-    return !leaving
+    return !leaving && y >= y1 - PATH_UNDER * this.scale
   }
 
   /**
@@ -1150,9 +1155,10 @@ export class Player {
    * nearest bearing, trunks and bodies asked live, and the last part-step to (x1, z1) walked live. Elsewhere boats and streamed rock
    * move the stone, so it is pathClear.
    */
-  pathFrom(x0, z0, x1, z1, y0) {
+  pathFrom(x0, z0, x1, z1, y0, y1) {
+    if (typeof y1 !== 'number' || Number.isNaN(y1)) throw new Error(`Player.pathFrom: needs the landing's foot height, not ${y1}`)
     const len = Math.hypot(x1 - x0, z1 - z0)
-    if (typeof this.th.solidAt !== 'function' || len < PATH_STEP) return this.pathClear(x0, z0, x1, z1, y0)
+    if (typeof this.th.solidAt !== 'function' || len < PATH_STEP) return this.pathClear(x0, z0, x1, z1, y0, y1)
     let f = this._fan
     if (f === null || f.scale !== this.scale || Math.abs(x0 - f.x) > FAN_SLOP || Math.abs(z0 - f.z) > FAN_SLOP || Math.abs(y0 - f.y0) > FAN_SLOP) {
       const y = this.th.heightAt(x0, z0, y0)
@@ -1177,7 +1183,7 @@ export class Player {
         h = this.th.heightAt(x1, z1, y)
       }
     }
-    return !this._blocked(x1, z1, y, h)
+    return h >= y1 - PATH_UNDER * this.scale && !this._blocked(x1, z1, y, h)
   }
 
   // Bearing `b` of fan `f` walked out to point `m`: per point its foot height `y`, `walls` 1 where the step onto it fails _walkable, `fits` 1 where her capsule fits there.

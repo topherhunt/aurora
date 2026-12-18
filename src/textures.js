@@ -467,8 +467,11 @@ export const LAYER = {
   // leaf cut out on alpha for the vines.
   ROOF_LEAF: 109,
   IVY_LEAF: 110,
+
+  // The scaffold nets' rope (render/scaffold-parts.js netGeometry), drawn by `rope` below: u one lay along it, v once across a strip.
+  ROPE: 111,
 }
-export const LAYER_COUNT = 111
+export const LAYER_COUNT = 112
 
 // --- which layers snow settles on (src/material.js, uSnow) -------------------
 //
@@ -848,6 +851,18 @@ function mottled(base, alt, scale, seed) {
   }, seed)
 }
 
+// Three-strand laid rope seen side on, for a strip that spans it once in v: the strands cross it on the diagonal, three crests to a lay (u), each round with a dark groove either side, fibres raked along it, and the edges dimmed for its round.
+function rope(seed) {
+  const lit = [182, 152, 104], groove = [70, 54, 36]
+  return tile((u, v, rand) => {
+    const f = (3 * u + v + 1) % 1
+    const crest = Math.sin(Math.PI * f) ** 0.6
+    const fibre = 0.85 + 0.15 * Math.sin(Math.PI * 2 * (9 * u + 4 * v) + 3 * Math.sin(Math.PI * 2 * 2 * v)) + 0.1 * (rand() - 0.5)
+    const t = crest * fibre * (0.7 + 0.3 * Math.sin(Math.PI * v))
+    return [mix(groove[0], lit[0], t), mix(groove[1], lit[1], t), mix(groove[2], lit[2], t), 255]
+  }, seed)
+}
+
 // Seamless fractal value noise, as a grey height field -- LAYER.ROCK_BUMP, and the
 // only generator here whose output is never looked at directly.
 //
@@ -1019,6 +1034,7 @@ export function atlasData() {
 
   // The rock's height field. Shipping art, not a stand-in -- see the LAYER entry.
   layers[LAYER.ROCK_BUMP] = grit(37)
+  layers[LAYER.ROPE] = rope(41)
 
   // DataArrayTexture wants one contiguous buffer, layers back to back. Image
   // layers are left at zero -- fully transparent, so alphaTest discards them --

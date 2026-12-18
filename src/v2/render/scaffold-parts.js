@@ -1,4 +1,4 @@
-// What render/palisades.js draws and walks of a scaffold labyrinth's tower (layers/scaffold.js; design/41-palisade-labyrinths.md, "The scaffold tower"): its plank bays and ladders as fixtures, its nets as one mesh of rope rods, and its spans, ladders and net crossings for the walker, the teleport and the hands. All read the ground through the `ground(x, z)` they are handed.
+// What render/palisades.js draws and walks of a scaffold labyrinth's tower (layers/scaffold.js; design/41-palisade-labyrinths.md, "The scaffold tower"): its plank bays and ladders as fixtures, its nets as one mesh of rope strips, and its spans, ladders and net crossings for the walker, the teleport and the hands. All read the ground through the `ground(x, z)` they are handed.
 import THREE from '../../three-instance.js'
 import { POST } from '../../props/palisade.js'
 import { LAYER } from '../../textures.js'
@@ -10,11 +10,12 @@ const B = SCAFFOLD.bay
 // The ladder's rails stand this far over the floor they serve, the handhold for stepping off (render/palisades.js LADDER_OVER).
 export const OVER = 1
 // Metres either side of a net wall's line that stop her, and a plank's thickness, and a net floor's.
+// The plank's is its boards' (buildTowerDeck), not the joists under them: with those its underside is 1.82 m over the top floor, inside her 1.9 m capsule, and she could stand nowhere there.
 export const WALL_R = 0.12
-export const PLANK_THICK = 0.18
+export const PLANK_THICK = 0.06
 export const NET_THICK = 0.04
-// The nets' ropes: metres between a floor's strands (a whole share of a bay, so one runs along every lattice line), the rows up a wall, a rope's radius, its sides, and its shade. A strand's middle hangs `sunk` under the floor's top, and the strands across it `cross` lower, so crossings do not fight over depth.
-export const NET = { strand: 0.3, rows: 5, radius: 0.017, sides: 5, sunk: 0.016, cross: 0.008, shade: 1.15 }
+// The nets' ropes: metres between a floor's strands (a whole share of a bay, so one runs along every lattice line), the rows up a wall, a rope's radius, the metres of one lay of LAYER.ROPE (three strand crests, about the rope's thickness apart), and the vertex colours of its lit and shaded edges. A strand's middle hangs `sunk` under the floor's top, and the strands across it `cross` lower, so crossings do not fight over depth.
+export const NET = { strand: 0.3, rows: 5, radius: 0.017, lay: 0.1, sunk: 0.016, cross: 0.008, lit: [1.2, 1.17, 1.12], shaded: [0.62, 0.6, 0.58] }
 const _m = new THREE.Matrix4()
 const _q = new THREE.Quaternion()
 const _p = new THREE.Vector3()
@@ -225,11 +226,10 @@ export function netRopes(sc, ground, put) {
   }
 }
 
-/** One geometry of every net rope in `scaffolds` (their `sc`s) standing on `ground`, in the post's attributes (props/palisade.js) but indexed: an open NET.sides-sided rod each, the tile's grain along it. `{ geometry, count }` with `count` the ropes, or count 0 and no geometry. */
+/** One geometry of every net rope in `scaffolds` (their `sc`s) standing on `ground`, for a material with `ropeStrips` (material.js): a strip of two triangles each, on its centre line, LAYER.ROPE's lay along it, its upper edge lit and its lower shaded by the vertex colour. `{ geometry, count }` with `count` the ropes, or count 0 and no geometry. */
 export function netGeometry(scaffolds, ground) {
-  const pos = [], nrm = [], uv = [], index = []
-  const K = NET.sides, girth = 2 * Math.PI * NET.radius
-  const p = new THREE.Vector3(), q = new THREE.Vector3(), t = new THREE.Vector3(), n = new THREE.Vector3(), m = new THREE.Vector3(), r = new THREE.Vector3()
+  const pos = [], axis = [], side = [], uv = [], col = [], index = []
+  const p = new THREE.Vector3(), q = new THREE.Vector3(), t = new THREE.Vector3()
   let count = 0
   for (const sc of scaffolds) {
     const world = (out, a, y, b) => out.set(sc.cx + sc.ux * a + sc.vx * b, y, sc.cz + sc.uz * a + sc.vz * b)
@@ -238,37 +238,28 @@ export function netGeometry(scaffolds, ground) {
       world(q, a1, y1, b1)
       const len = t.subVectors(q, p).length()
       t.divideScalar(len)
-      n.set(0, 1, 0)
-      if (Math.abs(t.y) > 0.9) n.set(1, 0, 0)
-      m.crossVectors(t, n).normalize()
-      n.crossVectors(m, t)
       const base = pos.length / 3, u0 = (count * 0.37) % 1
-      // K + 1 round each end: the seam's two vertices differ in v.
-      for (let s = 0; s <= K; s++) {
-        const a = (2 * Math.PI * s) / K
-        r.copy(n).multiplyScalar(Math.cos(a)).addScaledVector(m, Math.sin(a))
-        for (const [end, u] of [[p, u0], [q, u0 + len / POST.texMetres]]) {
-          pos.push(end.x + r.x * NET.radius, end.y + r.y * NET.radius, end.z + r.z * NET.radius)
-          nrm.push(r.x, r.y, r.z)
-          uv.push(u, (girth * s) / K / POST.texMetres)
+      for (const [end, u] of [[p, u0], [q, u0 + len / NET.lay]]) {
+        for (const edge of [-1, 1]) {
+          pos.push(end.x, end.y, end.z)
+          axis.push(t.x, t.y, t.z)
+          side.push(edge * NET.radius)
+          uv.push(u, (edge + 1) / 2)
+          col.push(...(edge > 0 ? NET.lit : NET.shaded))
         }
       }
-      for (let s = 0; s < K; s++) {
-        const k = base + 2 * s
-        index.push(k, k + 1, k + 3, k, k + 3, k + 2)
-      }
+      index.push(base, base + 2, base + 3, base, base + 3, base + 1)
       count++
     })
   }
   if (count === 0) return { geometry: null, count: 0 }
-  const verts = pos.length / 3, col = new Float32Array(verts * 3)
-  for (let i = 0; i < verts; i++) col.set([NET.shade, NET.shade * 0.95, NET.shade * 0.9], i * 3)
   const geometry = new THREE.BufferGeometry()
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
-  geometry.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3))
+  geometry.setAttribute('ropeAxis', new THREE.Float32BufferAttribute(axis, 3))
+  geometry.setAttribute('ropeSide', new THREE.Float32BufferAttribute(side, 1))
   geometry.setAttribute('uvProj', new THREE.Float32BufferAttribute(uv, 2))
-  geometry.setAttribute('texLayer', new THREE.Float32BufferAttribute(new Float32Array(verts).fill(LAYER.TIMBER_BEAM), 1))
-  geometry.setAttribute('color', new THREE.BufferAttribute(col, 3))
+  geometry.setAttribute('texLayer', new THREE.Float32BufferAttribute(new Float32Array(pos.length / 3).fill(LAYER.ROPE), 1))
+  geometry.setAttribute('color', new THREE.Float32BufferAttribute(col, 3))
   geometry.setIndex(index)
   geometry.computeBoundingSphere()
   return { geometry, count }

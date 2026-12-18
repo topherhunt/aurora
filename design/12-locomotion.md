@@ -5,14 +5,14 @@
 
 She is a first-time-ish VR user. Comfort outranks capability.
 
-- **Left stick forward only.** Push up to walk in the direction she is facing. No strafe, no backward.
+- **Left stick forward only.** Push up to walk where the pushing hand points (its level part), as flying and swimming do. No strafe, no backward.
 - **Snap turn 60°** by tilting either stick left or right. (Note: 30-45° is the more common choice; 60° is a larger vestibular jump but fewer of them. Implemented as a single tunable constant -- easy to change after trying it.)
 - **Eased acceleration to ~1.3-1.5 m/s** (normal walking pace). The ease-in curve is what prevents nausea, not the top speed. Instant stop on release. **Headset only:** the nausea is from a moving world the inner ear disagrees with, which does not happen on a monitor, so the desktop keyboard path takes top speed instantly -- there the ramp is just input lag.
 - **Comfort vignette** tunneling peripheral vision during movement, tightening with speed
 - **Damp vertical camera motion** on slopes. Pitch and bob from naive terrain-following is a major nausea source
 - **Max walkable slope going up** (§4); going down is never refused, even off a cliff. No sliding.
 - **Water is swum, never walked** (§11): the look (the hand in VR) steers, at walking pace.
-- **'A' toggles teleport mode** for covering distance. On land, a lob whose reach grows back over a 1 s cooldown after each landing, continuously per frame from a tenth of full; the arc is always blue, red only for a landing she could not stand on. An indoor stair is one block to the lob (`stairAt`: each tread filled to the next one's top), asked every 2 cm (`TELEPORT_STAIR_M`) as the 0.26 m samples step over a tread; a lob into its side, or into the wall over it, lands on the tread there. Swimming, a straight wavering line where she points instead, held under the surface, whose reach restarts from near her each time the stick is pushed and glides out while held.
+- **'A' toggles teleport mode** for covering distance. On land, a lob whose reach grows back over a 1 s cooldown after each landing, continuously per frame from a tenth of full; the arc is always blue, red only for a landing she could not stand on or walk to: the straight line from her feet, walked by the walk's rules, must end within 0.5 m of the landing's height (`Player.pathFrom`, `PATH_UNDER`), so a lob over a pit or a hatch slides back to the near side of it, since walking it would fall in. An indoor stair is one block to the lob (`stairAt`: each tread filled to the next one's top), asked every 2 cm (`TELEPORT_STAIR_M`) as the 0.26 m samples step over a tread; a lob into its side, or into the wall over it, lands on the tread there. Swimming, a straight wavering line where she points instead, held under the surface, whose reach restarts from near her each time the stick is pushed and glides out while held.
 - **Recenter** binding (long-press a face button)
 - **Seated play is never penalised.** With the menu's `Height: Standard` (the default), `src/v2/eye-level.js` lifts the XR reference space until the 90th percentile of the last minute's level-gaze headset heights reads 1.6 m, easing at 15 cm/s. So no mechanic may ask her to crouch or bend: an empty hand's trigger that reaches nothing takes along its pointer, up to 2 m. Gate: `check-eye-level`.
 - **Unstick** binding (§4)

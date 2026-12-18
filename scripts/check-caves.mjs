@@ -404,7 +404,7 @@ for (const sys of SYSTEMS) {
         let lo = t - 0.04, hi = t
         for (let k = 0; k < 12; k++) { const m = (lo + hi) / 2; if (clear(m)) lo = m; else hi = m }
         const hit = lobLanding(deep, at(lo), at(hi), 1)
-        const lands = (h) => !h.wall && (h.y <= feet.y || deep.slopeAt(h.x, h.z, undefined, h.y) <= LOCOMOTION.maxSlopeDeg * Math.PI / 180) && deep.obstacleAt(h.x, h.z, ob) === null && player.pathFrom(feet.x, feet.z, h.x, h.z, feet.y)
+        const lands = (h) => !h.wall && (h.y <= feet.y || deep.slopeAt(h.x, h.z, undefined, h.y) <= LOCOMOTION.maxSlopeDeg * Math.PI / 180) && deep.obstacleAt(h.x, h.z, ob) === null && player.pathFrom(feet.x, feet.z, h.x, h.z, feet.y, h.y)
         if (!lands(hit) && !slideBack(deep, hit, feet, 0.05, 0.5, 1, lands)) continue
         landed++
         player.teleportTo(hit.x, hit.z, hit.y)

@@ -8,7 +8,7 @@ import * as THREE from 'three'
 import { PET_CLIPS, WILD, WildStriders } from '../src/v2/render/wild-striders.js'
 import { Townsfolk } from '../src/v2/render/townsfolk.js'
 import { SINGE, redAt } from '../src/v2/singe.js'
-import { PET, Strokes } from '../src/v2/petting.js'
+import { PET, Strokes, petClip } from '../src/v2/petting.js'
 
 let failures = 0
 const check = (ok, label, detail = '') => {
@@ -231,14 +231,14 @@ console.log('petting')
   const { S, m } = petted(true)
   run(S, m, 1.5, her)
   const a = S.outbox.at(-1)
-  check(m.state === 'pet' && m.pose.clip === PET_CLIPS[0] && S.purrs === 1 && a[7] === 'pet' && a[17] !== null && a[18] === 1, 'her hand stroked on its head: a chirp, its first reaction, and the room told', `${m.state} ${m.pose.clip}, ${S.purrs} chirps, ${JSON.stringify(a)}`)
+  check(m.state === 'pet' && m.pose.clip === petClip(PET_CLIPS, 'k', 1) && S.purrs === 1 && a[7] === 'pet' && a[17] !== null && a[18] === 1, 'her hand stroked on its head: a chirp, a reaction off its pool, and the room told', `${m.state} ${m.pose.clip}, ${S.purrs} chirps, ${JSON.stringify(a)}`)
   run(S, m, 1.2)
   check(m.state === 'calm' && S.outbox.at(-1)[7] === 'rejoin', 'its reaction played, it goes back to grazing', m.state)
   run(S, m, 1.5, her)
   check(m.state === 'calm' && S.purrs === 1 && S.pats.get('k').n === 1, `petted again inside ${PET.coolS} s, nothing`, `${m.state}, ${S.purrs} chirps`)
   run(S, m, PET.coolS, null)
   run(S, m, 1.5, her)
-  check(m.state === 'pet' && m.pose.clip === PET_CLIPS[1] && S.purrs === 2, `past ${PET.coolS} s, the next reaction`, `${m.state} ${m.pose.clip}`)
+  check(m.state === 'pet' && m.pose.clip === petClip(PET_CLIPS, 'k', 2) && m.pose.clip !== petClip(PET_CLIPS, 'k', 1) && S.purrs === 2, `past ${PET.coolS} s, another reaction`, `${m.state} ${m.pose.clip}`)
   const calm = petted(true)
   run(calm.S, calm.m, 1.5, { id: 'peer:0', hers: false })
   check(calm.m.state === 'calm' && calm.S.purrs === 0, "a peer's hand on a calm one counts not here: that peer's client steps its own copy and pets it there", calm.m.state)

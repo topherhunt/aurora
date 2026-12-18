@@ -326,15 +326,19 @@ function attempt(c, rand) {
   const used = Array.from({ length: PLANK + 1 }, () => new Set())
   const perimeter = ([i, j]) => i === 0 || j === 0 || i === N - 1 || j === N - 1
   const outward = ([i, j]) => [0, 1, 2, 3].filter((d) => !inGrid(i + SIDES[d][0], j + SIDES[d][1]))
+  // A ladder off a net floor hangs on a side walled on its floor and the one above: in an open side its rails would stand in the doorway, and its hatch, which covers the middle of that edge above, would cut the way through it.
+  const sides = (l, [i, j]) => (l === 0 ? outward([i, j]) : [0, 1, 2, 3].filter((d) => sc.walls[l][edgeOf(i, j, d)] === 1 && (l === SCAFFOLD.floors || sc.walls[l + 1][edgeOf(i, j, d)] === 1)))
   // Place a ladder from level l, in its region `from`, up into the next level's region `to`; false when no bay is left.
   const ladder = (l, from, to) => {
     const at = pickOf(bays.filter(([i, j]) => {
       const b = i * N + j
       if (l === 0 ? !perimeter([i, j]) : !sc.floor[l][b] || split[l][b] !== from || used[l].has(b)) return false
-      return !used[l + 1].has(b) && (l === SCAFFOLD.floors || (sc.floor[l + 1][b] === 1 && split[l + 1][b] === to))
+      // Under a pit, its hatch would take whoever drops in on down another floor.
+      const roofed = l + 2 > SCAFFOLD.floors || sc.floor[l + 2][b] === 1
+      return !used[l + 1].has(b) && (l === SCAFFOLD.floors || (sc.floor[l + 1][b] === 1 && split[l + 1][b] === to && roofed)) && sides(l, [i, j]).length > 0
     }))
     if (at === null) return false
-    const d = l === 0 ? pickOf(outward(at)) : Math.floor(rand() * 4)
+    const d = pickOf(sides(l, at))
     sc.ladders.push({ l, i: at[0], j: at[1], d })
     used[l + 1].add(at[0] * N + at[1])
     if (l > 0) used[l].add(at[0] * N + at[1])

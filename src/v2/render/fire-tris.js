@@ -1,6 +1,7 @@
 import THREE from '../../three-instance.js'
 import { mulberry32 } from '../../sim/mathx.js'
 import { HEAD_EYE_DECL, HEAD_EYE_GLSL, bindHeadEye } from '../../head-eye.js'
+import { FLAME_DRAWS } from './fire.js'
 
 // ---------------------------------------------------------------------------
 // TRI FLAMES, the lamp, candle and tree-fire flame (design/37-fire.md §Flames drawn; campfires and torches are fire.js): three nested flat cel silhouettes, red, orange and yellow, with tongues running up their edges, and two-triangle sparks rising off them. One draw a TriFlames. Both turn about Y toward the head and pitch toward an eye above by `tilt` of its elevation, so a candle seen from above is not a sliver. Opaque, one varying, no texture, no discard: the cost is covered pixels and the vertex shader, and all motion is a pure function of the clock, so the CPU writes a flame's matrix only when it is placed.
@@ -185,6 +186,7 @@ export class TriFlames {
     this.mesh.frustumCulled = false
     this.group.add(this.mesh)
     this._m = new THREE.Matrix4()
+    FLAME_DRAWS.add(this)
   }
 
   /** Push a TRI_FIRE-shaped object into the uniforms. */
@@ -223,6 +225,7 @@ export class TriFlames {
   }
 
   dispose() {
+    FLAME_DRAWS.delete(this)
     this.mesh.geometry.dispose()
     this.mesh.material.dispose()
     this.mesh.dispose()

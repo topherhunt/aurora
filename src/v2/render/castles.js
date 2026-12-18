@@ -4,7 +4,7 @@
 import THREE from '../../three-instance.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { mulberry32 } from '../../sim/mathx.js'
-import { castleLayout, CASTLE } from '../castles/layout.js'
+import { castleLayout, CASTLE, LADDER } from '../castles/layout.js'
 import { courtGeometry, exteriorGeometry, toGeometry, UV_METRES } from '../castles/shell.js'
 import { exteriorSpans, interiorSpans, ladderFoot, ladderRung, stoneBetween, onFlight, spiralTreadAt, SPANS } from '../castles/solids.js'
 import { castleExtents, toLocal } from '../layers/castles.js'
@@ -734,7 +734,8 @@ export class Castles {
   _climbed(c, l) {
     const s = c.site, oy = s.y + CASTLE_RISE, [fx, fz] = turn(s, l.foot[0], l.foot[1]), [ux, uz] = turn(s, l.ux, l.uz), [rx, rz] = turn(s, l.roof[0], l.roof[2])
     const act = { kind: 'leave', site: s, at: [s.x + rx, s.y + l.roof[1], s.z + rz], face: turn(s, -l.hatch[0], -l.hatch[2]) }
-    return { x: s.x + fx, z: s.z + fz, ux, uz, bottom: oy + l.bottom, top: oy + l.top, act }
+    const [px, pz] = turn(s, l.x - l.ux * LADDER.rails, l.z - l.uz * LADDER.rails)
+    return { x: s.x + fx, z: s.z + fz, ux, uz, px: s.x + px, pz: s.z + pz, bottom: oy + l.bottom, top: oy + l.top, act }
   }
 
   /** After a portal set her down: the zone she now stands in is the one she is in, so it does not fire. */

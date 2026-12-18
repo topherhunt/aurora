@@ -1,0 +1,151 @@
+// The model viewer's index (models.html): every shipped model file -- public/creatures, public/gen-props and its items, and the unused
+// public/props library -- with what the page needs to list, filter and open it. A model's grid still is drawn once by the page and kept in
+// tmp/model-thumbs/, named by a key of the files it reads, so a re-ship draws it again.
+import crypto from 'node:crypto'
+import fs from 'node:fs'
+import path from 'node:path'
+import { batchOf, readBatches } from './batch.mjs'
+import { CREATURES } from '../creatures/creature-roster.mjs'
+
+export const THUMBS = 'tmp/model-thumbs'
+// Raise it when models-main.js draws its stills differently: every key changes, so every still is drawn again.
+const THUMB_REV = 1
+const RUNG = /-lod(\d+)\.glb$/
+// The townsfolk (tools/characters/characters.json), and the one roster human outside it.
+const NPCS = new Set([...JSON.parse(fs.readFileSync(new URL('../characters/characters.json', import.meta.url), 'utf8')).characters.map((c) => c.id), 'wandering-trader'])
+
+// The far card each model's layer bakes: wildlife.js, striders.js, frogs.js and bone-drakes.js 'heading'; crabs.js and spiders.js a
+// top-down 'top'; dragons.js a side and a top; carrots.js and the skull of bones.js 'spun'; deadwood.js's log, bones.js's skeleton and
+// rowboats.js 'axial'; entrances.js 'fixed'. A model a layer starts baking a card for joins this table.
+const CARDS = {
+  'moor-stag': 'heading', 'red-fox': 'heading', 'snow-hare': 'heading', 'frost-strider': 'heading', bogpip: 'heading', 'bone-drake': 'heading',
+  'shore-crab': 'top', 'birch-spider': 'top', 'fen-dragon': 'side+top',
+  carrot: 'spun', 'stump-rotting': 'spun', 'skull-elk': 'spun',
+  'log-fallen': 'axial', 'skeleton-deer': 'axial', 'rowboat-viking': 'axial',
+  'cave-mouth': 'fixed',
+}
+const GEN_PROP_KIND = { 'house-leafkin': 'building', 'bridge-stone': 'building', carrot: 'flora' }
+const LIBRARY_FLORA = /tree|gen_|bush|grass|fern|horsetail/
+
+const titleCase = (id) => id.replace(/[-_]/g, ' ').replace(/^./, (c) => c.toUpperCase())
+
+/** A GLB's JSON chunk. */
+function glbJson(file) {
+  const fd = fs.openSync(file, 'r')
+  try {
+    const head = Buffer.alloc(20)
+    fs.readSync(fd, head, 0, 20, 0)
+    if (head.toString('latin1', 0, 4) !== 'glTF') throw new Error(`models: ${file} is not a GLB`)
+    const json = Buffer.alloc(head.readUInt32LE(12))
+    fs.readSync(fd, json, 0, json.length, 20)
+    return JSON.parse(json.toString('utf8'))
+  } finally { fs.closeSync(fd) }
+}
+
+/** Keep `webp`, the page's still of `id` under `key`, in place of any older one. */
+export function saveThumb(root, id, key, webp) {
+  if (!/^[a-z0-9_-]+$/.test(id) || !/^[0-9a-f]{12}$/.test(key)) throw new Error(`models: bad thumb name ${id}@${key}`)
+  const dir = path.join(root, THUMBS)
+  fs.mkdirSync(dir, { recursive: true })
+  for (const n of fs.readdirSync(dir)) if (n.startsWith(`${id}@`)) fs.rmSync(path.join(dir, n))
+  fs.writeFileSync(path.join(dir, `${id}@${key}.webp`), webp)
+}
+
+/**
+ * Every model as { id, kind, name, set, plan, glb, rungs, clips, puppet, unused, layers, card, batch, thumb, thumbKey, bytes }.
+ * `rungs` are the `<id>-lodN.glb` files beside it as [{ n, glb }]; `puppet` says its clips live in `<id>-anim.bin`, drawn by its layer's
+ * shader and not here; `layers` maps a mesh name to the texture the game draws it with in place of the GLB's stub, null for one coloured by its vertices (the props library);
+ * `card` the far card the game bakes of it (CARDS).
+ */
+export function modelIndex(root) {
+  const out = []
+  const scan = (dir, set, kindOf, extra = () => ({})) => {
+    const served = dir.replace(/^public/, '')
+    for (const f of fs.readdirSync(path.join(root, dir)).filter((n) => n.endsWith('.glb') && !RUNG.test(n)).sort()) {
+      const id = f.slice(0, -4)
+      const rungs = fs.readdirSync(path.join(root, dir))
+        .map((n) => n.match(new RegExp(`^${id}-lod(\\d+)\\.glb$`)))
+        .filter(Boolean)
+        .map((m) => ({ n: Number(m[1]), glb: `${served}/${m[0]}` }))
+        .sort((a, b) => a.n - b.n)
+      const json = glbJson(path.join(root, dir, f))
+      out.push({
+        id, set, file: `${dir}/${f}`, glb: `${served}/${f}`, rungs,
+        clips: (json.animations ?? []).map((a) => a.name).sort((x, y) => (y === 'idle') - (x === 'idle')),
+        plan: Object.keys(json.scenes[0].extras ?? {})[0] ?? null,
+        puppet: fs.existsSync(path.join(root, dir, `${id}-anim.bin`)),
+        unused: false, layers: null, card: CARDS[id] ?? null,
+        images: (json.images ?? []).map((i) => i.uri).filter(Boolean).map((u) => `${dir}/${u}`),
+        ...kindOf(id), ...extra(id),
+      })
+    }
+  }
+  const roster = new Map(CREATURES.map((c) => [c.id, c]))
+  scan('public/creatures', 'creatures', (id) => ({ kind: NPCS.has(id) ? 'npc' : 'creature', name: roster.get(id)?.label ?? titleCase(id) }))
+  scan('public/gen-props', 'gen-props', (id) => ({ kind: GEN_PROP_KIND[id] ?? 'prop', name: titleCase(id) }))
+  scan('public/gen-props/items', 'items', (id) => ({ kind: 'prop', name: titleCase(id) }))
+  const library = new Map(JSON.parse(fs.readFileSync(path.join(root, 'public/props/manifest.json'), 'utf8')).assets.map((a) => [a.id, a]))
+  scan('public/props/assets', 'props library', (id) => {
+    const a = library.get(id)
+    if (!a) throw new Error(`models: public/props/assets/${id}.glb is not in public/props/manifest.json`)
+    return { kind: a.class === 'structure' ? 'building' : LIBRARY_FLORA.test(id) ? 'flora' : 'prop', name: titleCase(id) }
+  }, (id) => ({
+    unused: true,
+    layers: Object.fromEntries(library.get(id).lods.map((l) => [l.name, l.layer && `/props/${l.layer}`])),
+  }))
+
+  const seen = new Set()
+  for (const m of out) {
+    if (seen.has(m.id)) throw new Error(`models: two model files are named ${m.id}`)
+    seen.add(m.id)
+  }
+  for (const id of Object.keys(CARDS)) if (!seen.has(id)) throw new Error(`models: CARDS names ${id}, which no model file is`)
+
+  const batches = batchOf()
+  for (const m of out) {
+    m.batch = batches.get(m.id) ?? null
+    const files = [m.file, ...m.images, ...(m.layers ? Object.values(m.layers).filter(Boolean).map((u) => `public${u}`) : [])]
+      .map((f) => [f, fs.statSync(path.join(root, f))])
+    delete m.images
+    delete m.file
+    m.bytes = files.reduce((n, [, s]) => n + s.size, 0)
+    m.thumbKey = crypto.createHash('sha1').update(JSON.stringify([THUMB_REV, files.map(([f, s]) => [f, s.mtimeMs, s.size])])).digest('hex').slice(0, 12)
+    m.thumb = fs.existsSync(path.join(root, THUMBS, `${m.id}@${m.thumbKey}.webp`)) ? `/__models/thumb/${m.id}@${m.thumbKey}.webp` : null
+  }
+  return out
+}
+
+/** Dev server: GET /__models is { models, batches }; GET /__models/thumb/<id>@<key>.webp a kept still; POST /__models/thumb?id=&key= keeps one. */
+export function modelsPlugin() {
+  return {
+    name: 'aurora:models-index',
+    apply: 'serve',
+    configureServer(server) {
+      server.middlewares.use('/__models', async (req, res) => {
+        const root = server.config.root
+        const at = new URL(req.url, 'http://x')
+        try {
+          if (at.pathname.startsWith('/thumb/')) {
+            const name = decodeURIComponent(at.pathname.slice('/thumb/'.length))
+            if (!/^[a-z0-9_-]+@[0-9a-f]{12}\.webp$/.test(name)) throw new Error(`models: no thumb ${name}`)
+            res.setHeader('content-type', 'image/webp')
+            res.setHeader('cache-control', 'max-age=31536000, immutable')
+            return res.end(fs.readFileSync(path.join(root, THUMBS, name)))
+          }
+          if (at.pathname === '/thumb' && req.method === 'POST') {
+            const chunks = []
+            for await (const c of req) chunks.push(c)
+            saveThumb(root, at.searchParams.get('id'), at.searchParams.get('key'), Buffer.concat(chunks))
+            return res.end('{}')
+          }
+          res.setHeader('content-type', 'application/json')
+          res.end(JSON.stringify({ models: modelIndex(root), batches: readBatches().map(({ ids, ...b }) => ({ ...b, count: ids.length })) }))
+        } catch (e) {
+          res.statusCode = 500
+          res.setHeader('content-type', 'application/json')
+          res.end(JSON.stringify({ error: String(e?.stack ?? e) }))
+        }
+      })
+    },
+  }
+}

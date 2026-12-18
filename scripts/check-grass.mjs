@@ -568,10 +568,6 @@ console.log('\n-- fade --')
 // Counted here, re-used by the rim section: the two arrive at it from opposite
 // directions and have to agree.
 let standingPastRim = 0
-// The same count, but past the threshold the RIM actually uses -- which is a
-// slack metre or so beyond the trigger distance, so that a tuft the camera is
-// closing on is shown again before it needs to be drawn. See RIM_SLACK_MIN.
-let standingPastSlack = 0
 
 {
   // THE GONE-DISTANCE IS NOT IN THE SLOT ANY MORE. The slot the shader reads
@@ -607,7 +603,6 @@ let standingPastSlack = 0
       // see "the tile keep is a superset" in grass.js -- but the size of it is
       // the price of the tile grid, so it is measured rather than assumed.
       if (gone * RIM_AT < d) standingPastRim++
-      if (gone * RIM_AT + grass.rim.slack < d) standingPastSlack++
       if (gone >= DRAW_RADIUS - 1e-3) atRim++
     }
   }
@@ -670,12 +665,8 @@ console.log('\n-- rim --')
   let shownButGone = 0
   let hidden = 0
   let ledger = 0
-  // The rim fires at `gone * RIM_AT + slack`, not at `gone`. The slack is
-  // hysteresis -- it is what keeps a tuft the camera is closing on from having
-  // to be shown in the same frame it is needed, given the sweep only reaches a
-  // tile every RIM_PHASES frames -- so the band between the two is deliberately
-  // left resident and drawn. It is bounded below rather than forbidden.
-  const slack = grass.rim.slack
+  // A freshly grown tuft is shown inside `gone * RIM_AT` exactly; the slack only
+  // delays a hide, so it plays no part in a bed that has just been placed.
   // The bill rebuilt from the LOD law rather than read off the class, so the
   // reported triangle count is checked against first principles and not against
   // itself.
@@ -690,7 +681,7 @@ console.log('\n-- rim --')
       const trigger = grass.rim.gone[id] * RIM_AT
       if (!vis) hidden++
       if (!vis && d < trigger) hiddenButVisible++
-      if (vis && d > trigger + slack) shownButGone++
+      if (vis && d > trigger) shownButGone++
       // Two, unconditionally: there is no ladder, so distance does not enter it.
       billFull += 2
       if (vis) billDrawn += 2
@@ -702,11 +693,6 @@ console.log('\n-- rim --')
     `${hiddenButVisible} cut early`)
   check(shownButGone === 0, 'nothing past the rim threshold is left on the GPU',
     `${shownButGone} still submitted`)
-  // What the slack costs, at rest. These ARE past the trigger and ARE drawn --
-  // the honest price of not having to be right in the frame the tuft is needed.
-  check(standingPastRim - standingPastSlack < grass.placed * 0.02,
-    'the slack band is a rounding on the carpet',
-    `${standingPastRim - standingPastSlack} tufts inside ${slack.toFixed(2)} m of slack`)
   check(hidden > grass.placed * 0.1, 'the rim is actually recovering something',
     `${hidden} of ${grass.placed} hidden, ${((hidden / grass.placed) * 100).toFixed(1)}%`)
   // The stat the panel reads has to agree with the batch, or the triangle count
@@ -730,8 +716,8 @@ console.log('\n-- rim --')
   // The hidden instances are the over-kept ones and nothing else: the fade
   // section counted them independently, one tile-thinning law against one
   // per-instance one.
-  check(hidden === standingPastSlack, 'the rim hides exactly the tile over-keep',
-    `${hidden} hidden, ${standingPastSlack} over-kept past the slack`)
+  check(hidden === standingPastRim, 'the rim hides exactly the tile over-keep',
+    `${hidden} hidden, ${standingPastRim} over-kept past the trigger`)
 
   // NOTHING IS HIDDEN NEAR THE PLAYER, and that is a proof rather than a
   // measurement: no tuft is given a dissolve distance under FULL_RADIUS (rank
@@ -830,6 +816,39 @@ console.log('\n-- rim --')
       `deepest hidden tuft ${worst.toFixed(2)} m inside its trigger, ${worstAllowed.toFixed(2)} m allowed`)
     g.dispose()
   }
+}
+
+// NOTHING AHEAD OF A WALKER DISSOLVES BACK OUT. A hitch reads to the rim as a burst of speed and widens the slack for half a second;
+// grass grown in that window must still appear at its own trigger, or it dissolves back out as the slack decays (the "boing").
+{
+  const g = new Grass(new THREE.Scene(), flat, dry, clear, texArray, { layers: noSand, seed: 7, style: 'tufts' })
+  g.buildBudgetMs = 1e9
+  g.place(0, 0)
+  let x = 0
+  let clock = 0
+  const step = (dt) => {
+    x += 1.45 * dt
+    setPropClock((clock += dt) % 1024)
+    g.update(x, EYE, 0)
+  }
+  for (let f = 0; f < 2 * RIM_PHASES; f++) step(0)
+  let early = 0
+  let taken = 0
+  for (let f = 0; f < 72 * 8; f++) {
+    step(f % 72 === 0 ? 0.15 : 1 / 72)
+    for (const tile of g.tiles.values()) {
+      for (let k = 0; k < tile.n; k++) {
+        const id = tile.ids[k]
+        if (g.instX[id] <= x || !g.batch.getVisibleAt(id)) continue
+        if (g.rim.state[id] === 2) taken++
+        const d = Math.hypot(g.instX[id] - x, g.instY[id] - EYE, g.instZ[id])
+        if (g.rim.state[id] === 4 && d > g.rim.gone[id] * RIM_AT + 1e-3) early++
+      }
+    }
+  }
+  check(taken === 0, 'nothing ahead of a hitching walker dissolves back out', `${taken} tuft-frames fading out ahead`)
+  check(early === 0, 'and grass grown in a hitch appears at its own trigger, not out at the slack', `${early} tuft-frames fading in early`)
+  g.dispose()
 }
 
 // THE CLOCK WRAPS, and a transition stamped either side of the wrap has to

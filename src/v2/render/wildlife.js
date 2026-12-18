@@ -1741,7 +1741,7 @@ export class Wildlife {
     } else if (act === 'circle') {
       q.push(['trot', onGrid((2 * Math.PI * FOX_IDLE.ring) / this._mps(c, 'trot'))])
     } else if (act === 'pet') {
-      const clip = petClip(c.sp.pets, this.pats.get(c.key).n)
+      const clip = petClip(c.sp.pets, c.key, this.pats.get(c.key).n)
       q.push([clip, onGrid(c.sp.durations[clip])])
     } else {
       if (act === 'eat') {

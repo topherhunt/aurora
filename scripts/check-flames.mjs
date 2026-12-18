@@ -2,9 +2,11 @@
 //
 //   node scripts/check-flames.mjs
 //
-// What can go wrong without throwing: a billboard that went back to the per-eye `cameraPosition` (double vision in a headset, invisible on a monitor); a host that never sets the head and gets a card turned toward the origin; a flame shader that lost its discard or its highp noise clock (a flame that steps after an hour of play, only on a phone GPU).
+// What can go wrong without throwing: a billboard that went back to the per-eye `cameraPosition` (double vision in a headset, invisible on a monitor); a host that never sets the head and gets a card turned toward the origin; a flame shader that lost its discard or its highp noise clock (a flame that steps after an hour of play, only on a phone GPU); a flame a held stick or her body is not found in, or a lamp's out by day or a disposed room's that still is.
 
-import { Flames, CAMPFIRE, TORCH, FLAME_ASPECT } from '../src/v2/render/fire.js'
+import THREE from '../src/three-instance.js'
+import { Flames, CAMPFIRE, TORCH, FLAME_ASPECT, FLAME_DRAWS, flamesNear } from '../src/v2/render/fire.js'
+import { TriFlames } from '../src/v2/render/fire-tris.js'
 import { billboardVertex } from '../src/v2/render/critters.js'
 import { LitterCards } from '../src/v2/render/litter-cards.js'
 import { HEAD_EYE, setHeadEye, bindHeadEye, HEAD_EYE_GLSL } from '../src/head-eye.js'
@@ -66,6 +68,37 @@ console.log('the campfire and torch flame')
   Flames.shown = true
   check(Math.abs(TORCH.radius / TORCH.height - FLAME_ASPECT) < 0.01 && new Flames(1, TORCH).material.uniforms.uWidth.value < 0.85 * m.uniforms.uWidth.value, 'the torch is the campfire flame at the torch\'s height, narrower')
   check(f.mesh.renderOrder > 0 && !m.depthWrite, 'a flame draws after the water, which writes depth', String(f.mesh.renderOrder))
+}
+
+console.log('where the flames burn')
+{
+  for (const d of [...FLAME_DRAWS]) d.dispose()
+  const scene = new THREE.Scene()
+  const room = new THREE.Group()
+  room.position.set(100, 0, 0)
+  scene.add(room)
+  const camp = new Flames(2, CAMPFIRE)
+  camp.place(0, 0, 0, 0, { height: CAMPFIRE.height, radius: CAMPFIRE.radius })
+  scene.add(camp.group)
+  const tree = new TriFlames(1)
+  tree.place(0, 5, 2, 0, { height: 0.3, radius: 0.1 })
+  scene.add(tree.group)
+  const wall = new Flames(1, TORCH)
+  wall.place(0, 0, 1, 0, { height: TORCH.height, radius: TORCH.radius })
+  room.add(wall.group)
+  scene.updateMatrixWorld(true)
+  const out = []
+  const at = (x, y, pad = 0) => flamesNear(x, 0, y, y, pad, out).length
+  check(at(0.3, 0.5) === 1 && at(0, 1) === 0 && at(0.9, 0.5) === 0 && at(0.9, 0.5, 0.3) === 1, 'a point in a campfire\'s column is in it; one above it or past its edge is not, but for the pad')
+  check(at(5, 2.1) === 1 && out[0].draw === tree && Math.abs(out[0].height - 0.3) < 1e-6, 'a cel flame is found as a noise card is, at its size')
+  check(at(100, 1.1) === 1 && at(0, 1.1) === 0, 'a flame in a moved group burns where it is drawn')
+  check(flamesNear(0.2, 0, 0, 1.9, 0, out).length === 1, 'an upright body stood in the fire is in it from its feet to its head')
+  tree.group.visible = false
+  check(at(5, 2.1) === 0, 'a hidden flame, as a lamp\'s by day, burns nothing')
+  room.removeFromParent()
+  check(at(100, 1.1) === 0, 'a flame out of the scene burns nothing')
+  camp.dispose()
+  check(at(0.3, 0.5) === 0 && !FLAME_DRAWS.has(camp), 'a disposed flame burns nothing')
 }
 
 if (failures) { console.log(`\n${failures} FAILED`); process.exit(1) }

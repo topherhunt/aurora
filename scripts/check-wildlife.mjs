@@ -39,7 +39,7 @@ import {
 } from '../src/v2/render/wildlife.js'
 import { MEAL } from '../src/v2/eating.js'
 import { CARD_RUNGS, CRITTER_GLB, CULL_KEEP, LOD_DEG, LOD_HYSTERESIS, LOD_RUNGS, LOD_STEP, critterTier, cullRange, forgetRange, lodReach, setTierTint } from '../src/v2/render/critters.js'
-import { PET } from '../src/v2/petting.js'
+import { PET, petClip } from '../src/v2/petting.js'
 import { LOD_FADE_S, POSE_EVERY, REPLANT } from '../src/v2/render/puppet.js'
 import { CATCH_UP_TICKS, CHAPTER_S, TICK_HZ, TICK_S, chapterOf, swing, tickAfter, tickOf } from '../src/sim/score.js'
 import { CREATURES, shipTexPx } from '../tools/creatures/creature-roster.mjs'
@@ -1483,7 +1483,7 @@ const differ = (p, q) => {
     a.dispose()
   }
   {
-    // Petting (petting.js): her hand stroked through her pet fox purrs it and plays its first reaction, for the room too; again inside PET.coolS is nothing; past it, the next reaction.
+    // Petting (petting.js): her hand stroked through her pet fox purrs it and plays a reaction off its pool, for the room too; again inside PET.coolS is nothing; past it, another.
     const a = make(7, { walk: plain, water: noWater }), b = make(7, { walk: plain, water: noWater })
     for (const w of [a, b]) { w.place(0, 0); w.her = new Her() }
     const fox = beside(a, 'fox'), key = fox.key
@@ -1501,17 +1501,18 @@ const differ = (p, q) => {
         if (c) peerClips.add(c.clip)
       }
     }
+    const first = petClip(PET_CLIPS.fox, key, 1), second = petClip(PET_CLIPS.fox, key, 2)
     run(1, false)
     run(1.5, true)
-    check(said.length === 1 && fox.clip === PET_CLIPS.fox[0] && a.pats.get(key).n === 1 && peerClips.has(PET_CLIPS.fox[0]), 'a hand stroked through her pet fox: one purr, its first reaction, and the room sees it react', `${said.length} purrs, clip ${fox.clip}, peer ${[...peerClips].join(' ')}`)
+    check(first !== second && said.length === 1 && fox.clip === first && a.pats.get(key).n === 1 && peerClips.has(first), 'a hand stroked through her pet fox: one purr, a reaction off its pool, and the room sees it react', `${said.length} purrs, clip ${fox.clip}, peer ${[...peerClips].join(' ')}`)
     said.length = 0
     peerClips = new Set()
     run(PET.coolS - 4, false)
     run(1.5, true)
-    check(said.length === 0 && a.pats.get(key).n === 1 && !peerClips.has(PET_CLIPS.fox[1]), `petted again inside ${PET.coolS} s, nothing`, `${said.length} purrs, ${a.pats.get(key).n} pets`)
+    check(said.length === 0 && a.pats.get(key).n === 1 && !peerClips.has(second), `petted again inside ${PET.coolS} s, nothing`, `${said.length} purrs, ${a.pats.get(key).n} pets`)
     run(3, false)
     run(1.5, true)
-    check(said.length === 1 && fox.clip === PET_CLIPS.fox[1] && b.pats.get(key).n === 2 && peerClips.has(PET_CLIPS.fox[1]), `past ${PET.coolS} s, the next reaction, the room's count with hers`, `${said.length} purrs, clip ${fox.clip}, peer count ${b.pats.get(key)?.n}`)
+    check(said.length === 1 && fox.clip === second && b.pats.get(key).n === 2 && peerClips.has(second), `past ${PET.coolS} s, another reaction, the room's count with hers`, `${said.length} purrs, clip ${fox.clip}, peer count ${b.pats.get(key)?.n}`)
     said.length = 0
     run(PET.coolS + 1, false)
     for (let f = 0; f < 60; f++) { a.petters = [{ id: 'her:right', x: fox.sx + 0.5 * f * fox.size, y: fox.y + 0.1, z: fox.sz }]; step(a, x, GROUND + 1.6, z, dt) }

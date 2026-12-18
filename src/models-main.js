@@ -1,0 +1,602 @@
+// models.html: every shipped model (tools/models/index.mjs) four to a row under a filter bar, each as a still the page draws once and the dev
+// server keeps; `#<id>` opens one in 3D with each of its clips side by side, turned, zoomed and panned together, and a switch between its LOD
+// tiers and the far card the game bakes of it. One WebGL canvas fixed over the page draws each detail view into its element's rectangle.
+
+import THREE from './three-instance.js'
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js'
+import { cullTripoBackfaces } from './tripo-culling.js'
+import { AXIS_VIEWS, SPUN_VIEWS, bakeCritterCard, setCritterCard, spunBounds } from './v2/render/critters.js'
+import { TEX_SIZE } from './textures.js'
+
+const $ = (s, el = document) => el.querySelector(s)
+const h = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e }
+
+const res = await fetch('/__models')
+const index = res.headers.get('content-type')?.startsWith('application/json') ? await res.json() : { error: 'models.html reads its index from the dev server: run npm start.' }
+if (index.error) { document.body.append(h('div', 'err', index.error)); throw new Error(index.error) }
+const KIND_ORDER = ['creature', 'npc', 'prop', 'flora', 'building']
+const MODELS = index.models.sort((a, b) => KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind) || a.name.localeCompare(b.name))
+const byId = new Map(MODELS.map((m) => [m.id, m]))
+const BATCHES = index.batches
+
+// --- drawing ------------------------------------------------------------------
+
+const renderer = new THREE.WebGLRenderer({ canvas: $('#gl'), antialias: true, alpha: true })
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2))
+renderer.outputColorSpace = THREE.SRGBColorSpace
+renderer.setClearColor(0x000000, 0)
+renderer.setScissorTest(true)
+
+function makeScene() {
+  const scene = new THREE.Scene()
+  scene.add(new THREE.HemisphereLight(0xe4ecff, 0x5b4c3c, 1.8))
+  const sun = new THREE.DirectionalLight(0xfff1dc, 2.2)
+  sun.position.set(3, 5, 2)
+  scene.add(sun)
+  return scene
+}
+
+// Creatures and people face +X, everything else +Z. An orbit is azimuth from the model's front toward its right, elevation, a zoom on the
+// framing distance, and a pan in view heights.
+const VIEWS = { three: [0.75, 0.32], front: [0, 0.08], side: [Math.PI / 2, 0.08], back: [Math.PI, 0.08], top: [0.75, 1.45] }
+const orbitOf = (name) => ({ theta: VIEWS[name][0], phi: VIEWS[name][1], zoom: 1, panX: 0, panY: 0 })
+const faceOf = (m) => (m.kind === 'creature' || m.kind === 'npc' ? 0 : Math.PI / 2)
+
+function aim(camera, frame, orbit, face, aspect) {
+  camera.aspect = aspect
+  const half = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2))
+  const d = (frame.radius / Math.sin(THREE.MathUtils.degToRad(camera.fov / 2))) * 1.05 * orbit.zoom
+  const c = Math.cos(orbit.phi), theta = orbit.theta + face
+  camera.position.set(frame.center.x + d * c * Math.cos(theta), frame.center.y + d * Math.sin(orbit.phi), frame.center.z + d * c * Math.sin(theta))
+  camera.near = d / 50
+  camera.far = d * 4
+  camera.lookAt(frame.center)
+  camera.updateMatrixWorld()
+  const span = 2 * d * half, e = camera.matrixWorld.elements
+  camera.position.x += -orbit.panX * span * e[0] + orbit.panY * span * e[4]
+  camera.position.y += -orbit.panX * span * e[1] + orbit.panY * span * e[5]
+  camera.position.z += -orbit.panX * span * e[2] + orbit.panY * span * e[6]
+  camera.updateMatrixWorld()
+  camera.updateProjectionMatrix()
+}
+
+// --- loading: a GLB's meshes sorted into its LOD tiers ---------------------------------
+
+// A tier is named on its mesh's node or an ancestor's: `<id>-lodN-mesh` (shipped creatures), `lodN` (the baked bridge), `<id>_LODN` and
+// `<id>_BB` (the props library). Anything else is LOD0.
+function tierName(name) {
+  const m = name.match(/-lod(\d+)-mesh$/) ?? name.match(/^lod(\d+)$/) ?? name.match(/_LOD(\d+)$/)
+  if (m) return `L${m[1]}`
+  return /_BB$/.test(name) ? 'bb' : null
+}
+function tierOf(o, scene) {
+  for (let p = o; p && p !== scene; p = p.parent) { const t = tierName(p.name); if (t) return t }
+  return 'L0'
+}
+
+const texLoader = new THREE.TextureLoader()
+const layerTextures = new Map()
+// The props library's real maps are loose layers (GLB carries a black stub); exported by glTF, so their UVs are top-left origin.
+const layerTexture = (url) => {
+  if (!layerTextures.has(url)) layerTextures.set(url, texLoader.loadAsync(url).then((t) => { t.colorSpace = THREE.SRGBColorSpace; t.flipY = false; return t }))
+  return layerTextures.get(url)
+}
+
+// A GLB is loaded once and cloned per view; its materials become a matte Lambert, which also keeps TRELLIS's guessed metalness from
+// rendering black without an environment map.
+const gltfs = new Map()
+const loader = new GLTFLoader()
+function loadGlb(url, layers) {
+  if (!gltfs.has(url)) gltfs.set(url, loader.loadAsync(url).then(async (gltf) => {
+    cullTripoBackfaces(gltf.scene)
+    const meshes = []
+    gltf.scene.traverse((o) => { if (o.isMesh) meshes.push(o) })
+    for (const o of meshes) {
+      const m = o.material
+      let map = m.map
+      if (layers) {
+        let p = o
+        while (p !== gltf.scene && !(p.name in layers)) p = p.parent
+        if (p === gltf.scene) throw new Error(`models: ${url}'s mesh ${o.name} is not in public/props/manifest.json`)
+        map = layers[p.name] && (await layerTexture(layers[p.name]))
+      }
+      o.material = new THREE.MeshLambertMaterial({
+        map, color: map ? 0xffffff : m.color, vertexColors: m.vertexColors,
+        side: layers ? THREE.DoubleSide : m.side, alphaTest: m.alphaTest || (layers || m.transparent ? 0.5 : 0),
+      })
+      o.userData.tier = tierOf(o, gltf.scene)
+      o.frustumCulled = false
+    }
+    const keys = [...new Set(meshes.map((o) => o.userData.tier))]
+    gltf.tiers = keys.sort((a, b) => (a === 'bb') - (b === 'bb') || a.localeCompare(b, undefined, { numeric: true }))
+    gltf.stats = new Map(gltf.tiers.map((t) => [t, meshStats(meshes.filter((o) => o.userData.tier === t))]))
+    gltf.frames = new Map()
+    return gltf
+  }))
+  return gltfs.get(url)
+}
+
+/** Drop a GLB the grid drew a still of. Disposing frees only GPU storage, so a view still holding it uploads it again. */
+async function forgetGlb(url) {
+  const gltf = await gltfs.get(url)
+  gltfs.delete(url)
+  gltf.scene.traverse((o) => { if (o.isMesh) { o.geometry.dispose(); o.material.map?.dispose() } })
+}
+
+function meshStats(meshes) {
+  let tris = 0
+  const maps = new Set()
+  for (const o of meshes) {
+    tris += (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3
+    const img = o.material.map?.image
+    if (img) maps.add(`${img.width}×${img.height}`)
+  }
+  return { tris: Math.round(tris), maps: [...maps].join(', ') || 'none' }
+}
+
+// A one-shot clip holds its last pose this long before it repeats, so its end can be read.
+const HOLD_S = { die: 1.2, death: 1.2, dead: 1.2, attack: 0.5, recoil: 0.5, flinch: 0.5, grab: 0.5, headbutt: 0.5, snap: 0.5, stomp: 0.5 }
+
+/** A pose function for `root` in `clip`: call it with a time in seconds. */
+function poser(root, clip) {
+  const mixer = new THREE.AnimationMixer(root)
+  mixer.clipAction(clip).play()
+  const span = clip.duration + (HOLD_S[clip.name] ?? 0)
+  return (t) => mixer.setTime(Math.min(t % span, clip.duration - 1e-3))
+}
+
+/** `gltf`'s meshes of `tier` alone, in a clone of their own. */
+function cloneTier(gltf, tier) {
+  const root = gltf.animations.length ? cloneSkinned(gltf.scene) : gltf.scene.clone()
+  root.traverse((o) => { if (o.isMesh) o.visible = o.userData.tier === tier })
+  return root
+}
+
+/** The box of what `root` draws, as posed: a skinned mesh's bind pose can lie anywhere until its bones move it. */
+function boxOf(root) {
+  root.updateMatrixWorld(true)
+  const box = new THREE.Box3()
+  root.traverse((o) => {
+    if (!o.isMesh || !o.visible) return
+    if (o.isSkinnedMesh) o.computeBoundingBox()
+    box.union(new THREE.Box3().copy(o.isSkinnedMesh ? o.boundingBox : (o.geometry.computeBoundingBox(), o.geometry.boundingBox)).applyMatrix4(o.matrixWorld))
+  })
+  if (box.isEmpty()) throw new Error('models: a tier with nothing to draw')
+  return box
+}
+
+function frameOf(box) {
+  return { center: box.getCenter(new THREE.Vector3()), radius: Math.max(box.getBoundingSphere(new THREE.Sphere()).radius, 0.02) }
+}
+
+/** One tier's frame, posed in its first clip: every clip of the tier shares it, so they line up. */
+function tierFrame(gltf, tier) {
+  if (!gltf.frames.has(tier)) {
+    const root = cloneTier(gltf, tier)
+    if (gltf.animations.length) poser(root, gltf.animations[0])(0)
+    gltf.frames.set(tier, frameOf(boxOf(root)))
+  }
+  return gltf.frames.get(tier)
+}
+
+function glbBody(gltf, tier, clipName) {
+  const root = cloneTier(gltf, tier)
+  const clip = clipName ? gltf.animations.find((c) => c.name === clipName) : null
+  if (clipName && !clip) throw new Error(`models: no clip ${clipName}`)
+  const pose = clip ? poser(root, clip) : null
+  return { root, tick: (t) => { if (pose) pose(t) }, frame: tierFrame(gltf, tier), dispose() {} }
+}
+
+/** The tiers a model can show, in order: those inside its GLB, then its `-lodN.glb` rungs, each with the file and the tier in it. */
+async function tiersOf(m) {
+  const base = await loadGlb(m.glb, m.layers)
+  const out = base.tiers.map((t) => ({ key: t, url: m.glb, tier: t }))
+  for (const r of m.rungs) {
+    if (out.some((t) => t.key === `L${r.n}`)) throw new Error(`models: ${m.id} has an L${r.n} both inside its GLB and beside it`)
+    out.push({ key: `L${r.n}`, url: r.glb, tier: 'L0' })
+  }
+  return out.sort((a, b) => (a.key === 'bb') - (b.key === 'bb') || a.key.localeCompare(b.key, undefined, { numeric: true }))
+}
+
+// --- the far card: photographed by the game's own bake (critters.js), as the game's layer photographs this model -----------------------
+
+const CARD_VIEWS = { heading: SPUN_VIEWS, spun: SPUN_VIEWS, fixed: SPUN_VIEWS, top: ['top'], 'side+top': ['side', 'top'], axial: AXIS_VIEWS }
+
+async function cardBody(m) {
+  const gltf = await loadGlb(m.glb, m.layers)
+  const subject = cloneTier(gltf, 'L0')
+  subject.traverse((o) => {
+    if (o.isMesh) o.material = new THREE.MeshBasicMaterial({ map: o.material.map, color: o.material.color, vertexColors: o.material.vertexColors, side: o.material.side, toneMapped: false, alphaTest: 0.5 })
+  })
+  if (gltf.animations.length) poser(subject, gltf.animations.find((c) => c.name === 'idle') ?? gltf.animations[0])(0)
+  const box = boxOf(subject)
+  // The bake's cameras stand 10 m out with a 20 m far plane, so the subject is photographed at unit size and the quad scaled back up.
+  const size = Math.max(-box.min.x, box.max.x, -box.min.z, box.max.z, box.max.y)
+  const unit = { halfX: Math.max(-box.min.x, box.max.x) / size, halfZ: Math.max(-box.min.z, box.max.z) / size, height: box.max.y / size }
+  // A spun or heading card stands in for every side, so it is as wide as the widest (litter-cards.js `bake`).
+  const turning = m.card === 'spun' || m.card === 'heading'
+  const bounds = turning ? spunBounds(unit) : unit
+  const views = CARD_VIEWS[m.card]
+  subject.scale.setScalar(1 / size)
+  const texture = bakeCritterCard(renderer, subject, null, bounds, views)
+  // Unlit, so the picture reads as baked; the game shades it with its own light.
+  const quad = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ map: texture, alphaTest: 0.5, side: THREE.DoubleSide }))
+  setCritterCard(quad, bounds, views)
+  const root = new THREE.Group().add(quad)
+  root.scale.setScalar(size)
+  const eye = new THREE.Vector3()
+  // A spun card turns all the way to the eye, a heading card at most 45 degrees off its body's side (critters.js HEADING_CARD_VERTEX).
+  const face = turning ? (camera) => {
+    root.updateMatrixWorld()
+    root.worldToLocal(eye.copy(camera.position))
+    let yaw = Math.atan2(eye.x, eye.z)
+    if (m.card === 'heading') yaw = THREE.MathUtils.clamp(Math.atan(Math.tan(yaw)), -Math.PI / 4, Math.PI / 4)
+    quad.rotation.y = yaw
+  } : null
+  return {
+    root, tick() {}, face, frame: tierFrame(gltf, 'L0'),
+    stats: `far card, ${m.card}: ${2 * views.length} triangles · picture ${TEX_SIZE * views.length}×${TEX_SIZE}`,
+    dispose: () => { texture.dispose(); quad.geometry.dispose() },
+  }
+}
+
+// --- stills -------------------------------------------------------------------------
+
+const THUMB_PX = 512
+const thumbTarget = new THREE.WebGLRenderTarget(THUMB_PX, THUMB_PX, { samples: 4, colorSpace: THREE.SRGBColorSpace })
+const GRID_ORBIT = orbitOf('three')
+
+/** Draw `m`'s still at the grid's 3/4 view, hand it to the dev server to keep, and return a URL for it now. */
+async function drawThumb(m) {
+  const gltf = await loadGlb(m.glb, m.layers)
+  const body = glbBody(gltf, 'L0', m.clips[0] ?? null)
+  body.tick(0.4)
+  const scene = makeScene()
+  scene.add(body.root)
+  const camera = new THREE.PerspectiveCamera(30, 1, 0.01, 100)
+  aim(camera, body.frame, GRID_ORBIT, faceOf(m), 1)
+  renderer.setRenderTarget(thumbTarget)
+  renderer.setScissor(0, 0, THUMB_PX, THUMB_PX)
+  renderer.setViewport(0, 0, THUMB_PX, THUMB_PX)
+  renderer.clear()
+  renderer.render(scene, camera)
+  const px = new Uint8Array(THUMB_PX * THUMB_PX * 4)
+  renderer.readRenderTargetPixels(thumbTarget, 0, 0, THUMB_PX, THUMB_PX, px)
+  renderer.setRenderTarget(null)
+  forgetGlb(m.glb)
+  // Bottom row first and premultiplied by the antialiased edge's coverage; a 2D canvas wants top row first and straight alpha.
+  const img = new ImageData(THUMB_PX, THUMB_PX), row = THUMB_PX * 4
+  for (let y = 0; y < THUMB_PX; y++) img.data.set(px.subarray((THUMB_PX - 1 - y) * row, (THUMB_PX - y) * row), y * row)
+  const d = img.data
+  for (let i = 0; i < d.length; i += 4) {
+    const al = d[i + 3]
+    if (al > 0 && al < 255) for (let k = 0; k < 3; k++) d[i + k] = Math.min(255, (d[i + k] * 255) / al)
+  }
+  const canvas = new OffscreenCanvas(THUMB_PX, THUMB_PX)
+  canvas.getContext('2d').putImageData(img, 0, 0)
+  const blob = await canvas.convertToBlob({ type: 'image/webp', quality: 0.9 })
+  if (blob.type !== 'image/webp') throw new Error(`models: this browser encoded the still as ${blob.type}, not WebP`)
+  const saved = await fetch(`/__models/thumb?id=${m.id}&key=${m.thumbKey}`, { method: 'POST', body: blob })
+  if (!saved.ok) throw new Error(`models: the dev server refused ${m.id}'s still: ${await saved.text()}`)
+  return URL.createObjectURL(blob)
+}
+
+// --- the grid -------------------------------------------------------------------
+
+const tiles = new Map() // id -> tile element
+for (const m of MODELS) {
+  const tile = h('a', `tile qa-tile qa-${m.kind}`)
+  tile.href = `#${m.id}`
+  tile.dataset.id = m.id
+  const view = h('div', 'view')
+  if (m.thumb) { const img = h('img', 'qa-still'); img.loading = 'lazy'; img.src = m.thumb; img.alt = m.name; view.append(img) }
+  else view.append(h('div', 'note qa-drawing', 'drawing its still'))
+  const cap = h('div', 'cap')
+  cap.append(h('b', '', m.name))
+  if (m.unused) cap.append(h('span', 'pill pill-warn qa-unused', 'unused'))
+  if (BATCHES.length > 1 && m.batch === BATCHES.length) cap.append(h('span', 'pill', 'new'))
+  tile.append(view, cap, h('div', 'dim', [m.kind, m.plan, m.set, m.clips.length ? `${m.clips.length} clips` : null].filter(Boolean).join(' / ')))
+  tiles.set(m.id, tile)
+  $('#grid').append(tile)
+}
+
+// A still missing or out of date is drawn as its tile nears the viewport, one at a time.
+const queue = []
+let drawing = false
+const observer = new IntersectionObserver((entries) => {
+  for (const e of entries) if (e.isIntersecting) { observer.unobserve(e.target); queue.push(e.target) }
+  pump()
+}, { rootMargin: '100% 0px' })
+for (const [id, tile] of tiles) if (!byId.get(id).thumb) observer.observe(tile)
+
+async function pump() {
+  if (drawing) return
+  drawing = true
+  for (let tile; (tile = queue.shift());) {
+    const m = byId.get(tile.dataset.id)
+    const view = $('.view', tile)
+    try {
+      const img = h('img', 'qa-still')
+      img.src = await drawThumb(m)
+      img.alt = m.name
+      view.replaceChildren(img)
+    } catch (err) {
+      view.replaceChildren(h('div', 'note err qa-still-error', String(err.message ?? err)))
+      console.error(m.id, err)
+    }
+  }
+  drawing = false
+}
+
+// --- the filter bar ---------------------------------------------------------------
+
+const params = new URLSearchParams(location.search)
+const FILTERS = [...document.querySelectorAll('#list-bar select')]
+const LABEL = { kind: 'every type', plan: 'every body plan', set: 'every source', batch: 'every batch' }
+for (const sel of FILTERS) {
+  const key = sel.dataset.key
+  sel.append(new Option(LABEL[key], ''))
+  if (key === 'batch') {
+    for (const b of [...BATCHES].reverse()) {
+      const o = new Option(`Batch ${b.n}${b.n === BATCHES.length ? ' (latest)' : ''}: ${b.count}`, String(b.n))
+      o.title = `${b.date}: ${b.note}`
+      sel.append(o)
+    }
+  } else {
+    const values = [...new Set(MODELS.map((m) => m[key]).filter(Boolean))]
+    sel.append(...values.sort((a, b) => (key === 'kind' ? KIND_ORDER.indexOf(a) - KIND_ORDER.indexOf(b) : a.localeCompare(b))).map((v) => new Option(v, v)))
+  }
+  sel.value = params.get(key) ?? ''
+  sel.addEventListener('change', applyFilters)
+}
+const search = $('.qa-search')
+search.value = params.get('q') ?? ''
+search.addEventListener('input', applyFilters)
+
+let shown = []
+function applyFilters() {
+  const q = search.value.trim().toLowerCase()
+  const want = Object.fromEntries(FILTERS.map((s) => [s.dataset.key, s.value]))
+  const query = new URLSearchParams(Object.entries({ ...want, q }).filter(([, v]) => v))
+  history.replaceState(history.state, '', `${location.pathname}${query.size ? '?' + query : ''}${location.hash}`)
+  shown = MODELS.filter((m) => {
+    for (const [k, v] of Object.entries(want)) if (v && String(m[k]) !== v) return false
+    return !q || [m.id, m.name, m.kind, m.plan, m.set].some((s) => s && s.toLowerCase().includes(q))
+  })
+  const on = new Set(shown)
+  for (const m of MODELS) tiles.get(m.id).hidden = !on.has(m)
+  $('.qa-count').textContent = `${shown.length} of ${MODELS.length}`
+  const note = BATCHES.find((b) => String(b.n) === want.batch)
+  $('.qa-batch-note').textContent = note ? `${note.date}: ${note.note}` : ''
+}
+applyFilters()
+
+// --- the detail view ----------------------------------------------------------------
+
+const modeLabel = (k) => (k === 'card' ? 'far card' : k === 'bb' ? 'billboard' : k)
+let mode = 'L0'
+
+const detailOrbit = orbitOf('three')
+let detailViews = []
+let detailOpen = false
+let openToken = 0
+let listY = 0, lastId = null // where the list was scrolled when a detail opened, and the model seen last
+const WIRE = new THREE.MeshBasicMaterial({ color: 0x000000, wireframe: true, transparent: true, opacity: 0.35 })
+
+// The triangles over a static mesh; a skinned body moves out from under a still overlay, so it gets none.
+function showWire(on) {
+  for (const v of detailViews) {
+    const meshes = []
+    v.body.root.traverse((o) => { if (o.isMesh) meshes.push(o) })
+    for (const o of meshes) {
+      if (o.userData.wire) o.removeFromParent()
+      else if (on && o.visible && !o.isSkinnedMesh) { const w = new THREE.Mesh(o.geometry, WIRE); w.userData.wire = true; o.add(w) }
+    }
+  }
+}
+
+const kb = (n) => `${Math.round(n / 1024).toLocaleString()} KB`
+
+async function openDetail(id, sameModel = false) {
+  const token = ++openToken
+  clearDetail()
+  if (!detailOpen) listY = scrollY
+  detailOpen = true
+  $('#detail').classList.add('open')
+  document.body.style.overflow = 'hidden'
+  if (!sameModel) { $('#detail').scrollTop = 0; Object.assign(detailOrbit, orbitOf('three')); mode = 'L0' }
+  const m = byId.get(id)
+  $('.qa-crumb-name').textContent = m ? m.name : id
+  if (!m) throw new Error(`models: no model "${id}"`)
+  lastId = id
+
+  const head = $('.qa-head')
+  const batch = BATCHES.find((b) => b.n === m.batch)
+  const facts = [m.kind, m.plan, m.set, m.unused && 'unused by the game', batch ? `batch ${batch.n} (${batch.date})` : 'in no batch'].filter(Boolean)
+  const stats = h('p', 'stats qa-stats')
+  head.append(h('h2', '', m.name), h('div', 'dim', `${m.id} -- ${facts.join(' / ')}`), stats)
+
+  const tiers = await tiersOf(m)
+  if (token !== openToken) return
+  const keys = [...tiers.map((t) => t.key), ...(m.card ? ['card'] : [])]
+  if (!keys.includes(mode)) mode = 'L0'
+  for (const k of keys) {
+    const b = h('button', `qa-lod qa-lod-${k}${k === mode ? ' on' : ''}`, modeLabel(k))
+    b.addEventListener('click', () => { mode = k; openDetail(id, true) })
+    $('.qa-lods').append(b)
+  }
+
+  // Every tier's size, so a tier is judged against the rest of its ladder.
+  const table = h('table', 'tiers qa-tiers')
+  table.append(h('tr', '', ''))
+  table.rows[0].append(h('th', '', 'tier'), h('th', '', 'triangles'), h('th', '', 'texture'))
+  for (const t of tiers) {
+    const s = (await loadGlb(t.url, m.layers)).stats.get(t.tier)
+    const tr = h('tr', t.key === mode ? 'on' : '')
+    tr.append(h('td', '', modeLabel(t.key)), h('td', 'num', s.tris.toLocaleString()), h('td', '', s.maps))
+    table.append(tr)
+  }
+  if (token !== openToken) return
+  head.append(table, h('p', 'dim', `${m.glb} · ${kb(m.bytes)} with its textures${m.rungs.length ? ` · rungs ${m.rungs.map((r) => `-lod${r.n}`).join(', ')}` : ''}`))
+  if (m.puppet) head.append(h('p', 'dim qa-puppet', `Its clips live in ${m.id}-anim.bin, played by its layer's shader; here it stands at rest.`))
+
+  const box = $('#clips')
+  const show = (body, label) => {
+    const cell = h('div', 'cell qa-cell')
+    const view = h('div', 'view qa-clip')
+    cell.append(view, h('div', 'label', label))
+    box.append(cell)
+    const scene = makeScene()
+    scene.add(body.root)
+    detailViews.push({ el: view, scene, body, face: faceOf(m), camera: new THREE.PerspectiveCamera(30, 1, 0.01, 100) })
+  }
+  if (mode === 'card') {
+    const body = await cardBody(m)
+    if (token !== openToken) { body.dispose(); return }
+    box.classList.add('one')
+    stats.textContent = body.stats
+    show(body, 'far card')
+  } else {
+    const t = tiers.find((x) => x.key === mode)
+    const gltf = await loadGlb(t.url, m.layers)
+    if (token !== openToken) return
+    const s = gltf.stats.get(t.tier)
+    stats.textContent = `${modeLabel(mode)}: ${s.tris.toLocaleString()} triangles · texture ${s.maps}`
+    const clips = gltf.animations.map((c) => c.name).sort((x, y) => (y === 'idle') - (x === 'idle'))
+    box.classList.toggle('one', clips.length === 0)
+    for (const clip of clips.length ? clips : [null]) show(glbBody(gltf, t.tier, clip), clip ?? 'static mesh')
+  }
+  if (box.children.length === 1) box.firstChild.classList.add('focus')
+  showWire($('.qa-wire').checked)
+}
+
+function clearDetail() {
+  for (const v of detailViews) v.body.dispose()
+  detailViews = []
+  $('.qa-head').replaceChildren()
+  $('.qa-lods').replaceChildren()
+  $('#clips').replaceChildren()
+  $('#clips').classList.remove('one')
+}
+
+function closeDetail() {
+  clearDetail()
+  openToken++
+  if (!detailOpen) return
+  detailOpen = false
+  $('#detail').classList.remove('open')
+  document.body.style.overflow = ''
+  // Put the list back where it was, and bring the model seen last into view if Prev/Next moved off it.
+  scrollTo({ top: listY, behavior: 'instant' })
+  if (lastId === null) return
+  const tile = tiles.get(lastId)
+  const r = tile.getBoundingClientRect()
+  if (r.height && (r.top < $('#list-bar').offsetHeight || r.bottom > innerHeight)) tile.scrollIntoView({ block: 'center', behavior: 'instant' })
+}
+
+function draw(nowMs) {
+  requestAnimationFrame(draw)
+  const t = nowMs / 1000
+  const W = innerWidth, H = innerHeight
+  const size = renderer.getSize(new THREE.Vector2())
+  if (size.x !== W || size.y !== H) renderer.setSize(W, H, false)
+  renderer.setScissor(0, 0, W, H)
+  renderer.setViewport(0, 0, W, H)
+  renderer.clear()
+  if (!detailOpen) return
+  const top = $('#detail .bar').getBoundingClientRect().bottom
+  for (const v of detailViews) {
+    const r = v.el.getBoundingClientRect()
+    if (r.bottom <= top || r.top >= H || r.right <= 0 || r.left >= W) continue
+    v.body.tick(t)
+    aim(v.camera, v.body.frame, detailOrbit, v.face, r.width / r.height)
+    v.body.face?.(v.camera)
+    const clipTop = Math.max(r.top, top)
+    renderer.setViewport(r.left, H - r.bottom, r.width, r.height)
+    renderer.setScissor(r.left, H - r.bottom, r.width, r.bottom - clipTop)
+    renderer.render(v.scene, v.camera)
+  }
+}
+requestAnimationFrame(draw)
+
+// Every detail view shares one orbit: a drag turns, a shift-drag pans and the wheel zooms them all. The wheel zooms only over the cell
+// last clicked, so it still scrolls the page everywhere else.
+let drag = null
+$('#clips').addEventListener('pointerdown', (e) => {
+  const cell = e.target.closest('.cell')
+  if (cell) for (const c of $('#clips').children) c.classList.toggle('focus', c === cell)
+  const view = e.target.closest('.view')
+  if (!view) return
+  drag = { x: e.clientX, y: e.clientY, pan: e.shiftKey, h: view.getBoundingClientRect().height }
+  view.setPointerCapture(e.pointerId)
+})
+$('#clips').addEventListener('pointermove', (e) => {
+  if (!drag) return
+  const dx = e.clientX - drag.x, dy = e.clientY - drag.y
+  if (drag.pan) { detailOrbit.panX += dx / drag.h; detailOrbit.panY += dy / drag.h }
+  else {
+    detailOrbit.theta += dx * 0.01
+    detailOrbit.phi = THREE.MathUtils.clamp(detailOrbit.phi + dy * 0.01, -1.4, 1.5)
+  }
+  Object.assign(drag, { x: e.clientX, y: e.clientY })
+})
+addEventListener('pointerup', () => { drag = null })
+$('#clips').addEventListener('wheel', (e) => {
+  if (!e.target.closest('.cell.focus .view')) return
+  e.preventDefault()
+  detailOrbit.zoom = THREE.MathUtils.clamp(detailOrbit.zoom * Math.exp(e.deltaY * 0.001), 0.05, 4)
+}, { passive: false })
+$('#clips').addEventListener('dblclick', () => Object.assign(detailOrbit, orbitOf('three')))
+for (const b of document.querySelectorAll('[data-view]')) b.addEventListener('click', () => Object.assign(detailOrbit, orbitOf(b.dataset.view)))
+$('.qa-wire').addEventListener('change', (e) => showWire(e.target.checked))
+
+// A detail opened from the list goes back with the browser's own Back, so Back and the breadcrumb agree; Prev/Next replace the entry.
+const fromList = () => history.state !== null && history.state.fromList === true
+const back = () => {
+  if (fromList()) return history.back()
+  history.pushState(null, '', `${location.pathname}${location.search}`)
+  route()
+}
+const step = (by) => {
+  const at = shown.findIndex((m) => m.id === decodeURIComponent(location.hash.slice(1)))
+  if (at < 0) return
+  history.replaceState({ fromList: fromList() }, '', `${location.pathname}${location.search}#${shown[(at + by + shown.length) % shown.length].id}`)
+  route()
+}
+$('#grid').addEventListener('click', (e) => {
+  const tile = e.target.closest('.tile')
+  if (!tile || e.metaKey || e.ctrlKey) return
+  e.preventDefault()
+  history.pushState({ fromList: true }, '', `${location.pathname}${location.search}#${tile.dataset.id}`)
+  route()
+})
+$('.qa-back').addEventListener('click', (e) => { e.preventDefault(); back() })
+$('.qa-prev').addEventListener('click', () => step(-1))
+$('.qa-next').addEventListener('click', () => step(1))
+addEventListener('keydown', (e) => {
+  if (!detailOpen || e.target.closest?.('input, select')) return
+  if (e.key === 'Escape') back()
+  if (e.key === 'ArrowLeft') step(-1)
+  if (e.key === 'ArrowRight') step(1)
+  if (e.key === 'l' || e.key === 'L') {
+    const buttons = [...$('.qa-lods').children]
+    if (!buttons.length) return
+    buttons[(buttons.findIndex((b) => b.classList.contains('on')) + 1) % buttons.length].click()
+  }
+})
+
+// Back fires both popstate and hashchange; the second finds the page already where the URL says.
+let routed = null
+function route() {
+  const id = decodeURIComponent(location.hash.slice(1))
+  if (id === routed) return
+  routed = id
+  if (!id) return closeDetail()
+  openDetail(id).catch((err) => { $('.qa-head').append(h('div', 'err qa-detail-error', String(err.message ?? err))); console.error(err) })
+}
+addEventListener('hashchange', route)
+addEventListener('popstate', route)
+route()
+
+window.__models = { MODELS, get detailViews() { return detailViews }, get mode() { return mode }, orbit: detailOrbit, get queued() { return queue.length + drawing } }

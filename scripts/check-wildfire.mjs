@@ -4,7 +4,7 @@
 //
 // What can go wrong without throwing: a spark in open air that lights nothing versus one on a tree that does not; a flame that never dies; an object whose own flames keep relighting it, so it burns forever; a third flame that does not char the tree, or chars it again on the fourth; flames that spread from a peer's copy and double on every machine; a torch that burns past the slot cap.
 
-import { Wildfire, IGNITE_S, LIFE_S, BURN_S, BIG_GROW, FADE_S, SPREAD_STEP_S, levelAt } from '../src/v2/render/wildfire.js'
+import { Wildfire, IGNITE_S, TOUCH_STEP_S, LIFE_S, BURN_S, BIG_GROW, FADE_S, SPREAD_STEP_S, levelAt } from '../src/v2/render/wildfire.js'
 
 let failures = 0
 const check = (ok, label, detail = '') => {
@@ -131,9 +131,9 @@ console.log('a torch held to a flammable')
 
   const b = make([tree(0, 0)])
   const t = run(b.w, onTrunk, IGNITE_S - 0.5)
-  const t2 = run(b.w, { x: 3, y: 1, z: 0, phase: 0 }, 0.3, t)
-  run(b.w, onTrunk, IGNITE_S - 0.5, t2)
-  check(lit(b.w) === 0, 'pulling the tip away resets the wait')
+  const t2 = run(b.w, { x: 3, y: 1, z: 0, phase: 0 }, TOUCH_STEP_S * 1.2, t)
+  run(b.w, onTrunk, TOUCH_STEP_S * 1.1, t2)
+  check(lit(b.w) === 0, 'pulling the tip away for a touch step resets the wait')
 
   const far = make([tree(0, 0)])
   run(far.w, { x: 0.6, y: 1, z: 0, phase: 0 }, IGNITE_S * 2)

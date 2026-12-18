@@ -56,8 +56,8 @@ import { GpuTimer } from './gpu-timer.js'
 import { Spikes } from './spikes.js'
 import { Trees, TILE as TREE_TILE, DENSITY as TREE_DENSITY, TRUNK_STRIDE } from './render/trees.js'
 import { Ferns, TILE as FERN_TILE, FERN_PERCH_STRIDE } from './render/ferns.js'
-import { Wildfire, TORCH_CAP } from './render/wildfire.js'
-import { flicker as flameFlicker, FLICKER, Flames } from './render/fire.js'
+import { Wildfire, TORCH_CAP, TOUCH_STEP_S } from './render/wildfire.js'
+import { flicker as flameFlicker, FLICKER, Flames, flamesNear } from './render/fire.js'
 import { HEARTH_LIGHT } from './hearth-light.js'
 import { TriFlames } from './render/fire-tris.js'
 import { advanceBakedClock, bakedRoot, cullBakedTo, puppetMode, setPuppetMode } from './render/baked-puppet.js'
@@ -3042,8 +3042,11 @@ const flintAt = new THREE.Vector3()
 const treeBuf = new Float32Array(TRUNK_STRIDE * 16)
 const fernBuf = new Float32Array(FERN_PERCH_STRIDE * 16)
 const fireNow = () => performance.now() / 1000
-// Metres from a spark to a held stick's tip that lights it as a torch.
+// Metres from a spark, or a flame's edge, to a held stick's tip that lights it as a torch.
 const TORCH_LIGHT_M = 0.15
+// A flame she stands in takes `hp` each TOUCH_STEP_S; it reaches her when its edge comes within `pad` of the upright line through her head.
+const BURN = { hp: 5, pad: 0.15 }
+const sparkAt = new THREE.Vector3()
 
 /** The trees, ferns and ground sticks within r metres of a point, as wildfire.js's flammables. */
 function flammablesNear(x, y, z, r) {
@@ -3071,14 +3074,14 @@ const tipOf = (rec) => (rec.kind === LANTERN ? FLAME : STICK_TIP)
 // A jack-o'-lantern's light: a candle's, not a torch's.
 const LANTERN_LIGHT = { strength: 0.6, reach: 5 }
 
-/** A held, unlit stick whose tip, or jack-o'-lantern whose flame, is close enough to (x, y, z) is lit. */
-function lightTorchNear(x, y, z) {
+/** A held, unlit stick whose tip, or jack-o'-lantern whose flame, `alight(tip, reach)` finds fire within its reach of is lit. */
+function lightTorches(alight) {
   for (const key of HAND_KEYS) {
     const rec = hands.holding(key)
     if (rec === null || (rec.kind !== STICK && rec.kind !== LANTERN) || rec.lit) continue
     hands.heldFrame(key, flintFrame)
     flintAt.copy(tipOf(rec)).applyMatrix4(flintFrame)
-    if (Math.hypot(flintAt.x - x, flintAt.y - y, flintAt.z - z) > (rec.kind === LANTERN ? LANTERN_LIGHT_M * rec.scale[0] : TORCH_LIGHT_M)) continue
+    if (!alight(flintAt, rec.kind === LANTERN ? LANTERN_LIGHT_M * rec.scale[0] : TORCH_LIGHT_M)) continue
     rec.lit = true
     hands.rehold(key)
   }
@@ -3102,7 +3105,22 @@ function strikeFlint(key, fromPack = false) {
     color: sparkColor(Math.random()), seed: Math.random(),
   }, 0)
   wildfire.spark(flintAt.x, flintAt.y, flintAt.z, fireNow())
-  lightTorchNear(flintAt.x, flintAt.y, flintAt.z)
+  sparkAt.copy(flintAt)
+  lightTorches((tip, reach) => tip.distanceTo(sparkAt) <= reach)
+}
+
+const flamesHere = []
+let fireTouchS = 0
+/** Once a TOUCH_STEP_S: a held stick or jack-o'-lantern in any drawn flame (a campfire, a wall torch, a burning tree, a peer's torch) catches, and a flame round her, but for her own torches', burns her. */
+function touchFire(dt) {
+  fireTouchS += dt
+  if (fireTouchS < TOUCH_STEP_S) return
+  fireTouchS = 0
+  lightTorches((tip, reach) => flamesNear(tip.x, tip.z, tip.y, tip.y, reach, flamesHere).length > 0)
+  player.headPosition(headTmp)
+  flamesNear(headTmp.x, headTmp.z, player.originPosition().y, headTmp.y, BURN.pad, flamesHere)
+  const own = (f) => f.draw === wildfire.torches && herTorches.some((t) => Math.hypot(t.x - f.x, t.y - f.y, t.z - f.z) < 0.01)
+  if (flamesHere.some((f) => !own(f))) harm(BURN.hp, 'a flame')
 }
 
 /** 0 by day to 1 at full night, on the lamps' clock (LAMP.lit), for the hearths and the town windows. */
@@ -3244,6 +3262,7 @@ function updateFire(dt) {
   if (grass) for (const t of torches) grass.scorch(t.x, t.y, t.z)
   herTorches.length = 0
   litTipList.forEach((t, i) => { if (t.hand !== null && tips[i].torch) herTorches.push({ x: t.x, y: t.y, z: t.z }) })
+  touchFire(dt)
   pumpkins.glow.value = flameFlicker(now, 0)
   player.headPosition(headTmp)
   torchSorted.length = 0
@@ -6832,7 +6851,7 @@ async function buildRoom(room, at) {
   climb = palisades || castles ? new Climb(player, [palisades, castles].filter((q) => q !== null), (act) => castlePortal(act).catch(reportRuntimeError)) : null
   window.v2climb = climb // console: `v2climb.startRope(v2palisades.ropeAt(site))`
   netplay.scale = herScale()
-  window.v2player = player // console: `v2player.pathClear(x0, z0, x1, z1)`
+  window.v2player = player // console: `v2player.pathClear(x0, z0, x1, z1, y0, y1)`
   // A save before `y` was written lands on the topmost surface.
   player.spawnAt(spawn.x, spawn.z, fresh ? undefined : at.y)
 
@@ -9470,10 +9489,12 @@ function aimTeleport(origin, dir) {
   // her stand on, unless it is below her or water, which she may always drop
   // onto. Reach is not asked here: the flight already stopped at it. Every
   // height is asked from a foot height -- hers at the start, the landing's at
-  // the end -- so stone over either is headroom, not a wall.
+  // the end -- so stone over either is headroom, not a wall. The line must end
+  // at the landing's height, not under it (across a pit, on the floor below),
+  // except in water, whose landing is the surface over the bed she walks.
   // A door's landing is always one: the blink takes her through it.
   const lands = (h) => !h.wall && (onWater || h.y <= feet.y || walk.slopeAt(h.x, h.z, undefined, h.y) <= TELEPORT_MAX_SLOPE) &&
-    !walk.obstacleAt(h.x, h.z, teleportObstacle) && !overhead(walk, h, feet.y) && player.pathFrom(feet.x, feet.z, h.x, h.z, feet.y)
+    !walk.obstacleAt(h.x, h.z, teleportObstacle) && !overhead(walk, h, feet.y) && player.pathFrom(feet.x, feet.z, h.x, h.z, feet.y, onWater ? -Infinity : h.y)
   // The lob stops AT a wall or a table's edge, where her shoulder never fits: refused there, the landing slides back toward her, up to TELEPORT_SNAP, to the first spot that lands.
   const settle = () => {
     if (lands(hit)) return true
@@ -9685,7 +9706,7 @@ function readInput(dt) {
         // With no controller its buttons are the last it sent.
         if (grip?.justPressed && (hand === 'left' ? leftHand : rightHand).connected) askDrop(hand)
         if (st[hand].buttons.PRIMARY?.justPressed && holdsGun(hand)) cycleFlareColor(hand)
-        else if (st[hand].buttons.PRIMARY?.justPressed && hands.holding(hand) === null && wildStriders && wildStriders.riding) wildStriders.dismount(player)
+        else if (st[hand].buttons.PRIMARY?.justPressed && wildStriders && wildStriders.riding) wildStriders.dismount(player)
       }
     }
     // On a strider a flick to the side snaps it and her round by LOCOMOTION.snapDeg; a push lobs where it hops (fireTeleport) with teleport on, and with it off or afloat (as in a boat) nudges it forward and back.
@@ -9715,12 +9736,10 @@ function readInput(dt) {
       return
     }
 
-    // Flying and swimming both go where the pushing hand points.
-    if (player.flying || player.swimming) {
-      moveHand.getWorldQuaternion(questTempQuat)
-      questFlyDir.set(0, 0, -1).applyQuaternion(questTempQuat).normalize()
-      moveInput.flyDirection = questFlyDir
-    }
+    // Flying, swimming and walking all go where the pushing hand points (a walk along its level part).
+    moveHand.getWorldQuaternion(questTempQuat)
+    questFlyDir.set(0, 0, -1).applyQuaternion(questTempQuat).normalize()
+    moveInput.flyDirection = questFlyDir
     if (player.flying) {
       hideTeleport()
       questTeleportArmed = false

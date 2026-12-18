@@ -216,18 +216,19 @@ console.log('the capsule')
 }
 {
   // pathClear, which the teleport asks: refused through a wall, allowed under a
-  // bridge, and refused under a ledge.
+  // bridge but not onto it, and refused under a ledge.
   const p = walker(stone([
     [10, 12, -5, 5, GROUND + WALK.height + 0.6, GROUND + WALK.height + 1.6],
     [20, 22, -5, 5, GROUND, GROUND + 3],
     [30, 32, -5, 5, GROUND + WALK.reach + 0.2, GROUND + WALK.height - 0.2],
   ]), 5, 0, -Math.PI / 2)
-  check(p.pathClear(5, 0, 15, 0), 'a teleport path runs under a bridge')
-  check(!p.pathClear(15, 0, 25, 0), 'and not through a wall')
-  check(!p.pathClear(25, 0, 35, 0), 'and not under a ledge at head height')
+  check(p.pathClear(5, 0, 15, 0, undefined, GROUND), 'a teleport path runs under a bridge')
+  check(!p.pathClear(5, 0, 11, 0, undefined, GROUND + WALK.height + 1.6), 'and does not land on the bridge it only walks under')
+  check(!p.pathClear(15, 0, 25, 0, undefined, GROUND), 'and not through a wall')
+  check(!p.pathClear(25, 0, 35, 0, undefined, GROUND), 'and not under a ledge at head height')
   // Standing under the bridge (an awning, an overhang), the teleport asks from
   // her feet and the landing's: the stone over either is headroom, not a wall.
-  check(p.pathClear(11, 0, 15, 0, GROUND) && p.pathClear(11, 0, 7, 0, GROUND),
+  check(p.pathClear(11, 0, 15, 0, GROUND, GROUND) && p.pathClear(11, 0, 7, 0, GROUND, GROUND),
     'a teleport path leaves from under a bridge when asked from her feet')
   check(p.th.slopeAt(11.9, 0) > Math.PI / 4 && p.th.slopeAt(11.9, 0, undefined, GROUND) === 0,
     'and the ground under the bridge\'s edge is level from her feet, a cliff only to the topmost surface',
@@ -332,7 +333,7 @@ console.log('going down and swimming (§4, §12)')
   walk(p, 4)
   check(p.rig.position.x > 11 && p.standY === GROUND - 5, 'she walks off a ledge taller than her reach',
     `x = ${p.rig.position.x.toFixed(2)}, feet at ${p.standY}`)
-  check(p.pathClear(8, 0, 12, 0, GROUND) && !p.pathClear(12, 0, 8, 0, GROUND - 5),
+  check(p.pathClear(8, 0, 12, 0, GROUND, GROUND - 5) && !p.pathClear(12, 0, 8, 0, GROUND - 5, GROUND),
     'a path down the cliff is clear, and the same path up it is not')
 }
 {

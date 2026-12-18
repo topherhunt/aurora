@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Aurora -- models</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="/src/models.css" />
+  </head>
+  <body>
+    <div id="list-bar" class="bar">
+      <span class="crumb">Models</span>
+      <input class="qa-search" placeholder="search name, id, source" size="24" />
+      <select class="qa-kind" data-key="kind"></select>
+      <select class="qa-plan" data-key="plan"></select>
+      <select class="qa-set" data-key="set"></select>
+      <select class="qa-batch" data-key="batch"></select>
+      <span class="dim qa-batch-note"></span>
+      <span class="dim grow qa-count"></span>
+    </div>
+    <div id="grid" class="qa-grid"></div>
+    <div id="detail" class="qa-detail">
+      <div class="bar">
+        <span class="crumb"><a href="#" class="btn qa-back">&lsaquo; All models</a> <span class="dim">/</span> <span class="qa-crumb-name"></span></span>
+        <button class="qa-prev">Prev</button>
+        <button class="qa-next">Next</button>
+        <span class="dim" title="drag turns, shift-drag pans; click a cell, then the wheel zooms it; L cycles tiers; double-click resets the view">drag turns, wheel zooms the clicked cell</span>
+        <span class="grow"></span>
+        <span class="qa-lods lods"></span>
+        <label class="dim"><input type="checkbox" class="qa-wire" /> triangles</label>
+        <button data-view="front">Front</button>
+        <button data-view="side">Side</button>
+        <button data-view="back">Back</button>
+        <button data-view="top">Top</button>
+        <button data-view="three">3/4</button>
+      </div>
+      <div class="detail-body">
+        <div id="clips" class="qa-clips"></div>
+        <div class="head qa-head"></div>
+      </div>
+    </div>
+    <canvas id="gl"></canvas>
+    <script type="module" src="/src/models-main.js"></script>
+  </body>
+</html>
