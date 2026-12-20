@@ -39,9 +39,10 @@ function assetOf(id) {
   }
 }
 
+// By full path: a bare 'ps' spends a process id on every PATH folder it misses.
 function rssKb(pid) {
   try {
-    return Number(execFileSync('ps', ['-o', 'rss=', '-p', String(pid)]).toString().trim()) || 0
+    return Number(execFileSync('/bin/ps', ['-o', 'rss=', '-p', String(pid)]).toString().trim()) || 0
   } catch {
     return 0
   }
@@ -63,7 +64,7 @@ function runOne(a, extra) {
         killed = true
         child.kill('SIGKILL')
       }
-    }, 500)
+    }, 1000)
     child.stdout.on('data', (d) => {
       for (const line of d.toString().split('\n')) if (line.startsWith('pilot: ')) console.log(`${a.id} ${line.slice(7)}`)
       tail = (tail + d).slice(-4000)

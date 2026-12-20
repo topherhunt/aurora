@@ -67,12 +67,12 @@ function aim(camera, frame, orbit, face, aspect) {
 // `<id>_LODN` and `<id>_BB` (the props library). Anything else is LOD0, so a missed name draws every tier stacked as one.
 function tierName(name) {
   const m = name.match(/-lod(\d+)(?:-mesh)?$/) ?? name.match(/^lod(\d+)$/) ?? name.match(/_LOD(\d+)$/)
-  if (m) return `L${m[1]}`
+  if (m) return `LOD${m[1]}`
   return /_BB$/.test(name) ? 'bb' : null
 }
 function tierOf(o, scene) {
   for (let p = o; p && p !== scene; p = p.parent) { const t = tierName(p.name); if (t) return t }
-  return 'L0'
+  return 'LOD0'
 }
 
 const texLoader = new THREE.TextureLoader()
@@ -193,8 +193,8 @@ async function tiersOf(m) {
   const base = await loadGlb(m.glb, m.layers)
   const out = base.tiers.map((t) => ({ key: t, url: m.glb, tier: t }))
   for (const r of m.rungs) {
-    if (out.some((t) => t.key === `L${r.n}`)) throw new Error(`models: ${m.id} has an L${r.n} both inside its GLB and beside it`)
-    out.push({ key: `L${r.n}`, url: r.glb, tier: 'L0' })
+    if (out.some((t) => t.key === `LOD${r.n}`)) throw new Error(`models: ${m.id} has a LOD${r.n} both inside its GLB and beside it`)
+    out.push({ key: `LOD${r.n}`, url: r.glb, tier: 'LOD0' })
   }
   return out.sort((a, b) => (a.key === 'bb') - (b.key === 'bb') || a.key.localeCompare(b.key, undefined, { numeric: true }))
 }
@@ -215,7 +215,7 @@ const CARD_VIEWS = { heading: SPUN_VIEWS, spun: SPUN_VIEWS, fixed: SPUN_VIEWS, t
 
 async function cardBody(m) {
   const gltf = await loadGlb(m.glb, m.layers)
-  const subject = cloneTier(gltf, 'L0')
+  const subject = cloneTier(gltf, 'LOD0')
   subject.traverse((o) => {
     if (o.isMesh) o.material = new THREE.MeshBasicMaterial({ map: o.material.map, color: o.material.color, vertexColors: o.material.vertexColors, side: o.material.side, toneMapped: false, alphaTest: 0.5 })
   })
@@ -245,7 +245,7 @@ async function cardBody(m) {
     quad.rotation.y = yaw
   } : null
   return {
-    root, tick() {}, face, frame: tierFrame(gltf, 'L0'),
+    root, tick() {}, face, frame: tierFrame(gltf, 'LOD0'),
     stats: `far card, ${m.card}: ${2 * views.length} triangles · picture ${TEX_SIZE * views.length}×${TEX_SIZE}`,
     dispose: () => { texture.dispose(); quad.geometry.dispose() },
   }
@@ -260,7 +260,7 @@ const GRID_ORBIT = orbitOf('three')
 /** Draw `m`'s still at the grid's 3/4 view, hand it to the dev server to keep, and return a URL for it now. */
 async function drawThumb(m) {
   const gltf = await loadGlb(m.glb, m.layers)
-  const body = glbBody(gltf, 'L0', m.clips[0] ?? null)
+  const body = glbBody(gltf, 'LOD0', m.clips[0] ?? null)
   body.tick(0.4)
   const scene = makeScene()
   scene.add(body.root)
@@ -385,7 +385,7 @@ applyFilters()
 // --- the detail view ----------------------------------------------------------------
 
 const modeLabel = (k) => (k === 'card' ? 'far card' : k === 'orig' ? 'original' : k === 'bb' ? 'billboard' : k)
-let mode = 'L0'
+let mode = 'LOD0'
 
 const detailOrbit = orbitOf('three')
 let detailViews = []
@@ -415,7 +415,7 @@ async function openDetail(id, sameModel = false) {
   detailOpen = true
   $('#detail').classList.add('open')
   document.body.style.overflow = 'hidden'
-  if (!sameModel) { $('#detail').scrollTop = 0; Object.assign(detailOrbit, orbitOf('three')); mode = 'L0' }
+  if (!sameModel) { $('#detail').scrollTop = 0; Object.assign(detailOrbit, orbitOf('three')); mode = 'LOD0' }
   const m = byId.get(id)
   $('.qa-crumb-name').textContent = m ? m.name : id
   if (!m) throw new Error(`models: no model "${id}"`)
@@ -430,7 +430,7 @@ async function openDetail(id, sameModel = false) {
   const tiers = await tiersOf(m)
   if (token !== openToken) return
   const keys = [...tiers.map((t) => t.key), ...(m.card ? ['card'] : []), ...(m.orig ? ['orig'] : [])]
-  if (!keys.includes(mode)) mode = 'L0'
+  if (!keys.includes(mode)) mode = 'LOD0'
   for (const k of keys) {
     const b = h('button', `qa-lod qa-lod-${k}${k === mode ? ' on' : ''}`, modeLabel(k))
     b.addEventListener('click', () => { mode = k; openDetail(id, true) })

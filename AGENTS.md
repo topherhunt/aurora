@@ -30,6 +30,10 @@ Her hands and everything they hold draw in the same layer, `heldLayer` in `src/v
 
 The 80 FPS effort's status is `_notes/perf-ledger.md`. Its `NEXT` section at the top is the pending task; read the ledger before proposing any perf experiment and edit its facts in place after each trace.
 
+## Go easy on the machine
+
+Never start a process from inside a polling loop if the wait can happen in-process (a timer, or `Atomics.wait` in synchronous code). Where a loop must call a tool, such as a memory watchdog reading `ps`, give its full path (`/bin/ps`) and poll at 500 ms or slower: from Node, a bare name tries every `PATH` folder and each miss spends a process id, about 12 per call. Run few heavy jobs (Blender, bakes, meshing) at once, at most two per session, and remember that other projects' sessions share this Mac and its 16 GB. Why: on 2026-12-18 the Mac hard-reset with a memory-controller error while several sessions meshed in parallel, memory was tight, and these loops were spending up to 13,000 process ids a minute. Neither is proven to be the cause; both are cheap to avoid.
+
 ## The comment ratchet
 
 Comments in this repo run about 43% of non-blank JS lines, and they got there one well-meaning session at a time. That ratio is the reason a single discovery question can cost 100K tokens: answering "how does rock LOD work?" means reading `rocks.js` + `rock-bank.js` + `check-rocks.mjs`, and most of what gets read is prose. Every line you add is a line every future session pays to read.

@@ -34,7 +34,7 @@ const fox = index.find((m) => m.id === 'red-fox')
 if (!fox || fox.card !== 'heading' || !fox.clips.length) throw new Error('red-fox should be an animated creature with a heading card')
 if (!fox.orig) throw new Error('red-fox should have its generated mesh in tools/creatures/work')
 const spider = index.find((m) => m.id === 'birch-spider')
-// The spider's tiers are named `birch-spider-lodN` where the others are `-lodN-mesh`: its L0 must draw its own triangles alone.
+// The spider's tiers are named `birch-spider-lodN` where the others are `-lodN-mesh`: its LOD0 must draw its own triangles alone.
 const spiderL0 = (() => {
   const b = readFileSync(join(ROOT, 'public', spider.glb))
   const j = JSON.parse(b.toString('utf8', 20, 20 + b.readUInt32LE(12)))
@@ -132,7 +132,7 @@ try {
   check(true, `#red-fox has one cell per clip (${fox.clips.length})`)
   check(await ev(`[...document.querySelectorAll('#clips .label')].map((e) => e.textContent).join(',')`) === fox.clips.join(','), 'its cells are labelled by clip, idle first')
   const lods = await ev(`[...document.querySelectorAll('.qa-lod')].map((b) => b.textContent).join(',')`)
-  check(lods.startsWith('L0,L1') && lods.endsWith('far card,original'), 'its tier buttons run L0, L1 ... far card, original', lods)
+  check(lods.startsWith('LOD0,LOD1') && lods.endsWith('far card,original'), 'its tier buttons run LOD0, LOD1 ... far card, original', lods)
   check(/triangles/.test(await ev(`document.querySelector('.qa-stats').textContent`)), 'its stats give a triangle count')
   check(await count('.qa-tiers tr') > 2, 'its tier table lists every tier')
   await shot('models-red-fox.png')
@@ -164,9 +164,9 @@ try {
   await until('the original', async () => (await ev(`window.__models.mode`)) === 'orig' && (await count('.qa-clip')) === 1)
   check(/^original: [\d,]+ triangles/.test(await ev(`document.querySelector('.qa-stats').textContent`)), 'the original opens as one view with its triangle count')
   await shot('models-red-fox-orig.png')
-  await ev(`document.querySelector('.qa-lod-L1').click()`)
-  await until('L1', async () => (await ev(`window.__models.mode`)) === 'L1' && (await count('.qa-clip')) === fox.clips.length)
-  check(true, 'L1 shows every clip again')
+  await ev(`document.querySelector('.qa-lod-LOD1').click()`)
+  await until('LOD1', async () => (await ev(`window.__models.mode`)) === 'LOD1' && (await count('.qa-clip')) === fox.clips.length)
+  check(true, 'LOD1 shows every clip again')
 
   await ev(`document.querySelector('.qa-back').click()`)
   await until('the list', () => ev(`!document.querySelector('#detail').classList.contains('open')`))
@@ -174,10 +174,10 @@ try {
   check(await ev(`location.search`) === '?kind=creature' && await ev(`location.hash`) === '', 'Back keeps the filter and drops the hash', await ev('location.href'))
 
   await ev(`location.hash = 'birch-spider'`)
-  await until('the spider', async () => (await count('.qa-clip')) === spider.clips.length && /^L0:/.test(await ev(`document.querySelector('.qa-stats').textContent`)))
-  check(await ev(`[...document.querySelectorAll('.qa-lod')].map((b) => b.textContent).join(',')`) === 'L0,L1,L2,L3,far card,original', 'the spider offers its four tiers, far card and original')
+  await until('the spider', async () => (await count('.qa-clip')) === spider.clips.length && /^LOD0:/.test(await ev(`document.querySelector('.qa-stats').textContent`)))
+  check(await ev(`[...document.querySelectorAll('.qa-lod')].map((b) => b.textContent).join(',')`) === 'LOD0,LOD1,LOD2,LOD3,far card,original', 'the spider offers its four tiers, far card and original')
   const spiderStats = await ev(`document.querySelector('.qa-stats').textContent`)
-  check(spiderStats.startsWith(`L0: ${spiderL0} triangles`), `the spider's L0 draws its own ${spiderL0} triangles, not every tier stacked`, spiderStats)
+  check(spiderStats.startsWith(`LOD0: ${spiderL0} triangles`), `the spider's LOD0 draws its own ${spiderL0} triangles, not every tier stacked`, spiderStats)
   check(await count('.qa-clips-note') === 1, 'the spider says the game never plays its clips')
   await shot('models-spider.png')
 
