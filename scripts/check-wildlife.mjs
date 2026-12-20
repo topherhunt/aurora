@@ -1713,6 +1713,26 @@ const differ = (p, q) => {
   const far = { x: w.sx + 15, z: w.sz }
   go(a, far.x, far.z, 8)
   check(w.live?.mode === 'tame' && Math.hypot(w.sx - far.x, w.sz - far.z) <= w.sp.heel + RESUME_M && a.byKey.get(key) === w, 'and it keeps following her as before', `${Math.hypot(w.sx - far.x, w.sz - far.z).toFixed(1)} m off her`)
+  // She goes into a house (main.js indoors: its room 250 m over the building): it waits where it stands, and is hers again when she comes out by it.
+  const inside = (x, z, y, s) => { for (let f = 0; f < s / dt; f++) { a.her.update(x, z, 1, 0, timeOf(a) + dt); step(a, x, y, z, dt) } }
+  a.pending()
+  a.indoors = true
+  const door = { x: w.sx, z: w.sz }
+  inside(far.x + 3, far.z, GROUND + 250, 0.2)
+  check(a.lost.get(key)?.mine === true && a.pending().some((an) => an[0] === key && an[7] === WAIT), 'she goes indoors: her pet waits where it stands, and the room hears it', `${w.live?.mode}`)
+  inside(far.x + 3, far.z, GROUND + 250, 6)
+  const waiting = a.waits.spawns.find((sp) => sp.key === key)
+  check(waiting !== undefined && a.lost.has(key) && Math.hypot(waiting.x - door.x, waiting.z - door.z) < 0.5, 'while she is in, it waits there, unfound', waiting && `${Math.hypot(waiting.x - door.x, waiting.z - door.z).toFixed(1)} m`)
+  a.indoors = false
+  // She steps out by the door, and up to it.
+  for (let f = 0; f < 20 / dt && a.byKey.get(key)?.live?.mode !== 'tame'; f++) {
+    const b = a.byKey.get(key)
+    const x = b === undefined ? door.x + 3 : b.sx + 3, z = b === undefined ? door.z : b.sz
+    a.her.update(x, z, 1, 0, timeOf(a) + dt)
+    step(a, x, GROUND + 1.6, z, dt)
+  }
+  const ow = a.byKey.get(key)
+  check(ow?.live?.mode === 'tame' && ow.live.by === null && !a.lost.has(key), 'she comes out by it and it is hers again', `${ow?.live?.mode}`)
   const pets = a.pets()
   check(pets.length === 1 && pets[0].key === key && pets[0].meals === 2, 'a save keeps her pet and its meals', JSON.stringify(pets.map((p) => p.key)))
 

@@ -41,8 +41,8 @@
 //           cross -- water, a trunk, a face past FOLLOW_SLOPE, which is
 //           steeper than she can climb, so no ground she crossed stops it --
 //           turns it aside for a DETOUR_S, then it aims at them again; the
-//           snow line does not stop it. Past FORGET_M (KEEP_UP.m for her
-//           while it keeps up with her), or the player gone
+//           snow line does not stop it, but a town does. Past FORGET_M (KEEP_UP.m for her
+//           while it keeps up with her), inside a town (`inTown`), or the player gone
 //           from the room, or (a peer's) no anchor for ANCHOR_STALE_S, it
 //           forgets them: the authority sends one last `rejoin` anchor, and --
 //   home    -- it walks home the way it followed, skirting what it cannot
@@ -245,6 +245,8 @@ export class Snowmen {
     this.walk = walk
     this.seed = seed
     this.glow = false
+    // (x, z) -> whether that is in a town, where one watching or following a player forgets them; null with no towns. Pure in position, like seat.
+    this.inTown = null
     // The woken bone drakes this frame, each with x and z: what it dreads.
     this.dreads = []
     // Its scream as it flees, for the ear: { sound, rule, rate, x, y, z } (voices).
@@ -1059,7 +1061,7 @@ export class Snowmen {
 
   /**
    * One tick live, at tick `k`: the player lost -- gone from the room, past
-   * FORGET_M (KEEP_UP.m, her), or (a peer's) no anchor for ANCHOR_STALE_S --
+   * FORGET_M (KEEP_UP.m, her), watched or followed into a town, or (a peer's) no anchor for ANCHOR_STALE_S --
    * or a flight run out, and it forgets them; fleeing, it runs straight away
    * from them; her lantern lit near, it flees; else the state machine against their distance: follow, stop, start
    * again; a watcher and a stopped follower gesture and aim at them, a walker
@@ -1072,7 +1074,8 @@ export class Snowmen {
     const fresh = live.by === null || (live.anchor !== null && k * TICK_S - live.anchor[1] < ANCHOR_STALE_S)
     const keeps = live.by === null && this.her !== null && this.wait === null
     const dist = p === null ? Infinity : this._dist(c, p)
-    if (p === null || !fresh || dist > (keeps ? KEEP_UP.m : FORGET_M) || (c.state === 'flee' && k >= c.fleeEnd)) { this._unlive(c, k); return }
+    const toTown = (c.state === 'watch' || c.state === 'follow') && p !== null && this.inTown !== null && this.inTown(p.x, p.z)
+    if (p === null || !fresh || toTown || dist > (keeps ? KEEP_UP.m : FORGET_M) || (c.state === 'flee' && k >= c.fleeEnd)) { this._unlive(c, k); return }
     if (c.state === 'flee') {
       this._walk(c, c.sx + ((c.sx - p.x) / dist) * 10, c.sz + ((c.sz - p.z) / dist) * 10, k)
       if (live.by === null && k >= live.sendTick) { this._owe(c, k, 'flee'); live.sendTick = k + ticksOf(ANCHOR_S) }
@@ -1152,7 +1155,7 @@ export class Snowmen {
     }
   }
 
-  /** One tick at absolute tick `k`: the tick before kept for the frame to draw from; live, the follow rule; else the walk home, the chapter's turn, the cower's gesture, and her noticed inside NOTICE_M on the side it faces. */
+  /** One tick at absolute tick `k`: the tick before kept for the frame to draw from; live, the follow rule; else the walk home, the chapter's turn, the cower's gesture, and her noticed inside NOTICE_M on the side it faces, out of town. */
   _step(c, k) {
     c.lx = c.sx; c.ly = c.sy; c.lz = c.sz; c.lh = c.sh
     if (c.state === 'dead') return
@@ -1187,7 +1190,7 @@ export class Snowmen {
       const near = Math.sqrt(dx * dx + dy * dy + dz * dz)
       if (this.glow) this._golive(c, 'flee', null, k, near)
       else if (this._gemNear(c) !== null) this._golive(c, 'gem', null, k, near)
-      else if (Math.abs(swing(c.sh, this._toward(c, this.hx, this.hz))) < Math.PI / 2) this._golive(c, 'watch', null, k, near)
+      else if (Math.abs(swing(c.sh, this._toward(c, this.hx, this.hz))) < Math.PI / 2 && (this.inTown === null || !this.inTown(this.hx, this.hz))) this._golive(c, 'watch', null, k, near)
     }
   }
 

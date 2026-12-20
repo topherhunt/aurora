@@ -1,11 +1,12 @@
-// Layer 3, lakes in a random half of the bowls, and Layer 4, the snowline grown from the ten highest peaks. 2 m window (grid.js).
+// Layer 3, lakes in a random half of the bowls, and Layer 4, the snowline: a flat line moved up and down by a cloud texture. 2 m window (grid.js).
 import { priorityFlood } from '../sim/hydrology.js'
 import { ringLake } from '../v3/hydrology.js'
-import { rng } from './noise.js'
-import { N, CELL, HALF, quantile, xOf, zOf } from './grid.js'
+import { rng, noise2 } from './noise.js'
+import { N, CELL, HALF, xOf, zOf } from './grid.js'
 
 export const LAKE = { minDepth: 1.2, minArea: 500, share: 0.5, below: 0.25, sea: 1 } // a hollow is a bowl from this deep and this many m²; a lake stands `below` m under its spill; one spilling under `sea` m is the sea's
-export const SNOW = { peaks: 10, apart: 250, fall: 0.15, share: 0.35, band: 12 } // the line climbs `fall` m for each metre from the nearest peak; `band` is the metres the ground takes to whiten
+// The line stands at a base height where the cloud texture is mid-grey; where it is white it comes `down` of the way to the sea, where black `up` of the way to the highest peak. The base is found so snow covers `share` of the land. The texture is `wave` m across, in `octaves`; `band` is the metres the ground takes to whiten.
+export const SNOW = { share: 0.33, down: 0.2, up: 0.2, wave: 900, octaves: 3, band: 12 }
 
 /** The bowls of the land, deepest first: { level, floor, cells }. */
 export function findBowls(h) {
@@ -43,29 +44,39 @@ export function fillLakes(h, seed) {
   return { lakes, wet, dry }
 }
 
-/** The ten highest peaks at least `apart` m from each other, and the height `cut` at which the line from them covers `share` of the land. */
-export function growSnow(h, wet) {
-  const land = []
-  for (let k = N; k < N * N - N; k += 3) if (h[k] > 0 && !wet[k]) land.push(k)
-  const peaks = []
-  for (const k of [...land].sort((a, b) => h[b] - h[a])) {
-    const x = xOf(k), z = zOf(k)
-    if (peaks.every((p) => Math.hypot(p.x - x, p.z - z) > SNOW.apart)) peaks.push({ x, z, y: Math.round(h[k] * 10) / 10 })
-    if (peaks.length === SNOW.peaks) break
+/** The snowline's record: its base, the highest peak, and the cloud texture's seed and levels (`lo`, `hi`: its darkest and lightest over the land, stretched to black and white). */
+export function growSnow(h, wet, seed) {
+  let top = 0, lo = 0, hi = 0
+  for (let k = 0; k < h.length; k++) if (h[k] > top && !wet[k]) top = h[k]
+  const snow = { seed: seed * 7919 + 11, top: Math.round(top * 10) / 10, base: 0, band: SNOW.band, lo: -1, hi: 1 }, land = []
+  for (let k = N; k < N * N - N; k += 3) if (h[k] > 0) { const v = cloud(snow, xOf(k), zOf(k)); lo = Math.min(lo, v); hi = Math.max(hi, v); if (!wet[k]) land.push(k) }
+  Object.assign(snow, { lo: Math.round(lo * 1e4) / 1e4, hi: Math.round(hi * 1e4) / 1e4 })
+  const c = land.map((k) => cloud(snow, xOf(k), zOf(k)))
+  let a = 0, b = snow.top
+  for (let i = 0; i < 30; i++) {
+    snow.base = (a + b) / 2
+    let white = 0
+    for (let n = 0; n < land.length; n++) if (h[land[n]] > lineAt(snow, c[n])) white++
+    if (white / land.length > SNOW.share) a = snow.base; else b = snow.base
   }
-  const bare = { cut: 0, fall: SNOW.fall, band: SNOW.band, peaks }
-  return { ...bare, cut: Math.round(quantile(land.map((k) => h[k] - snowLine(bare, xOf(k), zOf(k))), 1 - SNOW.share) * 100) / 100 }
+  snow.base = Math.round(snow.base * 100) / 100
+  return snow
+}
+
+/** The cloud texture over (x, z), stretched by the record's levels to [-1 black, 1 white]. */
+function cloud(snow, x, z) {
+  let v = 0, amp = 1, tot = 0
+  for (let o = 0; o < SNOW.octaves; o++) { v += amp * noise2(x * 2 ** o / SNOW.wave, z * 2 ** o / SNOW.wave, snow.seed + o); tot += amp; amp /= 2 }
+  v /= tot
+  return v > 0 ? v / snow.hi : -v / snow.lo
 }
 
 /** The height the snow starts at over (x, z). */
-export function snowLine(snow, x, z) {
-  let near = Infinity
-  for (const p of snow.peaks) near = Math.min(near, Math.hypot(p.x - x, p.z - z))
-  return snow.cut + snow.fall * near
-}
+export const snowLine = (snow, x, z) => lineAt(snow, cloud(snow, x, z))
+const lineAt = (snow, c) => (c > 0 ? snow.base * (1 - SNOW.down * c) : snow.base - SNOW.up * (snow.top - snow.base) * c)
 
-/** The line as the layers document has it: a lattice of points over the island, each exact where it stands, blended between. Wide enough to overlap, or the engine's kernel sags to `base` between them; `base` is a middling height, so what sag is left stays small. */
-export function snowDoc(snow, { step = 64, half = 1920, base = 40 } = {}) {
+/** The line as the layers document has it: a lattice of points over the island, each exact where it stands, blended between. Wide enough to overlap, or the engine's kernel sags to `base` between them; `base` is the flat line, so what sag is left stays small. */
+export function snowDoc(snow, { step = 64, half = 1920, base = Math.round(snow.base) } = {}) {
   const points = []
   for (let z = -half; z <= half; z += step) for (let x = -half; x <= half; x += step) points.push([x, z, Math.round((snowLine(snow, x, z) - base) * 100) / 100, step * 3])
   return { base, band: snow.band, points }

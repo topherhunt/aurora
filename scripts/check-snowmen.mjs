@@ -428,6 +428,20 @@ const chainOf = (k, c, table, from, to) => {
   check(c.state === 'watch', 'home, she is noticed again')
   frame(k, c.x + FORGET_M + 1, GROUND + HEAD, c.z, TICK)
   check(c.state === 'cower' && k.pending([]).filter((a) => a[7] === 'rejoin').length === 1, 'a watcher forgets her past it too, and at home already it only cowers')
+  // A town is where it gives up: following her, it forgets her the moment she steps into one.
+  face(c, 0)
+  at(NOTICE_M - 1, 1, TICK)
+  const [tx, tz] = [c.x + NOTICE_M - 1 + AWAY_M + 2, c.z]
+  for (let f = 0; f < 64; f++) frame(k, tx, GROUND + HEAD, tz)
+  check(c.state === 'follow', 'noticed again, it follows her as she backs off')
+  k.inTown = (x) => x > tx + 3
+  for (let f = 0; f < 64; f++) frame(k, tx + 2, GROUND + HEAD, tz)
+  check(c.state === 'follow', 'up to the edge of a town it still follows')
+  k.pending([])
+  frame(k, tx + 4, GROUND + HEAD, tz, TICK)
+  const quit = k.pending([])
+  check(c.state === 'home' && !c.live && quit.length === 1 && quit[0][7] === 'rejoin', 'she steps into the town: it forgets her, owes one rejoin anchor, and walks home', c.state)
+  k.inTown = null
   k.dispose()
 }
 

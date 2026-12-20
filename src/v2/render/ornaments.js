@@ -85,12 +85,16 @@ export class Ornaments {
     this.lasting.set(`o:${treeKey}.${n}`, [kind, local.x, local.y, local.z, 0])
   }
 
-  /** What hangs on `treeKey`: `{ hung, lit }`. */
+  /** What hangs on `treeKey`: `{ hung, lit, baubles, candles, gems }`, all, the burning candles, and by kind. */
   countOn(treeKey) {
+    const c = { hung: 0, lit: 0, baubles: 0, candles: 0, gems: 0 }
     const t = this.trees.get(treeKey)
-    let lit = 0
-    if (t !== undefined) for (const o of t.values()) if (o.lit) lit++
-    return { hung: t === undefined ? 0 : t.size, lit }
+    if (t !== undefined) for (const o of t.values()) {
+      c.hung++
+      if (o.lit) c.lit++
+      c[o.kind === 'bauble' ? 'baubles' : o.kind === 'candle' ? 'candles' : 'gems']++
+    }
+    return c
   }
 
   /** Everything on `treeKey` gone with the tree. */

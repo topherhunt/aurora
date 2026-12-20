@@ -1,4 +1,4 @@
-// Yule checks (design/50-christmas.md): the season, the townsfolk's talk at each stage, the door wreaths and the tree's helpers.
+// Yule checks (design/50-christmas.md): the townsfolk's talk at each stage, the door wreaths and the tree's helpers.
 import { readFileSync } from 'node:fs'
 import { SEED } from '../src/v2/config.js'
 import { Heightmap } from '../src/v2/height/heightmap.js'
@@ -13,7 +13,7 @@ import { QuestLog, questsFor, hideouts } from '../src/v2/talk/quests.js'
 import { Conversation } from '../src/v2/talk/speak.js'
 import { fits } from '../src/v2/talk/caption.js'
 import { ITEMS } from '../src/v2/items.js'
-import { ADVICE, GENERAL, REMARKS, inSeason, yuleState, treeStage, stagesNow, stageFor, knows, remark, admiration, wreathGoal, baubleDeal } from '../src/v2/talk/yule.js'
+import { ADVICE, DRESS, GENERAL, REMARKS, yuleState, treeStage, stagesNow, stageFor, knows, remark, admiration, wreathGoal, baubleDeal } from '../src/v2/talk/yule.js'
 import { BOUGHS_PER_WREATH, VARIANTS, WREATH, canMake, doorFor, hangPlace, parseWreathId, variantFor, wreathData, wreathId } from '../src/v2/wreaths-door.js'
 import { HELP, chooseHelpers, helpersNeeded, placeAt } from '../src/v2/town-help.js'
 
@@ -57,33 +57,23 @@ const stubPack = (have = {}, slots = 12) => {
   }
 }
 
-// -- season ----------------------------------------------------------------------------------------------
-const day = (y, m, d) => new Date(y, m - 1, d, 12).getTime()
-check(!inSeason(day(2026, 11, 30)), 'season: 30 November is out')
-check(inSeason(day(2026, 12, 1)), 'season: 1 December is in')
-check(inSeason(day(2026, 12, 25)), 'season: Christmas Day is in')
-check(inSeason(day(2027, 1, 6)), 'season: 6 January is in')
-check(!inSeason(day(2027, 1, 7)), 'season: 7 January is out')
-check(!inSeason(day(2026, 7, 4)), 'season: July is out')
-check(inSeason(day(2026, 7, 4), 1) && inSeason(day(2026, 7, 4), '1'), 'season: ?yule=1 forces it on in July')
-check(!inSeason(day(2026, 12, 25), 0) && !inSeason(day(2026, 12, 25), '0'), 'season: ?yule=0 forces it off at Christmas')
-check(throws(() => inSeason(day(2026, 12, 25), 2)) && throws(() => inSeason(NaN)), 'season: a bad override or date throws')
-
 // -- state -------------------------------------------------------------------------------------------------
-const base = { season: true, townTree: false, wreaths: 0, doors: 9, hasDeer: false, hasSleigh: false, hasFelled: false, hung: 0, lit: 0 }
-check(throws(() => yuleState({ ...base, hung: -1 })) && throws(() => yuleState({ ...base, townTree: 1 })) && throws(() => yuleState({ ...base, lit: undefined })), 'state: a missing, mistyped or negative field throws')
+const base = { townTree: false, wreaths: 0, doors: 9, hasDeer: false, hasSleigh: false, hasFelled: false, hung: 0, baubles: 0, candles: 0, gems: 0 }
+check(throws(() => yuleState({ ...base, hung: -1 })) && throws(() => yuleState({ ...base, townTree: 1 })) && throws(() => yuleState({ ...base, gems: undefined })), 'state: a missing, mistyped or negative field throws')
 check(wreathGoal(0) === 1 && wreathGoal(9) === 3 && wreathGoal(10) === 4, 'state: a town is asked for a third of its doors in wreaths, at least one')
 const STAGE_STATES = {
   deer: base,
   sleigh: { ...base, hasDeer: true },
   fell: { ...base, hasDeer: true, hasSleigh: true },
   haul: { ...base, hasDeer: true, hasSleigh: true, hasFelled: true },
-  ornaments: { ...base, townTree: true, hung: 1 },
-  candles: { ...base, townTree: true, hung: 5 },
-  merry: { ...base, townTree: true, hung: 5, lit: 2 },
+  ornaments: { ...base, townTree: true, hung: 9, baubles: 3, candles: 3, gems: 3 },
+  baubles: { ...base, townTree: true, hung: 12, baubles: 1, candles: 5, gems: 6 },
+  candles: { ...base, townTree: true, hung: 12, baubles: 6, candles: 0, gems: 6 },
+  gems: { ...base, townTree: true, hung: 14, baubles: 5, candles: 5, gems: 4 },
+  merry: { ...base, townTree: true, hung: 15, baubles: 5, candles: 5, gems: 5 },
 }
 for (const [stage, st] of Object.entries(STAGE_STATES)) check(treeStage(st) === stage, `stage: ${stage} is the tree stage of ${JSON.stringify(st)}`)
-check(stagesNow({ ...base, season: false }).length === 0, 'stage: no stage out of season')
+check(treeStage({ ...base, townTree: true, hung: 10, baubles: 2, candles: 2, gems: 6 }) === 'baubles', 'stage: a tree short of two kinds asks for the scarcer, baubles first on a tie')
 check(stagesNow(base)[0] === 'wreaths' && stagesNow({ ...base, wreaths: 3 })[0] === 'deer', 'stage: wreaths come first while doors lack them, and drop out once the goal is met')
 
 // -- every line fits and is voiced --------------------------------------------------------------------------
@@ -95,7 +85,7 @@ for (const [stage, a] of Object.entries(ADVICE)) {
 }
 for (const k of ['warm', 'curt', 'leaf']) for (const t of GENERAL[k]) all.push([`general.${k}`, t])
 for (const [k, set] of Object.entries(REMARKS)) {
-  for (const t of set.lines) all.push([`remark.${k}`, t.replace('{gem}', 'sapphire')])
+  for (const t of set.lines) all.push([`remark.${k}`, t.replace('{gem}', 'sapphire').replace('{thing}', 'candles')])
   check(set.lines.length >= 3, `lines: remark ${k} has at least three wordings`)
   check(moments.includes(set.moment), `lines: remark ${k} voices moment ${set.moment}`)
 }
@@ -142,13 +132,23 @@ const earlyLines = []
 for (const stage of ['deer', 'sleigh', 'fell', 'haul']) for (const m of mindsAll.slice(0, 120)) earlyLines.push(talk(m, STAGE_STATES[stage], new Rapport()).text)
 check(earlyLines.every((t) => !/baubles?|candles?|gems/i.test(t) || /wreath/i.test(t)), 'no line asks for ornaments while the town has no tree')
 
-// Season gates the chip and the lead.
+// The chip and the lead follow the Yule state, whatever the date.
 const sample = mindsAll[0]
 const off = new Conversation(sample, ctxFor(null), 0)
-check(off.yule() === null && !off.menu().some((c) => c.topic === 'talk:yule'), 'out of season: no Yule lead and no Yule chip')
+check(off.yule() === null && !off.menu().some((c) => c.topic === 'talk:yule'), 'with no Yule state: no Yule lead and no Yule chip')
 const on = new Conversation(sample, ctxFor(base), 0)
-check(on.yule() !== null && on.menu().some((c) => c.topic === 'talk:yule'), 'in season: a Yule lead and a Yule chip')
-check(throws(() => new Conversation(sample, ctxFor({ ...base, season: false }), 0)) && throws(() => new Conversation(sample, ctxFor({ ...base, hung: -2 }), 0)), 'ctx.yule out of season or malformed throws')
+check(on.yule() !== null && on.menu().some((c) => c.topic === 'talk:yule'), 'with a Yule state: a Yule lead and a Yule chip')
+check(throws(() => new Conversation(sample, ctxFor({ ...base, hung: -2 }), 0)), 'a malformed ctx.yule throws')
+
+// What townsfolk know: the sleigh, the deer, dressing the tree, the leafkin's baubles, candles and the wax.
+const says = (stage, re) => ADVICE[stage].warm.filter((t) => re.test(t)).length
+check(says('sleigh', /yeti/i) === ADVICE.sleigh.warm.length && says('sleigh', /shiny|gem|glitter/i) === ADVICE.sleigh.warm.length, 'knows: a yeti builds the sleigh, for something shiny')
+check(says('deer', /red-nosed/i) === ADVICE.deer.warm.length && says('deer', /pull/i) >= 3, 'knows: a tame red-nosed deer pulls the sleigh')
+check(says('ornaments', /gems/i) === ADVICE.ornaments.warm.length && says('ornaments', /candles/i) === ADVICE.ornaments.warm.length, 'knows: a tree is dressed with gems and candles')
+check(says('ornaments', /leafkin/i) === ADVICE.ornaments.warm.length && says('baubles', /leafkin|little folk/i) === ADVICE.baubles.warm.length && says('baubles', /only|nobody else|alone|cannot buy|to themselves/i) === ADVICE.baubles.warm.length, 'knows: baubles come from the leafkin alone')
+check(says('candles', /pot/i) >= 4 && says('candles', /wax/i) === ADVICE.candles.warm.length, 'knows: a candle is beeswax melted in a pot')
+const order = ADVICE.candles.warm.filter((t) => /smok/i.test(t))
+check(order.length >= 3 && order.every((t) => t.search(/smok/i) < t.search(/knock/i)), 'knows: smoke the bees out first, then knock the hive down', order.find((t) => t.search(/smok/i) > t.search(/knock/i)) ?? '')
 
 // Never the same wording twice running from one person, over many asks.
 let repeats = 0
@@ -172,12 +172,12 @@ const deal = baubleDeal('ruby')
 check(deal.id === 'bauble:ruby' && deal.take.ruby === 1 && deal.give.bauble === 1, 'the bauble deal is a gem for a bauble')
 check(throws(() => remark('baubleOffer', 0.1)) && throws(() => remark('nope', 0.1)), 'a remark with a missing slot or an unknown kind throws')
 
-// A leafkin trades a bauble for a gem in season only, and the pack ends up holding it.
+// A leafkin trades a bauble for a gem, Yule state or none (none in the village, where no Christmas world is built), and the pack ends up holding it.
 const peck = leaf[0]
 const gemPack = () => stubPack({ ruby: 1 })
-const inSeasonDeals = new Conversation(peck, ctxFor(base, new Rapport(), { pack: gemPack() }), 0)
+const townDeals = new Conversation(peck, ctxFor(base, new Rapport(), { pack: gemPack() }), 0)
 const outDeals = new Conversation(peck, ctxFor(null, new Rapport(), { pack: gemPack() }), 0)
-check(inSeasonDeals.menu().some((c) => c.topic === 'trade:take:bauble:ruby') && !outDeals.menu().some((c) => c.topic.startsWith('trade:take:bauble')), 'a leafkin offers a bauble for a ruby in season, never out of it')
+check([townDeals, outDeals].every((c) => c.menu().some((m) => m.topic === 'trade:take:bauble:ruby')), 'a leafkin offers a bauble for a ruby, in the village too')
 const bag = gemPack()
 const done = new Conversation(peck, ctxFor(base, new Rapport(), { pack: bag }), 0)
 done.say('trade:offer')
@@ -185,7 +185,11 @@ done.say('trade:take:bauble:ruby')
 check(bag.count('ruby') === 0 && bag.count('bauble') === 1, 'taking the deal swaps her ruby for a bauble')
 
 // Remarks.
-check(admiration(0, 0) === 'dim' && admiration(3, 0) === 'dim' && admiration(4, 0) === 'some' && admiration(9, 0) === 'some' && admiration(10, 0) === 'rich' && admiration(4, 1) === 'lit' && admiration(2, 3) === 'dim', 'admiration scales with what hangs and what burns')
+const adm = (hung, baubles, candles, gems) => { const a = admiration({ hung, baubles, candles, gems }); return a.kind + (a.vars.thing ? `:${a.vars.thing}` : '') }
+check(adm(0, 0, 0, 0) === 'bare' && adm(DRESS.bare - 1, 3, 3, 3) === 'bare' && adm(9, 9, 0, 0) === 'bare', 'admiration: under ten hung, it is glad of the tree but finds it bare')
+check(adm(10, 10, 0, 0) === 'wants:candles' && adm(12, 4, 4, 4) === 'wants:baubles' && adm(13, 5, 5, 3) === 'wants:gems' && adm(11, 6, 1, 4) === 'wants:candles', 'admiration: ten or more, it praises the tree and asks for the kind it is shortest of')
+check(adm(15, 5, 5, 5) === 'grand' && adm(30, 9, 8, 13) === 'grand', 'admiration: five of every kind, it marvels')
+check(remark('wants', 0.1, { thing: 'baubles' }).text.includes('baubles') && throws(() => remark('wants', 0.1)), 'the wants remark names the thing, and needs one')
 check(new Set(REMARKS.haul.lines.map((l, i) => remark('haul', (i + 0.5) / REMARKS.haul.lines.length).text)).size === REMARKS.haul.lines.length, 'a felled tree seen hauled has all its wordings reachable')
 check(REMARKS.haul.lines.every((l) => /help|hand|take|corner|coming|let me/i.test(l)), 'everyone seeing a hauled tree marvels and offers to help')
 

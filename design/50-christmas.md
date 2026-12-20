@@ -6,14 +6,14 @@ Townsfolk want their town decorated. She makes wreaths, tames a red-nosed deer, 
 
 | Question | Answer |
 |---|---|
-| Season | The talk and the town's wishes run 1 December to 6 January by the real date (`?yule=1` forces it, `?yule=0` stops it). Beehives, chopping, sleighs, skins and candles are always in the world. |
+| Season | None: the quest, the talk and every part of it stay in the game all year. |
 | Bees: shared far cards or a pool of their own | One small pool of their own, procedural cards with no texture, as `fireflies.js`. Every picture in the shared card pool is a layer of one array, so all are 128 px. |
 | Skins | One body, one draw, one texture read a pixel whatever the coat. See "Skins" below. |
 | Far cards of skins | One picture a species, so a far deer is plain until its mesh takes over. The card table holds 48 pictures (`MAX_PICTURES`, about 85 KB each, no draw): 36 at boot and up to 4 more for Christmas things. A picture per coat would want about 56. |
 | Rope | One InstancedMesh of 10 opaque quads an instance, turned to the midpoint of the eyes in the vertex shader. Opaque and centimetres wide, so it fills fewer pixels than a blended firefly. |
 | Two saves, one room | Every lasting thing carries a stamp and the newest stamp wins, whoever saved it. |
-| Baubles | In season any leafkin's trade offers one bauble for one gem of any kind (`talk/trade.js` `baubleDeal`), beside its usual deals; townsfolk point her to them. A 7 cm glass ball with a gold cap, drawn by code. Red in the hand; hung, one of five tints by its ornament id, so the same for everyone. Hangs as a gem does. |
-| Helpers | Players count first; villagers in sight fill the places left, up to three. |
+| Baubles | Any leafkin's trade, in their village, offers one bauble for one gem of any kind (`talk/trade.js` `baubleDeal`), beside its usual deals; townsfolk point her to them. A 7 cm glass ball with a gold cap, drawn by code. Red in the hand; hung, one of five tints by its ornament id, so the same for everyone. Hangs as a gem does. |
+| Helpers | A tree rises only with three at the tip (`RAISE.helpers`); fewer lift it a little and let it back. Players count first; villagers in sight fill the places left. |
 
 ## Lasting things (`src/v2/lasting.js`, relay `lasting`)
 
@@ -49,9 +49,9 @@ Pure logic is three-free and has its own `scripts/check-*.mjs`. Only the integra
 | `render/trees.js` | One tree in 1000 is 2 to 4 m over the ground with its hem near 1 m; a felled set left out of both replays of the tile stream; `plant` with a given look. |
 | `timber.js` | The trees down and up, her grip on one, others' grips, what a strike hits. |
 | `sleighs.js`, `render/sleighs.js` | Trailing 1.8 m behind a hand or 4 m behind a deer, the spring when too far back, tilt to the ground, cargo. Pulled into an obstacle it slides over or round it, whichever is the shorter way (stone 0.25 m high or less always over; a trunk or a body always round); one wider than 2.6 m it goes through. Stone is probed at points under the runners, trunks with discs (`STEM`), wide ones first, since a young pine is thinner than the gap between points. |
-| `render/wildlife.js`, `render/baked-puppet.js` | Skins, the red-nosed deer turning to the nearest small tree, the shy ones bolting from a harness. Wild animals keep 20 m from town buildings and below the snow line; pets (tame, shy, butt) go anywhere she does, so a harnessed deer can pull into town. |
-| `render/snowmen.js` | A yeti wanting a gem, turning three times, holding out a sleigh (clip `offer`, his alone: `SNOWMAN_CLIPS`). |
-| `talk/yule.js` | What townsfolk say and ask, stage by stage. A remark said unasked is worded by the shared clock, so every player reads the same one. |
+| `render/wildlife.js`, `render/baked-puppet.js` | Skins, the red-nosed deer turning to the nearest small tree, the shy ones bolting from a harness. Wild animals keep 20 m from town buildings and below the snow line; pets (tame, shy, butt) go anywhere she does, so a harnessed deer can pull into town. A pet waits where it stands while she is in a house or castle room (`indoors`) and is hers again when she comes back to it. |
+| `render/snowmen.js` | A yeti wanting a gem, turning three times, holding out a sleigh (clip `offer`, his alone: `SNOWMAN_CLIPS`). A yeti following her goes below the snow line but never into a town, so a town shakes it off. |
+| `talk/yule.js` | What townsfolk say and ask, stage by stage. A raised tree's praise has three tiers (`DRESS`): bare under 10 hung; then wanting whichever of baubles, candles and gems it has fewest of while any is under 5; then grand. A remark said unasked is worded by the shared clock, so every player reads the same one. |
 | `town-help.js`, `render/townsfolk.js` | Villagers coming to lift, marvel and thank. Each walks to a place at the tip and holds the `heave` clip (human clips) where its hands meet the rising tree; one that makes no headway for 3 s walks straight through what stops it. The healer is left out: its robe tears in `heave`. |
 | `wreaths-door.js` | Boughs cut with the knife, a wreath made of them, doors it hangs on. Hung ones are drawn by the ornaments' pool, a mesh to 40 m and a card to 400 m. |
 | `kettles.js` | House hearth pots and castle cauldrons, their wax and the candle afloat. |

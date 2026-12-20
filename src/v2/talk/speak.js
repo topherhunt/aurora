@@ -113,7 +113,7 @@ const pickBy = (r, list) => list[Math.min(list.length - 1, (r * list.length) | 0
 
 /** A conversation between her and one person: `menu()` lists the chips, `say(topic)` and `tell(belief)` return lines. */
 export class Conversation {
-  /** `ctx`: `{ world, rapport, quests (Map id -> quest), log (QuestLog), epoch, from: { x, z }, hour, known (Set of what she has heard of, from anyone: lore topics, and `person:<id>`), pack (count/freeLarge/add/remove/held), wants (the kind of her held item they want, or null), inWorkshop (the smith is at his forge), inShop (the alchemist is at his shop), armed (she holds a sword in a town), wronged (a glade she wronged, trust.js), yule (yule.js yuleState in season, else null), witness (the leafkin id who saw it, or null), trip (`{ to, arrived }` for one away from home: the town index they are bound for, and whether they have reached it; else null) }`, `from` where the speaker stands, `hour` the clock's 0..24. `salt` tells this talk from her others with them. */
+  /** `ctx`: `{ world, rapport, quests (Map id -> quest), log (QuestLog), epoch, from: { x, z }, hour, known (Set of what she has heard of, from anyone: lore topics, and `person:<id>`), pack (count/freeLarge/add/remove/held), wants (the kind of her held item they want, or null), inWorkshop (the smith is at his forge), inShop (the alchemist is at his shop), armed (she holds a sword in a town), wronged (a glade she wronged, trust.js), yule (yule.js yuleState, or null where no Christmas world is built), witness (the leafkin id who saw it, or null), trip (`{ to, arrived }` for one away from home: the town index they are bound for, and whether they have reached it; else null) }`, `from` where the speaker stands, `hour` the clock's 0..24. `salt` tells this talk from her others with them. */
   constructor(mind, ctx, salt = 0) {
     if (typeof ctx.hour !== 'number') throw new Error('Conversation: ctx.hour is required')
     for (const m of ['count', 'freeLarge', 'add', 'remove', 'held']) if (typeof ctx.pack?.[m] !== 'function') throw new Error(`Conversation: ctx.pack.${m} is required`)
@@ -121,7 +121,6 @@ export class Conversation {
     for (const k of ['inWorkshop', 'inShop', 'armed']) if (typeof ctx[k] !== 'boolean') throw new Error(`Conversation: ctx.${k} must be a boolean`)
     if (ctx.yule !== null) {
       yuleState(ctx.yule)
-      if (!ctx.yule.season) throw new Error('Conversation: ctx.yule must be null out of season')
     }
     if (typeof ctx.wronged !== 'boolean') throw new Error('Conversation: ctx.wronged must be a boolean')
     if (ctx.witness !== null && typeof ctx.witness !== 'string') throw new Error('Conversation: ctx.witness must be an id or null')
@@ -892,7 +891,7 @@ export class Conversation {
     if (arg === 'news') return this._gossip()
     if (arg === 'yule') {
       const line = this.yule()
-      if (line === null) throw new Error('Conversation: talk:yule out of season')
+      if (line === null) throw new Error('Conversation: talk:yule with no Yule state')
       return line
     }
     if (arg === 'needs') {
@@ -1003,7 +1002,7 @@ export class Conversation {
     return want === undefined || this.mind.traits.kindness > 0.75 ? null : want
   }
 
-  /** What they say of dressing the town for Yule, by the stage it is at and the steps they know (yule.js), or null out of season. */
+  /** What they say of dressing the town for Yule, by the stage it is at and the steps they know (yule.js), or null with no Yule state. */
   yule() {
     const st = this.ctx.yule
     if (st === null) return null

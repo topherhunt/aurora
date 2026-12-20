@@ -1,20 +1,10 @@
-// Yule in the towns (design/50-christmas.md): the season, the state the talk reads, and what townsfolk say at each stage of dressing the town. Three-free and deterministic; the conversation (speak.js) and the remarks (conversations.js) supply the roll and the freshness.
+// Yule in the towns (design/50-christmas.md): the state the talk reads, and what townsfolk say at each stage of dressing the town. Three-free and deterministic; the conversation (speak.js) and the remarks (conversations.js) supply the roll and the freshness.
 import { hash32 } from '../../sim/score.js'
 
-/** Season runs 1 December to 6 January inclusive by the player's local date; `override` is 1, 0 or null (`?yule=`). */
-export function inSeason(dateMs, override = null) {
-  if (override === 1 || override === '1') return true
-  if (override === 0 || override === '0') return false
-  if (override !== null) throw new Error(`yule: override must be 1, 0 or null, not ${override}`)
-  const d = new Date(dateMs)
-  if (Number.isNaN(d.getTime())) throw new Error(`yule: bad date ${dateMs}`)
-  return d.getMonth() === 11 || (d.getMonth() === 0 && d.getDate() <= 6)
-}
+const BOOLS = ['townTree', 'hasDeer', 'hasSleigh', 'hasFelled']
+const COUNTS = ['wreaths', 'doors', 'hung', 'baubles', 'candles', 'gems']
 
-const BOOLS = ['season', 'townTree', 'hasDeer', 'hasSleigh', 'hasFelled']
-const COUNTS = ['wreaths', 'doors', 'hung', 'lit']
-
-/** `state` checked: { season, townTree, wreaths, doors, hasDeer, hasSleigh, hasFelled, hung, lit }. Throws on anything else. */
+/** `state` checked: { townTree, wreaths, doors, hasDeer, hasSleigh, hasFelled, hung, baubles, candles, gems } (the last four what hangs on the town's tree: all, and by kind). Throws on anything else. */
 export function yuleState(state) {
   for (const k of BOOLS) if (typeof state?.[k] !== 'boolean') throw new Error(`yule: state.${k} must be a boolean`)
   for (const k of COUNTS) if (!Number.isInteger(state[k]) || state[k] < 0) throw new Error(`yule: state.${k} must be a count`)
@@ -24,18 +14,28 @@ export function yuleState(state) {
 /** Wreaths a town is asked for: a third of its doors, at least one. */
 export const wreathGoal = (doors) => Math.max(1, Math.ceil(doors / 3))
 
-export const STAGES = ['wreaths', 'deer', 'sleigh', 'fell', 'haul', 'ornaments', 'candles', 'merry']
+export const STAGES = ['wreaths', 'deer', 'sleigh', 'fell', 'haul', 'ornaments', 'baubles', 'candles', 'gems', 'merry']
 
-/** The tree stage `state` is at: 'deer', 'sleigh', 'fell', 'haul' while no tree stands near the square, then 'ornaments', 'candles', 'merry'. */
+/** A tree is bare under `bare` things hung, and fully dressed with `each` of every kind in DRESS_KINDS. */
+export const DRESS = { bare: 10, each: 5 }
+export const DRESS_KINDS = ['baubles', 'candles', 'gems']
+
+/** The kind a tree of `counts` ({ baubles, candles, gems }) is shortest of, while any is under DRESS.each; else null. */
+export function wanting(counts) {
+  let best = null
+  for (const k of DRESS_KINDS) if (counts[k] < DRESS.each && (best === null || counts[k] < counts[best])) best = k
+  return best
+}
+
+/** The tree stage `state` is at: 'deer', 'sleigh', 'fell', 'haul' while no tree stands near the square; then 'ornaments' while it is bare, the kind it wants ('baubles', 'candles', 'gems'), and 'merry'. */
 export function treeStage(state) {
   yuleState(state)
   if (!state.townTree) return state.hasFelled ? 'haul' : state.hasDeer ? (state.hasSleigh ? 'fell' : 'sleigh') : 'deer'
-  return state.hung < 3 ? 'ornaments' : state.lit === 0 ? 'candles' : 'merry'
+  return state.hung < DRESS.bare ? 'ornaments' : wanting(state) ?? 'merry'
 }
 
-/** Every stage worth speaking of now: the wreath stage while doors still lack one, and the tree stage. Empty out of season. */
+/** Every stage worth speaking of now: the wreath stage while doors still lack one, and the tree stage. */
 export function stagesNow(state) {
-  if (!state.season) return []
   const out = [treeStage(state)]
   if (state.wreaths < wreathGoal(state.doors)) out.unshift('wreaths')
   return out
@@ -48,7 +48,9 @@ const KNOWS = {
   fell: ['woodcutter', 'hunter', 'farmer'],
   haul: ['woodcutter', 'farmer', 'shepherd'],
   ornaments: ['innkeeper', 'alchemist', 'skald'],
+  baubles: ['innkeeper', 'trapper', 'herbalist'],
   candles: ['herbalist', 'healer', 'innkeeper', 'alchemist'],
+  gems: ['miner', 'blacksmith', 'alchemist'],
   wreaths: ['herbalist', 'woodcutter', 'farmer', 'innkeeper'],
   merry: [],
 }
@@ -77,18 +79,18 @@ export const ADVICE = {
   },
   deer: {
     warm: [
-      'We need a tree for the square, but nobody can haul one. Find a red-nosed deer. One in ten is born with it. Tame it.',
-      'Old stories say a red-nosed deer will pull a sleigh. Rare, one in ten. Find one and make a friend of it.',
-      'If you want a tree in the square, you want a red-nosed deer first. They are rare. Be kind and patient with it.',
-      'A deer with a red nose, that is what we need to haul the tree. One in ten, mind. Offer it a carrot.',
-      'The square wants a tree, but the haul is too much for us. A tame red-nosed deer could do it.',
+      'We need a tree for the square, and a sleigh to haul it. Only a tame red-nosed deer will pull one. One in ten has the nose.',
+      'Old stories say only a red-nosed deer will pull a sleigh. Rare, one in ten. Tame one, and a yeti will build the sleigh.',
+      'A tree for the square wants a sleigh, and a sleigh wants a tame red-nosed deer. A yeti makes sleighs, for something shiny.',
+      'A red-nosed deer, that is what pulls a sleigh. One in ten, mind. Offer it a carrot and be patient.',
+      'The square wants a tree, but the haul is too much for us. A tame red-nosed deer on a sleigh could do it.',
     ],
-    curt: ['No tree in the square. Find a red-nosed deer, tame it.', 'Need a red-nosed deer. One in ten. Go on.'],
-    leaf: ['Deer with red nose! One-in-ten! Tame it, pull big tree. Hee!', 'Big tree need red-nose deer. Rare-rare. Tikka go look!'],
+    curt: ['No tree in the square. Tame a red-nosed deer to pull a sleigh.', 'Need a red-nosed deer. One in ten. Go on.'],
+    leaf: ['Deer with red nose! One-in-ten! Tame it, pull sled. Hee!', 'Big tree need red-nose deer. Rare-rare. Tikka go look!'],
   },
   sleigh: {
     warm: [
-      'Good, a deer. Now it wants a sleigh. A yeti will build one, if you bring it something shiny.',
+      'Good, a deer. Now it wants a sleigh. Give a yeti something shiny and it will be so grateful it builds you one.',
       'The deer needs a sleigh. The yeti in the high snow makes them, for a shiny thing. A gem pleases it.',
       'A sleigh, that is the next step. Yetis are good with wood and fond of shiny things. Take it a gem.',
       'Your deer will want a sleigh behind it. Ask a yeti nicely, and bring something that glitters.',
@@ -118,30 +120,50 @@ export const ADVICE = {
   },
   ornaments: {
     warm: [
-      'The tree is up, bless you. Now it wants hanging with gems and baubles. Leafkin make lovely baubles.',
-      'It is a bare tree yet. Hang a gem or a bauble on it. The leafkin will make you a bauble for a gem.',
-      'A tree needs something to shine. Gems, baubles, anything pretty. Try the leafkin for baubles.',
-      'Look at it, so plain. Hang some gems on it. Leafkin baubles are the finest, if you can win one.',
-      'Trim the tree, will you? Gems hang well. For baubles, ask a leafkin and have a gem ready.',
+      'The tree is up, bless you. Now dress it. Gems hang well, and candles. The finest baubles only the leafkin make.',
+      'It is a bare tree yet. Hang gems and candles on it. Baubles too, if a leafkin will trade you one.',
+      'A tree needs things to shine. Gems, candles, baubles. The leafkin alone make baubles, for a gem.',
+      'Look at it, so plain. Hang some gems and candles on it. Leafkin baubles are the finest, if you can win one.',
+      'Trim the tree, will you? Gems hang well, candles better. For baubles, find the leafkin with a gem ready.',
     ],
-    curt: ['Tree needs gems and baubles. Leafkin make baubles.', 'Hang gems on the tree. Baubles too.'],
+    curt: ['Tree is bare. Gems and candles. Leafkin make baubles.', 'Hang gems on the tree. Candles too.'],
     leaf: ['Tree plain! Hang shiny! Leafkin make bauble for gem!', 'Gem on tree pretty. Bauble pretty-pretty! Trade?'],
+  },
+  baubles: {
+    warm: [
+      'It wants baubles. Only the leafkin make them. Eat an ink cap to shrink small enough for their door, and trade them a gem.',
+      'Baubles are the thing it lacks. You cannot buy them in town. The little folk trade one for a gem.',
+      'A few baubles would finish it. The leafkin keep that craft to themselves, but they love a gem.',
+      'More baubles, I say. The little leafkin folk make them, and nobody else. Take them gems.',
+    ],
+    curt: ['Needs baubles. Leafkin only. Trade them a gem.', 'Baubles. Ask the leafkin.'],
+    leaf: ['Need bauble! Only leafkin make. Bring gem, Tikka trade!', 'Bauble from leafkin, gem from you. Hee!'],
   },
   candles: {
     warm: [
-      'It wants candles now. Knock a beehive down with a stick or sword, and torch smoke will calm the bees.',
-      'Candles are made from beehives. Knock one down, smoke the bees with a torch, and drop it in a kettle over a fire.',
-      'For candles you want wax. A beehive in a kettle over a fire gives it, and a candle floats up.',
-      'Take the candle that floats up from the kettle, once the hive has melted. Smoke the bees first, mind.',
-      'Light it up with candles! Knock down a hive, calm the bees with torch smoke, melt it in a kettle.',
+      'It wants candles. Melt beeswax in a pot over a fire and a candle comes up. Wax you get from a beehive.',
+      'Candles come from beeswax. Find a hive, smoke the bees out with a torch, then knock it down once they have gone.',
+      'For candles you want wax. Smoke a hive with a torch first, then knock it down and melt it in a pot.',
+      'Wax comes from a beehive. Smoke the bees away with a torch, and only then knock it down. Melt it in a pot.',
+      'Light it up with candles! Beeswax in a pot over a fire. Get the wax by smoking out a hive, then knocking it down.',
     ],
-    curt: ['Tree needs candles. Hive in a kettle over a fire.', 'Candles from beehives. Smoke the bees first.'],
-    leaf: ['Candle from bee-house! Smoke bees, knock house, melt in pot. Light!', 'Bee wax make candle! Pot on fire, candle float-up. Tikka try!'],
+    curt: ['Needs candles. Melt beeswax in a pot.', 'Smoke out a hive, then knock it down. Wax in a pot.'],
+    leaf: ['Candle from bee-house! Smoke bees, then knock house, melt in pot. Light!', 'Bee wax make candle! Pot on fire, candle float-up. Tikka try!'],
+  },
+  gems: {
+    warm: [
+      'More gems would make it sparkle. The caves are full of them, if you can get them out of the rock.',
+      'It wants gems. There are veins of them deep in the caves.',
+      'A few more gems, and it would catch the light from every side. Try the caves.',
+      'Gems! It needs more gems. Down in the caves, they say, the walls glitter with them.',
+    ],
+    curt: ['Needs gems. Try the caves.', 'More gems. Caves.'],
+    leaf: ['More shiny stone! Deep-deep cave! Hee!', 'Gem in cave-wall. Tikka dig!'],
   },
   merry: {
     warm: [
-      'The tree is lovely. Hang more on it, if you have it. A tree can never be too bright.',
-      'Is it not the finest tree? More candles and more gems and it will be a sight from the hills.',
+      'The tree is a wonder. Hang more on it, if you have it. A tree can never be too bright.',
+      'Is it not the finest tree? It will be a sight from the hills.',
       'Thank you for the tree. Come back tomorrow, there is always something more to hang.',
       'What a Yule. Mind the candles, and a happy season to you.',
     ],
@@ -150,7 +172,7 @@ export const ADVICE = {
   },
 }
 
-const MOMENT = { wreaths: 'needs.yes', deer: 'talk.town', sleigh: 'answer.sure', fell: 'answer.sure', haul: 'talk.town', ornaments: 'needs.yes', candles: 'answer.sure', merry: 'mood.content' }
+const MOMENT = { wreaths: 'needs.yes', deer: 'talk.town', sleigh: 'answer.sure', fell: 'answer.sure', haul: 'talk.town', ornaments: 'needs.yes', baubles: 'answer.sure', candles: 'answer.sure', gems: 'answer.sure', merry: 'mood.content' }
 
 /** The wordings (list) and voice moment of `stage` for `mind` speaking in `tone` ('cheery', 'plain' or 'curt'). */
 export function adviceFor(stage, mind, tone) {
@@ -191,19 +213,19 @@ export const REMARKS = {
     lines: ['A wreath! Thank you, that is just the thing.', 'Oh, how lovely. It makes the door look warm.', 'That wreath suits it so well. Thank you.', 'A wreath for us? How kind you are.', 'It smells of pine. Thank you, friend.'],
     moment: 'give.thanks',
   },
-  // Admiration by how much hangs on the tree and how many candles burn.
-  dim: { lines: ['A nice start. It wants more hung on it.', 'It is a fine tree. A little bare, though.', 'It is standing, anyhow. Perhaps a few more gems?'], moment: 'mood.content' },
-  some: { lines: ['It is coming along. A gem here, a bauble there.', 'Now it begins to sparkle.', 'Lovely. Every one you hang makes it prettier.'], moment: 'mood.content' },
-  rich: { lines: ['Oh, look how it shines. So many gems!', 'It is quite a sight with all that on it.', 'Is that a bauble? And another! Splendid.'], moment: 'observe.marvel' },
-  lit: { lines: ['The candles! Oh, it is like a little star.', 'Look at it glow. Candles on the tree, how grand.', 'With the candles lit it is a miracle.', 'I could stand here all evening. All those candles.'], moment: 'observe.marvel' },
+  // Admiration (admiration()): glad of a bare tree, praising one that wants more {thing}, marvelling at one fully dressed.
+  bare: { lines: ['A tree in the square at last! It looks a little bare, though.', 'Our very own tree. It wants more hung on it, mind.', 'What a fine tree. Bare as a bone, but fine.', 'A Yule tree! Now it only needs dressing.'], moment: 'mood.content' },
+  wants: { lines: ['Oh, how pretty it is! It could do with more {thing}, though.', 'What a beauty. A few more {thing} and it would be perfect.', 'It is lovely, truly. If only it had more {thing}.', 'How it sparkles! More {thing} would finish it.'], moment: 'mood.content' },
+  grand: { lines: ['Look at it! I have never seen a tree so beautifully dressed.', 'Gems, candles, baubles. It is a marvel. Thank you.', 'It is like something out of a story. So beautiful.', 'I could stand here all evening. What a tree!'], moment: 'observe.marvel' },
   leaf: { lines: ['Big tree! Shiny-shiny! Hoola!', 'Pretty tree! Leafkin look-look!', 'Candle! Light! Hee-hee!'], moment: 'observe.marvel' },
   baubleOffer: { lines: ['{gem}! Shiny gem! Leafkin make bauble, trade?', 'Ooh, {gem}. Leafkin make bauble for {gem}! Yes?', '{gem} give, bauble get. Pretty for tree!'], moment: 'trade.offer' },
 }
 
-/** How a tree wears what hangs on it: 'dim' (under 4 hung), 'some' (under 10), 'rich', or 'lit' once any candle burns and at least 4 hang. */
-export function admiration(hung, lit) {
-  if (lit > 0 && hung >= 4) return 'lit'
-  return hung < 4 ? 'dim' : hung < 10 ? 'some' : 'rich'
+/** The remark a tree of `counts` ({ hung, baubles, candles, gems }) draws, `{ kind, vars }`: 'bare' under DRESS.bare hung, 'wants' with the {thing} it is shortest of, else 'grand'. */
+export function admiration(counts) {
+  if (counts.hung < DRESS.bare) return { kind: 'bare', vars: {} }
+  const thing = wanting(counts)
+  return thing === null ? { kind: 'grand', vars: {} } : { kind: 'wants', vars: { thing } }
 }
 
 /** Remark `{ text, moment }` of `kind` (a REMARKS key), wording rolled by `r` (0..1), `{gem}` filled from `vars`. */

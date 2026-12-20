@@ -31,7 +31,7 @@ export const SKINS = {
 }
 
 // The self-lit part of a coat (the red nose): its own colour times `night` after dark, scaled by the towns' window dial; `now` is the uniform the coats read.
-export const SKIN_GLOW = { night: 0.75, now: { value: 0 } }
+export const SKIN_GLOW = { night: 0.375, now: { value: 0 } }
 
 /** The glb name each species' skin strip is named for. */
 export const SKIN_FILES = { stag: 'moor-stag', fox: 'red-fox', hare: 'snow-hare' }

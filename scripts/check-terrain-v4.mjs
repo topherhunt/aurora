@@ -7,7 +7,7 @@ import { BAKE_DIR, loadIsland, loadStages } from '../src/v4/bake.js'
 import { toCm } from '../src/v4/codec.js'
 import { docOf } from '../src/v4/doc.js'
 import { COUNT } from '../src/v4/places.js'
-import { snowLine } from '../src/v4/waters.js'
+import { SNOW, snowLine } from '../src/v4/waters.js'
 import { VALLEY } from '../src/v4/shape.js'
 import { N, CELL, HALF, blur, cellAt, quantile, sample, slopeAt, xOf, zOf } from '../src/v4/grid.js'
 import { baseRaw, fineOf, windowTile } from '../src/v4/window.js'
@@ -100,9 +100,10 @@ export async function run() {
 
   console.log('lakes and snow')
   check(Math.abs(plan.lakes.length - plan.dryBowls) <= 1, `${plan.lakes.length} bowls hold lakes and ${plan.dryBowls} stay dry`)
-  let white = 0, ground = 0
-  for (let k = 0; k < N * N; k += 5) if (h[k] > 0 && !g.wet[k]) { ground++; if (h[k] > snowLine(plan.snow, xOf(k), zOf(k))) white++ }
-  check(plan.snow.peaks.length === 10 && Math.abs(white / ground - 0.35) < 0.01, `snow grows from ${plan.snow.peaks.length} peaks over ${((100 * white) / ground).toFixed(1)}% of the land`)
+  let white = 0, ground = 0, low = Infinity, high = 0
+  for (let k = 0; k < N * N; k += 5) if (h[k] > 0 && !g.wet[k]) { const l = snowLine(plan.snow, xOf(k), zOf(k)); ground++; low = Math.min(low, l); high = Math.max(high, l); if (h[k] > l) white++ }
+  const { base, top: peak } = plan.snow, floor = base * (1 - SNOW.down), roof = base + SNOW.up * (peak - base)
+  check(low > floor - 1 && low < floor + 3 && high < roof + 1 && high > roof - 3 && Math.abs(white / ground - SNOW.share) < 0.01, `the snowline runs from ${low.toFixed(0)} to ${high.toFixed(0)} m about ${base.toFixed(0)}, over ${((100 * white) / ground).toFixed(1)}% of the land`)
 
   console.log('places')
   for (const kind of Object.keys(COUNT)) if (kind !== 'snowy') check(plan[kind].length === COUNT[kind], `${plan[kind].length} ${kind}, the closest two ${nearest(plan[kind]).toFixed(0)} m apart`)

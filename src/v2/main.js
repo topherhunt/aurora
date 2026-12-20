@@ -4006,7 +4006,6 @@ function paintDropDial() {
 
 // How far off a tame red-nosed stag sees a small tree.
 const SMALL_TREE_M = 300
-const YULE = new URLSearchParams(location.search).get('yule')
 const _hand = new THREE.Vector3()
 const _block = {}
 const townDoors = (t) => townPlan.towns[t].buildings.map((_, i) => ({ key: `${t}:${i}`, t, i, ...townDoor(t, i) }))
@@ -4024,7 +4023,7 @@ function christmasWorld() {
   return {
     scene, store: lasting, items, cards: litterCards, renderer, trees, textures: propTextures, wildlife, snowmen, hands, townsfolk, townDoor,
     towns: townPlan ? townPlan.towns : [],
-    stick: STICK, stickTip: STICK_TIP, season: YULE, peers: netplay.peers, harm,
+    stick: STICK, stickTip: STICK_TIP, peers: netplay.peers, harm,
     patch: hemiPatch,
     patchTree: (m, cacheKey) => lighting.patch(m, { mode: 'vertex', cacheKey, torchFlat: true, liftAlbedo: TREE_LIFT }),
     patchRope: (m) => lighting.patch(m, { mode: 'vertex', cacheKey: 'v2-rope', torchFlat: true }),
@@ -4051,7 +4050,7 @@ function christmasWorld() {
     unloop: (voice) => sound.unloop(voice),
     pulse: questPulse,
     bestow: bestow,
-    remark: (kind, t, id, roll) => { if (conversations !== null) conversations.yuleRemark(kind, t, id, handsHead(), roll) },
+    remark: (kind, t, id, roll, vars) => { if (conversations !== null) conversations.yuleRemark(kind, t, id, handsHead(), roll, vars) },
   }
 }
 
@@ -7316,6 +7315,7 @@ async function buildRoom(room, at) {
   await bootStep('snowmen')
   snowmen = new Snowmen(scene, height, waterSurfaces, { seed, walk })
   snowmen.her = her
+  if (townPlan) { const plan = townPlan.towns; snowmen.inTown = (x, z) => plan.some((t) => Math.hypot(t.x - x, t.z - z) < t.radius) }
   for (const m of snowmen.materials) lighting.patch(m, { mode: 'vertex', cacheKey: 'v2-snowmen' })
   snowmen.ready.then(() => {
     if (build !== roomBuild) return
@@ -10575,6 +10575,7 @@ function stepOverworld(dt, now) {
   wildlife.blades = blades
   wildlife.foes = dragons ? dragons.grounded(dragonFoes) : dragonFoes
   wildlife.swimming = player.swimming
+  wildlife.indoors = indoors !== null || inCastle !== null
   wildlife.petters = pettersNow()
   ambush.group.visible = cave === null
   if (cave === null) ambush.follow(headTmp.x, headTmp.z, clock.seconds)

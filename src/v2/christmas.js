@@ -13,7 +13,7 @@ import { TRUNK_STRIDE } from './render/trees.js'
 import { SWORD } from './singe.js'
 import { HITCH, Sleighs, toWorld } from './sleighs.js'
 import { strHash } from './talk/speak.js'
-import { admiration, inSeason } from './talk/yule.js'
+import { admiration } from './talk/yule.js'
 import { Timber } from './timber.js'
 import { chooseHelpers, placeAt } from './town-help.js'
 import { BOUGHS_PER_WREATH, WREATH, canMake, doorFor, hangPlace, parseWreathId, wreathData, wreathId } from './wreaths-door.js'
@@ -80,7 +80,7 @@ export class Christmas {
    * @param w.play          (name, { at, gain, rate }) => a sound in the world, or with no `at` at her ear; `w.loop(name)` a LoopVoice or null before the sound is up; `w.unloop(voice)`
    * @param w.pulse         (key, strength, ms); `w.bestow(key, kind)` puts one in her free hand or pack, false with no room for it; `w.harm(hp, why)`
    * @param w.stick         the kind that is a stick or torch; `w.stickTip` its tip in its own frame
-   * @param w.remark        (kind, town, person id, vars) => a townsperson says a Yule remark; `w.season` `?yule=`'s value or null
+   * @param w.remark        (kind, town, person id, roll, vars) => a townsperson says a Yule remark
    */
   constructor(w) {
     this.w = w
@@ -676,8 +676,8 @@ export class Christmas {
   _folk(t) { return this.w.townsfolk.alive.get(t).life.all.filter((c) => !c.hidden && !c.missing && c.pose) }
 
   /** The grown person of town `t` nearest `at` within `reach` m says a remark, worded by the shared clock so that everyone there hears the same one. */
-  _say(kind, t, at, reach = 14) {
-    if (t === null || !this.season()) return false
+  _say(kind, t, at, reach = 14, vars = {}) {
+    if (t === null) return false
     let best = null, near = reach
     for (const c of this._folk(t)) {
       const d = Math.hypot(c.pose.x - at.x, c.pose.z - at.z)
@@ -685,15 +685,15 @@ export class Christmas {
     }
     if (best === null) return false
     this.remarkedAt = performance.now() / 1000
-    this.w.remark(kind, t, best.id, hash32(strHash(kind), t, best.id, Math.floor(this.w.store.now() / SAME_LINE_MS)) / 2 ** 32)
+    this.w.remark(kind, t, best.id, hash32(strHash(kind), t, best.id, Math.floor(this.w.store.now() / SAME_LINE_MS)) / 2 ** 32, vars)
     return true
   }
 
   _praise(key) {
     const t = this.timber.trees.get(key)
     if (performance.now() / 1000 - this.remarkedAt < REMARK_EVERY_S) return
-    const { hung, lit } = this.ornaments.countOn(key)
-    this._say(admiration(hung, lit), this._townAt(t.pose.x, t.pose.z), t.pose)
+    const { kind, vars } = admiration(this.ornaments.countOn(key))
+    this._say(kind, this._townAt(t.pose.x, t.pose.z), t.pose, 14, vars)
   }
 
   /** Villagers who see a tree dragged by its tip come and take hold of it; they leave once it is let go, or after admiring it stood up. */
@@ -782,8 +782,6 @@ export class Christmas {
     if ((pulled || this.timber.grips(t.key).length > 0) && this._say('haul', town, t.pose, 20)) t.marvelled = now
   }
 
-  season() { return inSeason(Date.now(), this.w.season) }
-
   /** talk/yule.js's state for town `t` (null out of towns), looked up once a second. */
   yule(t) {
     const now = performance.now()
@@ -800,9 +798,9 @@ export class Christmas {
     }
     this.w.store.each('w', (id) => { if (parseWreathId(id)[0] === t) wreaths++ })
     const state = {
-      season: this.season(), townTree: tree !== null, wreaths, doors: t === null ? 0 : this.w.doorCount(t),
+      townTree: tree !== null, wreaths, doors: t === null ? 0 : this.w.doorCount(t),
       hasDeer: this.w.wildlife.pets().some((p) => this.w.wildlife.coats.redNosed(p.key)), hasSleigh: this.sleighs.list().length > 0, hasFelled: felled,
-      hung: tree === null ? 0 : tree.hung, lit: tree === null ? 0 : tree.lit,
+      hung: tree === null ? 0 : tree.hung, baubles: tree === null ? 0 : tree.baubles, candles: tree === null ? 0 : tree.candles, gems: tree === null ? 0 : tree.gems,
     }
     this.yuleAt.set(t, { at: now, state })
     return state

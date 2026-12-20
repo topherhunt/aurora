@@ -11,7 +11,7 @@ Replaces the hand-edited height map that came from Skyrim (`public/world/height.
 1. **Massif and jitter.** Like pocket-game: a 3 km x 3 km island in the sea with a central cone massif twice the height of the Pocket one. Octaves of jitter, at Pocket's own amplitudes, are then applied to the height at each place, finer and finer, until it is a mountainscape.
 2. **Valley shaping.** Layer 1 makes valleys symmetrical to the peaks, like rugged V-shapes. Layer 2 smooths them into curves: valleys are gently raised so they are only 1/3 as deep as the mountains are tall, and their centres are raised more than their rims.
 3. **Lakes** in a random half of the bowls. No rivers for now.
-4. **Snowline.** Take the 10 highest peaks and centre a local snow region on each, growing downward and outward until snow covers 35% of the island.
+4. **Snowline.** A flat line halfway from the sea to the highest peak, moved by a cloud (Perlin) texture over the whole island, repeating at most four times: mid-grey leaves the line where it is, white brings it down by 20% of the way to the sea, black lifts it by 20% of the way to the peak. The flat line's height is then set so snow covers about 33% of the land. Some higher patches stay bare and green, some lower ones are snow-locked. Topher will tune the numbers after a look.
 5. **Places.** Villages, roads, labyrinths, castles, dragon roosts, leafkin village entrances and cave entrances. 35% of villages are above the snowline. About 15 towns, 8 castles, 20 cave entrances, 20 labyrinths, and at least 8 dragon roosts spread evenly round the island.
    - A hilltop may be flattened in a castle's footprint to make room for it.
    - A labyrinth gets a smoothed, gentle flattening, never a tabletop and never fully erasing the bumps and dips.
@@ -66,7 +66,8 @@ Once Topher approves the island it replaces the current world. Saves keep their 
 - **3 km x 3 km is the island's extent, not its land area.** Pocket's island spans 3.4 x 3.2 km and holds about 5 km² of land.
 - **Valley depth is measured from the surrounding ground's smoothed height** (blurred over about 200 m): ground above it is left alone, ground below it is raised.
 - **The other half of the bowls stay as dry hollows.** Very small dips do not count as bowls.
-- **The tree bands are measured by height**, from the local snowline up to the peak of that snow region.
+- **The tree bands are measured by height**, from the local snowline up to the highest peak.
+- **The cloud texture is three octaves of gradient noise, 900 m across at its broadest, never repeating,** and its levels are stretched so its darkest and lightest over the island are full black and white.
 - **5 leafkin entrances**, since no number was given.
 - **Dragon roosts are not part of "Show Graph" until their own tick box is on**, since the request does not list them.
 - **The cliffs take v6.1's shapes in grey rock and snow**, with no red canyon.
@@ -115,7 +116,7 @@ Tile figures are measured on Pocket's macro, seed 1, with Layer 2 approximated a
 | Cliffs | the fall line over 50 degrees is 14 m high in the middle, 33 m at the 90th percentile, 52 m at the 99th |
 | Valleys, before the cliffs | 0.32 as deep as the mountains are tall (0.65 before Layer 2) |
 | Lakes / dry bowls | 36 / 35 |
-| Snow | 35.0% of the land, from 10 peaks |
+| Snow | 33.0% of the land; the line runs 75-149 m about a base of 94 m |
 | Towns | 15, 5 of them in the snow, at least 386 m apart |
 | Castles / roosts | 8 at least 820 m apart / 8 at least 588 m apart; 95% of the land is within 670 m of a roost |
 | Caves / labyrinths / leafkin | 20 / 20 / 5, at least 306 / 274 / 905 m apart |

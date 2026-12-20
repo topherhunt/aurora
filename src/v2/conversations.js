@@ -58,7 +58,7 @@ export class Conversations {
    * SoundEngine once it is open, else null. `pack` is what she carries (main.js),
    * `roosts` the dragon roosts or null in a village (the deer town stands near one), and `wrongs` the glade she wronged:
    * `{ wronged(): boolean, witness(): villager id or null }`. `heard(p)` puts a point {x, y, z} where her ears hear it, in place.
-   * `hideouts` each town's (quests.js hideouts), or null in a village. `castle()` is the castle folk (render/castle-folk.js) or null. `yule(town)` is talk/yule.js's state for town index `town` (null for a village), or null out of season.
+   * `hideouts` each town's (quests.js hideouts), or null in a village. `castle()` is the castle folk (render/castle-folk.js) or null. `yule(town)` is talk/yule.js's state for town index `town` (null outside towns), or null where no Christmas world is built (a village).
    */
   constructor(scene, { seed, towns, townsfolk, villagers, villageSeed, known, rapport, log, upload, engine, pack, roosts, wrongs, heard, hideouts, castle, yule = () => null }) {
     this.yuleState = yule
@@ -163,16 +163,16 @@ export class Conversations {
     }
   }
 
-  /** The Yule state this talk reads: the town's in season, else null. */
+  /** The Yule state this talk reads: the town's, or null outside a town (or before the Christmas world is up). */
   _yule(p) {
     const st = this.yuleState(p.kind === 'town' ? p.t : null)
-    return st !== null && st.season ? yuleState(st) : null
+    return st !== null ? yuleState(st) : null
   }
 
   /** Townsperson `id` of alive town `t` says Yule remark `kind` (talk/yule.js REMARKS) unasked, in their own voice, worded by `roll` 0..1; nothing when they are not drawn near. */
-  yuleRemark(kind, t, id, head, roll) {
+  yuleRemark(kind, t, id, head, roll, vars) {
     const p = this._townsperson(t, id)
-    if (p !== null) this._remark(p, remark(kind, roll), head)
+    if (p !== null) this._remark(p, remark(kind, roll, vars), head)
   }
 
   /** The quests live now, rolled afresh each epoch but for a missing child she has taken on and not seen home: that one stays until she has. Returns the epoch. */

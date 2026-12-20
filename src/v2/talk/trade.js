@@ -67,15 +67,15 @@ export const wants = (mind, kind) => buys(mind).includes(kind)
 
 /**
  * Every deal `mind` offers, `{ id, take, give }`: what she hands over and what she gets, kind -> count. `stolen` is the
- * gem a thief will part with (rapport `sold` holds it once sold), or null; `yule` adds a leafkin's bauble for each gem.
+ * gem a thief will part with (rapport `sold` holds it once sold), or null. A leafkin also makes a bauble for each gem.
  */
-export function deals(mind, stolen = null, yule = false) {
+export function deals(mind, stolen = null) {
   const out = []
   if (mind.kind === 'leafkin') {
     out.push({ id: 'iron:jade', take: { jade: 1 }, give: { 'bog-iron': 3 } })
     for (const g of GEMS.slice(1)) out.push({ id: `iron:${g}`, take: { [g]: 1 }, give: { 'bog-iron': 2 } })
     for (const g of GEMS) out.push({ id: `lode:${g}`, take: { [g]: 1 }, give: { lodestone: 1 } })
-    if (yule) for (const g of GEMS) out.push(baubleDeal(g))
+    for (const g of GEMS) out.push(baubleDeal(g))
     out.push({ id: 'iron:coin', take: { coin: 20 }, give: { 'bog-iron': 1 } }, { id: 'lode:coin', take: { coin: 100 }, give: { lodestone: 1 } })
     return out
   }
@@ -168,7 +168,7 @@ export function dealsNow(conv) {
   // Rolled by the day, not the question, or the chip she presses would name a gem the answer no longer offers.
   const stolen = stolenGem(conv.mind, conv._daily('stolen'))
   const r = conv.ctx.rapport.get(conv.mind.id)
-  return deals(conv.mind, stolen !== null && !r.sold.has(stolen) ? stolen : null, conv.ctx.yule !== null)
+  return deals(conv.mind, stolen !== null && !r.sold.has(stolen) ? stolen : null)
 }
 
 /** Menu chips of the shop and trade, first in the menu: `[topic, path]`. */

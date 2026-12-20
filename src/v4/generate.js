@@ -43,7 +43,7 @@ export function generate({ seed, log = () => {} }) {
   tick('cliffs and peaks')
   const { lakes, wet, dry } = fillLakes(rock.h, seed)
   tick('lakes')
-  const snow = growSnow(rock.h, wet)
+  const snow = growSnow(rock.h, wet, seed)
   tick('snow')
   const { h: places, plan } = placeAll({ h: rock.h, rock: rock.mask, wet, snow, seed })
   tick('places')

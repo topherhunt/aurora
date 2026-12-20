@@ -302,7 +302,7 @@ const LIVE_MODES = new Set(['lure', 'flee', 'shy', 'tame', 'mad', 'look', 'hunt'
 export const MAD = { m: EAT.chanterelle.m, reach: 0.7, harm: 5, strikeS: 0.8, idleS: 1.2 }
 // A pet stag grown to `grown` times its wild size charges a grounded dragon within `m` m of it, up and down too (foes) and butts it once from MAD.reach body lengths for `hp`; a dragon that snaps back costs it `snap`. Not again for `againS`.
 export const BUTT = { grown: 2, m: 20, hp: 10, snap: 30, againS: 60 }
-// A pet lost to her (left past KEEP_UP.m, she swimming, place, a load, another room) waits where it was, wandering its score from there; her within `m` m and out of the water, it calls and is hers again.
+// A pet lost to her (left past KEEP_UP.m, she swimming or indoors, place, a load, another room) waits where it was, wandering its score from there; her within `m` m and out of the water, it calls and is hers again.
 export const LOST = { m: 10 }
 export const WAIT = 'wait'
 // Her size (sized) against an animal with a `flee` gait, within FLEE_M: above `look` of her full size it runs; at `look` or under it stops and looks at her for `lookS`, not again for `againS`.
@@ -525,8 +525,9 @@ export class Wildlife {
     this.leads = null
     // The creatures of the cave she is in ({ prey, curious, dread, spiders }, world `{ x, z }` lists, CAVE_FOX and CAVE_HARE), or null.
     this.cavers = null
-    // She is swimming (main.js): her pets will not follow her in.
+    // She is swimming, or indoors (a house or castle room, main.js): her pets will not follow her in, and wait where they stand.
     this.swimming = false
+    this.indoors = false
     // The cave walk the animal being stepped stands on, for seat; null on the overworld.
     this._in = null
     // Her feet's height in the cave, while hintY is at the floor of the animal being stepped.
@@ -1078,7 +1079,7 @@ export class Wildlife {
   /** A pet of hers waiting, awake within LOST.m of her on the overworld: it knows her, calls, and is hers again. */
   _found(s, now) {
     const c = s.slot
-    if (!this.lost.get(s.key).mine || c === null || c.live !== null || this.her === null || this.cave !== null || this.swimming) return false
+    if (!this.lost.get(s.key).mine || c === null || c.live !== null || this.her === null || this.cave !== null || this.swimming || this.indoors) return false
     const h = this._head
     if (Math.hypot(h.x - c.sx, h.z - c.sz) > LOST.m || Math.abs(h.y - c.y) > LOST.m) return false
     this._golive(c, 'tame', null, null, now)
@@ -2787,8 +2788,8 @@ export class Wildlife {
     // A game loaded or begun in the same place counts the animals already standing there.
     if (this.recount) for (const c of this.byKey.values()) if (Math.hypot(c.x - hx, c.z - hz) < c.spawn.card) this._countCoat(c)
     this.recount = false
-    // Past KEEP_UP.m on the overworld, or she swimming, a pet at her heel loses her and waits where it stands.
-    if (this.cave === null) for (const c of [...this.byKey.values()]) if (this._hers(c) && c.live.mode === 'tame' && (this.swimming || Math.hypot(hx - c.sx, hz - c.sz) > KEEP_UP.m)) this._lose(c, now)
+    // Past KEEP_UP.m on the overworld, or she swimming or indoors, a pet at her heel loses her and waits where it stands.
+    if (this.cave === null) for (const c of [...this.byKey.values()]) if (this._hers(c) && c.live.mode === 'tame' && (this.swimming || this.indoors || Math.hypot(hx - c.sx, hz - c.sz) > KEEP_UP.m)) this._lose(c, now)
     if (Math.hypot(hx - this.walkedX, hz - this.walkedZ) > WALK_M) {
       walkTiles(this.tiles, hx, hz, TILE, RADIUS, (tx, tz) => this._grow(tx, tz), (t) => this._leave(t), this.later)
       this.walkedX = hx
