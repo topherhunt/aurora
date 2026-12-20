@@ -104,6 +104,9 @@ const HARE = {
   piebald: ({ p, o, L }) => mix3(o, ramp(L, hex(0x4a2a10), hex(0x9a6a3a), hex(0xd8b890)), smooth(0.1, 0.25, patches(p, 4.5))),
 }
 
+// How much of a coat glows after dark at a body point, 0..1, for the coats that do.
+const GLOWS = { 'red-nose': ({ p, o }) => nosePad(p, o) * smooth(0.42, 0.3, lumOf(o)) }
+
 const PAINTERS = { stag: STAG, fox: FOX, hare: HARE }
 // A texel darker than this in the plain map is an eye or a hoof (or a black sock) and stays as it is, as do the stag's antlers and nose.
 const KEEP_BELOW = 0.1
@@ -115,14 +118,14 @@ export function paintStrip(species) {
   const tm = texelMap(body, PAINT_PX)
   const { map } = body
   if (map.w !== PAINT_PX) throw new Error(`skins: ${species} map is ${map.w} px, painted at ${PAINT_PX}`)
-  const strip = new Uint8Array(SKIN_PX * SKIN_PX * names.length * 3)
-  const full = new Float32Array(PAINT_PX * PAINT_PX * 3)
+  const strip = new Uint8Array(SKIN_PX * SKIN_PX * names.length * 4)
+  const full = new Float32Array(PAINT_PX * PAINT_PX * 4)
   names.forEach((name, layer) => {
     const paint = PAINTERS[species][name]
     if (!paint) throw new Error(`skins: no painter for ${species} ${name}`)
     for (let i = 0; i < PAINT_PX * PAINT_PX; i++) {
       const o = [map.rgb[i * 3] / 255, map.rgb[i * 3 + 1] / 255, map.rgb[i * 3 + 2] / 255]
-      let out = o
+      let out = o, glow = 0
       if (tm.cover[i] >= 0) {
         const p = [tm.P[i * 3], tm.P[i * 3 + 1], tm.P[i * 3 + 2]], n = [tm.N[i * 3], tm.N[i * 3 + 1], tm.N[i * 3 + 2]]
         const L = clamp(lumOf(o) / 0.55 * 0.5)
@@ -130,18 +133,19 @@ export function paintStrip(species) {
         const bare = species === 'stag' ? (p[1] > 0.8 && p[0] > 0.05 ? 1 : nosePad(p, o)) : 0
         const keep = (1 - bare) * smooth(KEEP_BELOW * 0.6, KEEP_BELOW * 1.4, lumOf(o))
         // The red nose is painted on the bare skin itself, nostrils and all.
+        if (GLOWS[name]) glow = GLOWS[name]({ p, o })
         out = name === 'red-nose' ? painted : mix3(o, painted, keep)
       }
-      full[i * 3] = out[0]; full[i * 3 + 1] = out[1]; full[i * 3 + 2] = out[2]
+      full[i * 4] = out[0]; full[i * 4 + 1] = out[1]; full[i * 4 + 2] = out[2]; full[i * 4 + 3] = 1 - glow / 2
     }
     const f = PAINT_PX / SKIN_PX
-    for (let y = 0; y < SKIN_PX; y++) for (let x = 0; x < SKIN_PX; x++) for (let k = 0; k < 3; k++) {
+    for (let y = 0; y < SKIN_PX; y++) for (let x = 0; x < SKIN_PX; x++) for (let k = 0; k < 4; k++) {
       let s = 0
-      for (let dy = 0; dy < f; dy++) for (let dx = 0; dx < f; dx++) s += full[((y * f + dy) * PAINT_PX + x * f + dx) * 3 + k]
-      strip[((layer * SKIN_PX + y) * SKIN_PX + x) * 3 + k] = Math.round(clamp(s / (f * f)) * 255)
+      for (let dy = 0; dy < f; dy++) for (let dx = 0; dx < f; dx++) s += full[((y * f + dy) * PAINT_PX + x * f + dx) * 4 + k]
+      strip[((layer * SKIN_PX + y) * SKIN_PX + x) * 4 + k] = Math.round(clamp(s / (f * f)) * 255)
     }
   })
-  return { w: SKIN_PX, h: SKIN_PX * names.length, rgb: strip, names }
+  return { w: SKIN_PX, h: SKIN_PX * names.length, rgba: strip, names }
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
@@ -150,7 +154,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   mkdirSync(join(root, 'public', 'creatures', 'skins'), { recursive: true })
   for (const sp of species) {
     const s = paintStrip(sp)
-    writeWebp(join(root, 'public', 'creatures', 'skins', `${SKIN_FILES[sp]}.webp`), s.w, s.h, s.rgb, 85)
+    writeWebp(join(root, 'public', 'creatures', 'skins', `${SKIN_FILES[sp]}.webp`), s.w, s.h, s.rgba, 85)
     console.log(sp, s.names.length, 'layers')
   }
 }

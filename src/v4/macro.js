@@ -1,11 +1,11 @@
-// Layer 1: a central cone in the sea under octaves of jitter, finer and finer (pocket-game src/v16/world.js `macro`, number for number).
+// Layer 1: a central cone in the sea under octaves of jitter, finer and finer (pocket-game src/v16/world.js `macro`, with the cone twice as tall).
 // The jitter runs on under the sea, so the coast is wherever the land crosses y = 0.
 import { noise2, lerp, smoothstep } from './noise.js'
 
 const HALF = 2300 // the massif's own square; past it there is only open sea bed
 const R0 = 1150 // mean metres from the centre to where the bare cone meets the sea
 const OCT = [[820, 210], [410, 120], [205, 55], [102, 20], [51, 7], [25.6, 3.2], [12.8, 1.6], [6.4, 0.8]] // [metres from one bump to the next, height]; finer bumps are the runtime's (src/v3/fine.js)
-const PEAK = 150 // the bare cone's height
+const PEAK = 300 // the bare cone's height, twice Pocket's
 const APRON = 0.35 // how far up the cone (0 the sea, 1 the centre) its foot is bent down to lowland
 const SHELF = [6, 30, 120, 1 / 9], DEEP = 40 // the sea bed: a shelf [depth, the run it is reached in, its width, the slope it leaves by] falling toward DEEP below it
 const OUT = [400, 900, 250, 0.8] // the jitter fades over [0] m of sea, or where it stands taller holds at [3] of itself to [2] m out and is gone by [1]

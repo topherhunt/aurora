@@ -294,11 +294,11 @@ export class WalkSurface {
   /**
    * The tree trunk or body (addBody) standing on (x, z) as its padded footprint
    * {x, z, r}, or null; a body that is `skip` is passed over. Player slides
-   * around it; the teleport arc stops at it.
+   * around it; the teleport arc stops at it. `pad` is hers unless given.
    */
-  obstacleAt(x, z, out, skip = null) {
-    if (this.trees.trunkAt(x, z, this.trunkPad, out)) return out
-    for (const layer of this.bodies) if (layer.bodyAt(x, z, this.trunkPad, out, skip)) return out
+  obstacleAt(x, z, out, skip = null, pad = this.trunkPad) {
+    if (this.trees.trunkAt(x, z, pad, out)) return out
+    for (const layer of this.bodies) if (layer.bodyAt(x, z, pad, out, skip)) return out
     return null
   }
 }

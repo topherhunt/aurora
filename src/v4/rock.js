@@ -4,13 +4,14 @@ import { N, HALF, CELL, blur, quantile, sample, xOf, zOf } from './grid.js'
 
 // Per region: `from`, the score a cell must reach to be rock; `wall`, the cliff at a mass's edge, metres [least, more]; `sheer`, the share of that edge with a cliff and not a slope; `step`, how far (m) neighbouring cells of one mass stand apart; `chips`, the gain on the broken facets; `blocks`, how far its faces break into ledged blocks.
 export const STYLE = {
-  crags: { from: 0.36, wall: [5, 16], sheer: 0.65, step: 5, chips: 0.8, blocks: 0.9 },
-  alps: { from: -0.08, wall: [8, 24], sheer: 0.6, step: 0, chips: 1.1, blocks: 0.35 },
-  mesas: { from: 0.12, wall: [0, 0], sheer: 1, step: 13, chips: 0.25, blocks: 1 },
+  crags: { from: 0.36, wall: [3, 8], sheer: 0.45, step: 3, chips: 0.65, blocks: 0.9 },
+  alps: { from: -0.08, wall: [4, 12], sheer: 0.4, step: 0, chips: 1.1, blocks: 0.35 },
+  mesas: { from: 0.12, wall: [0, 0], sheer: 0.55, step: 6, chips: 0.4, blocks: 1 },
 }
 const KINDS = Object.keys(STYLE)
 // The patches of alps and mesas: how many, their radii, how far apart and how high (m, the broad floor's) they may lie. The first alps are the massif's own heart; what is in no patch is crags.
-const PATCH = { alps: { count: 4, r: [230, 330], floor: [25, 400] }, mesas: { count: 4, r: [210, 310], floor: [12, 110] }, heart: 520, apart: 1.15, edge: 60 }
+const PATCH = { alps: { count: 4, r: [230, 330], floor: [25, 700] }, mesas: { count: 4, r: [210, 310], floor: [12, 200] }, heart: 520, apart: 1.15, edge: 60 }
+const STEEP = { way: 0.82, cliff: 2.7, wander: 0.15, ledge: 36, fine: [0.45, 1] } // the most a mass climbs to the metre where its edge has no cliff (the ways up: she can walk 50 degrees, 1.19) and where it has one, give or take `wander`; metres of height from one ledge to the next; and the gain of the small facets laid on each
 const SITES = 52 // metres between the cells a mass is made of
 const CHIPS = [[44, 17], [19, 7.5], [8, 2.8]] // [metres across, height] of the broken facets
 const BLOCKS = [[30, 0.5], [14, 0.6], [7, 0.55]] // [metres across, share]: each block of a face goes that share of the way to the height at its own middle, so ledges cross the slope
@@ -75,6 +76,15 @@ function depthOf(mark) {
   return d
 }
 
+/** Lowers `h` until no texel climbs more than `tan` (0: any) to the metre over a neighbour, as scree settles. */
+function settle(h, tan) {
+  const D = CELL * Math.SQRT2
+  for (let round = 0; round < 3; round++) {
+    for (let k = N + 1; k < h.length - N - 1; k++) if (tan[k] > 0) h[k] = Math.min(h[k], Math.min(h[k - 1], h[k - N]) + CELL * tan[k], Math.min(h[k - N - 1], h[k - N + 1]) + D * tan[k])
+    for (let k = h.length - N - 2; k > N; k--) if (tan[k] > 0) h[k] = Math.min(h[k], Math.min(h[k + 1], h[k + N]) + CELL * tan[k], Math.min(h[k + N + 1], h[k + N - 1]) + D * tan[k])
+  }
+}
+
 /** The cells of rock and the land raised on them. `open` (0..1) marks the eased regions, where none stands. */
 export function raiseRock(floor, open, seed) {
   const S = seed * 1000 + 400, broad = blur(floor.map((v) => Math.max(v, 0)), 90), near = blur(floor, 14), spots = patches(broad, seed)
@@ -116,7 +126,7 @@ export function raiseRock(floor, open, seed) {
     }
     own[k] = me; other[k] = far; edge[k] = e1; seam[k] = s1; mark[k] = rock[me]
   }
-  const deep = depthOf(mark), out = Float32Array.from(floor), mask = new Float32Array(N * N), broken = new Float32Array(N * N)
+  const deep = depthOf(mark), out = Float32Array.from(floor), mask = new Float32Array(N * N), broken = new Float32Array(N * N), tan = new Float32Array(N * N), small = new Float32Array(N * N)
 
   for (let k = 0; k < N * N; k++) {
     if (own[k] < 0 || (!mark[k] && edge[k] > 34)) continue
@@ -124,28 +134,41 @@ export function raiseRock(floor, open, seed) {
     // How far inside the mass, its line broken by creased flutes, bulges and blocks: clefts and buttresses.
     const from = mark[k] ? lerp(edge[k], Math.max(deep[k], edge[k]), smoothstep(8, 24, deep[k])) : -edge[k]
     const c = from + 3.2 * noise2(x / 27, z / 27, S + 9) + 2.6 * (0.6 - 2.2 * Math.abs(noise2(x / 12, z / 12, S + 10))) + 2 * chips(x / 9, z / 9, S + 11), inner = Math.max(from, 0)
-    const rough = 0.5 + 0.5 * noise2(x / 60, z / 60, S + 12), cut = smoothstep(-0.12, 0.12, mix((s) => s.sheer) - 0.5 + 0.9 * noise2(x / 75, z / 75, S + 13))
+    const rough = 0.5 + 0.5 * noise2(x / 60, z / 60, S + 12), cut = smoothstep(-0.35, 0.35, mix((s) => s.sheer) - 0.5 + 0.9 * noise2(x / 75, z / 75, S + 13))
     // Mesas are capped, each cell at its own height; their cliff is all of that.
     const step = (id) => mix((s) => s.step) * (rank[id] * 2 - 1), shelf = lerp(step(own[k]), 0.5 * (step(own[k]) + step(other[k])), 1 - smoothstep(0, 1.6, seam[k]))
-    const cap = r.mesas > 0 ? r.mesas * (30 + 22 * noise2(x / 190, z / 190, S + 14)) : 0
+    const cap = r.mesas > 0 ? r.mesas * (16 + 11 * noise2(x / 190, z / 190, S + 14)) : 0
     const wall = cut * (mix((s) => s.wall[0] + s.wall[1] * rough * rough * 1.6) + cap), talus = 0.25 * wall, reach = talus / 0.7
     let rise = talus * smoothstep(-reach, 0, c)
     if (c > 0) {
       // The cliff in two tiers, the upper set back by what this stretch gives it, then the slopes above.
       const lower = 0.45 + 0.4 * noise2(x / 50, z / 50, S + 15), back = 3 + 9 * (0.5 + 0.5 * noise2(x / 33, z / 33, S + 16))
       rise += (wall - talus) * (lower * smoothstep(0, 4.5, c) + (1 - lower) * smoothstep(back, back + 4.5, c))
-      const alp = (105 * (1 - Math.exp(-inner / 80)) + 0.35 * Math.min(inner, 60)) * (0.1 + 1.65 * ridged(x / 170, z / 170, S + 17, 3)), crag = Math.min(0.7 * inner, 44) * (0.35 + 0.95 * ridged(x / 150, z / 150, S + 18, 3))
-      rise += r.alps * alp * (1 - 0.35 * smoothstep(120, 230, floor[k])) + r.crags * crag + r.mesas * (0.06 * Math.min(c, 60)) + shelf * smoothstep(2, 14, c)
+      const alp = (72 * (1 - Math.exp(-inner / 80)) + 0.2 * Math.min(inner, 60)) * (2.3 * ridged(x / 170, z / 170, S + 17, 3) ** 1.25), crag = Math.min(0.45 * inner, 26) * (0.35 + 0.95 * ridged(x / 150, z / 150, S + 18, 3))
+      rise += (r.alps * alp * (1 - 0.35 * smoothstep(240, 420, floor[k])) + r.crags * crag) + r.mesas * (0.06 * Math.min(c, 60)) + shelf * smoothstep(2, 14, c)
       let facets = 0
-      for (let o = 0; o < CHIPS.length; o++) facets += CHIPS[o][1] * (chips(x / CHIPS[o][0], z / CHIPS[o][0], S + 20 + o) + 0.2)
-      rise += mix((s) => s.chips) * facets * smoothstep(1, 24, c)
+      for (let o = 1; o < CHIPS.length; o++) facets += CHIPS[o][1] * (chips(x / CHIPS[o][0], z / CHIPS[o][0], S + 20 + o) + 0.2)
+      const gain = mix((s) => s.chips) * smoothstep(1, 24, c)
+      rise += gain * CHIPS[0][1] * (chips(x / CHIPS[0][0], z / CHIPS[0][0], S + 20) + 0.2)
+      small[k] = gain * facets
     }
     const clear = 1 - smoothstep(0.35, 0.8, open[k])
     out[k] = floor[k] + rise * clear * smoothstep(0, 3, floor[k])
     mask[k] = clear * smoothstep(-2, 2, c)
     broken[k] = mask[k] * mix((s) => s.blocks)
+    if (mask[k] > 0) {
+      tan[k] = lerp(STEEP.way, STEEP.cliff, cut ** 3) + STEEP.wander * noise2(x / 22, z / 22, S + 19)
+      small[k] *= clear * lerp(...STEEP.fine, cut * cut)
+    }
   }
   breakBlocks(out, broken, S + 30)
+  // Long faces are parted by sloping ledges, at heights that wander along them.
+  for (let k = 0; k < N * N; k++) if (tan[k] > STEEP.way) {
+    const x = xOf(k), z = zOf(k), u = (out[k] + 22 * noise2(x / 60, z / 60, S + 26) + 7 * noise2(x / 18, z / 18, S + 27)) / STEEP.ledge, f = Math.abs(u - Math.floor(u) - 0.5) * 2
+    tan[k] = lerp(STEEP.way, tan[k], smoothstep(0.3, 0.5, f))
+  }
+  settle(out, tan)
+  for (let k = 0; k < N * N; k++) out[k] += small[k]
   let land = 0, held = 0
   for (let k = 0; k < N * N; k += 3) if (floor[k] > 0) { land++; if (mask[k] > 0.5) held++ }
   return { h: out, mask, spots, share: held / land }

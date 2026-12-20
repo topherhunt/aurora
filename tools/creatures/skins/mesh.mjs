@@ -33,13 +33,13 @@ export function readWebp(path) {
   } finally { rmSync(dir, { recursive: true }) }
 }
 
-/** `rgb` (w x h x 3) as a WebP at `path`. */
-export function writeWebp(path, w, h, rgb, quality = 88) {
+/** `rgba` (w x h x 4) as a WebP at `path`, its alpha lossless. */
+export function writeWebp(path, w, h, rgba, quality = 88) {
   const dir = mkdtempSync(join(tmpdir(), 'skinpaint-'))
   try {
-    const src = join(dir, 'a.ppm')
-    const head = Buffer.from(`P6\n${w} ${h}\n255\n`)
-    execFileSync('/bin/sh', ['-c', 'cat > "$0"', src], { input: Buffer.concat([head, Buffer.from(rgb.buffer, rgb.byteOffset, rgb.length)]), stdio: ['pipe', 'pipe', 'pipe'] })
+    const src = join(dir, 'a.pam')
+    const head = Buffer.from(`P7\nWIDTH ${w}\nHEIGHT ${h}\nDEPTH 4\nMAXVAL 255\nTUPLTYPE RGB_ALPHA\nENDHDR\n`)
+    execFileSync('/bin/sh', ['-c', 'cat > "$0"', src], { input: Buffer.concat([head, Buffer.from(rgba.buffer, rgba.byteOffset, rgba.length)]), stdio: ['pipe', 'pipe', 'pipe'] })
     execFileSync('/opt/homebrew/bin/cwebp', ['-q', String(quality), '-m', '6', src, '-o', path], { stdio: 'pipe' })
   } finally { rmSync(dir, { recursive: true }) }
 }

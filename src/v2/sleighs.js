@@ -41,10 +41,12 @@ const TAU_YAWRATE_S = 0.15
 const FACE_MIN = 0.2
 const TURN_MIN_DIST_M = 0.9
 
-// Its body as the points asked for obstacles, in its frame: close enough together that no trunk falls between two.
+// Its body as the points asked for stone, in its frame.
 const BODY_X = [-0.45, 0, 0.45]
 const BODY_Z = [1.05, 0.55, 0, -0.55, -1.05]
 const ROW_M = 0.5
+// And for trunks, however thin: the discs of STEM.pad about its points, in rows STEM.row apart, leave no gap between them. The wide discs, far fewer, cover those, and where none of them finds a trunk there is none.
+const STEM = { x: [-0.25, 0.25], long: 0.85, row: 0.425, pad: 0.35, wide: 1, wideRow: 1.2 }
 // How far in front it feels for an obstacle, and how far it looks to judge the way over against the way round: past a big boulder.
 const AHEAD_M = 0.5
 const LOOK_M = 3.5
@@ -56,6 +58,9 @@ const DODGE_MIN_MPS = 1.2
 const DODGE_PER_MPS = 1.1
 const TAU_DODGE_S = 0.12
 const REST_SPEED = 0.15
+// With nothing in its way it looks ahead every this many steps (at V_MAX it goes less than AHEAD_M between), and standing still it feels its ground every this many.
+const LOOK_STEPS = 3
+const REST_STEPS = 60
 const EASE_OUT_MPS = 2
 const FREE_RING_M = 0.4
 const FREE_RINGS = 20
@@ -129,16 +134,17 @@ export class Sleighs {
   /**
    * store: { get, set, each, on } (lasting.js). playerId: this client's id.
    * groundAt(x, z) -> y of the bare ground. topAt(x, z, y) -> y of the ground or of the highest stone on it a thing at
-   * height y could climb. wallAt(x, z, y) -> whether what stands there cannot be climbed from y: a trunk, a tall stone.
+   * height y could climb. wallAt(x, z, y) -> whether the stone there cannot be climbed from y.
+   * stemAt(x, z, pad) -> whether a trunk, or anyone's body, stands within `pad` of there.
    * present(pulledBy) -> bool.
    * leadOf(pulledBy, hand) -> { x, y, z } | null (hand is the local rein hand or null).
    * ownsDeer(deerKey) -> bool. snowAt(x, z) -> bool.
    */
-  constructor({ store, playerId, groundAt, topAt, wallAt, present, leadOf, ownsDeer, snowAt }) {
-    for (const [k, v] of Object.entries({ store, playerId, groundAt, topAt, wallAt, present, leadOf, ownsDeer, snowAt })) {
+  constructor({ store, playerId, groundAt, topAt, wallAt, stemAt, present, leadOf, ownsDeer, snowAt }) {
+    for (const [k, v] of Object.entries({ store, playerId, groundAt, topAt, wallAt, stemAt, present, leadOf, ownsDeer, snowAt })) {
       if (!v) throw new Error(`Sleighs: ${k} is required`)
     }
-    Object.assign(this, { store, me: playerId, groundAt, topAt, wallAt, present, leadOf, ownsDeer, snowAt })
+    Object.assign(this, { store, me: playerId, groundAt, topAt, wallAt, stemAt, present, leadOf, ownsDeer, snowAt })
     this.known = new Map()
     this.sleighs = new Map()
     this.myRein = null
@@ -211,7 +217,7 @@ export class Sleighs {
       d: { x, y, z, yaw, pitch, roll },
       target: { x, y, z, yaw, pitch, roll },
       vel: { x: 0, z: 0 }, leadVel: { x: 0, z: 0 }, recvAt: this.clock,
-      lastLead: null, dodge: null, slide: 0, settle: 0, wroteAt: -1, moving: false,
+      lastLead: null, dodge: null, slide: 0, steps: 0, settle: 0, wroteAt: -1, moving: false,
       boinging: false, boing: 0, speedNow: 0,
       matrix: new Array(16),
     }
@@ -534,6 +540,7 @@ export class Sleighs {
     const yaw0 = s.yaw
     s.yaw = wrap(s.yaw + s.yawRate * dt)
     const ym = yaw0 + wrap(s.yaw - yaw0) / 2
+    if (s.speed === 0 && sl.groundInit && !sl.moving && ++sl.steps % REST_STEPS !== 0) return
     const ahead = s.speed > REST_SPEED ? this._meet(sl, err, dt) : 1
     s.x += Math.sin(ym) * s.speed * ahead * dt
     s.z += Math.cos(ym) * s.speed * ahead * dt
@@ -543,6 +550,7 @@ export class Sleighs {
 
   /** What its body would meet at (x, z), and as far as `ahead` m in front of it: Infinity for a wall, else the metres of stone it would have to climb. */
   _rise(s, x, z, ahead = 0) {
+    if (this._stem(s, x, z, ahead)) return Infinity
     const cy = Math.cos(s.yaw), sy = Math.sin(s.yaw), up = Math.sin(s.pitch), side = Math.sin(s.roll)
     let rise = 0
     for (let i = -Math.round(ahead / ROW_M); i < BODY_Z.length; i++) {
@@ -557,12 +565,25 @@ export class Sleighs {
     return rise
   }
 
+  /** Whether a trunk stands in its body at (x, z), or as far as `ahead` m in front of it. */
+  _stem(s, x, z, ahead) {
+    const cy = Math.cos(s.yaw), sy = Math.sin(s.yaw), front = STEM.long + Math.ceil(ahead / STEM.row) * STEM.row
+    let any = false
+    for (let lz = -STEM.wideRow / 2; lz - STEM.wideRow / 2 < front + STEM.pad && !any; lz += STEM.wideRow) any = this.stemAt(x + sy * lz, z + cy * lz, STEM.wide)
+    if (!any) return false
+    for (let lz = -STEM.long; lz < front + 0.01; lz += STEM.row) {
+      for (const lx of STEM.x) if (this.stemAt(x + sy * lz + cy * lx, z + cy * lz - sy * lx, STEM.pad)) return true
+    }
+    return false
+  }
+
   /**
    * An obstacle in front: over it, or round it by whichever side is nearer, if that is less far than the climb. The choice
    * holds until it is past. Slides it sideways and returns how much of its forward step it may take (0 while it would go in).
    */
   _meet(sl, err, dt) {
     const s = sl.s
+    if (sl.dodge === null && sl.slide === 0 && ++sl.steps % LOOK_STEPS !== 0) return 1
     const cy = Math.cos(s.yaw), sy = Math.sin(s.yaw)
     const rise = this._rise(s, s.x, s.z, AHEAD_M)
     let side = 0
@@ -612,16 +633,19 @@ export class Sleighs {
         if (this._rise(s, x, z) === Infinity) continue
         if (!any) any = { x, z }
         if (!lead || Math.hypot(lead.x - x, lead.z - z) <= hold) {
-          this._creep(s, x, z, dt)
+          this._creep(sl, x, z, dt)
           return
         }
       }
     }
     if (!any) throw new Error(`sleigh ${sl.id}: no free spot within ${FREE_RINGS * FREE_RING_M} m of ${s.x.toFixed(1)}, ${s.z.toFixed(1)}`)
-    this._creep(s, any.x, any.z, dt)
+    this._creep(sl, any.x, any.z, dt)
   }
 
-  _creep(s, x, z, dt) {
+  _creep(sl, x, z, dt) {
+    const s = sl.s
+    sl.moving = true
+    sl.settle = 0
     const dx = x - s.x, dz = z - s.z
     const d = Math.hypot(dx, dz)
     const k = Math.min(1, (EASE_OUT_MPS * dt) / d)

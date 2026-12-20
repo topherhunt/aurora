@@ -36,10 +36,10 @@ function makeRoom() {
 
 const flat = () => 0
 const never = () => false
-/** A world of round things on flat ground, each { x, z, r, h }: climbed from within 1.2 m under its top, else a wall. */
+/** A world of round things on flat ground, each { x, z, r, h }: climbed from within 1.2 m under its top, else a wall; one that is `stem` is a trunk. */
 const things = (list) => {
-  const on = (x, z) => list.reduce((h, t) => (Math.hypot(x - t.x, z - t.z) < t.r ? Math.max(h, t.h) : h), 0)
-  return { top: (x, z, y) => (on(x, z) <= y + 1.2 ? on(x, z) : 0), wall: (x, z, y) => on(x, z) > y + 1.2 }
+  const on = (x, z) => list.reduce((h, t) => (!t.stem && Math.hypot(x - t.x, z - t.z) < t.r ? Math.max(h, t.h) : h), 0)
+  return { stem: (x, z, pad) => list.some((t) => t.stem && Math.hypot(x - t.x, z - t.z) < t.r + pad), top: (x, z, y) => (on(x, z) <= y + 1.2 ? on(x, z) : 0), wall: (x, z, y) => on(x, z) > y + 1.2 }
 }
 const mk = (room, over = {}) => {
   const store = over.store ?? room.client()
@@ -47,6 +47,7 @@ const mk = (room, over = {}) => {
     lead: null,
     here: new Set(['p:me', 'p:you', 'd:k1', 'd:k2']),
     wall: never,
+    stem: never,
     top: null,
     ground: flat,
     ...over.world,
@@ -57,6 +58,7 @@ const mk = (room, over = {}) => {
     groundAt: (x, z) => world.ground(x, z),
     topAt: (x, z, y) => (world.top ?? world.ground)(x, z, y),
     wallAt: (x, z, y) => world.wall(x, z, y),
+    stemAt: (x, z, pad) => world.stem(x, z, pad),
     present: (pb) => world.here.has(pb),
     leadOf: (pb) => (typeof world.lead === 'function' ? world.lead(pb) : world.lead),
     ownsDeer: (k) => (over.owns ?? ['k1']).includes(k),
@@ -168,7 +170,7 @@ function pulledPast(list, { hz = 72, x = 0, seconds = 16 } = {}) {
   const { s, world } = mk(makeRoom(), { world: things(list) })
   s.spawn('s:a', x, 0, 0)
   s.clickFront('s:a', { handEmpty: true, hand: 0 })
-  const sl = s.get('s:a'), out = { side: 0, up: 0, inside: 0, worst: 0, sunk: 0, sl }
+  const sl = s.get('s:a'), out = { side: 0, up: 0, inside: 0, worst: 0, sunk: 0, near: Infinity, sl }
   let last = { ...sl.d }
   run(s, seconds, hz, (t) => {
     world.lead = { x, y: 1, z: 2 + t }
@@ -176,6 +178,10 @@ function pulledPast(list, { hz = 72, x = 0, seconds = 16 } = {}) {
     out.side = Math.max(out.side, Math.abs(d.x - x)); out.up = Math.max(out.up, d.y)
     out.worst = Math.max(out.worst, Math.hypot(d.x - last.x, d.z - last.z) * hz)
     last = { ...d }
+    for (const o of list) {
+      const dx = o.x - d.x, dz = o.z - d.z, c = Math.cos(d.yaw), q = Math.sin(d.yaw)
+      out.near = Math.min(out.near, Math.hypot(Math.max(0, Math.abs(dx * c - dz * q) - 0.4), Math.max(0, Math.abs(dx * q + dz * c) - 1)) - o.r)
+    }
     for (const lx of [-0.4, 0, 0.4]) for (const lz of [-1, -0.5, 0, 0.5, 1]) {
       const p = toWorld(sl.matrix, lx, 0, lz)
       for (const o of list) {
@@ -191,11 +197,16 @@ function pulledPast(list, { hz = 72, x = 0, seconds = 16 } = {}) {
 }
 
 {
-  const trunk = pulledPast([{ x: 0.05, z: 6, r: 0.4, h: 12 }])
+  const trunk = pulledPast([{ x: 0.05, z: 6, r: 0.4, h: 12, stem: true }])
   check(trunk.inside < 0.1, 'pulled at a trunk it never goes into it', `${trunk.inside.toFixed(2)} m deep at worst`)
   check(trunk.side > 0.5 && trunk.side < 1.6 && trunk.up < 0.01, '  but slides past its side, on the ground', `${trunk.side.toFixed(2)} m aside`)
   check(trunk.z > 14, '  and goes on after its puller', `z ${trunk.z.toFixed(1)}`)
   check(trunk.worst < 4, '  with no jump', `${trunk.worst.toFixed(1)} m/s at most`)
+
+  for (const x of [-0.5, -0.31, -0.22, -0.1, 0, 0.13, 0.22, 0.37, 0.5]) {
+    const o = { x, z: 6.03, r: 0.04, h: 3, stem: true }, young = pulledPast([o])
+    check(young.near > 0.05 && young.z > 14 && young.worst < 4, `a young pine's thin trunk ${x} m off its middle never stands in it either`, `${young.near.toFixed(2)} m clear of its side at worst, z ${young.z.toFixed(1)}`)
+  }
 
   const low = pulledPast([{ x: 0, z: 6, r: 1.4, h: 0.6 }])
   check(low.up > 0.55 && low.side < 0.1, 'pulled at a low boulder it goes up over it', `${low.up.toFixed(2)} m up, ${low.side.toFixed(2)} aside`)
@@ -211,26 +222,43 @@ function pulledPast(list, { hz = 72, x = 0, seconds = 16 } = {}) {
   const wide = pulledPast([{ x: 0, z: 9, r: 5, h: 8 }], { seconds: 24 })
   check(wide.z > 16, 'what is too wide to go round does not hold it back', `z ${wide.z.toFixed(1)}`)
 
-  const a = pulledPast([{ x: 0.05, z: 6, r: 0.4, h: 12 }], { hz: 90 })
+  const a = pulledPast([{ x: 0.05, z: 6, r: 0.4, h: 12, stem: true }], { hz: 90 })
   check(Math.hypot(a.sl.d.x - trunk.sl.d.x, a.z - trunk.z) < 0.3, 'the same way round at 72 and 90 Hz')
+}
+
+// ---- what it asks of the world --------------------------------------------------
+
+{
+  let asks = 0
+  const { s, world } = mk(makeRoom(), { world: { top: () => { asks++; return 0 } } })
+  s.spawn('s:a', 0, 0, 0)
+  s.clickFront('s:a', { handEmpty: true, hand: 0 })
+  run(s, 4, 60, (t) => { world.lead = { x: 0, y: 1, z: 2 + t } })
+  asks = 0
+  run(s, 2, 60, (t) => { world.lead = { x: 0, y: 1, z: 6 + t } })
+  check(asks / 120 < 18, 'over open ground it asks for few heights a step', `${(asks / 120).toFixed(1)}`)
+  run(s, 6, 60)
+  asks = 0
+  run(s, 2, 60)
+  check(asks / 120 < 2, '  and at rest for next to none', `${(asks / 120).toFixed(1)}`)
 }
 
 // ---- never rests in a wall ------------------------------------------------------
 
 {
-  const trunk = { x: 0, z: 0, r: 0.9, h: 12 }
+  const trunk = { x: 0, z: 0, r: 0.9, h: 12, stem: true }
   const { s } = mk(makeRoom(), { world: things([trunk]) })
   s.spawn('s:a', 0.2, 0.1, 0)
   const sl = s.get('s:a')
   run(s, 6, 72)
-  check(things([trunk]).wall(sl.d.x, sl.d.z, 0) === false && Math.abs(sl.d.x) > 1.2 - 0.01 || Math.abs(sl.d.z) > 1.9, 'set down in a trunk it comes to rest clear of it', `${sl.d.x.toFixed(2)}, ${sl.d.z.toFixed(2)}`)
+  check(things([trunk]).stem(sl.d.x, sl.d.z, 0) === false && Math.abs(sl.d.x) > 1.2 - 0.01 || Math.abs(sl.d.z) > 1.9, 'set down in a trunk it comes to rest clear of it', `${sl.d.x.toFixed(2)}, ${sl.d.z.toFixed(2)}`)
   const before = { ...sl.d }
   run(s, 3, 72)
   check(dist(before, sl.d) < 0.01 && s.speed(sl) === 0, '  and stays put (no dither)', `${dist(before, sl.d).toFixed(4)} m`)
 }
 
 {
-  const trunk = { x: 0, z: 5, r: 1, h: 12 }
+  const trunk = { x: 0, z: 5, r: 1, h: 12, stem: true }
   const { s, world } = mk(makeRoom(), { world: things([trunk]) })
   s.spawn('s:a', 0, -3, 0)
   s.clickFront('s:a', { handEmpty: true, hand: 0 })

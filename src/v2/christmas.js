@@ -73,7 +73,7 @@ export class Christmas {
    * @param w.scene, w.store (Lasting), w.items, w.cards (LitterCards), w.renderer, w.trees, w.textures (the prop array), w.wildlife, w.snowmen, w.hands
    * @param w.townsfolk     Townsfolk, `w.towns` the town plan's list, `w.doorsNear()` the doors round her `{ key, t, i, x, y, z, nx, nz }`, `w.doorCount(t)` how many a town has
    * @param w.patch         (material, key) => the lighting's vertex patch; `w.patchTree` the trees' own, `w.patchRope` the ropes'
-   * @param w.groundAt, w.snowAt, w.topAt(x, z, y), w.wallAt(x, z, y)
+   * @param w.groundAt, w.snowAt, w.topAt(x, z, y), w.wallAt(x, z, y), w.stemAt(x, z, pad)
    * @param w.head, w.feet  () => her head `{ x, y, z, yaw }` and where she stands; `w.handKeys()` the hands she has, `w.handAt(key)` where one is, `w.before()` a toss pose in front of her
    * @param w.me            () => her id in the room; `w.peers` Map id -> { pose }
    * @param w.seconds       () => room seconds
@@ -86,7 +86,7 @@ export class Christmas {
     this.w = w
     this.me = w.me()
     this.sleighs = new Sleighs({
-      store: w.store, playerId: this.me, groundAt: w.groundAt, topAt: w.topAt, wallAt: w.wallAt, snowAt: w.snowAt,
+      store: w.store, playerId: this.me, groundAt: w.groundAt, topAt: w.topAt, wallAt: w.wallAt, stemAt: w.stemAt, snowAt: w.snowAt,
       present: (by) => this._present(by), leadOf: (by, hand) => this._leadOf(by, hand), ownsDeer: (key) => this._ownsDeer(key),
     })
     this.timber = new Timber({ store: w.store, me: this.me, sleighs: this.sleighs, groundAt: w.groundAt, helpers: (key) => this.help.get(key)?.here ?? 0 })

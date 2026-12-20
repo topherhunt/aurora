@@ -144,7 +144,7 @@ import {
 } from './critters.js'
 import { stepLodFade, Puppet, groundFeet, loadSkinnedAsset, makePuppetMaterials, makeSettledMaterial } from './puppet.js'
 import { makePuppet, puppetMode, setSkins, tintFor, tintRange } from './baked-puppet.js'
-import { loadSkins, skinTint } from './skins.js'
+import { SKIN_GLOW, loadSkins, skinTint } from './skins.js'
 import { Coats } from '../coats.js'
 import { Lasting } from '../lasting.js'
 import { EAT, MEAL, atMost } from '../eating.js'
@@ -539,7 +539,7 @@ export class Wildlife {
     this.maddened = false
     // Her size, a multiple of her full height (sized).
     this.size = 1
-    // (x, z) -> true where no animal may stand or walk (the towns' buildings). Must be pure in position, like seat.
+    // (x, z, pet) -> true where no animal may stand or walk: round the towns' buildings, or for a pet only inside them. Must be pure in position, like seat.
     this.avoid = avoid
     this.height = height
     this.water = water
@@ -700,7 +700,7 @@ export class Wildlife {
       sp.paces = Object.fromEntries(Object.keys(asset.gait).map((g) => [g, sp.pace?.[g] ?? 1]))
       sp.plain.map = asset.map
       sp.plain.needsUpdate = true
-      if (asset.skins) setSkins(sp.plain, asset.skins)
+      if (asset.skins) setSkins(sp.plain, asset.skins, SKIN_GLOW.now)
       for (const mats of sp.materials) {
         for (const m of [mats.in, mats.out]) {
           m.map = asset.map
@@ -749,14 +749,15 @@ export class Wildlife {
   /**
    * The ground at (x, z) an animal may stand on, or null: the height field,
    * gentle, dry, below the cold and not avoided. Pure in position -- see the header -- so
-   * every client plans the same walk. The normal there goes into `_norm`.
+   * every client plans the same walk. A `pet` goes where she does: up into the snow and between the houses.
+   * The normal there goes into `_norm`.
    */
-  seat(x, z) {
+  seat(x, z, pet = false) {
     if (this._in !== null) return this._caveSeat(x, z)
-    if (this.avoid !== null && this.avoid(x, z)) return null
+    if (this.avoid !== null && this.avoid(x, z, pet)) return null
     const y = this.height.heightAt(x, z)
     if (this.water.isSubmerged(x, z, y)) return null
-    if (y > this.height.snowLineAt(x, z) - SNOW_MARGIN) return null
+    if (!pet && y > this.height.snowLineAt(x, z) - SNOW_MARGIN) return null
     this.height.normalAt(x, z, undefined, _norm)
     if (Math.acos(Math.min(1, _norm.y)) > MAX_SLOPE) return null
     return y
@@ -1850,7 +1851,7 @@ export class Wildlife {
   _walkLive(c, k) {
     if (k % LIVE_PROBE_TICKS === 0) {
       const ahead = c.size * AHEAD
-      if (this.seat(c.sx + Math.cos(c.sh) * ahead, c.sz - Math.sin(c.sh) * ahead) === null) {
+      if (this.seat(c.sx + Math.cos(c.sh) * ahead, c.sz - Math.sin(c.sh) * ahead, PET_MODES.has(c.live.mode)) === null) {
         this._turnAway(c)
         c.detour = ticksOf(DETOUR_S)
       }
@@ -2109,7 +2110,7 @@ export class Wildlife {
       // Under with her, a pet behind a bend is unseen however it lies to her gaze, and is never out of her ken.
       const w = this._in, far = c.act !== 'eat' && dist > c.near + RESUME_M
       const to = w === null
-        ? this.her.keepUp(c.way, c.sx, c.sz, far, now, (x, z) => this.seat(x, z) !== null)
+        ? this.her.keepUp(c.way, c.sx, c.sz, far, now, (x, z) => this.seat(x, z, true) !== null)
         : this.her.keepUp(c.way, c.sx, c.sz, far, now, (x, z) => this._standsBehind(w, x, z), (x, z) => this.her.sees(x, z) && !rockBetween(w, this._head, x, c.y + CAVE_EYE, z), Infinity)
       if (to !== null) {
         if (w !== null) c.y = w.hintY = this._behindY

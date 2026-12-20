@@ -1377,6 +1377,27 @@ const differ = (p, q) => {
     check(warps === 0 && c.live?.mode === 'tame', 'a pet she is looking at is never warped, however stuck it is', `${warps} warps, ${Math.hypot(o.x + 3 + 29 - c.sx, o.z - c.sz).toFixed(1)} m off`)
     a.dispose()
   }
+  // Her pet goes where she does, into a town and up over the snow line, where no wild animal sets foot; she walks backwards, so it is never warped.
+  for (const ground of ['a town', 'the snow']) {
+    const a = make(7, { walk: plain, water: noWater })
+    a.place(0, 0)
+    const c = beside(a, 'stag')
+    const o = { x: c.sx, z: c.sz }
+    if (ground === 'a town') a.avoid = (x, z, pet) => !pet && x > o.x + 5
+    else a.height = { ...a.height, snowLineAt: (x) => (x > o.x + 5 ? GROUND : SNOW_LINE) }
+    check(a.seat(o.x + 8, o.z) === null && a.seat(o.x + 8, o.z, true) === GROUND, `${ground} is closed to a wild animal and open to a pet`)
+    a.her = new Her()
+    a._golive(c, 'tame', null, null, timeOf(a))
+    const t0 = timeOf(a)
+    let hx = o.x
+    for (let f = 0; f < 20 / dt; f++) {
+      hx = o.x + 3 + 1.45 * f * dt
+      a.her.update(hx, o.z, -1, 0, t0 + f * dt)
+      step(a, hx, GROUND + 1.6, o.z, dt)
+    }
+    check(c.live?.mode === 'tame' && Math.hypot(hx - c.sx, o.z - c.sz) < 8, `and her pet stag follows her into ${ground}`, `${Math.hypot(hx - c.sx, o.z - c.sz).toFixed(1)} m off`)
+    a.dispose()
+  }
   {
     // She stands still: her pet fox circles her, then turns to the mark, yips twice and lies facing it; she walks on and it follows.
     const bearing = (p, q) => Math.atan2(-(q.z - p.z), q.x - p.x)

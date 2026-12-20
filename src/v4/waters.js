@@ -31,10 +31,10 @@ export function fillLakes(h, seed) {
   const picked = [...bowls].sort((a, b) => roll.get(a) - roll.get(b)).slice(0, Math.round(bowls.length * LAKE.share))
   const wet = new Uint8Array(N * N), lakes = []
   for (const b of picked) {
-    const level = b.spill - LAKE.below
-    // One body: the wet texels joined to the deepest. A bowl's side pools stay dry.
+    const level = Math.floor((b.spill - LAKE.below) * 100) / 100 // whole centimetres, as the record and the bake keep it
+    // One body: the wet texels joined to the deepest, each under the level once the bake has rounded it. A bowl's side pools stay dry.
     const deepest = b.cells.reduce((m, c) => (h[c] < h[m] ? c : m)), cells = [deepest], mine = new Set(cells)
-    for (let q = 0; q < cells.length; q++) for (const n of [-1, 1, -N, N, -N - 1, -N + 1, N - 1, N + 1]) if (h[cells[q] + n] < level && !mine.has(cells[q] + n)) { mine.add(cells[q] + n); cells.push(cells[q] + n) }
+    for (let q = 0; q < cells.length; q++) for (const n of [-1, 1, -N, N, -N - 1, -N + 1, N - 1, N + 1]) if (h[cells[q] + n] < level - 0.005 && !mine.has(cells[q] + n)) { mine.add(cells[q] + n); cells.push(cells[q] + n) }
     const { rec } = ringLake({ cells, level }, h, N, CELL, HALF, [])
     for (const c of cells) wet[c] = 1
     lakes.push({ id: `l${lakes.length + 2}`, ...rec })

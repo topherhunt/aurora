@@ -49,8 +49,8 @@ export async function run() {
   }
   check(edge < -2, `the window's edge is all sea: its highest point is ${edge.toFixed(1)} m`)
   const cone = g.heights.eased.reduce((m, v) => Math.max(m, v), 0)
-  check(cone > 180 && cone < 300, `the massif tops out at ${cone.toFixed(0)} m, the Pocket one's size`)
-  check(top > cone + 40 && top < 400, `and its highest peak at ${top.toFixed(0)} m`)
+  check(cone > 280 && cone < 400, `the massif tops out at ${cone.toFixed(0)} m, its cone twice the Pocket one's`)
+  check(top > cone + 30 && top < 450, `and its highest peak at ${top.toFixed(0)} m`)
   check(land * CELL * CELL > 4e6, `${((land * CELL * CELL) / 1e6).toFixed(2)} km2 of land`)
   const mean = blur(g.heights.massif, VALLEY.reach), dry = []
   for (let k = 0; k < N * N; k += 7) if (g.heights.massif[k] > 20) dry.push(k)
@@ -68,8 +68,8 @@ export async function run() {
   console.log('cliffs and peaks')
   const steepness = (m) => { const a = []; for (let k = N * 4 + 4; k < N * N - N * 4; k += 7) if (m[k] > 1) a.push((Math.atan(slopeAt(m, k)) * 180) / Math.PI); return (from, to) => a.filter((v) => v >= from && v < to).length / a.length }
   const bare = steepness(g.heights.eased), rocky = steepness(g.heights.rock), pct = (v) => `${(100 * v).toFixed(1)}%`
-  check(bare(60, 91) < 0.002 && rocky(60, 91) > 0.04, `${pct(rocky(60, 91))} of the land is steeper than 60 degrees, from ${pct(bare(60, 91))} without them`)
-  check(rocky(0, 12) > 0.2, `${pct(rocky(0, 12))} is still gentler than 12`)
+  check(bare(60, 91) < 0.002 && rocky(60, 91) > 0.005 && rocky(60, 91) < 0.03, `${pct(rocky(60, 91))} of the land is steeper than 60 degrees, from ${pct(bare(60, 91))} without them`)
+  check(rocky(0, 12) > 0.15, `${pct(rocky(0, 12))} is still gentler than 12`)
   let moved = 0
   for (const r of plan.regions) for (let a = 0; a < 16; a++) for (const f of [0, 0.5]) { const k = cellAt(r.x + Math.cos(a * 0.3927) * r.r * f, r.z + Math.sin(a * 0.3927) * r.r * f); moved = Math.max(moved, Math.abs(g.heights.rock[k] - g.heights.eased[k])) }
   check(moved === 0, `none stands in the middle of an eased region, ${moved.toFixed(1)} m at most`)
@@ -81,9 +81,22 @@ export async function run() {
     let high = true, ring = 0
     for (let dj = -28; dj <= 28 && high; dj += 4) for (let di = -28; di <= 28; di += 4) if (g.heights.rock[k + dj * N + di] > y) { high = false; break }
     for (let a = 0; a < 16; a++) ring += g.heights.rock[k + Math.round(Math.sin(a * 0.3927) * 60) * N + Math.round(Math.cos(a * 0.3927) * 60)] / 16
-    if (high && y - ring > 45) crests.push(y)
+    if (high && y - ring > 25) crests.push({ k, y, over: y - ring })
   }
-  check(crests.length >= 12 && crests.filter((y) => y > top / 2).length >= 5, `${crests.length} separate peaks stand 45 m or more over their surroundings, ${crests.filter((y) => y > top / 2).length} of them above half the summit`)
+  check(crests.length >= 12 && crests.filter((c) => c.y > top / 2).length >= 5, `${crests.length} separate peaks stand 25 m or more over their surroundings, ${crests.filter((c) => c.y > top / 2).length} of them above half the summit`)
+  // Ways up: from the spawn over ground under 48 degrees (she climbs 50) with no steeper texel beside it, so every way is 6 m wide, to the top fifth of each peak.
+  const tilt = new Float32Array(N * N), q = new Int32Array(N * N), been = new Uint8Array(N * N)
+  for (let k = 4 * N; k < N * N - 4 * N; k++) tilt[k] = h[k] < -1 ? 90 : h[k] < 0.5 ? 0 : (Math.atan(slopeAt(h, k)) * 180) / Math.PI
+  const open = (k) => { for (let b = -N; b <= N; b += N) for (let a = -1; a <= 1; a++) if (tilt[k + b + a] > 48) return false; return k > 4 * N && k < N * N - 4 * N }
+  let tail = 0
+  been[q[tail++] = cellAt(plan.spawn.x, plan.spawn.z)] = 1
+  for (let n = 0; n < tail; n++) for (const d of [1, -1, N, -N]) if (!been[q[n] + d] && open(q[n] + d)) been[q[tail++] = q[n] + d] = 1
+  const won = crests.filter(({ k, y, over }) => { for (let b = -12; b <= 12; b++) for (let a = -12; a <= 12; a++) if (been[k + b * N + a] && h[k + b * N + a] > y - 0.2 * over - 3) return true; return false })
+  check(won.length / crests.length > 0.6, `${won.length} of them have a way up 6 m wide that she can walk`)
+  // A cliff: the fall line through a texel past 50 degrees, as far as it stays that steep.
+  const cliffs = [], run = (k, up) => { for (let s = 0; s < 200; s++) { let to = k, most = Math.tan(50 * Math.PI / 180) * CELL; for (const d of [1, -1, N, -N, N + 1, N - 1, 1 - N, -N - 1]) { const v = (up * (h[k + d] - h[k])) / (Math.abs(d) === 1 || Math.abs(d) === N ? 1 : Math.SQRT2); if (v > most) { most = v; to = k + d } } if (to === k) break; k = to } return h[k] }
+  for (let k = 4 * N; k < N * N - 4 * N; k += 11) if (tilt[k] > 50 && h[k] > 1) cliffs.push(run(k, 1) - run(k, -1))
+  check(quantile(cliffs, 0.9) < 40, `cliffs are ${quantile(cliffs, 0.5).toFixed(0)} m high in the middle, ${quantile(cliffs, 0.9).toFixed(0)} at the ninetieth percentile`)
 
   console.log('lakes and snow')
   check(Math.abs(plan.lakes.length - plan.dryBowls) <= 1, `${plan.lakes.length} bowls hold lakes and ${plan.dryBowls} stay dry`)

@@ -2,7 +2,7 @@ import THREE from '../../three-instance.js'
 import { hash32, keyHash } from '../../sim/score.js'
 
 // Alternate coats for the wildlife. A species' plain coat is its own 512 px map; the others are 256 px layers of one image per species,
-// public/creatures/skins/<glb name>.webp, a vertical strip with layer n-1 at row n-1 (painted by tools/creatures/skins/paint.mjs, in this table's order).
+// public/creatures/skins/<glb name>.webp, a vertical strip with layer n-1 at row n-1 and how much of a texel glows after dark in its alpha, 1 none to 0.5 all (painted by tools/creatures/skins/paint.mjs, in this table's order).
 // An animal's coat is a pure draw from its key, so every client agrees and no random stream is touched; the first of a play session are plain instead (coats.js).
 
 export const SKIN_PX = 256
@@ -29,6 +29,9 @@ export const SKINS = {
     { name: 'piebald', p: 0.07, tint: 0.2 },
   ],
 }
+
+// The self-lit part of a coat (the red nose): its own colour times `night` after dark, scaled by the towns' window dial; `now` is the uniform the coats read.
+export const SKIN_GLOW = { night: 0.75, now: { value: 0 } }
 
 /** The glb name each species' skin strip is named for. */
 export const SKIN_FILES = { stag: 'moor-stag', fox: 'red-fox', hare: 'snow-hare' }

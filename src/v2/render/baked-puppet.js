@@ -374,11 +374,15 @@ mat4 vatGlide() {
 mat4 vatInstance;
 #define instanceMatrix vatInstance
 `
+// A coat's alpha is its glow: 1 none, 0.5 all of it.
 const SKIN_MAP = /* glsl */ `
+float skinGlow = 0.0;
 #ifdef USE_MAP
 {
   vec2 skinDx = dFdx( vMapUv ), skinDy = dFdy( vMapUv );
-  diffuseColor *= vSkin > 0.5 ? textureGrad( uSkins, vec3( vMapUv, vSkin - 1.0 ), skinDx, skinDy ) : textureGrad( map, vMapUv, skinDx, skinDy );
+  vec4 coat = vSkin > 0.5 ? textureGrad( uSkins, vec3( vMapUv, vSkin - 1.0 ), skinDx, skinDy ) : textureGrad( map, vMapUv, skinDx, skinDy );
+  diffuseColor.rgb *= coat.rgb;
+  skinGlow = 2.0 - 2.0 * coat.a;
 }
 #endif
 `
@@ -421,11 +425,13 @@ function vatSplice(shader, uVat, fade, lit = true, skins = null) {
   vs = swap(vs, '#include <skinning_vertex>', (lit ? '' : VAT_BASE) + VAT_SKIN + (fade ? 'vFade = aFade;\n' : ''))
   shader.vertexShader = vs
   if (skins) {
-    shader.uniforms.uSkins = { value: skins }
+    shader.uniforms.uSkins = { value: skins.array }
+    shader.uniforms.uSkinGlow = skins.glow
     let fs = shader.fragmentShader
-    fs = swap(fs, '#include <common>', '#include <common>\nuniform highp sampler2DArray uSkins;\nflat varying float vSkin;')
+    fs = swap(fs, '#include <common>', '#include <common>\nuniform highp sampler2DArray uSkins;\nuniform float uSkinGlow;\nflat varying float vSkin;')
     // Gradients outside the branch: a derivative taken inside it is undefined.
     fs = swap(fs, '#include <map_fragment>', SKIN_MAP)
+    fs = swap(fs, '#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * ( uSkinGlow * skinGlow );')
     shader.fragmentShader = fs
   }
   if (fade) {
@@ -463,12 +469,12 @@ const looks = new Map() // plain -> look
 const tintLooks = new Map() // vat -> look, the tier-tint row's
 const active = new Set()
 
-const skinArrays = new WeakMap() // plain material -> its DataArrayTexture of alternate coats
+const skinArrays = new WeakMap() // plain material -> { array, glow }: its DataArrayTexture of alternate coats, and the uniform { value } of how brightly their glowing parts shine
 
 /** Give the settled material `plain` a skin array (a sampler2DArray, sRGB): its baked bodies may then wear layer `puppet.skin - 1` in place of its map, in the same draw. */
-export function setSkins(plain, array) {
+export function setSkins(plain, array, glow) {
   if (!array.isDataArrayTexture) throw new Error('BakedPuppet: setSkins wants a DataArrayTexture')
-  skinArrays.set(plain, array)
+  skinArrays.set(plain, { array, glow })
   plain.needsUpdate = true
 }
 

@@ -12,7 +12,7 @@ import { snowLine } from './waters.js'
 export const COUNT = { towns: 15, snowy: 0.35, castles: 8, roosts: 8, caves: 20, labyrinths: 20, leafkin: 5 }
 // A site's `r` is the ground it keeps to itself; any two sites stand their radii and GAP apart, and two of a kind at least `apart`.
 export const SITE = {
-  town: { r: 62, apart: 260, flat: 50, range: 12, slope: 0.2 },
+  town: { r: 62, apart: 260, flat: 50, range: 18, slope: 0.28 },
   castle: { r: 45, apart: 320, rise: 4, ring: 120 },
   roost: { r: 40, apart: 450, rise: 12, ring: 120 },
   cave: { r: 24, apart: 200, slope: [0.38, 0.8] },
@@ -20,8 +20,9 @@ export const SITE = {
   leafkin: { r: 30, apart: 400, slope: 0.3 },
 }
 const GAP = 30
-// The ground under a castle and a labyrinth: region radius and fade as eachTexel, `broad` the blur that parts shape from bumps, `pull` of the way to the target, `level` of that target flat and the rest the hill's own smooth tilt.
+// The ground under a town, a castle and a labyrinth: region radius and fade as eachTexel, `broad` the blur that parts shape from bumps, `pull` of the way to the target, `level` of that target flat and the rest the hill's own smooth tilt.
 const GROUND = {
+  town: { r: 50, fall: 1, broad: 12, tilt: 40, pull: 0.7, level: 0.5, range: 10 },
   castle: { r: 30, fall: 1.1, broad: 10, tilt: 40, pull: 0.95, level: 0.85, range: 4.4 },
   labyrinth: { r: 27, fall: 1, broad: 12, tilt: 40, pull: 0.65, level: 0.4, range: 9 },
 }
@@ -114,13 +115,14 @@ function ringMean(h, x, z, r) {
   return s
 }
 
-/** Ease the ground at (x, z) for a building: the broad shape goes most of the way to a gentler one, the bumps stay on it, scaled down only as far as `range` needs. */
-function easeGround(h, shapes, { x, z }, { r, fall, pull, level, range }, phase) {
+/** Ease the ground at (x, z) for a building: the broad shape goes most of the way to a gentler one, the bumps stay on it, scaled down only as far as `range` needs. A lake's bed is left alone. */
+function easeGround(h, wet, shapes, { x, z }, { r, fall, pull, level, range }, phase) {
   const { broad, tilt } = shapes, k0 = cellAt(x, z), region = { i: k0 % N, j: (k0 / N) | 0, r, phase }
   let sum = 0, n = 0, lo = Infinity, hi = -Infinity
   eachTexel(region, 0.01, (k) => { sum += broad[k]; n++; lo = Math.min(lo, h[k] - broad[k]); hi = Math.max(hi, h[k] - broad[k]) })
   const mean = sum / n, keep = Math.min(1, range / (hi - lo))
   eachTexel(region, fall, (k, w) => {
+    if (wet[k]) return
     const target = mean + (1 - level) * (tilt[k] - mean)
     h[k] += w * (pull * (target - broad[k]) + (keep - 1) * (h[k] - broad[k]))
   })
@@ -157,7 +159,8 @@ export function placeAll({ h: before, rock, wet, snow, seed }) {
   const white = Math.round(COUNT.towns * COUNT.snowy)
   const snowy = keep('town', spread(sites.filter((s) => s.over > 4), white, 'town', taken, []))
   const green = keep('town', spread(sites.filter((s) => s.over < -4), COUNT.towns - white, 'town', taken, snowy))
-  const towns = [...snowy, ...green]
+  const towns = [...snowy, ...green], under = { broad: blur(h, GROUND.town.broad), tilt: blur(h, GROUND.town.tilt) }
+  for (const s of towns) easeGround(h, wet, under, s, GROUND.town, rnd() * 6.283)
 
   // Castles on hilltops, their ground eased until the castle's own fit test passes.
   const C = SITE.castle, hills = []
@@ -171,7 +174,7 @@ export function placeAll({ h: before, rock, wet, snow, seed }) {
     const [site] = spread(pool, 1, 'castle', taken, castles)
     if (site === undefined) break
     const trial = Float32Array.from(h)
-    easeGround(trial, shapes, site, GROUND.castle, rnd() * 6.283)
+    easeGround(trial, wet, shapes, site, GROUND.castle, rnd() * 6.283)
     const fit = fitCastle(trial, site, layers, rnd)
     if (fit === null) { pool = pool.filter((c) => Math.hypot(c.x - site.x, c.z - site.z) > 24); continue }
     h.set(trial)
@@ -191,7 +194,7 @@ export function placeAll({ h: before, rock, wet, snow, seed }) {
   const L = SITE.labyrinth, glades = cands.filter(({ x, z }) => over(x, z) < 12 && dryWithin(x, z, 40) && clearWithin(x, z, 34) && slopeAt(mid, cellAt(x, z), 8) < L.slope).map((c) => ({ ...c, q: 1 - slopeAt(mid, cellAt(c.x, c.z), 8) / L.slope }))
   const labyrinths = keep('labyrinth', spread(glades, COUNT.labyrinths, 'labyrinth', taken, []))
   shapes = { broad: blur(h, GROUND.labyrinth.broad), tilt: blur(h, GROUND.labyrinth.tilt) }
-  for (const s of labyrinths) easeGround(h, shapes, s, GROUND.labyrinth, rnd() * 6.283)
+  for (const s of labyrinths) easeGround(h, wet, shapes, s, GROUND.labyrinth, rnd() * 6.283)
 
   // Cave mouths on steep hillsides, each given a rock face that passes the game's own test of one (sites.js refine).
   const V = SITE.cave, slopes = [], caves = [], field = { heightAt: (x, z) => sample(h, x, z) }, rough = blur(h, 8)

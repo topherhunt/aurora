@@ -6,7 +6,7 @@ import { raiseValleys, easeRegions } from './shape.js'
 import { raiseRock } from './rock.js'
 import { fillLakes, growSnow } from './waters.js'
 import { placeAll } from './places.js'
-import { N, CELL, HALF, sample } from './grid.js'
+import { N, CELL, HALF, cellAt, sample, slopeAt } from './grid.js'
 
 export const BASE_CELL = 8, BASE_N = (2 * WORLD_HALF) / BASE_CELL + 1
 const OFF = (WORLD_HALF - HALF) / BASE_CELL // the window's first base texel
@@ -19,13 +19,13 @@ export function baseOf(h, sea) {
   return out
 }
 
-/** Where a new player stands: just outside the lowest green town, on its first road. */
+/** Where a new player stands: on the gentlest road ground 50-140 m outside the lowest green town. */
 function spawnAt(h, { towns, roads }) {
   const town = towns.filter((t) => !t.snow).sort((a, b) => a.y - b.y)[0]
   let best = null
   for (const r of roads) for (let i = 0; i < r.pts.length; i += 3) {
-    const d = Math.abs(Math.hypot(r.pts[i] - town.x, r.pts[i + 2] - town.z) - 90)
-    if (best === null || d < best.d) best = { d, x: r.pts[i], z: r.pts[i + 2] }
+    const d = Math.hypot(r.pts[i] - town.x, r.pts[i + 2] - town.z), s = slopeAt(h, cellAt(r.pts[i], r.pts[i + 2]), 3)
+    if (d > 50 && d < 140 && (best === null || s < best.s)) best = { s, x: r.pts[i], z: r.pts[i + 2] }
   }
   return { x: best.x, z: best.z, y: Math.round(sample(h, best.x, best.z) * 10) / 10, town: town.id, yaw: Math.round(Math.atan2(best.x - town.x, best.z - town.z) * 1000) / 1000 }
 }

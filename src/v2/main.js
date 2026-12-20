@@ -119,6 +119,7 @@ import { Trust } from './trust.js'
 import { Loot, place } from './loot.js'
 import { Lasting } from './lasting.js'
 import { Coats } from './coats.js'
+import { SKIN_GLOW } from './render/skins.js'
 import { ALTAR, LABYRINTH, altarY, entranceOf, labyrinthAt, timeLimit } from './layers/labyrinths.js'
 import { mulberry32 } from '../sim/mathx.js'
 import { ITEMS, SMALL, Items, buildBauble, buildBough, itemUrl } from './items.js'
@@ -4030,7 +4031,8 @@ function christmasWorld() {
     groundAt: (x, z) => height.heightAt(x, z),
     snowAt: (x, z) => height.heightAt(x, z) > height.snowLineAt(x, z),
     topAt: (x, z, y) => outdoorWalk().heightAt(x, z, y),
-    wallAt: (x, z, y) => { const on = outdoorWalk(); return on.obstacleAt(x, z, _block) !== null || on.crossed(x, z, y + on.reach, y + on.height) },
+    wallAt: (x, z, y) => { const on = outdoorWalk(); return on.crossed(x, z, y + on.reach, y + on.height) },
+    stemAt: (x, z, pad) => outdoorWalk().obstacleAt(x, z, _block, null, pad) !== null,
     me: () => netplay.id ?? 'solo',
     seconds: () => clock.seconds,
     head: handsHead,
@@ -7260,7 +7262,7 @@ async function buildRoom(room, at) {
   // the small ones only (DESIGN.md §30): no stag, and no dragons below.
   await bootStep('wildlife')
   // Nothing wild spawns by a town's buildings or in a labyrinth (DESIGN.md §41).
-  const wildAvoid = towns || palisades ? (x, z) => (towns !== null && towns.nearBuildingAt(x, z, 20)) || (palisades !== null && palisades.labyrinths.keepOutAt(x, z, 2)) || layers.castles.occupiesAt(x, z, 2) : null
+  const wildAvoid = towns || palisades ? (x, z, pet = false) => (towns !== null && (pet ? towns.occupiesAt(x, z, 0) : towns.nearBuildingAt(x, z, 20))) || (palisades !== null && palisades.labyrinths.keepOutAt(x, z, 2)) || layers.castles.occupiesAt(x, z, 2) : null
   wildlife = new Wildlife(scene, height, waterSurfaces, { seed, walk, cards: litterCards, dayness: (s) => clock.daynessAt(s), species: room.village ? ['fox', 'hare'] : null, avoid: wildAvoid, eat: (lure, sp) => hands.eatLure(lure, sp), harm, butt: (key, hp, x, z, now) => dragons.butted(key, hp, x, z, now), smallTreeNear: room.village ? null : (x, z) => trees.smallTreeNear(x, z, SMALL_TREE_M), coats })
   wildlife.her = her
   petRoom = roomKey(room.id, room.village ? cameInBy : null)
@@ -10577,6 +10579,8 @@ function stepOverworld(dt, now) {
   ambush.group.visible = cave === null
   if (cave === null) ambush.follow(headTmp.x, headTmp.z, clock.seconds)
   ambush.update(dt, headTmp, clock.seconds)
+  // It is always night underground.
+  if (wildlife) SKIN_GLOW.now.value = SKIN_GLOW.night * (wildlife.cave === null ? lampNight() : 1)
   stepAnimal('wildlife', () => wildlife.update(headTmp.x, headTmp.y, headTmp.z, clock.seconds, lures, herTorches))
   if (wildStriders) { wildStriders.blades = blades; wildStriders.petters = pettersNow() }
   if (wildStriders) stepAnimal('wildlife', () => wildStriders.update(dt, headTmp, player.originPosition(), lures, clock.seconds, peerHeadsNow(), herTorches))

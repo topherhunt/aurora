@@ -25,7 +25,7 @@ const helpers = { n: 0 }
 const client = (id) => {
   const store = new Lasting(() => ms)
   stores.push(store)
-  const sleighs = new Sleighs({ store, playerId: id, groundAt: ground, topAt: ground, wallAt: () => false, present: () => true, leadOf: () => null, ownsDeer: () => false, snowAt: () => true })
+  const sleighs = new Sleighs({ store, playerId: id, groundAt: ground, topAt: ground, wallAt: () => false, stemAt: () => false, present: () => true, leadOf: () => null, ownsDeer: () => false, snowAt: () => true })
   const timber = new Timber({ store, me: id, sleighs, groundAt: ground, helpers: () => helpers.n })
   return { id, store, sleighs, timber, hand: null, heard: [] }
 }

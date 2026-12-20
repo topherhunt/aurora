@@ -450,12 +450,13 @@ console.log('the skins')
   setPuppetMode('baked')
   const sk = makeSettledMaterial('check-skin')
   const arr = new THREE.DataArrayTexture(new Uint8Array(4 * 4 * 4 * 3), 4, 4, 3)
-  check(throws(() => setSkins(sk, new THREE.Texture())), 'a skin set must be an array texture')
+  check(throws(() => setSkins(sk, new THREE.Texture(), { value: 0 })), 'a skin set must be an array texture')
   const mk = (s) => { const p = new BakedPuppet(asset, makePuppetMaterials('check-skin', sk)); p.skin = s; scene.add(p.group); p.show(0, 0); return p }
   const plainOnly = mk(0)
   flushBaked()
   const n0 = bakedRoot.children.filter((m) => m.visible).length
-  setSkins(sk, arr)
+  const glow = { value: 0 }
+  setSkins(sk, arr, glow)
   const ps = [mk(1), mk(2), mk(3)]
   flushBaked()
   const live = bakedBatches().filter((x) => x.mesh.material.customProgramCacheKey().startsWith('check-skin'))
@@ -468,6 +469,7 @@ console.log('the skins')
   const sh = { vertexShader: THREE.ShaderLib.lambert.vertexShader, fragmentShader: THREE.ShaderLib.lambert.fragmentShader, uniforms: {} }
   m.material.onBeforeCompile(sh)
   check(/sampler2DArray uSkins/.test(sh.fragmentShader) && /vSkin/.test(sh.vertexShader) && sh.uniforms.uSkins.value === arr, 'the program samples the array by the instance\'s layer')
+  check(sh.uniforms.uSkinGlow === glow && /totalEmissiveRadiance \+= diffuseColor\.rgb \* \( uSkinGlow \* skinGlow \)/.test(sh.fragmentShader), 'a coat\'s glowing part lights itself by the one shared dial')
   check(m.material.customProgramCacheKey().endsWith('-skins'), 'and its program key says it has skins')
   void plainOnly; void ps
 }

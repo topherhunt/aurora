@@ -37,6 +37,8 @@ for (const sp of Object.keys(SKINS)) {
   const w = vp8x ? 1 + buf.readUIntLE(24, 3) : buf.readUInt16LE(26) & 0x3fff
   const h = vp8x ? 1 + buf.readUIntLE(27, 3) : buf.readUInt16LE(28) & 0x3fff
   check(w === SKIN_PX && h === SKIN_PX * n, 'the shipped strip is 256 px wide and one layer per coat', `${w}x${h}`)
+  // VP8X's alpha flag: a coat's alpha is how much of it glows after dark.
+  check((vp8x && (buf[20] & 0x10) !== 0) === (sp === 'stag'), sp === 'stag' ? 'the strip carries the red nose\'s glow in its alpha' : 'nothing on it glows')
 }
 
 console.log('the red nose')
