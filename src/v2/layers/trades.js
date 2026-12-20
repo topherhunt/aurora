@@ -1,7 +1,7 @@
 // The towns' trades (DESIGN.md §32 Trades), three-free: who lives in a town, at most one of each avatar so a name points at one face, and the works their trades stand in. layers/towns.js lays the works out, render/trades.js draws them, townsfolk.js walks the folk through them.
 
 export const TRADES = {
-  // The avatars (public/creatures/<id>.glb), one of each at most to a town.
+  // The trades a person can have, one of each at most to a town; a person's `body` is its index here.
   bodies: [
     'blacksmith', 'alchemist', 'innkeeper', 'farmer', 'shepherd', 'woodcutter', 'hunter', 'miner', 'fisherman', 'herbalist',
     'thief', 'trapper', 'healer', 'skald',
@@ -15,6 +15,21 @@ export const TRADES = {
     guard: 'guard', shieldmaiden: 'guard', jarlsthane: 'guard', battlemage: 'guard',
     'child-villager-2': 'child',
   },
+  // The two meshes every person is drawn on (public/creatures/<mesh>.glb) and the trades each wears: a trade's index in its list is its
+  // layer in the mesh's skin strip (public/creatures/skins/<mesh>.webp, packed by tools/creatures/human-skins/pack.mjs in this order).
+  wear: {
+    'human-male-a': ['blacksmith', 'shepherd', 'woodcutter', 'hunter', 'miner', 'trapper', 'skald', 'guard', 'jarlsthane', 'child-villager-2'],
+    'human-female-a': ['alchemist', 'innkeeper', 'farmer', 'fisherman', 'herbalist', 'thief', 'healer', 'shieldmaiden', 'battlemage'],
+  },
+  // Each trade's stature, metres, its mesh scaled to it.
+  heightM: {
+    blacksmith: 1.82, alchemist: 1.62, innkeeper: 1.68, farmer: 1.65, shepherd: 1.75, woodcutter: 1.85, hunter: 1.78, miner: 1.77, fisherman: 1.63, herbalist: 1.6,
+    thief: 1.6, trapper: 1.79, healer: 1.64, skald: 1.72,
+    guard: 1.83, shieldmaiden: 1.72, jarlsthane: 1.86, battlemage: 1.68,
+    'child-villager-2': 1.2,
+  },
+  // A trade squashed: it stands heightM tall but is as broad as its mesh at heightM / squash.
+  squash: { 'child-villager-2': 0.9 },
   // Folk a town holds: never every body, so a traveller arriving is never a second of anyone.
   folk: [10, 13],
   // Open-sided under a tile roof, its front (+Z) on the clearing's edge; the floor may fall `range` m.
@@ -208,4 +223,18 @@ export function pumpkinSpots(w) {
     }
   }
   return out
+}
+
+for (const trade of TRADES.bodies) {
+  if (Object.values(TRADES.wear).filter((list) => list.includes(trade)).length !== 1) throw new Error(`TRADES: ${trade} is not worn by exactly one mesh`)
+  if (!(TRADES.heightM[trade] > 0)) throw new Error(`TRADES: ${trade} has no heightM`)
+}
+
+/** The mesh a trade is drawn on and its skin there: the layer + 1 in that mesh's strip (baked-puppet.js puppet.skin). */
+export function wearOf(trade) {
+  for (const [mesh, list] of Object.entries(TRADES.wear)) {
+    const i = list.indexOf(trade)
+    if (i >= 0) return { mesh, skin: i + 1 }
+  }
+  throw new Error(`wearOf: ${trade} is not a trade`)
 }

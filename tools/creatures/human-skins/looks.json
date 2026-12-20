@@ -1,0 +1,21 @@
+{
+  "head": "Image edit. The reference is a 2x2 character turnaround sheet of one {who}: front view (top left), side view facing left (top right), back view (bottom left), side view facing right (bottom right). Repaint the figure keeping every pose, silhouette, proportion, position and camera angle EXACTLY as in the reference, same plain light grey background, flat even lighting with no cast shadows, stylized hand-painted game texture look. Repaint the clothing, skin tone and hair as described. Keep the face fully painted in the front and side views: two open eyes with dark pupils, brows, nose and mouth, all clearly visible, and hands painted as plain clean skin. Clothing: ",
+  "tail": " Consistent clothing across all four views, nothing held in the hands.",
+  "looks": {
+    "jarlsthane": {
+      "body": "human-male-a",
+      "who": "stocky man with pale weathered skin, long dark-blond hair and a braided beard",
+      "clothes": "a deep crimson wool tunic to mid-thigh with gold and blue tablet-woven trim at the collar, cuffs and hem, a grey wolf-fur mantle across both shoulders, a dark blue wool cloak hanging down the back, a tooled leather belt with silver fittings, dark charcoal trousers bound with crossed leg wraps, good brown leather boots; proud and wealthy, a Norse jarl's sworn thane."
+    },
+    "miner": {
+      "body": "human-male-a",
+      "who": "stocky man with ruddy skin smudged with rock dust, short black hair and a short black beard",
+      "clothes": "a heavy dark brown leather jerkin laced up the front over a dusty grey wool shirt with the sleeves pushed to the elbow, forearms grimy with rock dust, a thick belt with a pouch and a coil of rope at the hip, thick leather knee pads, dark grey wool trousers, sturdy iron-studded boots; dusty and strong, a Norse iron miner."
+    },
+    "child-villager-2": {
+      "body": "human-male-a",
+      "who": "young boy of about ten with fair freckled skin, tousled light-brown hair and a round, smooth, beardless young face with no beard or stubble at all",
+      "clothes": "a simple undyed oatmeal wool tunic to mid-thigh with a narrow blue woven band at the collar and cuffs, a plain leather belt, brown wool trousers with pale leg wraps, soft leather shoes; a Norse village child."
+    }
+  }
+}

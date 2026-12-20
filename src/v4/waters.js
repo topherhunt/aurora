@@ -6,7 +6,7 @@ import { N, CELL, HALF, xOf, zOf } from './grid.js'
 
 export const LAKE = { minDepth: 1.2, minArea: 500, share: 0.5, below: 0.25, sea: 1 } // a hollow is a bowl from this deep and this many m²; a lake stands `below` m under its spill; one spilling under `sea` m is the sea's
 // The line stands at a base height where the cloud texture is mid-grey; where it is white it comes `down` of the way to the sea, where black `up` of the way to the highest peak. The base is found so snow covers `share` of the land. The texture is `wave` m across, in `octaves`; `band` is the metres the ground takes to whiten.
-export const SNOW = { share: 0.33, down: 0.2, up: 0.2, wave: 900, octaves: 3, band: 12 }
+export const SNOW = { share: 0.33, down: 0.4, up: 0.4, wave: 900, octaves: 3, band: 12 }
 
 /** The bowls of the land, deepest first: { level, floor, cells }. */
 export function findBowls(h) {
@@ -75,10 +75,10 @@ function cloud(snow, x, z) {
 export const snowLine = (snow, x, z) => lineAt(snow, cloud(snow, x, z))
 const lineAt = (snow, c) => (c > 0 ? snow.base * (1 - SNOW.down * c) : snow.base - SNOW.up * (snow.top - snow.base) * c)
 
-/** The line as the layers document has it: a lattice of points over the island, each exact where it stands, blended between. Wide enough to overlap, or the engine's kernel sags to `base` between them; `base` is the flat line, so what sag is left stays small. */
-export function snowDoc(snow, { step = 64, half = 1920, base = Math.round(snow.base) } = {}) {
+/** The line as the layers document has it: a lattice of points over the island, each exact where it stands, blended between. Close and wide enough that the engine's kernel, which flattens round each point and sags to `base` between them, keeps within the snow's band of the line. */
+export function snowDoc(snow, { step = 32, half = 1920, base = Math.round(snow.base) } = {}) {
   const points = []
-  for (let z = -half; z <= half; z += step) for (let x = -half; x <= half; x += step) points.push([x, z, Math.round((snowLine(snow, x, z) - base) * 100) / 100, step * 3])
+  for (let z = -half; z <= half; z += step) for (let x = -half; x <= half; x += step) points.push([x, z, Math.round((snowLine(snow, x, z) - base) * 100) / 100, step * 4])
   return { base, band: snow.band, points }
 }
 

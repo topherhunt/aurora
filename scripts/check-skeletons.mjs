@@ -152,7 +152,7 @@ function makeWorld(walk = stubWalk()) {
     get state() { return state },
   }
   const boyAsset = makeAsset(0.9)
-  const townsfolk = { bodies: TOWNSFOLK.bodies.map(() => ({ asset: boyAsset, heightM: 1.2, height: 0.9 })), lazy: { want() {} } }
+  const townsfolk = { bodies: TOWNSFOLK.bodies.map(() => ({ asset: boyAsset, map: null, heightM: 1.2, height: 0.9 })), lazy: { want() {} } }
   const friends = new Set()
   const layer = new Skeletons(new THREE.Scene(), { walk, hands, pumpkins: {}, townsfolk, conv: () => conv, friends, bones: ['skull'], fetches: ['stick'], asset: makeAsset() })
   return { layer, walk, lures, eaten, carriers, hands, conv, friends }
@@ -451,7 +451,7 @@ for (const seed of [1, 3, 8, 215679, 311021]) {
   const ghost = new CastleGhost(new THREE.Scene())
   const site = { id: '3,4', seed: 3, x: 100, z: 50, yaw: 0.4 }
   ghost.into(site, 320)
-  check(ghost.at !== null && Math.abs(ghost.at.y - 320 - ghostSpot(castleLayout(3)).ly - GHOST.lift) < 1e-9 && TRADES.bodies.includes(ghost.body), 'in its castle, it floats over the dungeon floor in a townsfolk body', ghost.at && `${ghost.at.y} ${ghost.body}`)
+  check(ghost.at !== null && Math.abs(ghost.at.y - 320 - ghostSpot(castleLayout(3)).ly - GHOST.lift) < 1e-9 && Object.keys(TRADES.wear).includes(ghost.body), 'in its castle, it floats over the dungeon floor in a person mesh', ghost.at && `${ghost.at.y} ${ghost.body}`)
   const her = { x: ghost.at.x, z: ghost.at.z + 5 }
   for (let i = 0; i < 300; i++) ghost.update(1 / 30, i / 30, her, true)
   const fwd = new THREE.Vector3(1, 0, 0).applyEuler(ghost.mesh.rotation)

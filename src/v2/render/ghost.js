@@ -5,9 +5,10 @@ import THREE from '../../three-instance.js'
 import { ghostSpot } from '../hideout-spot.js'
 import { castleLayout } from '../castles/layout.js'
 import { toWorld } from '../layers/castles.js'
-import { TRADES } from '../layers/trades.js'
+import { TRADES, wearOf } from '../layers/trades.js'
 import { hash32 } from '../../sim/score.js'
-import { gltfLoader } from './critters.js'
+import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js'
+import { loadPersonGltf } from './people.js'
 
 export const GHOST = {
   // Metres: its height, its hem over the floor at rest, and its bob (at `bobHz`). It turns to her at `turn` rad/s.
@@ -33,7 +34,7 @@ export class CastleGhost {
     this.mesh.name = 'v2-castle-ghost'
     this.mesh.visible = false
     scene.add(this.mesh)
-    // Where it drifts in the castle she is in, `{ x, y, z }`, or null; and the townsfolk body (TRADES.bodies) it wears there.
+    // Where it drifts in the castle she is in, `{ x, y, z }`, or null; and the mesh of the trade (TRADES.bodies) it was in life.
     this.at = null
     this.body = null
     this.worn = null
@@ -57,36 +58,37 @@ export class CastleGhost {
   /** Into castle `site` (floor `oy`): its dungeon corner, and the body its seed picks. */
   into(site, oy) {
     const spot = ghostSpot(castleLayout(site.seed))
-    this.body = TRADES.bodies[hash32(site.seed, 0x6057) % TRADES.bodies.length]
+    this.body = wearOf(TRADES.bodies[hash32(site.seed, 0x6057) % TRADES.bodies.length]).mesh
     if (spot === null) { this.at = null; return }
     const [x, z] = toWorld(site, spot.lx, spot.lz)
     this.at = { x, y: oy + spot.ly + GHOST.lift, z }
     this.mesh.rotation.y = site.yaw
   }
 
-  /** Loads the body into() picked (public/creatures/<id>.glb), all white, idling; a body already worn is kept. */
+  /** Loads the mesh into() picked, all white, idling; a mesh already worn is kept. */
   async dress() {
     const id = this.body
     if (id === this.worn) return
-    const gltf = await (await gltfLoader()).loadAsync(`creatures/${id}.glb`)
+    const gltf = await loadPersonGltf(id)
     if (id !== this.body) return
-    const skinned = []
-    gltf.scene.traverse((o) => { if (o.isSkinnedMesh) skinned.push(o) })
-    if (!skinned.length) throw new Error(`CastleGhost: creatures/${id}.glb carries no skinned mesh`)
+    // A clone: the loaded scene is shared with the castle folk.
+    const scene = cloneSkinned(gltf.scene), skinned = []
+    scene.traverse((o) => { if (o.isSkinnedMesh) skinned.push(o) })
+    if (!skinned.length) throw new Error(`CastleGhost: ${id} carries no skinned mesh`)
     // The richest tier alone, as townsfolk.js's near puppets draw.
     skinned.sort((a, b) => b.geometry.index.count - a.geometry.index.count)
-    for (const m of skinned) { m.material.dispose(); m.material = this.material; m.visible = m === skinned[0]; m.frustumCulled = false }
+    for (const m of skinned) { m.material = this.material; m.visible = m === skinned[0]; m.frustumCulled = false }
     const idle = gltf.animations.find((c) => c.name === 'idle')
-    if (!idle) throw new Error(`CastleGhost: creatures/${id}.glb has no idle clip`)
-    this.mixer = new THREE.AnimationMixer(gltf.scene)
+    if (!idle) throw new Error(`CastleGhost: ${id} has no idle clip`)
+    this.mixer = new THREE.AnimationMixer(scene)
     this.mixer.clipAction(idle).play()
     this.mixer.update(0)
-    gltf.scene.updateMatrixWorld(true)
-    const box = new THREE.Box3().setFromObject(gltf.scene)
-    gltf.scene.scale.setScalar(GHOST.size / (box.max.y - box.min.y))
-    gltf.scene.position.y = -box.min.y * gltf.scene.scale.y
+    scene.updateMatrixWorld(true)
+    const box = new THREE.Box3().setFromObject(scene)
+    scene.scale.setScalar(GHOST.size / (box.max.y - box.min.y))
+    scene.position.y = -box.min.y * scene.scale.y
     this.mesh.clear()
-    this.mesh.add(gltf.scene)
+    this.mesh.add(scene)
     this.worn = id
   }
 

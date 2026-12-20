@@ -5,7 +5,8 @@ import { mulberry32 } from '../../sim/mathx.js'
 import { hash32 } from '../../sim/score.js'
 import { reddened } from '../singe.js'
 import { makePuppetMaterials, makeSettledMaterial } from './puppet.js'
-import { makePuppet } from './baked-puppet.js'
+import { makePuppet, setSkins } from './baked-puppet.js'
+import { NO_GLOW } from './people.js'
 import { residentLight, residentLightAt, roomLit } from './residents.js'
 import { heldTorchAt } from './interior.js'
 import { townLight } from './town-interior.js'
@@ -54,9 +55,12 @@ export class TownResidents {
     this.light = { value: new THREE.Vector3(1, 1, 1) }
     this.lightAt = townLight(room)
     this.u = null
-    this.plain = bodies.map((b, i) => {
-      const m = roomLit(makeSettledMaterial(`town-residents-${i}`), this.light)
+    // One material a mesh (Townsfolk.pools): a trade is the skin its puppet wears.
+    this.plain = TOWNSFOLK.meshes.map((mesh, i) => {
+      const b = bodies.find((x) => x.pool === i)
+      const m = roomLit(makeSettledMaterial(`town-residents-${mesh}`), this.light)
       m.map = b.asset.map
+      setSkins(m, b.skins, NO_GLOW)
       return m
     })
     this.materials = [...this.plain]
@@ -79,10 +83,11 @@ export class TownResidents {
 
   _add(id, body, size, pace, atDoor) {
     const b = this.kinds[body]
-    const mats = makePuppetMaterials(`town-residents-${body}`, this.plain[body])
+    const mats = makePuppetMaterials(`town-residents-${TOWNSFOLK.meshes[b.pool]}`, this.plain[b.pool])
     for (const m of [mats.in, mats.out]) roomLit(m, this.light).map = b.asset.map
     this.materials.push(mats.in, mats.out)
     const puppet = makePuppet(b.asset, mats, { clipFade: FADE_S })
+    puppet.skin = b.skin
     puppet.mixer.timeScale = pace
     this.group.add(puppet.group)
     puppet.show(0, atDoor ? FADE_S : 0.01)
@@ -496,7 +501,7 @@ export class TownResidents {
     _pos.set(x, y, z)
     // The townsfolk mesh looks down its +X (townsfolk.js walks along (cos h, -sin h)); a heading here looks along (sin h, cos h).
     _quat.setFromAxisAngle(UP, r.heading - Math.PI / 2)
-    _scl.setScalar(r.k * r.grow)
+    _scl.set(r.k * r.grow, r.k * r.grow * r.b.squash, r.k * r.grow)
     p.group.matrix.compose(_pos, _quat, _scl)
     p.group.matrixWorldNeedsUpdate = true
     const o = this.group.position

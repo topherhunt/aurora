@@ -7,7 +7,7 @@
 // Writes public/creatures/<id>.glb for each critter in CRITTERS -- the static
 // meshes the world scatters as instances, each named directly by the module
 // that scatters it. A biped ships skinned, with its clips, through
-// ship-biped.mjs, and that is what writes avatars.json. Every GLB here ships
+// ship-biped.mjs. Every GLB here ships
 // PACKED: Tripo's geometry with its one material pointing at
 // public/creatures/<id>.webp, the colour map boxed to the roster's
 // `texPx` (tools/tripo-pack.mjs), as an external EXT_texture_webp image. Tripo's

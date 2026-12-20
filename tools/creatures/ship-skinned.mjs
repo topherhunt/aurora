@@ -9,7 +9,7 @@
 // alone), every tier over the same skeleton -- the
 // whole clip library of its plan (tools/creatures/anim/clips/<plan>) as one
 // animation per clip, and one colour WebP at the roster's texPx, laid out as a
-// head atlas (head-atlas.mjs) so the face gets the texels.
+// head atlas (head-atlas.mjs) so the face gets the texels, unless `atlas` is false.
 //
 // THE WORK FILES ARE ALREADY NEARLY THIS. `anim-<clip>.glb` is a copy of the rig
 // with one clip written into it, so the mesh, the skin and the joint nodes are
@@ -45,7 +45,7 @@ import { readRigMap, workDir } from './anim/rig-map.mjs'
 import { readAccessor, readGlb, writeGlb } from './apply-rig-edit.mjs'
 import { TIER_FRACTIONS, ladderLine, skinnedLadder } from './skin-ladder.mjs'
 import { headAtlas } from './head-atlas.mjs'
-import { packTexture } from '../tripo-pack.mjs'
+import { packTexture, tripoColourJpeg } from '../tripo-pack.mjs'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const OUT = path.join(ROOT, 'public/creatures')
@@ -171,8 +171,9 @@ function skeletonNodes(file, json, frame, offset) {
  * the body forward and ship with a ground speed, `key` is the name the world
  * finds the extras under, `generator` the file that asked, `fractions` the
  * ladder's tiers as fractions of tier 0, `hold` the decimator's, in the rig's frame.
+ * `atlas` false keeps the rig's own UV layout and map: skins painted in that layout (the human bodies) would not survive a head atlas.
  */
-export function shipSkinned(id, { plan, gaits, key, generator, fractions = TIER_FRACTIONS, hold }) {
+export function shipSkinned(id, { plan, gaits, key, generator, fractions = TIER_FRACTIONS, hold, atlas: atlased = true }) {
   const meta = CREATURES.find((c) => c.id === id)
   if (!meta) throw new Error(`${id} is not in the roster`)
   if (!(meta.sizeM > 0)) throw new Error(`${id}: no sizeM -- the world has no size to draw it at`)
@@ -200,7 +201,8 @@ export function shipSkinned(id, { plan, gaits, key, generator, fractions = TIER_
   }
   // Same triangles in the same order (so `tackFrom` still splits them), more vertices where the neck became a seam.
   const texPx = shipTexPx(meta)
-  const atlas = headAtlas(id, base.file, base.json, rigged, map, texPx, meta)
+  const atlas = atlased ? headAtlas(id, base.file, base.json, rigged, map, texPx, meta)
+    : { mesh: rigged, image: tripoColourJpeg(base.file, base.json, base.bin, prim.material), line: 'own uv layout, no head atlas' }
   const whole = atlas.mesh
   // A rig with removable tack (the map's `tackFrom`, an index count) decimates the body and the tack apart, so every tier still draws bare over its first `tackFrom` indices.
   const tack = map.tackFrom ?? null

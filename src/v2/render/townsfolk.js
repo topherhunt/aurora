@@ -6,7 +6,8 @@ import { CHAPTER_S, TICK_HZ, TICK_S, chapterOf, hash32, swing, tickAfter, tickOf
 import { LOD_RUNGS, critterTier } from './critters.js'
 import { HEARTH, Hearth, hearthKit } from './hearth.js'
 import { lodFadeS, cloneBones, groundFeet, makePuppetMaterials, makeSettledMaterial } from './puppet.js'
-import { makePuppet, tintFor } from './baked-puppet.js'
+import { makePuppet, setSkins, tintFor } from './baked-puppet.js'
+import { NO_GLOW, PEOPLE_MESHES, loadWear, meshUrl } from './people.js'
 import { snap } from '../creature-net.js'
 import { ANCHOR_S, ANCHOR_STALE_S, CORRECT_S, loadBipedGlb } from './snowmen.js'
 import { atFace, dashAim, fromSide, Striders, loadStriderGlb, mountFields, STRIDER, striderSize, walled } from './striders.js'
@@ -14,7 +15,7 @@ import { touchesSaddle, WILD } from './wild-striders.js'
 import { EAT, mealOf } from '../eating.js'
 import { SINGE, redAt, reddened, touches } from '../singe.js'
 import { lazyLoad } from '../lazy-load.js'
-import { TRADES, smithyLayout, toWorld } from '../layers/trades.js'
+import { TRADES, smithyLayout, toWorld, wearOf } from '../layers/trades.js'
 import { RISER, TREAD } from '../layers/towns.js'
 import { CAMPFIRE, Flames } from './fire.js'
 import { DOOR_FADE_S, NIGHT, PLANTED, SEAT_M, SIT, SIT_CUT, TALKS, TURN_RATE, dijkstra, nightPull, pathTo } from './villagers.js'
@@ -142,8 +143,9 @@ function boneIndex(asset, name) {
 
 
 export const TOWNSFOLK = {
-  // The avatars (public/creatures/<id>.glb), one of each to a town (layers/trades.js castFolk), and puppets per avatar: the most drawn at once is their product.
+  // The trades, one of each to a town (layers/trades.js castFolk), and how many of each are drawn at once: each mesh's pool holds that many for every trade it wears.
   bodies: TRADES.bodies,
+  meshes: PEOPLE_MESHES,
   puppets: 2,
   sizeVar: 0.04,
   pace: [0.85, 1.15],
@@ -219,8 +221,7 @@ export const VOICE = {
 export const SCREAMS = { man: ['humanScreamMan1', 'humanScreamMan2'], woman: ['humanScreamWoman1', 'humanScreamWoman2'], child: ['humanScreamChild1', 'humanScreamChild2'] }
 for (const b of TRADES.bodies) if (!VOICE[b]) throw new Error(`Townsfolk: ${b} has no scream voice`)
 const STEP_S = 2
-const ROSTER_URL = 'creatures/avatars.json'
-// How far outside a town's wake range the bodies start to download: ~6 MB on the wire, with room for her riding in at a strider's gallop.
+// How far outside a town's wake range the bodies start to download: ~2 MB on the wire, with room for her riding in at a strider's gallop.
 const LOAD_LEAD_M = 200
 // A tied strider's startle on the wire: `ts:` and its key past `town:`, in one of its phases.
 const SHY_WIRE = 'ts:'
@@ -1365,10 +1366,11 @@ export class Townsfolk {
     this.batch.name = 'v2-townsfolk'
     scene.add(this.batch)
     this.materials = []
-    this.pools = TOWNSFOLK.bodies.map((id) => {
+    // One pool a mesh, so every person drawn is one of two draws (a tier, a fade state); a trade is the skin its puppet wears.
+    this.pools = TOWNSFOLK.meshes.map((id) => {
       const plain = makeSettledMaterial(`townsfolk-${id}`)
       this.materials.push(plain)
-      const mats = Array.from({ length: TOWNSFOLK.puppets }, () => {
+      const mats = Array.from({ length: TOWNSFOLK.puppets * TRADES.wear[id].length }, () => {
         const m = makePuppetMaterials(`townsfolk-${id}`, plain)
         this.materials.push(m.in, m.out)
         return m
@@ -1417,15 +1419,8 @@ export class Townsfolk {
   }
 
   async load() {
-    const res = await fetch(ROSTER_URL)
-    if (!res.ok) throw new Error(`Townsfolk: ${ROSTER_URL} answered ${res.status}`)
-    const { avatars } = await res.json()
-    const [strider, ...assets] = await Promise.all([this.striders ? loadStriderGlb() : null, ...TOWNSFOLK.bodies.map((id) => loadBipedGlb(`creatures/${id}.glb`))])
-    this.setAssets(assets, assets.map((_, i) => {
-      const entry = avatars.find((a) => a.id === TOWNSFOLK.bodies[i])
-      if (!entry || !(entry.heightM > 0)) throw new Error(`Townsfolk: ${ROSTER_URL} has no height for ${TOWNSFOLK.bodies[i]}`)
-      return entry.heightM
-    }), strider)
+    const [strider, wear, ...assets] = await Promise.all([this.striders ? loadStriderGlb() : null, Promise.all(TOWNSFOLK.meshes.map(loadWear)), ...TOWNSFOLK.meshes.map((id) => loadBipedGlb(meshUrl(id)))])
+    this.setAssets(assets, wear, strider)
     return true
   }
 
@@ -1434,22 +1429,23 @@ export class Townsfolk {
     if (this.striders) this.striders.bakeCards(renderer)
   }
 
-  setAssets(assets, heights, strider = null) {
+  /** `assets` and `wear` (people.js loadWear) a mesh each, in TOWNSFOLK.meshes order. */
+  setAssets(assets, wear, strider = null) {
     if (!this.striders !== !strider) throw new Error('Townsfolk: the strider asset comes with the journeys')
     if (strider) this.striders.setAsset(strider)
-    this.bodies = assets.map((asset, i) => {
+    const meshes = assets.map((asset, i) => {
       const right = asset.arms && asset.arms.find((a) => a.side === -1)
       const left = asset.arms && asset.arms.find((a) => a.side === 1)
-      if (!right || !left) throw new Error(`Townsfolk: ${TOWNSFOLK.bodies[i]} names no pair of arms -- re-ship it`)
+      if (!right || !left) throw new Error(`Townsfolk: ${TOWNSFOLK.meshes[i]} names no pair of arms -- re-ship it`)
       // Before any puppet is made, so a baked one bakes it.
       asset.clips.push(strikeClip(asset, right, left))
-      if (!(asset.gait.run > 0)) throw new Error(`Townsfolk: ${TOWNSFOLK.bodies[i]} has no run gait`)
-      for (const name of CLIPS) if (!asset.clips.some((c) => c.name === name)) throw new Error(`Townsfolk: ${TOWNSFOLK.bodies[i]} has no ${name} clip`)
+      if (!(asset.gait.run > 0)) throw new Error(`Townsfolk: ${TOWNSFOLK.meshes[i]} has no run gait`)
+      for (const name of CLIPS) if (!asset.clips.some((c) => c.name === name)) throw new Error(`Townsfolk: ${TOWNSFOLK.meshes[i]} has no ${name} clip`)
       const durations = Object.fromEntries(asset.clips.map((c) => [c.name, c.duration]))
-      if (!(durations.sit > SIT_CUT[1])) throw new Error(`Townsfolk: ${TOWNSFOLK.bodies[i]}'s sit clip is ${durations.sit} s, cut at ${SIT_CUT}`)
+      if (!(durations.sit > SIT_CUT[1])) throw new Error(`Townsfolk: ${TOWNSFOLK.meshes[i]}'s sit clip is ${durations.sit} s, cut at ${SIT_CUT}`)
       const pool = this.pools[i]
       pool.plain.map = asset.map
-      pool.plain.needsUpdate = true
+      setSkins(pool.plain, wear[i].array, NO_GLOW)
       for (const mats of pool.mats) {
         for (const m of [mats.in, mats.out]) { m.map = asset.map; m.needsUpdate = true }
         const p = makePuppet(asset, mats, { clipFade: 0.25 })
@@ -1457,7 +1453,13 @@ export class Townsfolk {
         pool.puppets.push(p)
       }
       pool.free = pool.puppets.slice()
-      return { asset, heightM: heights[i], height: asset.height, gait: asset.gait, wheelbase: asset.wheelbase, sitY: underside(asset, 'idle-sit').y, ride: underside(asset, 'ride'), wrist: boneIndex(asset, right.wrist), elbow: boneIndex(asset, right.elbow), durations, heave: asset.clips.some((c) => c.name === 'heave') ? heaveHands(asset, [right, left]) : null }
+      return { asset, sitY: underside(asset, 'idle-sit').y, ride: underside(asset, 'ride'), wrist: boneIndex(asset, right.wrist), elbow: boneIndex(asset, right.elbow), durations, heave: asset.clips.some((c) => c.name === 'heave') ? heaveHands(asset, [right, left]) : null }
+    })
+    // A trade's body is its mesh's, scaled to its stature and squashed (TRADES.squash): `height`, `sitY` and `ride` are as drawn at k = 1.
+    this.bodies = TOWNSFOLK.bodies.map((trade) => {
+      const { mesh, skin } = wearOf(trade)
+      const pool = TOWNSFOLK.meshes.indexOf(mesh), m = meshes[pool], squash = TRADES.squash[trade] ?? 1
+      return { ...m, pool, skin, skins: wear[pool].array, map: wear[pool].maps[skin - 1], squash, heightM: TRADES.heightM[trade], height: m.asset.height * squash, gait: m.asset.gait, wheelbase: m.asset.wheelbase, sitY: m.sitY * squash, ride: m.ride.clone().setY(m.ride.y * squash) }
     })
     // One hearth for every body: grown so its stools' tops meet the mean seated underside.
     this.hearthScale = this.bodies.reduce((s, b) => s + (b.sitY / b.height) * b.heightM, 0) / this.bodies.length / SEAT_M
@@ -2473,8 +2475,9 @@ export class Townsfolk {
     pose.k = c.k
     c.lod = critterTier(c.size, c.dist, c.lod, LOD_TIERS)
     const gone = c.hidden && c.greet === null && !c.lag
-    // A traveller wears its journey member's body for the chapter, from another pool.
-    if (c.puppet && c.puppet.pool !== c.body) this._release(c)
+    // A traveller wears its journey member's trade for the chapter, perhaps on the other mesh.
+    const body = this.bodies[c.body]
+    if (c.puppet && c.puppet.pool !== body.pool) this._release(c)
     // Past its body's pool in nearness, a holder fades out and frees its puppet for someone nearer.
     const want = gone || c.lod === LOD_TIERS || this.ranks[c.body]++ >= TOWNSFOLK.puppets ? -1 : c.lod
     if (c.coasting) {
@@ -2482,7 +2485,7 @@ export class Townsfolk {
       this._pose(c, c.sim.alpha, this.feet, this.now, dt)
     }
     if (want !== -1 && !c.puppet) {
-      const p = this.pools[c.body].free.pop()
+      const p = this.pools[body.pool].free.pop()
       if (!p) { this.starved++; return }
       c.puppet = p
       this.batch.add(p.group)
@@ -2490,6 +2493,7 @@ export class Townsfolk {
     }
     const puppet = c.puppet
     if (!puppet) return
+    puppet.skin = body.skin
     const f = c.fedKey === null ? undefined : this.fed.get(c.fedKey)
     c.grow = f === undefined ? 1 : this._grown(f, this.now)
     pose.k = c.k * c.grow
@@ -2502,7 +2506,7 @@ export class Townsfolk {
     if (pose.hop > 0 && mount) this._saddle(c, mount)
     _pos.set(pose.x, pose.y, pose.z)
     _quat.setFromAxisAngle(UP, pose.heading)
-    _scl.setScalar(pose.k)
+    _scl.set(pose.k, pose.k * body.squash, pose.k)
     _mat.compose(_pos, _quat, _scl)
     puppet.play(pose.clip, pose.cue, pose.from)
     if (pose.held >= 0) puppet.current.time = pose.held
@@ -2545,7 +2549,7 @@ export class Townsfolk {
       if (p.baked && p.baking) continue
       const mesh = this.tools[name].meshes[used[name]++]
       if (!mesh) continue
-      const b = this.bodies[p.pool]
+      const b = this.bodies[c.body]
       const wrist = _hand.setFromMatrixPosition(p.skeleton.bones[b.wrist].matrixWorld).applyMatrix4(p.group.matrix)
       const f = _head.setFromMatrixPosition(p.skeleton.bones[b.elbow].matrixWorld).applyMatrix4(p.group.matrix).subVectors(wrist, _head).normalize()
       const side = _side.set(0, 0, 1).applyAxisAngle(UP, c.pose.heading)

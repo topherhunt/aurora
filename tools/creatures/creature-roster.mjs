@@ -458,4 +458,10 @@ const NPCS = characters.map(({ id, role, gender, age, professionId, heightM }) =
   }
 })
 
-export const CREATURES = [...ANIMALS, ...NPCS]
+// The two bodies every person in the world is drawn on (TRADES.bodies wear skins over them): their trade is a skin, not a mesh.
+const HUMANS = [
+  { id: 'human-male-a', label: 'Man', rigType: 'biped', sizeM: 1.75, texPx: TEX_PX_DEFAULT, description: 'a grown Norse man of middling build in plain wool clothes, the mesh every male trade wears as a skin' },
+  { id: 'human-female-a', label: 'Woman', rigType: 'biped', sizeM: 1.65, texPx: TEX_PX_DEFAULT, description: 'a grown Norse woman of middling build in plain wool clothes, the mesh every female trade wears as a skin' },
+]
+
+export const CREATURES = [...ANIMALS, ...NPCS, ...HUMANS]

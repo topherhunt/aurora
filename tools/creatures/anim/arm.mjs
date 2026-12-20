@@ -21,8 +21,10 @@
  *   curl         fold the joints past the wrist, spread along them
  *
  * All radians, all DELTAS FROM THE REST POSE: Tripo binds an elbow forty degrees
- * bent and an upper arm thirty out from the flank, and a spec has no way to know
- * that, so `elbow: 0` keeps whatever bend the rig came with.
+ * bent and an upper arm thirty out from the flank, and the library specs are tuned
+ * on that rest. A rig bound in another rest (the humans' straight-armed A-pose)
+ * gives its arm entry a `neutral` handle set, added under every frame, that
+ * carries its arm to that Tripo carriage.
  *
  * Every axis is carried by the joint it turns: the elbow flexes about the
  * lateral axis as the shoulder has already rotated it, so raising the arm and
@@ -57,12 +59,14 @@ export function armSetup(skel, armMap, byName) {
     id: armMap.id, side: armMap.side, chain,
     shoulder: chain[s], elbow: chain[e], wrist: chain[w], hand: chain.slice(w + 1),
     clavicle: chain.slice(0, s),
+    neutral: armMap.neutral ?? {},
     restRot,
   }
 }
 
 /** Apply one frame's handles to an arm. `h` may omit any handle. */
-export function poseArm(pose, arm, h, { forward: fwd, lateral: lat }) {
+export function poseArm(pose, arm, delta, { forward: fwd, lateral: lat }) {
+  const h = Object.fromEntries(ARM_HANDLES.map((k) => [k, (delta[k] ?? 0) + (arm.neutral[k] ?? 0)]))
   const carried = (j, axis) => qRotate(qMul(pose.rotation(j), qConj(arm.restRot.get(j))), axis)
   // Every Tripo humanoid so far has one clavicle joint; an arm hung straight
   // off the chest has none, and its shrug moves nothing. The shoulder turns

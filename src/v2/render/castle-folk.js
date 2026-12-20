@@ -1,7 +1,7 @@
 // A castle's household and garrison (design/44-castles.md §Garrison), local to this client and set by the clock: inside, the lord
 // and his steward in the throne hall, a cook and the kitchen maid who talks of the dungeon, servants at their chores and a guard;
 // outside, guards pacing the wall walks, two at the gate, one at the well, the old guard keeping the summit, and two travellers on
-// the trail to the roads. Each wears one of the townsfolk's bodies (public/creatures/<id>.glb), stepping down its tiers on the
+// the trail to the roads. Each is a townsfolk trade, on its people mesh in its skin (people.js), stepping down its tiers on the
 // creature ladder (critters.js), facing +X under its yaw as the ghost does. She talks with them as with townsfolk (talk/castle.js).
 
 import THREE from '../../three-instance.js'
@@ -12,7 +12,9 @@ import { courtProps, keyChamber, roomPlan, roomProps } from '../castles/furnish.
 import { interiorLight } from '../castles/light.js'
 import { toLocal, toWorld } from '../layers/castles.js'
 import { hash32 } from '../../sim/score.js'
-import { critterTier, gltfLoader } from './critters.js'
+import { critterTier } from './critters.js'
+import { loadPersonGltf, loadWear } from './people.js'
+import { wearOf } from '../layers/trades.js'
 import { INNER_LIGHT } from './castles.js'
 import { Flames, TORCH, flicker } from './fire.js'
 import { bodyVoice, VOICE } from '../talk/mind.js'
@@ -264,7 +266,6 @@ export class CastleFolk {
     // The gift being offered `{ cast, g, laid, since }`, or null; the clock the next giver is looked for at.
     this.offer = null
     this.giftAt = 0
-    this.bodies = new Map()
     this.hailAt = -Infinity
     this.inner = new THREE.Group()
     this.outer = new THREE.Group()
@@ -286,10 +287,10 @@ export class CastleFolk {
     this.night = 0
   }
 
-  /** The body `id`'s GLB, loaded once. */
+  /** The trade `id`'s mesh and its skin: `{ gltf, map }`. */
   _body(id) {
-    if (!this.bodies.has(id)) this.bodies.set(id, gltfLoader().then((l) => l.loadAsync(`creatures/${id}.glb`)))
-    return this.bodies.get(id)
+    const { mesh, skin } = wearOf(id)
+    return Promise.all([loadPersonGltf(mesh), loadWear(mesh)]).then(([gltf, wear]) => ({ gltf, map: wear.maps[skin - 1] }))
   }
 
   /** Into `group`, a cast of `specs` for site `site`, each dressed in `material(spec, map)` as its body loads. */
@@ -306,16 +307,16 @@ export class CastleFolk {
       // to after, and `lag` the seconds a pacer or traveller has stood out of its round.
       const p = { spec, obj: null, mixer: null, actions: null, clip: null, mind, near: false, spoke: 0, chatAt: null, tiers: null, lod: -1, size, pose: { x: 0, y: 0, z: 0 }, rooms, site, lay, greet: null, held: false, home: null, lag: 0, gestureUntil: 0, torch: null }
       cast.people.push(p)
-      this._body(spec.body).then((gltf) => {
+      this._body(spec.body).then(({ gltf, map }) => {
         if (group.userData.cast !== cast) return
         const obj = cloneSkinned(gltf.scene), skinned = []
         obj.traverse((o) => { if (o.isSkinnedMesh) skinned.push(o) })
-        if (!skinned.length) throw new Error(`CastleFolk: creatures/${spec.body}.glb carries no skinned mesh`)
+        if (!skinned.length) throw new Error(`CastleFolk: ${spec.body}'s mesh carries no skinned mesh`)
         skinned.sort((a, b) => b.geometry.index.count - a.geometry.index.count)
         for (const m of skinned) {
           m.visible = false
           m.frustumCulled = false
-          m.material = material(spec, m.material.map)
+          m.material = material(spec, map)
         }
         p.tiers = skinned
         // The right hand (+Z, the body facing +X), read off the rest pose: the rigs name their bones each its own way, so it is the
@@ -326,11 +327,11 @@ export class CastleFolk {
           const bones = skinned[0].skeleton.bones, at = bones.map((b) => b.getWorldPosition(new THREE.Vector3()))
           const y0 = Math.min(...at.map((v) => v.y)), y1 = Math.max(...at.map((v) => v.y))
           at.forEach((v, k) => { const f = (v.y - y0) / (y1 - y0); if (f > 0.45 && f < 0.7 && (hand === null || v.z > hand.z)) hand = { bone: bones[k], z: v.z } })
-          if (hand === null) throw new Error(`CastleFolk: creatures/${spec.body}.glb has no joint at hand height`)
+          if (hand === null) throw new Error(`CastleFolk: ${spec.body}'s mesh has no joint at hand height`)
         }
         p.mixer = new THREE.AnimationMixer(obj)
         p.actions = new Map(gltf.animations.map((c) => [c.name, p.mixer.clipAction(c)]))
-        for (const name of ['idle', 'walk', spec.clip]) if (!p.actions.has(name)) throw new Error(`CastleFolk: creatures/${spec.body}.glb has no ${name} clip`)
+        for (const name of ['idle', 'walk', spec.clip]) if (!p.actions.has(name)) throw new Error(`CastleFolk: ${spec.body}'s mesh has no ${name} clip`)
         p.mixer.update(0)
         obj.updateMatrixWorld(true)
         const box = new THREE.Box3().setFromObject(skinned[0]), body = new THREE.Group()
@@ -638,7 +639,7 @@ export class CastleFolk {
   /** `p` plays `clip` through once, then stands idle. */
   gesture(p, clip, seconds) {
     const a = p.actions.get(clip)
-    if (a === undefined) throw new Error(`CastleFolk: creatures/${p.spec.body}.glb has no ${clip} clip`)
+    if (a === undefined) throw new Error(`CastleFolk: ${p.spec.body}'s mesh has no ${clip} clip`)
     this._play(p, clip)
     p.gestureUntil = seconds + a.getClip().duration
   }

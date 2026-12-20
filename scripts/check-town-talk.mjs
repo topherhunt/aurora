@@ -22,8 +22,8 @@ const check = (ok, label, detail = '') => {
   console.log(`  ${ok ? 'ok  ' : 'FAIL'} ${label}${detail ? `   ${detail}` : ''}`)
 }
 
-// A slab on a root, a spine and two legs, carrying the shipped alchemist's clip names, lengths and gait.
-const { json } = readGlb(new URL('../public/creatures/alchemist.glb', import.meta.url))
+// A slab on a root, a spine and two legs, carrying the shipped woman's clip names, lengths and gait.
+const { json } = readGlb(new URL('../public/creatures/human-female-a.glb', import.meta.url))
 const biped = json.scenes[json.scene ?? 0].extras.biped
 function makeBody() {
   const root = new THREE.Bone()
@@ -50,10 +50,10 @@ function makeBody() {
   g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(new Float32Array(n * 4).map((_, i) => (i % 4 === 0 ? 1 : 0)), 4))
   const clips = json.animations.map((a) => new THREE.AnimationClip(a.name, Math.max(...a.samplers.map((s) => json.accessors[s.input].max[0])), [new THREE.QuaternionKeyframeTrack('Spine.quaternion', [0, 1], [0, 0, 0, 1, 0, 0, 0, 1])]))
   const asset = { root, skeleton, tiers: [g], clips, map: null, extras: biped, ...biped, legs }
-  return { asset, heightM: biped.sizeM, height: biped.height, gait: biped.gait, wheelbase: biped.wheelbase, durations: Object.fromEntries(clips.map((c) => [c.name, c.duration])) }
+  return { asset, pool: 0, skin: 1, squash: 1, skins: new THREE.DataArrayTexture(new Uint8Array(4), 1, 1, 1), heightM: biped.sizeM, height: biped.height, gait: biped.gait, wheelbase: biped.wheelbase, durations: Object.fromEntries(clips.map((c) => [c.name, c.duration])) }
 }
 const body = makeBody()
-const bodies = TOWNSFOLK.bodies.map(() => body)
+const bodies = TOWNSFOLK.bodies.map((_, i) => ({ ...body, pool: i % TOWNSFOLK.meshes.length }))
 const view = { uniforms: houseUniforms({ value: Array.from({ length: TORCHES }, () => new THREE.Vector4()) }) }
 const COME = 1.4
 

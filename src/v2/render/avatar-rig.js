@@ -139,7 +139,7 @@ export const IK_OFF_M = 1
 // Seconds an arm or the head takes to take up or let go of its target.
 const HOLD_S = 0.2
 // An arm is never stretched past this fraction of straight.
-const REACH = 0.995
+export const REACH = 0.995
 // A wearer's shoulder is SHOULDER_DROP_M under their eyes and SHOULDER_HALF_M to a side, and their arm reaches PLAYER_ARM_M from it.
 const SHOULDER_DROP_M = 0.2
 const SHOULDER_HALF_M = 0.2

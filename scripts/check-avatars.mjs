@@ -1,13 +1,13 @@
-// Node-side gates for the peer avatars: the villager roster ship-biped.mjs
-// writes, the shipped bodies' extras, and the body avatar-rig.js VrBody poses
+// Node-side gates for the peer avatars: the trades a player can wear and the
+// people meshes and skins they wear them on, the shipped bodies' extras, and the body avatar-rig.js VrBody poses
 // off a headset and two controllers (drawn by src/v2/render/avatar.js).
 //
 //   node scripts/check-avatars.mjs
 //
-// The body runs on the real skeleton of every shipped villager, built from the
+// The body runs on the real skeleton of each people mesh, built from the
 // GLB's own joints, under clips that hold the rest pose: so the checks are of
 // the solve alone, with nothing thrown. What can go wrong without anything
-// throwing: a roster naming a villager that is not shipped, or shipped without
+// throwing: a trade worn on a mesh that is not shipped, or shipped without
 // the arms and head the body needs; a body that puts its hands off the grips
 // it was given, or its wrists where they were not asked; a head 5 cm off its
 // neck that stretches the neck sideways instead of moving the feet; a teleport
@@ -23,17 +23,17 @@
 
 import * as THREE from 'three'
 import fs from 'node:fs'
-import { VILLAGERS, BIPEDS } from '../tools/creatures/ship-biped.mjs'
+import { HUMANS, BIPEDS } from '../tools/creatures/ship-biped.mjs'
 import { CREATURES } from '../tools/creatures/creature-roster.mjs'
 import { readGlb } from '../tools/creatures/apply-rig-edit.mjs'
-import { TRADES } from '../src/v2/layers/trades.js'
+import { TRADES, wearOf } from '../src/v2/layers/trades.js'
 import { LOD_TIERS } from '../src/v2/render/snowmen.js'
 import { Puppet, makePuppetMaterials, makeSettledMaterial } from '../src/v2/render/puppet.js'
 import {
-  VrBody, HEAD_SLACK_M, EYE_LINE, TELEPORT_M, YAW_SLACK, YAW_SETTLE, GLIDE_STOP_M, FACE_TRAVEL_M, WALK_MAX_RATE, SNAP_HEIGHTS, MAX_TRAVEL_S, IK_OFF_M, CROUCH_FOLD, LEAN_MAX, FLY_M, FIT_MIN, wearerShoulder, gripScale,
+  VrBody, HEAD_SLACK_M, EYE_LINE, TELEPORT_M, YAW_SLACK, YAW_SETTLE, GLIDE_STOP_M, FACE_TRAVEL_M, WALK_MAX_RATE, SNAP_HEIGHTS, MAX_TRAVEL_S, IK_OFF_M, CROUCH_FOLD, LEAN_MAX, FLY_M, FIT_MIN, REACH, wearerShoulder, gripScale,
 } from '../src/v2/render/avatar-rig.js'
 import { WALK } from '../src/v2/walk.js'
-import { HAND_GLB, HAND_GRIP, HAND_PITCH_DEG, HAND_QUAT, HAND_SCALE_M, PEER_DRAW_M, PeerAvatars, handGeometry, ownHand, peerTier } from '../src/v2/render/avatar.js'
+import { HAND_GLB, HAND_GRIP, HAND_PITCH_DEG, HAND_QUAT, HAND_SCALE_M, PEER_DRAW_M, PeerAvatars, WEARABLE, handGeometry, ownHand, peerTier } from '../src/v2/render/avatar.js'
 import { LOD_RUNGS, LOD_HYSTERESIS, critterTier, cullRange } from '../src/v2/render/critters.js'
 
 let failures = 0
@@ -47,12 +47,14 @@ const f3 = (v) => `(${v.x.toFixed(3)}, ${v.y.toFixed(3)}, ${v.z.toFixed(3)})`
 // A joint's name as the loader hands it to the world, and as the puppet and the body look it up.
 const sane = (name) => THREE.PropertyBinding.sanitizeNodeName(name)
 
-// --- the roster ---------------------------------------------------------------------
+// --- what a player can wear ----------------------------------------------------------
 const OUT = new URL('../public/creatures/', import.meta.url)
-const roster = JSON.parse(fs.readFileSync(new URL('avatars.json', OUT), 'utf8')).avatars
-check(roster.map((a) => a.id).join(',') === VILLAGERS.join(','), `the roster lists every villager ship-biped.mjs ships, and only those`, roster.map((a) => a.id).join(','))
-check(roster.every((a) => a.heightM === CREATURES.find((c) => c.id === a.id)?.sizeM), 'each at the creature roster\'s stature')
-check(roster.every((a) => fs.existsSync(new URL(`${a.id}.glb`, OUT)) && fs.existsSync(new URL(`${a.id}.webp`, OUT))), 'each with its GLB and WebP shipped')
+check(Object.keys(TRADES.wear).join(',') === HUMANS.join(','), 'the trades are worn on the people meshes ship-biped.mjs ships, and only those', Object.keys(TRADES.wear).join(','))
+check(HUMANS.every((id) => CREATURES.some((c) => c.id === id) && fs.existsSync(new URL(`${id}.glb`, OUT)) && fs.existsSync(new URL(`${id}.webp`, OUT))), 'each in the creature roster, with its GLB and WebP shipped')
+// A strip's height is its WebP's VP8 frame height, 256 px a skin (people.js).
+const stripH = (id) => { const b = fs.readFileSync(new URL(`skins/${id}.webp`, OUT)); const i = b.indexOf('VP8 '); return b.readUInt16LE(i + 16) & 0x3fff }
+check(HUMANS.every((id) => stripH(id) === 256 * TRADES.wear[id].length), 'each mesh\'s skin strip holds a 256 px skin for every trade it wears (tools/creatures/human-skins/pack.mjs)', HUMANS.map((id) => `${id} ${stripH(id)} px`).join(', '))
+check(WEARABLE.length === TRADES.bodies.length - 1 && !WEARABLE.includes('child-villager-2') && WEARABLE.every((t) => TRADES.heightM[t] > 1.5), 'a player can wear every grown trade, at a grown stature, and not the child')
 
 // --- the shipped extras, and a skeleton off each GLB --------------------------------
 function loadShipped(id) {
@@ -92,11 +94,11 @@ for (const { id, biped, byName } of shipped) {
   check(arms.every((a) => { const S = rest(a.shoulder), W = rest(a.wrist); return W.y < S.y && Math.sign(W.z) === -a.side }), `${id}: at rest each hand hangs below its shoulder on its own side`, arms.map((a) => `${a.id} S ${f3(rest(a.shoulder))} W ${f3(rest(a.wrist))}`).join(' '))
   // The snowman hunches, its head joint level with its shoulders; a villager's is above them.
   const top = rest(biped.head[biped.head.length - 1])
-  const aboveShoulders = !VILLAGERS.includes(id) || arms.every((a) => top.y > rest(a.shoulder).y)
-  check(aboveShoulders && top.y > 0.7 * biped.height && top.y < biped.height, `${id}: the top of the head chain sits in the head${VILLAGERS.includes(id) ? ', above the shoulders' : ''}`, `${top.y.toFixed(3)} of ${biped.height.toFixed(3)}`)
+  const aboveShoulders = !HUMANS.includes(id) || arms.every((a) => top.y > rest(a.shoulder).y)
+  check(aboveShoulders && top.y > 0.7 * biped.height && top.y < biped.height, `${id}: the top of the head chain sits in the head${HUMANS.includes(id) ? ', above the shoulders' : ''}`, `${top.y.toFixed(3)} of ${biped.height.toFixed(3)}`)
 }
-// A town body's seat, as townsfolk.js `underside` measures it at load (and throws outside these bounds): the hip joints less a thigh's half-depth in the clip's first frame.
-for (const id of TRADES.bodies) {
+// A people mesh's seat, as townsfolk.js `underside` measures it at load (and throws outside these bounds): the hip joints less a thigh's half-depth in the clip's first frame.
+for (const id of HUMANS) {
   const { json, biped, root, byName } = loadShipped(id)
   const { bin } = readGlb(new URL(`${id}.glb`, OUT))
   for (const clip of ['idle-sit', 'ride']) {
@@ -193,8 +195,8 @@ const poseOf = (head, headQuat, grips) => [
 const run = (b, pose, hands, seconds, foot = null, aboard = false) => { for (let t = 0; t < seconds; t += DT) b.body.drive(pose, hands, DT, foot, aboard) }
 
 // --- at rest: the hands on the grips, the head where the headset is ---------------------
-for (const s of shipped.filter((s) => VILLAGERS.includes(s.id))) {
-  const stature = roster.find((a) => a.id === s.id).heightM
+for (const s of shipped.filter((s) => HUMANS.includes(s.id))) {
+  const stature = CREATURES.find((c) => c.id === s.id).sizeM
   const b = makeBody(s, stature)
   const { body, puppet } = b
   const rest = restOf(b, 3, -2, 0.4)
@@ -214,8 +216,8 @@ for (const s of shipped.filter((s) => VILLAGERS.includes(s.id))) {
 }
 
 // --- the fisherman, driven ---------------------------------------------------------------
-const fisher = shipped.find((s) => s.id === 'fisherman')
-const stature = roster.find((a) => a.id === 'fisherman').heightM
+const fisher = shipped.find((s) => s.id === wearOf('fisherman').mesh)
+const stature = TRADES.heightM.fisherman
 {
   const b = makeBody(fisher, stature)
   const { body } = b
@@ -273,9 +275,15 @@ const stature = roster.find((a) => a.id === 'fisherman').heightM
   const stretched = b.at(neckName).sub(neck0)
   check(Math.abs(stretched.y - 0.05) < 1e-3 && Math.abs(stretched.x - 0.05) < 1e-3 && body.crouch === 0, 'a head 5 cm up stretches the neck 5 cm up', f3(stretched))
   run(b, poseOf(near, rest.headQuat, rest.grips), [true, true], 1)
-  // The shoulder moves with the head and the wearer's hand does not, so the wrist trails the head by what the grip's scaling gives away.
+  // The shoulder moves with the head and the wearer's hand does not, so the wrist trails the head by what the grip's scaling gives away;
+  // an arm that hangs near straight is asked past its length on the far side, and stops at the solve's REACH of it.
   const headMove = near.clone().sub(rest.head)
-  const off = body.arms.map((arm, i) => b.at(arm.W.bone.name).distanceTo(rest.wrists[i].clone().addScaledVector(headMove, 1 - rest.ratioOf(i))))
+  const off = body.arms.map((arm, i) => {
+    const want = rest.wrists[i].clone().addScaledVector(headMove, 1 - rest.ratioOf(i))
+    const S = b.at(arm.S.bone.name), E = b.at(arm.E.bone.name), len = REACH * (S.distanceTo(E) + E.distanceTo(b.at(arm.W.bone.name)))
+    if (want.distanceTo(S) > len) want.sub(S).setLength(len).add(S)
+    return b.at(arm.W.bone.name).distanceTo(want)
+  })
   check(off.every((d) => d < 4e-3), 'with the hands still on their grips, the wrists trail the head by what the grip scaling gives away', off.map((d) => `${(d * 1000).toFixed(1)} mm`).join(' '))
   run(b, poseOf(rest.head, rest.headQuat, rest.grips), [true, true], 1)
   // A hop: the body walks after it, brisk enough to be there inside the second, and settles.

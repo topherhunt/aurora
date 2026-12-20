@@ -638,13 +638,13 @@ export class Skeletons {
       if (this.townsfolk.bodies === null) { this.townsfolk.lazy.want(); return }
       const body = this.townsfolk.bodies[TOWNSFOLK.bodies.indexOf(lost.child.body)]
       if (body === undefined) throw new Error(`Skeletons: no townsfolk body ${lost.child.body}`)
-      for (const m of [this.boyPlain, this.boyMats.in, this.boyMats.out]) { m.map = body.asset.map; m.needsUpdate = true }
+      for (const m of [this.boyPlain, this.boyMats.in, this.boyMats.out]) { m.map = body.map; m.needsUpdate = true }
       const puppet = makePuppet(body.asset, this.boyMats, { clipFade: FADE_S })
       this.batch.add(puppet.group)
       // Crouched over his bones by the skeleton, a step off its side: a castle's spot is verified (hideout-spot.js), a cave's is not.
       const a = p.heading + Math.PI / 2
       const [x, z] = p.boy === null ? [p.x + Math.cos(a) * 0.9, p.z - Math.sin(a) * 0.9] : p.boy
-      this.boy = { quest: lost.quest, puppet, x, y: p.y, z, heading: p.heading - Math.PI / 4, k: body.heightM / body.height, size: body.heightM, speed: 0, clip: 'gather', cue: 0, lod: LOD_RUNGS, foundAt: null }
+      this.boy = { quest: lost.quest, puppet, x, y: p.y, z, heading: p.heading - Math.PI / 4, k: body.heightM / body.asset.height, size: body.heightM, speed: 0, clip: 'gather', cue: 0, lod: LOD_RUNGS, foundAt: null }
     }
     const boy = this.boy
     if (boy.foundAt === null && Math.hypot(this.her.x - boy.x, this.her.z - boy.z) < SKELETON.foundM) {

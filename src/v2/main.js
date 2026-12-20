@@ -8,7 +8,7 @@ import { V2Height } from './height/field.js'
 import { RELIEF_SHIPPED, normalizeRelief, sameRelief } from './height/relief.js'
 import { Layers } from './layers/layers.js'
 import { townsOccupyAt } from './layers/towns.js'
-import { fieldSpots, pumpkinSpots } from './layers/trades.js'
+import { TRADES, fieldSpots, pumpkinSpots, wearOf } from './layers/trades.js'
 import { applyWorldPlan, loadWorldPlan, planWorld, unpackWorldPlan, worldPlanKey } from './layers/world-plan.js'
 import { Towns, WINDOW_GLOW } from './render/towns.js'
 import { TOWNSFOLK, Townsfolk } from './render/townsfolk.js'
@@ -190,7 +190,7 @@ import { WorldProbe, WORLD_PROBE } from '../world-probe.js'
 import { Input } from '../input.js'
 import { Netplay } from '../net.js'
 import { popLog } from './render/net-ease.js'
-import { PeerAvatars, loadOwnHand, ownHand } from './render/avatar.js'
+import { PeerAvatars, WEARABLE, loadOwnHand, ownHand } from './render/avatar.js'
 import { EYE_LINE, FIT_MIN, FIT_MAX } from './render/avatar-rig.js'
 import { SoundEngine } from './audio/sound-engine.js'
 import { WorldSense } from './audio/sense.js'
@@ -1896,6 +1896,9 @@ const QUEST_SETTING_ROWS = [
   { key: 'music', text: 'Music', action: () => cycleMusicVolume(), value: () => MUSIC_VOLUMES[musicVolume].name },
   // Standing: every wearer's eye at one height, so a seated one is not penalised (eye-level.js).
   { key: 'standHeight', text: 'Height', on: 'Standard', off: 'Real' },
+  // What the others see her as (wear).
+  { key: 'body', text: 'Body', action: () => toggleBody(), value: () => MESH_NAMES[wearOf(herAvatar).mesh] },
+  { key: 'trade', text: 'Trade', action: () => cycleTrade(), value: () => herAvatar },
 ]
 
 // --- debug ---------------------------------------------------------------------
@@ -4498,15 +4501,34 @@ const netplay = new Netplay({
   },
 })
 popLog.send = (line) => netplay.diag(line)
-// A villager drawn at random on every load; the pick rides with each pose so
-// everyone in the room sees the same one.
-// A dreaper wears 'dreaper' instead until she is herself again (stepForm).
-let herAvatar = null
-peerAvatars.ready.then((roster) => {
-  herAvatar = roster[Math.floor(Math.random() * roster.length)].id
-  if (!effects.dreaper) netplay.avatar = herAvatar
-  console.log(`[net] wearing ${herAvatar}`)
-})
+// The trade she wears to the others (avatar.js WEARABLE), picked in the settings and kept in this browser, drawn at random until she picks.
+// It rides with each pose, so everyone in the room sees the same one; a dreaper wears 'dreaper' instead until she is herself again (stepForm).
+const WEAR_KEY = 'v2.wear'
+let herAvatar = localStorage.getItem(WEAR_KEY) ?? WEARABLE[Math.floor(Math.random() * WEARABLE.length)]
+if (!WEARABLE.includes(herAvatar)) throw new Error(`v2: ${WEAR_KEY} names ${herAvatar}, which no one can wear`)
+netplay.avatar = herAvatar
+console.log(`[net] wearing ${herAvatar}`)
+const wearsOn = (mesh) => WEARABLE.filter((t) => wearOf(t).mesh === mesh)
+const MESH_NAMES = { 'human-male-a': 'Man', 'human-female-a': 'Woman' }
+for (const mesh of Object.keys(TRADES.wear)) if (!MESH_NAMES[mesh] || !wearsOn(mesh).length) throw new Error(`v2: the settings cannot offer ${mesh}`)
+/** Her body to the others: `trade`, saved. */
+function wear(trade) {
+  herAvatar = trade
+  localStorage.setItem(WEAR_KEY, trade)
+  if (!effects.dreaper) netplay.avatar = trade
+}
+/** The other body, in the trade at her trade's place in its list. */
+function toggleBody() {
+  const here = wearsOn(wearOf(herAvatar).mesh)
+  const there = wearsOn(Object.keys(MESH_NAMES).find((m) => m !== wearOf(herAvatar).mesh))
+  wear(there[here.indexOf(herAvatar) % there.length])
+  refreshQuestRow('trade')
+}
+/** The next trade her body wears. */
+function cycleTrade() {
+  const here = wearsOn(wearOf(herAvatar).mesh)
+  wear(here[(here.indexOf(herAvatar) + 1) % here.length])
+}
 // Precompiles the shared avatar programs so a friend joining doesn't hitch; it fetches a body, so it waits for the boot.
 lazyLoad(() => peerAvatars.warm(renderer, camera)).want()
 

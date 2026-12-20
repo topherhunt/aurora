@@ -3,13 +3,11 @@ import { LOD_HYSTERESIS, LOD_RUNGS, critterTier, loadCritterGlb } from './critte
 import { Puppet, makePuppetMaterials, makeSettledMaterial } from './puppet.js'
 import { loadBipedGlb } from './snowmen.js'
 import { VrBody } from './avatar-rig.js'
+import { TRADES, wearOf } from '../layers/trades.js'
+import { loadWear, meshUrl } from './people.js'
 
-// public/creatures/, written by tools/creatures/ship-biped.mjs: the villagers a
-// peer can be dressed as, each a skinned Tripo body with its ladder and the
-// human clip library, facing +X with its feet on the origin, and the roster
-// naming each with its stature.
-const ROSTER_URL = 'creatures/avatars.json'
-const MODEL_URL = (id) => `creatures/${id}.glb`
+// What a player can wear: a grown trade, the skin it wears on one of the two people meshes (people.js), at its stature.
+export const WEARABLE = TRADES.bodies.filter((t) => TRADES.roles[t] !== 'child')
 // Seconds a body takes to cross from idle to walking and back.
 const FADE_S = 0.25
 // How far a peer is drawn at all. The wildlife's ladder would drop a villager at ~60 m; a friend flying off should
@@ -104,15 +102,6 @@ function hash(text) {
   return h >>> 0
 }
 
-async function loadRoster() {
-  const res = await fetch(ROSTER_URL)
-  if (!res.ok) throw new Error(`avatars: ${ROSTER_URL} answered ${res.status}`)
-  const { avatars } = await res.json()
-  if (!Array.isArray(avatars) || !avatars.length) throw new Error(`avatars: ${ROSTER_URL} lists no avatars -- run tools/creatures/ship-biped.mjs`)
-  for (const a of avatars) if (typeof a.id !== 'string' || !(a.heightM > 0)) throw new Error(`avatars: bad entry ${JSON.stringify(a)}`)
-  return avatars
-}
-
 const _eye = new THREE.Vector3()
 const _bs = new THREE.Vector3()
 const _wm = new THREE.Matrix4()
@@ -123,7 +112,7 @@ const _wm = new THREE.Matrix4()
  *
  * @param camera  hers, for each body's distance and so its rung
  * @param patch   (material) => void: the world's lighting onto a body's material, before it first draws
- * @param forms   { [avatar]: { model, heightM, coat } }: bodies past the roster a player can wear, each `model`'s GLB with its fur multiplied by `coat`
+ * @param forms   { [avatar]: { model, heightM, coat } }: bodies past the trades a player can wear, each `model`'s GLB with its fur multiplied by `coat`
  */
 export class PeerAvatars {
   constructor(scene, { camera, patch, forms = {} }) {
@@ -137,8 +126,7 @@ export class PeerAvatars {
     this.patch = patch
     this.forms = forms
     this.peers = new Map()
-    this.roster = null
-    this.ready = loadRoster().then((roster) => { this.roster = roster; return roster })
+    this.meshes = new Map()
     this.assets = new Map()
     this.double = null
     this.walk = null
@@ -159,15 +147,24 @@ export class PeerAvatars {
     }
   }
 
-  /** One villager's or form's shipped body, fetched once per session, with the one settled material every body of it draws through. */
+  /** A GLB's body, fetched once per session. */
+  mesh(url) {
+    let promise = this.meshes.get(url)
+    if (!promise) this.meshes.set(url, (promise = loadBipedGlb(url)))
+    return promise
+  }
+
+  /** A trade's or form's body, with the one settled material every body of it draws through: a trade's map is its skin. */
   asset(id) {
     let promise = this.assets.get(id)
     if (!promise) {
       const form = Object.hasOwn(this.forms, id) ? this.forms[id] : null
-      promise = loadBipedGlb(MODEL_URL(form ? form.model : id)).then((asset) => {
+      const wear = form ? null : wearOf(id)
+      const map = form ? null : loadWear(wear.mesh).then((w) => w.maps[wear.skin - 1])
+      promise = Promise.all([this.mesh(form ? `creatures/${form.model}.glb` : meshUrl(wear.mesh)), map]).then(([asset, skin]) => {
         const plain = makeSettledMaterial(`avatar-${id}`)
         if (form) plain.color.setRGB(...form.coat)
-        plain.map = asset.map
+        plain.map = skin ?? asset.map
         plain.needsUpdate = true
         this.patch(plain)
         return { asset, plain }
@@ -182,7 +179,7 @@ export class PeerAvatars {
     const mats = makePuppetMaterials(`avatar-${id}`, plain)
     for (const m of [mats.in, mats.out]) {
       if (Object.hasOwn(this.forms, id)) m.color.setRGB(...this.forms[id].coat)
-      m.map = asset.map
+      m.map = plain.map
       m.needsUpdate = true
       this.patch(m)
     }
@@ -196,9 +193,8 @@ export class PeerAvatars {
    * shares the two program shapes, so they all hit the same cache.
    */
   async warm(renderer, camera) {
-    const roster = await this.ready
-    const loaded = await this.asset(roster[0].id)
-    const puppet = this.makePuppet(roster[0].id, loaded)
+    const loaded = await this.asset(WEARABLE[0])
+    const puppet = this.makePuppet(WEARABLE[0], loaded)
     const stage = new THREE.Scene()
     stage.add(puppet.group)
     puppet.show(0)
@@ -219,8 +215,8 @@ export class PeerAvatars {
 
   entryFor(peerId, avatarId) {
     if (Object.hasOwn(this.forms, avatarId)) return { id: avatarId, heightM: this.forms[avatarId].heightM }
-    const roster = this.roster
-    return roster.find((a) => a.id === avatarId) ?? roster[hash(peerId) % roster.length]
+    const id = WEARABLE.includes(avatarId) ? avatarId : WEARABLE[hash(peerId) % WEARABLE.length]
+    return { id, heightM: TRADES.heightM[id] }
   }
 
   /** An undressed peer: no body yet. `drawn` is the pose it was last given, `tier` is the rung it was last drawn on, `at` when it was last posed, `wants` and `scale` the avatar and the size it was last asked to wear. */
@@ -238,7 +234,7 @@ export class PeerAvatars {
 
   /**
    * Dresses a peer in `avatarId`, or in the id-hashed fallback when that names
-   * nothing shipped, at `scale` times the villager's stature: the peer's own
+   * nothing wearable, at `scale` times the trade's stature: the peer's own
    * size against the world (DESIGN.md §30, half in a glade). The wanted id and
    * size are recorded before the load, and checked again after it, so a peer
    * who leaves or changes mid-download is not dressed.
@@ -246,7 +242,6 @@ export class PeerAvatars {
   async dress(peer, avatarId, scale) {
     peer.wants = avatarId
     peer.scale = scale
-    const roster = await this.ready
     const entry = this.entryFor(peer.id, avatarId)
     const loaded = await this.asset(entry.id)
     if (peer.wants !== avatarId || peer.scale !== scale || !this.live(peer)) return

@@ -27,7 +27,7 @@ function town() {
   T.offer = { lure: null, c: null, t: 0 }
   T.loaded = true
   T.towns = []
-  T.bodies = TRADES.bodies.map(() => ({ durations: { idle: 2, walk: 1 }, gait: { walk: 1.4, run: 3.5 } }))
+  T.bodies = TRADES.bodies.map(() => ({ pool: 0, skin: 1, squash: 1, durations: { idle: 2, walk: 1 }, gait: { walk: 1.4, run: 3.5 } }))
   T.walk = { heightAt: () => 0, obstacleAt: () => null }
   T.parts = { fires: false, people: true, striders: false }
   T.striders = null

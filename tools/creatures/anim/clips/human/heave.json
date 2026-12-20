@@ -1,7 +1,7 @@
 {
   "kind": "pose",
-  "note": "Getting a long trunk off the ground with both hands: down in a crouch with the hands under it, up to the knees, to the belly with bent legs, to the chest, and at last pushed up overhead. Never played through: the runtime holds it at the second that puts the hands where the trunk is (townsfolk.js heaveHands), so its hands must rise all through it. Not for the healer, whose sleeves are bound to the hips and tear.",
-  "cast": ["alchemist", "blacksmith", "farmer", "fisherman", "herbalist", "hunter", "innkeeper", "miner", "shepherd", "woodcutter", "skald", "thief", "trapper", "battlemage", "guard", "jarlsthane", "shieldmaiden"],
+  "note": "Getting a long trunk off the ground with both hands: down in a crouch with the hands under it, up to the knees, to the belly with bent legs, to the chest, and at last pushed up overhead. Never played through: the runtime holds it at the second that puts the hands where the trunk is (townsfolk.js heaveHands), so its hands must rise all through it.",
+  "cast": ["human-male-a", "human-female-a"],
   "loops": false,
   "samples": 30,
   "crouch": 0.045,
