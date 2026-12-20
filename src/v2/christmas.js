@@ -1,13 +1,12 @@
 import { hash32 } from '../sim/score.js'
 import THREE from '../three-instance.js'
-import { ANGRY_N, GONE, HANGING, Hives, KNOCKED, SLING_M, damageDue, torchScares, treeKey } from './bees.js'
-import { STUMP_H, box, crownTriangles, crownUnder, ornamentIndex, ornamentSeat, parseTreeKey, radiusAt, raisedPlant } from './felling.js'
+import { ANGRY_N, GONE, HANGING, Hives, KNOCKED, SLING_M, chase, damageDue, lost, phaseOf, torchScares, treeKey } from './bees.js'
+import { STUMP_H, box, crownTriangles, crownUnder, lean, ornamentIndex, ornamentSeat, parseTreeKey, radiusAt, raisedPlant } from './felling.js'
 import { Kettles } from './kettles.js'
 import { Bees } from './render/bees.js'
 import { Felled } from './render/felled.js'
 import { HANGS, Ornaments } from './render/ornaments.js'
 import { Ropes } from './render/rope.js'
-import { isRedNosed } from './render/skins.js'
 import { SleighMesh, loadSleighGlb } from './render/sleighs.js'
 import { Smoke } from './render/smoke.js'
 import { TRUNK_STRIDE } from './render/trees.js'
@@ -16,7 +15,7 @@ import { HITCH, Sleighs, toWorld } from './sleighs.js'
 import { strHash } from './talk/speak.js'
 import { admiration, inSeason } from './talk/yule.js'
 import { Timber } from './timber.js'
-import { chooseHelpers, spotAt } from './town-help.js'
+import { chooseHelpers, placeAt } from './town-help.js'
 import { BOUGHS_PER_WREATH, WREATH, canMake, doorFor, hangPlace, parseWreathId, wreathData, wreathId } from './wreaths-door.js'
 
 // The Christmas quest in the overworld room (design/50-christmas.md): joins the sleighs, felled trees, ornaments, hives, kettles, wreaths, yeti and
@@ -74,7 +73,7 @@ export class Christmas {
    * @param w.scene, w.store (Lasting), w.items, w.cards (LitterCards), w.renderer, w.trees, w.textures (the prop array), w.wildlife, w.snowmen, w.hands
    * @param w.townsfolk     Townsfolk, `w.towns` the town plan's list, `w.doorsNear()` the doors round her `{ key, t, i, x, y, z, nx, nz }`, `w.doorCount(t)` how many a town has
    * @param w.patch         (material, key) => the lighting's vertex patch; `w.patchTree` the trees' own, `w.patchRope` the ropes'
-   * @param w.groundAt, w.snowAt, w.blockedAt(x, z, r)
+   * @param w.groundAt, w.snowAt, w.topAt(x, z, y), w.wallAt(x, z, y)
    * @param w.head, w.feet  () => her head `{ x, y, z, yaw }` and where she stands; `w.handKeys()` the hands she has, `w.handAt(key)` where one is, `w.before()` a toss pose in front of her
    * @param w.me            () => her id in the room; `w.peers` Map id -> { pose }
    * @param w.seconds       () => room seconds
@@ -87,7 +86,7 @@ export class Christmas {
     this.w = w
     this.me = w.me()
     this.sleighs = new Sleighs({
-      store: w.store, playerId: this.me, groundAt: w.groundAt, blockedAt: w.blockedAt, snowAt: w.snowAt,
+      store: w.store, playerId: this.me, groundAt: w.groundAt, topAt: w.topAt, wallAt: w.wallAt, snowAt: w.snowAt,
       present: (by) => this._present(by), leadOf: (by, hand) => this._leadOf(by, hand), ownsDeer: (key) => this._ownsDeer(key),
     })
     this.timber = new Timber({ store: w.store, me: this.me, sleighs: this.sleighs, groundAt: w.groundAt, helpers: (key) => this.help.get(key)?.here ?? 0 })
@@ -101,7 +100,7 @@ export class Christmas {
     w.items.shelves.add(this.shelf)
     w.items.shelves.add(this.ornaments)
 
-    this.felled = new Felled(w.scene, w.trees, w.textures, { capacity: CAPS.trees, stumps: CAPS.stumps, marks: CAPS.marks })
+    this.felled = new Felled(w.scene, w.trees, w.textures, w.cards, { capacity: CAPS.trees, stumps: CAPS.stumps, marks: CAPS.marks })
     this.felled.materials.forEach((m, i) => w.patchTree(m, `v2-felled-${i}`))
     this.ropes = new Ropes(CAPS.ropes)
     w.patchRope(this.ropes.material)
@@ -121,12 +120,14 @@ export class Christmas {
     // The wild trees round her that matter: hives by tree key, and the look of each chopped one still standing.
     this.hiveOf = new Hives()
     this.hives = new Map()
+    // The middle of each swarm off its hive, by the hive's key.
+    this.swarms = new Map()
     this.chopped = new Map()
     this.chopKeys = new Set()
     this.wreathRev = true
     this.off = [
       w.store.on('c', (id, data) => { const key = id.slice(2); if (data === null) { this.chopKeys.delete(key); this.chopped.delete(key) } else { this.chopKeys.add(key); this._struck(id, () => { const at = parseTreeKey(key); return { x: at.x, y: w.groundAt(at.x, at.z) + 1, z: at.z } }, 0.9, 0.85 + Math.random() * 0.2) } }),
-      w.store.on('h', (id, data) => { if (data !== null && data[0] !== GONE && data[1] === 1) this._struck(id, () => this.hives.get(id.slice(2)) ?? null, 0.5, 1.5) }),
+      w.store.on('h', (id, data) => { if (data !== null && data[0] !== GONE && data[1] === 1) this._struck(id, () => this._hiveAt(id.slice(2)), 0.5, 1.5) }),
       w.store.on('w', () => { this.wreathRev = true }),
     ]
     this.trunks = new Float32Array(512 * TRUNK_STRIDE)
@@ -275,7 +276,7 @@ export class Christmas {
   _trunk(o) {
     const b = this.trunks
     const x = b[o], z = b[o + 2]
-    return { key: treeKey(x, z), x, z, ground: this.w.groundAt(x, z), look: { variant: b[o + 6], scale: b[o + 4], stretch: b[o + 7], yaw: b[o + 5] }, r: b[o + 3] }
+    return { key: treeKey(x, z), x, y: b[o + 1], z, ground: this.w.groundAt(x, z), look: { variant: b[o + 6], scale: b[o + 4], stretch: b[o + 7], yaw: b[o + 5] }, r: b[o + 3] }
   }
 
   /** The hive on the tree whose foot is (x, y, z), or null. */
@@ -287,6 +288,15 @@ export class Christmas {
       const low = crownUnder(this._crown(look.variant).tris, dx * c - dz * s, dx * s + dz * c)
       return low === null ? null : y + low * look.scale * look.stretch
     })
+  }
+
+  /** The hive on the tree named `key`, met now if its tree is past the scan: its swarm may be out after someone near her. Null with no such tree drawn. */
+  _hiveAt(key) {
+    if (this.hives.has(key)) return this.hives.get(key)
+    const t = this._trunksNear(...Object.values(parseTreeKey(key))).find((n) => n.key === key)
+    const hive = t === undefined ? null : this._hiveOn(t.x, t.y, t.z, t.r, t.look)
+    if (hive !== null) this.hives.set(key, hive)
+    return hive
   }
 
   /** A strip of the ground round her a step: the hives in it, and the looks of its chopped trees. */
@@ -308,7 +318,15 @@ export class Christmas {
     }
     this.slice = (this.slice + 1) % SCAN_SLICES
     if (this.slice !== 0) return
-    for (const [key, h] of this.hives) if (Math.hypot(h.x - eye.x, h.z - eye.z) > SCAN_M * 2) this.hives.delete(key)
+    for (const [key, h] of this.hives) {
+      if (Math.hypot(h.x - eye.x, h.z - eye.z) < SCAN_M * 2) continue
+      // A swarm out after somebody outlives her leaving its tree.
+      const entry = this._swarm(h)
+      const { phase, onHer } = entry === null ? { phase: 'none' } : phaseOf(entry, this.w.seconds())
+      if (onHer && phase !== 'none') continue
+      this.hives.delete(key)
+      this.swarms.delete(key)
+    }
     for (const [key, t] of this.chopped) if (Math.hypot(t.x - eye.x, t.z - eye.z) > SCAN_M * 2) this.chopped.delete(key)
   }
 
@@ -426,6 +444,19 @@ export class Christmas {
     return peer === undefined ? hive : { x: peer.pose[0], y: peer.pose[1], z: peer.pose[2] }
   }
 
+  /** The middle of a hive's swarm, an angry one flown `dt` seconds on after its victim. One first met already off its hive has been at it since the knock. */
+  _middle(hive, entry, target, now, dt = 0) {
+    const { phase, age, onHer } = phaseOf(entry, now)
+    if (!onHer) return hive
+    let at = this.swarms.get(hive.key)
+    if (at === undefined) {
+      at = entry[0] === KNOCKED ? { x: hive.x, y: hive.y, z: hive.z } : { x: target.x, y: target.y, z: target.z }
+      this.swarms.set(hive.key, at)
+      dt = age
+    }
+    return phase === 'angry' && entry[0] === KNOCKED ? chase(at, target, dt) : at
+  }
+
   _bees(eye, torches) {
     const { w } = this
     const now = w.seconds()
@@ -435,9 +466,11 @@ export class Christmas {
       const entry = this._swarm(hive)
       if (entry === null) continue
       const target = this._victim(hive, eye)
-      const gone = torches.length > 0 ? torchScares(hive, entry, now, target, torches) : null
-      if (gone !== null) { w.store.set(hive.id, [GONE, gone[2] ? 1 : 0, this._hiveData(hive)?.data[2] ?? '']); continue }
-      if (entry[0] === KNOCKED && target === eye) this.stung += damageDue(hive, entry, then, now, () => eye)
+      const at = this._middle(hive, entry, target, now, now - then)
+      const off = entry[0] === KNOCKED && target === eye && at !== hive && lost(at, eye) && phaseOf(entry, now).phase === 'angry'
+      const gone = off ? [GONE, now, 1] : torches.length > 0 ? torchScares(hive, entry, now, at, torches) : null
+      if (gone !== null) { w.store.set(hive.id, [GONE, gone[2], this._hiveData(hive)?.data[2] ?? '']); continue }
+      if (target === eye) this.stung += damageDue(entry, then, now, at, eye)
     }
     const hp = Math.floor(this.stung)
     if (hp < 1) return
@@ -697,13 +730,12 @@ export class Christmas {
         this.help.delete(t.key)
         continue
       }
-      const tip = this.timber.tipOf(t)
-      if (state === 'lie' && Math.hypot(tip.x - h.tip.x, tip.z - h.tip.z) > 1.2) this._place(t, h, tip, players, now)
+      this._place(t, h)
       h.here = 0
       for (const p of h.who) {
-        const d = Math.hypot(p.c.pose.x - p.spot.x, p.c.pose.z - p.spot.z)
-        if (d < 0.8) h.here++
-        if (d < 0.8 && !h.said) { h.said = true; this._say('help', h.town, p.spot) }
+        if (!townsfolk.hasHold(p.c)) continue
+        h.here++
+        if (!h.said) { h.said = true; this._say('help', h.town, p.spot) }
       }
     }
     for (const key of this.help.keys()) if (!this.timber.trees.has(key)) this.help.delete(key)
@@ -712,24 +744,26 @@ export class Christmas {
   _tipPlayers(t) { return this.timber.grips(t.key).filter((g) => g.part === 'tip').length }
 
   _call(t, town, players, now) {
-    const tip = this.timber.tipOf(t)
+    const { townsfolk } = this.w
     const all = this._folk(town)
     const chosen = chooseHelpers({
-      tree: { id: t.key, tip, back: { x: -tip.back.x, z: -tip.back.z } }, players, since: now,
-      folk: all.map((c) => ({ key: c.id, x: c.pose.x, z: c.pose.z, grown: c.role !== 'child', awake: true, free: c.greet === null && c.job === null && c.saddle === null, sees: true })),
+      tree: { id: t.key, tip: this.timber.tipOf(t) }, players,
+      folk: all.map((c) => ({ key: c.id, x: c.pose.x, z: c.pose.z, able: c.role !== 'child' && townsfolk.canHeave(c), free: c.greet === null && c.job === null && c.saddle === null })),
     })
     if (chosen.length === 0) return
-    const h = { town, tip, who: chosen.map((p) => ({ c: all.find((c) => c.id === p.key), admireS: p.admireS, spot: p.spot })), here: 0, held: now, until: null, said: false }
+    const h = { town, bearing: 0, who: chosen.map((p) => ({ c: all.find((c) => c.id === p.key), admireS: p.admireS, place: p.place, spot: { toward: {} } })), here: 0, held: now, until: null, said: false }
     this.help.set(t.key, h)
-    this._place(t, h, tip, players, now)
+    this._place(t, h)
+    for (const p of h.who) townsfolk.heaveAt(p.c, now, p.spot)
   }
 
-  _place(t, h, tip, players, now) {
-    h.tip = tip
-    h.who.forEach((p, n) => {
-      p.spot = spotAt(tip, { x: -tip.back.x, z: -tip.back.z }, players + n)
-      this.w.townsfolk.helpAt(p.c, now, p.spot, tip, 'idle')
-    })
+  /** Each helper's place by the trunk as the tree lies now; their bodies follow it (Townsfolk.heaveAt). */
+  _place(t, h) {
+    const { theta, bearing } = lean(t.pose)
+    // An upright trunk points nowhere: the way it went up is kept.
+    if (theta > 0.05) h.bearing = bearing
+    const { length, crown } = box(t.look)
+    for (const p of h.who) placeAt({ foot: t.pose, theta, bearing: h.bearing, length, crown }, p.place, p.spot)
   }
 
   /** A tree stood up: whoever helped waves and says so, then goes about their day. */
@@ -767,7 +801,7 @@ export class Christmas {
     this.w.store.each('w', (id) => { if (parseWreathId(id)[0] === t) wreaths++ })
     const state = {
       season: this.season(), townTree: tree !== null, wreaths, doors: t === null ? 0 : this.w.doorCount(t),
-      hasDeer: this.w.wildlife.pets().some((p) => isRedNosed(p.key)), hasSleigh: this.sleighs.list().length > 0, hasFelled: felled,
+      hasDeer: this.w.wildlife.pets().some((p) => this.w.wildlife.coats.redNosed(p.key)), hasSleigh: this.sleighs.list().length > 0, hasFelled: felled,
       hung: tree === null ? 0 : tree.hung, lit: tree === null ? 0 : tree.lit,
     }
     this.yuleAt.set(t, { at: now, state })
@@ -823,7 +857,7 @@ export class Christmas {
         // `left` is the deer's own left, as HITCH's +x is the sleigh's.
         for (const [side, p] of [[1, _l], [-1, _r]]) {
           const a = toWorld(sl.matrix, side * HITCH.x, HITCH.y, HITCH.z)
-          rope(a[0], a[1], a[2], p.x, p.y, p.z, Math.max(0, Math.min(0.3, 1.1 - 0.35 * Math.hypot(p.x - a[0], p.z - a[2]))))
+          rope(a[0], a[1], a[2], p.x, p.y, p.z, Math.max(0, Math.min(0.3, 1.45 - 0.35 * Math.hypot(p.x - a[0], p.z - a[2]))))
         }
       } else if (by[0] === 'p') for (const r of this.sleighs.reins(sl)) rope(...r)
     }
@@ -868,19 +902,18 @@ export class Christmas {
     for (const hive of this.hives.values()) {
       const entry = this._swarm(hive)
       if (entry === null) continue
-      const target = this._victim(hive, eye)
-      const at = entry[0] === HANGING ? hive : target
+      const at = this._middle(hive, entry, this._victim(hive, eye), t)
       const d = Math.hypot(at.x - eye.x, at.z - eye.z)
-      if (d < DRAW_M.bees) near.push({ hive, entry, target, d })
+      if (d < DRAW_M.bees) near.push({ hive, entry, at, d })
     }
     near.sort((a, b) => a.d - b.d)
     bees.begin(t)
-    for (const n of near.slice(0, Math.floor(CAPS.bees / ANGRY_N))) bees.add(n.hive, n.entry, n.target)
+    for (const n of near.slice(0, Math.floor(CAPS.bees / ANGRY_N))) bees.add(n.hive, n.entry, n.at)
     bees.end()
     const loud = near.reduce((m, n) => Math.max(m, (n.entry[0] === KNOCKED && t - n.entry[1] < 30 ? 1 : n.entry[0] === HANGING ? 0.25 : 0) * Math.max(0, 1 - n.d / 10)), 0)
     this.buzz ??= this.w.loop('bees')
     if (this.buzz === null) return
-    if (near.length > 0) { const at = near[0].entry[0] === HANGING ? near[0].hive : near[0].target; this.buzz.setPosition(at.x, at.y, at.z) }
+    if (near.length > 0) this.buzz.setPosition(near[0].at.x, near[0].at.y, near[0].at.z)
     this._voice(this.buzz, loud)
   }
 

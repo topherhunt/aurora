@@ -9,18 +9,19 @@ import { PropMeshes } from './prop-arena.js'
 // ---------------------------------------------------------------------------
 // THE LITTER CARDS. Every far card of the ground litter (stumps, logs, skeletons, skulls, mushrooms) is one instance of ONE unit quad in ONE InstancedMesh, so the whole band is a single draw call however many kinds there are. A layer's instance carries its picture index in `aLayerShift` (PropArena `cards`); the quad's extents come from a uniform row per picture and its picture from a layer of one 128 px array.
 //
-// A picture is SPUN (the quad turns about the instance's Y to face her, billboardVertex), CANOPY (spun, and lit as a tree card is: material.js facingNormal at the trees' cardFacing and the trees' albedo-weighted night lift, so a clump matches the single cards around it; every other picture is facingNormal at 1, CARD_NORMAL), AXIAL (the piece lies along its own Z and its card stands along it: turned about Y from the piece's X toward her by its picture's turn share, then rolled about its axis from upright toward her by its roll share; a log takes no turn and the whole roll, a boat half the roll and a quarter of the turn, so a boat seen from above leans toward her and never lies flat on the water, and one seen end-on shows some of its side), FIXED (the quad stays in the XY plane the instance matrix put it in: a face on a wall) or HEADING (the side view along the instance's +X, turned toward her only as far as keeps it within 45 degrees of face-on: critters.js HEADING_CARD_VERTEX, the wildlife cards' rule).
+// A picture is SPUN (the quad turns about the instance's Y to face her, billboardVertex), CANOPY (spun, and lit as a tree card is: material.js facingNormal at the trees' cardFacing and the trees' albedo-weighted night lift, so a clump matches the single cards around it; every other picture is facingNormal at 1, CARD_NORMAL), AXIAL (the piece lies along its own Z and its card stands along it: turned about Y from the piece's X toward her by its picture's turn share, then rolled about its axis from upright toward her by its roll share; a log takes no turn and the whole roll, a boat half the roll and a quarter of the turn, so a boat seen from above leans toward her and never lies flat on the water, and one seen end-on shows some of its side; a felled tree is an axial CANOPY), FIXED (the quad stays in the XY plane the instance matrix put it in: a face on a wall) or HEADING (the side view along the instance's +X, turned toward her only as far as keeps it within 45 degrees of face-on: critters.js HEADING_CARD_VERTEX, the wildlife cards' rule).
 //
 // Pictures are stored top row first (the prop atlas's order); critter bakes arrive bottom row first and `setCritterPixels` flips them.
 // ---------------------------------------------------------------------------
 
-export const MAX_PICTURES = 40
+export const MAX_PICTURES = 48
 
 const SPUN = 0
 const AXIAL = 1
 const FIXED = 2
 const CANOPY = 3
 const HEADING = 4
+const AXIAL_CANOPY = 5
 
 // Seconds a card walks on from its last write (PropArena.setDriftAt) before it holds, unless its picture asks another reach (addPicture `drift`): a layer writes a moving card more often than its reach.
 export const CARD_DRIFT_S = 0.25
@@ -48,14 +49,14 @@ const VERTEX_BODY = /* glsl */ `
     vec4 cm = uCardMode[ ci ];
     float ck = cm.x;
     vCardLayer = cardId;
-    vCardCanopy = abs( ck - 3.0 ) < 0.5 ? 1.0 : 0.0;
+    vCardCanopy = abs( ck - 3.0 ) < 0.5 || abs( ck - 5.0 ) < 0.5 ? 1.0 : 0.0;
     vCardUv = vec2( position.x + 0.5, 0.5 - position.y );
     if ( abs( ck - 2.0 ) < 0.5 ) {
       transformed = vec3( cb.x + 2.0 * position.x * cb.z, cb.y + 2.0 * position.y * cb.w, 0.0 );
     } else if ( abs( ck - 4.0 ) < 0.5 ) {
       transformed = vec3( cb.x + 2.0 * position.x * cb.z, cb.y + 2.0 * position.y * cb.w, 0.0 );
       ${HEADING_CARD_VERTEX}
-    } else if ( abs( ck - 1.0 ) < 0.5 ) {
+    } else if ( abs( ck - 1.0 ) < 0.5 || abs( ck - 5.0 ) < 0.5 ) {
       mat4 cim = modelMatrix * instanceMatrix;
       vec3 cd = ${HEAD_EYE_GLSL} - cim[ 3 ].xyz;
       vec3 ce = vec3( dot( cim[ 0 ].xyz, cd ) / dot( cim[ 0 ].xyz, cim[ 0 ].xyz ), dot( cim[ 1 ].xyz, cd ) / dot( cim[ 1 ].xyz, cim[ 1 ].xyz ), dot( cim[ 2 ].xyz, cd ) / dot( cim[ 2 ].xyz, cim[ 2 ].xyz ) ) - vec3( cb.xy, 0.0 );
@@ -163,7 +164,7 @@ export class LitterCards {
     return this.budgets.filter((b) => b.drawn > 0).map((b) => [b.owner, b.drawn])
   }
 
-  /** A new picture slot from `cardPicture`'s answer; returns its index, the value a layer writes with `setLayerShiftAt`. `tilt` pitches a spun card toward an eye above it by that fraction of her elevation (critters.js billboardVertex); `roll` and `turn` are the shares of the roll about its length and the turn about Y toward her an axial card takes (header). `canopy` lights a spun card as a tree card (header). `drift` is its cards' reach in seconds (CARD_DRIFT_S). */
+  /** A new picture slot from `cardPicture`'s answer; returns its index, the value a layer writes with `setLayerShiftAt`. `tilt` pitches a spun card toward an eye above it by that fraction of her elevation (critters.js billboardVertex); `roll` and `turn` are the shares of the roll about its length and the turn about Y toward her an axial card takes (header). `canopy` lights a spun or axial card as a tree card (header). `drift` is its cards' reach in seconds (CARD_DRIFT_S). */
   addPicture({ kind, cx, cy, hw, hh, tilt = 0, roll = 1, turn = 0, canopy = false, drift = CARD_DRIFT_S }) {
     if (!['spun', 'axial', 'fixed', 'heading'].includes(kind)) throw new Error(`LitterCards: a picture is 'spun', 'axial', 'fixed' or 'heading', not ${kind}`)
     if (this.pictures >= MAX_PICTURES) throw new Error(`LitterCards: ${MAX_PICTURES} pictures is the table's size`)
@@ -174,11 +175,11 @@ export class LitterCards {
     if (roll !== 1 && kind !== 'axial') throw new Error(`LitterCards: only an axial picture rolls, not ${kind}`)
     if (!(turn >= 0 && turn <= 1)) throw new Error(`LitterCards: turn must be in [0, 1], got ${turn}`)
     if (turn && kind !== 'axial') throw new Error(`LitterCards: only an axial picture turns, not ${kind}`)
-    if (canopy && kind !== 'spun') throw new Error(`LitterCards: only a spun picture is a canopy, not ${kind}`)
+    if (canopy && kind !== 'spun' && kind !== 'axial') throw new Error(`LitterCards: only a spun or an axial picture is a canopy, not ${kind}`)
     if (!(drift > 0)) throw new Error(`LitterCards: a picture's drift reach must be positive, got ${drift}`)
     const i = this.pictures++
     this.box[i].set(cx, cy, hw, hh)
-    this.mode[i].set(kind === 'axial' ? AXIAL : kind === 'fixed' ? FIXED : kind === 'heading' ? HEADING : canopy ? CANOPY : SPUN, kind === 'axial' ? roll : tilt, turn, drift)
+    this.mode[i].set(kind === 'axial' ? (canopy ? AXIAL_CANOPY : AXIAL) : kind === 'fixed' ? FIXED : kind === 'heading' ? HEADING : canopy ? CANOPY : SPUN, kind === 'axial' ? roll : tilt, turn, drift)
     return i
   }
 

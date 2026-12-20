@@ -5,7 +5,9 @@
 // A skin is a pure draw from the animal's key, so every client agrees; the shipped strips must match the table or a layer reads past the array.
 
 import { readFileSync } from 'node:fs'
-import { SKINS, SKIN_FILES, SKIN_PX, skinOf, isRedNosed, skinTint } from '../src/v2/render/skins.js'
+import { SKINS, SKIN_FILES, SKIN_PX, skinOf, skinTint } from '../src/v2/render/skins.js'
+import { Coats, FIRST, SLOTS } from '../src/v2/coats.js'
+import { JSON_MAX, Lasting } from '../src/v2/lasting.js'
 
 let failures = 0
 const check = (ok, label, detail = '') => {
@@ -40,10 +42,47 @@ for (const sp of Object.keys(SKINS)) {
 console.log('the red nose')
 {
   const ks = keys('st')
-  const red = ks.filter(isRedNosed).length / N
+  const red = ks.filter((k) => skinOf('stag', k) === 1).length / N
   check(Math.abs(red - 0.1) < 0.01, 'one stag in ten has the red nose', `${(red * 100).toFixed(1)}%`)
-  check(ks.every((k) => isRedNosed(k) === (skinOf('stag', k) === 1)), 'and its coat is the red-nose layer, nothing else')
   check(throws(() => skinOf('moose', 'x')), 'an unknown species fails loudly')
+}
+
+console.log('the first of a play session')
+{
+  let ms = 1000
+  const room = () => new Lasting(() => ++ms)
+  // Every entry of one store told to the other, as the relay does.
+  const tell = (a, b) => b.merge([...a.entries.values()])
+  const coated = (sp) => [...new Set(keys(PREFIX[sp]))].filter((k) => skinOf(sp, k) !== 0)
+  const A = room(), a = new Coats(A)
+  for (const sp of Object.keys(SKINS)) {
+    const ks = coated(sp).slice(0, 40)
+    for (const k of ks) { a.woke(sp, k); a.woke(sp, k) }
+    check(ks.slice(0, FIRST).every((k) => a.of(sp, k) === 0) && ks.slice(FIRST).every((k) => a.of(sp, k) === skinOf(sp, k)), `the first ${FIRST} ${sp}s to wake are plain though each drew a coat, and every one after wears what it drew`)
+  }
+  a.woke('wolf', 'wf:1,1:0')
+  check(!a.isPlain('wf:1,1:0'), 'a species with one coat is not counted')
+  const B = room(), b = new Coats(B), told = []
+  b.changed = (k) => told.push(k)
+  tell(A, B)
+  const st = coated('stag'), red = st.find((k) => skinOf('stag', k) === 1)
+  check(st.every((k) => a.of('stag', k) === b.of('stag', k)), 'another player sees every one of them in the same coat')
+  check(told.length === 3 * FIRST && st.slice(0, FIRST).every((k) => told.includes(k)), 'and is told of each that changed', `${told.length}`)
+  for (const k of st.slice(100, 120)) b.woke('stag', k)
+  tell(B, A)
+  check(st.every((k) => a.of('stag', k) === b.of('stag', k)) && a.of('stag', st[100]) === 0 && a.of('stag', st[0]) === 0, 'the second player\'s own first ten are plain to both, and take nothing from the first player\'s')
+  a.begin()
+  for (const k of st.slice(200, 220)) a.woke('stag', k)
+  check(st.slice(200, 200 + FIRST).every((k) => a.of('stag', k) === 0) && a.of('stag', st[200 + FIRST]) !== 0 && a.of('stag', st[0]) === 0, 'a loaded game counts ten more, and the last ones do not change coat')
+  check(A.save().length === 0, 'none of it is written into a save')
+  const c = new Coats(room())
+  c.keep(red)
+  for (const k of st.slice(0, 20)) if (k !== red) c.woke('stag', k)
+  check(!c.redNosed(red) && st.filter((k) => c.isPlain(k)).length === FIRST + 1, 'a pet tamed plain is plain after a load, and is none of the ten')
+  const far = (i) => `st:-${1000 + i},-${2000 + i}:10`
+  for (let i = 0; i < SLOTS * 3; i++) { a.begin(); for (let j = 0; j < FIRST; j++) a.woke('stag', far(i * FIRST + j)) }
+  const entries = [...A.entries.values()]
+  check(entries.length <= SLOTS * 3 && entries.every((e) => JSON.stringify(e[2]).length < JSON_MAX) && a.isPlain(far(SLOTS * 3 * FIRST - 1)) && !a.isPlain(far(0)), 'many play sessions in one room reuse the slots longest untouched', `${entries.length} entries`)
 }
 
 if (failures) { console.log(`\n${failures} FAILED`); process.exit(1) }

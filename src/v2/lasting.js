@@ -85,9 +85,9 @@ export class Lasting {
     if (send(ids.map((id) => this.entries.get(id)))) for (const id of ids) this.unsent.delete(id)
   }
 
-  /** All but the grips ('g:'), which end with the session. */
+  /** All but the grips ('g:') and the plain animals ('f:', coats.js), which end with the session. */
   save() {
-    return [...this.entries.values()].filter(([id]) => id[0] !== 'g')
+    return [...this.entries.values()].filter(([id]) => id[0] !== 'g' && id[0] !== 'f')
   }
 
   /** Every entry forgotten and its listeners told, for another room or a new game. */

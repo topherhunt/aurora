@@ -28,7 +28,7 @@ export async function loadIsland(read) {
   return { plan: JSON.parse(new TextDecoder().decode(plan)), h: toMetres(h), sea: toMetres(sea) }
 }
 
-/** The heights after each layer, { massif, valleys, eased, places }, from the final ones. */
+/** The heights after each layer, { massif, valleys, eased, rock, places }, from the final ones. */
 export async function loadStages(read, h) {
   const bytes = await read('stages.bin'), head = new Uint32Array(bytes.slice(0, EARLIER.length * 4).buffer), out = { places: h }
   let at = bytes.length, after = toCm(h)

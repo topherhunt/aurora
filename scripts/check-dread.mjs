@@ -128,5 +128,18 @@ const walled = (T) => {
   check(inTrunk === 0 && c.pose.z > 6.6, 'fleeing into a trunk, it goes round it', `${inTrunk} frames in the trunk, at (${c.pose.x.toFixed(2)}, ${c.pose.z.toFixed(2)})`)
 }
 
+// A helper called to a felled tree (heaveAt), its place open, or where a wall stands.
+for (const [name, x, limit] of [['past a wall', 8, 0], ['in a wall', 5.25, Infinity]]) {
+  const { T, c } = standing()
+  walled(T)
+  c.id = 0
+  T.bodies[c.body].heave = [0.2, 0.5, 1]
+  const spot = { x, z: 0.5, y: 0.2, toward: { x, z: 1 }, strain: 0.4 }
+  T.heaveAt(c, 0, spot)
+  let t = 0, through = 0
+  for (; t < 30 && !T.hasHold(c); t += 1 / 30) { T._pose(c, 1, spot, t, 1 / 30); if (inWall(c.pose.x, c.pose.z)) through++ }
+  check(T.hasHold(c) && through <= limit, `a helper whose place is ${name} gets there and takes hold`, `${t.toFixed(1)} s, ${Math.hypot(c.pose.x - x, c.pose.z - 0.5).toFixed(2)} m off, ${through} frames in the wall`)
+}
+
 console.log(failures ? `\n${failures} failing` : '\nall ok')
 process.exit(failures ? 1 : 0)

@@ -39,6 +39,40 @@ function underside(asset, clip) {
   return at
 }
 
+// Every this many seconds of the `heave` clip its hands are measured.
+const HEAVE_STEP = 0.125
+/** How high the hands are through the `heave` clip, in asset units over the feet, one per HEAVE_STEP: a fist past each wrist, the two averaged. The clip is never played, but held where this puts the hands on what is lifted. */
+function heaveHands(asset, arms) {
+  const copies = new Map()
+  const rig = cloneBones(asset.root, copies)
+  const byName = new Map([...copies.values()].map((b) => [b.name, b]))
+  const bones = arms.map((a) => [a.elbow, a.wrist].map((n) => byName.get(THREE.PropertyBinding.sanitizeNodeName(n))))
+  const clip = asset.clips.find((c) => c.name === 'heave')
+  const mixer = new THREE.AnimationMixer(rig)
+  const action = mixer.clipAction(clip).play()
+  const up = [], e = new THREE.Vector3(), w = new THREE.Vector3()
+  for (let i = 0; i * HEAVE_STEP < clip.duration; i++) {
+    action.time = i * HEAVE_STEP
+    mixer.update(0)
+    rig.updateMatrixWorld(true)
+    let y = 0
+    for (const [elbow, wrist] of bones) {
+      elbow.getWorldPosition(e)
+      wrist.getWorldPosition(w)
+      y += (w.y + (w.y - e.y) * 0.35) / bones.length
+    }
+    if (i > 0 && y <= up[i - 1]) throw new Error(`Townsfolk: the heave clip lowers its hands at ${action.time} s`)
+    up.push(y)
+  }
+  return up
+}
+/** The second of the heave clip whose hands are `y` up, at its ends past them. */
+function heaveAt(up, y) {
+  if (y <= up[0]) return 0
+  for (let i = 1; i < up.length; i++) if (y <= up[i]) return (i - 1 + (y - up[i - 1]) / (up[i] - up[i - 1])) * HEAVE_STEP
+  return (up.length - 1) * HEAVE_STEP
+}
+
 // The strike, a hammer's or an axe's blow: the idle with the right arm swung up and down in the body's forward plane. Each key is [s, shoulder°, elbow°], each bone turned about the body's side axis (left shoulder to right, measured each key: a positive turn swings a hanging arm forward and up) and conjugated into its parent's frame, so it holds whatever way the rig's bones lie.
 const STRIKE = { s: 1.1, keys: [[0, 40, 60], [0.45, 150, 100], [0.62, 35, 25], [0.8, 30, 30], [1.1, 40, 60]] }
 function strikeClip(asset, arm, left) {
@@ -165,6 +199,8 @@ export const TOWNSFOLK = {
   girth: 0.3, shove: 0.2,
   // Off its sim (fleeing, coming to her, walking back) a townsperson steps only where no stone stands from `knee` m over its feet to its height and no trunk or strider (walk.obstacleAt), turning off its way by the least of `steer` radians that is open; boxed in, it waits, and past `stuck` s gives up the way (_stepOpen).
   knee: 0.5, steer: [0.6, 1.2, 1.6, 2.2], stuck: 3,
+  // At a tree it helps lift (heaveAt) its hands come to the trunk from the clip's second `from` at `rate` clip seconds a second, it sidesteps with the trunk at `step` m/s and walks after one over `lose` m gone, and it dips and heaves once in `every` s.
+  heave: { from: 2, rate: 1.6, step: 0.9, lose: 0.9, every: 2.6 },
   // Metres past its radius a town's striders can be: a shied one's run and a body's length.
   reach: 20,
   // Something she can eat held within `mouth` m of a townsperson's mouth (`mouthUp` of its height) for `holdS` s is eaten (eating.js mealOf). Its size eases over `easeS` (in ratio, within `min`..`max` of its own) and back after `sizeS`; a scare runs it from where she stood for `scareS`; wonder stands it looking about, a new way every `lookS`, for `wonderS`; a hurt flinches it, standing `stillS` and flushing red (SINGE), and poison every `flinchS` for `poisonS`.
@@ -1421,7 +1457,7 @@ export class Townsfolk {
         pool.puppets.push(p)
       }
       pool.free = pool.puppets.slice()
-      return { asset, heightM: heights[i], height: asset.height, gait: asset.gait, wheelbase: asset.wheelbase, sitY: underside(asset, 'idle-sit').y, ride: underside(asset, 'ride'), wrist: boneIndex(asset, right.wrist), elbow: boneIndex(asset, right.elbow), durations }
+      return { asset, heightM: heights[i], height: asset.height, gait: asset.gait, wheelbase: asset.wheelbase, sitY: underside(asset, 'idle-sit').y, ride: underside(asset, 'ride'), wrist: boneIndex(asset, right.wrist), elbow: boneIndex(asset, right.elbow), durations, heave: asset.clips.some((c) => c.name === 'heave') ? heaveHands(asset, [right, left]) : null }
     })
     // One hearth for every body: grown so its stools' tops meet the mean seated underside.
     this.hearthScale = this.bodies.reduce((s, b) => s + (b.sitY / b.height) * b.heightM, 0) / this.bodies.length / SEAT_M
@@ -1450,7 +1486,7 @@ export class Townsfolk {
 
   /** `graph` is its town's (townGraph), null for a traveller off the road. */
   _entity(c, graph = null) {
-    return Object.assign(c, { graph, pose: { x: 0, y: 0, z: 0, heading: 0, k: c.k, speed: 0, clip: 'idle', hop: 0 }, lod: LOD_TIERS, puppet: null, greet: null, lag: false, flee: null, scream: 0, saddle: null, cool: 0, gcue: 0, shove: { x: 0, z: 0 }, side: 1, stuck: 0, coast: -1, coasting: false, gliding: false, sim: null, fedKey: null, grow: 1, red: false })
+    return Object.assign(c, { graph, pose: { x: 0, y: 0, z: 0, heading: 0, k: c.k, speed: 0, clip: 'idle', hop: 0, held: -1 }, lod: LOD_TIERS, puppet: null, greet: null, lag: false, flee: null, scream: 0, saddle: null, cool: 0, gcue: 0, shove: { x: 0, z: 0 }, side: 1, stuck: 0, coast: -1, coasting: false, gliding: false, sim: null, fedKey: null, grow: 1, red: false })
   }
 
   _wake(i) {
@@ -1667,16 +1703,24 @@ export class Townsfolk {
     c.gcue++
   }
 
-  /** `c` walks to `spot` {x, z} from `seconds` and plays `clip` there, turned to `toward` {x, z}, held as hold() holds. */
-  helpAt(c, seconds, spot, toward, clip) {
-    c.greet = { until: Infinity, at: Infinity, clip, come: 0, spot, toward }
+  /** Whether `c`'s body has the heave clip. */
+  canHeave(c) { return this.bodies[c.body].heave !== null }
+
+  /** `c` walks to `spot` (town-help.js placeAt: { x, z, y, toward, strain }) from `seconds` and lifts there with its hands `y` up, held as hold() holds. The caller moves `spot` as what is lifted moves, and it keeps hold. */
+  heaveAt(c, seconds, spot) {
+    c.greet = { until: Infinity, at: Infinity, clip: 'heave', come: 0, spot, toward: spot.toward, held: -1, has: false, best: Infinity }
     c.stuck = 0
     c.gcue++
   }
 
+  /** Whether `c` has its hands on what it lifts. */
+  hasHold(c) { return c.greet !== null && c.greet.has === true }
+
   /** Let go: it walks back onto its sim. */
   release(c, seconds) {
-    if (c.greet !== null) c.greet.until = seconds
+    if (c.greet === null) return
+    c.greet.until = seconds
+    if (c.greet.clip === 'heave') c.greet.clip = 'idle'
   }
 
   /** The people drawn this frame walking or running afoot, for their footfalls (ambience.js herds, by main.js): one record each, rewritten per call. */
@@ -2109,6 +2153,7 @@ export class Townsfolk {
    */
   _pose(c, a, feet, seconds, dt) {
     const pose = c.pose
+    pose.held = -1
     const sx = c.px + (c.x - c.px) * a, sy = c.py + (c.y - c.py) * a, sz = c.pz + (c.z - c.pz) * a
     pose.hop = c.phop + (c.hop - c.phop) * a
     const G = TOWNSFOLK.greet
@@ -2127,7 +2172,18 @@ export class Townsfolk {
         const goal = c.greet.spot ?? feet
         const dx = goal.x - pose.x, dz = goal.z - pose.z, d = Math.hypot(dx, dz)
         const m = this.bodies[c.body].gait.walk * c.k * c.pace * dt
-        const h = d - c.greet.come > m ? this._stepOpen(c, dx / d, dz / d, m) : 0
+        // Boxed in short of her, it waits a while, then waves from where it is. One with a place to get to walks straight there once it has come no nearer for that long, since beside a wall it can always sidestep.
+        const g = c.greet, to = g.spot !== undefined
+        if (to && c.stuck < TOWNSFOLK.stuck) {
+          if (d < g.best - 0.05) { g.best = d; c.stuck = 0 } else c.stuck += dt
+        }
+        const on = to && c.stuck >= TOWNSFOLK.stuck
+        const h = d - c.greet.come <= m ? 0 : on ? Math.atan2(-dz, dx) : this._stepOpen(c, dx / d, dz / d, m)
+        if (on && d - c.greet.come > m) {
+          pose.x += (dx / d) * m
+          pose.z += (dz / d) * m
+          pose.y = this._ground(c, pose.x, pose.z, pose.y)
+        }
         if (h !== null && d - c.greet.come > m) {
           const s = swing(pose.heading, h)
           pose.heading += Math.sign(s) * Math.min(Math.abs(s), TURN_RATE * dt)
@@ -2138,11 +2194,11 @@ export class Townsfolk {
           pose.scale = 1
           return
         }
-        // Boxed in short of her, it waits a while, then waves from where it is.
-        if (h === null && (c.stuck += dt) < TOWNSFOLK.stuck) return this._wait(c)
+        if (h === null && (to || (c.stuck += dt) < TOWNSFOLK.stuck)) return this._wait(c)
         c.greet.at = seconds
         c.gcue++
       }
+      if (c.greet.clip === 'heave') return this._heave(c, seconds, dt)
       const look = c.greet.toward && (c.greet.spot !== undefined || seconds - c.greet.at < this.bodies[c.body].durations[c.greet.clip]) ? c.greet.toward : feet
       const want = Math.atan2(-(look.z - pose.z), look.x - pose.x), s = swing(pose.heading, want)
       pose.heading += Math.sign(s) * Math.min(Math.abs(s), TURN_RATE * dt)
@@ -2380,6 +2436,38 @@ export class Townsfolk {
     c.saddle = null
   }
 
+  /** At its place by the trunk: facing it, sidestepping with it, its hands on it and straining. */
+  _heave(c, seconds, dt) {
+    const H = TOWNSFOLK.heave, pose = c.pose, g = c.greet, { spot } = g, { heave } = this.bodies[c.body]
+    const dx = spot.x - pose.x, dz = spot.z - pose.z, d = Math.hypot(dx, dz), m = Math.min(d, H.step * dt)
+    if (d > H.lose) {
+      g.at = Infinity
+      g.held = -1
+      g.has = false
+      g.best = Infinity
+      c.stuck = 0
+    } else if (d > 0) {
+      pose.x += (dx / d) * m
+      pose.z += (dz / d) * m
+      pose.y = this._ground(c, pose.x, pose.z, pose.y)
+    }
+    const s = swing(pose.heading, Math.atan2(-(g.toward.z - pose.z), g.toward.x - pose.x))
+    pose.heading += Math.sign(s) * Math.min(Math.abs(s), TURN_RATE * dt)
+    // The room's clock and its own id, so that it strains in step on every headset.
+    const dip = spot.strain * (0.5 - 0.5 * Math.sin((seconds / H.every + c.id * 0.37) * 2 * Math.PI))
+    // A trunk at its feet is as low as the hands go, so there they heave up off it instead of dipping under.
+    const want = Math.max(spot.strain, heaveAt(heave, (spot.y - pose.y) / c.k)) - dip
+    const was = g.held < 0 ? H.from : g.held, by = want - was, most = H.rate * dt
+    g.held = was + Math.sign(by) * Math.min(Math.abs(by), most)
+    if (Math.abs(by) <= most && d <= H.lose) g.has = true
+    pose.held = g.held
+    pose.clip = 'heave'
+    pose.cue = 1e6 + c.gcue * 2
+    pose.from = -1
+    pose.scale = 1
+    pose.speed = 0
+  }
+
   _draw(c, dt) {
     const pose = c.pose
     pose.k = c.k
@@ -2409,7 +2497,7 @@ export class Townsfolk {
     if (puppet.baked && (red > 0 || c.red)) reddened(puppet.tint.setRGB(1, 1, 1), red)
     c.red = red > 0
     puppet.show(want, gone ? DOOR_FADE_S : lodFadeS())
-    puppet.mixer.timeScale = c.pace * pose.scale
+    puppet.mixer.timeScale = pose.held >= 0 ? 0 : c.pace * pose.scale
     const mount = c.saddle !== null ? c.saddle : c.mount
     if (pose.hop > 0 && mount) this._saddle(c, mount)
     _pos.set(pose.x, pose.y, pose.z)
@@ -2417,6 +2505,7 @@ export class Townsfolk {
     _scl.setScalar(pose.k)
     _mat.compose(_pos, _quat, _scl)
     puppet.play(pose.clip, pose.cue, pose.from)
+    if (pose.held >= 0) puppet.current.time = pose.held
     groundFeet(puppet, pose, this.walk, PLANTED, (this.frame + c.id) % 6 === 0)
     puppet.step(dt)
     puppet.group.matrix.copy(_mat)

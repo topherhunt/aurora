@@ -3,11 +3,12 @@
 // string. Pure and three-free; render/sleighs.js draws it.
 //
 // MOTION. A sleigh trails a lead point like a mindless pet: it turns its front
-// toward the lead and glides forward along its heading, so it never strafes. It
-// holds HOLD_M behind the lead (a hand or a deer's harness point), springs
-// closer with a boing when left more than BOING_GAP_M past that, and coasts to
-// a stop. It does not path: it crosses obstacles, but never RESTS inside one.
-// Pitch and roll follow four ground samples under the runners, smoothed.
+// toward the lead and glides forward along its heading. It holds HOLD_M behind
+// the lead (a hand or a deer's harness point), springs closer with a boing when
+// left more than BOING_GAP_M past that, and coasts to a stop. It does not path:
+// an obstacle in front of it is slid over or round, whichever is the shorter
+// way (`_meet`), and only one wider than DODGE_M is gone through. It never
+// RESTS inside one. It rides on the ground and the stones under its runners.
 //
 // SYNC. The client whose id is `data.by` moves it and writes its lasting entry
 // (src/v2/lasting.js, kind `s`) at most WRITE_HZ times a second while it moves
@@ -22,7 +23,7 @@ export const MAX_SLEIGHS = 4
 export const WRITE_HZ = 5
 
 /** Hold distance behind the lead, by kind of puller. */
-export const HOLD_M = { p: 1.8, d: 3 }
+export const HOLD_M = { p: 1.8, d: 4 }
 export const BOING_GAP_M = 2.5
 export const V_MAX = 9
 const K_GAP = 0.9
@@ -40,7 +41,20 @@ const TAU_YAWRATE_S = 0.15
 const FACE_MIN = 0.2
 const TURN_MIN_DIST_M = 0.9
 
-export const RADIUS_M = 0.8
+// Its body as the points asked for obstacles, in its frame: close enough together that no trunk falls between two.
+const BODY_X = [-0.45, 0, 0.45]
+const BODY_Z = [1.05, 0.55, 0, -0.55, -1.05]
+const ROW_M = 0.5
+// How far in front it feels for an obstacle, and how far it looks to judge the way over against the way round: past a big boulder.
+const AHEAD_M = 0.5
+const LOOK_M = 3.5
+// A rise no higher than this is ridden over without a thought of going round.
+const STEP_UP_M = 0.25
+const DODGE_M = 2.6
+const DODGE_STEP_M = 0.15
+const DODGE_MIN_MPS = 1.2
+const DODGE_PER_MPS = 1.1
+const TAU_DODGE_S = 0.12
 const REST_SPEED = 0.15
 const EASE_OUT_MPS = 2
 const FREE_RING_M = 0.4
@@ -49,6 +63,8 @@ const FREE_ANGLES = 16
 
 // Runner sample points in the sleigh's frame (+z front, +x left).
 export const RUNNER = { halfLong: 1, halfWide: 0.4 }
+// Between the runners, this much stone passes under the bed.
+const BELLY_M = 0.15
 const TAU_GROUND_S = 0.12
 const TAU_TILT_S = 0.15
 
@@ -112,15 +128,17 @@ export function toWorld(m, x, y, z, out = [0, 0, 0]) {
 export class Sleighs {
   /**
    * store: { get, set, each, on } (lasting.js). playerId: this client's id.
-   * groundAt(x, z) -> y. blockedAt(x, z, r) -> bool. present(pulledBy) -> bool.
+   * groundAt(x, z) -> y of the bare ground. topAt(x, z, y) -> y of the ground or of the highest stone on it a thing at
+   * height y could climb. wallAt(x, z, y) -> whether what stands there cannot be climbed from y: a trunk, a tall stone.
+   * present(pulledBy) -> bool.
    * leadOf(pulledBy, hand) -> { x, y, z } | null (hand is the local rein hand or null).
    * ownsDeer(deerKey) -> bool. snowAt(x, z) -> bool.
    */
-  constructor({ store, playerId, groundAt, blockedAt, present, leadOf, ownsDeer, snowAt }) {
-    for (const [k, v] of Object.entries({ store, playerId, groundAt, blockedAt, present, leadOf, ownsDeer, snowAt })) {
+  constructor({ store, playerId, groundAt, topAt, wallAt, present, leadOf, ownsDeer, snowAt }) {
+    for (const [k, v] of Object.entries({ store, playerId, groundAt, topAt, wallAt, present, leadOf, ownsDeer, snowAt })) {
       if (!v) throw new Error(`Sleighs: ${k} is required`)
     }
-    Object.assign(this, { store, me: playerId, groundAt, blockedAt, present, leadOf, ownsDeer, snowAt })
+    Object.assign(this, { store, me: playerId, groundAt, topAt, wallAt, present, leadOf, ownsDeer, snowAt })
     this.known = new Map()
     this.sleighs = new Map()
     this.myRein = null
@@ -193,7 +211,7 @@ export class Sleighs {
       d: { x, y, z, yaw, pitch, roll },
       target: { x, y, z, yaw, pitch, roll },
       vel: { x: 0, z: 0 }, leadVel: { x: 0, z: 0 }, recvAt: this.clock,
-      lastLead: null, settle: 0, wroteAt: -1, moving: false,
+      lastLead: null, dodge: null, slide: 0, settle: 0, wroteAt: -1, moving: false,
       boinging: false, boing: 0, speedNow: 0,
       matrix: new Array(16),
     }
@@ -516,16 +534,72 @@ export class Sleighs {
     const yaw0 = s.yaw
     s.yaw = wrap(s.yaw + s.yawRate * dt)
     const ym = yaw0 + wrap(s.yaw - yaw0) / 2
-    s.x += Math.sin(ym) * s.speed * dt
-    s.z += Math.cos(ym) * s.speed * dt
-    if (s.speed < REST_SPEED) this._easeFree(sl, lead, pb, dt)
+    const ahead = s.speed > REST_SPEED ? this._meet(sl, err, dt) : 1
+    s.x += Math.sin(ym) * s.speed * ahead * dt
+    s.z += Math.cos(ym) * s.speed * ahead * dt
+    if (s.speed <= REST_SPEED) { sl.dodge = null; sl.slide = 0; this._easeFree(sl, lead, pb, dt) }
     this._ground(sl, dt)
   }
 
-  /** At rest in a blocked disc: ease to the nearest free spot (still within reach of the lead if one can be). */
+  /** What its body would meet at (x, z), and as far as `ahead` m in front of it: Infinity for a wall, else the metres of stone it would have to climb. */
+  _rise(s, x, z, ahead = 0) {
+    const cy = Math.cos(s.yaw), sy = Math.sin(s.yaw), up = Math.sin(s.pitch), side = Math.sin(s.roll)
+    let rise = 0
+    for (let i = -Math.round(ahead / ROW_M); i < BODY_Z.length; i++) {
+      const lz = i < 0 ? BODY_Z[0] - i * ROW_M : BODY_Z[i]
+      for (const lx of BODY_X) {
+        const px = x + sy * lz + cy * lx, pz = z + cy * lz - sy * lx, y = s.y + up * lz + side * lx
+        if (this.wallAt(px, pz, y)) return Infinity
+        const top = this.topAt(px, pz, y), ground = this.groundAt(px, pz)
+        if (top > ground + 0.05) rise = Math.max(rise, top - Math.max(y, ground))
+      }
+    }
+    return rise
+  }
+
+  /**
+   * An obstacle in front: over it, or round it by whichever side is nearer, if that is less far than the climb. The choice
+   * holds until it is past. Slides it sideways and returns how much of its forward step it may take (0 while it would go in).
+   */
+  _meet(sl, err, dt) {
+    const s = sl.s
+    const cy = Math.cos(s.yaw), sy = Math.sin(s.yaw)
+    const rise = this._rise(s, s.x, s.z, AHEAD_M)
+    let side = 0
+    if (rise <= STEP_UP_M) sl.dodge = null
+    else {
+      if (sl.dodge === null || (sl.dodge.over && rise === Infinity && !sl.dodge.through)) sl.dodge = this._choose(s, rise === Infinity, err)
+      side = sl.dodge.side
+    }
+    const v = side * Math.max(DODGE_MIN_MPS, DODGE_PER_MPS * s.speed)
+    sl.slide += (v - sl.slide) * (1 - Math.exp(-dt / TAU_DODGE_S))
+    if (Math.abs(sl.slide) < 1e-3) sl.slide = 0
+    s.x += cy * sl.slide * dt
+    s.z -= sy * sl.slide * dt
+    if (side === 0) return 1
+    return this._rise(s, s.x + sy * s.speed * dt * 2, s.z + cy * s.speed * dt * 2) > STEP_UP_M ? 0 : 1
+  }
+
+  /** `side` +1 its left (+x), -1 its right, 0 straight on: `over` it, or `through` what is too wide to go round. */
+  _choose(s, wall, err) {
+    const cy = Math.cos(s.yaw), sy = Math.sin(s.yaw)
+    const first = err < 0 ? -1 : 1
+    const climb = wall ? Infinity : this._rise(s, s.x, s.z, LOOK_M)
+    // Among many trunks no way may be clear for the whole look: then any that is clear for the next step will do.
+    for (const look of wall ? [LOOK_M, AHEAD_M] : [LOOK_M]) {
+      for (let d = DODGE_STEP_M; d < Math.min(climb, DODGE_M); d += DODGE_STEP_M) {
+        for (const side of [first, -first]) {
+          if (this._rise(s, s.x + cy * d * side, s.z - sy * d * side, look) <= STEP_UP_M) return { side, over: false, through: false }
+        }
+      }
+    }
+    return { side: 0, over: true, through: wall }
+  }
+
+  /** At rest against a wall: ease to the nearest free spot (still within reach of the lead if one can be). */
   _easeFree(sl, lead, pb, dt) {
     const s = sl.s
-    if (!this.blockedAt(s.x, s.z, RADIUS_M)) return
+    if (this._rise(s, s.x, s.z) !== Infinity) return
     const hold = pb ? HOLD_M[kindOf(pb)] + 0.08 : Infinity
     let any = null
     for (let r = 1; r <= FREE_RINGS; r++) {
@@ -535,7 +609,7 @@ export class Sleighs {
       for (let i = 0; i < n; i++) {
         const a = a0 + (i / n) * TAU
         const x = s.x + Math.cos(a) * rad, z = s.z + Math.sin(a) * rad
-        if (this.blockedAt(x, z, RADIUS_M)) continue
+        if (this._rise(s, x, z) === Infinity) continue
         if (!any) any = { x, z }
         if (!lead || Math.hypot(lead.x - x, lead.z - z) <= hold) {
           this._creep(s, x, z, dt)
@@ -555,16 +629,20 @@ export class Sleighs {
     s.z += dz * k
   }
 
-  /** Four runner samples to y, pitch and roll, each eased. */
+  /** The plane through four samples under the runners, lifted until no stone between them stands through it; each part eased. */
   _ground(sl, dt) {
     const s = sl.s
-    const cy = Math.cos(s.yaw), sy = Math.sin(s.yaw)
+    const cy = Math.cos(s.yaw), sy = Math.sin(s.yaw), up = Math.sin(s.pitch), side = Math.sin(s.roll)
     const { halfLong: L, halfWide: W } = RUNNER
-    const at = (lx, lz) => this.groundAt(s.x + sy * lz + cy * lx, s.z + cy * lz - sy * lx)
+    const at = (lx, lz) => this.topAt(s.x + sy * lz + cy * lx, s.z + cy * lz - sy * lx, s.y + up * lz + side * lx)
     const fl = at(W, L), fr = at(-W, L), rl = at(W, -L), rr = at(-W, -L)
-    const yT = (fl + fr + rl + rr) / 4
-    const pT = Math.atan2((fl + fr) / 2 - (rl + rr) / 2, 2 * L)
-    const rT = Math.atan2((fl + rl) / 2 - (fr + rr) / 2, 2 * W)
+    const mid = (fl + fr + rl + rr) / 4
+    const along = ((fl + fr) / 2 - (rl + rr) / 2) / (2 * L), across = ((fl + rl) / 2 - (fr + rr) / 2) / (2 * W)
+    let lift = 0
+    for (const lz of [L, 0, -L]) {
+      for (const lx of lz === 0 ? [W, 0, -W] : [0]) lift = Math.max(lift, at(lx, lz) - (lx === 0 ? BELLY_M : 0) - mid - along * lz - across * lx)
+    }
+    const yT = mid + lift, pT = Math.atan(along), rT = Math.atan(across)
     if (sl.groundInit !== true) { s.y = yT; s.pitch = pT; s.roll = rT; sl.groundInit = true; return }
     const ky = 1 - Math.exp(-dt / TAU_GROUND_S), kt = 1 - Math.exp(-dt / TAU_TILT_S)
     s.y += (yT - s.y) * ky

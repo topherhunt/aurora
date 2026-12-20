@@ -54,61 +54,38 @@ const lumOf = (o) => 0.2126 * o[0] + 0.7152 * o[1] + 0.0722 * o[2]
 
 // ctx: p [x y z] and n [x y z] on the body, o the original texel [r g b] 0..1, L its luminance scaled so a mid coat sits near 0.5.
 // Each returns the painted [r g b] 0..1, or the original where the skin leaves it.
+const patches = (p, f) => noise(p[0] * f, p[1] * f, p[2] * f) + 0.35 * noise(p[0] * f * 2.3 + 9, p[1] * f * 2.3, p[2] * f * 2.3)
+/** How much of the stag's nose pad, the bare grey skin round its nostrils, is at `p` where the plain map has `o`. */
+const nosePad = (p, o) => smooth(1.15, 0.95, Math.hypot((p[1] - 0.6695) / 0.0165, (p[2] - 0.0103) / 0.0265)) * smooth(0.41, 0.42, p[0]) * smooth(0.17, 0.09, o[0] - o[2])
+
+/** Its coat's own light and shade: 0.5 on the flank, less in the fur's grain and creases. */
+const furOf = (L) => clamp(0.5 + (L - 0.29) * 1.5)
 const STAG = {
-  'red-nose': ({ p, n, o }) => {
-    const d = Math.hypot(p[0] - 0.447, p[1] - 0.676, p[2] - 0.01)
-    const w = smooth(0.098, 0.074, d)
-    if (w <= 0) return o
-    const lit = clamp(0.62 + 0.5 * (n[0] * 0.3 + n[1] * 0.8 + n[2] * 0.45))
-    const red = [clamp(0.95 * lit + 0.1), 0.04 * lit, 0.05 * lit]
-    const hl = Math.pow(clamp(n[0] * 0.35 + n[1] * 0.8 + n[2] * 0.48), 18) * 0.85
-    return mix3(o, [clamp(red[0] + hl), clamp(red[1] + hl), clamp(red[2] + hl)], w)
+  'red-nose': ({ p, o }) => {
+    const l = lumOf(o)
+    return mix3(o, [clamp(0.3 + 1.9 * l), clamp(0.01 + 0.2 * l + 1.5 * Math.max(0, l - 0.34)), clamp(0.02 + 0.2 * l + 1.5 * Math.max(0, l - 0.34))], nosePad(p, o))
   },
-  polka: ({ p, L }) => {
-    const [f1] = worley(p[0] * 9, p[1] * 9, p[2] * 9)
-    const dot = smooth(0.4, 0.34, f1)
-    return mix3(ramp(L, hex(0x9a4a8a), hex(0xffb3d1), hex(0xfff0f6)), ramp(L, hex(0x2a1a8a), hex(0x5a3ad8), hex(0x9a8aff)), dot)
+  pinto: ({ p, o, L }) => {
+    const white = Math.max(smooth(0.0, 0.05, patches([p[0] + 1.9, p[1] + 0.35, p[2] + 0.2], 4.2) + 0.12 * noise(p[0] * 28, p[1] * 28, p[2] * 28) - 0.12 - 0.6 * smooth(0.22, 0.3, p[0])), smooth(0.25, 0.22, p[1] + 0.02 * noise(p[0] * 20, p[1] * 20, p[2] * 20)))
+    return mix3(ramp(furOf(L), hex(0x2a1208), hex(0x6e3618), hex(0xa86a3c)), ramp(furOf(L), hex(0x9a9088), hex(0xe6e0d6), hex(0xfaf6ee)), white)
   },
-  stripes: ({ p, L }) => {
-    const s = smooth(-0.15, 0.15, Math.sin(p[0] * 34 + noise(p[0] * 4, p[1] * 4, p[2] * 4) * 1.6))
-    return mix3(ramp(L, hex(0x1a4aa0), hex(0x2f8cff), hex(0x9fd0ff)), ramp(L, hex(0xb08a00), hex(0xffd21f), hex(0xfff3a0)), s)
+  palomino: ({ p, L }) => {
+    const cream = Math.max(smooth(0.3, 0.16, p[1]), smooth(-0.3, -0.4, p[0]) * smooth(0.4, 0.5, p[1]), smooth(0.36, 0.3, p[1]) * 0.5)
+    return mix3(ramp(furOf(L), hex(0x6a4418), hex(0xbe8a48), hex(0xe8c88c)), ramp(furOf(L), hex(0x94806a), hex(0xe6d8ba), hex(0xfaf2de)), cream)
   },
-  cow: ({ p, L }) => {
-    const n = noise(p[0] * 4.5, p[1] * 4.5, p[2] * 4.5) + 0.4 * noise(p[0] * 11, p[1] * 11, p[2] * 11)
-    return mix3(ramp(L, hex(0xb8b8b8), hex(0xf4f4f0), hex(0xffffff)), ramp(L, hex(0x050505), hex(0x161616), hex(0x3a3a3a)), smooth(0.0, 0.1, n))
-  },
-  harlequin: ({ p, L }) => {
-    const k = (Math.floor(p[0] * 9) + Math.floor(p[1] * 9) + Math.floor(p[2] * 9)) & 1
-    return k ? ramp(L, hex(0x7a1a8a), hex(0xd23ae8), hex(0xf5b0ff)) : ramp(L, hex(0xc86a00), hex(0xff9a1f), hex(0xffe0a0))
-  },
-  teal: ({ p, L }) => {
-    const belly = smooth(0.62, 0.3, p[1])
-    return mix3(ramp(L, hex(0x006a6a), hex(0x1fd0c0), hex(0xb0fff0)), ramp(L, hex(0xa09000), hex(0xfff23a), hex(0xffffc0)), belly)
-  },
-  giraffe: ({ p, L }) => {
-    const [f1, f2] = worley(p[0] * 7, p[1] * 7, p[2] * 7)
-    const seam = smooth(0.1, 0.02, f2 - f1)
-    return mix3(ramp(L, hex(0xa86a10), hex(0xf0b030), hex(0xfff0a0)), ramp(L, hex(0x3a1a05), hex(0x5a2c0a), hex(0x8a5020)), seam)
-  },
-  socks: ({ p, o, L }) => {
-    const leg = smooth(0.42, 0.3, p[1])
-    if (leg <= 0) return o
-    const band = smooth(-0.1, 0.1, Math.sin(p[1] * 70))
-    const c = mix3(ramp(L, hex(0x800010), hex(0xe01830), hex(0xff8090)), ramp(L, hex(0xc8c8c8), hex(0xf8f8f8), hex(0xffffff)), band)
-    return mix3(o, c, leg)
-  },
-  sunset: ({ p, L }) => {
-    const t = clamp((p[1] - 0.05) / 0.75)
-    const c = t < 0.5 ? mix3(hex(0xff5aa0), hex(0xff9030), t * 2) : mix3(hex(0xff9030), hex(0x7a2fd0), (t - 0.5) * 2)
-    return [clamp(c[0] * (0.45 + L * 1.1)), clamp(c[1] * (0.45 + L * 1.1)), clamp(c[2] * (0.45 + L * 1.1))]
+  dapple: ({ p, L }) => {
+    const q = p.map((v, i) => v + 0.012 * noise(p[0] * 30 + i * 7, p[1] * 30, p[2] * 30))
+    const [f1, f2] = worley(q[0] * 20, q[1] * 20, q[2] * 20)
+    const spot = 0.55 * smooth(0.08, 0.4, f2 - f1) * smooth(0.3, 0.42, p[1]) * smooth(0.3, 0.2, p[0])
+    const dark = Math.max(smooth(0.3, 0.18, p[1]), 0)
+    const coat = mix3(ramp(furOf(L), hex(0x34363a), hex(0x7c7f84), hex(0xb4b7ba)), ramp(furOf(L), hex(0x5c5f64), hex(0xb2b4b6), hex(0xdcdedf)), spot)
+    return mix3(coat, ramp(furOf(L), hex(0x101114), hex(0x34363a), hex(0x64676c)), dark)
   },
 }
 
-const patches = (p, f) => noise(p[0] * f, p[1] * f, p[2] * f) + 0.35 * noise(p[0] * f * 2.3 + 9, p[1] * f * 2.3, p[2] * f * 2.3)
 const FOX = {
   white: ({ L }) => ramp(L, hex(0x7a7f8a), hex(0xe8eaef), hex(0xffffff)),
   silver: ({ L }) => ramp(L, hex(0x14161c), hex(0x5a6068), hex(0xc4cad2)),
-  black: ({ L }) => ramp(L, hex(0x020202), hex(0x14141a), hex(0x4a4a52)),
   calico: ({ p, o, L }) => {
     const n = patches(p, 5)
     const dark = smooth(-0.1, -0.2, n), pale = smooth(0.25, 0.4, n)
@@ -118,7 +95,6 @@ const FOX = {
 }
 const HARE = {
   brown: ({ L }) => ramp(L, hex(0x2a1608), hex(0x8a5a30), hex(0xd8b890)),
-  grey: ({ L }) => ramp(L, hex(0x1a1c20), hex(0x70747c), hex(0xd0d4da)),
   black: ({ L }) => ramp(L, hex(0x020202), hex(0x15151a), hex(0x4a4a52)),
   calico: ({ p, o, L }) => {
     const n = patches(p, 5)
@@ -129,7 +105,7 @@ const HARE = {
 }
 
 const PAINTERS = { stag: STAG, fox: FOX, hare: HARE }
-// A texel darker than this in the plain map is an eye or a hoof (or a black sock) and stays as it is, as does the stag's antler.
+// A texel darker than this in the plain map is an eye or a hoof (or a black sock) and stays as it is, as do the stag's antlers and nose.
 const KEEP_BELOW = 0.1
 
 export function paintStrip(species) {
@@ -151,9 +127,9 @@ export function paintStrip(species) {
         const p = [tm.P[i * 3], tm.P[i * 3 + 1], tm.P[i * 3 + 2]], n = [tm.N[i * 3], tm.N[i * 3 + 1], tm.N[i * 3 + 2]]
         const L = clamp(lumOf(o) / 0.55 * 0.5)
         const painted = paint({ p, n, o, L })
-        const antler = species === 'stag' && p[1] > 0.8 && p[0] > 0.05
-        const keep = antler ? 0 : smooth(KEEP_BELOW * 0.6, KEEP_BELOW * 1.4, lumOf(o))
-        // The red nose is a spot on the plain coat, so its own dark texels (nostril) stay under it too.
+        const bare = species === 'stag' ? (p[1] > 0.8 && p[0] > 0.05 ? 1 : nosePad(p, o)) : 0
+        const keep = (1 - bare) * smooth(KEEP_BELOW * 0.6, KEEP_BELOW * 1.4, lumOf(o))
+        // The red nose is painted on the bare skin itself, nostrils and all.
         out = name === 'red-nose' ? painted : mix3(o, painted, keep)
       }
       full[i * 3] = out[0]; full[i * 3 + 1] = out[1]; full[i * 3 + 2] = out[2]

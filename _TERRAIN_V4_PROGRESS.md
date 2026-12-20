@@ -2,7 +2,7 @@
 
 Replaces the hand-edited height map that came from Skyrim (`public/world/height.png`) with an island the project generates itself and bakes.
 
-**Status: steps 1-3 of the build order are built: all five layers, the bake and the viewer at `/terrain-v4`. Topher likes the network of roads, villages and castles; the peaks are not impressive enough ("Cliffs and peaks" below). The game still runs on its current world.**
+**Status: all five layers, the cliffs and peaks, the bake and the viewer at `/terrain-v4` are built. Topher likes the network of roads, villages and castles, and has yet to judge the cliffs and peaks. The game still runs on its current world.**
 
 ## Requirements
 
@@ -27,7 +27,8 @@ Replaces the hand-edited height map that came from Skyrim (`public/world/height.
 
 - **More jagged, abrupt cliffs and more impressive peaks**, with some of the sheer verticality of pocket-game: rugged, bumpy faces where each stretch of cliff feels like its own place. Overhangs are not needed.
 - **No slab or pathing graph, and no giant terraces** of flats and cliffs.
-- The model to look at is Pocket's biome landforms: a swamp beside a snowy mountain, or a swamp or desert beside canyon mesas, that tower over you.
+- The models are Pocket v6.1's jagged mountain peaks, and Pocket's biome landforms: a swamp beside a snowy mountain, or a swamp or desert beside canyon mesas, that tower over you.
+- The valleys between stay flat enough for paths and villages.
 
 ### The bake
 
@@ -67,6 +68,7 @@ Once Topher approves the island it replaces the current world. Saves keep their 
 - **The tree bands are measured by height**, from the local snowline up to the peak of that snow region.
 - **5 leafkin entrances**, since no number was given.
 - **Dragon roosts are not part of "Show Graph" until their own tick box is on**, since the request does not list them.
+- **The cliffs take v6.1's shapes in grey rock and snow**, with no red canyon.
 - **The viewer is `/terrain-v4`**, and the game keeps its current world until Topher approves the island.
 
 ## Bake size
@@ -75,7 +77,7 @@ Once Topher approves the island it replaces the current world. Saves keep their 
 
 | Part | Download (gzipped) | In memory |
 |---|---|---|
-| Height map at 2 m (`height.bin`, baked) | 1.94 MB | 16.8 MB a copy as 32-bit floats; only tiles near the player need to be in the workers |
+| Height map at 2 m (`height.bin`, baked) | 2.15 MB | 16.8 MB a copy as 32-bit floats; only tiles near the player need to be in the workers |
 | Decimated tiles, 16 m to 2048 m (estimate) | 14 MB | about 18 MB, held once |
 | Places (`plan.json`, baked) | 0.07 MB, 0.03 gzipped | small |
 | Terrain buffers on the GPU | none | about 17 MB, as today |
@@ -98,26 +100,27 @@ The finest baked tile decides the tiles' size. Each tile keeps removing points u
 - **No streaming needed:** at this size the whole file loads at boot. It could be split into regions later.
 - The finest bumps are not in the height map. The device computes those 4 m apart and closer from the seed (`src/v3/fine.js`), and the tiles are decimated against the land with them included.
 
-Tile figures are measured on Pocket's macro, seed 1, with Layer 2 approximated. The sea floor is stored in 10 cm steps from 3 m down and 50 cm steps from 20 m down, which is most of what keeps `height.bin` small. `stages.bin` (0.77 MB) holds the earlier layers, and only the viewer loads it.
+Tile figures are measured on Pocket's macro, seed 1, with Layer 2 approximated and no cliffs, so they need measuring again on the present island. The sea floor is stored in 10 cm steps from 3 m down and 50 cm steps from 20 m down, which is most of what keeps `height.bin` small. `stages.bin` (1.28 MB) holds the earlier layers, and only the viewer loads it.
 
 ## Findings
 
-### The baked island: seed 2
+### The baked island: seed 1
 
 | | |
 |---|---|
-| Land | 4.81 km², top at 237 m |
-| Slope of the land | half is under 16 degrees, 23% is under 8, 6% is over 35 |
-| Valleys | 0.33 as deep as the mountains are tall (0.62 before Layer 2) |
-| Lakes / dry bowls | 31 / 30 |
+| Land | 5.03 km², the cone 218 m, the highest peak 327 m |
+| Slope of the land | 8.1% is over 60 degrees, 25% is under 12 |
+| Peaks | 45 stand at least 45 m over their surroundings, 20 of them above half the summit |
+| Valleys, before the cliffs | 0.31 as deep as the mountains are tall (0.56 before Layer 2) |
+| Lakes / dry bowls | 38 / 37 |
 | Snow | 35.0% of the land, from 10 peaks |
-| Towns | 15, 5 of them in the snow, at least 319 m apart |
-| Castles / roosts | 8 at least 770 m apart / 8 at least 845 m apart; 95% of the land is within 719 m of a roost |
-| Caves / labyrinths / leafkin | 20 / 20 / 5, at least 225 / 406 / 900 m apart |
-| Roads and paths | 16 roads join every town; 53 paths reach every other place except the roosts |
+| Towns | 15, 5 of them in the snow, at least 316 m apart |
+| Castles / roosts | 8 at least 624 m apart / 8 at least 816 m apart; 95% of the land is within 701 m of a roost |
+| Caves / labyrinths / leafkin | 20 / 20 / 5, at least 290 / 275 / 907 m apart |
+| Roads and paths | 15 roads join every town, the steepest stretch 36%; 53 paths reach every other place except the roosts |
 
-- Seeds 1, 2 and 4 fit 15 towns; 3 and 6 fit 14, 7 fits 13, 5 fits 12. Everything else fits on all seven. Seed 4 is the runner-up, with bigger lakes.
-- **Natural rock faces are scarce:** only 2 spots were steep enough for a cave mouth. The generator picks 20 steep hillsides and carves a short face into each, which then passes the game's own cave test.
+- Seeds 1, 3 and 4 fit 15 towns; 2 and 6 fit 13, 5 fits 12. Everything else fits on all six.
+- The generator picks 20 steep hillsides for caves and carves a short face into each, which then passes the game's own cave test.
 - Castles pass the game's own test for a castle site.
 
 ### Gentle ground
@@ -127,29 +130,46 @@ How the easing works: split the land into its broad shape (wider than about 60 m
 - The 40 eased regions keep all of their small bumps (finer than about 6 m), labyrinths about 90% and castles about 65%. `scripts/check-terrain-v4.mjs` holds a floor under each.
 - Average steepness does not drop, so the land between the regions does not need to be made steeper.
 
-### Why the peaks fall short of Pocket's
+### How the cliffs and peaks work
 
-Layer 1 is Pocket's first layer and nothing more. Pocket's towering land comes from its second layer, the landforms each biome adds (`LAND` in `../pocket-game/src/v16/world.js`), which v4 does not have. Both games sampled every 4 m, Pocket seed 1 against v4 seed 2:
+`src/v4/rock.js`, run after the eased regions and before lakes, snow and places. The octaves of layer 1 are smooth noise, which rounds every summit; this layer adds creased shapes.
 
-| | Land over 45° | Land over 60° | Biggest drop within 12 m, steepest 1% of places | Angle up to the skyline within 250 m, from gentle ground (typical / top 10%) |
-|---|---|---|---|---|
-| Pocket, first layer only | 0.8% | 0% | 12 m | 17° / 27° |
-| v4 | 1.6% | 0% | 13 m | 17° / 28° |
-| Pocket with landforms | 10.5% | 4.4% | 38 m | 21° / 44° |
-| Pocket's canyon alone | 33% | 16% | 51 m | 40° / 61° |
+1. Pick irregular patches of land for rock, and keep them out of the eased regions. Each patch is alps (the high middle), crags or mesas.
+2. Raise alps the v6.1 way: steep flanks from the patch's edge, levelling off inward, times ridged noise, whose creases make the crests and gullies.
+3. Stand each patch on a cliff at its foot, in two tiers of varying height with rubble below.
+4. Break the faces with tilted facets and angular blocks from 44 m down to 7 m.
 
-Those landforms are plain height functions, one height for each spot, so a height map can hold them.
+### Against Pocket v6.1
 
-### Proposed, not agreed: landforms first, then rock faces
+How v6.1 made its peaks (`riseOf` and `rockFloor` in `../pocket-game/src/v6-1/plan.js`): its island is a plan of nearly flat floors with rock filling all the space between them, 44% of the land. A peak's height comes from how far it is from the rock's edge, times ridged noise. Because the rock stands right beside flat floor, it towers. Its finished mesh then pushed the faces sideways too, which a height map cannot hold.
 
-1. A landform layer between layers 1 and 2: crag massifs, cliff bands with rubble at the foot, and mesas, each in a few chosen regions beside gentle ground. Layer 2's valley raising is held off inside them.
-2. Where the ground is steeper than about 50-55°, the baked tiles carry real rock-face geometry pushed sideways as well as up, pinned to the height map at rim and foot. The height map stays the ground for placement, roads, water and creatures.
+Every row sampled at 4 m. "Skyline" is the angle up to the highest ground within 250 m, seen from gentle ground.
+
+| | Top | Over 45° | Over 60° | Biggest drop within 12 m (typical / top 10% / top 1%) | Skyline (typical / top 10% / top 1%) |
+|---|---|---|---|---|---|
+| v4 without this layer | 218 m | 0.7% | 0% | 4 / 8 / 12 m | 17 / 26 / 34° |
+| **v4** | 327 m | 15.1% | 8.0% | 5 / 23 / 41 m | 28 / 49 / 63° |
+| Pocket v6.1 | 406 m | 25.5% | 10.9% | 8 / 29 / 59 m | 34 / 60 / 74° |
+| Pocket v16 with landforms | 260 m | 10.5% | 4.4% | 5 / 16 / 38 m | 21 / 44 / 64° |
+
+- v6.1 is taller and steeper, and 47% of it is under 8 degrees against v4's 15%. Those floors are what Topher judged "uncannily flat and artificial".
+- v4's faces are more broken up; v6.1's height map alone is smoother, with long vertical pleats.
+- To move v4 toward v6.1: more land as rock (`from` in `STYLE`), taller alps, and taller cliffs at the foot (`wall`).
+
+### Proposed, not agreed: rock faces
+
+Where the ground is steeper than about 50-55°, the baked tiles carry real rock-face geometry pushed sideways as well as up, pinned to the height map at rim and foot. The height map stays the ground for placement, roads, water and creatures. Without it a near-vertical face is stretched between points 2 m apart, and shows vertical pleats up close.
+
+### Detail at a distance
+
+The engine draws ground coarser with distance: at 3 degrees a triangle, a peak 600 m away is in cells of 16 m or more and loses its ridges. The viewer's "fine ground far off" box (on by default, never in the headset) draws cells of 1.2 degrees instead, so the shape can be judged. The decimated tiles are the way to get that detail on a Quest.
 
 ### Where the code is
 
 | Piece | File |
 |---|---|
 | Layers 1, 2 and the eased regions | `src/v4/macro.js`, `src/v4/shape.js` |
+| Cliffs and peaks | `src/v4/rock.js` |
 | Lakes and snow | `src/v4/waters.js` |
 | Places, roads and paths | `src/v4/places.js` |
 | All of it in order | `src/v4/generate.js` |
@@ -173,6 +193,6 @@ Those landforms are plain height functions, one height for each spot, so a heigh
 1. Built: layers 1 and 2, the eased regions, the 2 m height map, and the viewer.
 2. Built: layers 3 and 4.
 3. Built: layer 5 and "Show Graph".
-4. Next: cliffs and peaks, until Topher likes the island's shape.
+4. Built, for Topher to judge: cliffs and peaks in the height map. The rock faces wait on that.
 5. The decimated tiles, with their rebuild cost measured on the Quest 2.
 6. The game itself on the island: trees against the snow, start position, saves, checks, and a frame-rate trace on the Quest 2.

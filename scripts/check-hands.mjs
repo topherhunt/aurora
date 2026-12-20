@@ -609,6 +609,25 @@ const build = (wet = water, flies = false) => {
   check(m.state !== 'fall' && Math.abs(m.z - z0) < 1 && w.thuds.length === 1, 'landing under the hand', `${(m.z - z0).toFixed(2)} m`)
 }
 
+// --- let go on the bank and rolled in -------------------------------------------------
+{
+  let rolled = 0, afloat = 0
+  for (let i = 0; i < 12; i++) {
+    const w = build()
+    w.at(0, 0.3, 0)
+    w.hands.press('right', w.head)
+    w.at(29.7, groundAt(29.7) + 0.5, i * 3)
+    w.hands.update(1 / 60, w.head)
+    w.hands.drop('right', w.head)
+    w.run(8)
+    const m = w.hands.loose[0]
+    if (m.x <= 30) continue
+    rolled++
+    if (m.state === 'float' && Math.abs(m.y - LEVEL) < 0.2) afloat++
+  }
+  check(rolled > 2 && afloat === rolled, 'a thing that rolls down the bank into the water floats up', `${afloat} of ${rolled}`)
+}
+
 // --- a river carries what floats on it ------------------------------------------------
 {
   // A channel |z| < 2 past x = 30, its current `dir` at full weight.

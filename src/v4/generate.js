@@ -3,13 +3,14 @@ import { WORLD_HALF } from '../v2/config.js'
 import { decimate } from '../v3/tiles.js'
 import { makeMacro } from './macro.js'
 import { raiseValleys, easeRegions } from './shape.js'
+import { raiseRock } from './rock.js'
 import { fillLakes, growSnow } from './waters.js'
 import { placeAll } from './places.js'
 import { N, CELL, HALF, sample } from './grid.js'
 
 export const BASE_CELL = 8, BASE_N = (2 * WORLD_HALF) / BASE_CELL + 1
 const OFF = (WORLD_HALF - HALF) / BASE_CELL // the window's first base texel
-export const STAGES = ['massif', 'valleys', 'eased', 'places'] // the heights kept, in order; lakes and snow move no ground
+export const STAGES = ['massif', 'valleys', 'eased', 'rock', 'places'] // the heights kept, in order; lakes and snow move no ground
 
 /** The whole world's 8 m grid: `sea` outside the window, the 2 m heights filtered down inside it. */
 export function baseOf(h, sea) {
@@ -38,11 +39,13 @@ export function generate({ seed, log = () => {} }) {
   tick('massif')
   const valleys = raiseValleys(massif), eased = easeRegions(valleys.h, seed)
   tick('valleys and eased regions')
-  const { lakes, wet, dry } = fillLakes(eased.h, seed)
+  const rock = raiseRock(eased.h, eased.mask, seed)
+  tick('cliffs and peaks')
+  const { lakes, wet, dry } = fillLakes(rock.h, seed)
   tick('lakes')
-  const snow = growSnow(eased.h, wet)
+  const snow = growSnow(rock.h, wet)
   tick('snow')
-  const { h: places, plan } = placeAll({ h: eased.h, wet, snow, seed })
+  const { h: places, plan } = placeAll({ h: rock.h, rock: rock.mask, wet, snow, seed })
   tick('places')
-  return { seed, sea, wet, heights: { massif, valleys: valleys.h, eased: eased.h, places }, stats: valleys.stats, plan: { seed, snow, lakes, dryBowls: dry.length, regions: eased.regions, spawn: spawnAt(places, plan), ...plan } }
+  return { seed, sea, wet, heights: { massif, valleys: valleys.h, eased: eased.h, rock: rock.h, places }, stats: valleys.stats, plan: { seed, snow, lakes, dryBowls: dry.length, regions: eased.regions, ranges: rock.spots, spawn: spawnAt(places, plan), ...plan } }
 }

@@ -48,7 +48,9 @@ export async function run() {
     if (k < N || k >= N * N - N || k % N === 0 || k % N === N - 1) edge = Math.max(edge, h[k])
   }
   check(edge < -2, `the window's edge is all sea: its highest point is ${edge.toFixed(1)} m`)
-  check(top > 180 && top < 300, `the top is ${top.toFixed(0)} m, the Pocket massif's size`)
+  const cone = g.heights.eased.reduce((m, v) => Math.max(m, v), 0)
+  check(cone > 180 && cone < 300, `the massif tops out at ${cone.toFixed(0)} m, the Pocket one's size`)
+  check(top > cone + 40 && top < 400, `and its highest peak at ${top.toFixed(0)} m`)
   check(land * CELL * CELL > 4e6, `${((land * CELL * CELL) / 1e6).toFixed(2)} km2 of land`)
   const mean = blur(g.heights.massif, VALLEY.reach), dry = []
   for (let k = 0; k < N * N; k += 7) if (g.heights.massif[k] > 20) dry.push(k)
@@ -61,6 +63,27 @@ export async function run() {
   check(Math.min(...eased) > 0.7, `the ${plan.regions.length} eased regions keep their small bumps: ${quantile(eased, 0.5).toFixed(2)} of them, at least ${Math.min(...eased).toFixed(2)}`)
   check(Math.min(...labs) > 0.6, `so does the ground under the labyrinths: ${quantile(labs, 0.5).toFixed(2)}, at least ${Math.min(...labs).toFixed(2)}`)
   check(Math.min(...keeps) > 0.25, `and under the castles, less: ${quantile(keeps, 0.5).toFixed(2)}, at least ${Math.min(...keeps).toFixed(2)}`)
+
+
+  console.log('cliffs and peaks')
+  const steepness = (m) => { const a = []; for (let k = N * 4 + 4; k < N * N - N * 4; k += 7) if (m[k] > 1) a.push((Math.atan(slopeAt(m, k)) * 180) / Math.PI); return (from, to) => a.filter((v) => v >= from && v < to).length / a.length }
+  const bare = steepness(g.heights.eased), rocky = steepness(g.heights.rock), pct = (v) => `${(100 * v).toFixed(1)}%`
+  check(bare(60, 91) < 0.002 && rocky(60, 91) > 0.04, `${pct(rocky(60, 91))} of the land is steeper than 60 degrees, from ${pct(bare(60, 91))} without them`)
+  check(rocky(0, 12) > 0.2, `${pct(rocky(0, 12))} is still gentler than 12`)
+  let moved = 0
+  for (const r of plan.regions) for (let a = 0; a < 16; a++) for (const f of [0, 0.5]) { const k = cellAt(r.x + Math.cos(a * 0.3927) * r.r * f, r.z + Math.sin(a * 0.3927) * r.r * f); moved = Math.max(moved, Math.abs(g.heights.rock[k] - g.heights.eased[k])) }
+  check(moved === 0, `none stands in the middle of an eased region, ${moved.toFixed(1)} m at most`)
+  // A peak: the highest ground within 60 m, far above the ring 120 m out.
+  const crests = []
+  for (let j = 70; j < N - 70; j += 4) for (let i = 70; i < N - 70; i += 4) {
+    const k = j * N + i, y = g.heights.rock[k]
+    if (y < 60) continue
+    let high = true, ring = 0
+    for (let dj = -28; dj <= 28 && high; dj += 4) for (let di = -28; di <= 28; di += 4) if (g.heights.rock[k + dj * N + di] > y) { high = false; break }
+    for (let a = 0; a < 16; a++) ring += g.heights.rock[k + Math.round(Math.sin(a * 0.3927) * 60) * N + Math.round(Math.cos(a * 0.3927) * 60)] / 16
+    if (high && y - ring > 45) crests.push(y)
+  }
+  check(crests.length >= 12 && crests.filter((y) => y > top / 2).length >= 5, `${crests.length} separate peaks stand 45 m or more over their surroundings, ${crests.filter((y) => y > top / 2).length} of them above half the summit`)
 
   console.log('lakes and snow')
   check(Math.abs(plan.lakes.length - plan.dryBowls) <= 1, `${plan.lakes.length} bowls hold lakes and ${plan.dryBowls} stay dry`)

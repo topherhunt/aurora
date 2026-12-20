@@ -1,9 +1,9 @@
 // ---------------------------------------------------------------------------
-// BEES (design/50 Bees): which trees carry a hive, the hive's lasting state, and the swarm as a closed form of the room's clock. THREE-FREE; render/bees.js draws what beesInto writes.
+// BEES (design/50 Bees): which trees carry a hive, the hive's lasting state, and where each bee of its swarm is. THREE-FREE; render/bees.js draws what beesInto writes.
 //
-// Everything is a pure function of a tree's place, the hive's lasting entry `[state, roomSeconds]` (`h:<treeKey>` in lasting.js) and the clock, so every client agrees with nothing on the wire between them. An entry is `[HANGING, 0]` (also what no entry means), `[KNOCKED, t]` (knocked down at room second t: an angry swarm for ANGRY_S, then it disperses) or `[GONE, t, onHer]` (a lit torch scared it at t; `onHer` is 1 when the swarm was on a player, so the dispersal starts where she is and not at the hive).
+// A hive is a pure function of its tree's place, and a bee one of the hive, its lasting entry `[state, roomSeconds]` (`h:<treeKey>` in lasting.js), the clock and the swarm's middle. An entry is `[HANGING, 0]` (also what no entry means), `[KNOCKED, t]` (knocked down at room second t: an angry swarm for ANGRY_S, then it disperses) or `[GONE, t, onHer]` (scared by a lit torch or left behind at t; `onHer` is 1 when the swarm had left its hive, so it disperses from where it was).
 //
-// An angry swarm is on one player, `target` (the caller picks who, e.g. the nearest to the hive when it fell, and every client must pick the same one). Its bees fly in from the hive (their offset from the player shrinks over about a second) and then circle her head. Damage is returned for a span (damageDue); the caller applies it on the target's own client only.
+// An angry swarm is after one player, `target`, the same for every client. Its middle is the one thing that moves step by step (chase), on every client for itself: all of them start it at the hive and steer it at the same player, so any difference between two shrinks as it flies. The target's own client alone says when she has lost it (lost) and takes its damage (damageDue).
 // ---------------------------------------------------------------------------
 
 export const HANGING = 'hanging'
@@ -24,6 +24,9 @@ export const IDLE_N = 10
 export const ANGRY_N = 20
 export const ANGRY_S = 30
 export const DPS = 2
+// An angry swarm's pace, and how far off her head must get for it to lose her.
+export const CHASE_MPS = 3
+export const LOSE_M = 20
 // Bees of a swarm count as in reach of the target while the swarm's centre is within this of her head.
 export const REACH_M = 1.8
 // A lit tip this near a swarm's centre scares it for good (a torch at arm's length is within it of her own head); it buzzes BUZZ_S, then flies off for DISPERSE_S.
@@ -32,7 +35,6 @@ export const BUZZ_S = 0.8
 export const DISPERSE_S = 3
 // Floats beesInto writes a bee: x, y, z, vx, vy, vz, seed, scale.
 export const BEE_FLOATS = 8
-const STEP_S = 0.05
 const VEL_DT = 0.03
 const TAU = Math.PI * 2
 
@@ -161,14 +163,8 @@ const HEAD_ORBIT = [[0.5, 1.1], [2.5, 4.5], 0.45]
 const _o = [0, 0, 0]
 const _p = [0, 0, 0]
 
-/** The swarm's centre while angry, `t` seconds after the knock, relative to the player: the hive's offset from her, shrinking over about a second. */
-function lag(hive, target, age) {
-  const e = smooth(clamp01((age - 0.25) / 1.25))
-  return [(hive.x - target.x) * (1 - e), (hive.y - target.y) * (1 - e), (hive.z - target.z) * (1 - e)]
-}
-
-// Bee i's place at second t into `out` (3 numbers). `entry`'s phase picks the form.
-function place(hive, entry, i, now, target, out) {
+// Bee i's place at second t into `out` (3 numbers), the swarm's middle at `at`. `entry`'s phase picks the form.
+function place(hive, entry, i, now, at, out) {
   const h = hive.hash
   const { phase, age, onHer } = phaseOf(entry, now)
   if (phase === 'idle') {
@@ -176,21 +172,20 @@ function place(hive, entry, i, now, target, out) {
     out[0] = hive.x + _o[0]; out[1] = hive.y + _o[1]; out[2] = hive.z + _o[2]
     return 1
   }
-  if (onHer && !target) throw new Error('bees: an angry swarm needs its target')
+  if (onHer && !at) throw new Error('bees: a swarm off its hive needs its middle')
   if (phase === 'angry') {
     const delay = 0.5 * draw(h, i, 9)
     const e = smooth(clamp01((age - delay) / (0.9 + 0.7 * draw(h, i, 10))))
     orbit(h, i, now, ...IDLE_ORBIT, 1, 1, _o)
     orbit(h, i, now, ...HEAD_ORBIT, 1, 1, _p)
-    const l = lag(hive, target, age)
-    out[0] = target.x + l[0] + _o[0] + (_p[0] - _o[0]) * e
-    out[1] = target.y + l[1] + _o[1] + (_p[1] - _o[1]) * e
-    out[2] = target.z + l[2] + _o[2] + (_p[2] - _o[2]) * e
+    out[0] = at.x + _o[0] + (_p[0] - _o[0]) * e
+    out[1] = at.y + _o[1] + (_p[1] - _o[1]) * e
+    out[2] = at.z + _o[2] + (_p[2] - _o[2]) * e
     return 1
   }
-  // Buzz and dispersal start from an orbit about the hive (a swarm that was idle) or about her (one on her); buzz tightens and speeds it.
+  // Buzz and dispersal start from an orbit about the hive (a swarm that was idle) or about its middle (one off its hive); buzz tightens and speeds it.
   const spec = onHer ? HEAD_ORBIT : IDLE_ORBIT
-  const base = onHer ? target : hive
+  const base = onHer ? at : hive
   if (phase === 'buzz') {
     orbit(h, i, now, ...spec, 0.5, 2.5, _o)
     const j = 0.03 * Math.sin(now * 37 + i * 5.1)
@@ -212,14 +207,14 @@ function place(hive, entry, i, now, target, out) {
 
 /**
  * Write the swarm's bees at room second `now` into `out` from `offset`, BEE_FLOATS each (x, y, z, velocity, seed, scale; a scale of 0 is not to be drawn). Returns how many.
- * @param target { x, y, z } the player's head the swarm is on; needed whenever the entry is KNOCKED or GONE with onHer.
+ * @param at { x, y, z } the swarm's middle (chase); needed whenever the entry is KNOCKED or GONE with onHer.
  */
-export function beesInto(hive, entry, now, target, out, offset = 0) {
+export function beesInto(hive, entry, now, at, out, offset = 0) {
   const n = countOf(entry, now)
   const a = [0, 0, 0], b = [0, 0, 0]
   for (let i = 0; i < n; i++) {
-    const scale = place(hive, entry, i, now, target, a)
-    place(hive, entry, i, now - VEL_DT, target, b)
+    const scale = place(hive, entry, i, now, at, a)
+    place(hive, entry, i, now - VEL_DT, at, b)
     const o = offset + i * BEE_FLOATS
     out[o] = a[0]; out[o + 1] = a[1]; out[o + 2] = a[2]
     out[o + 3] = (a[0] - b[0]) / VEL_DT; out[o + 4] = (a[1] - b[1]) / VEL_DT; out[o + 5] = (a[2] - b[2]) / VEL_DT
@@ -229,46 +224,32 @@ export function beesInto(hive, entry, now, target, out, offset = 0) {
   return n
 }
 
-/** The swarm's centre at `now` into `out` ([x, y, z]), or false when there is no swarm to scare. */
-function centre(hive, entry, now, target, out) {
-  const { phase, age } = phaseOf(entry, now)
-  if (phase === 'idle') { out[0] = hive.x; out[1] = hive.y; out[2] = hive.z; return true }
-  if (phase !== 'angry') return false
-  if (!target) throw new Error('bees: an angry swarm needs its target')
-  const l = lag(hive, target, age)
-  out[0] = target.x + l[0]; out[1] = target.y + l[1]; out[2] = target.z + l[2]
-  return true
+/** An angry swarm's middle `at`, moved in place for `dt` seconds toward the head it is after. */
+export function chase(at, target, dt) {
+  const dx = target.x - at.x, dy = target.y - at.y, dz = target.z - at.z
+  const d = Math.hypot(dx, dy, dz), k = d > CHASE_MPS * dt ? (CHASE_MPS * dt) / d : 1
+  at.x += dx * k; at.y += dy * k; at.z += dz * k
+  return at
 }
 
+/** Whether a head has got away from the swarm with its middle at `at`. */
+export const lost = (at, head) => Math.hypot(at.x - head.x, at.y - head.y, at.z - head.z) > LOSE_M
+
 /**
- * The entry a lit torch makes of this hive, or null: some `tip` ({ x, y, z } of a lit torch) is within SCARE_M of an idle or angry swarm's centre. Scared for good: write the entry to the store.
+ * The entry a lit torch makes of this hive, or null: some `tip` ({ x, y, z } of a lit torch) is within SCARE_M of the middle of an idle swarm (the hive) or an angry one (`at`). Scared for good: write the entry to the store.
  */
-export function torchScares(hive, entry, now, target, tips) {
-  const c = [0, 0, 0]
-  if (!centre(hive, entry, now, target, c)) return null
+export function torchScares(hive, entry, now, at, tips) {
+  const { phase } = phaseOf(entry, now)
+  if (phase !== 'idle' && phase !== 'angry') return null
+  const c = phase === 'idle' ? hive : at
   for (const t of tips) {
-    if (Math.hypot(t.x - c[0], t.y - c[1], t.z - c[2]) < SCARE_M) return [GONE, now, phaseOf(entry, now).phase === 'angry' ? 1 : 0]
+    if (Math.hypot(t.x - c.x, t.y - c.y, t.z - c.z) < SCARE_M) return [GONE, now, phase === 'angry' ? 1 : 0]
   }
   return null
 }
 
-/**
- * Hit points the swarm does to its target between room seconds t0 and t1 (exactly DPS a second while in reach, over the ANGRY_S the entry is angry): not applied. `targetAt(t)` is the target's head at second t. A scared swarm is a GONE entry, so it does no more.
- */
-export function damageDue(hive, entry, t0, t1, targetAt) {
-  if (entry[0] !== KNOCKED || !(t1 > t0)) return 0
-  const lo = Math.max(t0, entry[1])
-  const hi = Math.min(t1, entry[1] + ANGRY_S)
-  if (!(hi > lo)) return 0
-  const n = Math.ceil((hi - lo) / STEP_S)
-  const dt = (hi - lo) / n
-  const c = [0, 0, 0]
-  let hp = 0
-  for (let k = 0; k < n; k++) {
-    const m = lo + (k + 0.5) * dt
-    const target = targetAt(m)
-    centre(hive, entry, m, target, c)
-    if (Math.hypot(c[0] - target.x, c[1] - target.y, c[2] - target.z) < REACH_M) hp += DPS * dt
-  }
-  return hp
+/** Hit points a swarm with its middle at `at` does the player whose head is at `head` between room seconds t0 and t1: DPS a second while in reach and angry. Not applied. */
+export function damageDue(entry, t0, t1, at, head) {
+  if (entry[0] !== KNOCKED || Math.hypot(at.x - head.x, at.y - head.y, at.z - head.z) >= REACH_M) return 0
+  return DPS * Math.max(0, Math.min(t1, entry[1] + ANGRY_S) - Math.max(t0, entry[1]))
 }

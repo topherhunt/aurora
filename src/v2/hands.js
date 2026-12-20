@@ -1175,11 +1175,7 @@ export class Hands {
           item.tried = true
           // Let go of under the surface, it was never above it: no splash.
           if (bottom - item.vy * dt > level) this.splash(item.x, level, item.z)
-          // Before _settled, so the room hears it unlit.
-          if (item.rec.lit) {
-            item.rec.lit = false
-            this.douse(item.x, level, item.z)
-          }
+          this._wet(item, level)
           if (item.mine && this._giveBack(item, item.x, Math.min(item.y, level), item.z, item.head)) { this._settled(item, true); return false }
           if (!SWIMMERS.has(item.rec.kind)) {
             this._float(item)
@@ -1251,6 +1247,15 @@ export class Hands {
       item.x = x
       item.z = z
       item.y = ground + item.r
+      // Rolled off the bank into water deep enough to lift it.
+      const level = this.water.levelAt(x, z, false, item.y)
+      if (level !== null && item.y < level && !SWIMMERS.has(item.rec.kind)) {
+        this.splash(x, level, z)
+        this._wet(item, level)
+        this._float(item)
+        this._settled(item)
+        return true
+      }
       if (speed > 1e-4 && !this.lying.has(item.rec.kind)) {
         // Turned forward about the axis across the travel, up x v, by the arc the ball rolled: its top goes the way it is going.
         _axis.set(item.vz, 0, -item.vx).normalize()
@@ -1340,6 +1345,13 @@ export class Hands {
       return true
     }
     throw new Error(`Hands: a ${item.rec.kind} in state ${item.state}`)
+  }
+
+  /** A lit thing goes out at the water's surface. Before _settled, so the room hears it unlit. */
+  _wet(item, level) {
+    if (!item.rec.lit) return
+    item.rec.lit = false
+    this.douse(item.x, level, item.z)
   }
 
   /** A floating thing moved by (dx, dz) when that is still its water and clear of the bed; false, unmoved, at the bank. */

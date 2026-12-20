@@ -7,6 +7,7 @@ import { V2Height } from '../v2/height/field.js'
 import { RELIEF_DEFAULTS } from '../v2/height/relief.js'
 import { Layers } from '../v2/layers/layers.js'
 import { lakeLevelOf } from '../v2/layers/water-bodies.js'
+import { LOD, MIN_TRI_DEG } from '../v2/terrain/quadtree-v2.js'
 import { TerrainV2 } from '../v2/terrain/terrain-v2.js'
 import { WaterSurfaces } from '../v2/render/water-surfaces.js'
 import { WorldClock } from '../clock.js'
@@ -31,12 +32,14 @@ const LAYERS = [
   { id: 'massif', key: '1', name: 'Massif and bumps', stage: 'massif' },
   { id: 'valleys', key: '2', name: 'Valleys raised', stage: 'valleys' },
   { id: 'eased', key: 'E', name: 'Regions eased', stage: 'eased' },
-  { id: 'lakes', key: '3', name: 'Lakes', stage: 'eased', lakes: true },
-  { id: 'snow', key: '4', name: 'Snow', stage: 'eased', lakes: true, snow: true },
+  { id: 'rock', key: 'K', name: 'Cliffs and peaks', stage: 'rock' },
+  { id: 'lakes', key: '3', name: 'Lakes', stage: 'rock', lakes: true },
+  { id: 'snow', key: '4', name: 'Snow', stage: 'rock', lakes: true, snow: true },
   { id: 'places', key: '5', name: 'Places and roads', stage: 'places', lakes: true, snow: true, ways: true },
 ]
 // A meadow green for the ground: the game's own is as dark as its roads, and waits for grass to stand on it.
 const GREEN = { size: 2, world: WORLD_SIZE, classes: new Uint8Array(4), palette: new Float32Array([0.085, 0.15, 0.05]) }
+const COARSE = LOD.triDeg // what the headset always gets here
 const HAZE = 0.2 // of the game's, so the far side can be read
 
 const $ = (id) => document.getElementById(id), query = new URLSearchParams(location.search)
@@ -323,8 +326,9 @@ renderer.setAnimationLoop(() => {
   const near = Math.max(0.1, Math.min(8, Math.round((head.y - ground.heightAt(head.x, head.z)) / 25) / 4))
   if (near !== camera.near) { camera.near = near; camera.updateProjectionMatrix() }
   sky.update(head, state)
+  LOD.triDeg = $('fine').checked && !renderer.xr.isPresenting ? MIN_TRI_DEG : COARSE
   world.pager.update(head.x, head.z) // before the terrain picks what to mesh
-  world.terrain.update({ x: head.x, y: head.y, z: head.z, yaw: look.yaw })
+  world.terrain.update({ x: head.x, y: head.y, z: head.z, yaw: player.headYaw() }) // not look.yaw, which is half a turn off and would put the fine ground behind her
   world.surfaces.updateLod(head.x, head.z, world.terrain) // after it
   setPropClock(now / 1000)
   pines.update(head)

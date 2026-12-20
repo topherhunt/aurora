@@ -1,0 +1,27 @@
+{
+  "kind": "pose",
+  "note": "Getting a long trunk off the ground with both hands: down in a crouch with the hands under it, up to the knees, to the belly with bent legs, to the chest, and at last pushed up overhead. Never played through: the runtime holds it at the second that puts the hands where the trunk is (townsfolk.js heaveHands), so its hands must rise all through it. Not for the healer, whose sleeves are bound to the hips and tear.",
+  "cast": ["alchemist", "blacksmith", "farmer", "fisherman", "herbalist", "hunter", "innkeeper", "miner", "shepherd", "woodcutter", "skald", "thief", "trapper", "battlemage", "guard", "jarlsthane", "shieldmaiden"],
+  "loops": false,
+  "samples": 30,
+  "crouch": 0.045,
+  "limits": { "hipLimit": 1.6, "fold": 2.6 },
+  "keys": [
+    { "t": 0.0, "pose": {
+      "root": { "lift": -0.2, "fore": 0.02 }, "spine": { "pitch": 1.25 }, "head": { "pitch": -0.1 },
+      "arms": { "both": { "raise": 1.4, "spread": -0.08, "twist": 0.0, "elbow": 0.0, "wristPitch": -0.3, "curl": 0.6 } }
+    } },
+    { "t": 1.0, "pose": {
+      "root": { "lift": -0.15, "fore": 0.0 }, "spine": { "pitch": 0.6 }, "head": { "pitch": -0.1 },
+      "arms": { "both": { "raise": 1.1, "spread": -0.05, "twist": 0.1, "elbow": 0.35, "wristPitch": -0.3, "curl": 0.6 } }
+    } },
+    { "t": 2.0, "pose": {
+      "root": { "lift": -0.07, "fore": 0.0 }, "spine": { "pitch": 0.12 }, "head": { "pitch": -0.15 },
+      "arms": { "both": { "raise": 0.9, "spread": 0.08, "twist": 0.2, "elbow": 1.2, "wristPitch": -0.5, "curl": 0.5 } }
+    } },
+    { "t": 3.0, "pose": {
+      "root": { "lift": -0.03, "fore": 0.02 }, "spine": { "pitch": 0.15 }, "head": { "pitch": -0.35 },
+      "arms": { "both": { "raise": 2.75, "spread": 0.0, "twist": 0.1, "elbow": 0.25, "wristPitch": -0.5, "curl": 0.4 } }
+    } }
+  ]
+}

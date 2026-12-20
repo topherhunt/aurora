@@ -1,7 +1,7 @@
 import THREE from '../../three-instance.js'
 import { LIFT_REACH, QUANT, STONE_PAD, boundedRadius, eyeLift, levelFor, poolBound, tileOutOfBounds } from './tile-pool.js'
 
-import { buildTreeBank, bakeTreeImpostors, treeImpostorLayers, treeVariantId } from '../../props/tree-bank.js'
+import { buildTreeBank, bakeTreeImpostors, treeCardShot, treeImpostorLayers, treeVariantId } from '../../props/tree-bank.js'
 import { treeClumpCards, bakeTreeClumps, CLUMP_TREES } from '../../props/tree-clump.js'
 import { CLUMP_VARIANTS } from '../../textures.js'
 import { HEM_FRAY } from '../../props/tree-v8.js'
@@ -2853,6 +2853,11 @@ export class Trees {
     const clumps = bakeTreeClumps(renderer, this.textureArray, this.bank)
     this.cardBakeMs = performance.now() - t0
     return { singles, clumps }
+  }
+
+  /** Where variant `v`'s far picture lies and how it is framed (treeCardShot). */
+  cardShot(v) {
+    return treeCardShot(this.bank, v)
   }
 
   /** Copy `photographCards`' clumps into this room's card pool; the pool is new every room, so this runs every room. */

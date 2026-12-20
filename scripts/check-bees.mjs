@@ -1,9 +1,9 @@
-// Node gate for the bees (src/v2/bees.js): which trees carry hives, the closed-form swarm, the damage due, the torch scare.
+// Node gate for the bees (src/v2/bees.js): which trees carry hives, the swarm and its chase, the damage due, the torch scare.
 //   node scripts/check-bees.mjs
 // Not checked: the look of the bees (tmp/bees-shot.html), how a hive is knocked down.
 import {
-  ANGRY_N, ANGRY_S, BEE_FLOATS, BUZZ_S, DISPERSE_S, DPS, GONE, HANGING, HEIGHT_M, HIVE_ODDS, Hives, IDLE_N, KNOCKED, OUT_M, REACH_M, SCARE_M, SLING_M,
-  beesInto, countOf, damageDue, hiveOf, knock, phaseOf, torchScares, treeKey,
+  ANGRY_N, ANGRY_S, BEE_FLOATS, BUZZ_S, CHASE_MPS, DISPERSE_S, DPS, GONE, HANGING, HEIGHT_M, HIVE_ODDS, Hives, IDLE_N, KNOCKED, LOSE_M, OUT_M, REACH_M, SCARE_M, SLING_M,
+  beesInto, chase, countOf, damageDue, hiveOf, knock, lost, phaseOf, torchScares, treeKey,
 } from '../src/v2/bees.js'
 
 let failures = 0
@@ -57,7 +57,7 @@ check(same, 'two independently made swarms agree bit for bit across the whole ti
 check(beesInto(hive, k, 101, tgt, bufA) === ANGRY_N, `angry swarm is ${ANGRY_N} bees`)
 let threw = false
 try { beesInto(hive, k, 101, null, bufA) } catch { threw = true }
-check(threw, 'an angry swarm with no target throws')
+check(threw, 'an angry swarm with no middle throws')
 // Angry bees circle the player they are on.
 let near = 0, m = 0
 for (let t = 105; t < 128; t += 0.25) { beesInto(hive, k, t, tgt, bufA); for (let i = 0; i < ANGRY_N; i++) { near += Math.hypot(bufA[i * 8] - tgt.x, bufA[i * 8 + 1] - tgt.y, bufA[i * 8 + 2] - tgt.z); m++ } }
@@ -66,23 +66,33 @@ const ph = (e, t) => phaseOf(e, t).phase
 check(ph(k, 99) === 'idle' && ph(k, 100.1) === 'angry' && ph(k, 100 + ANGRY_S - 0.1) === 'angry' && ph(k, 100 + ANGRY_S + 0.1) === 'disperse' && ph(k, 100 + ANGRY_S + DISPERSE_S + 0.1) === 'none', 'knocked: idle, angry for 30 s, disperse, then none')
 check(countOf(k, 140) === 0, 'no bees after the swarm has dispersed')
 
-// Damage: exactly 2 hp/s for 30 s while she stays in reach.
-const still = () => tgt
-const total = damageDue(hive, k, 0, 1000, still)
-check(Math.abs(total - DPS * ANGRY_S) < 1e-6, `${DPS * ANGRY_S} hp over the ${ANGRY_S} s, no more`, total.toFixed(6))
-check(damageDue(hive, k, 100, 101, still) > DPS * 1 - 1e-9 && Math.abs(damageDue(hive, k, 110, 111, still) - DPS) < 1e-9, 'exactly 2 hp for each second in reach')
-const cuts = [0, 99, 100.3, 101, 112.2, 113, 129.99, 130, 160]
-let parts = 0
-for (let i = 1; i < cuts.length; i++) parts += damageDue(hive, k, cuts[i - 1], cuts[i], still)
-check(Math.abs(parts - total) < 1e-6, 'any partition of the span due sums to the same hp (a late joiner or a slow frame loses none)', parts.toFixed(6))
-check(damageDue(hive, k, 0, 100, still) === 0 && damageDue(hive, k, 130, 200, still) === 0, 'nothing due before the knock or after 30 s')
-check(damageDue(hive, hang, 0, 1000, still) === 0, 'a hanging hive does no damage')
-const away = () => ({ x: hive.x + 20, y: hive.y, z: hive.z })
-const farHp = damageDue(hive, k, 0, 1000, away)
-check(farHp > 50 && farHp < DPS * ANGRY_S, 'a target 20 m off is reached only after the swarm has flown to her: a little less than 60 hp', farHp.toFixed(2))
-const runner = (t) => ({ x: hive.x + 2 + (t - 100) * 5, y: hive.y, z: hive.z })
-const runHp = damageDue(hive, k, 0, 1000, runner)
-check(runHp > 50 && runHp < DPS * ANGRY_S, 'the swarm chases her as she runs: it does not lose her', runHp.toFixed(2))
+// The chase, as the caller runs it: the middle starts at the hive and is stepped after her head; she is hurt while it is in reach, until she has lost it.
+const flight = (head, fps = 72) => {
+  const at = { x: hive.x, y: hive.y, z: hive.z }, dt = 1 / fps
+  let hp = 0, lostAt = null, fastest = 0
+  for (let t = 100; t < 100 + ANGRY_S + 5 && lostAt === null; t += dt) {
+    const h = head(t + dt), was = { ...at }
+    if (phaseOf(k, t + dt).phase === 'angry') chase(at, h, dt)
+    fastest = Math.max(fastest, Math.hypot(at.x - was.x, at.y - was.y, at.z - was.z) / dt)
+    if (lost(at, h)) lostAt = t - 100
+    else hp += damageDue(k, t, t + dt, at, h)
+  }
+  return { hp, lostAt, fastest, at }
+}
+const run = (mps, from = 1) => (t) => ({ x: hive.x + from + (t - 100) * mps, y: hive.y, z: hive.z })
+const still = flight(() => tgt)
+check(Math.abs(still.hp - DPS * ANGRY_S) < 0.1 && still.lostAt === null, `standing still beside it costs ${DPS * ANGRY_S} hp over the ${ANGRY_S} s, no more`, still.hp.toFixed(2))
+check(Math.abs(flight(() => tgt, 20).hp - still.hp) < 0.2, 'the same at 20 frames a second as at 72')
+check(damageDue(hang, 0, 1000, hive, hive) === 0 && damageDue(k, 0, 100, tgt, tgt) === 0 && damageDue(k, 130, 200, tgt, tgt) === 0, 'nothing due from a hanging hive, before the knock or after 30 s')
+check(damageDue(k, 110, 111, { ...tgt, x: tgt.x + REACH_M + 0.1 }, tgt) === 0, 'a swarm out of reach does no damage')
+const ran = flight(run(5))
+check(CHASE_MPS === 3 && ran.fastest <= CHASE_MPS + 1e-6, 'the swarm flies at 3 m/s and no faster', `${ran.fastest.toFixed(2)} m/s`)
+check(LOSE_M === 20 && ran.lostAt !== null && Math.abs(ran.lostAt - 19 / 2) < 0.1 && ran.hp < 2, 'running at 5 m/s she leaves it behind, and it loses her once she is 20 m off', `after ${ran.lostAt?.toFixed(1)} s, ${ran.hp.toFixed(1)} hp`)
+const walked = flight(run(1.45))
+check(walked.lostAt === null && walked.hp > 50, 'at a walk she does not get away', `${walked.hp.toFixed(1)} hp`)
+const a2 = { x: hive.x + 4, y: hive.y, z: hive.z - 3 }, b2 = { x: hive.x, y: hive.y, z: hive.z }
+for (let t = 0; t < 6; t += 1 / 72) { const h = run(2)(100 + t); chase(a2, h, 1 / 72); chase(b2, h, 1 / 72) }
+check(Math.hypot(a2.x - b2.x, a2.z - b2.z) < 0.5, 'two clients whose swarms began 5 m apart agree within seconds', `${Math.hypot(a2.x - b2.x, a2.z - b2.z).toFixed(2)} m`)
 
 // Torch scare.
 const kn = knock(hang, 77)
@@ -94,11 +104,11 @@ check(torchScares(hive, hang, 60, null, [{ x: hive.x + SCARE_M + 0.3, y: hive.y,
 check(torchScares(hive, hang, 60, null, []) === null, 'no torch, no scare')
 const gone = s1
 check(ph(gone, 60.2) === 'buzz' && countOf(gone, 60.2) === IDLE_N && ph(gone, 60 + BUZZ_S + 0.1) === 'disperse' && ph(gone, 60 + BUZZ_S + DISPERSE_S + 0.1) === 'none' && countOf(gone, 70) === 0, 'scared bees buzz a moment, disperse quickly, and are gone for good')
-check(damageDue(hive, gone, 0, 1000, still) === 0, 'a scared swarm does no damage')
+check(damageDue(gone, 0, 1000, hive, hive) === 0, 'a scared swarm does no damage')
 const cen = (t) => { beesInto(hive, gone, t, null, bufA); let x = 0; for (let i = 0; i < IDLE_N; i++) x += Math.hypot(bufA[i * 8] - hive.x, bufA[i * 8 + 1] - hive.y, bufA[i * 8 + 2] - hive.z); return x / IDLE_N }
 check(cen(60 + BUZZ_S + DISPERSE_S - 0.1) > cen(60.1) + 2, 'dispersing bees fly away from the hive', `${cen(60.1).toFixed(1)} m -> ${cen(60 + BUZZ_S + DISPERSE_S - 0.1).toFixed(1)} m`)
 const angryTorch = torchScares(hive, k, 105, tgt, [{ x: tgt.x, y: tgt.y, z: tgt.z }])
-check(angryTorch && angryTorch[0] === GONE && angryTorch[2] === 1 && damageDue(hive, angryTorch, 100, 200, still) === 0, 'a torch held near her scares the angry swarm off her too, with no more damage')
+check(angryTorch && angryTorch[0] === GONE && angryTorch[2] === 1 && damageDue(angryTorch, 100, 200, tgt, tgt) === 0, 'a torch held near her scares the angry swarm off her too, with no more damage')
 
 console.log(failures ? `\n${failures} FAILED` : '\nall bee checks passed')
 process.exit(failures ? 1 : 0)

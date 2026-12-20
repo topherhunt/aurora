@@ -212,5 +212,24 @@ console.log('\n-- ornaments --')
   void radiusAt
 }
 
+console.log('\nThe far card (render/felled.js)')
+{
+  const { layPicture } = await import('../src/v2/render/felled.js')
+  const n = 128, src = new Uint8Array(n * n * 4), dst = new Uint8Array(n * n * 4)
+  // A tree 10 m tall in a 10 x 10 m frame: a trunk 1 m wide, red below 2 m and green above, with a bough to the right at 5 m.
+  for (let row = 0; row < n; row++) for (let col = 0; col < n; col++) {
+    const up = 10 - ((row + 0.5) / n) * 10, x = ((col + 0.5) / n) * 10 - 5, o = (row * n + col) * 4
+    const on = Math.abs(x) < 0.5 || (x > 0 && x < 4 && Math.abs(up - 5) < 0.4)
+    src.set(on ? (up < 2 ? [200, 0, 0, 255] : [0, 200, 0, 255]) : [0, 0, 0, 0], o)
+  }
+  layPicture(src, dst, { width: 10, height: 10, sink: 0 }, 2)
+  const at = (u, v) => [...dst.subarray((Math.floor(v * n) * n + Math.floor(u * n)) * 4).subarray(0, 4)]
+  check(at(0.01, 0.5)[3] === 255 && at(0.99, 0.5)[3] === 255, 'the trunk runs the whole length of the card, from the cut to the tip')
+  let red = 0
+  for (let i = 0; i < dst.length; i += 4) if (dst[i + 3] > 127 && dst[i] > dst[i + 1]) red++
+  check(red === 0, 'nothing from under the cut is left in it')
+  check(at((5 - 2) / 8, 0.8)[3] === 255 && at((5 - 2) / 8, 0.2)[3] === 0, 'a bough 3 m above the cut stands 3 m along the card')
+}
+
 console.log(`\n${failures === 0 ? 'all felling checks passed' : `${failures} FAILED`}\n`)
 process.exit(failures === 0 ? 0 : 1)

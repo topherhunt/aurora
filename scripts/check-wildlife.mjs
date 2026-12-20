@@ -50,6 +50,7 @@ import { LitterCards, cardPicture } from '../src/v2/render/litter-cards.js'
 import { PROP_FADE_SECONDS, getPropClock } from '../src/material.js'
 import { SHIELD, SINGE, SWORD, shielded } from '../src/v2/singe.js'
 import { Her, KEEP_UP } from '../src/v2/keep-up.js'
+import { FIRST } from '../src/v2/coats.js'
 import { planCave } from '../src/v2/caves/build.js'
 import { CaveWalk } from '../src/v2/caves/walk.js'
 import { hash32 } from '../src/sim/score.js'
@@ -2551,6 +2552,24 @@ console.log('skins and harness hooks')
   check(typeof k.harnessAlong === 'function' && typeof k.reins === 'function' && typeof k.bolt === 'function', 'the harness hooks exist')
   check(k.bolt('st:0,0:0', 0) === false, 'bolt on an animal that is not alive here answers false')
   k.dispose()
+}
+
+console.log('the first coats of a play session')
+{
+  const k = make(3)
+  step(k, 0, 2, 0, 1 / 60)
+  const awake = [...k.byKey.values()].filter((c) => c.sp.key === 'hare' || c.sp.key === 'fox' || c.sp.key === 'stag')
+  const plain = (sp) => awake.filter((c) => c.sp.key === sp && k.coats.isPlain(c.key)).length
+  check(awake.length > 0 && ['hare', 'fox', 'stag'].every((sp) => plain(sp) === Math.min(FIRST, awake.filter((c) => c.sp.key === sp).length)), 'the first ten of each species to wake are named plain', ['hare', 'fox', 'stag'].map((sp) => `${sp} ${plain(sp)}/${awake.filter((c) => c.sp.key === sp).length}`).join(', '))
+  const pet = { key: awake[0].key, x: awake[0].x, y: awake[0].y, z: awake[0].z, heading: 0, meals: 0 }
+  const other = make(3)
+  other.restorePets([{ ...pet, plain: true }], 0)
+  check(other.coats.isPlain(pet.key) && other.pets()[0].plain === true, 'a pet saved plain comes back plain, and says so in the next save')
+  const drawn = make(3)
+  drawn.restorePets([{ ...pet, plain: false }], 0)
+  step(drawn, pet.x, pet.y + 1.6, pet.z, 1 / 60)
+  check(!drawn.coats.isPlain(pet.key) && drawn.byKey.has(pet.key), 'one saved in the coat it drew keeps it, though it wakes among the first ten')
+  k.dispose(); other.dispose(); drawn.dispose()
 }
 
 console.log(failures ? `\n${failures} failing` : `\nall wildlife checks pass`)

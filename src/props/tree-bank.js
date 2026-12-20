@@ -262,6 +262,12 @@ export function cardFoot(u, billboardTri) {
   return billboardTri === 'down' ? u.trunkDiameter * TRUNK_LOBE : 0
 }
 
+/** Variant `vi` of `bank`'s far picture: the atlas `layer` it is in, and the `frame` `{ width, height, sink }` it was photographed to. */
+export function treeCardShot(bank, vi) {
+  const v = bank.variants[vi], u = bank.tiers[0].geometries[vi].userData.tree
+  return { layer: v.impostorLayer, frame: impostorCardExtents({ width: u.crownWidth, height: u.height, foot: cardFoot(u, v.billboardTri) }) }
+}
+
 /**
  * A species' LOD2: its `facade` stood in the far card's frame `ext`, with `depth` of its z kept, each part's shade times its gain in `color`, and FACADE_UP for a normal. Throws when the facade was fitted in another frame, since it would then be a tree the card it swaps with does not show.
  */

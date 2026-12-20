@@ -15,7 +15,7 @@ import { fits } from '../src/v2/talk/caption.js'
 import { ITEMS } from '../src/v2/items.js'
 import { ADVICE, GENERAL, REMARKS, inSeason, yuleState, treeStage, stagesNow, stageFor, knows, remark, admiration, wreathGoal, baubleDeal } from '../src/v2/talk/yule.js'
 import { BOUGHS_PER_WREATH, VARIANTS, WREATH, canMake, doorFor, hangPlace, parseWreathId, variantFor, wreathData, wreathId } from '../src/v2/wreaths-door.js'
-import { HELP, chooseHelpers, helpersNeeded } from '../src/v2/town-help.js'
+import { HELP, chooseHelpers, helpersNeeded, placeAt } from '../src/v2/town-help.js'
 
 let failures = 0
 const check = (ok, label, detail = '') => {
@@ -206,26 +206,40 @@ check(doorFor({ x: 10, y: 5, z: 20 }, [doorA], new Set()) === null && doorFor({ 
 check(doorFor({ x: 11, y: 5, z: 10.5 }, [doorB, doorA], new Set()).key === doorFor({ x: 11, y: 5, z: 10.5 }, [doorA, doorB], new Set()).key, 'a tie in distance goes the same way whatever the order')
 
 // -- town help ---------------------------------------------------------------------------------------------------
-const tree = { id: 't:4.9', tip: { x: 100, z: 100 }, back: { x: 1, z: 0 } }
-const folk = Array.from({ length: 9 }, (_, i) => ({ key: `0:p${i}`, x: 100 + 3 + i * 2, z: 100 + (i % 3), grown: true, awake: true, free: true, sees: true }))
-const pick = (players, list = folk) => chooseHelpers({ tree, players, folk: list, since: 50 })
+const tree = { id: 't:4.9', tip: { x: 100, z: 100 } }
+const folk = Array.from({ length: 9 }, (_, i) => ({ key: i, x: 100 + 3 + i * 2, z: 100 + (i % 3), able: true, free: true }))
+const pick = (players, list = folk) => chooseHelpers({ tree, players, folk: list })
 check(helpersNeeded(0) === 3 && helpersNeeded(1) === 2 && helpersNeeded(2) === 1 && helpersNeeded(3) === 0 && helpersNeeded(5) === 0, 'helpers fill the places players leave, up to three people')
-for (const players of [0, 1, 2, 3, 4]) check(pick(players).length === helpersNeeded(players) && pick(players).length <= HELP.people - Math.min(players, HELP.people), `help: ${players} gripping, ${helpersNeeded(players)} come, never more than needed`)
-const shuffled = [...folk].reverse().map((f) => ({ ...f }))
-check(JSON.stringify(pick(1)) === JSON.stringify(pick(1, shuffled)), 'two clients with the folk in a different order pick the same helpers, spots and times')
-check(pick(0).map((h) => h.key).join() === '0:p0,0:p1,0:p2', 'the nearest come first')
-const sorted = pick(0)
-check(sorted.every((h, i) => i === 0 || sorted[i - 1].dist <= h.dist), 'helpers are listed nearest first')
-const spots = pick(0).map((h) => h.spot)
-check(spots.every((s, i) => spots.every((o, j) => i === j || Math.hypot(s.x - o.x, s.z - o.z) >= HELP.spacing - 1e-9)), 'helpers stand apart on the arc', `${spots.map((s) => `${s.x.toFixed(1)},${s.z.toFixed(1)}`).join(' ')}`)
-check(spots.every((s) => Math.abs(Math.hypot(s.x - tree.tip.x, s.z - tree.tip.z) - HELP.radius) < 1e-9), 'helpers stand on an arc from the tip')
-const skip = folk.map((f, i) => (i < 4 ? [{ ...f, grown: false }, { ...f, awake: false }, { ...f, free: false }, { ...f, sees: false }][i] : f))
-check(pick(0, skip).every((h) => Number(h.key.slice(3)) >= 4), 'children, sleepers, the busy and those who cannot see it do not come')
-check(pick(0, folk.map((f) => ({ ...f, x: f.x + 40 }))).length === 0, 'nobody beyond sight comes')
-check(pick(0, folk.slice(0, 1)).length === 1, 'fewer folk than needed means fewer helpers, not an error')
-const a = pick(0)
-check(a.every((h) => h.arriveAt > 50 && h.admireS >= HELP.admire[0] && h.admireS <= HELP.admire[1]) && a.every((h) => h.arriveAt >= 50 + Math.hypot(h.from.x - h.spot.x, h.from.z - h.spot.z) / HELP.speed), 'they arrive after the walk and admire a few moments after')
-check(JSON.stringify(pick(0)) === JSON.stringify(chooseHelpers({ tree: { ...tree, tip: { ...tree.tip } }, players: 0, folk: folk.map((f) => ({ ...f })), since: 50 })), 'the same inputs on a second client give identical results')
+for (const players of [0, 1, 2, 3, 4]) check(pick(players).length === helpersNeeded(players), `help: ${players} gripping, ${helpersNeeded(players)} come, never more than needed`)
+check(JSON.stringify(pick(1)) === JSON.stringify(pick(1, [...folk].reverse().map((f) => ({ ...f })))), 'two clients with the folk in a different order pick the same helpers and places')
+check(pick(0).map((h) => h.key).join() === '0,1,2' && pick(0).map((h) => h.place).join() === '0,1,2' && pick(1).map((h) => h.place).join() === '1,2', 'the nearest come first, each to a place of its own')
+check(pick(0, folk.map((f, i) => (i === 0 ? { ...f, able: false } : i === 1 ? { ...f, free: false } : f))).every((h) => h.key >= 2), 'those who cannot lift and the busy do not come')
+check(pick(0, folk.map((f) => ({ ...f, x: f.x + 40 }))).length === 0 && pick(0, folk.slice(0, 1)).length === 1, 'nobody beyond sight comes, and fewer folk than needed is no error')
+check(pick(0).every((h) => h.admireS >= HELP.admire[0] && h.admireS <= HELP.admire[1]), 'they admire it a few moments')
+
+// The places beside a tree as it goes up, from lying to upright, at 2 m and at 4 m.
+for (const length of [2, 4]) {
+  const crown = length * 0.28, bearing = 0.8, foot = { x: 10, y: 5, z: -20 }
+  const at = (theta) => [0, 1, 2].map((n) => placeAt({ foot, theta, bearing, length, crown }, n))
+  const lying = at(Math.PI / 2)
+  const gap = (a, b) => Math.hypot(a.x - b.x, a.z - b.z)
+  check(lying.every((p) => Math.abs(gap(p, p.toward) - HELP.out) < 1e-9 && Math.abs(p.y - foot.y) < 1e-9), `${length} m: beside a lying tree they stand ${HELP.out} m off its trunk, hands down on it`)
+  let closest = Infinity, jump = 0, high = 0, off = 0, was = lying
+  for (let k = 1; k <= 400; k++) {
+    const now = at((Math.PI / 2) * (1 - k / 400))
+    for (let a = 0; a < 3; a++) {
+      jump = Math.max(jump, gap(now[a], was[a]))
+      high = Math.max(high, now[a].y - foot.y)
+      off = Math.max(off, gap(now[a], now[a].toward))
+      for (let b = a + 1; b < 3; b++) closest = Math.min(closest, gap(now[a], now[b]))
+    }
+    was = now
+  }
+  check(closest > 0.6, `${length} m: no two helpers stand in each other as it goes up`, `${closest.toFixed(2)} m`)
+  check(jump < 0.03, `${length} m: they walk in under it without a jump`, `${(jump * 1000).toFixed(0)} mm in a 400th of the way`)
+  check(high <= HELP.reach + 1e-9 && off < 1.3, `${length} m: their hands stay within reach of the trunk or its boughs`, `${high.toFixed(2)} m up, ${off.toFixed(2)} m off`)
+  check(lying[0].strain === HELP.strain[0] && Math.abs(at(0.5)[0].strain - HELP.strain[1]) < 1e-9, `${length} m: they strain hardest while it will not budge`)
+}
 
 console.log(failures === 0 ? '\ncheck-yule: all ok' : `\ncheck-yule: ${failures} FAILED`)
 process.exit(failures === 0 ? 0 : 1)

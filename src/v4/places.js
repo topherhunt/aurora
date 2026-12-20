@@ -27,23 +27,23 @@ const GROUND = {
 }
 // The rock face a cave mouth opens in: level for `apron` m before its foot, then `rise` m up over `run` m, joining the hill again by `back` m; `half` m to each side of the mouth, fading over `side` more. `bumps` of the ground's own stay on it.
 const FACE = { apron: 6, rise: 11, run: 9, back: 26, front: 18, half: 8, side: 14, bumps: 0.35 }
-const ROAD = { cell: 8, grade: 0.07, steep: 0.28, reuse: 0.45, detour: 1.5, smooth: 6 }
+const ROAD = { cell: 8, grade: 0.07, steep: 0.28, reuse: 0.45, detour: 1.5, smooth: 6, crag: 6, slope: 0.13, level: 12 }
 const PATH = { grade: 0.12, steep: 0.5, reuse: 0.6 }
 const M = ((N - 1) * CELL) / ROAD.cell + 1 // the routing grid: 8 m cells on every fourth texel
 const gx = (c) => -HALF + (c % M) * ROAD.cell, gz = (c) => -HALF + ((c / M) | 0) * ROAD.cell
 const cellOf = (x, z) => Math.round((z + HALF) / ROAD.cell) * M + Math.round((x + HALF) / ROAD.cell)
 const round1 = (v) => Math.round(v * 10) / 10
 
-/** The routing grid over `h`: heights, the water and sea as blocked cells, and what each cell costs to cross. */
-function routing(h, wet, level) {
+/** The routing grid over `h`: heights, the water and sea as blocked cells, and what each cell costs to cross, dear beside rock. */
+function routing(h, wet, level, rock) {
   const H = new Float32Array(M * M), blocked = new Uint8Array(M * M), mul = new Float32Array(M * M)
   for (let c = 0; c < M * M; c++) {
     const i = (c % M) * 4, j = ((c / M) | 0) * 4, k = j * N + i
     H[c] = h[k]
-    let dry = h[k] > 1.2
-    for (let dj = -4; dj <= 4 && dry; dj += 2) for (let di = -4; di <= 4; di += 2) { const q = k + dj * N + di; if (q >= 0 && q < N * N && (wet[q] || h[q] < 0.3)) dry = false }
+    let dry = h[k] > 1.2, crag = 0
+    for (let dj = -4; dj <= 4 && dry; dj += 2) for (let di = -4; di <= 4; di += 2) { const q = k + dj * N + di; if (q >= 0 && q < N * N && (wet[q] || h[q] < 0.3)) dry = false; if (q >= 0 && q < N * N && rock[q] > crag) crag = rock[q] }
     blocked[c] = dry ? 0 : 1
-    if (dry) { const s = slopeAt(h, k, 3); mul[c] = 1 + (s / 0.3) ** 2 + 0.7 * Math.max(-0.5, Math.min(1, (h[k] - level[k]) / 40)) }
+    if (dry) { const s = slopeAt(h, k, 3); mul[c] = 1 + (s / ROAD.slope) ** 2 + 0.7 * Math.max(-0.5, Math.min(1, (h[k] - level[k]) / 40)) + ROAD.crag * crag }
   }
   return { H, blocked, mul }
 }
@@ -137,12 +137,13 @@ function carveFace(h, broad, { x, z, dx, dz }, phase) {
 }
 
 /** Every place on the island, with the ground it needs eased into a copy of `h`. */
-export function placeAll({ h: before, wet, snow, seed }) {
+export function placeAll({ h: before, rock, wet, snow, seed }) {
   const h = Float32Array.from(before), mid = blur(h, 24), level = blur(h.map((v) => Math.max(v, 0)), 100)
-  const onMain = mainland(routing(h, wet, level)), rnd = rng(seed * 6151 + 29), over = (x, z) => sample(h, x, z) - snowLine(snow, x, z)
+  const onMain = mainland(routing(h, wet, level, rock)), rnd = rng(seed * 6151 + 29), over = (x, z) => sample(h, x, z) - snowLine(snow, x, z)
   const cands = [] // every 16 m of the main island
   for (let z = -HALF + 96; z < HALF - 96; z += 16) for (let x = -HALF + 96; x < HALF - 96; x += 16) if (onMain(x, z)) cands.push({ x: x + Math.round(rnd() * 8), z: z + Math.round(rnd() * 8) })
   const dryWithin = (x, z, r) => { for (let a = 0; a < 16; a++) for (const f of [0.4, 0.7, 1]) { const px = x + Math.cos(a * 0.3927) * r * f, pz = z + Math.sin(a * 0.3927) * r * f; if (sample(h, px, pz) < 1 || wet[cellAt(px, pz)]) return false } return true }
+  const clearWithin = (x, z, r) => { for (let a = 0; a < 16; a++) for (const f of [0, 0.5, 1]) if (rock[cellAt(x + Math.cos(a * 0.3927) * r * f, z + Math.sin(a * 0.3927) * r * f)] > 0) return false; return true }
   const taken = [], keep = (kind, list) => { for (const s of list) taken.push({ x: s.x, z: s.z, r: SITE[kind].r }); return list }
 
   // Towns: gentle ground, the snowy ones first, so the green ones spread round them.
@@ -177,16 +178,17 @@ export function placeAll({ h: before, wet, snow, seed }) {
     castles.push(...keep('castle', [{ ...site, ...fit }]))
   }
 
-  // Dragon roosts on the sharpest heights all round the island.
+  // Dragon roosts on the sharpest heights all round the island, most of them past walking; only ground within 100 m of walkable land counts, which leaves out the islets.
   const P = SITE.roost, peaks = []
-  for (const { x, z } of cands) {
+  for (let z = -HALF + 160; z < HALF - 160; z += 16) for (let x = -HALF + 160; x < HALF - 160; x += 16) {
+    if (![0, 1, 2, 3, 4, 5, 6, 7].some((a) => onMain(x + Math.cos(a * 0.7854) * 100, z + Math.sin(a * 0.7854) * 100)) || !dryWithin(x, z, 12)) continue
     const rise = sample(mid, x, z) - ringMean(mid, x, z, P.ring)
     if (rise >= P.rise) peaks.push({ x, z, q: Math.min(1, rise / 40) })
   }
   const roosts = keep('roost', spread(peaks, COUNT.roosts, 'roost', taken, []))
 
   // Labyrinths in the woods, on ground eased a little and left rolling.
-  const L = SITE.labyrinth, glades = cands.filter(({ x, z }) => over(x, z) < 12 && dryWithin(x, z, 40) && slopeAt(mid, cellAt(x, z), 8) < L.slope).map((c) => ({ ...c, q: 1 - slopeAt(mid, cellAt(c.x, c.z), 8) / L.slope }))
+  const L = SITE.labyrinth, glades = cands.filter(({ x, z }) => over(x, z) < 12 && dryWithin(x, z, 40) && clearWithin(x, z, 34) && slopeAt(mid, cellAt(x, z), 8) < L.slope).map((c) => ({ ...c, q: 1 - slopeAt(mid, cellAt(c.x, c.z), 8) / L.slope }))
   const labyrinths = keep('labyrinth', spread(glades, COUNT.labyrinths, 'labyrinth', taken, []))
   shapes = { broad: blur(h, GROUND.labyrinth.broad), tilt: blur(h, GROUND.labyrinth.tilt) }
   for (const s of labyrinths) easeGround(h, shapes, s, GROUND.labyrinth, rnd() * 6.283)
@@ -221,7 +223,7 @@ export function placeAll({ h: before, wet, snow, seed }) {
     labyrinths: labyrinths.map((s, i) => pt(s, i, 'labyrinth')),
     leafkin: leafkin.map((s, i) => pt(s, i, 'leafkin')),
   }
-  return { h, plan: { ...plan, ...layWays(h, wet, level, plan) } }
+  return { h, plan: { ...plan, ...layWays(h, wet, level, rock, plan) } }
 }
 
 /** The first castle layout and heading the ground at `site` takes, or null. */
@@ -240,19 +242,29 @@ function fitCastle(h, site, layers, rnd) {
 }
 
 /** The roads between the towns and a footpath from every other place to the nearest road. Points are [x, y, z] flat, about 8 m apart, y the ground's height smoothed along the way. */
-function layWays(h, wet, level, { towns, castles, caves, labyrinths, leafkin }) {
-  const grid = routing(h, wet, level), used = new Uint8Array(M * M), roads = [], paths = []
+function layWays(h, wet, level, rock, { towns, castles, caves, labyrinths, leafkin }) {
+  const grid = routing(h, wet, level, rock), used = new Uint8Array(M * M), roads = [], paths = []
   // Nothing walks through a castle or a labyrinth.
   for (const s of [...castles, ...labyrinths]) for (let c = 0; c < M * M; c++) if (Math.hypot(gx(c) - s.x, gz(c) - s.z) < 30) grid.blocked[c] = 1
   const trace = (came, c) => { const out = [c]; while (came[c] >= 0) { c = came[c]; out.push(c) } return out }
+  // Smoothed, but a point stays on its cell wherever leaving it would cut a switchback into a steep climb.
   const line = (cells) => {
-    let pts = cells.map((c) => [gx(c), gz(c)])
-    for (let p = 0; p < ROAD.smooth; p++) pts = pts.map((q, i) => (i === 0 || i === pts.length - 1 ? q : [(pts[i - 1][0] + 2 * q[0] + pts[i + 1][0]) / 4, (pts[i - 1][1] + 2 * q[1] + pts[i + 1][1]) / 4]))
-    return pts
+    const raw = cells.map((c) => [gx(c), gz(c)]), held = new Uint8Array(raw.length)
+    held[0] = held[raw.length - 1] = 1
+    for (;;) {
+      let pts = raw, more = false
+      for (let p = 0; p < ROAD.smooth; p++) pts = pts.map((q, i) => (held[i] ? q : [(pts[i - 1][0] + 2 * q[0] + pts[i + 1][0]) / 4, (pts[i - 1][1] + 2 * q[1] + pts[i + 1][1]) / 4]))
+      for (let i = 1; i < pts.length; i++) {
+        const [x, z] = pts[i], [u, v] = pts[i - 1]
+        if (Math.abs(sample(h, x, z) - sample(h, u, v)) <= ROAD.steep * Math.hypot(x - u, z - v)) continue
+        for (const k of [i - 1, i]) if (!held[k]) { held[k] = 1; more = true }
+      }
+      if (!more) return pts
+    }
   }
   const raised = (pts) => {
     let y = pts.map(([x, z]) => sample(h, x, z))
-    for (let p = 0; p < 4; p++) y = y.map((v, i) => (i === 0 || i === y.length - 1 ? v : (y[i - 1] + 2 * v + y[i + 1]) / 4))
+    for (let p = 0; p < ROAD.level; p++) y = y.map((v, i) => (i === 0 || i === y.length - 1 ? v : (y[i - 1] + 2 * v + y[i + 1]) / 4))
     return pts.flatMap(([x, z], i) => [round1(x), Math.round(y[i] * 100) / 100, round1(z)])
   }
   const open = (x, z) => { // the nearest free cell

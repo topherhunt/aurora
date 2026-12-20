@@ -98,11 +98,11 @@ export class Bees {
     this.open = true
   }
 
-  /** The swarm of `hive` under `entry`; `target` is the head it is on, when it is on one. */
-  add(hive, entry, target) {
+  /** The swarm of `hive` under `entry`; `at` is its middle once it is off its hive. */
+  add(hive, entry, at) {
     if (!this.open) throw new Error('Bees.add outside begin/end')
     if (this.n + countOf(entry, this.now) > this.cap) throw new Error(`Bees over capacity ${this.cap}`)
-    this.n += beesInto(hive, entry, this.now, target, this.data.array, this.n * BEE_FLOATS)
+    this.n += beesInto(hive, entry, this.now, at, this.data.array, this.n * BEE_FLOATS)
   }
 
   end() {

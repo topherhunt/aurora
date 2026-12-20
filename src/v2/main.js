@@ -118,6 +118,7 @@ import { Villagers } from './render/villagers.js'
 import { Trust } from './trust.js'
 import { Loot, place } from './loot.js'
 import { Lasting } from './lasting.js'
+import { Coats } from './coats.js'
 import { ALTAR, LABYRINTH, altarY, entranceOf, labyrinthAt, timeLimit } from './layers/labyrinths.js'
 import { mulberry32 } from '../sim/mathx.js'
 import { ITEMS, SMALL, Items, buildBauble, buildBough, itemUrl } from './items.js'
@@ -943,6 +944,7 @@ function migrateSave(doc) {
   if (doc.hp === undefined) doc = { ...doc, hp: MAX_HP }
   if (doc.chest === undefined) doc = { ...doc, chest: new Array(CHEST_SLOTS).fill(null) }
   if (doc.lasting === undefined) doc = { ...doc, lasting: [] }
+  if (doc.pets !== undefined) doc = { ...doc, pets: Object.fromEntries(Object.entries(doc.pets).map(([k, list]) => [k, list.map((p) => ({ plain: false, ...p }))])) }
   doc = { ...doc, purse: { ...Object.fromEntries(SMALL.map((k) => [k, 0])), ...doc.purse } }
   doc = { ...doc, backpack: doc.backpack.map((slot) => (slot !== null && slot.kind === 'fern' ? null : slot)), held: Object.fromEntries(Object.entries(doc.held ?? {}).filter(([, slot]) => slot.kind !== 'fern')) }
   if (doc.flares === undefined) return doc
@@ -956,6 +958,7 @@ const chalk = new Chalk(() => trust.player)
 const loot = new Loot()
 // The trees felled and raised, what hangs on them, the sleighs, hives, wreaths and kettles (lasting.js, design/50-christmas.md); a new game keeps them, as the world does. `netplay` is read only once it stands.
 const lasting = new Lasting(() => Date.now() + netplay.offsetMs)
+const coats = new Coats(lasting)
 // What the talk has given her (conversations.js): the topics she has heard of, saved; how each person stands with her and the quests she has taken, for the session.
 const talkKnown = new Set()
 const talkRapport = new Rapport()
@@ -1106,6 +1109,7 @@ function applySave(doc) {
   if (doc.chalk !== undefined) chalk.load(doc.chalk)
   lasting.merge(doc.lasting)
   lasting.resend()
+  coats.begin()
   // A save from before eating has no `size`: she is her own.
   effects.setSize(doc.size ?? 1)
   // A save from before talk has heard of nothing.
@@ -1242,6 +1246,7 @@ function newGame() {
   talkLog.of.clear()
   drumsStilled.clear()
   boneFriends.clear()
+  coats.begin()
   restorePets({})
   restoreLanterns({})
   giveFlareGun()
@@ -4024,7 +4029,8 @@ function christmasWorld() {
     patchRope: (m) => lighting.patch(m, { mode: 'vertex', cacheKey: 'v2-rope', torchFlat: true }),
     groundAt: (x, z) => height.heightAt(x, z),
     snowAt: (x, z) => height.heightAt(x, z) > height.snowLineAt(x, z),
-    blockedAt: (x, z, r) => [[0, 0], [r, 0], [-r, 0], [0, r], [0, -r]].some(([dx, dz]) => outdoorWalk().obstacleAt(x + dx, z + dz, _block) !== null),
+    topAt: (x, z, y) => outdoorWalk().heightAt(x, z, y),
+    wallAt: (x, z, y) => { const on = outdoorWalk(); return on.obstacleAt(x, z, _block) !== null || on.crossed(x, z, y + on.reach, y + on.height) },
     me: () => netplay.id ?? 'solo',
     seconds: () => clock.seconds,
     head: handsHead,
@@ -7255,7 +7261,7 @@ async function buildRoom(room, at) {
   await bootStep('wildlife')
   // Nothing wild spawns by a town's buildings or in a labyrinth (DESIGN.md §41).
   const wildAvoid = towns || palisades ? (x, z) => (towns !== null && towns.nearBuildingAt(x, z, 20)) || (palisades !== null && palisades.labyrinths.keepOutAt(x, z, 2)) || layers.castles.occupiesAt(x, z, 2) : null
-  wildlife = new Wildlife(scene, height, waterSurfaces, { seed, walk, cards: litterCards, dayness: (s) => clock.daynessAt(s), species: room.village ? ['fox', 'hare'] : null, avoid: wildAvoid, eat: (lure, sp) => hands.eatLure(lure, sp), harm, butt: (key, hp, x, z, now) => dragons.butted(key, hp, x, z, now), smallTreeNear: room.village ? null : (x, z) => trees.smallTreeNear(x, z, SMALL_TREE_M) })
+  wildlife = new Wildlife(scene, height, waterSurfaces, { seed, walk, cards: litterCards, dayness: (s) => clock.daynessAt(s), species: room.village ? ['fox', 'hare'] : null, avoid: wildAvoid, eat: (lure, sp) => hands.eatLure(lure, sp), harm, butt: (key, hp, x, z, now) => dragons.butted(key, hp, x, z, now), smallTreeNear: room.village ? null : (x, z) => trees.smallTreeNear(x, z, SMALL_TREE_M), coats })
   wildlife.her = her
   petRoom = roomKey(room.id, room.village ? cameInBy : null)
   if (petsIn.has(petRoom)) { wildlife.restorePets(petsIn.get(petRoom), clock.seconds); petsIn.delete(petRoom) }
