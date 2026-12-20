@@ -1667,6 +1667,13 @@ export class Townsfolk {
     c.gcue++
   }
 
+  /** `c` walks to `spot` {x, z} from `seconds` and plays `clip` there, turned to `toward` {x, z}, held as hold() holds. */
+  helpAt(c, seconds, spot, toward, clip) {
+    c.greet = { until: Infinity, at: Infinity, clip, come: 0, spot, toward }
+    c.stuck = 0
+    c.gcue++
+  }
+
   /** Let go: it walks back onto its sim. */
   release(c, seconds) {
     if (c.greet !== null) c.greet.until = seconds
@@ -2117,7 +2124,8 @@ export class Townsfolk {
     if (c.greet !== null) {
       // Coming to her (approach): walked up to `come` m, and only there the wave begins.
       if (c.greet.at === Infinity && seconds < c.greet.until) {
-        const dx = feet.x - pose.x, dz = feet.z - pose.z, d = Math.hypot(dx, dz)
+        const goal = c.greet.spot ?? feet
+        const dx = goal.x - pose.x, dz = goal.z - pose.z, d = Math.hypot(dx, dz)
         const m = this.bodies[c.body].gait.walk * c.k * c.pace * dt
         const h = d - c.greet.come > m ? this._stepOpen(c, dx / d, dz / d, m) : 0
         if (h !== null && d - c.greet.come > m) {
@@ -2135,7 +2143,7 @@ export class Townsfolk {
         c.greet.at = seconds
         c.gcue++
       }
-      const look = c.greet.toward && seconds - c.greet.at < this.bodies[c.body].durations[c.greet.clip] ? c.greet.toward : feet
+      const look = c.greet.toward && (c.greet.spot !== undefined || seconds - c.greet.at < this.bodies[c.body].durations[c.greet.clip]) ? c.greet.toward : feet
       const want = Math.atan2(-(look.z - pose.z), look.x - pose.x), s = swing(pose.heading, want)
       pose.heading += Math.sign(s) * Math.min(Math.abs(s), TURN_RATE * dt)
       pose.from = -1

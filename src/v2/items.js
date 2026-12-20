@@ -1,4 +1,5 @@
 import THREE from '../three-instance.js'
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { GRIP as KNIFE_GRIP } from './knife.js'
 
 // The valuables and the smith's tools (design/42-valuables.md): one Hands source for every kind in ITEMS, each
@@ -14,6 +15,11 @@ export const ITEMS = {
   ruby: { name: 'ruby', small: true, size: 0.05 },
   sapphire: { name: 'sapphire', small: true, size: 0.05 },
   diamond: { name: 'diamond', small: true, size: 0.05 },
+  bauble: { name: 'bauble', small: true, size: 0.07, built: true },
+  candle: { name: 'beeswax candle', small: true, size: 0.12 },
+  beehive: { name: 'beehive', small: false, size: 0.36 },
+  bough: { name: 'pine bough', small: true, size: 0.34, built: true },
+  wreath: { name: 'wreath', small: false, size: 0.7 },
   'bog-iron': { name: 'bog iron', small: false, size: 0.16 },
   lodestone: { name: 'lodestone', small: false, size: 0.16 },
   rimesilver: { name: 'rimesilver', small: false, size: 0.16 },
@@ -114,6 +120,51 @@ export function wornGeometry(asset, size) {
   return geo
 }
 
+/** A bauble's paint: `hex` over a white ball and its gold cap. */
+export const baubleMaterial = (hex) => new THREE.MeshPhongMaterial({ color: hex, vertexColors: true, specular: 0x999999, shininess: 60 })
+
+/** A leafkin's bauble (kind 'bauble'): a ball under a cap and a ring, vertex-coloured, centred, ITEMS.bauble.size tall. */
+export function buildBauble() {
+  const paint = (g, ...rgb) => {
+    const n = g.attributes.position.count, a = new Float32Array(n * 3)
+    for (let i = 0; i < n; i++) a.set(rgb, i * 3)
+    g.setAttribute('color', new THREE.BufferAttribute(a, 3))
+    return g
+  }
+  const geometry = mergeGeometries([
+    paint(new THREE.SphereGeometry(0.029, 12, 8), 1, 1, 1),
+    paint(new THREE.CylinderGeometry(0.008, 0.009, 0.008, 8).translate(0, 0.031, 0), 0.85, 0.62, 0.2),
+    paint(new THREE.TorusGeometry(0.004, 0.0012, 4, 8).translate(0, 0.0368, 0), 0.85, 0.62, 0.2),
+  ])
+  geometry.computeBoundingBox()
+  geometry.center()
+  geometry.scale(1, ITEMS.bauble.size / (geometry.boundingBox.max.y - geometry.boundingBox.min.y), 1)
+  geometry.computeBoundingBox()
+  geometry.computeBoundingSphere()
+  return { geometry, material: baubleMaterial(0xc81e1e) }
+}
+
+/** A cut pine bough (kind 'bough'): a twig along X with needled sprays off it, vertex-coloured, centred, ITEMS.bough.size long. */
+export function buildBough() {
+  const at = [], rgb = []
+  const tri = (a, b, c, ...col) => { at.push(...a, ...b, ...c); rgb.push(...col, ...col, ...col.map((v) => v * 1.5)) }
+  const L = ITEMS.bough.size
+  for (const [dy, dz] of [[0.006, 0], [0, 0.006]]) tri([-L / 2, -dy, -dz], [-L / 2, dy, dz], [L / 3, 0, 0], 0.16, 0.09, 0.04)
+  for (let i = 0; i < 16; i++) {
+    const u = i / 15, x = -L * 0.3 + u * L * 0.72, side = i % 2 ? 1 : -1, reach = L * (0.3 - 0.2 * u), lift = ((i * 7) % 5 - 2) * 0.011
+    tri([x - 0.02, 0, 0], [x + 0.025, 0, 0], [Math.min(L / 2, x + reach * 0.7), lift, side * reach], 0.05, 0.2 + 0.04 * (i % 3), 0.08)
+    if (i % 2) tri([x - 0.015, 0, 0], [x + 0.02, 0, 0], [Math.min(L / 2, x + reach * 0.8), reach * 0.45, side * reach * 0.3], 0.06, 0.25, 0.1)
+  }
+  const geometry = new THREE.BufferGeometry()
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(at, 3))
+  geometry.setAttribute('color', new THREE.Float32BufferAttribute(rgb, 3))
+  geometry.center()
+  geometry.computeVertexNormals()
+  geometry.computeBoundingBox()
+  geometry.computeBoundingSphere()
+  return geometry
+}
+
 const PILE_MAX = 6
 // Metres past which a spot is not drawn: a coin is under a pixel well inside it.
 const SIGHT = 60
@@ -133,6 +184,8 @@ export class Items {
     this.holds = HOLDS
     // { place, bit, kind, count, x, y, z, yaw, mesh }
     this.spots = []
+    // Layers with items of their own standing in the world (a tree's ornaments, a door's wreath), each `{ pickAt, take }` as this is: hands.js knows one source a kind.
+    this.shelves = new Set()
   }
 
   /** A kind's mesh as critters.js loadCritterGlb hands it over, worn as wornGeometry makes it. */
@@ -215,10 +268,15 @@ export class Items {
       const dist = Math.max(0, Math.hypot(spot.x - x, spot.y - y, spot.z - z) - ITEMS[spot.kind].size)
       if (dist < reach && (!best || dist < best.dist)) best = { dist, size: ITEMS[spot.kind].size, spot, x: spot.x, y: spot.y, z: spot.z }
     }
+    for (const shelf of this.shelves) {
+      const hit = shelf.pickAt(x, y, z, reach)
+      if (hit !== null && (!best || hit.dist < best.dist)) best = { ...hit, shelf }
+    }
     return best
   }
 
   take(hit) {
+    if (hit.shelf) return hit.shelf.take(hit)
     const { spot } = hit
     if (!this.loot.take(spot.place, spot.bit)) throw new Error(`Items.take: ${spot.place} ${spot.bit} was taken already`)
     this.group.remove(spot.mesh)

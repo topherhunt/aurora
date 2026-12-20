@@ -50,6 +50,16 @@
 //           on its way is put home, so a joiner past the relay's memory of its
 //           anchor lays it where every resident has it.
 //
+// A GEM HELD UP (jade, ruby, sapphire, diamond) within NOTICE_M, on any side, stops its cowering and
+// turns it to her: `gem`, live on her like a watcher but gesturing more wildly the longer it is held (a
+// closed-form chain from the tick it began, so a joiner has the same one) and the nearer she is (a
+// faster playback). Held within reach of its chest for GIVE_AFTER_S it is taken from her hand (`feed`,
+// as the giants'), and the yeti `give`s: turns round SPIN_TURNS times and a half in SPIN_S, back to her,
+// then comes round holding a sleigh out for her to take (`takeSleigh`), or sets it on the ground itself
+// after HOLD_S. Closed-form in the offer's tick, so peers need only its one anchor; the earliest offer
+// (tick, then ticket) is the room's. A lit lantern and a woken drake still win over a gem, and end a give
+// with the sleigh set down. Design: design/50-christmas.md.
+//
 // HER SWORD (singe.js SWORD) costs one SWORD.hp of SINGE.max: it reddens,
 // screams and flees, the cutter its authority; at 0 hp it tips over where it
 // stands and dissolves (FELL), not to be laid again this session. Its hp and
@@ -144,16 +154,44 @@ const STARE_S = [2, 5]
 const GESTURE_SEG_S = 60
 const GRID_TICKS = GESTURE_SEG_S * TICK_HZ
 // The modes an anchor may carry.
-const MODES = new Set(['watch', 'follow', 'flee', 'rejoin', 'dead', 'dread'])
-const ANCHOR_LEN = 12
+const MODES = new Set(['watch', 'follow', 'flee', 'rejoin', 'dead', 'dread', 'gem', 'give', 'gave'])
+// [key, T, x, y, z, heading, -1, mode, by, near, hp, hurtAt, sinceTick, ticket, h0]: the last three are a gem's or a give's start tick, the give's ticket and its first heading, null otherwise.
+export const ANCHOR_LEN = 15
 const TABLE_ID = new Map([[COWER_ACTS, 1], [WATCH_ACTS, 2]])
 
 // Every clip the shipped file must carry; the layer plays these, the file carries the whole human library.
-export const CLIPS = ['idle', 'walk', 'run', 'cower', 'recoil', 'beckon', 'talk-gesture', 'talk-point', 'talk-nod', 'talk-shrug']
+export const CLIPS = ['idle', 'walk', 'run', 'cower', 'recoil', 'beckon', 'talk-gesture', 'talk-point', 'talk-nod', 'talk-shrug', 'wave']
+// The snowman's own on top: holding out the sleigh it made.
+export const SNOWMAN_CLIPS = [...CLIPS, 'offer']
 // The clips whose two feet stay put, so a standing one's feet are put on the
 // ground under each (puppet.js FootIK). Measured off the shipped clips: a
 // recoil steps a foot back, and no gait is planted.
-export const PLANTED = new Set(['idle', 'cower', 'beckon', 'talk-gesture', 'talk-point', 'talk-nod', 'talk-shrug'])
+export const PLANTED = new Set(['idle', 'cower', 'beckon', 'talk-gesture', 'talk-point', 'talk-nod', 'talk-shrug', 'wave', 'offer'])
+
+// The gems a held-up thing may be.
+export const GEM_KINDS = ['jade', 'ruby', 'sapphire', 'diamond']
+// Seconds a gem held up takes to bring it to its most frantic, and its playback-rate gain at that: 1 + GEM_RATE_GAIN.
+export const GEM_RAMP_S = 8
+export const GEM_RATE_GAIN = 1.2
+// A gem out of sight this long and it settles back to watching.
+export const GEM_LOSE_S = 1.5
+// A gem is taken once it has been held up this long and is within GIVE_REACH of the chest: `a + b * size` metres.
+export const GIVE_AFTER_S = 1.5
+export const GIVE_REACH = [0.9, 0.25]
+// The give: turns round SPIN_TURNS times and then a half more, back to the player, over SPIN_S; comes round to face them over BACK_S holding the sleigh out; holds it HOLD_S, then sets it down.
+export const SPIN_TURNS = 3
+export const SPIN_S = 4
+export const BACK_S = 1.6
+export const HOLD_S = 60
+export const SPIN_ANGLE = (2 * SPIN_TURNS + 1) * Math.PI
+// Sleigh carried: its length in metres is this fraction of the yeti's height.
+export const SLEIGH_LEN = 0.5
+// A voice older than this when it is stepped is a replay and is not said.
+const SAY_S = 1
+const GIVE_CLIPS = { spin: 'wave', hold: 'offer' }
+const GEM_ACTS = (f) => [['idle', 3 * (1 - f) + 0.2], ['beckon', 3 + 3 * f], ['talk-point', 1 + 3 * f], ['talk-gesture', 2], ['wave', 0.5 + 2 * f], ['talk-nod', 1 - f + 0.2], ['talk-shrug', 0.6 * (1 - f)]]
+const smooth = (u) => { const x = Math.min(1, Math.max(0, u)); return x * x * (3 - 2 * x) }
+const r4 = (v) => Math.round(v * 1e4) / 1e4
 
 const between = (rand, [lo, hi]) => lo + (hi - lo) * rand()
 const ticksOf = (s) => Math.max(1, Math.round(s * TICK_HZ))
@@ -182,8 +220,8 @@ const _her = { x: 0, y: 0, z: 0, by: null }
  * is what a snowman's size is measured against, and each gait's ground speed in
  * the file's own units.
  */
-export async function loadBipedGlb(url) {
-  const asset = await loadSkinnedAsset(url, { tiers: LOD_TIERS, clips: CLIPS, extras: 'biped' })
+export async function loadBipedGlb(url, clips = CLIPS) {
+  const asset = await loadSkinnedAsset(url, { tiers: LOD_TIERS, clips, extras: 'biped' })
   if (!(asset.extras.height > 0)) throw new Error(`${url}: no turned height in its extras -- re-ship it`)
   if (asset.extras.legs?.length !== 2) throw new Error(`${url}: no two legs in its extras -- re-ship it`)
   return { ...asset, ...asset.extras }
@@ -242,6 +280,10 @@ export class Snowmen {
         blocked: false, detour: 0, side: 1, clear: Infinity,
         // The clip playing and the ticks it started and ends on, so a puppet taken mid-step joins the clip where it already is, and `cycle` the clip's own length, for the ear's footfall clock. `cue` counts steps.
         clip: 'cower', stepStart: 0, stepEnd: 0, cycle: 0, cue: 0, speed: 0,
+        // The clip's playback rate: the step's own (a gem's frenzy) and a live nearness on top, drawing only.
+        rate: 1, eager: 1,
+        // A gem's first tick; the give { by, since, ticket, h0, rev } in hand or null; and whether the sleigh is out, its world matrix and its length (carried()).
+        gemSince: 0, give: null, carrying: false, carry: new THREE.Matrix4(), carryLen: 0,
         lod: LOD_TIERS, puppet: null,
       })
     }
@@ -271,6 +313,14 @@ export class Snowmen {
     // While she is underground, the cave's apron { x, y, z }, where one following her waits; null above ground.
     this.wait = null
     this.peers = []
+    // Everything in every hand this frame (hands.js lures) and the one that takes one from her hand, `feed(lure)` its record or null (hands.eatLure(lure, 'yeti')).
+    this.lures = []
+    this.feed = null
+    // The one roll a client makes alone: the ticket that settles two offers on one tick.
+    this.rollTicket = () => Math.floor(Math.random() * 2 ** 30)
+    // Sleigh set-downs owed to the world ({ key, x, y, z, yaw }, dropped()) and gems this client's offer lost the race with ({ key, kind }, refunded()).
+    this.sleighs = []
+    this.refunds = []
     // The room's latest anchor per key, and the anchors this client owes it.
     this.anchored = new Map()
     this.outbox = []
@@ -289,7 +339,7 @@ export class Snowmen {
   }
 
   async load() {
-    this.setAsset(await loadBipedGlb(CRITTER_GLB.snowman))
+    this.setAsset(await loadBipedGlb(CRITTER_GLB.snowman, SNOWMAN_CLIPS))
     return true
   }
 
@@ -406,7 +456,7 @@ export class Snowmen {
   }
 
   get stats() {
-    const states = { cower: 0, watch: 0, follow: 0, flee: 0, home: 0, dead: 0 }
+    const states = { cower: 0, watch: 0, gem: 0, give: 0, follow: 0, flee: 0, home: 0, dead: 0 }
     for (const c of this.slots) if (c.tile || c.loose) states[c.state]++
     return { alive: MAX - this.free.length, states, loose: this.loose.length, puppets: this.puppets.length - this.freePuppets.length, tiles: this.tiles.size, overflow: this.overflow, starved: this.starved, replayed: this.replayed, behind: this.behind }
   }
@@ -439,6 +489,8 @@ export class Snowmen {
   _replace(c, now) {
     c.live = null
     c.rand = null
+    c.give = null
+    c.carrying = false
     const k = tickOf(now)
     c.rec.at = k
     c.turnTick = tickAfter(chapterOf(now, c.key).start + CHAPTER_S)
@@ -454,8 +506,10 @@ export class Snowmen {
 
   /** The snowman put where the room's anchor has it at the anchor's time, the ticks since replayed: live on its player while the anchor is fresh; else walking home (a live anchor gone stale, from ANCHOR_STALE_S after it, when every client gave the player up). */
   _fromAnchor(c, anchor, now) {
-    const [, T, x, , z, heading, , mode, by, near, , at] = anchor
+    const [, T, x, , z, heading, , mode, by, near, , at, since, ticket, h0] = anchor
     this._place(c, x, z, heading)
+    c.give = null
+    c.carrying = false
     if (!MODES.has(mode)) throw new Error(`Snowmen: no anchor mode ${mode}`)
     if (mode === 'dead') {
       c.rec.tick = tickOf(now)
@@ -467,13 +521,19 @@ export class Snowmen {
       this._dread(c, c.rec.tick, near, now - T < ANCHOR_STALE_S)
       return
     }
-    if (mode !== 'rejoin' && now - T < ANCHOR_STALE_S) {
-      c.rec.tick = tickOf(T)
-      this._golive(c, mode, by, c.rec.tick, near)
+    if (mode === 'give') {
+      c.rec.tick = Math.min(tickOf(T), tickOf(now))
+      this._beginGive(c, by, since, ticket, h0, c.rec.tick)
       c.live.anchor = anchor
       return
     }
-    const from = mode === 'rejoin' ? tickOf(T) : tickOf(T + ANCHOR_STALE_S)
+    if (mode !== 'rejoin' && mode !== 'gave' && now - T < ANCHOR_STALE_S) {
+      c.rec.tick = tickOf(T)
+      this._golive(c, mode, by, c.rec.tick, near, since)
+      c.live.anchor = anchor
+      return
+    }
+    const from = mode === 'rejoin' || mode === 'gave' ? tickOf(T) : tickOf(T + ANCHOR_STALE_S)
     c.rec.tick = Math.min(from, tickOf(now))
     this._goHome(c, from)
   }
@@ -492,21 +552,39 @@ export class Snowmen {
    * cutter takes it.
    */
   apply(anchor, now) {
-    const [key, T, , , , , , mode, by, near, hp, at] = anchor
+    const [key, T, , , , , , mode, by, near, hp, at, since, ticket, h0] = anchor
     if (!Number.isFinite(T)) throw new Error(`Snowmen: an anchor with no time: ${JSON.stringify(anchor)}`)
     if (by === null) return
     if (!MODES.has(mode)) throw new Error(`Snowmen: no anchor mode ${mode}`)
     if (anchor.length !== ANCHOR_LEN) throw new Error(`Snowmen: an anchor of ${anchor.length} fields, not ${ANCHOR_LEN}: ${JSON.stringify(anchor)}`)
     if (mode !== 'rejoin' && mode !== 'dead' && !Number.isFinite(near)) throw new Error(`Snowmen: a live anchor with no nearest: ${JSON.stringify(anchor)}`)
+    if ((mode === 'gem' || mode === 'give' || mode === 'gave') && !Number.isInteger(since)) throw new Error(`Snowmen: a ${mode} anchor with no start tick: ${JSON.stringify(anchor)}`)
+    if ((mode === 'give' || mode === 'gave') && !(Number.isInteger(ticket) && Number.isFinite(h0))) throw new Error(`Snowmen: a ${mode} anchor with no ticket or first heading: ${JSON.stringify(anchor)}`)
     this.anchored.set(key, anchor)
     const was = this.scars.get(key)
     const hurt = at !== null && !(was && was.at >= at)
     if (hurt) this.scars.set(key, { hp, at })
     const c = this.slots.find((s) => s.key === key && (s.tile !== null || s.loose))
-    if (!c || c.state === 'dead' || (c.live && c.live.by === null && !hurt && mode !== 'dread')) return
+    if (!c || c.state === 'dead' || (c.live && c.live.by === null && !hurt && mode !== 'dread' && mode !== 'give' && mode !== 'gave')) return
     if (mode === 'dead') { this._fromAnchor(c, anchor, now); return }
     // From a chapter gone: the snowman has been home since its turn.
     if (T < chapterOf(now, key).start) return
+    // Two offers: the earlier tick is the room's, a tie going to the lower ticket. This client's own loses its gem.
+    if (mode === 'give') {
+      const g = c.give
+      if (g !== null) {
+        if (g.since === since && g.ticket === ticket) return
+        if (since > g.since || (since === g.since && ticket > g.ticket)) return
+        if (g.by === null) this.refunds.push({ key, kind: g.kind })
+      }
+      this._fromAnchor(c, anchor, now)
+      return
+    }
+    // Taken, or set down: the same give only.
+    if (mode === 'gave') {
+      if (c.give !== null && c.give.since === since && c.give.ticket === ticket) this._fromAnchor(c, anchor, now)
+      return
+    }
     // Two clients' dreads of one drake: the earlier is the room's.
     if (mode === 'dread') {
       if (c.state === 'dread' && c.dreadAt <= T) return
@@ -526,6 +604,8 @@ export class Snowmen {
     live.ez = anchor[4] - c.sz
     live.eh = swing(c.sh, anchor[5])
     if (mode === 'follow' && c.state === 'watch') this._follow(c, tickOf(now))
+    if (mode === 'watch' && c.state === 'gem') this._watch(c, tickOf(now))
+    if (mode === 'gem' && (c.state === 'watch' || c.state === 'follow')) this._gem(c, tickOf(now), since)
     if (mode === 'flee' && c.state !== 'flee') this._flee(c, tickOf(now))
     else if (hurt && now - at < SINGE.pulse) this._scream(c)
   }
@@ -537,6 +617,16 @@ export class Snowmen {
     return into
   }
 
+  /**
+   * A voice of this yeti at tick `k`, for voices(): `kind` 'interest' (a grunt at a gem), 'frantic' (quick, higher), 'delight' (a squeal at the offer, the sleigh held out and its taking) or 'effort' (a grunt at each turn). All are sounds the game already ships, pitched down by `rate`: the leafkin's chatter and squeal-delight, the deer's grunt. A replayed tick says nothing.
+   */
+  _say(c, k, kind) {
+    if (!(this.now - k * TICK_S < SAY_S)) return
+    const n = 1 + (c.hash + k) % 4
+    const say = { interest: ['leafkinChatter' + n, 0.5, 0.7], frantic: ['leafkinChatter' + n, 0.8, 0.9], delight: ['leafkinSqueal', 0.5, 1], effort: ['deerGrunt', 0.5, 1] }[kind]
+    this.said.push({ sound: say[0], rule: 'giantScream', rate: say[1], gain: say[2], kind, at: k * TICK_S, x: c.sx, y: c.sy + c.size * 0.8, z: c.sz })
+  }
+
   /** The anchors this client owes the room since the last call, moved into `into`. */
   pending(into = []) {
     for (const a of this.outbox) into.push(a)
@@ -545,9 +635,10 @@ export class Snowmen {
   }
 
   /** This snowman's anchor at tick `k`, owed to the room, and kept as the room's latest for it, so that put to sleep and woken again it resumes as its peers have it. */
-  _owe(c, k, mode, near = c.live ? c.live.near : 0) {
+  _owe(c, k, mode, near = c.live ? c.live.near : 0, g = c.give) {
     const scar = this.scars.get(c.key)
-    const anchor = [c.key, k * TICK_S, c.sx, c.sy, c.sz, c.sh, -1, mode, null, near, scar ? scar.hp : SINGE.max, scar ? scar.at : null]
+    const given = mode === 'give' || mode === 'gave'
+    const anchor = [c.key, k * TICK_S, c.sx, c.sy, c.sz, c.sh, -1, mode, null, near, scar ? scar.hp : SINGE.max, scar ? scar.at : null, mode === 'gem' ? c.gemSince : given ? g.since : null, given ? g.ticket : null, given ? g.h0 : null]
     this.outbox.push(anchor)
     this.anchored.set(c.key, anchor)
   }
@@ -577,19 +668,21 @@ export class Snowmen {
   }
 
   /** Live on `by`'s player from tick `k` in `mode`, `near` the closest they have come. `by` null is her, which makes this client the authority, owing the room its anchors from this tick; a peer's is nudged by the error `ex, ez, eh` its anchors find. */
-  _golive(c, mode, by, k, near) {
+  _golive(c, mode, by, k, near, since = k) {
     c.live = { by, anchor: null, sendTick: k + ticksOf(ANCHOR_S), near, ex: 0, ez: 0, eh: 0 }
     c.way = headway()
     c.rand = mulberry32(hash32(c.hash, k, 2))
     this._clearDetour(c)
     if (mode === 'follow') this._follow(c, k)
     else if (mode === 'flee') this._flee(c, k)
+    else if (mode === 'gem') this._gem(c, k, since)
     else this._watch(c, k)
     if (by === null) this._owe(c, k, mode)
   }
 
   /** Running from its player from tick `k` for FLEE_S, screaming as it starts. */
   _flee(c, k) {
+    this._endGive(c, k, true)
     c.state = 'flee'
     c.fleeEnd = k + ticksOf(FLEE_S)
     this._clearDetour(c)
@@ -599,6 +692,7 @@ export class Snowmen {
 
   /** Running DREAD_RUN_M along `bearing` from tick `k`, its player forgotten, screaming as it starts if `cry`. */
   _dread(c, k, bearing, cry) {
+    this._endGive(c, k, true)
     c.state = 'dread'
     c.live = null
     c.dreadAt = k * TICK_S
@@ -647,6 +741,7 @@ export class Snowmen {
 
   /** Down at 0 hp, felled at `at`: crouched where it stands, tipping over in the draw, a scream if the blow is fresh at `now`. */
   _dead(c, at, now) {
+    this._endGive(c, tickOf(at), true)
     c.state = 'dead'
     c.fell = at
     c.live = null
@@ -659,6 +754,185 @@ export class Snowmen {
   _gone(key, now) {
     const scar = this.scars.get(key)
     return scar !== undefined && scar.hp === 0 && now - scar.at >= FELL.lie
+  }
+
+  /** The nearest gem in her hands within NOTICE_M of it, or null. */
+  _gemNear(c) {
+    let best = null, bd = NOTICE_M
+    for (const l of this.lures) {
+      if (l.by !== null || !GEM_KINDS.includes(l.kind)) continue
+      const d = Math.hypot(l.x - c.sx, l.y - c.sy, l.z - c.sz)
+      if (d <= bd) { bd = d; best = l }
+    }
+    return best
+  }
+
+  /** Interested in a gem its player holds up, from tick `since`, played from tick `k`. */
+  _gem(c, k, since = k) {
+    c.state = 'gem'
+    c.gemSince = since
+    c.live.gemSeen = k
+    this._clearDetour(c)
+    if (k === since) this._say(c, k, 'interest')
+    this._gemGesture(c, k)
+  }
+
+  /**
+   * The gesture a gem-held-up yeti is on at tick `k`, closed-form in (key, gemSince, k): a chain from the first tick, each link rolled from its own dice, and the longer the gem is held the shorter its stares and the faster and more beckoning and pointing its clips. Into `_gesture` as { clip, start, end, rate, i, f }.
+   */
+  _gemAt(c, k) {
+    const since = c.gemSince
+    const d = this.durations
+    let start = since
+    for (let i = 0; ; i++) {
+      const f = Math.min(1, ((start - since) * TICK_S) / GEM_RAMP_S)
+      const rand = mulberry32(hash32(c.hash, since, 8 + i))
+      const rate = 1 + GEM_RATE_GAIN * f
+      const act = weighted(rand, GEM_ACTS(f))
+      const s = act === 'idle' ? between(rand, [lerp(STARE_S[0], 0.25, f), lerp(STARE_S[1], 0.6, f)]) : d[act] / rate
+      const stop = start + ticksOf(s)
+      if (stop > k) {
+        _gesture.clip = act; _gesture.start = start; _gesture.end = stop
+        _gesture.rate = act === 'idle' ? 1 : rate; _gesture.i = i; _gesture.f = f
+        return _gesture
+      }
+      start = stop
+    }
+  }
+
+  _gemGesture(c, k) {
+    const g = this._gemAt(c, k)
+    this._play(c, g.clip, g.start, g.end, g.rate)
+    if (k === g.start && g.clip !== 'idle' && g.i > 0 && (hash32(c.hash, c.gemSince, 64 + g.i) % 100) / 100 < 0.35 + 0.5 * g.f) this._say(c, k, g.f < 0.5 ? 'interest' : 'frantic')
+  }
+
+  /** The offer a player makes, `kind` taken from their hand, at tick `k`: this yeti starts to give, and (`by` null, this client's own) tells the room. */
+  _startGive(c, k, by, kind) {
+    this._beginGive(c, by, k, this.rollTicket(), r4(c.sh), k, kind)
+    if (by === null) this._owe(c, k, 'give')
+  }
+
+  /**
+   * Giving, from tick `since`, first facing `h0`: live on `by`'s player, put at tick `k` of it. `ticket` settles two offers on one tick; `kind` is the gem, kept for a refund.
+   */
+  _beginGive(c, by, since, ticket, h0, k, kind = null) {
+    c.live = { by, anchor: null, sendTick: k + ticksOf(ANCHOR_S), near: 0, ex: 0, ez: 0, eh: 0 }
+    c.rand = null
+    this._clearDetour(c)
+    c.state = 'give'
+    c.give = { by, since, ticket, h0, kind, rev: Math.floor((this._spinAt(since, h0, k) - h0) / (2 * Math.PI)) }
+    c.carrying = false
+    this._giveClip(c, k)
+    if (k === since) this._say(c, k, 'delight')
+  }
+
+  /** The heading the spin has it at tick `k`. */
+  _spinAt(since, h0, k) {
+    return h0 + SPIN_ANGLE * smooth((k - since) / ticksOf(SPIN_S))
+  }
+
+  _giveClip(c, k) {
+    const g = c.give
+    const spinning = k - g.since < ticksOf(SPIN_S)
+    const clip = spinning ? GIVE_CLIPS.spin : GIVE_CLIPS.hold
+    const start = spinning ? g.since : g.since + ticksOf(SPIN_S)
+    if (c.clip !== clip || c.stepStart !== start) this._play(c, clip, start, Infinity)
+  }
+
+  /**
+   * One tick of a give, closed-form in the offer's tick: SPIN_S of SPIN_TURNS turns and a half, easing in and out, ending back to the player; BACK_S coming round with the sleigh out; then facing the player holding it until HOLD_S is out and it sets it on the ground. A lit lantern near her ends it with the sleigh set down and a flight. Its authority tells the room every ANCHOR_S.
+   */
+  _stepGive(c, k) {
+    const g = c.give
+    const spin = ticksOf(SPIN_S), back = spin + ticksOf(BACK_S), end = back + ticksOf(HOLD_S)
+    const t = k - g.since
+    const p = this._player(g.by)
+    if (g.by === null && this.glow && Math.hypot(this.hx - c.sx, this.hz - c.sz) <= NOTICE_M) { this._flee(c, k); this._owe(c, k, 'flee'); return }
+    if (t >= end) {
+      const was = g
+      this._endGive(c, k, true)
+      if (was.by === null) this._owe(c, k, 'gave', 0, was)
+      c.live = null
+      this._goHome(c, k)
+      return
+    }
+    if (t < spin) {
+      c.sh = this._spinAt(g.since, g.h0, k)
+      const rev = Math.floor((c.sh - g.h0) / (2 * Math.PI))
+      for (; g.rev < rev; g.rev++) this._say(c, k, 'effort')
+    } else if (t < back) {
+      c.sh = g.h0 + SPIN_ANGLE + Math.PI * smooth((t - spin) / (back - spin))
+    } else if (p !== null) {
+      c.aim = this._toward(c, p.x, p.z)
+      this._turn(c)
+    }
+    c.aim = c.sh
+    this._giveClip(c, k)
+    if (t >= spin && !c.carrying) { c.carrying = true; this._say(c, k, 'delight') }
+    if (g.by === null && k >= c.live.sendTick) { this._owe(c, k, 'give'); c.live.sendTick = k + ticksOf(ANCHOR_S) }
+  }
+
+  /** Ends the give in hand at tick `k`, its sleigh set on the ground before the yeti when `down` (said to the world by this client, only if the offer was its own). */
+  _endGive(c, k, down) {
+    const g = c.give
+    if (g === null) return
+    c.give = null
+    c.carrying = false
+    if (!down || g.by !== null) return
+    const ahead = c.size * 0.4 + 0.5
+    const x = c.sx + Math.cos(c.sh) * ahead
+    const z = c.sz - Math.sin(c.sh) * ahead
+    this.sleighs.push({ key: c.key, x, y: this.walk.heightAt(x, z), z, yaw: c.sh })
+    this._say(c, k, 'effort')
+  }
+
+  /**
+   * Her offer of the gem `kind` to the yeti `key`, from this client's own player (`by` null) or another's: false if it is not interested in a gem right now (not live on that player, giving already, felled, fleeing). A client's feed (a gem in reach) does this itself; this is for a caller that has a hand's gem some other way.
+   */
+  offer(key, kind, by = null) {
+    const c = this.slots.find((s) => s.key === key && (s.tile !== null || s.loose))
+    if (!c || c.give !== null || !c.live || c.live.by !== by || (c.state !== 'gem' && c.state !== 'watch' && c.state !== 'follow')) return false
+    this._startGive(c, c.rec.tick, by, kind)
+    return true
+  }
+
+  /** The sleigh the yeti `key` holds out, taken by her: where to set it down, beside her -- `{ x, y, z, yaw }`, the yaw along the line from the yeti through her -- or null if it holds none out. The give is ended and the room told. */
+  takeSleigh(key) {
+    const c = this.slots.find((s) => s.key === key && (s.tile !== null || s.loose))
+    if (!c || c.give === null || !c.carrying || c.rec.tick - c.give.since < ticksOf(SPIN_S + BACK_S)) return null
+    const dx = this.hx - c.sx, dz = this.hz - c.sz
+    const l = Math.hypot(dx, dz) || 1
+    const x = this.hx + (-dz / l) * 1.2
+    const z = this.hz + (dx / l) * 1.2
+    const out = { x, y: this.walk.heightAt(x, z), z, yaw: Math.atan2(-dz, dx) }
+    const was = c.give
+    this._endGive(c, c.rec.tick, false)
+    this._owe(c, c.rec.tick, 'gave', 0, was)
+    this._say(c, c.rec.tick, 'delight')
+    c.live = null
+    this._goHome(c, c.rec.tick)
+    return out
+  }
+
+  /** The sleighs yeti are holding out, drawn: `{ key, matrix, length }`, `matrix` the sleigh's world matrix unscaled (its long axis along the yeti's facing) and `length` metres it should be scaled to. Valid until the next update. */
+  carried(into) {
+    if (!this.batch.visible) return into
+    for (const c of this.slots) if (c.carrying && c.lod < LOD_TIERS && (c.tile !== null || c.loose)) into.push({ key: c.key, matrix: c.carry, length: c.carryLen })
+    return into
+  }
+
+  /** The sleighs yeti of this client's own players' offers set on the ground themselves, `{ key, x, y, z, yaw }`, moved into `into`: the world's to put there. */
+  dropped(into) {
+    for (const d of this.sleighs) into.push(d)
+    this.sleighs.length = 0
+    return into
+  }
+
+  /** The gems this client's player gave that another's earlier offer beat, `{ key, kind }`, moved into `into`: hers to have back. */
+  refunded(into) {
+    for (const r of this.refunds) into.push(r)
+    this.refunds.length = 0
+    return into
   }
 
   /** Turned to its player, and gesturing, from tick `k`. */
@@ -723,7 +997,9 @@ export class Snowmen {
   }
 
   /** `clip` from tick `start` to tick `end`, as a new step. */
-  _play(c, clip, start, end) {
+  _play(c, clip, start, end, rate = 1) {
+    c.rate = rate
+    c.eager = 1
     c.clip = clip
     c.stepStart = start
     c.stepEnd = end
@@ -803,6 +1079,31 @@ export class Snowmen {
       return
     }
     if (live.by === null && this.glow && dist <= NOTICE_M) { this._flee(c, k); this._owe(c, k, 'flee'); return }
+    if (live.by === null && (c.state === 'watch' || c.state === 'follow') && this._gemNear(c) !== null) {
+      this._gem(c, k)
+      this._owe(c, k, 'gem')
+      live.sendTick = k + ticksOf(ANCHOR_S)
+    }
+    if (c.state === 'gem') {
+      live.near = Math.min(live.near, dist)
+      c.eager = 1 + 0.35 * (1 - Math.min(1, dist / NOTICE_M))
+      if (live.by === null) {
+        const gem = this._gemNear(c)
+        if (gem !== null) {
+          live.gemSeen = k
+          if (k - c.gemSince >= ticksOf(GIVE_AFTER_S) && Math.hypot(gem.x - c.sx, gem.y - (c.sy + c.size * 0.5), gem.z - c.sz) <= GIVE_REACH[0] + GIVE_REACH[1] * c.size) {
+            if (this.feed === null) throw new Error('Snowmen: a gem is within reach and no feed is set (hands.eatLure)')
+            const rec = this.feed(gem)
+            if (rec !== null) { this._startGive(c, k, null, rec.kind); return }
+          }
+        } else if (k - live.gemSeen > ticksOf(GEM_LOSE_S)) {
+          live.near = dist
+          this._watch(c, k)
+          this._owe(c, k, 'watch')
+          live.sendTick = k + ticksOf(ANCHOR_S)
+        }
+      }
+    }
     if (c.state === 'watch') {
       live.near = Math.min(live.near, dist)
       if (dist > live.near + AWAY_M) this._follow(c, k)
@@ -823,7 +1124,10 @@ export class Snowmen {
     if (c.speed > 0) {
       this._walk(c, p.x, p.z, k, keeps && c.state === 'follow' ? this.her.pace(c.speed) : c.speed)
     } else {
-      if (k >= c.stepEnd) this._gesture(c, WATCH_ACTS, k)
+      if (k >= c.stepEnd) {
+        if (c.state === 'gem') this._gemGesture(c, k)
+        else this._gesture(c, WATCH_ACTS, k)
+      }
       c.aim = this._toward(c, p.x, p.z)
       this._turn(c)
     }
@@ -870,6 +1174,7 @@ export class Snowmen {
       this._owe(c, k, 'dread', c.dreadH)
       return
     }
+    if (c.state === 'give') { this._stepGive(c, k); return }
     if (c.live) { this._stepLive(c, k); return }
     if (c.state === 'home') {
       this._walk(c, c.homeX, c.homeZ, k)
@@ -878,8 +1183,11 @@ export class Snowmen {
       this._gesture(c, COWER_ACTS, k)
     }
     const dx = this.hx - c.sx, dy = this.hy - c.sy, dz = this.hz - c.sz
-    if (dx * dx + dy * dy + dz * dz < NOTICE_M * NOTICE_M && (this.glow || Math.abs(swing(c.sh, this._toward(c, this.hx, this.hz))) < Math.PI / 2)) {
-      this._golive(c, this.glow ? 'flee' : 'watch', null, k, Math.sqrt(dx * dx + dy * dy + dz * dz))
+    if (dx * dx + dy * dy + dz * dz < NOTICE_M * NOTICE_M) {
+      const near = Math.sqrt(dx * dx + dy * dy + dz * dz)
+      if (this.glow) this._golive(c, 'flee', null, k, near)
+      else if (this._gemNear(c) !== null) this._golive(c, 'gem', null, k, near)
+      else if (Math.abs(swing(c.sh, this._toward(c, this.hx, this.hz))) < Math.PI / 2) this._golive(c, 'watch', null, k, near)
     }
   }
 
@@ -941,6 +1249,19 @@ export class Snowmen {
     }
   }
 
+  /** The sleigh's world matrix at the drawn pose: out in front between the hands of the `offer` clip, drawn in from the body to arm's length over the half turn back. */
+  _carry(c) {
+    const g = c.give
+    const spin = ticksOf(SPIN_S)
+    const out = smooth((c.rec.tick - g.since - spin) / ticksOf(BACK_S))
+    const ahead = c.size * (0.2 + 0.22 * out)
+    c.carryLen = c.size * SLEIGH_LEN
+    _pos.set(c.x + Math.cos(c.heading) * ahead, c.y + c.size * 0.55, c.z - Math.sin(c.heading) * ahead)
+    _quat.setFromAxisAngle(UP, c.heading)
+    _scl.setScalar(1)
+    c.carry.compose(_pos, _quat, _scl)
+  }
+
   /** One snowman's frame; true once a loose one has dissolved out past the tile horizon and can be freed. */
   _tick(c, now, dt, loose) {
     const want = tickOf(now)
@@ -951,6 +1272,7 @@ export class Snowmen {
     // Still replaying: not drawn until it is here.
     if (c.rec.tick < want) { this.behind++; return false }
     this._pose(c)
+    if (c.carrying) this._carry(c)
 
     const dx = c.x - this.hx
     const dz = c.z - this.hz
@@ -979,7 +1301,7 @@ export class Snowmen {
 
     puppet.play(c.clip, c.cue)
     if (!dead) groundFeet(puppet, c, this.walk, PLANTED, (this.frame + c.id) % REPLANT_EVERY === 0)
-    puppet.step(dt)
+    puppet.step(dt * c.rate * c.eager)
     puppet.group.matrix.copy(_mat)
     puppet.group.matrixWorldNeedsUpdate = true
     if (puppet.done) {

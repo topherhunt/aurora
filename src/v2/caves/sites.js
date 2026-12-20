@@ -77,7 +77,7 @@ export function siteMouths({ heightmap, field, wet, keepOut, reaches = () => tru
 }
 
 // The foot along the fall line's reverse (dx, dz, INTO the cliff) near (x0, z0), or null where the face is not a face up close.
-function refine(field, x0, z0, dx, dz) {
+export function refine(field, x0, z0, dx, dz) {
   const h = (x, z) => field.heightAt(x, z)
   for (let s = -12; s <= 14; s += 0.5) {
     const x = x0 + dx * s, z = z0 + dz * s

@@ -143,7 +143,8 @@ import {
   CARD_RUNGS, CRITTER_GLB, LOD_RUNGS, critterTier, cullRange, forgetRange, setCardFadeAt, tileKey, tileSeed, TileQueue, walkTiles,
 } from './critters.js'
 import { stepLodFade, Puppet, groundFeet, loadSkinnedAsset, makePuppetMaterials, makeSettledMaterial } from './puppet.js'
-import { makePuppet, tintFor, tintRange } from './baked-puppet.js'
+import { makePuppet, puppetMode, setSkins, tintFor, tintRange } from './baked-puppet.js'
+import { isRedNosed, loadSkins, skinOf, skinTint } from './skins.js'
 import { EAT, MEAL, atMost } from '../eating.js'
 import { FELL, SINGE, SWORD, recut, redAt, reddened, touches } from '../singe.js'
 import { KEEP_UP, headway } from '../keep-up.js'
@@ -269,6 +270,10 @@ export const FACE_M = 0.7
 export const FACE_DY = 0.8
 // Her meal is eaten once it has been at the face HAND_S on end; till then the animal noses it (`beg`).
 export const HAND_S = 1.5
+// A tame red-nosed stag of hers, once she has stood still `waitS`, turns at `turn` rad/s to the nearest small tree (the constructor's smallTreeNear); a peer's copy turns at that rate too, to the heading in the owner's anchor.
+export const RED_NOSE = { waitS: 2.5, turn: 0.7 }
+// An animal bolted (bolt) runs `m` m from where it stood, then it is over.
+export const BOLT = { m: 14 }
 // A gaze is an idle held GAZE_S, then one alert look.
 const GAZE_S = [1.5, 4]
 // A pet fox of hers, once she has stood still `waitS`, trots once round her `ring` m out, then turns to the nearest mark (this.marks), yips once a `yipS` alert, twice, and lies facing it; once each time she stops.
@@ -397,6 +402,17 @@ function rockBetween(cave, head, x, y, z) {
 /** Seconds on the tick grid: every phrase and step is a whole number of ticks, so a walk's length in ticks is a count and not a rounding. */
 const ticksOf = (s) => Math.round(s * TICK_HZ)
 const onGrid = (s) => ticksOf(s) * TICK_S
+const WHITE = new THREE.Color(1, 1, 1)
+
+/** The coat and tint a baked puppet taken for the animal keyed `key` wears: its skin (skins.js, a pure draw from the key, plain where no skin array has loaded) and its per-animal tint, held in by that skin's share of it. */
+function dress(p, key, sp) {
+  tintFor(p, key, sp.tint)
+  if (!p.baked) return
+  p.skin = sp.asset.skins ? skinOf(sp.key, key) : 0
+  const hold = skinTint(sp.key, p.skin)
+  if (hold < 1) p.tint.lerp(WHITE, 1 - hold)
+}
+
 /** The heading that carries a body from a to b: +X forward, a positive heading toward -Z. */
 const bearing = (a, b) => Math.atan2(-(b.z - a.z), b.x - a.x)
 /** The ticks a planned walk spends pivoting through `sw` radians before its first step: one less than the turn's tick count, since the tick that lands on the aim also steps. */
@@ -408,6 +424,8 @@ function weighted(rand, pairs) {
   return pairs[pairs.length - 1][0]
 }
 
+// How far to each side of the neck's base the reins are held, of the mesh's whole width (its antlers', twice the body's).
+const REIN_SIDE = 0.25
 const UP = new THREE.Vector3(0, 1, 0)
 const _quat = new THREE.Quaternion()
 const _pos = new THREE.Vector3()
@@ -465,9 +483,10 @@ export class Wildlife {
    * @param opts.eat  (lure, species key) => true once her hand holding it has lost it (hands.js eatLure); a wary animal with her carrot at its face calls it
    * @param opts.harm  (n, why) => her hurt by a maddened animal's strike (MAD)
    * @param opts.butt  (dragon key, hp, x, z, now) => whether the dragon a pet stag at (x, z) butts snaps back (BUTT)
+   * @param opts.smallTreeNear  (x, z) => { x, z } of the nearest small tree, or null: what a tame red-nosed stag turns to face (RED_NOSE); none, and it does not
    * @param opts.cards  the shared LitterCards the card rung is drawn by
    */
-  constructor(scene, height, water, { seed = 1, walk, dayness = null, assets = null, species = null, avoid = null, eat = null, harm = null, butt = null, cards } = {}) {
+  constructor(scene, height, water, { seed = 1, walk, dayness = null, assets = null, species = null, avoid = null, eat = null, harm = null, butt = null, smallTreeNear = null, cards } = {}) {
     if (!cards || typeof cards.claim !== 'function') throw new Error('Wildlife needs the LitterCards its card rung is drawn by')
     if (!height || typeof height.heightAt !== 'function' || typeof height.normalAt !== 'function' || typeof height.snowLineAt !== 'function') {
       throw new Error('Wildlife needs a height field with heightAt, normalAt and snowLineAt')
@@ -479,6 +498,8 @@ export class Wildlife {
     if (eat !== null && typeof eat !== 'function') throw new Error('Wildlife: eat must be a function of a lure')
     if (harm !== null && typeof harm !== 'function') throw new Error('Wildlife: harm must be a function of (n, why)')
     if (butt !== null && typeof butt !== 'function') throw new Error('Wildlife: butt must be a function of (dragon key, hp, x, z, now)')
+    if (smallTreeNear !== null && typeof smallTreeNear !== 'function') throw new Error('Wildlife: smallTreeNear must be a function of (x, z)')
+    this.smallTreeNear = smallTreeNear
     this.eat = eat
     this.harm = harm
     this.butt = butt
@@ -654,6 +675,8 @@ export class Wildlife {
 
   async load() {
     const loaded = await Promise.all(this.species.map((sp) => loadQuadrupedGlb(sp.glb, [...CLIPS, ...sp.pets])))
+    // Alternate coats ride the baked body only; a skinned puppet is left in its plain one.
+    if (puppetMode() === 'baked') await Promise.all(this.species.map(async (sp, i) => { loaded[i].skins = await loadSkins(sp.key) }))
     this.setAssets(Object.fromEntries(this.species.map((sp, i) => [sp.key, loaded[i]])))
     return true
   }
@@ -672,6 +695,7 @@ export class Wildlife {
       sp.paces = Object.fromEntries(Object.keys(asset.gait).map((g) => [g, sp.pace?.[g] ?? 1]))
       sp.plain.map = asset.map
       sp.plain.needsUpdate = true
+      if (asset.skins) setSkins(sp.plain, asset.skins)
       for (const mats of sp.materials) {
         for (const m of [mats.in, mats.out]) {
           m.map = asset.map
@@ -1778,6 +1802,21 @@ export class Wildlife {
     c.aim = c.sh + (rand() < 0.5 ? 1 : -1) * (Math.PI / 4 + rand() * Math.PI / 2)
   }
 
+  /** Whether a red-nosed stag at her heel but not following turns slowly: its own turn to a tree (c.live.tree), or a peer's copy on its way to its owner's heading. */
+  _slow(c) {
+    const l = c.live
+    return l.mode === 'tame' && c.sp.key === 'stag' && c.act !== 'follow' && (l.tree !== null || (l.by !== null && isRedNosed(c.key)))
+  }
+
+  /** Her red-nosed stag, once she has stood still RED_NOSE.waitS, faces the nearest small tree, found once for each stand. Aims over _heed's, not while following. */
+  _faceTree(c, now) {
+    const l = c.live
+    const on = this.smallTreeNear !== null && c.sp.key === 'stag' && l.mode === 'tame' && l.by === null && this.her !== null && this.cave === null && isRedNosed(c.key) && this.her.stillFor(now) >= RED_NOSE.waitS
+    if (!on) { l.tree = null; l.treeAsked = false; return }
+    if (!l.treeAsked) { l.treeAsked = true; l.tree = this.smallTreeNear(c.sx, c.sz) }
+    if (l.tree !== null && c.act !== 'follow') c.aim = bearing({ x: c.sx, z: c.sz }, l.tree)
+  }
+
   /**
    * One tick of a live body's turn: the heading toward the aim, TURN_RATE at
    * the most, and how much of a step that leaves: the cosine of the swing it
@@ -1786,7 +1825,7 @@ export class Wildlife {
    */
   _turn(c) {
     const sw = swing(c.sh, c.aim)
-    c.sh += Math.sign(sw) * Math.min(Math.abs(sw), TURN_RATE * TICK_S)
+    c.sh += Math.sign(sw) * Math.min(Math.abs(sw), (this._slow(c) ? RED_NOSE.turn : TURN_RATE) * TICK_S)
     return Math.max(0, Math.cos(sw))
   }
 
@@ -1843,7 +1882,7 @@ export class Wildlife {
   _golive(c, mode, lure, by, now) {
     // `idle` is how far a pet fox is through FOX_IDLE since she last moved, `mark` what it points to; `callAt` when one leading her underground next calls (CAVE_LEAD).
     // `react` and `dash` are a cave pet's (CAVE_FOX, CAVE_HARE): what it is after or from, and whether it runs.
-    c.live = { mode, by, anchor: null, sendTick: tickOf(now), rand: mulberry32(hash32(keyHash(c.key), tickOf(now))), idle: 0, mark: null, callAt: 0, react: null, dash: false }
+    c.live = { mode, by, anchor: null, sendTick: tickOf(now), rand: mulberry32(hash32(keyHash(c.key), tickOf(now))), idle: 0, mark: null, callAt: 0, react: null, dash: false, tree: null, treeAsked: false, bolt: null }
     c.rejoin = null
     c.lure = lure
     c.goal = null
@@ -1986,7 +2025,8 @@ export class Wildlife {
   _fleeTick(c, k, now) {
     const h = this.head
     const shy = c.live.mode === 'shy'
-    if (c.act === 'flee' && (k >= c.stepEndTick || Math.hypot(c.sx - h.x, c.sz - h.z) > (shy ? SHY_M : FLEE_CLEAR_M))) {
+    const bolt = c.live.bolt
+    if (c.act === 'flee' && (k >= c.stepEndTick || (bolt !== null ? Math.hypot(c.sx - bolt.x, c.sz - bolt.z) > BOLT.m : Math.hypot(c.sx - h.x, c.sz - h.z) > (shy ? SHY_M : FLEE_CLEAR_M)))) {
       if (!shy) { this._unlive(c, now); return false }
       this._golive(c, 'tame', null, null, now)
       this._owe(c, now, 'tame')
@@ -2045,6 +2085,7 @@ export class Wildlife {
       c.live.idle = 0
       if (c.act === 'circle' || c.act === 'point') { c.queue.length = 0; c.stepEndTick = k }
     }
+    this._faceTree(c, now)
     if (k >= c.stepEndTick) this._next(c, now)
     if (c.act === 'circle' && c.detour === 0) {
       // Round her: square to the line out from her, turned in as it strays past the ring.
@@ -2417,9 +2458,9 @@ export class Wildlife {
   }
 
   /** The pet of hers that hand point (x, y, z) is in, padded `slack` m, or null; `rel` gets the point in its frame (along, up, across). */
-  _pettedBy(x, y, z, slack, rel) {
+  _pettedBy(x, y, z, slack, rel, only = null) {
     for (const c of this.byKey.values()) {
-      if (c.live === null || c.live.mode !== 'tame' || c.live.by !== null || c.act === 'dead') continue
+      if (c.live === null || c.live.mode !== 'tame' || c.live.by !== null || c.act === 'dead' || (only !== null && !only(c))) continue
       const a = c.sp.asset, dx = x - c.sx, dz = z - c.sz, cos = Math.cos(c.sh), sin = Math.sin(c.sh)
       const along = dx * cos - dz * sin, across = dx * sin + dz * cos, up = y - c.y
       if (Math.abs(along) > c.size / 2 + slack || Math.abs(across) > (c.size * a.width) / a.span / 2 + slack || up < -slack || up > (c.size * a.height) / a.span + slack) continue
@@ -2445,6 +2486,50 @@ export class Wildlife {
       if (c !== null) { this._pet(c, this.last); return true }
     }
     return false
+  }
+
+  /** Her red-nosed stag a harness fits (a pet of hers, drawn on the overworld). */
+  _harnessable(c) { return c.sp.key === 'stag' && !c.under && c.puppet !== null && isRedNosed(c.key) }
+
+  /** The tame deer of hers a ray from `origin` (unit `dir`) out to `reach` m lands on, its back and neck as its petting box: `{ key, harnessable }`, harnessable only with a red nose; null for none. */
+  harnessAlong(origin, dir, reach) {
+    if (!this.loaded || this.last === null) return null
+    for (let d = 0; d <= reach; d += PET.slackM) {
+      const c = this._pettedBy(origin.x + dir.x * d, origin.y + dir.y * d, origin.z + dir.z * d, PET.slackM, _rel, (k) => k.sp.key === 'stag')
+      if (c !== null) return { key: c.key, harnessable: this._harnessable(c) }
+    }
+    return null
+  }
+
+  /**
+   * The two world points a pair of reins hold on the stag keyed `key`, one each side of its neck's base in its drawn pose (its Neck bone through the body's matrix this frame), `left` and `right` Vector3s. False when it is not a drawn pet of hers a harness fits.
+   * Call it after update().
+   */
+  reins(key, left, right) {
+    const c = this.byKey.get(key)
+    if (!c || !c.live || c.live.mode !== 'tame' || !this._harnessable(c)) return false
+    const bone = c.puppet.bones.find((b) => b.name === 'Neck')
+    if (!bone) throw new Error('Wildlife.reins: the stag has no Neck bone')
+    left.setFromMatrixPosition(bone.matrixWorld).applyMatrix4(c.puppet.group.matrix)
+    right.copy(left)
+    const a = c.size * c.sp.asset.width / c.sp.asset.span * REIN_SIDE
+    left.x += Math.sin(c.sh) * a; left.z += Math.cos(c.sh) * a
+    right.x -= Math.sin(c.sh) * a; right.z -= Math.cos(c.sh) * a
+    return true
+  }
+
+  /**
+   * The animal keyed `key` gives its alarm and runs BOLT.m from where it stood, as a fright sends it (a pet of hers only shying): true, or false when it is not resident, is a peer's pet, lies dead, or is already running.
+   * The room sees what its other flights show: the alarm anchors from here.
+   */
+  bolt(key, now) {
+    const c = this.byKey.get(key)
+    if (!c || c.act === 'dead' || c.sp.flee === undefined || (c.live !== null && (c.live.by !== null || RUNS.has(c.live.mode) || c.live.mode !== 'tame'))) return false
+    const mode = this._hers(c) ? 'shy' : 'flee'
+    this._golive(c, mode, null, null, now)
+    c.live.bolt = { x: c.sx, z: c.sz }
+    if (c.sp.cry === undefined) this._say(c)
+    return true
   }
 
   /** Whether her blade is in it this tick and it may be cut again (SWORD). */
@@ -2559,7 +2644,7 @@ export class Wildlife {
       const p = sp.freePuppets.pop()
       if (!p) { this.starved++; return null }
       c.puppet = p
-      tintFor(p, c.key, sp.tint)
+      dress(p, c.key, sp)
       this.batch.add(p.group)
       // Joined where the step already is, so an animal that walks into range is not caught halfway through bowing into a graze it began a minute ago; a one-shot holds its last frame rather than wrapping.
       p.play(c.clip, c.cue, ONE_SHOT.has(c.clip) ? Math.min(offset, c.cycle - 1e-3) : offset * c.pace)
@@ -2838,7 +2923,7 @@ export class Wildlife {
         if (!puppet) continue
         puppet.show(tier)
         const red = scar ? redAt(scar.at, now) : 0
-        if (puppet.baked && (red > 0 || c.red)) { tintFor(puppet, c.key, c.sp.tint); reddened(puppet.tint, red) }
+        if (puppet.baked && (red > 0 || c.red)) { dress(puppet, c.key, c.sp); reddened(puppet.tint, red) }
         c.red = red > 0
         _pos.set(c.x, c.y, c.z)
         // The body faces +X, yawed about the world up to its heading. It stands
@@ -2877,7 +2962,7 @@ export class Wildlife {
       _scl.setScalar(c.k)
       this.carry(c, _cargo.compose(_pos, _quat, _scl), Math.hypot(f.x - hx, f.y - hy, f.z - hz), dt)
       if (c.puppet && c.puppet.baked) {
-        tintFor(c.puppet, c.key, c.sp.tint)
+        dress(c.puppet, c.key, c.sp)
         reddened(c.puppet.tint, redAt(f.at, now)).multiplyScalar(Math.max(0, 1 - (now - f.at) / FELL.dark))
       }
     }
@@ -2899,6 +2984,7 @@ export class Wildlife {
       sp.plain.dispose()
       for (const mats of sp.materials) for (const m of [mats.in, mats.out]) m.dispose()
       sp.asset?.map?.dispose()
+      sp.asset?.skins?.dispose()
       for (const geo of sp.asset?.tiers ?? []) geo.dispose()
     }
   }

@@ -5,6 +5,7 @@ import { buildTreeBank, bakeTreeImpostors, treeImpostorLayers, treeVariantId } f
 import { treeClumpCards, bakeTreeClumps, CLUMP_TREES } from '../../props/tree-clump.js'
 import { CLUMP_VARIANTS } from '../../textures.js'
 import { HEM_FRAY } from '../../props/tree-v8.js'
+import { SMALL, parseTreeKey, setUnits, smallLook, treeKey } from '../felling.js'
 import {
   createPropMaterial, setSnowLine, setLeafSnowVary, cardFacing, treeMeshGain,
   getPropClock, setPropFadeTimerAt, setPropSolidAt, PROP_FADE_SECONDS, dissolvesOn,
@@ -370,7 +371,12 @@ const FADE_MESH_RESERVE = 8
 export const TILE = 25
 // A planted tree's rank: under every thinning band, so no distance cuts it, and
 // over 0, so _goneFor reads it as the whole draw radius rather than NaN.
-const PLANT_U = 1e-9
+const PLANT_U = Math.fround(1e-9)
+// The small trees' own stream (`_smallOf`): one more seed salt beside the keep and form streams'.
+const SMALL_SEED = 0x3c6ef372
+const SMALL_CACHE = 256
+// How far a cut tree's key may sit from its resident instance, metres: the key rounds to a centimetre, the instance to a float.
+const FELL_MATCH = 0.02
 
 // Floats per trunk in `trunksInto`: [x, y, z, base trunk radius, scale, yaw, variant, stretch].
 export const TRUNK_STRIDE = 8
@@ -900,6 +906,19 @@ export class Trees {
 
     // What to CALL each variant in the cursor readout: `oak` and not `2`.
     this.variantName = bank.variants.map(treeVariantId)
+    setUnits(this.variantName.map((name, v) => ({
+      name,
+      height: this.unitHeight[v],
+      crownBase: this.unitCrownBase[v],
+      crownRadius: this.unitCrownRadius[v],
+      trunkRadius: this.unitTrunkRadius[v],
+      profile: { y: this.trunkProfile[v].y, radius: this.trunkProfile[v].radius },
+    })))
+    // Cut trees (`setFelled`): every key, and the same keys by tile so a tile with none pays no key string.
+    this.felled = new Set()
+    this.felledByTile = new Map()
+    // Small trees of tiles `smallTreeNear` has replayed, by tile key.
+    this.smallCache = new Map()
 
     // The instance pool. Every id is allocated up front and hidden; tiles take
     // from `free` and hand back on eviction. These are POOL ids and not slots in
@@ -1308,12 +1327,13 @@ export class Trees {
   }
 
   /**
-   * Stand `list` (`{ x, z, scale, sink? }`, as `plants`) until `unplant` is
+   * Stand `list` (`{ x, z, scale, sink?, look? }`, as `plants`; `look` { variant, yaw, stretch } stands the very tree that was cut) until `unplant` is
    * handed the same objects: a resident tile takes them at once, any other
    * when it grows. `pureTrunksInto` never sees them.
    */
   plant(list) {
     this._checkPlants(list)
+    for (const p of list) if (p.look && !(p.look.variant < this.variantCount)) throw new Error(`Trees: a plant's look names variant ${p.look.variant} of ${this.variantCount}`)
     if (this.loosePlanted + list.length > this.plantRoom) {
       throw new Error(`Trees: ${this.loosePlanted + list.length} planted trees, room for ${this.plantRoom}`)
     }
@@ -1357,9 +1377,13 @@ export class Trees {
   /** A plant's trunk and crown radii, top, and first bough over the ground before its sink, in metres, off the draws `_growTile` gives it. */
   plantShape(p) {
     const pr = mulberry32(tileSeed(Math.round(p.x * 64), Math.round(p.z * 64), this.seed))
-    const v = (pr() * this.variantCount) | 0
+    let v = (pr() * this.variantCount) | 0
     pr(); pr(); pr()
-    const stretch = STRETCH[0] + pr() * (STRETCH[1] - STRETCH[0])
+    let stretch = STRETCH[0] + pr() * (STRETCH[1] - STRETCH[0])
+    if (p.look) {
+      v = p.look.variant
+      stretch = p.look.stretch
+    }
     const lift = -PLACEMENT.sink * p.scale
     return {
       trunk: this.unitTrunkRadius[v] * p.scale,
@@ -1396,8 +1420,14 @@ export class Trees {
   }
 
   _checkPlants(list) {
+    for (const p of list) {
+      const l = p.look
+      if (l !== undefined && !(Number.isInteger(l.variant) && l.variant >= 0 && Number.isFinite(l.yaw) && l.stretch >= STRETCH[0] && l.stretch <= STRETCH[1])) {
+        throw new Error(`Trees: a plant's look is { variant, yaw, stretch } with the stretch in ${STRETCH}`)
+      }
+    }
     if (!Array.isArray(list) || list.some((p) => ![p.x, p.z, p.scale].every(Number.isFinite) || !(p.scale > 0) || (p.sink !== undefined && !(p.sink >= 0)))) {
-      throw new Error('Trees: plants are a list of { x, z, scale, sink? }')
+      throw new Error('Trees: plants are a list of { x, z, scale, sink?, look? }')
     }
   }
 
@@ -2107,9 +2137,9 @@ export class Trees {
 
     if (tile) {
       tile.queued = false
-      if (tile.q === q && !job.plants) return
+      if (tile.q === q && !job.plants && job.only === undefined) return
       this.regrows++
-      if (uNew < tile.u) {
+      if (uNew < tile.u && job.only === undefined) {
         this._thin(tile, (k) => tile.rank[k] < uNew)
         tile.q = q
         tile.u = uNew
@@ -2119,7 +2149,7 @@ export class Trees {
     // Candidates below uOld were already considered on an earlier pass -- either
     // they are standing or the terrain rejected them, and replaying the terrain
     // test would give the same answer for the same cost. Only the new band pays.
-    const uOld = tile ? tile.u : 0
+    const uOld = tile && job.only === undefined ? tile.u : 0
 
     const rand = mulberry32(tileSeed(tx, tz, this.seed))
     // A SECOND STREAM for the keep roll, one draw per candidate, so the first
@@ -2129,6 +2159,11 @@ export class Trees {
     // A THIRD for the stretch and the sink, two draws per candidate, on the
     // same terms.
     const formRand = mulberry32(tileSeed(tx, tz, this.seed ^ 0x7f4a7c15))
+    // A FOURTH for the small trees, three draws per candidate (`smallDraw`).
+    const smallRand = mulberry32(tileSeed(tx, tz, this.seed ^ SMALL_SEED))
+    const felledHere = this.felledByTile.get(key)
+    // `only`: a cut tree's treeKey, given back: the replay places that tree and no other.
+    const only = job.only
     // The planted trees, on a new tile or as `plant` hands them to a standing
     // one: a tile that already stands has already planted the rest, and its `n`
     // still counts them.
@@ -2169,25 +2204,33 @@ export class Trees {
       const pr = plant ? mulberry32(tileSeed(Math.round(plant.x * 64), Math.round(plant.z * 64), this.seed)) : rand
       const x = plant ? plant.x : (tx + rand()) * TILE
       const z = plant ? plant.z : (tz + rand()) * TILE
-      const variant = (pr() * this.variantCount) | 0
-      const yaw = pr() * Math.PI * 2
+      let variant = (pr() * this.variantCount) | 0
+      let yaw = pr() * Math.PI * 2
       let scale = plant ? plant.scale : SCALE[0] + rand() * (SCALE[1] - SCALE[0])
+      if (plant && plant.look) {
+        variant = plant.look.variant
+        yaw = plant.look.yaw
+      }
       const tintG = pr()
       const tintR = pr()
       const u = plant ? PLANT_U : rand()
       // One roll against the keep-probability the treeline and the biome
       // multiply into.
       const keepRoll = plant ? 0 : keepRand()
-      const stretch = STRETCH[0] + (plant ? pr() : formRand()) * (STRETCH[1] - STRETCH[0])
+      let stretch = STRETCH[0] + (plant ? pr() : formRand()) * (STRETCH[1] - STRETCH[0])
+      if (plant && plant.look) stretch = plant.look.stretch
       const sinkRoll = plant ? pr() : formRand()
+      const small = plant ? null : this._smallOf(smallRand, variant)
 
       if (!plant && (u >= uNew || u < uOld)) continue
 
       this.samples++
+      if (small) { scale = small.scale; stretch = small.stretch }
       const keep = this._stands(x, z, variant, scale, keepRoll, plant !== null)
       if (keep === 0) continue
+      if (!plant && ((felledHere !== undefined && felledHere.has(treeKey(x, z))) || (only !== undefined && treeKey(x, z) !== only))) continue
       const { h, tan } = this._site
-      scale = this._site.scale
+      scale = small ? small.scale : this._site.scale
       // The pool is sized for every tile inside the eviction radius holding its
       // full graded complement, so running dry means _poolBound is wrong or a
       // tile was leaked -- either way it must be loud, because the quiet version
@@ -2220,7 +2263,7 @@ export class Trees {
           sinkMax += (Math.max(SINK_M, hem - SHORE_SINK.hemMin) - SINK_M) * near
         }
       }
-      this.instSink[id] = plant && plant.sink !== undefined ? plant.sink : sinkMax * Math.pow(sinkRoll, sinkPow)
+      this.instSink[id] = plant && plant.sink !== undefined ? plant.sink : small ? 0 : sinkMax * Math.pow(sinkRoll, sinkPow)
       this.instYaw[id] = yaw
       // ON TOP OF THE ROCK IF THERE IS ONE UNDER THE TRUNK. Only rocks over
       // ROCK_STAND_MIN answer, so a tree is never perched on a cobble, and the
@@ -2241,7 +2284,7 @@ export class Trees {
       // wears, off the tint roll so no draw is added to the stream above.
       this.instPicture[id] = ((tintG * 4096) | 0) % CLUMP_VARIANTS
       // A plant is never a clump card: it stands alone by the thing it was planted against, and a clump card draws a stand of several.
-      this.instInWood[id] = !plant && keep >= CLUMP_MIN_KEEP ? 1 : 0
+      this.instInWood[id] = !plant && !small && keep >= CLUMP_MIN_KEEP ? 1 : 0
       const far = this._farFor(id, u, clumpTop)
       this.farTierAt[id] = far
       this._wear(id, far)
@@ -2392,23 +2435,137 @@ export class Trees {
     const key = tx * 0x10000 + tz
     for (const p of this.plants.get(key) ?? []) {
       const pr = mulberry32(tileSeed(Math.round(p.x * 64), Math.round(p.z * 64), this.seed))
-      out.push(Math.fround(p.x), Math.fround(p.z), Math.fround(this.unitTrunkRadius[(pr() * this.variantCount) | 0] * Math.fround(p.scale)))
+      const variant = p.look ? p.look.variant : (pr() * this.variantCount) | 0
+      out.push(Math.fround(p.x), Math.fround(p.z), Math.fround(this.unitTrunkRadius[variant] * Math.fround(p.scale)))
     }
+    const felledHere = this.felledByTile.get(key)
     const rand = mulberry32(tileSeed(tx, tz, this.seed))
     const keepRand = mulberry32(tileSeed(tx, tz, this.seed ^ 0x5bd1e995))
+    const smallRand = mulberry32(tileSeed(tx, tz, this.seed ^ SMALL_SEED))
     for (let k = 0; k < this.perTile; k++) {
       // `_growTile`'s draws, in its order: x, z, variant, yaw, scale, two tints, rank.
       const x = (tx + rand()) * TILE
       const z = (tz + rand()) * TILE
       const variant = (rand() * this.variantCount) | 0
       rand()
-      const scale = SCALE[0] + rand() * (SCALE[1] - SCALE[0])
+      let scale = SCALE[0] + rand() * (SCALE[1] - SCALE[0])
       rand(); rand(); rand()
+      const small = this._smallOf(smallRand, variant)
+      if (small) scale = small.scale
       if (this._stands(x, z, variant, scale, keepRand(), false) === 0) continue
+      if (felledHere !== undefined && felledHere.has(treeKey(x, z))) continue
       // Rounded as the pool's Float32Arrays round them, so a mushroom's `clumpSeed` off this trunk is the one `anchorsInto` seeds.
-      out.push(Math.fround(x), Math.fround(z), Math.fround(this.unitTrunkRadius[variant] * Math.fround(this._site.scale)))
+      out.push(Math.fround(x), Math.fround(z), Math.fround(this.unitTrunkRadius[variant] * Math.fround(small ? small.scale : this._site.scale)))
     }
     return out
+  }
+
+  /** A candidate's three draws off the small-tree stream (always taken, so the stream stays in step): its look when it is one of the one in `SMALL.odds` pines, else null. */
+  _smallOf(smallRand, variant) {
+    const roll = smallRand()
+    const hRoll = smallRand()
+    const stRoll = smallRand()
+    if (roll >= SMALL.odds || this.variantName[variant] !== 'pine') return null
+    return smallLook(variant, hRoll, STRETCH[0] + stRoll * (STRETCH[1] - STRETCH[0]))
+  }
+
+  /** Every small tree of tile (tx, tz) at full density, felled or not: { key, x, z, variant, yaw, scale, stretch, height }. Pure; replayed once per tile and cached. */
+  _smallTrees(tx, tz) {
+    const key = tx * 0x10000 + tz
+    const hit = this.smallCache.get(key)
+    if (hit) return hit
+    const out = []
+    if (!tileOutOfBounds(this.bounds, tx, tz, TILE)) {
+      const rand = mulberry32(tileSeed(tx, tz, this.seed))
+      const keepRand = mulberry32(tileSeed(tx, tz, this.seed ^ 0x5bd1e995))
+      const smallRand = mulberry32(tileSeed(tx, tz, this.seed ^ SMALL_SEED))
+      for (let k = 0; k < this.perTile; k++) {
+        const x = (tx + rand()) * TILE
+        const z = (tz + rand()) * TILE
+        const variant = (rand() * this.variantCount) | 0
+        const yaw = rand() * Math.PI * 2
+        rand(); rand(); rand(); rand()
+        const keepRoll = keepRand()
+        const small = this._smallOf(smallRand, variant)
+        if (!small || this._stands(x, z, variant, small.scale, keepRoll, false) === 0) continue
+        out.push({ key: treeKey(x, z), x, z, variant, yaw, scale: small.scale, stretch: small.stretch, height: small.height })
+      }
+    }
+    if (this.smallCache.size >= SMALL_CACHE) this.smallCache.delete(this.smallCache.keys().next().value)
+    this.smallCache.set(key, out)
+    return out
+  }
+
+  /**
+   * The nearest standing small tree within `reach` metres of (x, z), the same on every client whatever is loaded: { key, x, z, variant, yaw, scale, stretch, height, sink: 0 }, or null. Cut trees are not standing; `key` is the tree's `treeKey`.
+   */
+  smallTreeNear(x, z, reach) {
+    let best = null
+    let bestD = reach * reach
+    for (let tx = Math.floor((x - reach) / TILE); tx <= Math.floor((x + reach) / TILE); tx++) {
+      for (let tz = Math.floor((z - reach) / TILE); tz <= Math.floor((z + reach) / TILE); tz++) {
+        for (const t of this._smallTrees(tx, tz)) {
+          if (this.felled.has(t.key)) continue
+          const d = (t.x - x) ** 2 + (t.z - z) ** 2
+          if (d <= bestD) { bestD = d; best = t }
+        }
+      }
+    }
+    return best ? { ...best, sink: 0 } : null
+  }
+
+  /** The tile keys a cut tree's key is filed under: its own, and a neighbour's where the key's centimetre rounding sits on a tile edge. */
+  _felledTiles(key) {
+    const { x, z } = parseTreeKey(key)
+    const tiles = []
+    for (const dx of [-0.01, 0, 0.01]) {
+      for (const dz of [-0.01, 0, 0.01]) {
+        const tx = Math.floor((x + dx) / TILE), tz = Math.floor((z + dz) / TILE)
+        if (!tiles.some((t) => t.tx === tx && t.tz === tz)) tiles.push({ tx, tz, key: tx * 0x10000 + tz })
+      }
+    }
+    return { x, z, tiles }
+  }
+
+  /** Cut the tree `key` (a `treeKey`): gone from every tier, from collision, picks and `pureTrunksInto` now, and from every regrown tile. Already cut: no change. */
+  fell(key) {
+    if (this.felled.has(key)) return
+    const { x, z, tiles } = this._felledTiles(key)
+    this.felled.add(key)
+    for (const t of tiles) {
+      let set = this.felledByTile.get(t.key)
+      if (!set) this.felledByTile.set(t.key, (set = new Set()))
+      set.add(key)
+      const tile = this.tiles.get(t.key)
+      if (!tile) continue
+      let hit = -1, hitD = FELL_MATCH * FELL_MATCH
+      for (let k = 0; k < tile.n; k++) {
+        const id = tile.ids[k]
+        const d = (this.instX[id] - x) ** 2 + (this.instZ[id] - z) ** 2
+        if (d <= hitD) { hitD = d; hit = k }
+      }
+      if (hit >= 0) this._thin(tile, (k) => k !== hit)
+    }
+  }
+
+  /** Put the tree `key` back where it stood (it was stood up elsewhere, or the cut was undone). Not cut: no change. */
+  unfell(key) {
+    if (!this.felled.delete(key)) return
+    const { tiles } = this._felledTiles(key)
+    for (const t of tiles) {
+      const set = this.felledByTile.get(t.key)
+      set.delete(key)
+      if (set.size === 0) this.felledByTile.delete(t.key)
+      const tile = this.tiles.get(t.key)
+      if (tile) this._growTile({ key: t.key, tx: tile.tx, tz: tile.tz, q: tile.q, qc: tile.qc, only: key })
+    }
+  }
+
+  /** Make the cut trees exactly `keys`. */
+  setFelled(keys) {
+    const want = new Set(keys)
+    for (const key of [...this.felled]) if (!want.has(key)) this.unfell(key)
+    for (const key of want) this.fell(key)
   }
 
   _groundFor(x, z) {
@@ -2811,6 +2968,7 @@ export const TREE_TUNING = {
   SCALE,
   STRETCH,
   SINK_M,
+  SMALL,
   SHORE_SINK,
   CLUMP_FULL_TO,
   CLUMP_TREES,

@@ -220,7 +220,8 @@ for (const [type, list] of Object.entries(PRESETS)) {
 // --- every Tripo loader culls -------------------------------------------------
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
-const TRIPO_PATH = /creatures\/work|trees\/v9\/work|['`]creatures\//
+// creatures/skins/ holds coat pictures, no meshes.
+const TRIPO_PATH = /creatures\/work|trees\/v9\/work|['`]creatures\/(?!skins\/)/
 const srcFiles = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
   e.isDirectory() ? srcFiles(path.join(dir, e.name)) : e.name.endsWith('.js') ? [path.join(dir, e.name)] : [])
 const loaders = srcFiles(path.join(ROOT, 'src')).filter((f) => TRIPO_PATH.test(fs.readFileSync(f, 'utf8')))

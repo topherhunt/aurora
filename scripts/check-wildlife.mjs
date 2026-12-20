@@ -2542,5 +2542,16 @@ const differ = (p, q) => {
   k.dispose()
 }
 
+console.log('skins and harness hooks')
+{
+  const bad = (opt) => { try { new Wildlife(scene, height, water, { seed: 1, walk, assets: assets(), cards: new LitterCards(4096), ...opt }) } catch { return true } return false }
+  check(bad({ smallTreeNear: 5 }), 'a smallTreeNear that is not a function is refused')
+  const k = make(3)
+  check(k.smallTreeNear === null, 'no smallTreeNear means no tree behaviour')
+  check(typeof k.harnessAlong === 'function' && typeof k.reins === 'function' && typeof k.bolt === 'function', 'the harness hooks exist')
+  check(k.bolt('st:0,0:0', 0) === false, 'bolt on an animal that is not alive here answers false')
+  k.dispose()
+}
+
 console.log(failures ? `\n${failures} failing` : `\nall wildlife checks pass`)
 process.exit(failures ? 1 : 0)

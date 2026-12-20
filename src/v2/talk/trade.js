@@ -2,6 +2,7 @@
 // speaking `conv` (speak.js Conversation) and move items through `conv.ctx.pack`. Three-free.
 
 import { isNight } from './manners.js'
+import { baubleDeal } from './yule.js'
 
 export const GEMS = ['jade', 'ruby', 'sapphire', 'diamond']
 export const ORES = ['bog-iron', 'lodestone', 'firestone', 'rimesilver']
@@ -24,6 +25,7 @@ const NAME = {
   'bog-iron': ['bog iron', 'bog iron'], lodestone: ['lodestone', 'lodestones'], rimesilver: ['rimesilver', 'rimesilver'], firestone: ['firestone', 'firestone'],
   egg: ['dragon egg', 'dragon eggs'], pickaxe: ['pickaxe', 'pickaxes'], sword: ['sword', 'swords'], shield: ['shield', 'shields'], knife: ['knife', 'knives'], key: ['iron key', 'iron keys'],
   'flare-charges': ['jar of flare charges', 'jars of flare charges'],
+  bauble: ['bauble', 'baubles'], candle: ['beeswax candle', 'beeswax candles'], beehive: ['beehive', 'beehives'], bough: ['pine bough', 'pine boughs'], wreath: ['wreath', 'wreaths'],
 }
 
 /** `n` of `kind` in words: "1 ruby", "3 bog iron". */
@@ -65,14 +67,15 @@ export const wants = (mind, kind) => buys(mind).includes(kind)
 
 /**
  * Every deal `mind` offers, `{ id, take, give }`: what she hands over and what she gets, kind -> count. `stolen` is the
- * gem a thief will part with (rapport `sold` holds it once sold), or null.
+ * gem a thief will part with (rapport `sold` holds it once sold), or null; `yule` adds a leafkin's bauble for each gem.
  */
-export function deals(mind, stolen = null) {
+export function deals(mind, stolen = null, yule = false) {
   const out = []
   if (mind.kind === 'leafkin') {
     out.push({ id: 'iron:jade', take: { jade: 1 }, give: { 'bog-iron': 3 } })
     for (const g of GEMS.slice(1)) out.push({ id: `iron:${g}`, take: { [g]: 1 }, give: { 'bog-iron': 2 } })
     for (const g of GEMS) out.push({ id: `lode:${g}`, take: { [g]: 1 }, give: { lodestone: 1 } })
+    if (yule) for (const g of GEMS) out.push(baubleDeal(g))
     out.push({ id: 'iron:coin', take: { coin: 20 }, give: { 'bog-iron': 1 } }, { id: 'lode:coin', take: { coin: 100 }, give: { lodestone: 1 } })
     return out
   }
@@ -165,7 +168,7 @@ export function dealsNow(conv) {
   // Rolled by the day, not the question, or the chip she presses would name a gem the answer no longer offers.
   const stolen = stolenGem(conv.mind, conv._daily('stolen'))
   const r = conv.ctx.rapport.get(conv.mind.id)
-  return deals(conv.mind, stolen !== null && !r.sold.has(stolen) ? stolen : null)
+  return deals(conv.mind, stolen !== null && !r.sold.has(stolen) ? stolen : null, conv.ctx.yule !== null)
 }
 
 /** Menu chips of the shop and trade, first in the menu: `[topic, path]`. */

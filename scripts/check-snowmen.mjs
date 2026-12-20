@@ -31,9 +31,9 @@
 import * as THREE from 'three'
 import fs from 'node:fs'
 import {
-  Snowmen, CLIPS, PLANTED, TILE, RADIUS, DENSITY, LOD_TIERS, MAX, PUPPETS, SIZE_M, MAX_SLOPE, FOLLOW_SLOPE,
+  Snowmen, CLIPS, SNOWMAN_CLIPS, PLANTED, TILE, RADIUS, DENSITY, LOD_TIERS, MAX, PUPPETS, SIZE_M, MAX_SLOPE, FOLLOW_SLOPE,
   NOTICE_M, AWAY_M, STANDOFF_M, RESUME_M, RUN_M, FORGET_M, HOME_M, TURN_RATE, ANCHOR_S, ANCHOR_STALE_S, COWER_ACTS, WATCH_ACTS,
-  DREAD_M, DREAD_RUN_M,
+  DREAD_M, DREAD_RUN_M, ANCHOR_LEN, GEM_KINDS, GEM_RAMP_S, GIVE_AFTER_S, SPIN_S, BACK_S, HOLD_S, SPIN_ANGLE,
 } from '../src/v2/render/snowmen.js'
 import { CATCH_UP_TICKS, CHAPTER_S, TICK_HZ, TICK_S, chapterOf, tickOf } from '../src/sim/score.js'
 import { CRITTER_GLB, LOD_HYSTERESIS, critterTier, cullRange, lodReach } from '../src/v2/render/critters.js'
@@ -129,7 +129,7 @@ let biped = null
   const clips = (json.animations ?? []).map((a) => a.name)
   const human = clipNames('human', id)
   check(human.every((n) => clips.includes(n)) && clips.length === human.length, `${id}: every human clip cast for it, ${human.length} clips`, clips.join(' '))
-  check(CLIPS.every((n) => clips.includes(n)), `${id}: including every clip the layer plays`, CLIPS.join(' '))
+  check((id === 'abominable-snowman' ? SNOWMAN_CLIPS : CLIPS).every((n) => clips.includes(n)), `${id}: including every clip the layer plays`, clips.join(' '))
   const joints = new Set(json.skins?.[0]?.joints ?? [])
   check((json.animations ?? []).every((a) => a.channels.every((ch) => joints.has(ch.target.node))), `${id}: every clip channel targets a joint of the skeleton`)
   const durs = Object.fromEntries((json.animations ?? []).map((a) => [a.name, Math.max(...a.samplers.map((s) => json.accessors[s.input].max[0]))]))
@@ -366,7 +366,7 @@ const chainOf = (k, c, table, from, to) => {
   at(NOTICE_M - 1, 1, TICK)
   check(c.state === 'watch' && c.live && c.live.by === null, `just inside its shoulder at ${NOTICE_M - 1} m it notices her, and this client is its authority`)
   const owed = k.pending([])
-  check(owed.length === 1 && owed[0][0] === c.key && /^sn:-?\d+,-?\d+,\d+$/.test(c.key) && c.rec.tick * TICK_S - owed[0][1] < 2 * TICK_S && owed[0][7] === 'watch' && owed[0][8] === null && Math.abs(owed[0][9] - Math.hypot(NOTICE_M - 1, HEAD)) < 1e-9 && owed.every((a) => a.length === 12 && a[10] === SINGE.max && a[11] === null && a.every((f) => f === null || typeof f === 'string' || Number.isFinite(f))), 'and owes the room a watch anchor at once, under its key, with the nearest she has come', JSON.stringify(owed[0]))
+  check(owed.length === 1 && owed[0][0] === c.key && /^sn:-?\d+,-?\d+,\d+$/.test(c.key) && c.rec.tick * TICK_S - owed[0][1] < 2 * TICK_S && owed[0][7] === 'watch' && owed[0][8] === null && Math.abs(owed[0][9] - Math.hypot(NOTICE_M - 1, HEAD)) < 1e-9 && owed.every((a) => a.length === ANCHOR_LEN && a[10] === SINGE.max && a[11] === null && a.every((f) => f === null || typeof f === 'string' || Number.isFinite(f))), 'and owes the room a watch anchor at once, under its key, with the nearest she has come', JSON.stringify(owed[0]))
   // Noticed: it turns to her, and keeps turning to her wherever she goes.
   at(NOTICE_M - 1, 240)
   check(Math.abs(swing(c.heading, Math.atan2(0, 1))) < 1e-6, 'and four seconds later it is facing her', `${c.heading.toFixed(4)} rad`)
@@ -536,10 +536,10 @@ const chainOf = (k, c, table, from, to) => {
   for (let f = 0; f < 64; f++) frame(D.k, D.c.homeX - 20, GROUND + HEAD, D.c.homeZ, dt, [{ x: D.c.homeX + 3, y: GROUND + HEAD, z: D.c.homeZ, by: 'b' }])
   check(D.c.state === 'cower' && !D.c.live && D.k.pending([]).length === 0, 'a peer standing in its face with no anchor from their client is not noticed: only their client\'s anchor makes it theirs')
   // A live anchor a chapter old is not read; one from this chapter but past ANCHOR_STALE_S sets the resident walking home from ANCHOR_STALE_S after it, the walk since replayed.
-  const old = [D.c.key, chapterOf(D.k.t, D.c.key).start - 1, D.c.homeX + 30, GROUND, D.c.homeZ, 0, -1, 'follow', 'b', 5, SINGE.max, null]
+  const old = [D.c.key, chapterOf(D.k.t, D.c.key).start - 1, D.c.homeX + 30, GROUND, D.c.homeZ, 0, -1, 'follow', 'b', 5, SINGE.max, null, null, null, null]
   D.k.apply(old, D.k.t)
   check(D.c.state === 'cower' && !D.c.live && D.c.sx === D.c.homeX, 'a live anchor from a chapter gone is not read: the resident cowers at home')
-  const stale = [D.c.key, D.k.t - ANCHOR_STALE_S - 2, D.c.homeX + 30, GROUND, D.c.homeZ, Math.PI, -1, 'follow', 'b', 5, SINGE.max, null]
+  const stale = [D.c.key, D.k.t - ANCHOR_STALE_S - 2, D.c.homeX + 30, GROUND, D.c.homeZ, Math.PI, -1, 'follow', 'b', 5, SINGE.max, null, null, null, null]
   D.k.apply(stale, D.k.t)
   frame(D.k, D.c.homeX - 20, GROUND + HEAD, D.c.homeZ, TICK, [{ x: D.c.homeX + 33, y: GROUND + HEAD, z: D.c.homeZ, by: 'b' }])
   const walked = 30 - (D.c.sx - D.c.homeX)
@@ -600,7 +600,7 @@ const chainOf = (k, c, table, from, to) => {
   const restKnee = Math.acos(new THREE.Vector3(-0.1, 0.27, 0).normalize().dot(new THREE.Vector3(-0.1, -(LEG_HIP_Y - 0.27 - LEG_FOOT_Y), 0).normalize()))
   const identity = new THREE.Quaternion()
   const untouched = () => !c.puppet.planted && !c.puppet.ik.active && !c.puppet.ik.dirty && c.puppet.ik.legs.every((l) => l.A.quaternion.equals(identity) && l.B.quaternion.equals(identity)) && feet().every((f) => Math.abs(f.knee - restKnee) < 1e-9)
-  check([...PLANTED].sort().join() === 'beckon,cower,idle,talk-gesture,talk-nod,talk-point,talk-shrug', 'the clips whose feet stay put are the stand, the cower and every gesture -- a recoil steps a foot back, and no gait plants', [...PLANTED].join(' '))
+  check([...PLANTED].sort().join() === 'beckon,cower,idle,offer,talk-gesture,talk-nod,talk-point,talk-shrug,wave', 'the clips whose feet stay put are the stand, the cower and every gesture -- a recoil steps a foot back, and no gait plants', [...PLANTED].join(' '))
   k._play(c, 'cower', c.rec.tick, Infinity)
   over(1)
   const own = LEG_FOOT_Y * biped.height * c.k
@@ -955,6 +955,244 @@ const chainOf = (k, c, table, from, to) => {
   k.batch.visible = false
   check(k.bodies([]).length === 0, 'a hidden layer lists nobody')
   k.dispose()
+}
+
+const GEM_D = 4
+// One yeti, her head `d` m off its front (+x) and a gem held at chest height beside it; feed counts the takes.
+const gemRig = (seed = 3, d = GEM_D) => {
+  const R = lone(seed)
+  R.taken = []
+  R.hold = true
+  R.at = d
+  R.k.rollTicket = () => R.ticket ?? 7
+  R.k.feed = (l) => { R.taken.push(l); R.hold = false; return { kind: l.kind } }
+  R.gem = (kind = 'ruby') => ({ kind, x: R.c.x + R.at - 0.3, y: GROUND + 1.1, z: R.c.z, by: null })
+  R.go = (secs, bearing = 0, up = true) => {
+    for (let f = 0; f < Math.round(secs / dt); f++) {
+      R.k.lures = up && R.hold ? [{ ...R.gem(), by: null }] : []
+      R.k.t += dt
+      R.k.update(R.c.x + Math.cos(bearing) * R.at, GROUND + HEAD, R.c.z - Math.sin(bearing) * R.at, R.k.t, [], dt)
+    }
+  }
+  return R
+}
+
+// --- a gem held up, and the sleigh it buys ---------------------------------------------
+//
+// Her gem is a lure in her hand (hands.lures); the layer takes it through `feed`, as the giants do. Everything after the offer is closed-form in the offer's tick, so twins and a joiner need only its one anchor.
+{
+  check(GEM_KINDS.join() === 'jade,ruby,sapphire,diamond', 'a gem is jade, ruby, sapphire or diamond')
+
+  // Noticed from behind, where the cower ignores her.
+  const B = gemRig()
+  face(B.c, Math.PI)
+  B.go(1, 0, false)
+  check(B.c.state === 'cower', 'with no gem in her hand she behind it is nothing to it')
+  B.go(0.5, 0)
+  check(B.c.state === 'gem' && B.c.live.by === null, 'holding up a gem, from behind it, stops its cowering', B.c.state)
+  const owed = B.k.pending([])
+  check(owed.length === 1 && owed[0][7] === 'gem' && owed[0].length === ANCHOR_LEN && Number.isInteger(owed[0][12]) && owed[0][13] === null && owed[0][14] === null && JSON.stringify(owed[0]).length <= 256, 'and owes a gem anchor with its start tick, inside the 256 bytes', JSON.stringify(owed[0]))
+  B.go(5, 0)
+  check(Math.abs(swing(B.c.heading, 0)) < 1e-6 && B.c.state === 'gem', 'and in a few seconds it has turned to her, wherever she is', `${B.c.heading.toFixed(3)} rad`)
+  B.go(0.5, 0, false)
+  check(B.c.state === 'gem', 'a moment without the gem it keeps waiting')
+  B.go(3, 0, false)
+  check(B.c.state === 'watch', 'then, the gem put away, it goes back to watching her')
+  B.k.dispose()
+
+  // Fear of a lit lantern still wins.
+  const L = gemRig()
+  face(L.c, 0)
+  L.k.glow = true
+  L.go(1)
+  check(L.c.state === 'flee' && L.taken.length === 0, 'a lit lantern beats a gem: cowering, it flees')
+  L.k.dispose()
+  const L2 = gemRig()
+  face(L2.c, 0)
+  L2.go(1)
+  check(L2.c.state === 'gem', 'lantern out, the same gem holds it')
+  L2.k.glow = true
+  L2.go(0.5)
+  check(L2.c.state === 'flee', 'and a lantern lit while it is interested sends it away')
+  L2.k.dispose()
+
+  // The ramp: longer held, shorter stares, faster clips, more beckon and point.
+  const F = gemRig()
+  face(F.c, 0)
+  F.go(0.3)
+  const since = F.c.gemSince
+  const links = []
+  for (let t = since; links.length < 60;) { const g = { ...F.k._gemAt(F.c, t) }; links.push(g); t = g.end }
+  const early = links.filter((g) => (g.start - since) * TICK_S < 3), late = links.filter((g) => (g.start - since) * TICK_S >= GEM_RAMP_S)
+  const mean = (a, f) => a.reduce((x, g) => x + f(g), 0) / a.length
+  const stare = (a) => mean(a.filter((g) => g.clip === 'idle'), (g) => (g.end - g.start) * TICK_S)
+  const share = (a) => a.filter((g) => g.clip === 'beckon' || g.clip === 'talk-point').length / a.length
+  check(early.length >= 1 && late.length >= 10, 'the chain is long enough to read', `${early.length} early, ${late.length} late`)
+  check(links[0].rate === 1 || links[0].clip === 'idle', 'it starts at the clips\' own rate')
+  check(Math.max(...links.map((g) => g.rate)) > 2 && Math.max(...links.map((g) => g.rate)) <= 2.2 + 1e-9, 'which rises to more than twice that as it is held', Math.max(...links.map((g) => g.rate)).toFixed(2))
+  check(!late.some((g) => g.clip === 'idle') || stare(late) < 1, 'the stares have shortened to under a second', stare(late).toFixed(2))
+  check(share(late) > share(early) || early.length < 2, 'beckoning and pointing fill more of it', `${share(early).toFixed(2)} -> ${share(late).toFixed(2)}`)
+  const mid = (t) => F.k._gemAt(F.c, since + t * TICK_HZ).f
+  check(mid(0) === 0 && mid(GEM_RAMP_S + 30) === 1 && mid(2) < mid(6), 'the level climbs with the time held and tops out')
+  const farRig = gemRig(3, 9)
+  face(farRig.c, 0)
+  farRig.go(2)
+  const nearEager = F.c.eager
+  F.go(0.2)
+  check(F.c.eager > farRig.c.eager && farRig.c.eager >= 1, 'and the nearer she stands, the faster it plays', `${farRig.c.eager.toFixed(2)} at 9 m, ${F.c.eager.toFixed(2)} at ${GEM_D} m`)
+  farRig.k.dispose()
+  F.k.dispose()
+
+  // The offer: the feed is asked only once held long enough and in reach; then exactly three turns.
+  const G = gemRig(3, 1.5)
+  const c = G.c
+  face(c, 0)
+  G.go(GIVE_AFTER_S - 0.4)
+  check(G.taken.length === 0 && c.state === 'gem', 'a gem held in reach is not taken at once')
+  G.go(1)
+  check(G.taken.length === 1 && c.state === 'give' && c.give.by === null, 'but is taken once it has been held GIVE_AFTER_S', c.state)
+  const gaveAt = c.give.since
+  const gaveAnchor = G.k.pending([]).find((a) => a[7] === 'give')
+  check(gaveAnchor && gaveAnchor[12] === gaveAt && gaveAnchor[13] === 7 && Math.abs(gaveAnchor[14] - c.give.h0) < 1e-9 && JSON.stringify(gaveAnchor).length <= 256, 'and the give is told to the room with its tick, ticket and first heading', JSON.stringify(gaveAnchor))
+  const h0 = c.give.h0
+  check(Math.abs(swing(h0, 0)) < 0.05, 'it was facing her when it took it')
+  // Turns are counted on the unwrapped heading: it crosses facing her once per turn, and ends the spin with its back to her.
+  const spinT = SPIN_S * TICK_HZ
+  let worst = 0, prev = c.sh, crossings = 0, sleighEarly = false
+  let endH = null
+  while (tickOf(G.k.t) - gaveAt < spinT + 2) {
+    G.go(dt)
+    const t = tickOf(G.k.t) - gaveAt
+    if (t < spinT) {
+      if (Math.floor((c.sh - h0) / (2 * Math.PI)) > Math.floor((prev - h0) / (2 * Math.PI))) crossings++
+      worst = Math.max(worst, Math.abs(c.sh - prev))
+      if (G.k.carried([]).length) sleighEarly = true
+    }
+    if (t === spinT) endH = c.sh
+    prev = c.sh
+  }
+  check(crossings === 3, 'it turns round exactly three times', `${crossings}`)
+  check(Math.abs(swing(endH, h0 + Math.PI)) < 0.01, 'and the spin ends with its back to her', String(endH))
+  check(!sleighEarly && c.give !== null && c.carrying, 'with no sleigh in its hands while it spins, and one when the spin is over')
+  check(worst <= (SPIN_ANGLE / SPIN_S) * 1.6 * (1 / TICK_HZ) + 1e-9, 'smoothly, no tick more than its easing allows', `${worst.toFixed(3)} rad a tick`)
+  G.go(BACK_S + 0.5)
+  check(Math.abs(swing(c.heading, 0)) < 0.3 && c.give !== null, 'it comes back to face her', c.heading.toFixed(3))
+  const out = G.k.carried([])
+  check(out.length === 1 && out[0].key === c.key && out[0].matrix.elements.every(Number.isFinite) && out[0].length > 0.5, 'and exposes the sleigh it holds out: its world matrix and length', JSON.stringify(out.map((o) => [o.key, o.length])))
+  const m = out[0].matrix.elements
+  check(Math.hypot(m[12] - c.x, m[14] - c.z) > 0.3 && Math.hypot(m[12] - c.x, m[14] - c.z) < c.size && Math.abs(m[13] - (c.y + c.size * 0.55)) < 1e-6, 'held out in front of its chest', `${Math.hypot(m[12] - c.x, m[14] - c.z).toFixed(2)} m out`)
+  check(G.k.takeSleigh('nobody') === null, 'taking from nobody gives nothing')
+  G.k.pending([])
+  const put = G.k.takeSleigh(c.key)
+  const gaveOut = G.k.pending([])
+  check(put && Number.isFinite(put.x) && Math.abs(Math.hypot(put.x - G.k.hx, put.z - G.k.hz) - 1.2) < 1e-9 && gaveOut.length === 1 && gaveOut[0][7] === 'gave' && gaveOut[0][12] === gaveAt, 'her taking it sets it down beside her and tells the room', JSON.stringify(put))
+  check(c.give === null && !c.carrying && G.k.carried([]).length === 0 && G.k.takeSleigh(c.key) === null, 'after which it holds nothing and gives nothing a second time')
+  G.k.dispose()
+}
+
+{
+  // Sixty seconds out, it sets the sleigh on the ground itself, once, and the room's other copies stop together.
+  const G = gemRig(3, 1.5)
+  face(G.c, 0)
+  G.go(GIVE_AFTER_S + 1)
+  const at = G.c.give.since
+  const sleighs = []
+  const dropsOf = () => G.k.dropped(sleighs)
+  const stepTo = (s) => { while ((tickOf(G.k.t) - at) / TICK_HZ < s) { G.go(dt); dropsOf() } }
+  stepTo(SPIN_S + BACK_S + HOLD_S - 1)
+  check(G.c.give !== null && G.c.carrying && sleighs.length === 0, 'at 59 s of holding it still holds the sleigh out')
+  stepTo(SPIN_S + BACK_S + HOLD_S + 0.5)
+  check(G.c.give === null && sleighs.length === 1 && sleighs[0].key === G.c.key && Number.isFinite(sleighs[0].x + sleighs[0].y + sleighs[0].z + sleighs[0].yaw) && G.k.carried([]).length === 0, 'at 60 s it sets the sleigh on the ground itself, once', JSON.stringify(sleighs))
+  check(Math.abs(Math.hypot(sleighs[0].x - G.c.x, sleighs[0].z - G.c.z)) < G.c.size && sleighs[0].y === GROUND, 'in front of it, on the ground')
+  const end = G.k.pending([]).filter((a) => a[7] === 'gave')
+  check(end.length === 1 && end[0][12] === at, 'telling the room it is done')
+  G.go(5)
+  check(sleighs.length === 1 && G.k.dropped([]).length === 0, 'and drops nothing more')
+  G.k.dispose()
+}
+
+{
+  // A lantern or a drake ends a give: the sleigh is set down and it flees.
+  const G = gemRig(3, 1.5)
+  face(G.c, 0)
+  G.go(GIVE_AFTER_S + 1)
+  G.go(SPIN_S + BACK_S + 1)
+  G.k.glow = true
+  G.go(0.3)
+  const dropped = G.k.dropped([])
+  check(G.c.state === 'flee' && G.c.give === null && dropped.length === 1, 'a lantern lit while it holds the sleigh out sends it fleeing with the sleigh set down', G.c.state)
+  G.k.dispose()
+}
+
+{
+  // The room: an authority, two peer copies on other frame rates, a joiner arriving mid-give; all the same tick for tick.
+  const A = gemRig(3, 1.5)
+  const c = A.c
+  face(c, 0)
+  const mk = () => { const P = lone(3); face(P.c, 0); return P }
+  const P1 = mk(), P2 = mk(), J = mk()
+  const her = () => ({ x: c.x + 1.5, y: GROUND + HEAD, z: c.z, by: 'a' })
+  const far = (P) => [P.c.homeX - 30, GROUND + HEAD, P.c.homeZ]
+  const live = [P1, P2]
+  const step = (P, s) => { P.k.t += s; P.k.update(...far(P), P.k.t, [her()], s) }
+  const sent = []
+  let joinedAt = null
+  const same = (a, b) => a.sx === b.sx && a.sz === b.sz && a.sh === b.sh && a.state === b.state && a.clip === b.clip && a.stepStart === b.stepStart && a.carrying === b.carrying
+  let diffs = 0, compared = 0
+  const total = 14
+  while (A.k.t < T0 + total) {
+    A.go(dt)
+    for (const a of A.k.pending([])) { a[8] = 'a'; sent.push(a); for (const P of [P1, P2]) P.k.apply(a, A.k.t) }
+    for (const P of live) while (P.k.t + (P === P1 ? 1 / 32 : 1 / 64) <= A.k.t + 1e-9) step(P, P === P1 ? 1 / 32 : 1 / 64)
+    if (joinedAt === null && A.c.give && (tickOf(A.k.t) - A.c.give.since) / TICK_HZ > 6) {
+      joinedAt = A.k.t
+      J.k.t = A.k.t - 0.25
+      J.k.place(0, 0, J.k.t)
+      J.k.apply(sent[sent.length - 1], A.k.t)
+      live.push(J)
+    }
+    if (joinedAt !== null && A.k.t - joinedAt > 0.5) for (const P of live) { if (alive(P.k).find((s) => s.key === c.key).rec.tick !== A.c.rec.tick) continue; compared++; if (!same(A.c, alive(P.k).find((s) => s.key === c.key))) diffs++ }
+  }
+  check(sent.some((a) => a[7] === 'give') && joinedAt !== null, 'the authority told the room of the give, and a joiner came in mid-give')
+  const copies = live.map((P) => alive(P.k).find((s) => s.key === c.key))
+  check(diffs === 0 && compared > 0, 'two peers and a joiner stay on the authority\'s tick, pose, clip and sleigh for the whole give', `${diffs} of ${compared} frames differ`)
+  check(copies.every((p) => p.state === 'give' && p.carrying && Math.abs(swing(p.sh, 0)) < 0.2), 'each holding the sleigh out, facing her', copies.map((p) => p.state).join())
+  check(sent.every((a) => a.length === ANCHOR_LEN && JSON.stringify(a).length <= 256 && a.filter((f) => f !== null).length <= 24), 'and every anchor sent was within the wire\'s limit', `${Math.max(...sent.map((a) => JSON.stringify(a).length))} bytes`)
+  check(copies.every((p) => Math.abs(p.carry.elements[12] - A.c.carry.elements[12]) < 0.05), 'and draw it in the same place', '')
+  // A peer's take ends it for everyone.
+  P1.k.takeSleigh(c.key)
+  const gone = P1.k.pending([]).filter((a) => a[7] === 'gave')
+  for (const a of gone) { a[8] = 'b'; A.k.apply(a, A.k.t); P2.k.apply(a, A.k.t) }
+  for (const P of [A, P2]) { P.k.t += dt; P.k.update(...(P === A ? [c.x + 1.5, GROUND + HEAD, c.z] : far(P)), P.k.t, [], dt) }
+  check(gone.length === 1 && A.c.give === null && alive(P2.k).find((s) => s.key === c.key).give === null, 'a take on a peer\'s client ends the give on the authority and the others')
+  for (const P of [A, P1, P2, J]) P.k.dispose()
+}
+
+{
+  // Two players offer on the same tick: the lower ticket wins everywhere, and the loser's gem comes back.
+  const A = gemRig(3, 1.5), B = gemRig(3, 1.5)
+  A.ticket = 9
+  B.ticket = 4
+  for (const R of [A, B]) face(R.c, 0)
+  for (const R of [A, B]) R.go(GIVE_AFTER_S + 1)
+  check(A.c.state === 'give' && B.c.state === 'give' && A.c.give.since === B.c.give.since, 'both offered on the same tick')
+  const a = A.k.pending([]).filter((x) => x[7] === 'give')[0], b = B.k.pending([]).filter((x) => x[7] === 'give')[0]
+  a[8] = 'a'; b[8] = 'b'
+  A.k.apply(b, A.k.t)
+  B.k.apply(a, B.k.t)
+  const refundsA = A.k.refunded([]), refundsB = B.k.refunded([])
+  check(refundsA.length === 1 && refundsA[0].key === A.c.key && refundsA[0].kind === 'ruby' && refundsB.length === 0, 'the higher ticket loses its gem back', JSON.stringify(refundsA))
+  check(A.c.give.ticket === 4 && A.c.give.by === 'b' && B.c.give.ticket === 4 && B.c.give.by === null, 'and both copies are now giving for the winner')
+  // The earlier tick beats any ticket.
+  const C = gemRig(3, 1.5)
+  face(C.c, 0)
+  C.go(GIVE_AFTER_S + 1)
+  C.k.pending([])
+  const late = [...b]
+  late[1] += 0.5; late[12] += 10; late[13] = 0; late[8] = 'c'
+  C.k.apply(late, C.k.t)
+  check(C.c.give.by === null && C.k.refunded([]).length === 0, 'a later offer never displaces an earlier one, whatever its ticket')
+  for (const R of [A, B, C]) R.k.dispose()
 }
 
 console.log(failures ? `\n${failures} failing` : '\nall snowmen checks pass')

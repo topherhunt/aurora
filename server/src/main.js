@@ -194,7 +194,8 @@ function roomFor(name) {
     // `flames` and `mrev`: the flames lit on trees, ferns and sticks, see applyFlame; `bursts` and `brev` the cave caps' bursts, see applyBurst; `feeds` and `erev` the meals held to a player's mouth, see applyFeed.
     // `trust` and `trev`: which villager trusts which player, see applyTrust.
     // `chalk` and `krev`: the strokes drawn on cave walls, see applyChalk.
-    room = { clients: new Map(), anchorMs: Date.now(), skipHours: 0, boats: new Map(), loose: new Map(), gone: [], taken: [], rev: 0, anchors: new Map(), lured: new Map(), crev: 0, flares: [], frev: 0, recalls: [], rrev: 0, flames: [], mrev: 0, bursts: [], brev: 0, feeds: [], erev: 0, trust: new Map(), trev: 0, chalk: new Map(), krev: 0, loot: new Map(), lrev: 0 }
+    // `lasting` and `grev`: felled trees, ornaments, sleighs and the rest that outlive the moment, see applyLasting.
+    room = { clients: new Map(), anchorMs: Date.now(), skipHours: 0, boats: new Map(), loose: new Map(), gone: [], taken: [], rev: 0, anchors: new Map(), lured: new Map(), crev: 0, flares: [], frev: 0, recalls: [], rrev: 0, flames: [], mrev: 0, bursts: [], brev: 0, feeds: [], erev: 0, trust: new Map(), trev: 0, chalk: new Map(), krev: 0, lasting: new Map(), grev: 0, loot: new Map(), lrev: 0 }
     rooms.set(name, room)
   }
   return room
@@ -440,6 +441,48 @@ function chalkFor(room, client) {
     out.push(e.data)
   }
   client.seenKrev = seen
+  return out.length ? out : null
+}
+
+// LASTING THINGS (src/v2/lasting.js): [id, stamp, data], the newest stamp of an
+// id winning, `data` null once the thing is gone. The relay knows nothing of
+// the kinds. Kept for the room's life, LASTING_CAP deep, the longest untouched
+// forgotten first, and told to every other client LASTING_SEND a snapshot; each
+// client sends all it knows again on every welcome, like trust.
+const LASTING_CAP = 4096
+const LASTING_BATCH = 16
+const LASTING_SEND = 48
+const LASTING_DATA = 64
+const LASTING_JSON = 640
+// A stamp further ahead of this clock than this would win for good, so it is refused.
+const LASTING_AHEAD_MS = 3_600_000
+function validLasting(e, now) {
+  return Array.isArray(e) && e.length === 3 && typeof e[0] === 'string' && /^[a-z]:[0-9a-z_.-]{1,40}$/.test(e[0]) && Number.isInteger(e[1]) && e[1] > 0 && e[1] < now + LASTING_AHEAD_MS &&
+    (e[2] === null || (Array.isArray(e[2]) && e[2].length <= LASTING_DATA && e[2].every((v) => typeof v === 'string' || Number.isFinite(v)) && JSON.stringify(e[2]).length <= LASTING_JSON))
+}
+
+function applyLasting(room, client, list) {
+  for (const e of list) {
+    const was = room.lasting.get(e[0])
+    if (was && (e[1] < was.data[1] || (e[1] === was.data[1] && JSON.stringify(e[2]) <= JSON.stringify(was.data[2])))) continue
+    // Set anew, so the Map keeps the order of its revs.
+    room.lasting.delete(e[0])
+    room.lasting.set(e[0], { data: e, rev: ++room.grev, by: client.id })
+    if (room.lasting.size > LASTING_CAP) room.lasting.delete(room.lasting.keys().next().value)
+  }
+}
+
+/** Up to LASTING_SEND entries this client has not been told, none of them its own; null when there are none. */
+function lastingFor(room, client) {
+  if (client.seenGrev === room.grev) return null
+  const out = []
+  let seen = room.grev
+  for (const e of room.lasting.values()) {
+    if (e.rev <= client.seenGrev || e.by === client.id) continue
+    if (out.length === LASTING_SEND) { seen = e.rev - 1; break }
+    out.push(e.data)
+  }
+  client.seenGrev = seen
   return out.length ? out : null
 }
 
@@ -733,6 +776,8 @@ wss.on('connection', (ws, request) => {
     seenTrev: 0,
     // How far through the room's chalk it has been told.
     seenKrev: 0,
+    // How far through the room's lasting things it has been told.
+    seenGrev: 0,
     seenLrev: 0,
     // Who it is in this relay's log, the diag lines it has said, and the message types it has sent malformed.
     tag: '',
@@ -838,6 +883,13 @@ wss.on('connection', (ws, request) => {
       } else refuse(message.type)
       return
     }
+    if (message && message.type === 'lasting') {
+      if (Array.isArray(message.lasting) && message.lasting.length <= LASTING_BATCH && message.lasting.every((e) => validLasting(e, now))) {
+        applyLasting(room, client, message.lasting)
+        client.lastSeen = now
+      } else refuse(message.type)
+      return
+    }
     if (message && (message.type === 'anchor' || message.type === 'lured')) {
       if (applyCreature(room, client, message, now)) client.lastSeen = now
       else refuse(message.type)
@@ -917,6 +969,8 @@ setInterval(() => {
       if (trust) snapshot.trust = trust
       const chalk = chalkFor(room, client)
       if (chalk) snapshot.chalk = chalk
+      const lasting = lastingFor(room, client)
+      if (lasting) snapshot.lasting = lasting
       const loot = lootFor(room, client)
       if (loot) snapshot.loot = loot
       send(client, snapshot)

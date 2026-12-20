@@ -11,7 +11,7 @@ const check = (ok, label, detail = '') => {
 }
 
 const KEPT = ['flaregun', 'flint', 'key', 'sword', 'shield', 'pickaxe', 'knife', 'flare-charges']
-const LOOSE = ['chalk', 'coin', 'jade', 'ruby', 'sapphire', 'diamond', 'bog-iron', 'lodestone', 'rimesilver', 'firestone', 'mushroom', 'carrot', 'egg', 'fish', 'crab', 'spider', 'butterfly']
+const LOOSE = ['chalk', 'coin', 'jade', 'ruby', 'sapphire', 'diamond', 'bauble', 'bough', 'candle', 'beehive', 'wreath', 'bog-iron', 'lodestone', 'rimesilver', 'firestone', 'mushroom', 'carrot', 'egg', 'fish', 'crab', 'spider', 'butterfly']
 const wrong = [...KEPT.filter((kind) => !dropNeedsHold({ kind })), ...LOOSE.filter((kind) => dropNeedsHold({ kind }))]
 check(wrong.length === 0, 'a grip is held for the gun, the flint, keys and shop goods, and drops what the world gives at once', wrong.join(', '))
 const unsorted = Object.keys(ITEMS).filter((kind) => !KEPT.includes(kind) && !LOOSE.includes(kind))

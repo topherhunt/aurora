@@ -340,7 +340,7 @@ function rowsAt(clip, time, out) {
 // patch and all. USE_SKINNING is never defined, so skinIndex and skinWeight
 // are declared here.
 // ---------------------------------------------------------------------------
-// aClip: first row, n, duration, 1 for a one-shot. aClock: anchor second (hi, lo), clip time there, rate. aGlide: m/s and rad/s about y from aGlideAt (hi, lo).
+// aClip: first row, n, duration, 1 for a one-shot. aClock: anchor second (hi, lo), clip time there, rate. aGlide: m/s and rad/s about y from aGlideAt (hi, lo); aGlideAt.z is the coat: 0 the material's own map, n layer n-1 of its skin array (setSkins).
 const VAT_PARS = /* glsl */ `
 uniform highp sampler2D uVat;
 uniform vec2 uVatT;
@@ -349,7 +349,7 @@ attribute vec4 skinWeight;
 attribute vec4 aClip;
 attribute vec4 aClock;
 attribute vec4 aGlide;
-attribute vec2 aGlideAt;
+attribute vec3 aGlideAt;
 vec3 vatRows() {
   float t = aClock.z + aClock.w * ( ( uVatT.x - aClock.x ) + ( uVatT.y - aClock.y ) );
   t = aClip.w > 0.5 ? clamp( t, 0.0, aClip.z ) : aClip.z > 0.0 ? mod( t, aClip.z ) : 0.0;
@@ -374,6 +374,14 @@ mat4 vatGlide() {
 mat4 vatInstance;
 #define instanceMatrix vatInstance
 `
+const SKIN_MAP = /* glsl */ `
+#ifdef USE_MAP
+{
+  vec2 skinDx = dFdx( vMapUv ), skinDy = dFdy( vMapUv );
+  diffuseColor *= vSkin > 0.5 ? textureGrad( uSkins, vec3( vMapUv, vSkin - 1.0 ), skinDx, skinDy ) : textureGrad( map, vMapUv, skinDx, skinDy );
+}
+#endif
+`
 const VAT_BASE = /* glsl */ `
 vec3 vatR = vatRows();
 mat4 boneMatX = vatBone( skinIndex.x, vatR );
@@ -397,7 +405,7 @@ const VAT_SKIN = /* glsl */ `
  * (cut, side) from `aFade`. An unlit material compiles its normal chunks only
  * under USE_ENVMAP, so `lit` false fetches the bones at the skinning instead.
  */
-function vatSplice(shader, uVat, fade, lit = true) {
+function vatSplice(shader, uVat, fade, lit = true, skins = null) {
   shader.uniforms.uVat = uVat
   shader.uniforms.uVatT = uVatT
   const swap = (src, chunk, by) => {
@@ -406,11 +414,20 @@ function vatSplice(shader, uVat, fade, lit = true) {
   }
   let vs = shader.vertexShader
   vs = swap(vs, '#include <common>', `#include <common>\n${VAT_PARS}${fade ? 'attribute vec2 aFade;\nvarying vec2 vFade;\n' : ''}`)
-  vs = swap(vs, 'void main() {', 'void main() {\nvatInstance = vatGlide();')
+  vs = swap(vs, 'void main() {', `void main() {\nvatInstance = vatGlide();${skins ? '\nvSkin = aGlideAt.z;' : ''}`)
+  if (skins) vs = swap(vs, '#include <common>', '#include <common>\nflat varying float vSkin;')
   vs = swap(vs, '#include <skinbase_vertex>', lit ? VAT_BASE : '')
   vs = swap(vs, '#include <skinnormal_vertex>', lit ? VAT_NORMAL : '')
   vs = swap(vs, '#include <skinning_vertex>', (lit ? '' : VAT_BASE) + VAT_SKIN + (fade ? 'vFade = aFade;\n' : ''))
   shader.vertexShader = vs
+  if (skins) {
+    shader.uniforms.uSkins = { value: skins }
+    let fs = shader.fragmentShader
+    fs = swap(fs, '#include <common>', '#include <common>\nuniform highp sampler2DArray uSkins;\nflat varying float vSkin;')
+    // Gradients outside the branch: a derivative taken inside it is undefined.
+    fs = swap(fs, '#include <map_fragment>', SKIN_MAP)
+    shader.fragmentShader = fs
+  }
   if (fade) {
     let fs = shader.fragmentShader
     fs = swap(fs, '#include <common>', '#include <common>\nvarying vec2 vFade;')
@@ -446,15 +463,24 @@ const looks = new Map() // plain -> look
 const tintLooks = new Map() // vat -> look, the tier-tint row's
 const active = new Set()
 
+const skinArrays = new WeakMap() // plain material -> its DataArrayTexture of alternate coats
+
+/** Give the settled material `plain` a skin array (a sampler2DArray, sRGB): its baked bodies may then wear layer `puppet.skin - 1` in place of its map, in the same draw. */
+export function setSkins(plain, array) {
+  if (!array.isDataArrayTexture) throw new Error('BakedPuppet: setSkins wants a DataArrayTexture')
+  skinArrays.set(plain, array)
+  plain.needsUpdate = true
+}
+
 function twin(plain, vat, fade) {
   const m = new plain.constructor()
   m.copy(plain)
   m.color.set(0xffffff)
   m.onBeforeCompile = (shader, renderer) => {
     plain.onBeforeCompile(shader, renderer)
-    vatSplice(shader, vat.uVat, fade)
+    vatSplice(shader, vat.uVat, fade, true, skinArrays.get(plain) ?? null)
   }
-  m.customProgramCacheKey = () => `${plain.customProgramCacheKey()}|vat${fade ? '-fade' : ''}`
+  m.customProgramCacheKey = () => `${plain.customProgramCacheKey()}|vat${fade ? '-fade' : ''}${skinArrays.has(plain) ? '-skins' : ''}`
   return m
 }
 
@@ -534,7 +560,7 @@ function grow(b, cap) {
   b.clip = dyn(cap, 4)
   b.clock = dyn(cap, 4)
   b.glide = dyn(cap, 4)
-  b.glideAt = dyn(cap, 2)
+  b.glideAt = dyn(cap, 3)
   b.geometry.setAttribute('aClip', b.clip)
   b.geometry.setAttribute('aClock', b.clock)
   b.geometry.setAttribute('aGlide', b.glide)
@@ -587,7 +613,8 @@ function put(b, p, matrix, color, cut, side) {
     b.dirty |= D_COLOR
   }
   if (copyIn(b.clip, i, p._clip4, 4) | copyIn(b.clock, i, p._clock4, 4)) b.dirty |= D_CLIP
-  if (copyIn(b.glide, i, p._glide, 4) | copyIn(b.glideAt, i, p._glideAt, 2)) b.dirty |= D_GLIDE
+  p._glideAt[2] = p.skin
+  if (copyIn(b.glide, i, p._glide, 4) | copyIn(b.glideAt, i, p._glideAt, 3)) b.dirty |= D_GLIDE
   if (b.fade) {
     const fa = b.fadeAttr.array
     if (fa[i * 2] !== f32(cut) || fa[i * 2 + 1] !== f32(side)) {
@@ -812,7 +839,9 @@ export class BakedPuppet {
     this._clip4 = new Float32Array(4)
     this._clock4 = new Float32Array(4)
     this._glide = new Float32Array(4)
-    this._glideAt = new Float32Array(2)
+    this._glideAt = new Float32Array(3)
+    /** The coat: 0 the material's own map, n layer n-1 of its skin array (setSkins). */
+    this.skin = 0
     this._glideSet = -1
     this._world = new Float32Array(16)
   }

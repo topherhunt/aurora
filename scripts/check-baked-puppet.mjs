@@ -5,7 +5,7 @@
 // What can go wrong without throwing: a texture laid out one way and read another (a body drawn as a crumpled star); a sample that wraps into the next clip; a bone a layer reads that is not where the drawn body has it (a saddle or a grip off the animal); a fade or tint drawn through the wrong batch; a puppet that never leaves the active set.
 
 import * as THREE from 'three'
-import { BakedPuppet, GLIDE_S, advanceBakedClock, bakedBatches, bakedRoot, cullBakedTo, flushBaked, makePuppet, puppetMode, rollTint, setPuppetMode, solverStub, tintFor, tintRange } from '../src/v2/render/baked-puppet.js'
+import { BakedPuppet, GLIDE_S, advanceBakedClock, bakedBatches, bakedRoot, cullBakedTo, flushBaked, makePuppet, puppetMode, rollTint, setPuppetMode, setSkins, solverStub, tintFor, tintRange } from '../src/v2/render/baked-puppet.js'
 import { Puppet, makePuppetMaterials, makeSettledMaterial, poseSphere } from '../src/v2/render/puppet.js'
 import { TIER_TINTS, setTierTint } from '../src/v2/render/critters.js'
 import { mulberry32 } from '../src/sim/mathx.js'
@@ -443,6 +443,33 @@ console.log('the strider clips')
   check(track(paddle, 'Neck').values.join() === clips[1].tracks[0].values.join(), 'and keeps the idle\'s own track on the bones it leaves alone')
   const p = new BakedPuppet({ ...asset, root: hips, skeleton, clips: out, legs: bird.legs, tiers: asset.tiers.map((g) => g.clone()) }, mats())
   check(!throws(() => { p.play('paddle'); p.play('fidget') }), 'a baked body plays both')
+}
+
+console.log('the skins')
+{
+  setPuppetMode('baked')
+  const sk = makeSettledMaterial('check-skin')
+  const arr = new THREE.DataArrayTexture(new Uint8Array(4 * 4 * 4 * 3), 4, 4, 3)
+  check(throws(() => setSkins(sk, new THREE.Texture())), 'a skin set must be an array texture')
+  const mk = (s) => { const p = new BakedPuppet(asset, makePuppetMaterials('check-skin', sk)); p.skin = s; scene.add(p.group); p.show(0, 0); return p }
+  const plainOnly = mk(0)
+  flushBaked()
+  const n0 = bakedRoot.children.filter((m) => m.visible).length
+  setSkins(sk, arr)
+  const ps = [mk(1), mk(2), mk(3)]
+  flushBaked()
+  const live = bakedBatches().filter((x) => x.mesh.material.customProgramCacheKey().startsWith('check-skin'))
+  check(live.length === n0 && live.length > 0, 'four skins on one body share the plain\'s draw, no batch per skin', `${live.length} batches`)
+  const m = live[0].mesh
+  check(m.geometry.getAttribute('aGlideAt').itemSize === 3, 'the skin rides aGlideAt.z, no attribute added')
+  const rows = Array.from(m.geometry.getAttribute('aGlideAt').array)
+  const zs = [...new Set(Array.from({ length: live[0].n }, (_, i) => rows[i * 3 + 2]))].sort()
+  check(zs.join() === '0,1,2,3', 'each instance carries its own layer', zs.join())
+  const sh = { vertexShader: THREE.ShaderLib.lambert.vertexShader, fragmentShader: THREE.ShaderLib.lambert.fragmentShader, uniforms: {} }
+  m.material.onBeforeCompile(sh)
+  check(/sampler2DArray uSkins/.test(sh.fragmentShader) && /vSkin/.test(sh.vertexShader) && sh.uniforms.uSkins.value === arr, 'the program samples the array by the instance\'s layer')
+  check(m.material.customProgramCacheKey().endsWith('-skins'), 'and its program key says it has skins')
+  void plainOnly; void ps
 }
 
 if (failures) { console.log(`\n${failures} FAILED`); process.exit(1) }

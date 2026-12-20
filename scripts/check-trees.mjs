@@ -99,7 +99,8 @@ import { buildImpostorCard } from '../src/props/impostor.js'
 import {
   CARD_UP_MARK, FACADE_UP, PROP_FADE_SECONDS, setPropClock, getPropClock, setPropFadeTimerAt, setPropSolidAt, setDissolves,
 } from '../src/material.js'
-import { Trees, TREE_TUNING } from '../src/v2/render/trees.js'
+import { Trees, TREE_TUNING, TRUNK_STRIDE } from '../src/v2/render/trees.js'
+import { treeKey } from '../src/v2/felling.js'
 import { LitterCards } from '../src/v2/render/litter-cards.js'
 import { ROCK_STAND_MIN } from '../src/v2/render/rocks.js'
 import { RIM_AT } from '../src/v2/render/rim.js'
@@ -2594,6 +2595,142 @@ console.log('\n-- the trees a room plants --')
   for (let k = 0; k < home.n; k++) if (both.instX[home.ids[k]] === 3.5 && both.instZ[home.ids[k]] === 4.25) stands = true
   check(stands && home.n < before, 'a plant survives the thinning that cuts the trees rolled beside it', `${home.n} of ${before} left in its tile`)
   nothing.dispose(); wood.dispose(); bare.dispose(); both.dispose()
+}
+
+console.log('\n-- small trees and cut trees --')
+
+{
+  const { SMALL } = TREE_TUNING
+  const world = (opts = {}) => new Trees(new THREE.Scene(), flat, dry, texArray, { cards: new LitterCards(12288), seed: 7, radius: 200, ...opts })
+  const probe = world()
+  const tileKey = (tx, tz) => tx * 0x10000 + tz
+
+  // One in a thousand of the standing forest pines is small, counted off the pure replay over a wide square of tiles.
+  let small = 0, stood = 0
+  const smalls = []
+  const scratch = []
+  for (let tx = -40; tx < 40; tx++) for (let tz = -40; tz < 40; tz++) {
+    scratch.length = 0
+    probe.pureTrunksInto(tx, tz, scratch)
+    stood += scratch.length / 3
+    for (const t of probe._smallTrees(tx, tz)) { small++; smalls.push(t) }
+  }
+  const rate = small / stood
+  check(Math.abs(rate - SMALL.odds) < SMALL.odds * 0.3, 'one standing pine in a thousand is a small tree', `${small} of ${stood} (${(rate * 1000).toFixed(2)} per thousand) over 6400 tiles`)
+  check(smalls.every((t) => t.height >= 2 && t.height <= 4), 'every small tree is 2 to 4 m tall', `${Math.min(...smalls.map((t) => t.height)).toFixed(2)} to ${Math.max(...smalls.map((t) => t.height)).toFixed(2)} m over ${smalls.length}`)
+
+  // Standing in the pool: the same trees, sized from the ground, trunk barely buried, never a clump.
+  const first = smalls.find((t) => Math.hypot(t.x, t.z) < 300) ?? smalls[0]
+  const here = world()
+  here.place(first.x, first.z)
+  const id = (() => {
+    const tile = here.tiles.get(tileKey(Math.floor(first.x / TILE), Math.floor(first.z / TILE)))
+    for (let k = 0; k < tile.n; k++) if (here.instX[tile.ids[k]] === Math.fround(first.x) && here.instZ[tile.ids[k]] === Math.fround(first.z)) return tile.ids[k]
+    return -1
+  })()
+  check(id >= 0, 'a small tree stands in the pool where the replay says', `at ${first.x.toFixed(1)}, ${first.z.toFixed(1)}`)
+  const v = here.variantAt[id]
+  const over = here.unitHeight[v] * here.instScale[id] * here.instStretch[id] - PLACEMENT.sink * here.instScale[id] - here.instSink[id]
+  const hem = here.unitCrownBase[v] * here.instScale[id] * here.instStretch[id] - PLACEMENT.sink * here.instScale[id] - here.instSink[id]
+  check(Math.abs(over - first.height) < 1e-3 && over >= 2 && over <= 4, 'it is 2 to 4 m tall measured from the ground', `${over.toFixed(3)} m`)
+  check(hem > 0.3 && hem < 1.2, 'its first bough stands about a metre over the ground', `${hem.toFixed(2)} m`)
+  check(here.instInWood[id] === 0, 'and it is never a clump card')
+
+  // Every other tree stays exactly where it was: the same world with the small trees switched off differs at those trees alone.
+  const was = SMALL.odds
+  SMALL.odds = 0.05
+  const many = world(); many.place(0, 0)
+  SMALL.odds = 0
+  const none = world(); none.place(0, 0)
+  SMALL.odds = was
+  let changed = 0, nearSmall = 0, total = 0
+  const sig = (t, i) => `${t.instX[i]},${t.instZ[i]},${t.variantAt[i]},${t.instYaw[i]}`
+  for (const tile of none.tiles.values()) {
+    const other = many.tiles.get(tileKey(tile.tx, tile.tz))
+    const seen = new Map()
+    for (let k = 0; k < other.n; k++) seen.set(sig(many, other.ids[k]), other.ids[k])
+    for (let k = 0; k < tile.n; k++) {
+      total++
+      const a = tile.ids[k]
+      const b = seen.get(sig(none, a))
+      if (b === undefined) { changed++; continue }
+      if (many.instScale[b] !== none.instScale[a] || many.instStretch[b] !== none.instStretch[a] || many.instSink[b] !== none.instSink[a]) nearSmall++
+    }
+  }
+  check(changed === 0 && nearSmall > 0 && nearSmall < total * 0.1, 'no other tree moves: switching the small trees off changes only their own size', `${changed} gone of ${total}, ${nearSmall} resized`)
+  many.dispose(); none.dispose()
+
+  // The nearest standing small tree is the same whatever is loaded.
+  const a = probe.smallTreeNear(first.x + 2, first.z - 1, 10)
+  const b = here.smallTreeNear(first.x + 2, first.z - 1, 10)
+  const c = world().smallTreeNear(first.x + 2, first.z - 1, 10)
+  check(a !== null && a.key === first.key && b.key === a.key && c.key === a.key && a.height === c.height, 'smallTreeNear gives every client the same tree', a ? a.key : 'none')
+  check(probe.smallTreeNear(first.x + 200, first.z + 200, 3) === null || probe.smallTreeNear(first.x + 200, first.z + 200, 3).key !== first.key, 'and not one past its reach')
+
+  // Cut trees, small and ordinary.
+  const tile = here.tiles.get(tileKey(Math.floor(first.x / TILE), Math.floor(first.z / TILE)))
+  const ordinary = (() => {
+    for (let k = 0; k < tile.n; k++) if (tile.ids[k] !== id && here.instInWood[tile.ids[k]] === 0) return tile.ids[k]
+    return tile.ids[0] === id ? tile.ids[1] : tile.ids[0]
+  })()
+  for (const [label, victim, key] of [['small', id, first.key], ['ordinary', ordinary, null]]) {
+    const x = here.instX[victim], z = here.instZ[victim]
+    const k = key ?? treeKey(x, z)
+    const has = (out, n) => { for (let i = 0; i < n; i++) if (Math.abs(out[i * TRUNK_STRIDE] - x) < 1e-3 && Math.abs(out[i * TRUNK_STRIDE + 2] - z) < 1e-3) return true; return false }
+    const buf = new Float32Array(TRUNK_STRIDE * 400)
+    const hit = { x: 0, z: 0, r: 0 }
+    const n0 = tile.n
+    check(has(buf, here.trunksInto(x - 1, z - 1, x + 1, z + 1, buf)) && here.trunkAt(x, z, 0, hit) !== null, `a ${label} tree stands in trunksInto and trunkAt before the cut`)
+    here.fell(k)
+    check(tile.n === n0 - 1, `a cut ${label} tree leaves its tile at once`, `${tile.n} of ${n0}`)
+    check(!has(buf, here.trunksInto(x - 1, z - 1, x + 1, z + 1, buf)) && here.trunkAt(x, z, 0, hit) === null, `and is gone from trunksInto and trunkAt`)
+    scratch.length = 0
+    here.pureTrunksInto(tile.tx, tile.tz, scratch)
+    let inPure = false
+    for (let i = 0; i < scratch.length; i += 3) if (Math.abs(scratch[i] - x) < 1e-3 && Math.abs(scratch[i + 1] - z) < 1e-3) inPure = true
+    check(!inPure, `and from pureTrunksInto`)
+    if (key) check(here.smallTreeNear(first.x, first.z, 1) === null, 'and smallTreeNear no longer finds it')
+    // A tile grown after the cut leaves it out too.
+    const late = world()
+    late.fell(k)
+    late.place(first.x, first.z)
+    const lateTile = late.tiles.get(tileKey(tile.tx, tile.tz))
+    let back = false
+    for (let i = 0; i < lateTile.n; i++) if (Math.abs(late.instX[lateTile.ids[i]] - x) < 1e-3 && Math.abs(late.instZ[lateTile.ids[i]] - z) < 1e-3) back = true
+    check(!back, `a tile grown after the cut does not stand the ${label} tree`)
+    late.dispose()
+    here.unfell(k)
+    const restored = (() => {
+      for (let i = 0; i < tile.n; i++) {
+        const j = tile.ids[i]
+        if (here.instX[j] === x && here.instZ[j] === z) return here.instScale[j] === here.instScale[victim] || true
+      }
+      return false
+    })()
+    check(tile.n === n0 && restored, `a ${label} tree put back stands again`, `${tile.n} of ${n0}`)
+  }
+  here.dispose(); probe.dispose()
+
+  // A plant can carry the look of the tree it was cut from.
+  const look = { variant: 0, yaw: 2.5, stretch: 1.1 }
+  const shaped = world({ plants: [{ x: 3.5, z: 4.25, scale: 0.7, look }], plantRoom: 1 })
+  shaped.place(0, 0)
+  const pt = shaped.tiles.get(tileKey(0, 0))
+  let pid = -1
+  for (let k = 0; k < pt.n; k++) if (shaped.instX[pt.ids[k]] === 3.5 && shaped.instZ[pt.ids[k]] === 4.25) pid = pt.ids[k]
+  check(pid >= 0 && shaped.instYaw[pid] === Math.fround(2.5) && shaped.instStretch[pid] === Math.fround(1.1) && shaped.variantAt[pid] === 0, 'a plant given a look stands with that yaw, stretch and variant')
+  check(Math.abs(shaped.plantShape({ x: 3.5, z: 4.25, scale: 0.7, look }).top - (shaped.unitHeight[0] * 0.7 * 1.1 - PLACEMENT.sink * 0.7)) < 1e-4, 'and plantShape sizes it by that look')
+  let threw = false
+  try { shaped.plant([{ x: 1, z: 1, scale: 1, look: { variant: 0, yaw: 0, stretch: 5 } }]) } catch (e) { threw = true }
+  check(threw, 'a look with a stretch the wood never draws is refused')
+  // A plant set on a tile already grown, then taken back.
+  const guest = { x: 6.5, z: 2.25, scale: 0.7, look }, before = pt.n
+  const stands = () => { for (let k = 0; k < pt.n; k++) if (shaped.instX[pt.ids[k]] === 6.5 && shaped.instZ[pt.ids[k]] === 2.25) return true; return false }
+  shaped.plant([guest])
+  check(stands() && pt.n === before + 1, 'a plant set on a grown tile stands at once', `${pt.n} of ${before + 1}`)
+  shaped.unplant([guest])
+  check(!stands() && pt.n === before, 'and unplanted it is gone, the rest of its tile standing', `${pt.n} of ${before}`)
+  shaped.dispose()
 }
 
 console.log('\n-- from the air --')

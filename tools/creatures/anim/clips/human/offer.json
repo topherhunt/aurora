@@ -1,0 +1,15 @@
+{
+  "kind": "pose",
+  "note": "Holding a big load out in front at waist height: both arms forward with the forearms level and a hand on either side of it, dead still because the runtime draws the load at one fixed place, while the head goes from the load to whoever it is for, twice. The yeti with the sleigh it made.",
+  "cast": ["abominable-snowman"],
+  "samples": 30,
+  "crouch": 0.045,
+  "limits": {"fold": 2.4},
+  "keys": [
+    {"t": 0.0, "pose": {"spine": {"pitch": 0.03}, "head": {"pitch": -0.02}, "arms": {"both": {"raise": 0.75, "spread": 0.02, "twist": 0.2, "elbow": 0.75, "wristPitch": -0.2, "curl": 0.35}}}},
+    {"t": 0.8, "pose": {"spine": {"pitch": 0.03}, "head": {"pitch": 0.24}, "arms": {"both": {"raise": 0.75, "spread": 0.02, "twist": 0.2, "elbow": 0.75, "wristPitch": -0.2, "curl": 0.35}}}},
+    {"t": 1.5, "pose": {"spine": {"pitch": 0.03}, "head": {"pitch": -0.06, "roll": 0.12}, "arms": {"both": {"raise": 0.75, "spread": 0.02, "twist": 0.2, "elbow": 0.75, "wristPitch": -0.2, "curl": 0.35}}}},
+    {"t": 2.2, "pose": {"spine": {"pitch": 0.03}, "head": {"pitch": 0.2}, "arms": {"both": {"raise": 0.75, "spread": 0.02, "twist": 0.2, "elbow": 0.75, "wristPitch": -0.2, "curl": 0.35}}}},
+    {"t": 3.0, "pose": {"spine": {"pitch": 0.03}, "head": {"pitch": -0.02}, "arms": {"both": {"raise": 0.75, "spread": 0.02, "twist": 0.2, "elbow": 0.75, "wristPitch": -0.2, "curl": 0.35}}}}
+  ]
+}

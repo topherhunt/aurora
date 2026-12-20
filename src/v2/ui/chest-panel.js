@@ -56,7 +56,7 @@ export function outOfChest(s, j) {
 export function chestCells(small, backpackSlots, backpackCols) {
   const P = CHEST_PANEL, cells = []
   const left = backpackCols * P.slot, top = P.pad + P.title
-  small.forEach((kind, c) => cells.push({ area: 'purse', kind, side: P.purse - 0.008, x: P.pad + (left / small.length) * (c + 0.5), y: top + P.purse / 2 }))
+  small.forEach((kind, c) => cells.push({ area: 'purse', kind, side: Math.min(P.purse, left / small.length) - 0.008, x: P.pad + (left / small.length) * (c + 0.5), y: top + P.purse / 2 }))
   for (let i = 0; i < backpackSlots; i++) cells.push({ area: 'pack', i, side: P.slot - 0.01, x: P.pad + (i % backpackCols + 0.5) * P.slot, y: top + P.purse + 0.03 + (Math.floor(i / backpackCols) + 0.5) * P.slot })
   const x0 = P.pad + left + P.split
   for (let j = 0; j < CHEST_SLOTS; j++) cells.push({ area: 'chest', i: j, side: P.cell - 0.008, x: x0 + (j % CHEST.cols + 0.5) * P.cell, y: top + (Math.floor(j / CHEST.cols) + 0.5) * P.cell })

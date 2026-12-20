@@ -17,6 +17,7 @@ import { Voices } from './audio/voices.js'
 import { aimedAt } from './talk/aim.js'
 import { jeer, swordWarning } from './talk/armed.js'
 import { mealLine } from './talk/meal.js'
+import { remark, yuleState } from './talk/yule.js'
 import { DialogPanel } from './ui/dialog-panel.js'
 import { roadHail } from './talk/road.js'
 import { ghostSays } from './talk/ghost.js'
@@ -57,9 +58,10 @@ export class Conversations {
    * SoundEngine once it is open, else null. `pack` is what she carries (main.js),
    * `roosts` the dragon roosts or null in a village (the deer town stands near one), and `wrongs` the glade she wronged:
    * `{ wronged(): boolean, witness(): villager id or null }`. `heard(p)` puts a point {x, y, z} where her ears hear it, in place.
-   * `hideouts` each town's (quests.js hideouts), or null in a village. `castle()` is the castle folk (render/castle-folk.js) or null.
+   * `hideouts` each town's (quests.js hideouts), or null in a village. `castle()` is the castle folk (render/castle-folk.js) or null. `yule(town)` is talk/yule.js's state for town index `town` (null for a village), or null out of season.
    */
-  constructor(scene, { seed, towns, townsfolk, villagers, villageSeed, known, rapport, log, upload, engine, pack, roosts, wrongs, heard, hideouts, castle }) {
+  constructor(scene, { seed, towns, townsfolk, villagers, villageSeed, known, rapport, log, upload, engine, pack, roosts, wrongs, heard, hideouts, castle, yule = () => null }) {
+    this.yuleState = yule
     this.world = new TalkWorld(seed, towns)
     if (hideouts !== null) this.world.seatHideouts(hideouts)
     this.pack = pack
@@ -157,8 +159,20 @@ export class Conversations {
     return {
       world: this.world, rapport: this.rapport, quests: this.quests, log: this.log, epoch, from: { x: p.c.pose.x, z: p.c.pose.z }, hour: this.hour, known: this.known,
       pack: this.pack, wants, inWorkshop: mind !== null && this._inWorkshop(p, mind), inShop: mind !== null && this._inShop(p, mind), armed: p.kind === 'town' && this.pack.holds('sword'),
-      wronged: leaf && this.wrongs.wronged(), witness: leaf && witness !== null ? this.village[witness].id : null, trip: p.kind === 'town' || p.kind === 'road' ? p.trip : null,
+      yule: this._yule(p), wronged: leaf && this.wrongs.wronged(), witness: leaf && witness !== null ? this.village[witness].id : null, trip: p.kind === 'town' || p.kind === 'road' ? p.trip : null,
     }
+  }
+
+  /** The Yule state this talk reads: the town's in season, else null. */
+  _yule(p) {
+    const st = this.yuleState(p.kind === 'town' ? p.t : null)
+    return st !== null && st.season ? yuleState(st) : null
+  }
+
+  /** Townsperson `id` of alive town `t` says Yule remark `kind` (talk/yule.js REMARKS) unasked, in their own voice, worded by `roll` 0..1; nothing when they are not drawn near. */
+  yuleRemark(kind, t, id, head, roll) {
+    const p = this._townsperson(t, id)
+    if (p !== null) this._remark(p, remark(kind, roll), head)
   }
 
   /** The quests live now, rolled afresh each epoch but for a missing child she has taken on and not seen home: that one stays until she has. Returns the epoch. */

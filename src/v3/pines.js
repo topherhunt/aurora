@@ -3,7 +3,7 @@ import { buildTreeBank, bakeTreeImpostors, treeImpostorLayers } from '../props/t
 import { createPropMaterial } from '../material.js'
 
 // ---------------------------------------------------------------------------
-// A yardstick for /terrain-v3: the game's pine, one in every SPACING-metre cell of a grid over the whole island, standing anywhere in its cell, so the ground's size can be read against a thing whose size is known. Not the forest -- no scatter, no thinning, no rim fade -- just the bank's three tiers handed out by distance and cut dead at CULL.
+// A yardstick for /terrain-v3: the game's pine, one in every SPACING-metre cell of a grid over the whole island, standing anywhere in its cell, so the ground's size can be read against a thing whose size is known. Not the forest -- no scatter, no thinning, no rim fade -- just three of the bank's tiers handed out by distance and cut dead at CULL.
 // ---------------------------------------------------------------------------
 
 /** A cell's own random in -1..1, the same every time it is asked. */
@@ -36,7 +36,8 @@ export class Pines {
     this.textureArray = textureArray
 
     const bank = buildTreeBank({ billboard: true })
-    if (bank.tiers.length !== 3) throw new Error(`Pines: the bank has ${bank.tiers.length} tiers, wanted LOD0, LOD1 and the card`)
+    if (bank.tiers.length !== 4) throw new Error(`Pines: the bank has ${bank.tiers.length} tiers, wanted LOD0, LOD1, the solid boughs and the card`)
+    const tiers = [bank.tiers[0], bank.tiers[1], bank.tiers[3]]
     const measured = bank.tiers[0].geometries[0].userData.tree.height
     if (!(measured > 0)) throw new Error(`Pines: the pine measures ${measured} m tall`)
     this.scale = PINES.height / measured
@@ -50,7 +51,7 @@ export class Pines {
     // Every grid point inside the cull disc, with a ring to spare, fits each tier: the meshes are sized once and never grow.
     const across = 2 * Math.ceil(PINES.cull / PINES.spacing) + 2
     this.capacity = across * across
-    this.meshes = bank.tiers.map((tier, t) => {
+    this.meshes = tiers.map((tier, t) => {
       const mesh = new THREE.InstancedMesh(tier.geometries[0], this.material, this.capacity)
       mesh.name = `v3-pines-lod${t}`
       mesh.count = 0

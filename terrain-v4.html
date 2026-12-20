@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Aurora -- terrain v4</title>
+    <style>
+      :root { --panel: rgba(8,14,26,.88); --edge: #2b4a72; --ink: #cfe3ff; --dim: #8fa5c6; --on: #2f5f9c; --bad: #d98c8c; }
+      * { box-sizing: border-box; }
+      html, body { height: 100%; }
+      body { margin: 0; overflow: hidden; background: #05080f; color: var(--ink); font: 13px/1.45 system-ui, sans-serif; }
+      canvas { display: block; }
+      #stage { position: absolute; inset: 0; }
+      #hint { position: absolute; left: 12px; top: 10px; color: #dbe8ff; pointer-events: none; text-shadow: 0 1px 3px #000; }
+      #boot { position: absolute; inset: 0; display: grid; place-items: center; background: #05080f; color: var(--dim); transition: opacity .3s; z-index: 5; padding: 20px; }
+      #boot.gone { opacity: 0; pointer-events: none; }
+      #boot pre { white-space: pre-wrap; max-width: 80ch; margin: 0; }
+      #boot pre.bad { color: var(--bad); }
+      #panel { position: absolute; right: 8px; top: 8px; z-index: 10; width: 232px; max-height: calc(100% - 16px); overflow-y: auto; background: var(--panel); border: 1px solid var(--edge); border-radius: 6px; padding: 9px 10px; }
+      #panel > * + * { margin-top: 9px; }
+      .col { display: flex; flex-direction: column; gap: 3px; }
+      .row { display: flex; gap: 4px; }
+      button, input[type=number] { font: inherit; color: var(--ink); background: #0e1726; border: 1px solid var(--edge); border-radius: 4px; padding: 5px 8px; }
+      button { cursor: pointer; text-align: left; flex: 1 1 auto; }
+      button:hover { background: #17263c; }
+      button.on { background: var(--on); color: #fff; }
+      button:disabled { opacity: .5; cursor: default; }
+      input[type=number] { width: 74px; }
+      kbd { font: inherit; color: var(--dim); float: right; }
+      button.on kbd { color: #d4e4fb; }
+      label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+      table { width: 100%; border-collapse: collapse; }
+      td { padding: 0; vertical-align: baseline; }
+      td.k { color: var(--dim); white-space: nowrap; }
+      td.n { text-align: right; font-variant-numeric: tabular-nums; }
+      #legend { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 8px; }
+      #legend[hidden] { display: none; }
+      #legend span { display: flex; align-items: center; gap: 6px; }
+    </style>
+  </head>
+  <body>
+    <div id="stage">
+      <div id="hint">click to look &middot; WASD to move &middot; space to fly and climb, shift to sink &middot; double-tap space to land &middot; Esc frees the mouse</div>
+      <div id="boot"><pre id="bootlog">Loading the island&hellip;</pre></div>
+    </div>
+    <div id="panel">
+      <div id="layers" class="col"></div>
+      <button id="graph" class="qa-graph" style="width: 100%">Show Graph<kbd>G</kbd></button>
+      <div id="legend" hidden></div>
+      <button id="copy" class="qa-copy" style="width: 100%"><span>Copy coords</span><kbd>C</kbd></button>
+      <table id="readout" class="qa-readout"></table>
+      <label><input type="checkbox" id="trees" checked /> a 9 m pine every 50 m, for scale</label>
+      <form id="seeds" class="row">
+        <input type="number" id="seed" class="qa-seed" min="1" step="1" aria-label="Seed" />
+        <button class="qa-generate" title="Generates another island here in the browser. The baked one is not changed.">Try this seed</button>
+      </form>
+    </div>
+    <script type="module" src="/src/v4/main.js"></script>
+  </body>
+</html>

@@ -1,0 +1,231 @@
+// Yule checks (design/50-christmas.md): the season, the townsfolk's talk at each stage, the door wreaths and the tree's helpers.
+import { readFileSync } from 'node:fs'
+import { SEED } from '../src/v2/config.js'
+import { Heightmap } from '../src/v2/height/heightmap.js'
+import { V2Height } from '../src/v2/height/field.js'
+import { RELIEF_SHIPPED } from '../src/v2/height/relief.js'
+import { Layers } from '../src/v2/layers/layers.js'
+import { planTowns } from '../src/v2/layers/towns.js'
+import { villageMinds } from '../src/v2/talk/mind.js'
+import { TalkWorld } from '../src/v2/talk/world.js'
+import { Rapport } from '../src/v2/talk/rapport.js'
+import { QuestLog, questsFor, hideouts } from '../src/v2/talk/quests.js'
+import { Conversation } from '../src/v2/talk/speak.js'
+import { fits } from '../src/v2/talk/caption.js'
+import { ITEMS } from '../src/v2/items.js'
+import { ADVICE, GENERAL, REMARKS, inSeason, yuleState, treeStage, stagesNow, stageFor, knows, remark, admiration, wreathGoal, baubleDeal } from '../src/v2/talk/yule.js'
+import { BOUGHS_PER_WREATH, VARIANTS, WREATH, canMake, doorFor, hangPlace, parseWreathId, variantFor, wreathData, wreathId } from '../src/v2/wreaths-door.js'
+import { HELP, chooseHelpers, helpersNeeded } from '../src/v2/town-help.js'
+
+let failures = 0
+const check = (ok, label, detail = '') => {
+  if (!ok) failures++
+  console.log(`${ok ? '  ok  ' : ' FAIL '} ${label}${detail ? `   ${detail}` : ''}`)
+}
+const throws = (fn) => { try { fn(); return false } catch { return true } }
+
+const root = new URL('../public/world/', import.meta.url)
+const hm = await Heightmap.read({ path: new URL('height.png', root), metaPath: new URL('height.json', root) })
+const layers = Layers.deserialize(JSON.parse(readFileSync(new URL('layers.json', root), 'utf8')))
+const field = new V2Height({ heightmap: hm, layers: new Layers(), seed: SEED, relief: RELIEF_SHIPPED })
+field.setLayers(layers)
+const { towns } = planTowns({ ground: (x, z) => hm.sample(x, z), surface: (x, z) => field.heightAt(x, z), layers, seed: SEED, keepClear: [{ x: -320, z: 1367, r: 0 }] })
+
+const world = new TalkWorld(SEED, towns)
+// Stand-in hideouts: a cave mouth 300 m off each town but the last, which has none, and a castle by the first.
+const fakeCaves = towns.slice(0, -1).map((t, i) => ({ system: i, mouth: i, x: t.x + 300 * Math.sin(i * 2.4), z: t.z - 300 * Math.cos(i * 2.4) }))
+const fakeKeeps = [{ site: 'k0', x: towns[0].x + 200, z: towns[0].z }]
+world.seatHideouts(hideouts(towns, fakeCaves, fakeKeeps))
+const EPOCH = 7
+const quests = questsFor(world, EPOCH)
+// A pack in the shape main.js's has: `have` counts by kind, `slots` the large slots in all. Like main.js's it throws on a
+// kind it cannot hold: the items, plus the roosts' eggs.
+const PACKABLE = new Set([...Object.keys(ITEMS), 'egg'])
+const LARGE_KINDS = new Set([...PACKABLE].filter((k) => k === 'egg' || !ITEMS[k].small))
+const stubPack = (have = {}, slots = 12) => {
+  const n = { ...have }
+  const known = (k) => { if (!PACKABLE.has(k)) throw new Error(`pack: no item ${k}`); return k }
+  for (const k of Object.keys(n)) known(k)
+  const used = () => Object.entries(n).filter(([k]) => LARGE_KINDS.has(k)).reduce((a, [, c]) => a + c, 0)
+  return {
+    n,
+    count: (k) => n[known(k)] ?? 0,
+    freeLarge: () => slots - used(),
+    held: () => null,
+    add(k, c = 1) { if (LARGE_KINDS.has(k) && slots - used() < c) return false; n[k] = (n[k] ?? 0) + c; return true },
+    remove(k, c = 1) { if ((n[k] ?? 0) < c) return false; n[k] -= c; return true },
+  }
+}
+
+// -- season ----------------------------------------------------------------------------------------------
+const day = (y, m, d) => new Date(y, m - 1, d, 12).getTime()
+check(!inSeason(day(2026, 11, 30)), 'season: 30 November is out')
+check(inSeason(day(2026, 12, 1)), 'season: 1 December is in')
+check(inSeason(day(2026, 12, 25)), 'season: Christmas Day is in')
+check(inSeason(day(2027, 1, 6)), 'season: 6 January is in')
+check(!inSeason(day(2027, 1, 7)), 'season: 7 January is out')
+check(!inSeason(day(2026, 7, 4)), 'season: July is out')
+check(inSeason(day(2026, 7, 4), 1) && inSeason(day(2026, 7, 4), '1'), 'season: ?yule=1 forces it on in July')
+check(!inSeason(day(2026, 12, 25), 0) && !inSeason(day(2026, 12, 25), '0'), 'season: ?yule=0 forces it off at Christmas')
+check(throws(() => inSeason(day(2026, 12, 25), 2)) && throws(() => inSeason(NaN)), 'season: a bad override or date throws')
+
+// -- state -------------------------------------------------------------------------------------------------
+const base = { season: true, townTree: false, wreaths: 0, doors: 9, hasDeer: false, hasSleigh: false, hasFelled: false, hung: 0, lit: 0 }
+check(throws(() => yuleState({ ...base, hung: -1 })) && throws(() => yuleState({ ...base, townTree: 1 })) && throws(() => yuleState({ ...base, lit: undefined })), 'state: a missing, mistyped or negative field throws')
+check(wreathGoal(0) === 1 && wreathGoal(9) === 3 && wreathGoal(10) === 4, 'state: a town is asked for a third of its doors in wreaths, at least one')
+const STAGE_STATES = {
+  deer: base,
+  sleigh: { ...base, hasDeer: true },
+  fell: { ...base, hasDeer: true, hasSleigh: true },
+  haul: { ...base, hasDeer: true, hasSleigh: true, hasFelled: true },
+  ornaments: { ...base, townTree: true, hung: 1 },
+  candles: { ...base, townTree: true, hung: 5 },
+  merry: { ...base, townTree: true, hung: 5, lit: 2 },
+}
+for (const [stage, st] of Object.entries(STAGE_STATES)) check(treeStage(st) === stage, `stage: ${stage} is the tree stage of ${JSON.stringify(st)}`)
+check(stagesNow({ ...base, season: false }).length === 0, 'stage: no stage out of season')
+check(stagesNow(base)[0] === 'wreaths' && stagesNow({ ...base, wreaths: 3 })[0] === 'deer', 'stage: wreaths come first while doors lack them, and drop out once the goal is met')
+
+// -- every line fits and is voiced --------------------------------------------------------------------------
+const moments = Object.keys(JSON.parse(readFileSync(new URL('../public/sounds/voice/moments.json', import.meta.url), 'utf8')).human)
+const all = []
+for (const [stage, a] of Object.entries(ADVICE)) {
+  for (const k of ['warm', 'curt', 'leaf']) for (const t of a[k]) all.push([`${stage}.${k}`, t])
+  check(a.warm.length >= 4 && a.curt.length >= 2 && a.leaf.length >= 2, `lines: ${stage} has several variants`, `${a.warm.length}/${a.curt.length}/${a.leaf.length}`)
+}
+for (const k of ['warm', 'curt', 'leaf']) for (const t of GENERAL[k]) all.push([`general.${k}`, t])
+for (const [k, set] of Object.entries(REMARKS)) {
+  for (const t of set.lines) all.push([`remark.${k}`, t.replace('{gem}', 'sapphire')])
+  check(set.lines.length >= 3, `lines: remark ${k} has at least three wordings`)
+  check(moments.includes(set.moment), `lines: remark ${k} voices moment ${set.moment}`)
+}
+const tooLong = all.filter(([, t]) => !fits(t))
+check(tooLong.length === 0, `lines: all ${all.length} fit the caption`, tooLong.slice(0, 2).map(([k, t]) => `${k}: ${t}`).join(' | '))
+check(all.every(([, t]) => !/\u2014/.test(t)), 'lines: no em dashes')
+check(new Set(all.map(([, t]) => t)).size === all.length, 'lines: no wording is used twice')
+
+// -- the talk, through the real Conversation ----------------------------------------------------------------
+const mindsAll = world.towns.flatMap((t) => t.minds)
+const leaf = villageMinds(12345, 6, [0, 1, 2, 3, 4, 0])
+const ctxFor = (yule, rapport = new Rapport(), more = {}) => ({ world, rapport, quests, log: new QuestLog(), epoch: 7, from: { x: 0, z: 0 }, hour: 12, known: new Set(), pack: stubPack(), wants: null, inWorkshop: false, inShop: false, armed: false, wronged: false, yule, witness: null, trip: null, ...more })
+const adviceOf = (stage) => ['warm', 'curt', 'leaf'].flatMap((k) => ADVICE[stage][k])
+// The engine may lead a line with a word or two (words.js dress); the advice stays whole inside it.
+const has = (lines, text) => lines.some((l) => text.includes(l))
+const talk = (mind, st, rapport, salt = 0) => new Conversation(mind, ctxFor(st, rapport), salt).say('talk:yule')
+const owners = new Map()
+for (const [stage, st] of Object.entries({ wreaths: base, ...STAGE_STATES })) {
+  const st2 = stage === 'wreaths' ? base : st
+  const speakers = mindsAll.filter((m) => stageFor(m, st2) === stage)
+  check(speakers.length > 0, `reach: ${stage} is known by someone (${speakers.length} of ${mindsAll.length})`)
+  const said = new Set()
+  for (const m of speakers.slice(0, 60)) {
+    const line = talk(m, st2, new Rapport())
+    said.add(line.text)
+    if (!fits(line.text)) { check(false, `reach: ${stage} line ${m.id} fits once dressed`, line.text); break }
+    if (!has(adviceOf(stage), line.text)) { check(false, `reach: ${stage} speaker ${m.id} said its own advice`, line.text); break }
+  }
+  const lines = new Set([...said].map((t) => adviceOf(stage).find((l) => t.includes(l))))
+  check(lines.size >= 2, `reach: ${stage} advice has variety across speakers`, `${lines.size}`)
+  owners.set(stage, [...lines])
+}
+for (const [a, sa] of owners) for (const [b, sb] of owners) if (a < b) check(!sa.some((t) => sb.includes(t)), `reach: ${a} and ${b} give different advice`)
+const askers = mindsAll.filter((m) => stageFor(m, base) === null)
+check(askers.length === 0 || askers.every((m) => has([...GENERAL.warm, ...GENERAL.curt], talk(m, base, new Rapport()).text)), 'reach: one who knows no step says the town wants dressing', `${askers.length} such`)
+check(mindsAll.filter((m) => knows(m, 'deer')).length < mindsAll.length * 0.8 && mindsAll.filter((m) => knows(m, 'deer')).length > 0, 'reach: different people know different steps')
+
+// A standing tree is never asked for again, and no town advice names a step already done.
+const NEEDS_TREE = /red-nosed|sleigh|chop|fell |haul|hitch|yeti/i
+const lateLines = []
+for (const stage of ['ornaments', 'candles', 'merry']) for (const m of mindsAll.slice(0, 120)) lateLines.push(talk(m, STAGE_STATES[stage], new Rapport()).text)
+check(lateLines.every((t) => !NEEDS_TREE.test(t)), 'no line asks for a deer, sleigh or felling once a tree stands', lateLines.find((t) => NEEDS_TREE.test(t)) ?? '')
+const earlyLines = []
+for (const stage of ['deer', 'sleigh', 'fell', 'haul']) for (const m of mindsAll.slice(0, 120)) earlyLines.push(talk(m, STAGE_STATES[stage], new Rapport()).text)
+check(earlyLines.every((t) => !/baubles?|candles?|gems/i.test(t) || /wreath/i.test(t)), 'no line asks for ornaments while the town has no tree')
+
+// Season gates the chip and the lead.
+const sample = mindsAll[0]
+const off = new Conversation(sample, ctxFor(null), 0)
+check(off.yule() === null && !off.menu().some((c) => c.topic === 'talk:yule'), 'out of season: no Yule lead and no Yule chip')
+const on = new Conversation(sample, ctxFor(base), 0)
+check(on.yule() !== null && on.menu().some((c) => c.topic === 'talk:yule'), 'in season: a Yule lead and a Yule chip')
+check(throws(() => new Conversation(sample, ctxFor({ ...base, season: false }), 0)) && throws(() => new Conversation(sample, ctxFor({ ...base, hung: -2 }), 0)), 'ctx.yule out of season or malformed throws')
+
+// Never the same wording twice running from one person, over many asks.
+let repeats = 0
+for (const m of mindsAll.slice(0, 40)) {
+  const r = new Rapport()
+  let last = null
+  for (let n = 0; n < 8; n++) {
+    const text = talk(m, STAGE_STATES.deer, r, n).text
+    if (text === last) repeats++
+    last = text
+  }
+}
+check(repeats === 0, 'the same person never words the same advice twice running', `${repeats} repeats`)
+
+// Leafkin speak pidgin: no "I", short, and about the stage.
+const leafLines = leaf.map((m) => talk(m, STAGE_STATES.ornaments, new Rapport()).text)
+check(leafLines.every((t) => has([...adviceOf('ornaments'), ...GENERAL.leaf], t)) && leafLines.every((t) => !/\bI\b/.test(t)), 'leafkin speak pidgin about the stage, without "I"')
+const offers = [0, 0.4, 0.8].map((r) => remark('baubleOffer', r, { gem: 'ruby' }).text)
+check(offers.every((t) => /ruby/.test(t) && /bauble/i.test(t) && !/\bI\b/.test(t)) && new Set(offers).size === 3, 'a leafkin offers a bauble for a named gem, three ways')
+const deal = baubleDeal('ruby')
+check(deal.id === 'bauble:ruby' && deal.take.ruby === 1 && deal.give.bauble === 1, 'the bauble deal is a gem for a bauble')
+check(throws(() => remark('baubleOffer', 0.1)) && throws(() => remark('nope', 0.1)), 'a remark with a missing slot or an unknown kind throws')
+
+// A leafkin trades a bauble for a gem in season only, and the pack ends up holding it.
+const peck = leaf[0]
+const gemPack = () => stubPack({ ruby: 1 })
+const inSeasonDeals = new Conversation(peck, ctxFor(base, new Rapport(), { pack: gemPack() }), 0)
+const outDeals = new Conversation(peck, ctxFor(null, new Rapport(), { pack: gemPack() }), 0)
+check(inSeasonDeals.menu().some((c) => c.topic === 'trade:take:bauble:ruby') && !outDeals.menu().some((c) => c.topic.startsWith('trade:take:bauble')), 'a leafkin offers a bauble for a ruby in season, never out of it')
+const bag = gemPack()
+const done = new Conversation(peck, ctxFor(base, new Rapport(), { pack: bag }), 0)
+done.say('trade:offer')
+done.say('trade:take:bauble:ruby')
+check(bag.count('ruby') === 0 && bag.count('bauble') === 1, 'taking the deal swaps her ruby for a bauble')
+
+// Remarks.
+check(admiration(0, 0) === 'dim' && admiration(3, 0) === 'dim' && admiration(4, 0) === 'some' && admiration(9, 0) === 'some' && admiration(10, 0) === 'rich' && admiration(4, 1) === 'lit' && admiration(2, 3) === 'dim', 'admiration scales with what hangs and what burns')
+check(new Set(REMARKS.haul.lines.map((l, i) => remark('haul', (i + 0.5) / REMARKS.haul.lines.length).text)).size === REMARKS.haul.lines.length, 'a felled tree seen hauled has all its wordings reachable')
+check(REMARKS.haul.lines.every((l) => /help|hand|take|corner|coming|let me/i.test(l)), 'everyone seeing a hauled tree marvels and offers to help')
+
+// -- wreaths ---------------------------------------------------------------------------------------------------
+check(wreathId(3, 12) === 'w:3.12' && parseWreathId('w:3.12').join() === '3,12' && throws(() => parseWreathId('x:3.12')), 'wreath id is w:<town>.<door>')
+check(BOUGHS_PER_WREATH === 3 && !canMake(2) && canMake(3) && canMake(7), 'three boughs make a wreath')
+const vs = new Set()
+for (let d = 0; d < 40; d++) vs.add(variantFor(1, d))
+check(vs.size === VARIANTS && wreathData(1, 5)[0] === variantFor(1, 5), 'door variants cover all and the data is [variant]')
+const doorA = { key: '0.1', t: 0, i: 1, x: 10, y: 5, z: 10, nx: 0, nz: 1 }
+const doorB = { key: '0.2', t: 0, i: 2, x: 12, y: 5, z: 10, nx: 0, nz: 1 }
+const place = hangPlace(doorA)
+check(place.z > doorA.z && Math.abs(place.y - (5 + WREATH.height)) < 1e-9 && Math.abs(place.yaw) < 1e-9, 'a wreath hangs in front of the door at its height, face out')
+check(new Set(Array.from({ length: VARIANTS }, (_, v) => hangPlace(doorA, v).tilt)).size === VARIANTS && Math.abs(hangPlace(doorA, 0).tilt) < 0.2, 'each variant hangs a little differently askew')
+check(doorFor({ x: 10.2, y: 5, z: 10.8 }, [doorB, doorA], new Set()).key === '0.1', 'a wreath dropped by a door hangs on the nearest')
+check(doorFor({ x: 10.2, y: 5, z: 10.8 }, [doorA, doorB], new Set(['0.1'])).key === '0.2', 'a door already wreathed is skipped')
+check(doorFor({ x: 10, y: 5, z: 20 }, [doorA], new Set()) === null && doorFor({ x: 10, y: 5, z: 8.5 }, [doorA], new Set()) === null && doorFor({ x: 10, y: 9, z: 10.5 }, [doorA], new Set()) === null, 'out of reach, behind the door or a floor up, it hangs on nothing')
+check(doorFor({ x: 11, y: 5, z: 10.5 }, [doorB, doorA], new Set()).key === doorFor({ x: 11, y: 5, z: 10.5 }, [doorA, doorB], new Set()).key, 'a tie in distance goes the same way whatever the order')
+
+// -- town help ---------------------------------------------------------------------------------------------------
+const tree = { id: 't:4.9', tip: { x: 100, z: 100 }, back: { x: 1, z: 0 } }
+const folk = Array.from({ length: 9 }, (_, i) => ({ key: `0:p${i}`, x: 100 + 3 + i * 2, z: 100 + (i % 3), grown: true, awake: true, free: true, sees: true }))
+const pick = (players, list = folk) => chooseHelpers({ tree, players, folk: list, since: 50 })
+check(helpersNeeded(0) === 3 && helpersNeeded(1) === 2 && helpersNeeded(2) === 1 && helpersNeeded(3) === 0 && helpersNeeded(5) === 0, 'helpers fill the places players leave, up to three people')
+for (const players of [0, 1, 2, 3, 4]) check(pick(players).length === helpersNeeded(players) && pick(players).length <= HELP.people - Math.min(players, HELP.people), `help: ${players} gripping, ${helpersNeeded(players)} come, never more than needed`)
+const shuffled = [...folk].reverse().map((f) => ({ ...f }))
+check(JSON.stringify(pick(1)) === JSON.stringify(pick(1, shuffled)), 'two clients with the folk in a different order pick the same helpers, spots and times')
+check(pick(0).map((h) => h.key).join() === '0:p0,0:p1,0:p2', 'the nearest come first')
+const sorted = pick(0)
+check(sorted.every((h, i) => i === 0 || sorted[i - 1].dist <= h.dist), 'helpers are listed nearest first')
+const spots = pick(0).map((h) => h.spot)
+check(spots.every((s, i) => spots.every((o, j) => i === j || Math.hypot(s.x - o.x, s.z - o.z) >= HELP.spacing - 1e-9)), 'helpers stand apart on the arc', `${spots.map((s) => `${s.x.toFixed(1)},${s.z.toFixed(1)}`).join(' ')}`)
+check(spots.every((s) => Math.abs(Math.hypot(s.x - tree.tip.x, s.z - tree.tip.z) - HELP.radius) < 1e-9), 'helpers stand on an arc from the tip')
+const skip = folk.map((f, i) => (i < 4 ? [{ ...f, grown: false }, { ...f, awake: false }, { ...f, free: false }, { ...f, sees: false }][i] : f))
+check(pick(0, skip).every((h) => Number(h.key.slice(3)) >= 4), 'children, sleepers, the busy and those who cannot see it do not come')
+check(pick(0, folk.map((f) => ({ ...f, x: f.x + 40 }))).length === 0, 'nobody beyond sight comes')
+check(pick(0, folk.slice(0, 1)).length === 1, 'fewer folk than needed means fewer helpers, not an error')
+const a = pick(0)
+check(a.every((h) => h.arriveAt > 50 && h.admireS >= HELP.admire[0] && h.admireS <= HELP.admire[1]) && a.every((h) => h.arriveAt >= 50 + Math.hypot(h.from.x - h.spot.x, h.from.z - h.spot.z) / HELP.speed), 'they arrive after the walk and admire a few moments after')
+check(JSON.stringify(pick(0)) === JSON.stringify(chooseHelpers({ tree: { ...tree, tip: { ...tree.tip } }, players: 0, folk: folk.map((f) => ({ ...f })), since: 50 })), 'the same inputs on a second client give identical results')
+
+console.log(failures === 0 ? '\ncheck-yule: all ok' : `\ncheck-yule: ${failures} FAILED`)
+process.exit(failures === 0 ? 0 : 1)

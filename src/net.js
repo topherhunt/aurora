@@ -110,6 +110,8 @@ export class Netplay {
     this.trust = []
     // The chalk strokes peers have drawn since the last drain, `[system, id, player, points]` each (v2/caves/chalk.js).
     this.chalk = []
+    // The lasting things peers have set since the last drain, `[id, stamp, data]` each (v2/lasting.js).
+    this.lasting = []
     // The things peers have looted since the last drain, `[place, bit]` each (v2/loot.js).
     this.loot = []
     this.connect()
@@ -152,6 +154,7 @@ export class Netplay {
       if (Array.isArray(message.feeds)) this.feeds.push(...message.feeds)
       if (Array.isArray(message.trust)) this.trust.push(...message.trust)
       if (Array.isArray(message.chalk)) this.chalk.push(...message.chalk)
+      if (Array.isArray(message.lasting)) this.lasting.push(...message.lasting)
       if (Array.isArray(message.loot)) this.loot.push(...message.loot)
       if (typeof message.owner === 'string') this.owner = message.owner
       if (Number.isFinite(message.anchorMs) && Number.isFinite(message.skipHours)) {
@@ -269,6 +272,13 @@ export class Netplay {
   sendChalk(chalk) {
     if (!this.socket || this.socket.readyState !== WebSocket.OPEN) return false
     this.socket.send(JSON.stringify({ version: 1, type: 'chalk', chalk }))
+    return true
+  }
+
+  // Lasting things she set, at most 16 (server/src/main.js LASTING_BATCH). False when there is no relay to tell.
+  sendLasting(lasting) {
+    if (!this.socket || this.socket.readyState !== WebSocket.OPEN) return false
+    this.socket.send(JSON.stringify({ version: 1, type: 'lasting', lasting }))
     return true
   }
 

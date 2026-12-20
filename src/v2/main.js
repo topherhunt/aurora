@@ -117,9 +117,12 @@ import { LeafkinGround } from './render/leafkin-ground.js'
 import { Villagers } from './render/villagers.js'
 import { Trust } from './trust.js'
 import { Loot, place } from './loot.js'
+import { Lasting } from './lasting.js'
 import { ALTAR, LABYRINTH, altarY, entranceOf, labyrinthAt, timeLimit } from './layers/labyrinths.js'
 import { mulberry32 } from '../sim/mathx.js'
-import { ITEMS, SMALL, Items, itemUrl } from './items.js'
+import { ITEMS, SMALL, Items, buildBauble, buildBough, itemUrl } from './items.js'
+import { Christmas, PLANT_ROOM } from './christmas.js'
+import { hearthPot } from './kettles.js'
 import { SINGE, SWORD, landed, recut, shielded, touches } from './singe.js'
 import { Her } from './keep-up.js'
 import { Conversations } from './conversations.js'
@@ -925,7 +928,7 @@ const BACKPACK_PHOTO_COLS = 5
 const SAVE_KEY = 'v2.save.2'
 const hasSave = () => localStorage.getItem(SAVE_KEY) !== null
 const readSave = () => { const raw = localStorage.getItem(SAVE_KEY); return raw === null ? null : migrateSave(JSON.parse(raw)) }
-/** An older save brought up to this one: one from before the purse gets its 8 large slots padded to 12, an empty purse and no loot; one from before carving has no lanterns left about, and its jack-o'-lanterns uncut; flares from before they could strike ground all rest in the sky; a fern, no longer carried, is dropped from the backpack and her hands; one from before health was saved, made waking, is at full health; one from before the inns' storage chest has it empty. */
+/** An older save brought up to this one: one from before the purse gets its 8 large slots padded to 12, an empty purse and no loot; one from before carving has no lanterns left about, and its jack-o'-lanterns uncut; flares from before they could strike ground all rest in the sky; a fern, no longer carried, is dropped from the backpack and her hands; one from before health was saved, made waking, is at full health; one from before the inns' storage chest has it empty; a small kind the purse did not yet know counts none. */
 function migrateSave(doc) {
   if (doc.purse === undefined) {
     if (doc.backpack.length !== 8) throw new Error(`v2: a save with no purse has ${doc.backpack.length} slots, not 8`)
@@ -939,6 +942,8 @@ function migrateSave(doc) {
   if (doc.cave === undefined) doc = { ...doc, cave: null }
   if (doc.hp === undefined) doc = { ...doc, hp: MAX_HP }
   if (doc.chest === undefined) doc = { ...doc, chest: new Array(CHEST_SLOTS).fill(null) }
+  if (doc.lasting === undefined) doc = { ...doc, lasting: [] }
+  doc = { ...doc, purse: { ...Object.fromEntries(SMALL.map((k) => [k, 0])), ...doc.purse } }
   doc = { ...doc, backpack: doc.backpack.map((slot) => (slot !== null && slot.kind === 'fern' ? null : slot)), held: Object.fromEntries(Object.entries(doc.held ?? {}).filter(([, slot]) => slot.kind !== 'fern')) }
   if (doc.flares === undefined) return doc
   return { ...doc, flares: doc.flares.map((a) => (a.length === 10 ? [...a, REST_M] : a)) }
@@ -949,6 +954,8 @@ const trust = new Trust()
 const chalk = new Chalk(() => trust.player)
 // What the room has taken from which place (loot.js); a new game keeps it, as the world does.
 const loot = new Loot()
+// The trees felled and raised, what hangs on them, the sleighs, hives, wreaths and kettles (lasting.js, design/50-christmas.md); a new game keeps them, as the world does. `netplay` is read only once it stands.
+const lasting = new Lasting(() => Date.now() + netplay.offsetMs)
 // What the talk has given her (conversations.js): the topics she has heard of, saved; how each person stands with her and the quests she has taken, for the session.
 const talkKnown = new Set()
 const talkRapport = new Rapport()
@@ -1045,6 +1052,7 @@ function saveGame(bed = null) {
     // Her player id, and every villager's trust she knows of.
     trust: trust.save(),
     chalk: chalk.save(),
+    lasting: lasting.save(),
     // Her size, as the mushrooms left it; their timed effects are not saved.
     size: effects.size,
     talk: { topics: [...talkKnown] },
@@ -1096,6 +1104,8 @@ function applySave(doc) {
   if (doc.trust !== undefined) trust.load({ wrongs: [], ...doc.trust })
   // After trust, whose player the strokes are hers by. A save from before chalk has none.
   if (doc.chalk !== undefined) chalk.load(doc.chalk)
+  lasting.merge(doc.lasting)
+  lasting.resend()
   // A save from before eating has no `size`: she is her own.
   effects.setSize(doc.size ?? 1)
   // A save from before talk has heard of nothing.
@@ -3277,6 +3287,7 @@ function updateFire(dt) {
   }
   if (palisades) palisades.torchLights(headTmp, now, TORCH_REACH, torchSorted)
   if (castleFolk) castleFolk.torchLights(headTmp, now, torchSorted)
+  if (christmas) for (const c of christmas.lights()) torchSorted.push({ x: c.x, y: c.y, z: c.z, strength: c.strength * flameFlicker(now, c.x), reach: c.reach, d: Math.hypot(c.x - headTmp.x, c.y - headTmp.y, c.z - headTmp.z) })
   for (const f of flares.grounded(groundedFlares)) {
     if (!flareTints.has(f.color)) flareTints.set(f.color, new THREE.Color(f.color))
     torchSorted.push({ x: f.tx, y: f.ty, z: f.tz, strength: FLARE_LIGHT.strength * flameFlicker(now, f.seed * 10), reach: FLARE_LIGHT.reach, tint: flareTints.get(f.color), d: Math.hypot(f.tx - headTmp.x, f.ty - headTmp.y, f.tz - headTmp.z) })
@@ -3367,7 +3378,12 @@ function syncTrust() {
   netplay.loot.length = 0
   if (netplay.welcomes !== lootWelcomes) { lootWelcomes = netplay.welcomes; loot.resend() }
   loot.flush((batch) => netplay.sendLoot(batch))
+  lasting.merge(netplay.lasting)
+  netplay.lasting.length = 0
+  if (netplay.welcomes !== lastingWelcomes) { lastingWelcomes = netplay.welcomes; lasting.resend() }
+  lasting.flush((batch) => netplay.sendLasting(batch))
 }
+let lastingWelcomes = 0
 let chalkWelcomes = 0
 let lootWelcomes = 0
 
@@ -3787,6 +3803,7 @@ function buildQuestPanel() {
       if (takeRein((layer, tamed) => layer.leadableAt(finger, tamed), key)) return
       if (mountStrider((layer) => layer.mountableAt(finger, handsHead()))) return
       const { ray } = xrHand.aim()
+      if (pressChristmas(key, ray.origin, ray.direction)) return
       if (touchWard(ray.origin, ray.direction)) { questPointerHand = xrHand; return }
       if (hands.holding(key) === null && openChest(ray.origin, ray.direction)) { questPointerHand = xrHand; return }
       if (pullRope(key, ray.origin, ray.direction)) return
@@ -3858,6 +3875,7 @@ function buildQuestPanel() {
     const reach = BED_REACH_M * herScale()
     const bed = sleep.state === 'awake' ? worldBeds().find((b) => b.free && (rayHitsBed(b, raycaster.ray.origin, raycaster.ray.direction) ?? Infinity) <= reach) : undefined
     if (bed) { lieDown(bed, false); return }
+    if (pressChristmas('desk', raycaster.ray.origin, raycaster.ray.direction)) return
     if (takeRein((layer, tamed) => layer.leadableOnRay(raycaster.ray.origin, raycaster.ray.direction, DESK_CLICK_M * herScale(), tamed), 'desk')) return
     if (mountStrider((layer) => layer.mountableOnRay(raycaster.ray.origin, raycaster.ray.direction, DESK_CLICK_M * herScale(), handsHead()))) return
     // An empty hand's click on a tamed pet of hers pets it.
@@ -3877,6 +3895,11 @@ function buildQuestPanel() {
 function freeTrigger(key) {
   const rec = hands.holding(key)
   return rec === null || !(edible(rec) || rec.kind === FLINT || rec.kind === FLAREGUN || rec.kind === CHALK)
+}
+
+/** A press that is a Christmas thing's (christmas.js), nearer than whomever the ray points at. */
+function pressChristmas(key, origin, dir) {
+  return christmas !== null && cave === null && !hands.wouldStow(key, handsHead()) && christmas.press(key, origin, dir, rayReach(key, origin, dir).reach)
 }
 
 /** A press along a world ray, as Hands.pressRay: an empty hand takes what lies nearer than whomever the ray points at; failing that, a hand with no trigger of its own (freeTrigger) hails them. */
@@ -3975,6 +3998,87 @@ function paintDropDial() {
   return texture
 }
 
+// How far off a tame red-nosed stag sees a small tree.
+const SMALL_TREE_M = 300
+const YULE = new URLSearchParams(location.search).get('yule')
+const _hand = new THREE.Vector3()
+const _block = {}
+const townDoors = (t) => townPlan.towns[t].buildings.map((_, i) => ({ key: `${t}:${i}`, t, i, ...townDoor(t, i) }))
+
+/** What christmas.js asks of the room. */
+function christmasWorld() {
+  const toWorld = (name, { at = null, gain = 1, rate = 1, reach = 40, delay = 0 } = {}) => {
+    if (!ambience) return
+    if (delay > 0) { setTimeout(() => toWorld(name, { at, gain, rate, reach }), delay * 1000); return }
+    if (at === null) { sound.play(name, { bus: 'near', gain, rate }); return }
+    const d = Math.hypot(at.x - headTmp.x, at.y - headTmp.y, at.z - headTmp.z)
+    if (d < reach) sound.play(name, { at: { x: at.x, y: at.y, z: at.z }, gain: gain * (1 - d / reach) ** 2, rate, distance: d, echo: reach > 100 ? 0.6 : 0 })
+  }
+  const hemiPatch = (m, cacheKey) => lighting.patch(m, { mode: 'vertex', cacheKey })
+  return {
+    scene, store: lasting, items, cards: litterCards, renderer, trees, textures: propTextures, wildlife, snowmen, hands, townsfolk, townDoor,
+    towns: townPlan ? townPlan.towns : [],
+    stick: STICK, stickTip: STICK_TIP, season: YULE, peers: netplay.peers, harm,
+    patch: hemiPatch,
+    patchTree: (m, cacheKey) => lighting.patch(m, { mode: 'vertex', cacheKey, torchFlat: true, liftAlbedo: TREE_LIFT }),
+    patchRope: (m) => lighting.patch(m, { mode: 'vertex', cacheKey: 'v2-rope', torchFlat: true }),
+    groundAt: (x, z) => height.heightAt(x, z),
+    snowAt: (x, z) => height.heightAt(x, z) > height.snowLineAt(x, z),
+    blockedAt: (x, z, r) => [[0, 0], [r, 0], [-r, 0], [0, r], [0, -r]].some(([dx, dz]) => outdoorWalk().obstacleAt(x + dx, z + dz, _block) !== null),
+    me: () => netplay.id ?? 'solo',
+    seconds: () => clock.seconds,
+    head: handsHead,
+    feet: () => player.originPosition(),
+    handAt: (key) => hands.pointOf(key, _hand),
+    handKeys: () => (renderer.xr.isPresenting ? ['left', 'right'] : ['desk']),
+    before: () => { const h = handsHead(); return [h.x - Math.sin(h.yaw) * 0.5, h.y - 0.4, h.z - Math.cos(h.yaw) * 0.5, 0, 0, 0] },
+    doorsNear: () => {
+      if (townsfolk === null) return []
+      const feet = player.originPosition()
+      return [...townsfolk.alive.keys()].filter((t) => Math.hypot(feet.x - townPlan.towns[t].x, feet.z - townPlan.towns[t].z) < townPlan.towns[t].radius + 10).flatMap(townDoors)
+    },
+    doorCount: (t) => townPlan.towns[t].buildings.length,
+    play: toWorld,
+    loop: (name) => (ambience ? sound.loop(name, { directional: true, gain: [0.8, 1] }) : null),
+    unloop: (voice) => sound.unloop(voice),
+    pulse: questPulse,
+    bestow: bestow,
+    remark: (kind, t, id, roll) => { if (conversations !== null) conversations.yuleRemark(kind, t, id, handsHead(), roll) },
+  }
+}
+
+/** The walk outdoors, whatever roof she is under. */
+const outdoorWalk = () => (indoors ? indoors.outside : inCastle ? inCastle.outside : cave !== null ? cave.outside : walk)
+
+/** One of `kind` to her: into a hand free or already holding some (not `busy`), else the backpack. False with no room for it. */
+function bestow(busy, kind) {
+  const keys = (renderer.xr.isPresenting ? ['left', 'right'] : ['desk']).filter((k) => k !== busy)
+  const some = SMALL.includes(kind) ? keys.find((k) => hands.holding(k)?.kind === kind) : undefined
+  const free = keys.find((k) => hands.holding(k) === null)
+  if (some !== undefined) { hands.holding(some).count++; hands.rehold(some) }
+  else if (free !== undefined && items.dress({ kind }) !== null) hands.give(free, items.slot(kind), handsHead())
+  else if (!pack.add(kind)) return false
+  playPick()
+  return true
+}
+
+/** The light on a small unlit thing: the sky's and a part of the sun's, linear RGB. */
+const smallLight = new THREE.Color()
+const skyOnSmall = () => {
+  const h = hemi.intensity / Math.PI, s = (0.35 * sun.intensity) / Math.PI
+  return smallLight.setRGB(hemi.color.r * h + sun.color.r * s, hemi.color.g * h + sun.color.g * s, hemi.color.b * h + sun.color.b * s)
+}
+
+/** Every lit torch there is (no lantern), for its smoke. */
+const smokers = () => litTipList.filter((t) => t.rec.kind !== LANTERN).map((t) => ({ key: `${t.hand ?? ''}:${t.id ?? ''}`, x: t.x, y: t.y, z: t.z }))
+
+const christmasHand = {
+  torches: herTorches,
+  rayOf: pointRay,
+  holding: (key) => key === 'desk' || (renderer.xr.isPresenting && christmasSt[key].buttons.TRIGGER.pressed),
+}
+let christmasSt = null
+
 /** Where a hand points, in the world: a controller's ray, or the middle of the desktop's view. */
 function pointRay(key) {
   const xrHand = xrHands.find((h) => h.key === key)
@@ -3993,6 +4097,10 @@ function pointRay(key) {
 function askDrop(key) {
   const rec = hands.holding(key)
   if (rec === null) return
+  if (christmas !== null && cave === null) {
+    const { origin, dir } = pointRay(key)
+    if (christmas.drop(key, origin, dir)) return
+  }
   if (!dropNeedsHold(rec)) { hands.drop(key, handsHead()); return }
   const { origin, dir } = pointRay(key)
   dropDials.open(key, rec, origin, dir, camera.getWorldPosition(dropEye), herScale())
@@ -4508,6 +4616,8 @@ let fireflies = null
 let spiders = null
 let wildlife = null
 let snowmen = null
+// The Christmas quest's things in the overworld (christmas.js); null in a village.
+let christmas = null
 // The bone friends (render/skeletons.js): its hideouts' shy ones and the ones she tamed, `boneFriends` the tamed ones' saved place keys.
 let skeletons = null
 // The dreapers (render/dreapers.js) of the cave she is in.
@@ -5069,6 +5179,9 @@ async function bootWorld() {
   itemsLanded.catch(reportRuntimeError)
   const key = buildKey()
   items.wearBuilt('key', key.geometry, key.material)
+  const bauble = buildBauble()
+  items.wearBuilt('bauble', bauble.geometry, bauble.material)
+  items.wearBuilt('bough', buildBough(), new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }))
   scene.add(items.group)
 
   // The ambient sound's clips (audio/) load in the background so a slow fetch
@@ -5290,6 +5403,7 @@ function disposeRoom() {
   }
   if (ambience) { ambience.dispose(); ambience = null; window.v2ambience = null }
   if (conversations) { conversations.dispose(); conversations = null }
+  if (christmas) { christmas.dispose(); christmas = window.v2christmas = null }
   if (towns) { towns.dispose(); towns = null }
   if (townsfolk) { townsfolk.dispose(); townsfolk = null; townHearths = null; sheets.dispose(); sheets = null }
   if (wildStriders) { wildStriders.dispose(); wildStriders = null }
@@ -5550,6 +5664,8 @@ async function openTownHouse(t, i) {
   player.setGround(inner)
   peerAvatars.ground(inner)
   handsInto({ id: `town ${t} ${i}`, x: ox, z: oz, r: 2 * room.R, floor: oy - 20 }, inner)
+  const pot = hearthPot(room)
+  if (christmas !== null) christmas.enterRoom([{ id: `t${t}.${i}`, x: ox + pot.x, y: oy + pot.y, z: oz + pot.z, r: pot.r }])
   console.log(`[v2] town ${t} ${b.kind} ${i}: ${room.items.length} things, ${room.rooms.length} rooms, ${room.windows.length} windows, ${room.upper ? 'two floors' : 'one floor'}, ${residents.all.length} at home`)
 }
 
@@ -5585,6 +5701,7 @@ function closeHouse() {
   if (player) player.setGround(walk)
   peerAvatars.ground(walk)
   handsOut()
+  if (christmas !== null) christmas.enterRoom([])
   indoors = null
 }
 
@@ -5665,6 +5782,7 @@ function openCastle(site, back) {
   player.setGround(inner)
   peerAvatars.ground(inner)
   handsInto({ id: `castle ${site.id}`, x: site.x, z: site.z, r: 150, floor: stone.base - 1 }, inner)
+  if (christmas !== null) christmas.enterRoom(castles.cauldronsInside().map((c, i) => ({ id: `c${castleKey(site)}.${i}`, ...c })))
   skeletons.intoCastle(site, stone.oy, inner)
   castleGhost.into(site, stone.oy)
   castleGhost.dress().catch(reportRuntimeError)
@@ -5685,6 +5803,7 @@ function closeCastle() {
   if (player) player.setGround(walk)
   peerAvatars.ground(walk)
   handsOut()
+  if (christmas !== null) christmas.enterRoom([])
   inCastle = null
 }
 
@@ -6126,6 +6245,7 @@ function keepUnderRoof(keep) {
   if (chestPanel !== null) keep.add(chestPanel.group)
   if (questPointer !== null) keep.add(questPointer.dot).add(questPointer.line)
   keep.add(dropDials.group)
+  if (christmas !== null) keep.add(christmas.ornaments.group).add(christmas.smoke.mesh)
   if (teleportGfx !== null) keep.add(teleportGfx.ring).add(teleportGfx.arc)
   return keep
 }
@@ -6783,7 +6903,7 @@ async function buildRoom(room, at) {
     // so none of the tests above can refuse them.
     plants: room.village ? [...roomSpec.decor.trees, ...roomSpec.wood] : [],
     // The glade mouths' screens (entrances.js SCREEN).
-    plantRoom: room.village ? 0 : SCREEN_POOL,
+    plantRoom: room.village ? 0 : SCREEN_POOL + PLANT_ROOM,
     cards: litterCards,
   })
   // Per-vertex, like v1's props: a leaf card is smaller than a fragment-rate
@@ -7135,7 +7255,7 @@ async function buildRoom(room, at) {
   await bootStep('wildlife')
   // Nothing wild spawns by a town's buildings or in a labyrinth (DESIGN.md §41).
   const wildAvoid = towns || palisades ? (x, z) => (towns !== null && towns.nearBuildingAt(x, z, 20)) || (palisades !== null && palisades.labyrinths.keepOutAt(x, z, 2)) || layers.castles.occupiesAt(x, z, 2) : null
-  wildlife = new Wildlife(scene, height, waterSurfaces, { seed, walk, cards: litterCards, dayness: (s) => clock.daynessAt(s), species: room.village ? ['fox', 'hare'] : null, avoid: wildAvoid, eat: (lure, sp) => hands.eatLure(lure, sp), harm, butt: (key, hp, x, z, now) => dragons.butted(key, hp, x, z, now) })
+  wildlife = new Wildlife(scene, height, waterSurfaces, { seed, walk, cards: litterCards, dayness: (s) => clock.daynessAt(s), species: room.village ? ['fox', 'hare'] : null, avoid: wildAvoid, eat: (lure, sp) => hands.eatLure(lure, sp), harm, butt: (key, hp, x, z, now) => dragons.butted(key, hp, x, z, now), smallTreeNear: room.village ? null : (x, z) => trees.smallTreeNear(x, z, SMALL_TREE_M) })
   wildlife.her = her
   petRoom = roomKey(room.id, room.village ? cameInBy : null)
   if (petsIn.has(petRoom)) { wildlife.restorePets(petsIn.get(petRoom), clock.seconds); petsIn.delete(petRoom) }
@@ -7403,9 +7523,10 @@ async function buildRoom(room, at) {
     const caves = caveSites ? caveSites.mouths.map((m, mouth) => ({ system: m.system, mouth, x: m.x, z: m.z })) : []
     const keeps = layers.castles.list.map((site) => { const [x, z] = castleToWorld(site, site.gate[0], site.gate[1]); return { site: site.id, x, z } })
     const hideouts = townsfolk ? townHideouts(townsfolk.towns, caves, keeps) : null
-    conversations = new Conversations(scene, { seed: SEED, towns: townsfolk ? townsfolk.towns : [], townsfolk, villagers, villageSeed: villagers ? villageSeed() : 0, known: talkKnown, rapport: talkRapport, log: talkLog, upload: uploadQuestTexture, engine: () => sound, pack, roosts, wrongs: talkWrongs, heard: heardAt, hideouts, castle: () => castleFolk })
+    conversations = new Conversations(scene, { seed: SEED, towns: townsfolk ? townsfolk.towns : [], townsfolk, villagers, villageSeed: villagers ? villageSeed() : 0, known: talkKnown, rapport: talkRapport, log: talkLog, upload: uploadQuestTexture, engine: () => sound, pack, roosts, wrongs: talkWrongs, heard: heardAt, hideouts, castle: () => castleFolk, yule: (t) => (christmas === null ? null : christmas.yule(t)) })
   }
   window.v2conversations = conversations
+  if (!room.village) christmas = window.v2christmas = new Christmas(christmasWorld())
 
   // The ambient sound over this room's layers, once the clips are in.
   await bootStep('sound')
@@ -9645,6 +9766,7 @@ function readInput(dt) {
   stepHover()
   spikes.lap('hover')
   const st = input.update()
+  christmasSt = st
   stepDropDials(dt, st)
   spikes.lap('pads')
   questInputSource = st.connected > 0 ? 'xr' : 'none'
@@ -10219,6 +10341,7 @@ function tick() {
   }
   updateBlades(dt)
   updatePicks(dt)
+  if (christmas !== null) christmas.update(dt, { eye: headTmp, feet: player.originPosition(), ...christmasHand })
   // After the hands, so what this frame took or let go leaves for the relay this frame; the peers' copies are placed at the bodies' wrists as rendered last frame.
   handsNet.update()
   // After the wildlife, so the anchor an animal owes this frame leaves this frame, and a peer's anchor lands before the animal's next step.
@@ -10254,6 +10377,7 @@ function tick() {
     indoors.residents.update(dt, indoors.view, player.originPosition(), lures, trustsHer)
   }
   applySky(state, headTmp, now / 1000)
+  if (christmas !== null) christmas.draw(clock.seconds, headTmp, { glow: [0, 2, 4].map((k) => flameFlicker(now / 1000, k)), sky: skyOnSmall(), torches: smokers() })
   // Snow above the line, rain below, sleet across it (§10); after applySky, which is where this frame's `submerged` is decided, and none under water.
   precip.update(dt, headTmp, state, height.snowLineAt(headTmp.x, headTmp.z), submerged)
   updateAmbience(dt, state)
@@ -10453,6 +10577,8 @@ function stepOverworld(dt, now) {
   // A lit jack-o'-lantern in her hand puts the giants and yetis to flight.
   const herLantern = HAND_KEYS.some((key) => holdsLantern(key) && hands.holding(key).lit)
   snowmen.glow = herLantern
+  snowmen.lures = lures
+  snowmen.feed = (lure) => hands.eatLure(lure, 'yeti')
   snowmen.dreads.length = 0
   if (boneDrakes && cave === null) boneDrakes.awake(snowmen.dreads)
   snowmen.blades = blades
@@ -10554,6 +10680,8 @@ function placeHeld() {
     xrHand.grip.updateWorldMatrix(true, false)
     // ownHand mirrors the left hand in its scale, which a matrix posed by hand must carry.
     hand.matrix.makeScale(hand.scale.x, hand.scale.y, hand.scale.z).premultiply(xrHand.grip.matrixWorld)
+    const stuck = hands.stuckBy(xrHand.key)
+    if (stuck !== null) hand.matrix.premultiply(stuck)
     hand.matrixWorldNeedsUpdate = true
   }
   heldCounts.update(hands, questPanelGroup.visible, SMALL, camera.getWorldQuaternion(heldTurn), herScale())

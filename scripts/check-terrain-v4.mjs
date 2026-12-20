@@ -1,0 +1,133 @@
+// Gate for the baked island (public/world-v4/) and its generator (src/v4/). The rules are _TERRAIN_V4_PROGRESS.md's.
+//
+//   node scripts/check-terrain-v4.mjs
+import { readFileSync } from 'node:fs'
+import { generate, BASE_N } from '../src/v4/generate.js'
+import { BAKE_DIR, loadIsland, loadStages } from '../src/v4/bake.js'
+import { toCm } from '../src/v4/codec.js'
+import { docOf } from '../src/v4/doc.js'
+import { COUNT } from '../src/v4/places.js'
+import { snowLine } from '../src/v4/waters.js'
+import { VALLEY } from '../src/v4/shape.js'
+import { N, CELL, HALF, blur, cellAt, quantile, sample, slopeAt, xOf, zOf } from '../src/v4/grid.js'
+import { baseRaw, fineOf, windowTile } from '../src/v4/window.js'
+import { Heightmap } from '../src/v2/height/heightmap.js'
+import { V2Height } from '../src/v2/height/field.js'
+import { RELIEF_DEFAULTS } from '../src/v2/height/relief.js'
+import { Layers } from '../src/v2/layers/layers.js'
+import { lakeLevelOf } from '../src/v2/layers/water-bodies.js'
+import { inRing } from '../src/sim/rings.js'
+import { FineJitter } from '../src/v3/fine.js'
+import { TileStore, tilesWithin } from '../src/v3/tiles.js'
+
+let failures = 0
+function check(ok, what) {
+  console.log(`${ok ? '  ok  ' : '  FAIL'} ${what}`)
+  if (!ok) failures++
+}
+const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z)
+const nearest = (list) => Math.min(...list.map((a, i) => Math.min(...list.filter((_, j) => j !== i).map((b) => dist(a, b)))))
+
+export async function run() {
+  const read = async (name) => new Uint8Array(readFileSync(`public/${BAKE_DIR}/${name}`))
+  const { plan, h, sea } = await loadIsland(read), stages = await loadStages(read, h)
+  const g = generate({ seed: plan.seed })
+
+  console.log('the bake')
+  const same = (a, b) => { const p = toCm(a), q = toCm(b); return p.every((v, k) => v === q[k]) }
+  check(JSON.stringify(g.plan) === JSON.stringify(plan), `plan.json is what the generator makes of seed ${plan.seed} today (node scripts/bake-terrain-v4.mjs if not)`)
+  for (const [name, at] of Object.entries(g.heights)) check(same(at, stages[name]), `the heights after "${name}" come back to the centimetre`)
+  const size = ['height.bin', 'sea.bin', 'plan.json'].reduce((n, f) => n + readFileSync(`public/${BAKE_DIR}/${f}`).length, 0)
+  check(size < 3e6, `the game's files are ${(size / 1e6).toFixed(2)} MB`)
+
+  console.log('the shape')
+  let land = 0, top = 0, edge = -Infinity
+  for (let k = 0; k < N * N; k++) {
+    if (h[k] > 0) land++
+    top = Math.max(top, h[k])
+    if (k < N || k >= N * N - N || k % N === 0 || k % N === N - 1) edge = Math.max(edge, h[k])
+  }
+  check(edge < -2, `the window's edge is all sea: its highest point is ${edge.toFixed(1)} m`)
+  check(top > 180 && top < 300, `the top is ${top.toFixed(0)} m, the Pocket massif's size`)
+  check(land * CELL * CELL > 4e6, `${((land * CELL * CELL) / 1e6).toFixed(2)} km2 of land`)
+  const mean = blur(g.heights.massif, VALLEY.reach), dry = []
+  for (let k = 0; k < N * N; k += 7) if (g.heights.massif[k] > 20) dry.push(k)
+  const depth = (m) => quantile(dry.map((k) => Math.max(0, mean[k] - m[k])), 0.95), tall = quantile(dry.map((k) => Math.max(0, g.heights.valleys[k] - mean[k])), 0.95)
+  check(Math.abs(depth(g.heights.valleys) / tall - VALLEY.share) < 0.07, `valleys are ${(depth(g.heights.valleys) / tall).toFixed(2)} as deep as the mountains are tall, from ${(depth(g.heights.massif) / tall).toFixed(2)}`)
+  // The small bumps, as what a 6 m blur takes off, inside a disc.
+  const bumps = (m, soft, x, z, r) => { let s = 0, n = 0; for (let dz = -r; dz <= r; dz += 2) for (let dx = -r; dx <= r; dx += 2) if (dx * dx + dz * dz <= r * r) { const k = cellAt(x + dx, z + dz); s += (m[k] - soft[k]) ** 2; n++ } return Math.sqrt(s / n) }
+  const soft = Object.fromEntries(Object.entries(g.heights).map(([k, m]) => [k, blur(m, 6)])), kept = (list, r, a, b) => list.map((s) => bumps(g.heights[b], soft[b], s.x, s.z, r) / bumps(g.heights[a], soft[a], s.x, s.z, r))
+  const eased = kept(plan.regions, 40, 'valleys', 'eased'), labs = kept(plan.labyrinths, 18, 'eased', 'places'), keeps = kept(plan.castles, 18, 'eased', 'places')
+  check(Math.min(...eased) > 0.7, `the ${plan.regions.length} eased regions keep their small bumps: ${quantile(eased, 0.5).toFixed(2)} of them, at least ${Math.min(...eased).toFixed(2)}`)
+  check(Math.min(...labs) > 0.6, `so does the ground under the labyrinths: ${quantile(labs, 0.5).toFixed(2)}, at least ${Math.min(...labs).toFixed(2)}`)
+  check(Math.min(...keeps) > 0.25, `and under the castles, less: ${quantile(keeps, 0.5).toFixed(2)}, at least ${Math.min(...keeps).toFixed(2)}`)
+
+  console.log('lakes and snow')
+  check(Math.abs(plan.lakes.length - plan.dryBowls) <= 1, `${plan.lakes.length} bowls hold lakes and ${plan.dryBowls} stay dry`)
+  let white = 0, ground = 0
+  for (let k = 0; k < N * N; k += 5) if (h[k] > 0 && !g.wet[k]) { ground++; if (h[k] > snowLine(plan.snow, xOf(k), zOf(k))) white++ }
+  check(plan.snow.peaks.length === 10 && Math.abs(white / ground - 0.35) < 0.01, `snow grows from ${plan.snow.peaks.length} peaks over ${((100 * white) / ground).toFixed(1)}% of the land`)
+
+  console.log('places')
+  for (const kind of Object.keys(COUNT)) if (kind !== 'snowy') check(plan[kind].length === COUNT[kind], `${plan[kind].length} ${kind}, the closest two ${nearest(plan[kind]).toFixed(0)} m apart`)
+  const all = ['towns', 'castles', 'roosts', 'caves', 'labyrinths', 'leafkin'].flatMap((k) => plan[k])
+  check(nearest(all) > 60, `no two places of any kind are nearer than ${nearest(all).toFixed(0)} m`)
+  check(all.every((s) => h[cellAt(s.x, s.z)] > 0.5 && !g.wet[cellAt(s.x, s.z)]), 'every one stands on dry land')
+  const over = (s) => sample(h, s.x, s.z) > snowLine(plan.snow, s.x, s.z)
+  check(plan.towns.filter(over).length === 5 && plan.towns.every((t) => t.snow === over(t)), '5 of the 15 towns stand above the snowline')
+  // Even: no land is far from a roost, for the ground there is.
+  const gaps = []
+  for (let k = 0; k < N * N; k += 97) if (h[k] > 0) gaps.push(Math.min(...plan.roosts.map((r) => dist(r, { x: xOf(k), z: zOf(k) }))))
+  check(quantile(gaps, 0.95) < 800, `95% of the land is within ${quantile(gaps, 0.95).toFixed(0)} m of a dragon roost`)
+
+  console.log('roads and paths')
+  check(plan.joined, `${plan.roads.length} roads join all ${plan.towns.length} towns`)
+  check(plan.unreached.length === 0 && plan.paths.length === COUNT.castles + COUNT.caves + COUNT.labyrinths + COUNT.leafkin, `${plan.paths.length} paths reach every castle, cave, labyrinth and leafkin village`)
+  const doc = docOf(plan), layers = Layers.deserialize(doc), steep = [], drowned = []
+  for (const way of [...plan.roads, ...plan.paths]) for (let i = 0; i < way.pts.length; i += 3) {
+    const [x, y, z] = way.pts.slice(i, i + 3)
+    if (g.wet[cellAt(x, z)] || h[cellAt(x, z)] < 0) drowned.push(way.id)
+    if (i > 0 && way.id.startsWith('road')) { const [a, b, c] = way.pts.slice(i - 3, i); steep.push(Math.abs(y - b) / Math.max(1, Math.hypot(x - a, z - c))) }
+  }
+  check(drowned.length === 0, `none runs through water ${[...new Set(drowned)].join(' ')}`)
+  check(Math.max(...steep) < 0.4, `the steepest road climbs ${(100 * Math.max(...steep)).toFixed(0)}%, half of them under ${(100 * quantile(steep, 0.5)).toFixed(0)}%`)
+  check(h[cellAt(plan.spawn.x, plan.spawn.z)] > 1 && slopeAt(h, cellAt(plan.spawn.x, plan.spawn.z), 3) < 0.35, `new players start at ${plan.spawn.x}, ${plan.spawn.z} on dry, gentle ground`)
+
+  console.log('in the engine')
+  let worst = 0, flipped = 0, seen = 0
+  for (let z = -1800; z <= 1800; z += 24) for (let x = -1800; x <= 1800; x += 24) {
+    const y = sample(h, x, z), mine = snowLine(plan.snow, x, z), theirs = layers.snowLineAt(x, z)
+    if (y <= 0) continue
+    seen++
+    if (y > mine !== y > theirs) flipped++
+    if (Math.abs(y - mine) < 40) worst = Math.max(worst, Math.abs(theirs - mine))
+  }
+  check(worst < plan.snow.band && flipped / seen < 0.01, `the engine's snowline keeps within ${worst.toFixed(1)} m of the plan's where the ground is near it, inside its ${plan.snow.band} m blend; ${((100 * flipped) / seen).toFixed(1)}% of the land changes side`)
+  const level = lakeLevelOf(layers), wet = []
+  for (let k = 0; k < N * N; k++) if (g.wet[k]) wet.push(k)
+  const held = plan.lakes.filter((l) => { const k = wet.find((c) => inRing(l.ring[0], xOf(c), zOf(c))); return k !== undefined && level(xOf(k), zOf(k)) === l.y && h[k] < l.y })
+  check(held.length === plan.lakes.length, `${held.length} of ${plan.lakes.length} lakes stand at their own level, over their bowls`)
+  const raw = baseRaw({ h, sea }), map = Heightmap.fromRaw(raw), store = new TileStore({ cell: CELL })
+  for (const key of tilesWithin(0, 0, 400)) store.put(key, windowTile(h, key))
+  map.attachTiles(store)
+  check(raw.width === BASE_N, `the resident grid is ${BASE_N} texels, ${(raw.data.byteLength / 1e6).toFixed(1)} MB, up to ${raw.meta.maxY.toFixed(0)} m`)
+  let off = 0
+  for (let k = 0; k < 400; k++) { const x = -300 + (k % 20) * 30, z = -300 + Math.floor(k / 20) * 30; off = Math.max(off, Math.abs(map.sample(x, z) - sample(h, x, z))) }
+  check(off < 0.01, `and near the eye it reads the 2 m heights, ${(off * 100).toFixed(2)} cm off at most`)
+  const field = new V2Height({ heightmap: map, layers: Layers.deserialize(docOf(plan, { ways: false, lakes: false })), seed: plan.seed, relief: RELIEF_DEFAULTS, detail: new FineJitter(fineOf(plan)) })
+  let rough = 0
+  for (let k = 0; k < 400; k++) { const x = -300 + (k % 20) * 30, z = -300 + Math.floor(k / 20) * 30; rough = Math.max(rough, Math.abs(field.heightAt(x, z) - sample(h, x, z))) }
+  check(rough > 0.05 && rough < 2.5, `with the finest bumps, computed on the device, adding up to ${rough.toFixed(2)} m`)
+
+  if (failures) throw new Error(`check-terrain-v4: ${failures} failure${failures === 1 ? '' : 's'}`)
+}
+
+if (import.meta.url === `file://${process.argv[1]}`) {
+  run().then(
+    () => console.log('\ncheck-terrain-v4: all green'),
+    (err) => {
+      console.error(err.stack || err)
+      process.exit(1)
+    },
+  )
+}

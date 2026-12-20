@@ -490,6 +490,15 @@ export class Castles {
     })
   }
 
+  /** The cauldrons of the castle she is in, their brew's surface in world metres. */
+  cauldronsInside() {
+    const { site: s, solids } = this.inside
+    return solids.portals.cauldrons.map((c) => {
+      const [wx, wz] = turn(s, c.x, c.z)
+      return { x: s.x + wx, y: s.y + CASTLE_RISE + c.y, z: s.z + wz, r: c.r }
+    })
+  }
+
   /** The dungeon key's and dungeon chest's spots in built castle site `id`'s interior, world [x, y, z] while it is drawn at
    * CASTLE_RISE; null until built. */
   keyOf(id) { return this._inner(id, 'key') }

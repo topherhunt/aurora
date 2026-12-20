@@ -243,7 +243,7 @@ export function noHydrology(height) {
  *
  * Marching squares over the cell mask, so every vertex starts on a half-texel between a wet centre and a dry one. Where two wet cells meet corner to corner the contour is resolved in favour of the water, which is how the body was walked (eight neighbours), so one body always comes out as one ring. Then Douglas-Peucker at `tolerance` -- which is what makes a straight bank cheap and a crooked one detailed -- and every remaining segment cut to at most `spacing`.
  */
-function ringLake(body, elev, n, cell, half, pins) {
+export function ringLake(body, elev, n, cell, half, pins) {
   const { cells, level } = body
   let deepest = 0
   for (const c of cells) if (level - elev[c] > deepest) deepest = level - elev[c]

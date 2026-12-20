@@ -44,7 +44,7 @@ export function walkTalks(world, seed, n, hear) {
     const trip = !isLeaf && mind.cls !== 'child' && rand() < 0.3 ? { to: (mind.town + 1) % world.towns.length, arrived: rand() < 0.3 } : null
     const ctx = {
       world, rapport, quests: questsFor(world, epoch), log: new QuestLog(), epoch, from: town ? { x: town.x + 400 * (trip === null ? 0 : 1), z: town.z } : { x: 0, z: 0 }, hour, known: new Set(),
-      pack: stubPack(have), wants: held, inWorkshop: rand() < 0.5, inShop: rand() < 0.5, armed: false, wronged: false, witness: null, trip,
+      pack: stubPack(have), wants: held, inWorkshop: rand() < 0.5, inShop: rand() < 0.5, armed: false, wronged: false, yule: null, witness: null, trip,
     }
     const who = `${mind.name} the ${mind.body}${town ? ` of ${world.townOf(mind).name}` : ''} (${isLeaf ? 'leafkin' : mind.quirk.need ?? mind.quirk.kind}; ${hour}h${ctx.inWorkshop ? ' workshop' : ''}${ctx.inShop ? ' shop' : ''}${held ? ` holding ${held}` : ''}${trip ? ' on the road' : ''})`
     try {

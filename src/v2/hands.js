@@ -125,6 +125,8 @@ export const KICK_S = 0.25
 export const KICK_BACK = 0.15
 export const KICK_FLIP = 0.2
 export const KICK_GROW = 0.15
+// A held edge stuck in something (stick()) stays there until the hand has pulled it `m` metres or `s` seconds are up, and is back in the hand `back` seconds on.
+const STUCK = { m: 0.45, s: 0.6, back: 0.1 }
 // What a carrier (carry(), the leafkin's arms) holds at most, and how many carriers can be about at once: every resident leafkin (render/leafkin.js MAX) gathers whether or not it is drawn.
 export const CARRY_MAX = 5
 export const CARRIERS = 16
@@ -347,7 +349,7 @@ export class Hands {
   addHand(key, node, { reach = REACH_M, grip = false } = {}) {
     if (this.hands.has(key)) throw new Error(`Hands.addHand: ${key} twice`)
     if (!node || !node.isObject3D) throw new Error(`Hands.addHand: ${key} needs an Object3D`)
-    this.hands.set(key, { key, node, reach, grip, held: null, inZone: false, draw: 1, kick: Infinity, lure: { kind: null, x: 0, y: 0, z: 0, by: null }, self: { key, rec: null, frame: new THREE.Matrix4(), drawn: false } })
+    this.hands.set(key, { key, node, reach, grip, held: null, inZone: false, draw: 1, kick: Infinity, stuck: null, lure: { kind: null, x: 0, y: 0, z: 0, by: null }, self: { key, rec: null, frame: new THREE.Matrix4(), drawn: false } })
   }
 
   /** The record the hand holds, or null. */
@@ -398,6 +400,31 @@ export class Hands {
   wouldStow(key, head) {
     const hand = this._hand(key)
     return hand.held !== null && hand.held.rec.stowable && this._inZone(hand, head)
+  }
+
+  /** What the hand holds stays where it is, its edge in something, until the hand has pulled STUCK.m from it or STUCK.s have passed; then it springs back to the hand. */
+  stick(key) {
+    const hand = this._hand(key)
+    const { x, y, z, q } = hand.held
+    hand.stuck = { x, y, z, q: q.clone(), t: 0, loose: null, delta: new THREE.Matrix4() }
+  }
+
+  stuck(key) { return this._hand(key).stuck !== null }
+
+  /** How far what is stuck carries the hand that holds it off its controller, as a matrix to put before the hand's own; null with nothing stuck. */
+  stuckBy(key) { return this._hand(key).stuck?.delta ?? null }
+
+  /** The held pose in _p and _q, drawn to where it is stuck. */
+  _stuck(hand, dt) {
+    const s = hand.stuck
+    s.t += dt
+    if (s.loose === null && (s.t > STUCK.s || Math.hypot(_p.x - s.x, _p.y - s.y, _p.z - s.z) > STUCK.m)) s.loose = s.t
+    const w = s.loose === null ? 1 : 1 - (s.t - s.loose) / STUCK.back
+    if (w <= 0) { hand.stuck = null; return }
+    _m.compose(_p, _q, _s.set(1, 1, 1)).invert()
+    _p.lerp(_c.set(s.x, s.y, s.z), w)
+    _q.slerp(s.q, w)
+    s.delta.compose(_p, _q, _s).multiply(_m)
   }
 
   /** A kick on what the hand holds (a shot): see KICK_S. A kick already under way starts over. */
@@ -996,6 +1023,7 @@ export class Hands {
   _unhold(hand) {
     this._forget(hand.held)
     hand.held = null
+    hand.stuck = null
     hand.inZone = false
     this._emit({ type: 'hold', hand: hand.key, slot: null })
   }
@@ -1019,6 +1047,7 @@ export class Hands {
     const p = this._point(hand)
     const cx = p.x + HOLD_OFFSET.x, cy = p.y + HOLD_OFFSET.y, cz = p.z + HOLD_OFFSET.z
     hand.held = null
+    hand.stuck = null
     hand.inZone = false
     this._emit({ type: 'hold', hand: hand.key, slot: null })
     if (this.flying.has(item.rec.kind) && this._giveBack(item, cx, cy, cz, head)) return
@@ -1096,6 +1125,7 @@ export class Hands {
         _q.multiply(_dq.setFromAxisAngle(_axis.set(1, 0, 0), KICK_FLIP * e))
         _p.add(_c.set(0, 0, KICK_BACK * item.rec.size * hand.draw * e).applyQuaternion(_q))
       }
+      if (hand.stuck !== null) this._stuck(hand, dt)
       item.x = _p.x; item.y = _p.y; item.z = _p.z
       item.q.copy(_q)
       const inZone = item.rec.stowable && this._inZone(hand, head)

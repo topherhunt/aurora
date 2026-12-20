@@ -10,6 +10,7 @@ import { LK, lkLine } from './leafkin.js'
 import { dress } from './words.js'
 import { fits } from './caption.js'
 import * as trade from './trade.js'
+import { yuleState, stageFor, adviceFor, GENERAL } from './yule.js'
 import * as road from './road.js'
 import { armedRefusal } from './armed.js'
 import { QUIRKS, quirkLines } from './quirks.js'
@@ -112,12 +113,16 @@ const pickBy = (r, list) => list[Math.min(list.length - 1, (r * list.length) | 0
 
 /** A conversation between her and one person: `menu()` lists the chips, `say(topic)` and `tell(belief)` return lines. */
 export class Conversation {
-  /** `ctx`: `{ world, rapport, quests (Map id -> quest), log (QuestLog), epoch, from: { x, z }, hour, known (Set of what she has heard of, from anyone: lore topics, and `person:<id>`), pack (count/freeLarge/add/remove/held), wants (the kind of her held item they want, or null), inWorkshop (the smith is at his forge), inShop (the alchemist is at his shop), armed (she holds a sword in a town), wronged (a glade she wronged, trust.js), witness (the leafkin id who saw it, or null), trip (`{ to, arrived }` for one away from home: the town index they are bound for, and whether they have reached it; else null) }`, `from` where the speaker stands, `hour` the clock's 0..24. `salt` tells this talk from her others with them. */
+  /** `ctx`: `{ world, rapport, quests (Map id -> quest), log (QuestLog), epoch, from: { x, z }, hour, known (Set of what she has heard of, from anyone: lore topics, and `person:<id>`), pack (count/freeLarge/add/remove/held), wants (the kind of her held item they want, or null), inWorkshop (the smith is at his forge), inShop (the alchemist is at his shop), armed (she holds a sword in a town), wronged (a glade she wronged, trust.js), yule (yule.js yuleState in season, else null), witness (the leafkin id who saw it, or null), trip (`{ to, arrived }` for one away from home: the town index they are bound for, and whether they have reached it; else null) }`, `from` where the speaker stands, `hour` the clock's 0..24. `salt` tells this talk from her others with them. */
   constructor(mind, ctx, salt = 0) {
     if (typeof ctx.hour !== 'number') throw new Error('Conversation: ctx.hour is required')
     for (const m of ['count', 'freeLarge', 'add', 'remove', 'held']) if (typeof ctx.pack?.[m] !== 'function') throw new Error(`Conversation: ctx.pack.${m} is required`)
     if (ctx.wants !== null && typeof ctx.wants !== 'string') throw new Error('Conversation: ctx.wants must be an item kind or null')
     for (const k of ['inWorkshop', 'inShop', 'armed']) if (typeof ctx[k] !== 'boolean') throw new Error(`Conversation: ctx.${k} must be a boolean`)
+    if (ctx.yule !== null) {
+      yuleState(ctx.yule)
+      if (!ctx.yule.season) throw new Error('Conversation: ctx.yule must be null out of season')
+    }
     if (typeof ctx.wronged !== 'boolean') throw new Error('Conversation: ctx.wronged must be a boolean')
     if (ctx.witness !== null && typeof ctx.witness !== 'string') throw new Error('Conversation: ctx.witness must be an id or null')
     if (ctx.trip !== null && typeof ctx.trip?.to !== 'number') throw new Error('Conversation: ctx.trip must be { to, arrived } or null')
@@ -244,7 +249,9 @@ export class Conversation {
   menu() {
     const nice = this._niceties()
     const chips = [...trade.chips(this), ...this._followUps(), ...road.chips(this), ...nice.lead]
-    chips.push(['talk:self', ['Tell me about', 'yourself.']], ['talk:needs', ['Do you', 'need anything?']], ...nice.rest)
+    chips.push(['talk:self', ['Tell me about', 'yourself.']], ['talk:needs', ['Do you', 'need anything?']])
+    if (this.ctx.yule !== null) chips.push(['talk:yule', ['Is the town', 'ready for Yule?']])
+    chips.push(...nice.rest)
     if (!this.leafkin) {
       const home = this.ctx.trip === null
       if (home) chips.push(['talk:town', ['Tell me about', 'this town.']])
@@ -883,6 +890,11 @@ export class Conversation {
       return this._line(text, 'talk-gesture', { moment: mind.cls === 'travel' ? 'answer.sure' : 'talk.town', about })
     }
     if (arg === 'news') return this._gossip()
+    if (arg === 'yule') {
+      const line = this.yule()
+      if (line === null) throw new Error('Conversation: talk:yule out of season')
+      return line
+    }
     if (arg === 'needs') {
       const line = this._needs()
       if (this.leafkin || !this._warmBy('help') || line.mood !== 'neutral') return line
@@ -989,6 +1001,16 @@ export class Conversation {
   get want() {
     const want = WANTS[this.mind.body]
     return want === undefined || this.mind.traits.kindness > 0.75 ? null : want
+  }
+
+  /** What they say of dressing the town for Yule, by the stage it is at and the steps they know (yule.js), or null out of season. */
+  yule() {
+    const st = this.ctx.yule
+    if (st === null) return null
+    const stage = stageFor(this.mind, st)
+    const tone = this.tone
+    const from = stage === null ? { list: this.leafkin ? GENERAL.leaf : tone === 'curt' ? GENERAL.curt : GENERAL.warm, moment: 'talk.town' } : adviceFor(stage, this.mind, tone)
+    return this._line(this._pick(`yule:${stage}`, from.list), 'talk-gesture', { moment: from.moment })
   }
 
   /** Their wish told to her, or null. */

@@ -33,7 +33,7 @@ export const toLocal = (s, x, z) => { const dx = x - s.x, dz = z - s.z; return [
 
 /** Whether the castle fits at (x, z, yaw): its floor y set over the ground, nothing it covers below its footing, dry, off every
  * road, and its gate ramp bedded in the ground; the site record, or null. */
-function fitAt(ext, x, z, yaw, { surface, layers }) {
+export function fitAt(ext, x, z, yaw, { surface, layers }) {
   const site = { x, z, yaw }, P = CASTLE_SITE.pad, [c0, c1, c2, c3] = ext.court
   let lo = Infinity, sum = 0, n = 0, courtHi = -Infinity
   for (let lx = -ext.hx - P; lx <= ext.hx + P + 1e-6; lx += 3) for (let lz = -ext.hz - P; lz <= ext.hz + P + 1e-6; lz += 3) {

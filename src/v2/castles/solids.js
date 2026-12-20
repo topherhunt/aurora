@@ -463,7 +463,12 @@ function portals(lay, ex, it) {
     const [x, , z] = warp(o.x, o.y, o.z)
     return { x, z, top: o.y + BED_TOP, floor: o.y, yaw: o.yaw + Math.PI, len: o.d, wid: o.w }
   })
-  return { doors, ladders, wards, books, beds, rope: { x: rope.x, z: rope.z, top: rope.top, from: [summit.pos[0], summit.pos[2]] }, chest: summit.pos.slice(), dungeon }
+  // The brew's surface in each cauldron, as shell.js prop draws it.
+  const cauldrons = roomProps(lay).filter((o) => o.kind === 'cauldron').map((o) => {
+    const [x, , z] = warp(o.x, o.y, o.z)
+    return { x, y: o.y + 0.74, z, r: 0.28 }
+  })
+  return { doors, ladders, wards, books, beds, cauldrons, rope: { x: rope.x, z: rope.z, top: rope.top, from: [summit.pos[0], summit.pos[2]] }, chest: summit.pos.slice(), dungeon }
 }
 
 /** Of ladder portals `ls` (interior metres), the one whose foot (x, z) stands within `reach` of with her feet `y` on its floor; else null. */
