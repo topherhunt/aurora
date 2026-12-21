@@ -74,18 +74,25 @@ function heaveAt(up, y) {
   return (up.length - 1) * HEAVE_STEP
 }
 
-// The strike, a hammer's or an axe's blow: the idle with the right arm swung up and down in the body's forward plane. Each key is [s, shoulder°, elbow°], each bone turned about the body's side axis (left shoulder to right, measured each key: a positive turn swings a hanging arm forward and up) and conjugated into its parent's frame, so it holds whatever way the rig's bones lie.
-const STRIKE = { s: 1.1, keys: [[0, 40, 60], [0.45, 150, 100], [0.62, 35, 25], [0.8, 30, 30], [1.1, 40, 60]] }
-function strikeClip(asset, arm, left) {
+// Clips made here of the idle with one arm moved, for bodies that ship without them: the strike is a hammer's or an axe's blow, `take` reaches out for what she hands them, looks at it and puts it away at the belt, and `munch` takes it and eats it in bites (handovers.js); those two are the left arm's, a worker's tool being in the right fist.
+// Each key is [s, shoulder°, elbow°, in°]. Shoulder and elbow turn about the body's side axis (left shoulder to right, measured each key: a positive turn swings a hanging arm forward and up), and `in` tips a raised forearm toward the midline; each turn is conjugated into its bone's parent's frame, so it holds whatever way the rig's bones lie.
+export const ARM_CLIPS = {
+  strike: { arm: -1, s: 1.1, keys: [[0, 40, 60, 0], [0.45, 150, 100, 0], [0.62, 35, 25, 0], [0.8, 30, 30, 0], [1.1, 40, 60, 0]] },
+  take: { arm: 1, s: 2, keys: [[0, 0, 0, 0], [0.5, 62, 22, 0], [0.85, 62, 22, 0], [1.3, 15, 95, 20], [1.6, 15, 95, 20], [2, -15, 50, 0]] },
+  munch: { arm: 1, s: 3.6, keys: [[0, 0, 0, 0], [0.5, 62, 22, 0], [0.85, 62, 22, 0], [1.3, 90, 70, 60], [1.55, 80, 62, 50], [1.8, 90, 70, 60], [2.2, 40, 90, 30], [2.6, 90, 70, 60], [2.85, 80, 62, 50], [3.1, 90, 70, 60], [3.6, 0, 0, 0]] },
+}
+export function armClip(asset, name) {
+  const { arm: which, s, keys } = ARM_CLIPS[name]
+  const arm = asset.arms.find((a) => a.side === which), left = asset.arms.find((a) => a.side === 1), right = asset.arms.find((a) => a.side === -1)
   const copies = new Map()
   const rig = cloneBones(asset.root, copies)
   const byName = new Map([...copies.values()].map((b) => [b.name, b]))
-  const bone = (name) => {
-    const b = byName.get(THREE.PropertyBinding.sanitizeNodeName(name))
-    if (!b) throw new Error(`Townsfolk: no bone named ${name} to strike with`)
+  const bone = (called) => {
+    const b = byName.get(THREE.PropertyBinding.sanitizeNodeName(called))
+    if (!b) throw new Error(`Townsfolk: no bone named ${called} to ${name} with`)
     return b
   }
-  const S = bone(arm.shoulder), E = bone(arm.elbow), L = bone(left.shoulder)
+  const S = bone(arm.shoulder), E = bone(arm.elbow), L = bone(left.shoulder), R = bone(right.shoulder)
   const idle = asset.clips.find((c) => c.name === 'idle')
   const mixer = new THREE.AnimationMixer(rig)
   const action = mixer.clipAction(idle).play()
@@ -95,22 +102,24 @@ function strikeClip(asset, arm, left) {
     if (!track) throw new Error(`Townsfolk: the idle clip does not turn ${b.name}`)
     return { b, at: track.createInterpolant() }
   })
-  const side = new THREE.Vector3(), at = new THREE.Vector3(), pw = new THREE.Quaternion(), turn = new THREE.Quaternion()
-  const twist = (b, deg) => {
+  const side = new THREE.Vector3(), ahead = new THREE.Vector3(), at = new THREE.Vector3(), pw = new THREE.Quaternion(), turn = new THREE.Quaternion()
+  const twist = (b, axis, deg) => {
     b.parent.getWorldQuaternion(pw)
-    turn.setFromAxisAngle(side, (deg * Math.PI) / 180)
+    turn.setFromAxisAngle(axis, (deg * Math.PI) / 180)
     b.quaternion.premultiply(pw.clone().invert().multiply(turn).multiply(pw))
     b.updateMatrixWorld(true)
   }
   const times = [], sq = [], eq = []
-  for (const [t, th, ph] of STRIKE.keys) {
+  for (const [t, th, ph, inward] of keys) {
     action.time = t % idle.duration
     mixer.update(0)
     for (const r of rest) r.b.quaternion.fromArray(r.at.evaluate(t % idle.duration))
     rig.updateMatrixWorld(true)
-    side.setFromMatrixPosition(S.matrixWorld).sub(at.setFromMatrixPosition(L.matrixWorld)).normalize()
-    twist(S, th)
-    twist(E, ph)
+    side.setFromMatrixPosition(R.matrixWorld).sub(at.setFromMatrixPosition(L.matrixWorld)).normalize()
+    ahead.crossVectors(UP, side).normalize()
+    twist(S, side, th)
+    twist(E, side, ph)
+    twist(E, ahead, inward * which)
     times.push(t)
     sq.push(...S.quaternion.toArray())
     eq.push(...E.quaternion.toArray())
@@ -118,7 +127,7 @@ function strikeClip(asset, arm, left) {
   const mine = [`${S.name}.quaternion`, `${E.name}.quaternion`]
   const tracks = idle.tracks.filter((t) => !mine.includes(t.name)).map((t) => t.clone())
   tracks.push(new THREE.QuaternionKeyframeTrack(mine[0], times, sq), new THREE.QuaternionKeyframeTrack(mine[1], times, eq))
-  return new THREE.AnimationClip('strike', STRIKE.s, tracks)
+  return new THREE.AnimationClip(name, s, tracks)
 }
 
 /** A tool along +Y from the fist (the handle's foot 6 cm behind it), its head at the far end and, for a blade, out along +X: the way the blow travels. */
@@ -207,11 +216,11 @@ export const TOWNSFOLK = {
   heave: { from: 2, rate: 1.6, step: 0.9, lose: 0.9, every: 2.6 },
   // Metres past its radius a town's striders can be: a shied one's run and a body's length.
   reach: 20,
-  // Something she can eat held within `mouth` m of a townsperson's mouth (`mouthUp` of its height) for `holdS` s is eaten (eating.js mealOf). Its size eases over `easeS` (in ratio, within `min`..`max` of its own) and back after `sizeS`; a scare runs it from where she stood for `scareS`; wonder stands it looking about, a new way every `lookS`, for `wonderS`; a hurt flinches it, standing `stillS` and flushing red (SINGE), and poison every `flinchS` for `poisonS`.
-  meal: { mouth: 0.35, mouthUp: 0.9, holdS: 1, easeS: 4, sizeS: 300, min: 0.25, max: 4, scareS: 8, wonderS: 60, lookS: 3, stillS: 1, flinchS: 5, poisonS: 30 },
+  // Something she can eat held within `mouth` m of a townsperson's mouth (`mouthUp` of its height, the chest `chestUp`) for `holdS` s is eaten (eating.js mealOf). Its size eases over `easeS` (in ratio, within `min`..`max` of its own) and back after `sizeS`; a scare runs it from where she stood for `scareS`; wonder stands it looking about, a new way every `lookS`, for `wonderS`; a hurt flinches it, standing `stillS` and flushing red (SINGE), and poison every `flinchS` for `poisonS`.
+  meal: { mouth: 0.35, mouthUp: 0.9, chestUp: 0.72, holdS: 1, easeS: 4, sizeS: 300, min: 0.25, max: 4, scareS: 8, wonderS: 60, lookS: 3, stillS: 1, flinchS: 5, poisonS: 30 },
 }
 
-export const CLIPS = ['idle', 'walk', 'run', 'sit', 'idle-sit', 'wave', 'beckon', 'ride', 'ride-idle', 'gather', 'strike', ...TALKS]
+export const CLIPS = ['idle', 'walk', 'run', 'sit', 'idle-sit', 'wave', 'beckon', 'ride', 'ride-idle', 'gather', 'strike', ...TALKS, 'take', 'munch']
 
 const LOD_TIERS = LOD_RUNGS
 // The scream each body's voice gives as it flees a dragon (ambience.js SOUNDS).
@@ -227,7 +236,7 @@ const STEP_S = 2
 const LOAD_LEAD_M = 200
 // A tied strider's startle on the wire: `ts:` and its key past `town:`, in one of its phases.
 const SHY_WIRE = 'ts:'
-// A meal's wire, `ts:f<town>,<id>`; a startle's is `ts:<town>:<id>`.
+// A meal's wire, `ts:f` and the eater's fedKey, its first colon a comma; a startle's is `ts:<town>:<id>`.
 const FED_WIRE = 'ts:f'
 // A conversation's wire: `ts:h<town>,<id>` for one of a town's people, `ts:r<journey>:<member>` for one on the road.
 const HOME_WIRE = 'ts:h'
@@ -1349,13 +1358,13 @@ export class Townsfolk {
     this.eat = eat
     this.feed = feed
     this.harm = harm
-    // `${town}:${id}` -> what she fed that townsperson and when (_ate): `{ last, size, scare, wonder, hurt, poison }`, outliving its town's sleep.
+    // A townsperson's fedKey (`${town}:${id}`, or `r<journey>:<member>` on the road) -> what she fed them and when (hadMeal): `{ last, size, scare, wonder, hurt, poison }`, outliving its town's sleep.
     this.fed = new Map()
     // Her lure held to a townsperson's mouth, and for how long (_offer).
     this.offer = { lure: null, c: null, t: 0 }
     // The folk of the town house she is in (TownResidents), fed as the drawn ones are; null outdoors.
     this.inside = null
-    // The meals eaten here and heard from the room since the last drainAte, `{ t, id, react, hurt, until }`.
+    // The meals eaten here and heard from the room since the last drainAte, `{ key, react, hurt, until }`.
     this.ate = []
     // Whether the tied striders near her strike at her from their rails (madden).
     this.maddened = false
@@ -1449,7 +1458,7 @@ export class Townsfolk {
       const left = asset.arms && asset.arms.find((a) => a.side === 1)
       if (!right || !left) throw new Error(`Townsfolk: ${TOWNSFOLK.meshes[i]} names no pair of arms -- re-ship it`)
       // Before any puppet is made, so a baked one bakes it.
-      asset.clips.push(strikeClip(asset, right, left))
+      for (const name of Object.keys(ARM_CLIPS)) asset.clips.push(armClip(asset, name))
       if (!(asset.gait.run > 0)) throw new Error(`Townsfolk: ${TOWNSFOLK.meshes[i]} has no run gait`)
       for (const name of CLIPS) if (!asset.clips.some((c) => c.name === name)) throw new Error(`Townsfolk: ${TOWNSFOLK.meshes[i]} has no ${name} clip`)
       const durations = Object.fromEntries(asset.clips.map((c) => [c.name, c.duration]))
@@ -1464,7 +1473,7 @@ export class Townsfolk {
         pool.puppets.push(p)
       }
       pool.free = pool.puppets.slice()
-      return { asset, sitY: underside(asset, 'idle-sit').y, ride: underside(asset, 'ride'), wrist: boneIndex(asset, right.wrist), elbow: boneIndex(asset, right.elbow), durations, heave: asset.clips.some((c) => c.name === 'heave') ? heaveHands(asset, [right, left]) : null }
+      return { asset, sitY: underside(asset, 'idle-sit').y, ride: underside(asset, 'ride'), wrist: boneIndex(asset, right.wrist), elbow: boneIndex(asset, right.elbow), left: { wrist: boneIndex(asset, left.wrist), elbow: boneIndex(asset, left.elbow) }, shoulders: [boneIndex(asset, left.shoulder), boneIndex(asset, right.shoulder)], durations, heave: asset.clips.some((c) => c.name === 'heave') ? heaveHands(asset, [right, left]) : null }
     })
     // A trade's body is its mesh's, scaled to its stature and squashed (TRADES.squash): `height`, `sitY` and `ride` are as drawn at k = 1.
     this.bodies = TOWNSFOLK.bodies.map((trade) => {
@@ -1499,7 +1508,7 @@ export class Townsfolk {
 
   /** `graph` is its town's (townGraph), null for a traveller off the road. */
   _entity(c, graph = null) {
-    return Object.assign(c, { graph, pose: { x: 0, y: 0, z: 0, heading: 0, k: c.k, speed: 0, clip: 'idle', hop: 0, held: -1 }, lod: LOD_TIERS, puppet: null, greet: null, storm: null, wire: null, told: null, tellAt: 0, lag: false, flee: null, scream: 0, saddle: null, cool: 0, gcue: 0, shove: { x: 0, z: 0 }, side: 1, stuck: 0, coast: -1, coasting: false, gliding: false, sim: null, fedKey: null, grow: 1, red: false })
+    return Object.assign(c, { graph, pose: { x: 0, y: 0, z: 0, heading: 0, k: c.k, speed: 0, clip: 'idle', hop: 0, held: -1 }, lod: LOD_TIERS, puppet: null, greet: null, hand: null, storm: null, wire: null, told: null, tellAt: 0, lag: false, flee: null, scream: 0, saddle: null, cool: 0, gcue: 0, shove: { x: 0, z: 0 }, side: 1, stuck: 0, coast: -1, coasting: false, gliding: false, sim: null, fedKey: null, grow: 1, red: false })
   }
 
   _wake(i) {
@@ -1657,7 +1666,7 @@ export class Townsfolk {
     })
   }
 
-  /** Each alive town stepped to the clock, those catching up sharing the replay budget; alone, as while she is in one of its houses, nothing drawn. */
+  /** Each alive town stepped to the clock, those catching up sharing the replay budget; nothing drawn. */
   settle(seconds) {
     if (!this.loaded) return
     let budget = TOWNSFOLK.replay
@@ -1665,6 +1674,14 @@ export class Townsfolk {
       if (life.caught) life.advance(seconds)
       else budget -= life.advance(seconds, budget)
     }
+  }
+
+  /** A frame while she is in one of the town houses: the towns settled to the clock, and what she feeds the house's folk (`inside`), stood at `feet`. */
+  stepInside(seconds, feet, lures, dt) {
+    this.settle(seconds)
+    this.now = seconds
+    this.feet = feet
+    this._offer(lures, dt)
   }
 
   /** The doors heard since the last step, each `{ sound, x, y, z }`, but those of `quiet` ({ t, i }, the house she is in), whose own residents sound them. */
@@ -1947,8 +1964,7 @@ export class Townsfolk {
     if (by === null) return
     if (wire.startsWith(HOME_WIRE) || wire.startsWith(ROAD_WIRE)) { this._hearTalk(anchor, now); return }
     if (wire.startsWith(FED_WIRE)) {
-      const [town, id] = wire.slice(FED_WIRE.length).split(',')
-      this._ate(`${town}:${id}`, T, { size: anchor[9], react: mode === 'none' ? null : mode, hurt: anchor[10] === 1 }, { x, y, z }, now)
+      this.hadMeal(wire.slice(FED_WIRE.length).replace(',', ':'), T, { size: anchor[9], react: mode === 'none' ? null : mode, hurt: anchor[10] === 1 }, { x, y, z }, now)
       return
     }
     if (![T, x, y, z, h, since, left, wait, t, aim].every(Number.isFinite)) throw new Error(`Townsfolk: a startle anchor with a missing field: ${JSON.stringify(anchor)}`)
@@ -2196,6 +2212,7 @@ export class Townsfolk {
           if (this.road.has(key)) return
           const r = this._traveller(j, k, member)
           r.c.wire = ROAD_WIRE + key
+          r.c.fedKey = `r${key}`
           this.road.set(key, r)
         })
       }
@@ -2287,7 +2304,7 @@ export class Townsfolk {
     const sx = c.px + (c.x - c.px) * a, sy = c.py + (c.y - c.py) * a, sz = c.pz + (c.z - c.pz) * a
     pose.hop = c.phop + (c.hop - c.phop) * a
     const G = TOWNSFOLK.greet
-    if (this._flee(c, seconds, dt) || this._fedPose(c, seconds, dt) || this._stormPose(c, seconds, dt)) return
+    if (this._flee(c, seconds, dt) || this._handPose(c, seconds, dt) || this._fedPose(c, seconds, dt) || this._stormPose(c, seconds, dt)) return
     if (c.greet !== null && c.greet.by !== undefined) this._follow(c, seconds, dt)
     if (c.greet === null && !c.lag && !c.hidden && c.job === null && seconds >= c.cool && (c.state === 'walk' || c.state === 'stand' || c.state === 'talk') && Math.hypot(pose.x - feet.x, pose.z - feet.z) < G.m) {
       c.cool = seconds + G.cool
@@ -2444,6 +2461,33 @@ export class Townsfolk {
     return true
   }
 
+  /** Taking what is handed it (handovers.js sets `c.hand`, `{ clip, at, x, z }`): stopped where it is and turned to (x, z), `clip` begun at room time `at`, or waiting for it (`clip` null). Whether it is posed so; one sat at the fire or in a saddle keeps its seat. */
+  _handPose(c, seconds, dt) {
+    const h = c.hand
+    if (!h || c.hidden || this.seated(c)) return false
+    const pose = c.pose, s = swing(pose.heading, Math.atan2(-(h.z - pose.z), h.x - pose.x))
+    c.lag = true
+    c.stuck = 0
+    pose.heading += Math.sign(s) * Math.min(Math.abs(s), TURN_RATE * dt)
+    this._wait(c)
+    if (h.clip === null) return true
+    pose.clip = h.clip
+    pose.cue = 1e6 + c.gcue * 2
+    pose.from = Math.max(0, seconds - h.at)
+    pose.scale = 1 / c.pace
+    return true
+  }
+
+  /** Whether `c` is down on its stool or up in a saddle, where a standing clip would stand it up. */
+  seated(c) { return c.saddle !== null || c.hop > 0 || (c.state === 'sit' && c.greet === null && !c.lag) }
+
+  /** Townsperson `key` (their fedKey) as this client has them out of doors, or null. */
+  byKey(key) {
+    if (key.startsWith('r')) return this.road.get(key.slice(1))?.c ?? null
+    const [town, id] = key.split(':').map(Number)
+    return this.alive.get(town)?.life.all.find((c) => c.id === id) ?? null
+  }
+
   /** Standing off its sim while a meal holds it (TOWNSFOLK.meal): looking about in wonder, or still in a flinch; whether it is. One held in talk, riding or indoors is left be. */
   _fedPose(c, seconds, dt) {
     const f = c.fedKey === null ? undefined : this.fed.get(c.fedKey)
@@ -2462,13 +2506,20 @@ export class Townsfolk {
     return true
   }
 
-  /** Her lure in `lures` held to a drawn or indoor (this.inside) townsperson's mouth for TOWNSFOLK.meal.holdS, eaten (`feed`) and its meal had (_ate) and owed the room. */
+  /** Whether `l`, something she can eat, is held at townsperson `c`'s mouth, and not down at their chest, where it is handed over (handovers.js). */
+  atMouth(c, l) {
+    if (!MEAL_KINDS.has(l.kind)) return false
+    const M = TOWNSFOLK.meal, tall = c.size * c.grow, up = l.y - c.pose.y
+    return up > ((M.mouthUp + M.chestUp) / 2) * tall && Math.hypot(l.x - c.pose.x, up - tall * M.mouthUp, l.z - c.pose.z) < M.mouth * c.grow
+  }
+
+  /** Her lure in `lures` held to a drawn or indoor (this.inside) townsperson's mouth for TOWNSFOLK.meal.holdS, eaten (`feed`) and its meal had (hadMeal) and owed the room. */
   _offer(lures, dt) {
     const M = TOWNSFOLK.meal, o = this.offer
     let lure = null, to = null
     for (const l of lures) {
-      if (l.by !== null || !MEAL_KINDS.has(l.kind)) continue
-      const at = (c) => c.fedKey !== null && c.flee === null && Math.hypot(l.x - c.pose.x, l.y - c.pose.y - c.size * c.grow * M.mouthUp, l.z - c.pose.z) < M.mouth * c.grow
+      if (l.by !== null) continue
+      const at = (c) => c.flee === null && !c.hand && this.atMouth(c, l)
       to = this.shown.find(at) ?? (this.inside === null ? null : this.inside.all.find(at) ?? null)
       if (to !== null) { lure = l; break }
     }
@@ -2483,13 +2534,12 @@ export class Townsfolk {
     const rec = this.feed(lure)
     if (rec === null) return
     const meal = mealOf(rec), T = snap(this.now), at = this.feet
-    const [town, id] = to.fedKey.split(':')
-    this._ate(to.fedKey, T, meal, at, this.now)
-    this.outbox.push([`${FED_WIRE}${town},${id}`, T, snap(at.x), snap(at.y), snap(at.z), 0, -1, meal.react === null ? 'none' : meal.react, null, meal.size, meal.hurt ? 1 : 0])
+    this.hadMeal(to.fedKey, T, meal, at, this.now)
+    this.outbox.push([FED_WIRE + to.fedKey.replace(':', ','), T, snap(at.x), snap(at.y), snap(at.z), 0, -1, meal.react === null ? 'none' : meal.react, null, meal.size, meal.hurt ? 1 : 0])
   }
 
-  /** Townsperson `key` (`${town}:${id}`) fed at room time `T` a meal (eating.js mealOf) by someone standing at `from`; heard fresh, its line is owed (drainAte). A meal had already is not had again. */
-  _ate(key, T, meal, from, now) {
+  /** Townsperson `key` (their fedKey) fed at room time `T` a meal (eating.js mealOf) by someone standing at `from`; heard fresh, its line is owed (drainAte). A meal had already is not had again. */
+  hadMeal(key, T, meal, from, now) {
     const M = TOWNSFOLK.meal
     const f = this.fed.get(key) ?? { last: -Infinity, size: null, scare: null, wonder: -Infinity, hurt: -Infinity, poison: -Infinity }
     if (T <= f.last) return
@@ -2503,8 +2553,7 @@ export class Townsfolk {
     if (meal.react === 'poison') f.poison = T
     if (meal.hurt) f.hurt = T
     this.fed.set(key, f)
-    const [t, id] = key.split(':').map(Number)
-    if (now - T < M.holdS) this.ate.push({ t, id, react: meal.react, hurt: meal.hurt, until: meal.react === 'wonder' ? T + M.wonderS : T })
+    if (now - T < M.holdS) this.ate.push({ key, react: meal.react, hurt: meal.hurt, until: meal.react === 'wonder' ? T + M.wonderS : T })
   }
 
   /** Its size at room time `t` as a share of its own (TOWNSFOLK.meal): eased in ratio to the meal's, and back after sizeS. */
@@ -2516,7 +2565,7 @@ export class Townsfolk {
     return s.to * (1 / s.to) ** clamp((u - M.sizeS) / M.easeS, 0, 1)
   }
 
-  /** Townsperson `key`'s meals as they show on it now, written into `into`: `grow`, `red`, `still` whether held in a flinch, `wonderAt` when its wonder began while it lasts else null, `scare` (_ate) while it lasts else null, and `now`; null when never fed. */
+  /** Townsperson `key`'s meals as they show on it now, written into `into`: `grow`, `red`, `still` whether held in a flinch, `wonderAt` when its wonder began while it lasts else null, `scare` (hadMeal) while it lasts else null, and `now`; null when never fed. */
   fedNow(key, into) {
     const f = this.fed.get(key)
     if (f === undefined) return null
@@ -2538,7 +2587,7 @@ export class Townsfolk {
     return last
   }
 
-  /** The meals since the last call (_ate), `{ t, id, react, hurt, until }` each, drained: for the talk to voice. */
+  /** The meals since the last call (hadMeal), `{ key, react, hurt, until }` each, drained: for the talk to voice. */
   drainAte(into) {
     for (const e of this.ate) into.push(e)
     this.ate.length = 0

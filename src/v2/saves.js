@@ -1,10 +1,12 @@
 // A saved game from an older build brought up to this one, before anything reads it (main.js readSave).
+import { hash32 } from '../sim/score.js'
 import { PACK_SLOTS, roomFor, stow } from './backpack.js'
 import { newMemory } from './dialogue/talk.js'
-import { itemSlot } from './items.js'
+import { ITEMS, itemSlot } from './items.js'
 import { LANTERN, UNCUT } from './render/pumpkins.js'
 import { CHEST_SLOTS, stowInChest } from './ui/chest-panel.js'
 import { MAX_HP } from './vitals.js'
+import { parseWreathId } from './wreaths-door.js'
 
 /** Which world a save's places are in. A save of another world keeps what she carries and nothing else. */
 export const SAVE_WORLD = 4
@@ -25,7 +27,22 @@ export function migrateSave(doc, spawn) {
       hp: MAX_HP, loot: [], lasting: [], lanterns: {},
     }
   }
-  return talked(pursed(doc))
+  return wreathed(talked(pursed(doc)))
+}
+
+/** `doc` with a skin on every wreath: one from before they had any gets its by its door, so every save of a room agrees, or by its cell. A hung one's stamp moves on, to win over the room's copy. */
+function wreathed(doc) {
+  const n = ITEMS.wreath.skins
+  const slot = (s, i) => (s === null || s.kind !== 'wreath' || s.attrs.aSkin !== undefined ? s : { ...s, attrs: { aSkin: [i % n] } })
+  const entry = ([id, stamp, data]) => {
+    if (!id.startsWith('w:') || data === null || data.length !== 1) return [id, stamp, data]
+    const [town, door] = parseWreathId(id)
+    return [id, stamp + 1, [data[0], hash32(town, door, 0x736b696e) % n]]
+  }
+  return {
+    ...doc, backpack: doc.backpack.map(slot), chest: doc.chest.map(slot), lasting: doc.lasting.map(entry),
+    ...(doc.held !== undefined && { held: Object.fromEntries(Object.entries(doc.held).map(([key, s], i) => [key, slot(s, i)])) }),
+  }
 }
 
 /** `doc` with what she knows from talk as dialogue/game.js saveTalk has it: a save from when only topics were kept has met nobody. */

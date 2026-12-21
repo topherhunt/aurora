@@ -1,7 +1,7 @@
 // An older build's saved game brought up to this one (src/v2/saves.js): a save of the old world keeps what she carries and wakes her at the island's start.
 import { readFileSync } from 'node:fs'
 import { PACK_SLOTS, countIn } from '../src/v2/backpack.js'
-import { itemSlot } from '../src/v2/items.js'
+import { ITEMS, itemSlot } from '../src/v2/items.js'
 import { LANTERN, UNCUT } from '../src/v2/render/pumpkins.js'
 import { SAVE_WORLD, migrateSave } from '../src/v2/saves.js'
 import { CHEST_SLOTS } from '../src/v2/ui/chest-panel.js'
@@ -47,5 +47,12 @@ check(same(migrateSave(structuredClone(here), null), { ...here }), 'comes back a
 
 const met = migrateSave({ ...structuredClone(here), talk: { topics: ['x'] } }, null).talk
 check(same(met, { topics: ['x'], day: 1, knows: ['striders', 'caves', 'yule'], people: {}, quests: [] }) && same(migrateSave({ ...structuredClone(here), talk: met }, null).talk, met), "and one that kept only leafkin's topics has met nobody")
+
+const bare = { kind: 'wreath', n: 1, attrs: {} }, worn = { ...bare, attrs: { aSkin: [6] } }, skinIn = (s) => s.attrs.aSkin[0]
+const wreathy = { ...here, backpack: here.backpack.with(5, bare).with(6, worn), held: { right: sword, left: bare }, chest: here.chest.with(2, bare), lasting: [['w:3.12', 500, [2]], ['w:3.13', 500, [1, 8]], ['w:3.14', 500, null], ['k:a', 500, [1]]] }
+const hung = migrateSave(structuredClone(wreathy), null)
+check([hung.backpack[5], hung.held.left, hung.chest[2]].every((s) => Number.isInteger(skinIn(s)) && skinIn(s) < ITEMS.wreath.skins) && skinIn(hung.backpack[6]) === 6, 'her wreaths from before they had skins each get one, and one with a skin keeps it')
+check(hung.lasting[0][1] === 501 && hung.lasting[0][2][0] === 2 && hung.lasting[0][2][1] < ITEMS.wreath.skins && same(hung.lasting.slice(1), wreathy.lasting.slice(1)), "a hung one's is newer than the room's copy, and no other entry changes")
+check(same(migrateSave(structuredClone(hung), null), hung), 'and migrated again nothing moves')
 
 if (failures) throw new Error(`check-saves: ${failures} failure${failures === 1 ? '' : 's'}`)

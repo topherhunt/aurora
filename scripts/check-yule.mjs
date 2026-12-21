@@ -14,6 +14,7 @@ import { stubPack } from './lib/stub-pack.mjs'
 import { ADVICE, DRESS, REMARKS, STAGES, yuleState, treeStage, stagesNow, stageFor, knows, noIdea, remark, admiration, wreathGoal, baubleDeal } from '../src/v2/talk/yule.js'
 import { BOUGHS_PER_WREATH, VARIANTS, WREATH, canMake, doorFor, hangPlace, parseWreathId, variantFor, wreathData, wreathId } from '../src/v2/wreaths-door.js'
 import { Christmas } from '../src/v2/christmas.js'
+import { ITEMS, itemSlot } from '../src/v2/items.js'
 import { HELP, chooseHelpers, helpersNeeded, placeAt } from '../src/v2/town-help.js'
 
 let failures = 0
@@ -229,12 +230,14 @@ check(wreathId(3, 12) === 'w:3.12' && parseWreathId('w:3.12').join() === '3,12' 
 check(BOUGHS_PER_WREATH === 3 && !canMake(2) && canMake(3) && canMake(7), 'three boughs make a wreath')
 const vs = new Set()
 for (let d = 0; d < 40; d++) vs.add(variantFor(1, d))
-check(vs.size === VARIANTS && wreathData(1, 5)[0] === variantFor(1, 5), 'door variants cover all and the data is [variant]')
+check(vs.size === VARIANTS && wreathData(1, 5, 7).join() === `${variantFor(1, 5)},7`, 'door variants cover all and the data is [variant, skin]')
+const { looks } = JSON.parse(readFileSync(new URL('../tools/props/wreath-skins/looks.json', import.meta.url), 'utf8'))
+check(new Set(Array.from({ length: 1000 }, () => itemSlot('wreath').attrs.aSkin[0])).size === ITEMS.wreath.skins && ITEMS.wreath.skins === Object.keys(looks).length, 'a new wreath takes any of the looks painted for it')
 // Christmas's own hanging, over a stand-in store.
 const hooks = new Map(), store = { each: (_, f) => hooks.forEach((_, id) => f(id)), set: (id, data) => hooks.set(id, data) }
-const hangOn = (t, i) => Christmas.prototype.hangOn.call({ w: { store, play: () => {}, townDoor: () => ({}) }, _wreathed: Christmas.prototype._wreathed }, t, i)
-check(hangOn(2, 7) && hooks.get('w:2.7')?.[0] === variantFor(2, 7) && !hangOn(2, 7) && hangOn(2, 8) && hooks.size === 2, 'a wreath given goes up on their door as a lasting entry, and never twice on one')
-for (let i = 0; hooks.size < WREATH.cap; i++) hooks.set(wreathId(9, i), [0])
+const hangOn = (t, i, skin = 0) => Christmas.prototype.hangOn.call({ w: { store, play: () => {}, townDoor: () => ({}) }, _wreathed: Christmas.prototype._wreathed }, t, i, skin)
+check(hangOn(2, 7, 4) && hooks.get('w:2.7')?.join() === `${variantFor(2, 7)},4` && !hangOn(2, 7, 5) && hooks.get('w:2.7')[1] === 4 && hangOn(2, 8, 6) && hooks.get('w:2.8')[1] === 6 && hooks.size === 2, 'a wreath given goes up on their door as a lasting entry in its own skin, and never twice on one')
+for (let i = 0; hooks.size < WREATH.cap; i++) hooks.set(wreathId(9, i), wreathData(9, i, 0))
 check(!hangOn(3, 1) && hooks.size === WREATH.cap, 'no wreath goes up past the cap')
 const doorA = { key: '0.1', t: 0, i: 1, x: 10, y: 5, z: 10, nx: 0, nz: 1 }
 const doorB = { key: '0.2', t: 0, i: 2, x: 12, y: 5, z: 10, nx: 0, nz: 1 }

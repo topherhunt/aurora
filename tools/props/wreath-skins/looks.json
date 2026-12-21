@@ -1,0 +1,16 @@
+{
+  "head": "Image edit. The reference is a plain grey-green clay model of a round Christmas door wreath seen exactly from the front. Repaint it as a finished wreath, keeping its ring shape, size, position, open round hole and camera angle EXACTLY as in the reference, on the same plain flat light grey background, with nothing on the background and no cast shadow. The whole ring is thick, bushy, rich green pine boughs with short needles. The decorations are LARGE, bold and few, with strong clear colours, so that they still read when the picture is shrunk to a small icon, and they lie on the front of the ring, evenly spread all the way round it. Stylized hand-painted game texture look, flat even lighting. Decorations: ",
+  "tail": " Nothing else on it, no text.",
+  "looks": {
+    "holly": { "label": "Holly and red bow", "deco": "six big clusters of fat glossy scarlet holly berries, each on two or three broad dark glossy holly leaves, and one big red velvet bow with two short tails at the bottom of the ring." },
+    "gold-ribbon": { "label": "Gold ribbon spiral", "deco": "one wide shiny gold satin ribbon wound in an even spiral round and round the ring, crossing its front as about ten slanting gold bands with green pine between them, and one round gold bauble in every second gap." },
+    "mistletoe": { "label": "Mistletoe and linen", "deco": "seven big sprigs of mistletoe, each with paired pale yellow-green leaves and a cluster of fat pearly white berries, and one big cream linen bow at the bottom of the ring." },
+    "blueberry": { "label": "Blue berries and silver", "deco": "six big clusters of fat frosty bright blue berries, and one narrow silver ribbon wound in a loose even spiral round the ring, crossing its front as about eight slanting silver bands." },
+    "orange": { "label": "Orange and cinnamon", "deco": "six big round slices of dried orange, bright orange with paler segments, alternating with small bundles of brown cinnamon sticks tied with twine." },
+    "snowy-cones": { "label": "Snowy pine cones", "deco": "eight big open brown pine cones with thick white snow on the tips of their scales, and patches of white snow frosting the pine needles between them." },
+    "rowan": { "label": "Rowan and autumn leaves", "deco": "six big hanging bunches of bright orange-red rowan berries, with golden yellow and amber autumn leaves tucked in beside every bunch." },
+    "woven-band": { "label": "Red and white woven band", "deco": "one wide red wool band woven with a bold simple white Nordic zigzag pattern, wound in an even spiral round and round the ring, crossing its front as about nine slanting bands with green pine between them." },
+    "straw-stars": { "label": "Straw stars and apples", "deco": "five big pale golden Scandinavian straw stars, each an eight-pointed star of flat straws, alternating with five small shiny red apples." },
+    "heather": { "label": "Heather and plum bow", "deco": "six big tufts of bright purple-pink heather flowers, small clusters of dark plum-coloured berries between them, and one big deep purple velvet bow with two short tails at the bottom of the ring." }
+  }
+}

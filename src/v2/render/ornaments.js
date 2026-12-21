@@ -1,5 +1,5 @@
 import THREE from '../../three-instance.js'
-import { ITEMS, LOOKS, baubleMaterial } from '../items.js'
+import { ITEMS, LOOKS, baubleMaterial, skinnedGeometry } from '../items.js'
 import { TriFlames, TRI_CANDLE } from './fire-tris.js'
 import { cardPicture } from './litter-cards.js'
 import { PropArena } from './prop-arena.js'
@@ -152,7 +152,7 @@ export class Ornaments {
     if (this.meshes.has(kind)) return this.meshes.get(kind)
     const worn = this.items.worn.get(kind)
     if (worn === undefined) return null
-    const mesh = new THREE.InstancedMesh(worn.geometry, kind === 'bauble' ? this.items.patch(baubleMaterial(0xffffff)) : worn.material, CAP)
+    const mesh = new THREE.InstancedMesh(ITEMS[kind].skins ? skinnedGeometry(worn.geometry, CAP) : worn.geometry, kind === 'bauble' ? this.items.patch(baubleMaterial(0xffffff)) : worn.material, CAP)
     mesh.name = `v2-ornament-${kind}`
     mesh.count = 0
     mesh.visible = false
@@ -182,9 +182,9 @@ export class Ornaments {
     return this.pictures.get(kind)
   }
 
-  /** One more of an item kind this frame, drawn in its pool at `matrix` (a kettle's candle and its wax, a hive in a tree), and past `far` metres as its card; before update. */
-  lend(kind, matrix, tint = WHITE, far = Infinity) {
-    this.lent.push({ kind, matrix: matrix.clone(), tint, far })
+  /** One more of an item kind this frame, drawn in its pool at `matrix` (a kettle's candle and its wax, a hive in a tree), and past `far` metres as its card; `skin` which of its looks a kind with skins wears (its card always the GLB's own); before update. */
+  lend(kind, matrix, tint = WHITE, far = Infinity, skin = 0) {
+    this.lent.push({ kind, matrix: matrix.clone(), tint, far, skin })
   }
 
   /** Card number `n` of this frame: `picture` standing with its middle at `at`, `scale` times its size. */
@@ -200,7 +200,7 @@ export class Ornaments {
   update(t, x, z, glow) {
     for (const mesh of this.meshes.values()) mesh.count = 0
     let cards = 0, flames = 0
-    for (const { kind, matrix, tint, far } of this.lent) {
+    for (const { kind, matrix, tint, far, skin } of this.lent) {
       const mesh = this._mesh(kind)
       if (far < Infinity) {
         this._at.setFromMatrixPosition(matrix)
@@ -212,6 +212,7 @@ export class Ornaments {
       }
       if (mesh === null || mesh.count === CAP) continue
       if (kind === 'bauble') mesh.setColorAt(mesh.count, tint)
+      if (ITEMS[kind].skins) mesh.geometry.getAttribute('aSkin').setX(mesh.count, skin)
       mesh.setMatrixAt(mesh.count++, matrix)
     }
     this.lent.length = 0
@@ -247,6 +248,7 @@ export class Ornaments {
       if (!mesh.visible) continue
       mesh.instanceMatrix.needsUpdate = true
       if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true
+      if (mesh.geometry.hasAttribute('aSkin')) mesh.geometry.getAttribute('aSkin').needsUpdate = true
     }
     this.flames.count = flames
     this.flames.update(t, glow)

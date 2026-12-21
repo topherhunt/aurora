@@ -109,6 +109,37 @@ function usable(ctx, pool, path, at) {
   return own.length < 2 ? [...own, ...of(pool.any, 'any')] : own
 }
 
+/** What person `p` (Cast.person) of `temper` makes of being given `i`, a goods.js item or null for a thing the book has no name for: `{ welcome, by, pool, path }`, `by` what it is worth in regard and the last two their lines for it. `regard` is theirs for her, `again` whether she has just given them something else. */
+function giftOf(i, p, temper, regard, again) {
+  const worth = i === null ? 'common' : ITEMS[i].worth, things = i === null ? undefined : GIFT.things[i], role = things?.[p.role]
+  const welcome = worth === 'odd' ? (i === 'spider' ? Boolean(things[temper]) : Boolean(role)) : true
+  const by = !welcome ? 0 : worth === 'rare' ? REGARD.rare : REGARD.common
+  const own = { pool: role ?? things, path: role ? `GIFT.${i}.${p.role}` : `GIFT.${i}` }
+  const said = worth === 'odd' ? own
+    : again ? { pool: GIFT.again, path: 'GIFT.again' }
+      : regard < 0 ? { pool: GIFT.cold, path: 'GIFT.cold' }
+        : role || things?.[temper] || things?.any ? own : { pool: GIFT[worth], path: `GIFT.${worth}` }
+  return { welcome, by, ...said }
+}
+
+const clampRegard = (r) => Math.max(REGARD.min, Math.min(REGARD.max, r))
+
+const slotsOf = ({ name, trade, p: { he, him, his } }) => ({ self: name, 'self.trade': trade, 'self.he': he, 'self.him': him, 'self.his': his })
+
+/**
+ * Person `who` of `cast` handed `i` outside a talk (render/handovers.js), a goods.js item or null for a thing the book has no name for: their words, `{ text, clip }` as a Talk's log has them. `scene` is a Talk's, `mine` whether she gave it herself, when it moves their regard; `hung` a wreath put up on their door, `again` as giftOf has it, `r` 0..1 which line.
+ */
+export function thanksFor(cast, who, i, { mem, scene, mine, hung, again, r }) {
+  const p = cast.person(who), { temper } = p, me = person(mem, who), more = slotsOf(p)
+  const { by, pool, path } = giftOf(i, p, temper, mine ? me.regard : 0, again)
+  if (mine) me.regard = clampRegard(me.regard + by)
+  const { place, at: from, hour, weather, hurt, world } = scene
+  const lines = usable({ cast, who, temper, place, from, more, hour, weather, hurt, world, carry: [], mem: me, hung }, pool, path, { speaker: who, from, more })
+  if (!lines.length) throw new Error(`dialogue: nothing for ${p.role} (${temper}) of ${cast.name} to say at ${path}`)
+  const l = lines[Math.floor(r * lines.length)], text = cast.fill(l.text, { speaker: who, from, more, heard: new Set() })
+  return { text, clip: clipFor(l.id, text, temper) }
+}
+
 /** Leads `ctx.who` could raise now, unseen first; `strict` leaves out those already raised. */
 export function leadsFor(ctx, strict = true) {
   // The fire is where they sit of an evening, as good as an inn; indoors with them is as good as the street.
@@ -162,8 +193,7 @@ export class Talk {
     this.counter = this.p.shop === true && scene.place === 'work'
     this.hereId = scene.at ? cast.placeAt(scene.at) : { work: this.p.at, home: this.p.home, inn: 'inn', castle: 'castle', road: null }[scene.place] ?? (scene.place === 'road' ? null : 'square')
     this.from = scene.at ?? (this.hereId ? cast.places[this.hereId] : { x: cast.places.square.x + ROAD.x, z: cast.places.square.z + ROAD.z })
-    const { he, him, his } = this.p.p
-    this.more = { self: this.p.name, 'self.trade': this.p.trade, 'self.he': he, 'self.him': him, 'self.his': his, ...(scene.errand && scene.errand.more) }
+    this.more = { ...slotsOf(this.p), ...(scene.errand && scene.errand.more) }
     this.begin()
   }
 
@@ -215,7 +245,7 @@ export class Talk {
   /** Moves their regard and returns "why. Regard a to b." for the curtain. */
   move(by, why) {
     const was = this.me.regard
-    this.me.regard = Math.max(REGARD.min, Math.min(REGARD.max, was + by))
+    this.me.regard = clampRegard(was + by)
     return this.me.regard === was ? `${why} Regard stays ${was}.` : `${why} Regard ${was} to ${this.me.regard}.`
   }
 
@@ -628,23 +658,14 @@ export class Talk {
     if (why) throw new Error(`dialogue: ${why} of ${JSON.stringify(take)}, which was just held out`)
   }
   gift(i) {
-    const { worth } = ITEMS[i], { me } = this
-    const things = GIFT.things[i]
-    const role = things?.[this.role]
-    const welcome = worth === 'odd' ? (i === 'spider' ? Boolean(things[this.temper]) : Boolean(role)) : true
-    this.hands({ [i]: 1 })
+    const { welcome, by, pool, path } = giftOf(i, this.p, this.temper, this.me.regard, this.gifts > 0)
+    // Before it leaves her pack, where the scene reads which wreath it is.
     this.hung = i === 'wreath' && this.scene.hang !== undefined && this.scene.hang()
+    this.hands({ [i]: 1 })
     if (this.hung) this.scene.world.doors = 'hung'
-    const by = !welcome ? 0 : worth === 'rare' ? REGARD.rare : REGARD.common
-    const again = this.gifts > 0
-    const cold = me.regard < 0
-    const note = !welcome ? 'Not a gift anyone wants. No harm done.' : this.move(by, worth === 'rare' ? 'A rare gift.' : 'A small gift.')
+    const note = !welcome ? 'Not a gift anyone wants. No harm done.' : this.move(by, ITEMS[i].worth === 'rare' ? 'A rare gift.' : 'A small gift.')
     if (welcome) this.gifts++
-    if (worth === 'odd') this.them(role ?? things, role ? `GIFT.${i}.${this.role}` : `GIFT.${i}`, note)
-    else if (again) this.them(GIFT.again, 'GIFT.again', note)
-    else if (cold) this.them(GIFT.cold, 'GIFT.cold', note)
-    else if (role || things?.[this.temper] || things?.any) this.them(role ?? things, role ? `GIFT.${i}.${this.role}` : `GIFT.${i}`, note)
-    else this.them(GIFT[worth], `GIFT.${worth}`, note)
+    this.them(pool, path, note)
     this.floor()
   }
 

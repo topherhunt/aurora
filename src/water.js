@@ -712,6 +712,48 @@ export const RIPPLE_GLSL = /* glsl */ `
   }
 `
 
+/** Where a water vertex is drawn, in world space: the attributes every sheet of water carries and the lift they ask for. Declares uTime. Shared with v2/render/mirror-water.js. */
+export const LIFT_GLSL = /* glsl */ `
+  // A river's flow frame, ribbon.js flowFrame: (along, across, weight,
+  // downstream angle). Every other sheet of water lacks the attribute and
+  // gets the material's zero default -- weight 0, the world frame.
+  attribute vec4 aFlow;
+  // A river's lift above its level per terrain rung (v2/render/river-raise.js,
+  // seven rungs across the two), and the rung of the terrain chunk drawn
+  // under the vertex right now, 0 for none: a tent at each integer picks
+  // that rung's lift, so a far river stands on the terrain's low LOD
+  // instead of under it, with RAISE_EYE_LIFT under all of them past
+  // RAISE_EYE for the corners the ribbon's own coarse strip cuts. The
+  // lift is scaled by the slope of the eye's
+  // sight line down to the vertex, nothing under RAISE_SLOPE[0] and all
+  // of it from RAISE_SLOPE[1]: a river seen from near its own level stays
+  // in its bed behind the near bank instead of floating over the far one.
+  // Lakes lack all three attributes and stay on their plane.
+  attribute vec4 aRaise;
+  attribute vec3 aRaiseFar;
+  attribute float aRung;
+  // 1 on a lake: the sheet laps (WATER.lapHeight, rising and settling
+  // once per WATER.lapPeriod, never under its level) and lifts by
+  // WATER.lakeRaise once the eye is high over it. Rivers lack the
+  // attribute and take the default 0.
+  attribute float aLake;
+  uniform float uTime;
+  uniform vec2 uLap;
+  uniform vec3 uLakeRaise;
+  vec3 liftedWater() {
+    vec3 worldPos = ( modelMatrix * vec4( position, 1.0 ) ).xyz;
+    float lift = dot( aRaise, max( vec4( 0.0 ), 1.0 - abs( vec4( aRung ) - vec4( 1.0, 2.0, 3.0, 4.0 ) ) ) )
+      + dot( aRaiseFar, max( vec3( 0.0 ), 1.0 - abs( vec3( aRung ) - vec3( 5.0, 6.0, 7.0 ) ) ) );
+    lift = max( lift, ${RAISE_EYE_LIFT.toFixed(1)} * ( 1.0 - aLake )
+      * smoothstep( ${RAISE_EYE[0].toFixed(1)}, ${RAISE_EYE[1].toFixed(1)}, length( cameraPosition.xz - worldPos.xz ) ) );
+    float slope = ( cameraPosition.y - worldPos.y ) / max( 1.0, length( cameraPosition.xz - worldPos.xz ) );
+    lift *= smoothstep( ${RAISE_SLOPE[0].toFixed(3)}, ${RAISE_SLOPE[1].toFixed(3)}, slope );
+    lift += aLake * ( uLap.x * ( 0.5 - 0.5 * cos( uLap.y * uTime ) )
+      + uLakeRaise.x * smoothstep( uLakeRaise.y, uLakeRaise.z, cameraPosition.y - worldPos.y ) );
+    return worldPos + vec3( 0.0, lift, 0.0 );
+  }
+`
+
 export class Water {
   /**
    * `sky` and `lighting` are shared BY REFERENCE, not copied. The water reflects
@@ -894,47 +936,13 @@ export class Water {
       // nothing.
       side: THREE.FrontSide,
       vertexShader: /* glsl */ `
-        // A river's flow frame, ribbon.js flowFrame: (along, across, weight,
-        // downstream angle). Every other sheet of water lacks the attribute and
-        // gets the material's zero default -- weight 0, the world frame.
-        attribute vec4 aFlow;
-        // A river's lift above its level per terrain rung (v2/render/river-raise.js,
-        // seven rungs across the two), and the rung of the terrain chunk drawn
-        // under the vertex right now, 0 for none: a tent at each integer picks
-        // that rung's lift, so a far river stands on the terrain's low LOD
-        // instead of under it, with RAISE_EYE_LIFT under all of them past
-        // RAISE_EYE for the corners the ribbon's own coarse strip cuts. The
-        // lift is scaled by the slope of the eye's
-        // sight line down to the vertex, nothing under RAISE_SLOPE[0] and all
-        // of it from RAISE_SLOPE[1]: a river seen from near its own level stays
-        // in its bed behind the near bank instead of floating over the far one.
-        // Lakes lack all three attributes and stay on their plane.
-        attribute vec4 aRaise;
-        attribute vec3 aRaiseFar;
-        attribute float aRung;
-        // 1 on a lake: the sheet laps (WATER.lapHeight, rising and settling
-        // once per WATER.lapPeriod, never under its level) and lifts by
-        // WATER.lakeRaise once the eye is high over it. Rivers lack the
-        // attribute and take the default 0.
-        attribute float aLake;
-        uniform float uTime;
-        uniform vec2 uLap;
-        uniform vec3 uLakeRaise;
+        ${LIFT_GLSL}
         varying vec3 vWorldPos;
         varying vec3 vFlow;
         varying vec2 vFlowDir;
         #include <fog_pars_vertex>
         void main() {
-          vec3 worldPos = ( modelMatrix * vec4( position, 1.0 ) ).xyz;
-          float lift = dot( aRaise, max( vec4( 0.0 ), 1.0 - abs( vec4( aRung ) - vec4( 1.0, 2.0, 3.0, 4.0 ) ) ) )
-            + dot( aRaiseFar, max( vec3( 0.0 ), 1.0 - abs( vec3( aRung ) - vec3( 5.0, 6.0, 7.0 ) ) ) );
-          lift = max( lift, ${RAISE_EYE_LIFT.toFixed(1)} * ( 1.0 - aLake )
-            * smoothstep( ${RAISE_EYE[0].toFixed(1)}, ${RAISE_EYE[1].toFixed(1)}, length( cameraPosition.xz - worldPos.xz ) ) );
-          float slope = ( cameraPosition.y - worldPos.y ) / max( 1.0, length( cameraPosition.xz - worldPos.xz ) );
-          lift *= smoothstep( ${RAISE_SLOPE[0].toFixed(3)}, ${RAISE_SLOPE[1].toFixed(3)}, slope );
-          lift += aLake * ( uLap.x * ( 0.5 - 0.5 * cos( uLap.y * uTime ) )
-            + uLakeRaise.x * smoothstep( uLakeRaise.y, uLakeRaise.z, cameraPosition.y - worldPos.y ) );
-          vWorldPos = worldPos + vec3( 0.0, lift, 0.0 );
+          vWorldPos = liftedWater();
           vFlow = aFlow.xyz;
           // Unpacked here so the fragment stage interpolates a vector; an
           // interpolated angle would wrap through the wrong way at +-pi.

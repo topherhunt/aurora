@@ -78,9 +78,10 @@ export const SLOT_COUNT = 1024
 // Depths 0-2, pinned forever so there is always SOMETHING to draw: 1 + 4 + 16.
 export const PINNED_CHUNKS = 21
 
-// The overworld laid out on the island (src/v4/fetch-island.js), and its far terrain tiles, baked at build time (scripts/bake-world-plan.mjs, bake-far-tiles.mjs).
+// The overworld laid out on the island (src/v4/fetch-island.js), its far terrain tiles, and the skyline its water reflects, baked at build time (scripts/bake-world-plan.mjs, bake-far-tiles.mjs, bake-skyline.mjs).
 export const WORLD_PLAN_URL = 'world/plan.json'
 export const FAR_TILES_URL = 'world/far-tiles.bin'
+export const SKYLINE_URL = 'world/skyline.bin'
 
 // The one seed every generated thing in v2 is derived from: the prop banks, the
 // scatters' placement, the shape of the rocks in the rock bank. It lives here

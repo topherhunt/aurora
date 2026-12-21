@@ -10,9 +10,10 @@ export const WREATH = { height: 1.7, out: 0.11, reach: 2.2, near: 40, far: 400, 
 export const canMake = (boughs) => boughs >= BOUGHS_PER_WREATH
 export const wreathId = (town, door) => `w:${town}.${door}`
 
-/** The lasting entry's data for a wreath on town `town` door `door`: `[variant]`, rolled from the door so every client hangs it alike. */
+/** How askew a wreath hangs on town `town` door `door`, rolled from the door. */
 export const variantFor = (town, door) => hash32(town, door, 0x77726561) % VARIANTS
-export const wreathData = (town, door) => [variantFor(town, door)]
+/** The lasting entry's data for a wreath in `skin` (its record's `attrs.aSkin`, a layer of wreath-skins.webp) on that door. */
+export const wreathData = (town, door, skin) => [variantFor(town, door), skin]
 
 /** `[town, door]` from a lasting id `w:<town>.<door>`; throws on any other id. */
 export function parseWreathId(id) {

@@ -6,7 +6,7 @@ import { hash32 } from '../../sim/score.js'
 import { reddened } from '../singe.js'
 import { makePuppetMaterials } from './puppet.js'
 import { makePuppet } from './baked-puppet.js'
-import { SCREAMS, TOWNSFOLK, VOICE } from './townsfolk.js'
+import { ARM_CLIPS, SCREAMS, TOWNSFOLK, VOICE } from './townsfolk.js'
 import { SIT, SIT_CUT, TALKS, TURN_RATE, pickIndoors } from './villagers.js'
 import { navRoute } from '../rooms/town-interior.js'
 
@@ -82,7 +82,7 @@ export class TownResidents {
     const d = this.room.doorIn
     const r = {
       id, kind: body, b, size, pace, k: size / b.height, puppet, x: d.x, z: d.z, y: 0, heading: Math.PI, level: 0,
-      state: 'walk', spot: null, phase: '', hold: 0, clip: 'idle', from: -1, cue: 0, left: 0, route: [], slide: 0, on: 0, partner: null, leaving: false, her: null,
+      state: 'walk', spot: null, phase: '', hold: 0, clip: 'idle', from: -1, cue: 0, left: 0, route: [], slide: 0, on: 0, partner: null, leaving: false, her: null, toward: null,
       fedKey: `${this.town}:${id}`, grow: 1, red: 0, flee: null,
       pose: { x: this.group.position.x + d.x, y: this.group.position.y, z: this.group.position.z + d.z },
       body: { x: 0, y: 0, z: 0, size, speed: 0, clip: 'walk', cycle: b.durations.walk / pace },
@@ -287,6 +287,32 @@ export class TownResidents {
     this._play(r, clip, r.b.durations[clip])
   }
 
+  /** Taking what is handed it (handovers.js): stopped and turned to `toward` (world {x, z}), its `clip` once from the start, or waiting for the thing (null), until reached(). Whether it does; one sat, coming to her, or done with company keeps at what it does. */
+  reach(r, clip, toward) {
+    if (r.state === 'leave' || r.state === 'gone' || r.leaving || r.flee !== null || r.on > 0) return false
+    if (r.her !== null) {
+      if (r.her.seat || !this.arrived(r)) return false
+      if (clip !== null) this.gesture(r, clip, toward)
+      return true
+    }
+    const first = r.state !== 'hand'
+    if (first) {
+      this._unpair(r)
+      this._release(r)
+      r.route.length = 0
+      r.state = 'hand'
+    }
+    r.toward = toward
+    if (clip !== null) this._play(r, clip, r.b.durations[clip])
+    else if (first) this._play(r, 'idle', Infinity)
+    return true
+  }
+
+  /** Back to its day after reach(). */
+  reached(r) {
+    if (r.state === 'hand') this._choose(r, false)
+  }
+
   held(r) { return r.her !== null }
 
   arrived(r) { return r.her !== null && r.her.at !== Infinity }
@@ -403,6 +429,10 @@ export class TownResidents {
       const want = to ? Math.atan2(to.x - g.x - r.x, to.z - g.z - r.z) : Math.atan2(this.hx - r.x, this.hz - r.z)
       r.heading += Math.atan2(Math.sin(want - r.heading), Math.cos(want - r.heading)) * Math.min(1, TURN_RATE * dt)
       if ((r.left -= dt) <= 0) { r.her.toward = null; this._play(r, 'idle', Infinity) }
+    } else if (r.state === 'hand') {
+      const g = this.group.position, want = Math.atan2(r.toward.x - g.x - r.x, r.toward.z - g.z - r.z)
+      r.heading += Math.atan2(Math.sin(want - r.heading), Math.cos(want - r.heading)) * Math.min(1, TURN_RATE * dt)
+      if ((r.left -= dt) <= 0) this._play(r, 'idle', Infinity)
     } else if (r.state === 'gone') {
       r.puppet.step(dt)
       if (r.puppet.done) {
@@ -434,7 +464,7 @@ export class TownResidents {
       return false
     } else if (r.state === 'act') return true
     const sat = r.state === 'act' && r.on > 0
-    const want = r.flee === null && r.her === null && !sat && (m.still || m.wonderAt !== null)
+    const want = r.flee === null && r.her === null && r.state !== 'hand' && !sat && (m.still || m.wonderAt !== null)
     if (!want) {
       if (r.state === 'meal') this._choose(r, false)
       return false
@@ -497,6 +527,8 @@ export class TownResidents {
       z -= Math.cos(r.heading) * r.slide
     }
     const p = r.puppet
+    // The taking clips keep the thing's own time (handovers.js); the rest go at its pace.
+    p.mixer.timeScale = r.clip in ARM_CLIPS ? 1 : r.pace
     p.play(r.clip, r.cue, r.from)
     p.step(dt)
     _pos.set(x, y, z)

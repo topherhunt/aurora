@@ -24,8 +24,8 @@ import { Cast, townCast } from './dialogue/cast.js'
 import { hear, overhear, subjectsFor } from './dialogue/chatter.js'
 import { ERRANDS } from './dialogue/book/errands.js'
 import { REGARD } from './dialogue/temper.js'
-import { Talk, person, placesFor } from './dialogue/talk.js'
-import { PackBag, Telling, errandFor, hourWord, passDays, pruneQuests, doorsWord, readS, seedOf, treeWord } from './dialogue/game.js'
+import { Talk, person, placesFor, thanksFor } from './dialogue/talk.js'
+import { PackBag, Telling, errandFor, hourWord, itemOf, passDays, pruneQuests, doorsWord, readS, seedOf, treeWord } from './dialogue/game.js'
 
 export const TALK = {
   // Metres, at her scale: whom a hail reaches, and past which a conversation is over.
@@ -35,6 +35,8 @@ export const TALK = {
   face: 0.85,
   // Seconds between a townsperson's words of wonder while a meal has them wondering (render/townsfolk.js meal).
   wonderEvery: [8, 14],
+  // Seconds in which another thing handed to the same one is another, to them (render/handovers.js).
+  againS: 120,
   // Seconds their last line stays up, past its reading at `wordsPerS`.
   linger: 2.5,
   wordsPerS: 3,
@@ -76,7 +78,7 @@ export class Conversations {
    * `roosts` the dragon roosts or null in a village (the deer town stands near one), and `wrongs` the glade she wronged: `{ wronged(): boolean, witness(): villager id or null }`. `heard(p)` puts a point
    * {x, y, z} where her ears hear it, in place. `caves` and `castles` are every cave mouth and castle gate, { x, z }, and `hideouts` each town's (quests.js hideouts), or null in a village.
    * `castle()` is the castle folk (render/castle-folk.js) or null. `yule(town)` is talk/yule.js's state for town index `town` (null outside towns), or null where no Christmas world is built (a village).
-   * `hang(town, door)` puts a wreath on door `door` of town index `town`, false when it can't.
+   * `hang(town, door, skin)` puts a wreath in `skin` on door `door` of town index `town`, false when it can't.
    * `around(at)` is `{ weather, hurt, strider }` at world `at`; `sights` a game.js Sightings of dragons; `lanterns()` every carved pumpkin lying loose, { x, z }; `unlocked(site)` whether castle `site`'s dungeon is; `putOut()` puts her out of the house she is in.
    */
   constructor(scene, { seed, towns, townsfolk, villagers, villageSeed, mem, known, rapport, log, upload, engine, pack, roosts, wrongs, heard, caves, castles, hideouts, castle, yule = () => null, hang, around, sights, lanterns, unlocked, putOut }) {
@@ -139,8 +141,10 @@ export class Conversations {
     this.jeered = new Map()
     this.warned = new Set()
     this.dreaded = false
-    // The townsfolk a meal has wondering (render/townsfolk.js drainAte): `{ t, id, until, next }`, `next` their next words.
+    // The townsfolk a meal has wondering (render/townsfolk.js drainAte): `{ key, until, next }`, `next` their next words.
     this.wonders = []
+    // When she last handed each townsperson something, by fedKey.
+    this.handed = new Map()
   }
 
   /** The key's hail, to whomever she faces. */
@@ -248,12 +252,15 @@ export class Conversations {
     return this.world.people.has(p.mind.id) ? errandFor(p.mind.id, { world: this.world, quests: this.quests, log: this.log }) : { errand: null, did() {} }
   }
 
+  /** Puts `wreath` (its slot's `attrs`) up on `p`'s own door; whether it could. */
+  _hangFor(p, { aSkin: [skin] }) { return p.kind === 'town' && p.mind.town === p.t && this.hang(p.t, p.mind.home, skin) }
+
   /** Their Talk with her begun, `start` 'them' or 'you' whoever spoke first. */
   _begin({ p, start, overheard }) {
     const cast = this._cast(p), near = this.around(p.c.pose), { errand, did } = this._errand(p)
     const scene = {
       who: p.mind.id, start, ...this._place(p, cast), hour: hourWord(this.hour), weather: near.weather, hurt: near.hurt, sword: p.kind === 'town' && this.pack.holds('sword'),
-      world: this._worldAt(p, near), overheard, errand, did, hang: () => p.kind === 'town' && p.mind.town === p.t && this.hang(p.t, p.mind.home), seed: (Math.random() * 2 ** 30) | 0,
+      world: this._worldAt(p, near), overheard, errand, did, hang: () => this._hangFor(p, this.pack.next('wreath').attrs), seed: (Math.random() * 2 ** 30) | 0,
     }
     return new Telling(new Talk(scene, this.mem, cast, this.bag))
   }
@@ -266,7 +273,7 @@ export class Conversations {
 
   /** Townsperson `id` of alive town `t` says Yule remark `kind` (talk/yule.js REMARKS) unasked, in their own voice, worded by `roll` 0..1; nothing when they are not drawn near. */
   yuleRemark(kind, t, id, head, roll, vars) {
-    const p = this._townsperson(t, id)
+    const p = this._townsperson(`${t}:${id}`)
     if (p !== null) this._remark(p, remark(kind, roll, vars), head)
   }
 
@@ -330,7 +337,7 @@ export class Conversations {
       this.haunting = q.id
       const line = ghostSays(q, this.log, this.world)
       if (line !== null) {
-        this.scold = { c: { pose: at }, until: this.now + TALK.linger + line.text.split(' ').length / TALK.wordsPerS, ghost: q.id }
+        this.scold = { c: { pose: at }, until: this.now + TALK.linger + line.text.split(' ').length / TALK.wordsPerS, ghost: q.id, res: null }
         this.panel.show(q.ghost.name, line.text, EMPTY)
         spoke()
         const voice = { pack: q.ghost.she ? 'woman' : 'man', he: !q.ghost.she, rate: 0.92, tilt: -2 }
@@ -356,7 +363,7 @@ export class Conversations {
   /** `text` on the panel as `name`'s over world point `at` ({ x, y, z }) unless she is talking, for as long as a scold's. */
   say(name, text, at) {
     if (this.chat !== null) return
-    this.scold = { c: { pose: at }, until: this.now + TALK.linger + text.split(' ').length / TALK.wordsPerS, ghost: null }
+    this.scold = { c: { pose: at }, until: this.now + TALK.linger + text.split(' ').length / TALK.wordsPerS, ghost: null, res: null }
     this.panel.show(name, text, EMPTY)
   }
 
@@ -413,8 +420,8 @@ export class Conversations {
   }
 
   /** Once a frame. `head` her eye (world), `gaze` her look flattened to a unit {x, z}, `scale` hers, `trusts(id)` whether villager `id` trusts her; `room` the house she is in (this.room), `indoors` whether she is somewhere no one talks (a cave). */
-  /** `dreaded`: she is a dreaper (eating.js), whom everyone flees and no one talks with; `ate` the townsfolk's meals since last frame (Townsfolk.drainAte). */
-  update(dt, { seconds, head, gaze, scale, hour, trusts, indoors, room, dreaded = false, ate = [] }) {
+  /** `dreaded`: she is a dreaper (eating.js), whom everyone flees and no one talks with; `ate` the townsfolk's meals since last frame (Townsfolk.drainAte) and `handed` the thanks they owe (Handovers.drain). */
+  update(dt, { seconds, head, gaze, scale, hour, trusts, indoors, room, dreaded = false, ate = [], handed = [] }) {
     this.now = seconds
     passDays(this.mem, seconds)
     this.head = head
@@ -435,13 +442,14 @@ export class Conversations {
     else this._chatter(head)
     if (this.coming && this.coming.p.res !== this._res) { this._unhold(this.coming.p); this.coming = null }
     if (this.chat) this._keep(head, scale, indoors)
-    else if (this.scold) this._keepScold(head, scale, away)
+    else if (this.scold) this._keepScold(head, scale, indoors || this.scold.res !== this._res)
     const hailing = this.pointed !== null ? this.pointed : this.hailed ? this._faced(head, gaze, scale, this._people([])) : null
     this.pointed = null
     this.hailed = false
     if (hailing !== null && this.chat === null && !indoors) this._hail(hailing)
     if (this.townsfolk) for (const t of this.warned) if (!this.townsfolk.alive.has(t)) this.warned.delete(t)
     if (this.chat === null && this.scold === null && !away && !dreaded && Math.floor(seconds / TALK.jeer.every) !== Math.floor((seconds - dt) / TALK.jeer.every)) this._jeer(head, scale)
+    for (const e of handed) this._thank(e, head)
     for (const e of ate) this._ate(e, head)
     this._wonder(head)
     if (this.coming) this._wait(head)
@@ -484,7 +492,7 @@ export class Conversations {
     if (line === undefined) return
     const d = Math.hypot(mouth.x - head.x, mouth.y - head.y, mouth.z - head.z)
     if (d < TALK.overhearM * this.scale && this.chat === null && (this.scold === null || this.scold.pair === key)) {
-      this.scold = { c: p.c, until: this.now + readS(line.text), ghost: null, pair: key }
+      this.scold = { c: p.c, until: this.now + readS(line.text), ghost: null, res: null, pair: key }
       this.panel.show(p.mind.name, line.text, EMPTY)
       hear(line, this.mem, cast)
       this.exchange = { ids: [a.id, b.id], about: x.about, at: this.now }
@@ -528,12 +536,24 @@ export class Conversations {
   }
 
   /** A townsperson's words on what she fed them (talk/meal.js), and their wonder kept up while it lasts. */
-  _ate({ t, id, react, hurt, until }, head) {
-    this.wonders = this.wonders.filter((w) => w.t !== t || w.id !== id)
-    if (until > this.now) this.wonders.push({ t, id, until, next: this.now + between(TALK.wonderEvery) })
-    const p = this._townsperson(t, id)
+  _ate({ key, react, hurt, until }, head) {
+    this.wonders = this.wonders.filter((w) => w.key !== key)
+    if (until > this.now) this.wonders.push({ key, until, next: this.now + between(TALK.wonderEvery) })
+    const p = this._townsperson(key)
     const line = mealLine(react, hurt, Math.random())
     if (p !== null && line !== null) this._remark(p, line, head)
+  }
+
+  /** A townsperson's thanks for what they were just handed (render/handovers.js); her own gift moves their regard, and a wreath goes up on their door. A peer's wreath has its giver's client to hang it, so what becomes of it is not said here. */
+  _thank({ key, kind, name, attrs, mine, r }, head) {
+    const p = this._townsperson(key)
+    if (p === null) return
+    const item = itemOf(kind, name), near = this.around(p.c.pose), last = this.handed.get(key)
+    if (mine) this.handed.set(key, this.now)
+    const hung = mine && item === 'wreath' && this._hangFor(p, attrs)
+    const scene = { ...this._place(p, this._cast(p)), hour: hourWord(this.hour), weather: near.weather, hurt: near.hurt, world: this._worldAt(p, near) }
+    const { text, clip } = thanksFor(this._cast(p), p.mind.id, item === 'wreath' && !mine ? null : item, { mem: this.mem, scene, mine, hung, again: mine && last !== undefined && this.now - last < TALK.againS, r })
+    this._remark(p, { text, moment: clip }, head)
   }
 
   /** Each wondering townsperson's next words, while their wonder lasts. */
@@ -542,27 +562,28 @@ export class Conversations {
     for (const w of this.wonders) {
       if (this.now < w.next) continue
       w.next = this.now + between(TALK.wonderEvery)
-      const p = this._townsperson(w.t, w.id)
+      const p = this._townsperson(w.key)
       if (p !== null) this._remark(p, mealLine('wonder', false, Math.random()), head)
     }
   }
 
-  /** Townsperson `id` of alive town `t` as _people has them, or null when not drawn near. */
-  _townsperson(t, id) {
-    return this._people([]).find((p) => p.kind === 'town' && p.t === t && p.c.id === id) ?? null
+  /** The townsperson whose fedKey (render/townsfolk.js) is `key` as _people has them, or null when not drawn near. */
+  _townsperson(key) {
+    return this._people([]).find((p) => p.c.fedKey === key) ?? null
   }
 
-  /** `line` ({ text, moment }) called at her by `p` unasked: on the panel over them unless she is talking, and in their voice. */
+  /** `line` ({ text, moment }, `moment` null for a silent one) called at her by `p` unasked: on the panel over them unless she is talking, and in their voice. */
   _remark(p, line, head) {
     if (this.chat === null) {
-      this.scold = { c: p.c, until: this.now + TALK.linger + line.text.split(' ').length / TALK.wordsPerS, ghost: null }
+      this.scold = { c: p.c, until: this.now + TALK.linger + line.text.split(' ').length / TALK.wordsPerS, ghost: null, res: p.res }
       this.panel.show(p.mind.name, line.text, EMPTY)
     }
-    this._voice(p, line, 'native', head)
+    if (line.moment !== null) this._voice(p, line, 'native', head)
   }
 
-  _keepScold(head, scale, indoors) {
-    if (indoors || this.now >= this.scold.until) { this.scold = null; this.panel.hide(); return }
+  /** `parted`: whoever spoke is not on her side of the walls. */
+  _keepScold(head, scale, parted) {
+    if (parted || this.now >= this.scold.until) { this.scold = null; this.panel.hide(); return }
     this.panel.place(head, this.scold.c.pose, scale)
   }
 

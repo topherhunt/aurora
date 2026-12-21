@@ -150,6 +150,8 @@ To keep the lists tractable:
 
 **Giving and trading are the same gesture.** You hold out a ruby. Someone who buys rubies names a price, and your replies are "Deal.", "Keep it, it's a gift." and "On second thought, no." Someone who doesn't buy them takes it as a gift. A shopkeeper in their own shop leads with "What do you need?", and your replies ask after the wares ("Do you have any pickaxes?"). A price is only ever something they say, never on a choice.
 
+**Anything can also be handed over without a word.** Held out at a townsperson's hand or chest for 2 seconds, a thing is taken: they stop for it, reach out, thank you in the words of the gift rules above, and like you the better for it. Half the time a food is eaten on the spot, with whatever it does to them (design/33-vitals.md); held at the mouth it is always eaten. A wreath goes up on their own door if that is bare. One of a stack goes at a time, and a torch goes out. It works in the street, on the road and in their houses, and everyone in the room sees it. It never sells a thing or settles an errand, which are talked over. Not for hobs and chimeskinks, which are company, nor to castle folk or leafkin. Code: `render/handovers.js`; gate: `check-handovers`.
+
 ## Truth
 
 **Nobody lies, and nobody muddles a fact.** Someone who doesn't know says so. Someone who won't tell says so.
@@ -193,7 +195,7 @@ Townsfolk, castle folk and road travellers. Leafkin keep their own system until 
 - **You pick a scenario or build one:** who; their temperament and what they already think of you; whether they came to you or you to them; what they have on their mind; the place, hour and weather; whether you hold a sword, are hurt, and what you carry; what you have heard of; and what is true in the town today (the tree, the doors, the missing child, a dragon).
 - **"Same again"** replays a moment with other wording, to judge the variety. **"Next day"** lets a day pass, to feel a grudge fade. **"Walk up to them again"** carries on with everything remembered.
 - **A curtain** shows or hides what the game wouldn't tell you: temperament, regard, why a reply landed as it did, and what in the game a line points at. Play with it closed first.
-- **A comment on any line,** saved to `_notes/dialogue-comments.json`, which Claude reads and works through.
+- **A comment on any line,** saved with the whole conversation so far, and which recording was heard with each line, to `_notes/dialogue-comments.json`, which Claude reads and works through.
 
 ## The code
 

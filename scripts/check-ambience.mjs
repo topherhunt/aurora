@@ -1355,6 +1355,19 @@ for (const rule of ['voice', 'villagerVoice']) {
   const back = e2.plays.length
   for (let i = 0; i < 60 * 40; i++) step(a2, 1 / 60, {})
   check(e2.plays.slice(back).every((p) => p.name !== 'roar') && e2.plays.slice(back).some((p) => p.name === 'growl'), 'the fish put away and the dragon home, it roars no more and growls again')
+  // A burst of fire: its own sound once, from the dragon, and no roar; past its reach, nothing.
+  {
+    const F = RULES.flame, e = fakeEngine()
+    const near = { key: 'dragon:breathing', x: 8, y: HEAD.y, z: 0, state: 'aggro', clip: 'breathe-fire', cycle: 2.4, speed: 0, roarCue: 0, thudCue: 0, growlCue: 0, flameCue: 0 }
+    const far = { ...near, key: 'dragon:breathingfar', x: F.reach + 5 }
+    const a = new Ambience({ engine: e, sense, rand: mulberry32(29), dragons: { bodies(into) { into.push(near, far); return into } } })
+    step(a, 1 / 60, {})
+    near.flameCue++
+    far.flameCue++
+    for (let i = 0; i < 120; i++) step(a, 1 / 60, {})
+    const flames = e.plays.filter((p) => p.name === 'flame')
+    check(flames.length === 1 && flames[0].at.x === 8 && within(flames[0].gain, F.level * F.gain[0], F.level * F.gain[1]) && e.plays.every((p) => p.name !== 'roar'), `a dragon breathing fire is heard once as fire, from where it stands, with no roar, and not past ${F.reach} m`, `${flames.length} flames`)
+  }
   // Two clients hear the one dragon roar at the one world second: the roar is on the score (sim/score.js), a chain of gaps rolled from the dragon's key, rather than a timer each started when it first walked into earshot.
   {
     const bird = { key: 'dragon:scored', x: 10, y: HEAD.y, z: 0, state: 'patrol', clip: 'fly', cycle: 0.9, speed: 12 }

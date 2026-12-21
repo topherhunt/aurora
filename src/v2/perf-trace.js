@@ -14,7 +14,7 @@
 import * as THREE from 'three'
 import { reportWarning } from './log-ship.js'
 import { SPIKES } from './spikes.js'
-import { SETTLE_MS, MEASURE_MS, BASELINE_EVERY, DRILL_MIN_MS, MAX_DRILL, ALWAYS_DRAWN, BALLAST_MS, SUITE } from './perf-suite.js'
+import { MEASURE_MS, BASELINE_EVERY, DRILL_MIN_MS, MAX_DRILL, ALWAYS_DRAWN, BALLAST_MS, SUITE } from './perf-suite.js'
 
 const ENDPOINT = import.meta.env.DEV ? '/__trace' : '/trace'
 // Presses this soon after the start are the press that started it (the trigger is still down).
@@ -207,7 +207,7 @@ export class PerfTrace {
     this.startedAt = now
     this.trace = {
       startedAt: new Date().toISOString(),
-      suite: { name: suite.name, SETTLE_MS, MEASURE_MS, BASELINE_EVERY, DRILL_MIN_MS, MAX_DRILL, ALWAYS_DRAWN },
+      suite: { name: suite.name, SETTLE_MS: suite.settleMs, MEASURE_MS, BASELINE_EVERY, DRILL_MIN_MS, MAX_DRILL, ALWAYS_DRAWN },
       context: this.host.context(),
       // { targetMs, bareMs, steps, ms, ladder: [[steps, frame ms]] } once sized: `steps` is the count every loaded step ran, `ms` the frame it gave.
       ballast: null,
@@ -231,7 +231,7 @@ export class PerfTrace {
   calibrate(now, ms) {
     const c = this.cal
     this.hud.show('TRACE  sizing the load  hold still', '#ffd27a')
-    const settle = c.bareMs === null ? SETTLE_MS : CAL_SETTLE_MS
+    const settle = c.bareMs === null ? this.suite.settleMs : CAL_SETTLE_MS
     if (now - c.at < settle) return
     c.sum += ms
     c.n++
@@ -330,10 +330,11 @@ export class PerfTrace {
       return
     }
     const into = now - this.stepAt
-    const left = Math.ceil((this.queue.length * (SETTLE_MS + MEASURE_MS) + Math.max(0, SETTLE_MS + MEASURE_MS - into)) / 1000)
+    const { settleMs } = this.suite
+    const left = Math.ceil((this.queue.length * (settleMs + MEASURE_MS) + Math.max(0, settleMs + MEASURE_MS - into)) / 1000)
     const what = this.step.kind === 'base' ? 'baseline' : this.step.kind === 'census' ? 'census' : this.step.swap ? this.step.name : `${this.step.name} off`
     this.hud.show(`TRACE ${this.trace.samples.length + 1}  ${what}  ~${left}s${this.drilled ? '' : '+'}  hold still`, '#ffd27a')
-    if (into < SETTLE_MS) return
+    if (into < settleMs) return
     if (this.host.audit.armed) {
       this.bank(now, this.host.audit.take(f))
       if (!this.queue.length && !this.drilled) this.queueDrill()
@@ -370,7 +371,7 @@ export class PerfTrace {
       this.turnRad = Math.max(this.turnRad, _quat.angleTo(this.quat0))
       this.n++
     }
-    if (into < SETTLE_MS + MEASURE_MS || this.n < MIN_FRAMES) return
+    if (into < settleMs + MEASURE_MS || this.n < MIN_FRAMES) return
     // The sample is measured; the next frame is drawn under the audit's hooks and banks the step.
     this.censusOut = this.step.kind === 'census' ? this.host.census.end() : null
     this.host.audit.arm()

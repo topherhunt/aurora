@@ -146,9 +146,9 @@ function propOriginals() {
   }
 }
 
-// --- files baked from the overworld: its towns and roads (src/v2/layers/world-plan.js), its far terrain tiles (src/v2/terrain/tin.js) ---
+// --- files baked from the overworld: its towns and roads (src/v2/layers/world-plan.js), its far terrain tiles (src/v2/terrain/tin.js), the skyline its water reflects (src/v2/skyline-file.js) ---
 //
-// The dev server answers world/<file> and `npm run build` emits it, both from tmp/<name>/<key><ext>. The key is a SHA-256 over the CONTENT of every input: the baked island (public/world-v4), every file in the bake script's import closure, and the Node version. A bake runs (in a child process, so the code is read fresh) only when no file has that key. It is written under a temporary name and renamed, so an interrupted bake never leaves a file that looks finished. Every other file in tmp/<name>/ is deleted once the current one is in hand.
+// The dev server answers world/<file> and `npm run build` emits it, both from tmp/<name>/<key><ext>. The key is a SHA-256 over the CONTENT of every input: the baked island (public/world-v4), every file in the bake script's import closure, three's version and the Node version. A bake runs (in a child process, so the code is read fresh) only when no file has that key. It is written under a temporary name and renamed, so an interrupted bake never leaves a file that looks finished. Every other file in tmp/<name>/ is deleted once the current one is in hand.
 const BAKE_SPEC = /(?:^|[\s;}])(?:from|import)\s*\(?\s*(?:\/\*[^*]*\*\/\s*)?(['"])([^'"\n]+)\1/gm
 const BAKE_DYNAMIC = /\bimport\s*\(\s*(?!\/\*[^*]*\*\/\s*['"]|['"])/g
 function worldBake(name, script, file, contentType) {
@@ -164,7 +164,7 @@ function worldBake(name, script, file, contentType) {
       const src = readFileSync(f, 'utf8')
       for (const m of src.matchAll(BAKE_SPEC)) {
         if (m[2].startsWith('./') || m[2].startsWith('../')) todo.push(resolve(dirname(f), m[2]))
-        else if (!m[2].startsWith('node:')) throw new Error(`${name} bake: ${relative(root, f)} imports '${m[2]}', which the bake key cannot follow`)
+        else if (!m[2].startsWith('node:') && m[2] !== 'three' && !m[2].startsWith('three/')) throw new Error(`${name} bake: ${relative(root, f)} imports '${m[2]}', which the bake key cannot follow`)
       }
       if (BAKE_DYNAMIC.test(src)) throw new Error(`${name} bake: ${relative(root, f)} has an import() of a computed path, which the bake key cannot follow`)
       BAKE_DYNAMIC.lastIndex = 0
@@ -172,7 +172,8 @@ function worldBake(name, script, file, contentType) {
     return [...files, ...seen].sort()
   }
   const keyOf = (root) => {
-    const h = createHash('sha256').update(`${process.version}\0${script}\0`)
+    const three = JSON.parse(readFileSync(resolve(root, 'node_modules/three/package.json'), 'utf8')).version
+    const h = createHash('sha256').update(`${process.version}\0three ${three}\0${script}\0`)
     for (const f of inputs(root)) {
       const bytes = readFileSync(f)
       h.update(`${relative(root, f)}\0${bytes.length}\0`).update(bytes)
@@ -1632,7 +1633,7 @@ const useHttps = process.env.AURORA_HTTP !== '1'
 // catalogue of what each one answers is DESIGN.md §17.
 export default defineConfig({
   base: './',
-  plugins: [...(useHttps ? [basicSsl()] : []), propOriginals(), worldBake('world-plan', 'scripts/bake-world-plan.mjs', 'plan.json', 'application/json'), worldBake('far-tiles', 'scripts/bake-far-tiles.mjs', 'far-tiles.bin', 'application/octet-stream'), clientLog(), dialogueComments(), dialogueCasts(), perfTraces(), charactersSave(), sheetGen(), fishGen(), creatureGen(), treeGen(), propGen(), modelsPlugin(), bareRoutes(), unknownRouteGuard(), appBanner()],
+  plugins: [...(useHttps ? [basicSsl()] : []), propOriginals(), worldBake('world-plan', 'scripts/bake-world-plan.mjs', 'plan.json', 'application/json'), worldBake('far-tiles', 'scripts/bake-far-tiles.mjs', 'far-tiles.bin', 'application/octet-stream'), worldBake('skyline', 'scripts/bake-skyline.mjs', 'skyline.bin', 'application/octet-stream'), clientLog(), dialogueComments(), dialogueCasts(), perfTraces(), charactersSave(), sheetGen(), fishGen(), creatureGen(), treeGen(), propGen(), modelsPlugin(), bareRoutes(), unknownRouteGuard(), appBanner()],
   // HMR IS OFF ON PURPOSE, and the refresh is yours: Cmd-R.
   //
   // None of these pages accepts a hot update -- there is no `import.meta.hot`

@@ -1437,10 +1437,10 @@ const samePose = (a, b) => a.x === b.x && a.y === b.y && a.z === b.z && a.headin
   const dr = d.byKey.get(keyOf(site)), pr = p.byKey.get(keyOf(site))
   const snout = () => Math.hypot(her.x - dr.x - Math.cos(dr.heading) * EAT_REACH * dr.size, her.z - dr.z + Math.sin(dr.heading) * EAT_REACH * dr.size)
   until(() => dr.live?.phase === 'breathe', 12)
-  const began = now, roars = dr.roarCue
+  const began = now, roars = dr.roarCue, flames = dr.flameCue
   check(dr.live.phase === 'breathe' && dr.clip === 'breathe-fire' && snout() > BITE_M && snout() <= BREATH.reach + 0.1, `charging, it stops within BREATH.reach ${BREATH.reach} m of her, short of biting, and breathes`, `${fmt(snout())} m`)
   until(() => d.tongues().length > 0, BREATH.dur)
-  check(Math.abs(now - began - BREATH.from) < 0.1 && dr.roarCue === roars + 1 && d.hurt.length === 0, `the flame leaves it BREATH.from ${BREATH.from} s in, once it has drawn back, with one roar`, `${fmt(now - began)} s`)
+  check(Math.abs(now - began - BREATH.from) < 0.1 && dr.flameCue === flames + 1 && dr.roarCue === roars && d.hurt.length === 0, `the flame leaves it BREATH.from ${BREATH.from} s in, once it has drawn back, with the fire's own sound once and no roar`, `${fmt(now - began)} s`)
   until(() => pr.clip === 'breathe-fire' && p.tongues().length > 0, 0.5)
   const aim = dr.heading
   until(() => dr.live.phase !== 'breathe', BREATH.dur + 0.1)

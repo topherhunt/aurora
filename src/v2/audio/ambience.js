@@ -137,6 +137,7 @@ export const SOUNDS = {
   wingbeat: 'sounds/dragon-wings-flapping.mp3',
   roar: 'sounds/dragon-roar.mp3',
   growl: 'sounds/dragon-growl.mp3',
+  flame: 'sounds/dragon-fire-breath.mp3',
   lithianStep: 'sounds/lithian-step.mp3',
   lithianGrowl: 'sounds/lithian-growl.mp3',
   chimeskinkChimeLow: 'sounds/chimeskink-chime-low.mp3',
@@ -320,6 +321,8 @@ export const RULES = {
   roar: { reach: 250, near: 20, roll: 1.0, edge: 50, level: 0.4, every: [30, 90], menace: [6, 15], echo: 0.8, gain: [0.7, 1.0] },
   // A dragon resting on its nest growls over and over within `reach`: each growl at a rate rolled in `rate`, then a pause of `pause` seconds; `level` up to `near` off, falling as near/distance.
   growl: { reach: 25, near: 3, level: 0.5, rate: [0.8, 1.05], pause: [0.5, 3], gain: [0.6, 1.0] },
+  // A dragon's burst of fire, from its snout's flame leaving to the last tongue burning out, heard within `reach`: `level` up to `near` off, falling as near/distance.
+  flame: { reach: 100, near: 10, level: 0.7, rate: [0.92, 1.05], gain: [0.85, 1.0], echo: 0.4 },
   // A dragon walking on the ground within `reach` lands a tread on each beat of its gait (FOOTFALLS.dragon), within `jitter` of a cycle of the beat: `level` up to `near` off, falling as near/distance.
   tread: { reach: 60, near: 4, level: 0.7, jitter: 0.05, gain: [0.7, 1.0] },
   // A dragon landing to chase (dragons.js `aggro`) comes down with the tread slowed to `rate` and sent `echo` into the valley echo, heard within `reach`.
@@ -886,7 +889,7 @@ export class Ambience {
    */
   _dragons(dt, head, now) {
     if (!this.dragons) return
-    const W = RULES.wingbeat, R = RULES.roar, G = RULES.growl, T = RULES.tread, S = RULES.stamp
+    const W = RULES.wingbeat, R = RULES.roar, G = RULES.growl, T = RULES.tread, S = RULES.stamp, F = RULES.flame
     const listed = this.listed
     listed.length = 0
     this.dragons.bodies(listed)
@@ -895,7 +898,7 @@ export class Ambience {
       const flying = WINGBEATS[c.clip] !== undefined
       const beating = flying && d <= W.reach
       const menacing = c.state === 'menace'
-      // A chase is heard on its cues alone: its roars, its landing, its growls.
+      // A chase is heard on its cues alone: its roars, its landing, its growls, its fire.
       const chasing = c.state === 'aggro' && d <= R.reach
       const roaring = (flying || menacing) && !chasing && d <= R.reach
       const growling = c.state === 'roost' && d <= G.reach
@@ -904,7 +907,7 @@ export class Ambience {
       if (!beating && !roaring && !growling && !treading && !chasing) continue
       let f = this.wings.get(c)
       if (!f) {
-        f = { beating: null, phase: 0, at: 0, roar: this.between(...R.menace), roarAt: null, menacing: false, growling: false, growl: 0, gait: null, step: 0, beat: 0, land: 0, seen: 0, roarCue: c.roarCue, thudCue: c.thudCue, growlCue: c.growlCue }
+        f = { beating: null, phase: 0, at: 0, roar: this.between(...R.menace), roarAt: null, menacing: false, growling: false, growl: 0, gait: null, step: 0, beat: 0, land: 0, seen: 0, roarCue: c.roarCue, thudCue: c.thudCue, growlCue: c.growlCue, flameCue: c.flameCue }
         this.wings.set(c, f)
       }
       f.seen = this.frame
@@ -920,6 +923,10 @@ export class Ambience {
       if (f.growlCue !== c.growlCue) {
         f.growlCue = c.growlCue
         if (d <= G.reach) this.fire('growl', { rate: this.between(...G.rate), gain: G.level * (G.near / Math.max(G.near, d)) * this.between(...G.gain), at, distance: d })
+      }
+      if (f.flameCue !== c.flameCue) {
+        f.flameCue = c.flameCue
+        if (d <= F.reach) this.fire('flame', { rate: this.between(...F.rate), gain: F.level * (F.near / Math.max(F.near, d)) * this.between(...F.gain), at, distance: d, echo: F.echo })
       }
       if (treading) {
         if (!(c.cycle > 0)) throw new Error(`Ambience: a dragon walking a ${c.clip} cycle of ${c.cycle} s`)

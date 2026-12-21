@@ -269,11 +269,13 @@ export class Hands {
     // The room: `sync(event)` is told every change (see the header), or null;
     // `tag` prefixes the ids of the things she lets go of, the relay's short
     // name for this client, and null before the relay has said one; the
-    // peers' held copies, peer id -> three of `{ slot, item }` or null.
+    // peers' held copies, peer id -> three of `{ slot, item }` or null, and
+    // what each of their hands held before that and where (peerGave).
     this.sync = null
     this.tag = null
     this.looseN = 0
     this.peerHeld = new Map()
+    this.peerLast = new Map()
   }
 
   /**
@@ -494,6 +496,25 @@ export class Hands {
       return rec
     }
     return null
+  }
+
+  /** Her hand holding `lure` gives the thing up to someone taking it (render/handovers.js): `{ rec, hand, slot, x, y, z, q }`, `hand` that hand's key and the rest the thing as it was held; null if no hand of hers holds it. */
+  giveLure(lure) {
+    for (const hand of this.hands.values()) {
+      if (hand.lure !== lure || !hand.held) continue
+      const { rec, q } = hand.held
+      const given = { rec, hand: hand.key, slot: this.pack(rec), x: lure.x, y: lure.y, z: lure.z, q: q.clone() }
+      this._unhold(hand)
+      return given
+    }
+    return null
+  }
+
+  /** What a peer's hand holds, or last held, where it was drawn: `{ slot, x, y, z, q }`, or null if it was never seen to hold a thing. Its giving a thing away and its hand emptying reach here in either order. */
+  peerGave(peerId, hand) {
+    const item = this.peerHeld.get(peerId)?.[hand]?.item
+    if (item && item.y !== UNPLACED_Y) return { slot: this.peerHeld.get(peerId)[hand].slot, x: item.x, y: item.y, z: item.z, q: item.q.clone() }
+    return this.peerLast.get(peerId)?.[hand] ?? null
   }
 
   /** She eats what hand `key` holds: it is gone from the hand, and its record returned. */
@@ -1474,7 +1495,12 @@ export class Hands {
     if (!Number.isInteger(hand) || hand < 0 || hand > 2) throw new Error(`Hands.netHold: hand ${hand}`)
     let held = this.peerHeld.get(peerId)
     if (!held) this.peerHeld.set(peerId, (held = [null, null, null]))
-    if (held[hand]?.item) this._forget(held[hand].item)
+    if (held[hand]) {
+      let last = this.peerLast.get(peerId)
+      if (!last) this.peerLast.set(peerId, (last = [null, null, null]))
+      last[hand] = held[hand].item ? this.peerGave(peerId, hand) : null
+      if (held[hand].item) this._forget(held[hand].item)
+    }
     held[hand] = slot === null ? null : { slot, item: null }
     if (slot !== null) this._dressPeer(held[hand])
   }
@@ -1493,6 +1519,7 @@ export class Hands {
     if (!held) return
     for (const entry of held) if (entry?.item) this._forget(entry.item)
     this.peerHeld.delete(peerId)
+    this.peerLast.delete(peerId)
   }
 
   /** Where a peer's hand is this frame: its copy's centre and rotation; nothing while the peer holds nothing in that hand. */

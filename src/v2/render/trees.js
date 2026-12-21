@@ -2427,20 +2427,12 @@ export class Trees {
     return keep
   }
 
-  /**
-   * Every trunk tile (tx, tz) stands at full density, as [x, z, trunk radius] triples appended to `out` -- the same stream and `_stands` as `_growTile`, read without the pool or the viewer, so every client gets the same answer for ground none has grown. For the leafkin (leafkin-ground.js).
-   */
-  pureTrunksInto(tx, tz, out) {
-    if (tileOutOfBounds(this.bounds, tx, tz, TILE)) return out
-    const key = tx * 0x10000 + tz
-    for (const p of this.plants.get(key) ?? []) {
-      const pr = mulberry32(tileSeed(Math.round(p.x * 64), Math.round(p.z * 64), this.seed))
-      const variant = p.look ? p.look.variant : (pr() * this.variantCount) | 0
-      out.push(Math.fround(p.x), Math.fround(p.z), Math.fround(this.unitTrunkRadius[variant] * Math.fround(p.scale)))
-    }
-    const felledHere = this.felledByTile.get(key)
+  /** Calls `visit(x, z, variant, scale, stretch, sink)` for every tree the scatter stands on tile (tx, tz) at full density: the same streams and `_stands` as `_growTile`, read without the pool or the viewer. `sink` is an inland tree's; the ground it stands on is in `_site.h`. */
+  _walkPure(tx, tz, visit) {
+    const felledHere = this.felledByTile.get(tx * 0x10000 + tz)
     const rand = mulberry32(tileSeed(tx, tz, this.seed))
     const keepRand = mulberry32(tileSeed(tx, tz, this.seed ^ 0x5bd1e995))
+    const formRand = mulberry32(tileSeed(tx, tz, this.seed ^ 0x7f4a7c15))
     const smallRand = mulberry32(tileSeed(tx, tz, this.seed ^ SMALL_SEED))
     for (let k = 0; k < this.perTile; k++) {
       // `_growTile`'s draws, in its order: x, z, variant, yaw, scale, two tints, rank.
@@ -2450,13 +2442,36 @@ export class Trees {
       rand()
       let scale = SCALE[0] + rand() * (SCALE[1] - SCALE[0])
       rand(); rand(); rand()
+      const stretch = STRETCH[0] + formRand() * (STRETCH[1] - STRETCH[0])
+      const sinkRoll = formRand()
       const small = this._smallOf(smallRand, variant)
       if (small) scale = small.scale
       if (this._stands(x, z, variant, scale, keepRand(), false) === 0) continue
       if (felledHere !== undefined && felledHere.has(treeKey(x, z))) continue
-      // Rounded as the pool's Float32Arrays round them, so a mushroom's `clumpSeed` off this trunk is the one `anchorsInto` seeds.
-      out.push(Math.fround(x), Math.fround(z), Math.fround(this.unitTrunkRadius[variant] * Math.fround(small ? small.scale : this._site.scale)))
+      if (small) visit(x, z, variant, small.scale, small.stretch, 0)
+      else visit(x, z, variant, this._site.scale, stretch, SINK_M * sinkRoll ** 3)
     }
+  }
+
+  /**
+   * Every trunk tile (tx, tz) stands at full density, as [x, z, trunk radius] triples appended to `out`, the same answer on every client for ground none has grown. For the leafkin (leafkin-ground.js).
+   */
+  pureTrunksInto(tx, tz, out) {
+    if (tileOutOfBounds(this.bounds, tx, tz, TILE)) return out
+    for (const p of this.plants.get(tx * 0x10000 + tz) ?? []) {
+      const pr = mulberry32(tileSeed(Math.round(p.x * 64), Math.round(p.z * 64), this.seed))
+      const variant = p.look ? p.look.variant : (pr() * this.variantCount) | 0
+      out.push(Math.fround(p.x), Math.fround(p.z), Math.fround(this.unitTrunkRadius[variant] * Math.fround(p.scale)))
+    }
+    // Rounded as the pool's Float32Arrays round them, so a mushroom's `clumpSeed` off this trunk is the one `anchorsInto` seeds.
+    this._walkPure(tx, tz, (x, z, variant, scale) => out.push(Math.fround(x), Math.fround(z), Math.fround(this.unitTrunkRadius[variant] * Math.fround(scale))))
+    return out
+  }
+
+  /** Every tree the scatter stands on tile (tx, tz), as [x, z, ground height, height above it] appended to `out`. For the skyline bake (scripts/bake-skyline.mjs). */
+  pureSpiresInto(tx, tz, out) {
+    if (tileOutOfBounds(this.bounds, tx, tz, TILE)) return out
+    this._walkPure(tx, tz, (x, z, variant, scale, stretch, sink) => out.push(x, z, this._site.h, this.unitHeight[variant] * scale * stretch - sink))
     return out
   }
 

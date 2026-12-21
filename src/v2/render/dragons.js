@@ -122,7 +122,7 @@ import { makePuppet, setHued, solverStub } from './baked-puppet.js'
 import { TailLag } from './tail-lag.js'
 import { FELL, SINGE, recut, redAt, reddened, touches } from '../singe.js'
 import { shapeAt } from '../walk.js'
-import { BREATH, TONGUE_S, inBreath, tongues } from './dragon-fire.js'
+import { BREATH, TONGUE_S, inBreath, mouthTrack, tongues } from './dragon-fire.js'
 
 /** The room's key for a dragon of a roost: its roost's spot and `:g` for the guard (creature-net.js routes the `dr` prefix here). */
 export const keyOf = (site, guard = false) => `dr:${site.key}${guard ? ':g' : ''}`
@@ -417,20 +417,7 @@ export function measureMouth(asset) {
   if (Math.abs(clip.duration - BREATH.dur) > 1e-3) throw new Error(`Dragons: ${BREATHE} runs ${clip.duration} s, not BREATH.dur ${BREATH.dur}`)
   const flat = new THREE.MeshBasicMaterial()
   const p = new Puppet(asset, { plain: flat, in: flat, out: flat, uCut: { value: 1 } }, { clipFade: 0, oneShot: ONE_SHOT })
-  const mesh = p.meshes[0]
-  const position = mesh.geometry.getAttribute('position')
-  poseAt(p, BREATHE, (BREATH.from + BREATH.to) / 2)
-  const fore = Array.from({ length: position.count }, (_, i) => ({ i, x: mesh.applyBoneTransform(i, _v.fromBufferAttribute(position, i)).x }))
-  const tip = fore.sort((a, b) => b.x - a.x).slice(0, 12)
-  const track = [0, 0.25, 0.5, 0.75, 1].map((f) => {
-    poseAt(p, BREATHE, lerp(BREATH.from, BREATH.to, f))
-    const at = { x: 0, y: 0, z: 0 }
-    for (const { i } of tip) {
-      mesh.applyBoneTransform(i, _v.fromBufferAttribute(position, i))
-      for (const axis of ['x', 'y', 'z']) at[axis] += _v[axis] / tip.length
-    }
-    return at
-  })
+  const track = mouthTrack(p.meshes[0], (t) => poseAt(p, BREATHE, t))
   p.release()
   p.skeleton.dispose()
   flat.dispose()
@@ -517,7 +504,7 @@ export class Dragons {
         // The hands.js lure it is stomping after; the quarry ids eyed this encounter (_eye), each to the tick it was last in sight; the world time it may eye again.
         lure: null, eyed: new Map(), spurned: 0,
         // The clip playing, the second of it reached, its playback rate and the rate while its body is down (DOWN), the beats since a glide, how long the rest step holds it, and one cycle of it in seconds, for the ear's clocks; `cue` counts steps, as the wildlife's does; the ear's cues for an aggro dragon's roar, its thud down and its growl.
-        clip: 'idle', t: 0, rate: 1, slow: 1, beats: 0, cue: 0, left: 0, cycle: 0, roarCue: 0, thudCue: 0, growlCue: 0, breath: null, floor: 0, sink: 0,
+        clip: 'idle', t: 0, rate: 1, slow: 1, beats: 0, cue: 0, left: 0, cycle: 0, roarCue: 0, thudCue: 0, growlCue: 0, flameCue: 0, breath: null, floor: 0, sink: 0,
         // The world time it fell at 0 hp, or null.
         fell: null,
         // `reach`: metres to the ladder's first unit (critters.js distAt).
@@ -1626,12 +1613,12 @@ export class Dragons {
     else this.fright(live.prey, d.x, d.z)
   }
 
-  /** The burst of flame a breathing body lets out, from the pose it opens at, a roar with it; cut short when the clip is, and gone when its last tongue has burned out. */
+  /** The burst of flame a breathing body lets out, from the pose it opens at, its sound with it; cut short when the clip is, and gone when its last tongue has burned out. */
   _blow(d, now) {
     const out = d.clip === BREATHE && d.t >= BREATH.from && d.t < BREATH.to
     if (out && (d.breath === null || d.breath.cue !== d.cue)) {
       d.breath = { at: now, stop: Infinity, cue: d.cue, x: d.x, y: d.y, z: d.z, heading: d.heading, k: d.k, span: this.asset.span, mouth: this.mouth }
-      d.roarCue++
+      d.flameCue++
     }
     if (d.breath === null) return
     if (!out) d.breath.stop = Math.min(d.breath.stop, now)

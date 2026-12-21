@@ -1,3 +1,4 @@
+import THREE from '../../three-instance.js'
 import { clamp, lerp, mulberry32 } from '../../sim/mathx.js'
 import { swing } from '../../sim/score.js'
 
@@ -17,6 +18,8 @@ import { swing } from '../../sim/score.js'
  * her `hp` once a burst. A dragon breathes no oftener than every `rest` s.
  */
 export const BREATH = { from: 0.8, to: 1.85, dur: 2.4, reach: 10, sweep: 0.18, drop: 0.2, half: 0.35, strikes: [1.05, 1.4, 1.8], light: 2, hp: 20, rest: 8 }
+// Its light: one lamp at the middle tongue in the air, reaching `reach` m.
+export const BREATH_LIGHT = { strength: 2, reach: 14 }
 // A burst's tongues, evenly let out; how long each lives; its radius and its length leaving the snout and at its fullest, for a body BODY_M long. Fresh ones fly a metre apart, so each is longer than that and the burst reads as one jet.
 export const TONGUES = 32
 export const TONGUE_S = 0.55
@@ -32,7 +35,24 @@ const RAND = (() => {
 /** The bearing off the body's own that the flame leaves along, `s` seconds into the burst. */
 const sweepAt = (s) => lerp(-BREATH.sweep, BREATH.sweep, clamp(s / (BREATH.to - BREATH.from), 0, 1))
 
-/** Into `out`: where the snout is `s` seconds into burst `b`, in the world. `b.mouth` is its unit-frame track over the burst (dragons.js measureMouth). */
+/** The snout's track over a burst, a burst's `mouth`: the middle of the body's dozen foremost vertices at five moments of it, in the unit frame of the skinned `mesh`, whose bones `pose(t)` puts at second t of the breathe-fire clip. */
+export function mouthTrack(mesh, pose) {
+  const v = new THREE.Vector3()
+  pose((BREATH.from + BREATH.to) / 2)
+  const fore = Array.from({ length: mesh.geometry.getAttribute('position').count }, (_, i) => ({ i, x: mesh.getVertexPosition(i, v).x }))
+  const tip = fore.sort((a, b) => b.x - a.x).slice(0, 12)
+  return [0, 0.25, 0.5, 0.75, 1].map((f) => {
+    pose(lerp(BREATH.from, BREATH.to, f))
+    const at = { x: 0, y: 0, z: 0 }
+    for (const { i } of tip) {
+      mesh.getVertexPosition(i, v)
+      for (const axis of ['x', 'y', 'z']) at[axis] += v[axis] / tip.length
+    }
+    return at
+  })
+}
+
+/** Into `out`: where the snout is `s` seconds into burst `b`, in the world. */
 export function mouthAt(b, s, out) {
   const f = clamp(s / (BREATH.to - BREATH.from), 0, 1) * (b.mouth.length - 1)
   const i = Math.min(b.mouth.length - 2, Math.floor(f)), p = b.mouth[i], q = b.mouth[i + 1], w = f - i

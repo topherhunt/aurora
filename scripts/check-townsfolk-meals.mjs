@@ -47,20 +47,20 @@ const her = { x: -3, y: 0, z: 0 }
 
 {
   const { T, c, frame } = standing()
-  T._ate(c.fedKey, 10, { size: 2, react: null, hurt: false }, her, 10)
+  T.hadMeal(c.fedKey, 10, { size: 2, react: null, hurt: false }, her, 10)
   const f = T.fed.get(c.fedKey)
   const mid = T._grown(f, 10 + M.easeS / 2), full = T._grown(f, 10 + M.easeS), back = T._grown(f, 10 + M.sizeS + M.easeS)
   check(mid > 1 && mid < 2 && full === 2 && back === 1, `grown, it eases to twice its height and back after ${M.sizeS} s`, `${mid.toFixed(2)}, ${full}, ${back}`)
-  T._ate(c.fedKey, 12 + M.easeS, { size: 4, react: null, hurt: false }, her, 12 + M.easeS)
+  T.hadMeal(c.fedKey, 12 + M.easeS, { size: 4, react: null, hurt: false }, her, 12 + M.easeS)
   check(T._grown(T.fed.get(c.fedKey), 20 + M.easeS) === M.max, `meals compound, up to ${M.max} times its height`)
-  T._ate(c.fedKey, 5, { size: 0.5, react: null, hurt: false }, her, 30)
+  T.hadMeal(c.fedKey, 5, { size: 0.5, react: null, hurt: false }, her, 30)
   check(T._grown(T.fed.get(c.fedKey), 20 + M.easeS) === M.max, 'a meal older than the last is not eaten twice')
   frame(10)
 }
 
 {
   const { T, c, frame } = standing()
-  T._ate(c.fedKey, 0, { size: 1, react: 'scare', hurt: true }, her, 0)
+  T.hadMeal(c.fedKey, 0, { size: 1, react: 'scare', hurt: true }, her, 0)
   let t = 0
   frame(t)
   check(c.flee !== null && c.pose.clip === 'run', 'a scaring meal sets it running', `clip ${c.pose.clip}`)
@@ -74,17 +74,17 @@ const her = { x: -3, y: 0, z: 0 }
 
 {
   const { T, c, frame } = standing()
-  T._ate(c.fedKey, 0, { size: 1, react: 'wonder', hurt: false }, her, 0)
+  T.hadMeal(c.fedKey, 0, { size: 1, react: 'wonder', hurt: false }, her, 0)
   const heads = new Set()
   for (let t = 0; t < M.wonderS - 1; t += 1 / 30) { frame(t); heads.add(Math.round(c.pose.heading * 4)) }
   check(heads.size > 4 && c.lag, 'wondering, it stands looking about', `${heads.size} headings`)
   const [e] = T.drainAte([])
-  check(e.react === 'wonder' && e.until === M.wonderS && e.t === 2 && e.id === 7, `the talk hears it wonder for ${M.wonderS} s`, JSON.stringify(e))
+  check(e.react === 'wonder' && e.until === M.wonderS && e.key === '2:7', `the talk hears it wonder for ${M.wonderS} s`, JSON.stringify(e))
 }
 
 {
   const { T, c, frame } = standing()
-  T._ate(c.fedKey, 0, { size: 1, react: 'poison', hurt: true }, her, 0)
+  T.hadMeal(c.fedKey, 0, { size: 1, react: 'poison', hurt: true }, her, 0)
   const f = T.fed.get(c.fedKey)
   check(T._flinched(f, 0.5) === 0 && T._flinched(f, M.flinchS + 0.5) === M.flinchS && T._flinched(f, M.poisonS + 1) < M.poisonS, `poisoned, it flinches every ${M.flinchS} s for ${M.poisonS} s`)
   frame(0.2)
@@ -95,7 +95,7 @@ const her = { x: -3, y: 0, z: 0 }
   const { T, c } = standing()
   const peer = standing().T
   T.now = 3
-  T._ate(c.fedKey, 3, { size: 2, react: 'thanks', hurt: false }, her, 3)
+  T.hadMeal(c.fedKey, 3, { size: 2, react: 'thanks', hurt: false }, her, 3)
   peer.apply(['ts:f2,7', 3, -3, 0, 0, 0, -1, 'thanks', 'peer', 2, 0], 3.2)
   const a = T.fed.get('2:7'), b = peer.fed.get('2:7')
   check(b !== undefined && JSON.stringify(a) === JSON.stringify(b), 'a peer hearing the meal feeds the same townsperson the same', JSON.stringify(b))
@@ -108,14 +108,14 @@ const her = { x: -3, y: 0, z: 0 }
 
 {
   const C = Object.create(Conversations.prototype)
-  const p = { kind: 'town', t: 2, c: { id: 7 }, mind: {} }, said = []
+  const p = { kind: 'town', t: 2, c: { fedKey: '2:7' }, mind: {} }, said = []
   Object.assign(C, { now: 0, wonders: [], _people: (into) => [...into, p], _remark: (q, line) => said.push([q, line]) })
-  C._ate({ t: 2, id: 7, react: 'thanks', hurt: false, until: 0 }, her)
-  C._ate({ t: 2, id: 8, react: 'thanks', hurt: false, until: 0 }, her)
-  C._ate({ t: 2, id: 7, react: 'scare', hurt: true, until: 0 }, her)
+  C._ate({ key: '2:7', react: 'thanks', hurt: false, until: 0 }, her)
+  C._ate({ key: '2:8', react: 'thanks', hurt: false, until: 0 }, her)
+  C._ate({ key: '2:7', react: 'scare', hurt: true, until: 0 }, her)
   check(said.length === 1 && said[0][0] === p && said[0][1].moment === 'give.thanks', 'the one fed says its thanks, one not drawn says nothing, and a scare is no line', said.length)
   said.length = 0
-  C._ate({ t: 2, id: 7, react: 'wonder', hurt: false, until: M.wonderS }, her)
+  C._ate({ key: '2:7', react: 'wonder', hurt: false, until: M.wonderS }, her)
   for (; C.now < M.wonderS + 20; C.now += 0.5) C._wonder(her)
   const [lo, hi] = TALK.wonderEvery
   check(said.length >= 1 + Math.floor((M.wonderS - hi) / hi) && said.length <= 1 + Math.ceil(M.wonderS / lo) && said.every(([, l]) => l.moment === 'observe.marvel'), `wondering, it marvels every ${lo}-${hi} s and stops after ${M.wonderS} s`, `${said.length} lines`)

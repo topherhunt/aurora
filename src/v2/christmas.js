@@ -593,11 +593,11 @@ export class Christmas {
     return hung
   }
 
-  /** A wreath put up on door `i` of town `t`: false when it has one, or the world holds all it may. */
-  hangOn(t, i) {
+  /** A wreath in `skin` put up on door `i` of town `t`: false when it has one, or the world holds all it may. */
+  hangOn(t, i, skin) {
     const { w } = this, hung = this._wreathed()
     if (hung.size >= WREATH.cap || hung.has(`${t}:${i}`)) return false
-    w.store.set(wreathId(t, i), wreathData(t, i))
+    w.store.set(wreathId(t, i), wreathData(t, i, skin))
     w.play('treeLoad', { at: w.townDoor(t, i), gain: 0.4, rate: 1.6 })
     return true
   }
@@ -605,7 +605,7 @@ export class Christmas {
   _hangWreath(key, at) {
     const { w } = this
     const door = doorFor(at, w.doorsNear(), this._wreathed())
-    if (door === null || !this.hangOn(door.t, door.i)) return false
+    if (door === null || !this.hangOn(door.t, door.i, w.hands.holding(key).attrs.aSkin[0])) return false
     w.hands.empty(key)
     w.pulse(key, 0.4, 40)
     this._say('wreath', door.t, door)
@@ -963,10 +963,10 @@ export class Christmas {
       this.w.store.each('w', (id, data, stamp) => list.push({ id, data, stamp }))
       this.wreaths = list.sort((a, b) => b.stamp - a.stamp).slice(0, WREATH.cap).map(({ id, data }) => {
         const p = hangPlace(this.w.townDoor(...parseWreathId(id)), data[0])
-        return _m.compose(_p.set(p.x, p.y, p.z), _q.setFromAxisAngle(Y, p.yaw).multiply(_q2.setFromAxisAngle(Z, p.tilt)), _s.set(1, 1, WREATH.flat)).clone()
+        return { m: _m.compose(_p.set(p.x, p.y, p.z), _q.setFromAxisAngle(Y, p.yaw).multiply(_q2.setFromAxisAngle(Z, p.tilt)), _s.set(1, 1, WREATH.flat)).clone(), skin: data[1] }
       })
     }
-    for (const m of this.wreaths) if (Math.hypot(m.elements[12] - eye.x, m.elements[14] - eye.z) < WREATH.far) this.ornaments.lend('wreath', m, undefined, WREATH.near)
+    for (const { m, skin } of this.wreaths) if (Math.hypot(m.elements[12] - eye.x, m.elements[14] - eye.z) < WREATH.far) this.ornaments.lend('wreath', m, undefined, WREATH.near, skin)
   }
 
   dispose() {

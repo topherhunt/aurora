@@ -56,7 +56,10 @@ export const skinUrl = (species) => `creatures/skins/${SKIN_FILES[species]}.webp
 export function skinArray(species, data, w, h) {
   const n = SKINS[species].length
   if (w !== SKIN_PX || h !== SKIN_PX * n) throw new Error(`skins: ${species} strip is ${w}x${h}, the table wants ${SKIN_PX}x${SKIN_PX * n}`)
-  const t = new THREE.DataArrayTexture(data, SKIN_PX, SKIN_PX, n)
+  return mipmapped(new THREE.DataArrayTexture(data, SKIN_PX, SKIN_PX, n))
+}
+
+function mipmapped(t) {
   t.colorSpace = THREE.SRGBColorSpace
   t.generateMipmaps = true
   t.minFilter = THREE.LinearMipmapLinearFilter
@@ -64,6 +67,23 @@ export function skinArray(species, data, w, h) {
   t.anisotropy = 4
   t.needsUpdate = true
   return t
+}
+
+/** Fetch and decode a strip of `n` opaque skins `px` square, one under the other: `array`, a layer each, and `maps[i]`, one alone. The maps view the strip's pixels; only what is drawn is uploaded. */
+export async function loadStrip(url, px, n) {
+  const res = await fetch(url)
+  if (!res.ok) throw new Error(`skins: ${url} answered ${res.status}`)
+  const bmp = await createImageBitmap(await res.blob(), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' })
+  if (bmp.width !== px || bmp.height !== px * n) throw new Error(`skins: ${url} is ${bmp.width}x${bmp.height}, not ${px}x${px * n}`)
+  const cv = new OffscreenCanvas(bmp.width, bmp.height)
+  const g = cv.getContext('2d', { willReadFrequently: true })
+  g.drawImage(bmp, 0, 0)
+  bmp.close()
+  const data = new Uint8Array(g.getImageData(0, 0, cv.width, cv.height).data.buffer), layer = px * px * 4
+  return {
+    array: mipmapped(new THREE.DataArrayTexture(data, px, px, n)),
+    maps: Array.from({ length: n }, (_, i) => mipmapped(new THREE.DataTexture(data.subarray(i * layer, (i + 1) * layer), px, px))),
+  }
 }
 
 /** Fetch and decode `species`' strip in a browser. */

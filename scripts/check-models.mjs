@@ -1,6 +1,6 @@
 // Headless check of the dev-only model viewer (/models): every model is in a batch; then on its own dev server and Chrome, the list draws a
 // still for every model, the filters narrow it, a creature opens with a cell per clip and its tiers, far card and original, the spider's
-// tiers draw one at a time, a static prop opens as one view, a people mesh offers its skins and the child follows it, and Back returns to the list where it was. Fails on console errors. Set SHOT_DIR to also save a screenshot of each view.
+// tiers draw one at a time, a static prop opens as one view, a people mesh and the wreath offer their skins and the child follows the people, and Back returns to the list where it was. Fails on console errors. Set SHOT_DIR to also save a screenshot of each view.
 //
 //   node scripts/check-models.mjs
 
@@ -44,6 +44,7 @@ const spiderL0 = (() => {
 })()
 const man = index.find((m) => m.id === 'human-male-a'), child = index.find((m) => m.of === 'human-male-a')
 if (!man || !man.skins || !child) throw new Error('the Man should carry his skins, and the child be drawn on him')
+const wreath = index.find((m) => m.id === 'wreath')
 const fern = index.find((m) => m.set === 'props library' && !m.clips.length)
 if (!fern) throw new Error('no static model in the props library')
 
@@ -188,6 +189,28 @@ try {
   // A pool of clips: one cell that plays them in turn, opened by a click into a page of each.
   await ev(`location.hash = 'azure-dragon'`)
   await until('the dragon', async () => (await count('.qa-clip')) === dragon.clips.length - deaths.length + 1)
+  // The breath over two rounds of its cell: the seconds of the clip its flame was seen in, and out of.
+  await ev(`document.querySelector('.qa-breath').scrollIntoView({ block: 'center', behavior: 'instant' }); window.__sounds = 0; HTMLMediaElement.prototype.play = async function () { window.__sounds++ }`)
+  const breath = await ev(`(async () => {
+    const f = window.__models.detailViews.find((v) => v.body.flames).body.flames, lit = [], dark = []
+    let most = 0, farthest = 0
+    for (const end = performance.now() + 5800; performance.now() < end;) {
+      const at = (await new Promise(requestAnimationFrame)) / 1000 % 2.9
+      await new Promise((r) => setTimeout(r))
+      ;(f.mesh.visible ? lit : dark).push(at)
+      most = Math.max(most, f.count)
+      for (const j of f.at.slice(0, f.count)) farthest = Math.max(farthest, j.x)
+    }
+    return { from: Math.min(...lit), to: Math.max(...lit), before: dark.some((t) => t < 0.8), most, farthest, sounds: window.__sounds }
+  })()`)
+  check(breath.from >= 0.79 && breath.to <= 2.41 && breath.before && breath.most > 5 && breath.farthest > 10, 'its breathe-fire cell draws the flame leaving its snout after it draws back, flying out metres ahead and burning out before the clip repeats', JSON.stringify(breath))
+  check(breath.sounds === 0, 'silent until asked')
+  await ev(`document.querySelector('.qa-breath-sound').click()`)
+  await until('the sound of the fire', async () => (await ev('window.__sounds')) > 0, 20_000)
+  check(true, 'asked, it plays the sound of the fire with the burst')
+  await until('the flame', async () => (await ev(`window.__models.detailViews.find((v) => v.body.flames).body.flames.count`)) > 12)
+  await shot('models-breath.png')
+  await ev(`document.querySelector('#detail').scrollTop = 0`)
   check(await count('.qa-pool') === 1 && await ev(`document.querySelector('.qa-pool').dataset.pool`) === 'die', 'the dragon has one cell per clip, its deaths sharing one')
   check(new RegExp(`^${deaths.length} versions`).test(await ev(`document.querySelector('.qa-pool-count').textContent`)), `that cell says it is a pool of ${deaths.length}`)
   await ev(`document.querySelector('.qa-pool').scrollIntoView({ block: 'center' })`)
@@ -235,8 +258,20 @@ try {
   check(!(await ev(mapOf)).includes(','), 'a picked skin dresses every view of the Man')
   check(await ev(`document.querySelectorAll('.qa-skin')[2].classList.contains('on') && document.querySelectorAll('.qa-skin.on').length === 1`), 'the picked skin is marked alone')
   await shot('models-man-skins.png')
+
+  await ev(`location.hash = 'wreath'`)
+  await until('the wreath and its skins', async () => (await count('#clips.one .qa-clip')) === 1 && (await count('.qa-skins .qa-skin canvas')) === wreath.skins.length, 120_000)
+  check(wreath.skins.length === 10 && await ev(`[...document.querySelectorAll('.qa-skin .label')].map((e) => e.textContent).join(',')`) === wreath.skins.map((s) => s.name).join(','), 'the wreath offers a labelled still of each of its ten looks')
+  for (const i of [1, 9]) {
+    const before = await ev(mapOf)
+    await ev(`document.querySelectorAll('.qa-skin')[${i}].click()`)
+    await until('the new look', async () => (await ev(mapOf)) !== before)
+    check(await ev(`document.querySelectorAll('.qa-skin')[${i}].classList.contains('on') && document.querySelectorAll('.qa-skin.on').length === 1`), `${wreath.skins[i].name}, picked, dresses the view and is marked alone`)
+    await sleep(500)
+    await shot(`models-wreath-${i}.png`)
+  }
   const order = await ev(`[...document.querySelectorAll('.qa-tile')].map((t) => t.dataset.id)`)
-  check(order.indexOf(child.id) === Math.max(...index.filter((m) => m.skins).map((m) => order.indexOf(m.id))) + 1, 'the child follows the people meshes in the list')
+  check(order.indexOf(child.id) === Math.max(...index.filter((m) => m.set === 'creatures' && m.skins).map((m) => order.indexOf(m.id))) + 1, 'the child follows the people meshes in the list')
   await ev(`location.hash = ${JSON.stringify(child.id)}`)
   await until('the child', async () => (await count('.qa-clip')) === man.clips.length && (await count('.qa-child-note')) === 1)
   check(await count('.qa-skins') === 0, 'the child wears its own skin alone')

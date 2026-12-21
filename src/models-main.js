@@ -1,7 +1,7 @@
 // models.html: every shipped model (tools/models/index.mjs) four to a row under a filter bar, each as a still the page draws once and the dev
 // server keeps; `#<id>` opens one in 3D with each of its clips side by side, turned, zoomed and panned together (a pool of clips the
 // game picks one of at random is one cell, playing them in turn; `#<id>/<pool>` shows each on its own), and a switch between its LOD
-// tiers, the far card the game bakes of it and the generated mesh it came from; a people mesh with a pick of the trades it wears as skins. One
+// tiers, the far card the game bakes of it and the generated mesh it came from; a people mesh with a pick of the trades it wears as skins, and the wreath of its looks. One
 // WebGL canvas fixed over the page draws each detail view into its element's rectangle.
 
 import THREE from './three-instance.js'
@@ -10,7 +10,11 @@ import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js'
 import { cullTripoBackfaces } from './tripo-culling.js'
 import { AXIS_VIEWS, SPUN_VIEWS, bakeCritterCard, setCritterCard, spunBounds } from './v2/render/critters.js'
 import { TEX_SIZE } from './textures.js'
+import { loadItemSkins } from './v2/items.js'
 import { loadWear } from './v2/render/people.js'
+import { BREATH, BREATH_LIGHT, TONGUES, mouthTrack, tongues } from './v2/render/dragon-fire.js'
+import { flicker } from './v2/render/fire.js'
+import { TRI_WILDFIRE, TriFlames } from './v2/render/fire-tris.js'
 
 const $ = (s, el = document) => el.querySelector(s)
 const h = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e }
@@ -21,7 +25,7 @@ if (index.error) { document.body.append(h('div', 'err', index.error)); throw new
 const KIND_ORDER = ['creature', 'npc', 'prop', 'flora', 'building']
 const MODELS = index.models.filter((m) => !m.of).sort((a, b) => KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind) || a.name.localeCompare(b.name))
 // The child follows the people meshes it is drawn on.
-MODELS.splice(MODELS.findLastIndex((m) => m.skins) + 1, 0, ...index.models.filter((m) => m.of))
+MODELS.splice(MODELS.findLastIndex((m) => m.set === 'creatures' && m.skins) + 1, 0, ...index.models.filter((m) => m.of))
 const byId = new Map(MODELS.map((m) => [m.id, m]))
 const BATCHES = index.batches
 
@@ -208,16 +212,56 @@ function glbBody(gltf, tier, clips, onClip) {
   return { root, tick: (t) => { if (pose) pose(t) }, frame: tierFrame(gltf, tier), dispose() {} }
 }
 
-// --- people: a mesh worn in a trade's skin (people.js), the child scaled and squashed as the game draws it --------------------
+/** The dragon's `clip` of breathing, at the size it stands in the game, with the game's own flame leaving its snout; `loud` plays the burst's sound with it. */
+function breathBody(gltf, tier, clip) {
+  const body = glbBody(gltf, tier, [clip])
+  const { sizeM, span } = gltf.scene.userData.dragon
+  const k = sizeM / span
+  let mesh = null
+  body.root.traverse((o) => { if (o.isSkinnedMesh && o.userData.tier === 'LOD0') mesh = o })
+  const mouth = mouthTrack(mesh, (t) => { body.tick(t); body.root.updateMatrixWorld(true) })
+  body.root.scale.setScalar(k)
+  const burst = { at: BREATH.from, stop: Infinity, x: 0, y: 0, z: 0, heading: 0, k, span, mouth }
+  const flames = new TriFlames(TONGUES, TRI_WILDFIRE)
+  const light = new THREE.PointLight(0xff8a3c, 0, BREATH_LIGHT.reach, 0)
+  const audio = new Audio('/sounds/dragon-fire-breath.mp3')
+  const round = clip.duration + HOLD_S[clip.name]
+  const jets = []
+  let last = 0
+  return {
+    root: new THREE.Group().add(body.root, flames.group, light), flames, audio, loud: false,
+    // Its view is twice as wide as it is high, and holds the jet ahead of it too.
+    frame: { center: body.frame.center.clone().multiplyScalar(k).add(new THREE.Vector3(BREATH.reach * 0.6, 0, 0)), radius: body.frame.radius * k * 1.4 },
+    tick(t) {
+      body.tick(t)
+      const at = t % round
+      jets.length = 0
+      tongues(burst, at, jets)
+      jets.forEach((j, i) => flames.place(i, j.x, j.y, j.z, j))
+      flames.count = jets.length
+      flames.update(t, [1, 1, 1])
+      const mid = jets[jets.length >> 1]
+      light.intensity = mid ? BREATH_LIGHT.strength * flicker(t, 0) : 0
+      if (mid) light.position.copy(mid)
+      if (this.loud && last < BREATH.from && at >= BREATH.from) { audio.currentTime = 0; audio.play() }
+      last = at
+    },
+    dispose() { flames.dispose(); audio.pause() },
+  }
+}
 
-/** The skin a people view starts in: the child's own, else the one last picked on this mesh, else its first trade. */
+// --- skins: a people mesh in a trade's (people.js), the child scaled and squashed as the game draws it, and the wreath in one of its looks (items.js) ---
+
+/** The skin a view starts in: the child's own, else the one last picked on this mesh, else its first. */
 const skinPick = new Map()
 const skinOf = (m) => (m.of ? m.skin : skinPick.get(m.id) ?? 0)
-const isPerson = (m) => Boolean(m.skins || m.of)
+const isSkinned = (m) => Boolean(m.skins || m.of)
+/** Every skin of `m`'s mesh, a texture each. */
+const skinMaps = async (m) => (await (m.set === 'items' ? loadItemSkins(m.id) : loadWear(m.of ?? m.id))).maps
 
 /** A material for `gltf`'s meshes wearing skin `i` of `m`'s mesh: set its `map` to change the skin of every view it dresses. */
 async function skinMaterial(m, gltf, i) {
-  const maps = (await loadWear(m.of ?? m.id)).maps
+  const maps = await skinMaps(m)
   let proto = null
   gltf.scene.traverse((o) => { if (o.isMesh && proto === null) proto = o.material })
   const mat = proto.clone()
@@ -306,11 +350,11 @@ const SKIN_THUMB_PX = 192
 const skinTarget = new THREE.WebGLRenderTarget(SKIN_THUMB_PX, SKIN_THUMB_PX, { samples: 4, colorSpace: THREE.SRGBColorSpace })
 const GRID_ORBIT = orbitOf('three')
 
-/** `m`'s LOD0 in its first clip, a person in skin `skin`, drawn at the grid's 3/4 view into `target`: an ImageData, top row first. */
+/** `m`'s LOD0 in its first clip, a skinned one in skin `skin`, drawn at the grid's 3/4 view into `target`: an ImageData, top row first. */
 async function still(m, target, skin) {
   const gltf = await loadGlb(m.glb, m.layers)
   const body = glbBody(gltf, 'LOD0', gltf.animations.filter((c) => c.name === m.clips[0]))
-  const mat = isPerson(m) ? await skinMaterial(m, gltf, skin) : null
+  const mat = isSkinned(m) ? await skinMaterial(m, gltf, skin) : null
   if (mat) dress(body, m, mat)
   body.tick(0.4)
   const scene = makeScene()
@@ -452,7 +496,7 @@ let detailOpen = false
 let openToken = 0
 let poolY = 0 // where a model's page was scrolled when one of its pools was opened
 let listY = 0, lastId = null // where the list was scrolled when a detail opened, and the model seen last
-let skinMat = null // the material every view of an open person wears
+let skinMat = null // the material every view of an open skinned model wears
 // A person's skin stills, drawn once a page, one at a time.
 const skinStills = new Map()
 let skinQueue = Promise.resolve()
@@ -470,7 +514,7 @@ function showWire(on) {
     v.body.root.traverse((o) => { if (o.isMesh) meshes.push(o) })
     for (const o of meshes) {
       if (o.userData.wire) o.removeFromParent()
-      else if (on && o.visible && !o.isSkinnedMesh) { const w = new THREE.Mesh(o.geometry, WIRE); w.userData.wire = true; o.add(w) }
+      else if (on && o.visible && !o.isSkinnedMesh && !o.isInstancedMesh) { const w = new THREE.Mesh(o.geometry, WIRE); w.userData.wire = true; o.add(w) }
     }
   }
 }
@@ -531,7 +575,7 @@ async function openDetail(id, pool, sameModel = false) {
   }
   if (m.skins && !pool) {
     const grid = h('div', 'skins qa-skins')
-    head.append(h('p', 'dim', `Every trade this mesh wears, each a skin in public/creatures/skins/${m.id}.webp. Pick one to dress the views.`), grid)
+    head.append(h('p', 'dim', `${m.set === 'items' ? `The ${m.skins.length} looks a new ${m.id} picks from at random` : 'Every trade this mesh wears'}, each a skin in ${m.strip}. Pick one to dress the views.`), grid)
     m.skins.forEach((s, i) => {
       const b = h('button', `skin qa-skin${i === skinOf(m) ? ' on' : ''}`)
       const view = h('div', 'view')
@@ -539,7 +583,7 @@ async function openDetail(id, pool, sameModel = false) {
       b.addEventListener('click', () => {
         skinPick.set(m.id, i)
         for (const c of grid.children) c.classList.toggle('on', c === b)
-        if (skinMat) loadWear(m.id).then((w) => { skinMat.map = w.maps[i] })
+        if (skinMat) skinMaps(m).then((maps) => { skinMat.map = maps[i] })
       })
       grid.append(b)
       skinStill(m, i).then((img) => {
@@ -579,7 +623,7 @@ async function openDetail(id, pool, sameModel = false) {
     if (pool && !(actions.get(pool)?.length > 1)) throw new Error(`models: ${id} has no pool of clips "${pool}"`)
     box.classList.toggle('one', actions.size === 0)
     if (pool) head.append(h('p', 'qa-pool-note', `${actions.get(pool).length} versions of ${pool}: one is picked at random each time.`))
-    if (isPerson(m)) {
+    if (isSkinned(m)) {
       const mat = await skinMaterial(m, gltf, skinOf(m))
       if (token !== openToken) { mat.dispose(); return }
       skinMat = mat
@@ -592,12 +636,21 @@ async function openDetail(id, pool, sameModel = false) {
     if (pool) for (const clip of actions.get(pool)) add([clip], styleOf(clip)).cell.dataset.clip = clip.name
     else if (actions.size === 0) add([], 'static mesh')
     else for (const [action, clips] of actions) {
+      if (action === 'breathe-fire') {
+        const body = breathBody(gltf, t.tier, clips[0])
+        const { cell, name } = show(body, action)
+        cell.classList.add('wide', 'qa-breath')
+        const sound = h('button', 'cell-btn qa-breath-sound', 'Play its sound')
+        sound.addEventListener('click', () => { body.loud = sound.classList.toggle('on'); if (!body.loud) body.audio.pause() })
+        name.append(sound)
+        continue
+      }
       if (clips.length === 1) { add(clips, action); continue }
       const playing = h('span', 'dim qa-pool-playing')
       const { cell, name } = add(clips, action, (clip) => { playing.textContent = `${clips.indexOf(clip) + 1}. ${styleOf(clip)}` })
       cell.classList.add('pool', 'qa-pool')
       cell.dataset.pool = action
-      name.append(' ', playing, h('button', 'pool-count qa-pool-count', `${clips.length} versions \u203a`))
+      name.append(' ', playing, h('button', 'cell-btn qa-pool-count', `${clips.length} versions \u203a`))
     }
   }
   if (box.children.length === 1) box.firstChild.classList.add('focus')

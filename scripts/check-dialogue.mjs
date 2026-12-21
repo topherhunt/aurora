@@ -242,13 +242,13 @@ for (const cast of casts.filter((c) => c.kind === 'town')) for (let k = 0; k < 6
 }
 check('no neighbour repeats what another has raised while they have something of their own to say', nagged)
 
-// A wreath given goes on their own door where there is room, and only then do they say so.
+// A wreath given goes on their own door where there is room, and only then do they say so; the scene is asked while she still has it, to read its skin.
 const hanging = []
 for (const role of roles) for (const temper of tempers) for (const room of [true, false, undefined]) for (let k = 0; k < 2; k++) {
   const [cast, who] = someone(role), mem = newMemory()
   let hung = 0
   mem.carry = ['wreath', 'wreath']
-  const s = { ...CLEAR, cast, who, temper, start: 'you', place: placesFor(cast, who).find((p) => p !== 'home'), world: { ...CLEAR.world, doors: cast.kind === 'town' ? 'bare' : 'none' }, seed: seed++, ...(room !== undefined && { hang: () => { hung++; return room } }) }
+  const s = { ...CLEAR, cast, who, temper, start: 'you', place: placesFor(cast, who).find((p) => p !== 'home'), world: { ...CLEAR.world, doors: cast.kind === 'town' ? 'bare' : 'none' }, seed: seed++, ...(room !== undefined && { hang: () => { hung++; if (mem.carry.length !== 2) hanging.push(`${role}: asked to hang it once it had left her`); return room } }) }
   const t = new Talk(s, mem, cast)
   t.choose('give')
   t.choose('give-wreath')

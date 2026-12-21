@@ -2,7 +2,7 @@ import { assetUrl } from './asset-stamps.js'
 import THREE from '../three-instance.js'
 import { setHeadEye } from '../head-eye.js'
 
-import { FAR_TILES_URL, SEED, WORLD_PLAN_URL } from './config.js'
+import { FAR_TILES_URL, SEED, SKYLINE_URL, WORLD_PLAN_URL } from './config.js'
 import { fetchIsland } from '../v4/fetch-island.js'
 import { ISLAND_RELIEF, islandHeight } from '../v4/world.js'
 import { V2Height } from './height/field.js'
@@ -27,12 +27,14 @@ import { TerrainWire } from './terrain/wire.js'
 import { ObstacleWire } from './render/obstacle-wire.js'
 import { LOD, MIN_TRI_DEG, MAX_TRI_DEG } from './terrain/quadtree-v2.js'
 import { WaterSurfaces } from './render/water-surfaces.js'
+import { MirrorWater } from './render/mirror-water.js'
+import { Skyline } from './render/skyline.js'
 import { raymarchGround, screenRay, pointerNdc, pickProp } from './pick.js'
 import { describeReason, installLogShip, reportFatal, reportLog, reportWarning } from './log-ship.js'
 import { cardStats, loadBakedCards, packCards, recordCards } from '../props/card-cache.js'
 import { lazyLoad, openLoads } from './lazy-load.js'
 import { PerfTrace, postTrace, r2 } from './perf-trace.js'
-import { SUITE, TREE_SUITE } from './perf-suite.js'
+import { SUITE, TREE_SUITE, WATER_SUITE } from './perf-suite.js'
 import { Census } from './perf-census.js'
 import { DrawAudit } from './perf-audit.js'
 import { halveDraw, dropDiscard, setXrSamples, readXrSamples } from './render/ab-switch.js'
@@ -56,6 +58,7 @@ import { FitTrees, FIT_VARIANTS } from './render/fit-trees.js'
 import { Ferns, TILE as FERN_TILE, FERN_PERCH_STRIDE } from './render/ferns.js'
 import { Wildfire, TORCH_CAP, TOUCH_STEP_S } from './render/wildfire.js'
 import { flicker as flameFlicker, FLICKER, Flames, flamesNear } from './render/fire.js'
+import { BREATH_LIGHT } from './render/dragon-fire.js'
 import { HEARTH_LIGHT } from './hearth-light.js'
 import { TriFlames } from './render/fire-tris.js'
 import { advanceBakedClock, bakedRoot, cullBakedTo, puppetMode, setPuppetMode } from './render/baked-puppet.js'
@@ -123,7 +126,7 @@ import { SKIN_GLOW } from './render/skins.js'
 import { ALTAR, LABYRINTH, altarY, entranceOf, labyrinthAt, timeLimit } from './layers/labyrinths.js'
 import { mulberry32 } from '../sim/mathx.js'
 import { SAVE_WORLD, migrateSave } from './saves.js'
-import { ITEMS, SMALL, Items, buildBauble, buildBough, itemUrl, stackOf } from './items.js'
+import { ITEMS, SMALL, Items, buildBauble, buildBough, itemUrl, loadItemSkins, stackOf } from './items.js'
 import { PACK, PACK_SLOTS, countIn, countOf, fits, roomFor, sortPack, stow, takeOut } from './backpack.js'
 import { Christmas, PLANT_ROOM } from './christmas.js'
 import { hearthPot } from './kettles.js'
@@ -146,6 +149,7 @@ import { Residents } from './render/residents.js'
 import { InteriorStone, flatField, rAt, rollInterior } from './rooms/interior.js'
 import { TownInteriorView } from './render/town-interior.js'
 import { TownResidents } from './render/town-residents.js'
+import { Handovers } from './render/handovers.js'
 import { CELLAR, STORAGE_CHEST, TownInteriorStone, rollTownInterior, townFloorAt, within } from './rooms/town-interior.js'
 import { LAMP, Lamps, loadLampBank } from './render/lamps.js'
 import { Hearth } from './render/hearth.js'
@@ -783,12 +787,11 @@ Promise.all([
   (err) => { throw new Error(`world/clouds.png, world/cloud-cards.png or world/summits.json did not load: ${err?.message ?? err}`) }
 )
 const probe = new SkyProbe()
-// AFTER those three, by reference: the water reflects the dome by calling its
-// shading function, asks the (here always-empty) horizon map where the mountains
-// are, adds the sky probe's aurora on top, and reads the world probe's capture
-// of the bank for everything the horizon map cannot hold. See water.js.
 const worldProbe = new WorldProbe()
+// Its material reads the two probes' live cubes and is worn only while `bakedWater` is off (the `water trace`), the one time the probes capture. The world's water wears `mirrorWater`, which reflects the baked skyline (design/11-water.md) and shares these uniforms.
 const water = new Water(scene, { sky, lighting, probe, world: worldProbe })
+const skyline = new Skyline()
+const mirrorWater = new MirrorWater({ water, skyline })
 // Both under the sky's clouds, by reference: the cloud that hides the sun hides the stars and the curtain behind it.
 const stars = new Stars(scene, { seed: SEED, pixelRatio: renderer.getPixelRatio(), clouds: sky.uniforms })
 const aurora = new SkyAurora(scene, { renderer, seed: SEED, clouds: sky.uniforms })
@@ -1918,10 +1921,9 @@ const QUEST_TOGGLE_ROWS = [
   { key: 'mirror', text: 'body double', on: 'shown', off: 'hidden' },
   { key: 'wind', text: 'wind' },
   { key: 'water', text: 'rivers & lakes' },
+  // The caves' and castles' water, and the live-cube water of the `water trace`.
   { key: 'reflections', text: 'cubemap reflections' },
   { key: 'aurora', text: 'aurora' },
-  // The sky half of the reflection cube only: off, the sky probe stops capturing and the water reflects the last cube it drew. A measurement row for what the probe costs, not a state to leave on.
-  { key: 'skyProbe', text: 'sky probe capture' },
   // The sky's cloud layer (§10); off is the A/B against the frame-time readout.
   { key: 'clouds', text: 'sky clouds' },
   { key: 'wreaths', text: 'summit clouds' },
@@ -1938,6 +1940,10 @@ const QUEST_TOGGLE_ROWS = [
   { key: 'perfTrace', text: 'perf trace', action: () => { if (!recordTrace.recording) perfTrace.start() }, value: () => `${perfTrace.label(SUITE)} >` },
   // The near trees as they are against the fitted pines (perf-suite.js TREE_SUITE).
   { key: 'treeTrace', text: 'tree trace', action: () => startTreeTrace(), value: () => `${treeTraceStatus ?? perfTrace.label(TREE_SUITE)} >` },
+  // The near trees as they ship, then as the fitted pine with one-triangle leaves, then with hexagon and octagon leaves.
+  { key: 'treeLook', text: 'near trees', action: () => cycleTreeLook(), value: () => `${treeLookStatus ?? TREE_LOOKS[treeLook()]} >` },
+  // The baked water against the live-cube water (perf-suite.js WATER_SUITE); run it on a shore with much water in view.
+  { key: 'waterTrace', text: 'water trace', action: () => { if (!recordTrace.recording) perfTrace.start(WATER_SUITE) }, value: () => `${perfTrace.label(WATER_SUITE)} >` },
   // Uploads the failed-programs list at once (a one-second stand-in for a full battery when only shader compile errors matter).
   { key: 'programCheck', text: 'program check', action: () => sendProgramCheck(), value: () => `${programCheckLabel} >` },
   { key: 'perfRecord', text: 'record trace', action: () => { if (!perfTrace.running) recordTrace.toggle() }, value: () => `${recordTrace.label()} >` },
@@ -1954,7 +1960,7 @@ const QUEST_TOGGLE_ROWS = [
 ]
 
 // Toggles the perf-trace battery drives (perf-suite.js) that have no cell on the panel: one per animal species under the `animals` row, the parts of `townsfolk` and `litter`, the A/B rows (off applies the experiment the key names), and `world` (the scene's render hooks beside `questToggles`).
-const TRACE_ONLY_ROWS = ['world', 'terrainStipple', 'terrainFlat', 'terrainSort', 'terrainLast', 'treeClumps', 'treeMeshes', 'treeCutout', 'treeSolid', 'treeLod2', 'treeFit3', 'treeFit8', 'msaa4', 'msaa0','fish', 'frogs', 'crabs', 'butterflies', 'grasshoppers', 'fireflies', 'spiders', 'wildlife', 'snowmen', 'leafkin', 'dragons', 'townsPeople', 'townsStriders', 'townsFires', 'cardsHalf', 'litterHalf', 'litterDiscard', 'grassHalf', 'grassDiscard', 'litterPebbles', 'litterSticks', 'litterMushrooms', 'litterDeadwood', 'litterBones'].map((key) => ({ key, text: key }))
+const TRACE_ONLY_ROWS = ['world', 'terrainStipple', 'terrainFlat', 'terrainSort', 'terrainLast', 'treeClumps', 'treeMeshes', 'treeCutout', 'treeSolid', 'treeLod2', 'treeFit3', 'treeFit8', 'bakedWater', 'msaa4', 'msaa0', 'fish', 'frogs', 'crabs', 'butterflies', 'grasshoppers', 'fireflies', 'spiders', 'wildlife', 'snowmen', 'leafkin', 'dragons', 'townsPeople', 'townsStriders', 'townsFires', 'cardsHalf', 'litterHalf', 'litterDiscard', 'grassHalf', 'grassDiscard', 'litterPebbles', 'litterSticks', 'litterMushrooms', 'litterDeadwood', 'litterBones'].map((key) => ({ key, text: key }))
 
 // The ground's renderOrder: after every opaque layer at 0, before the boat lids' depth mask (900, boats.js), which must follow all it masks, and the sky (950).
 const GROUND_ORDER = 800
@@ -2055,9 +2061,11 @@ function applyQuestToggle(key) {
       rowboats.batch.visible = enabled
       rowboats.batch.setShown(enabled)
       break
+    // Off, the water is the live-cube material and tick() runs its two probes.
+    case 'bakedWater': waterSurfaces.wear(worldWater()); break
     // Two halves of one thing, and they have to move together: the row gates
-    // the two cube CAPTURES in tick(), and it compiles the water's fetches of
-    // them in or out. Off, the lake reflects the sky function alone and nobody
+    // the two cube CAPTURES in tick(), and it compiles the live-cube water's
+    // fetches of them in or out. Off, the lake reflects the sky function alone and nobody
     // renders a cube face for it; on, it costs the six-face sky probe, the
     // world probe's face-per-frame, and three cube fetches per water pixel.
     // Leaving the shader sampling captures that stopped updating is the state
@@ -2709,6 +2717,10 @@ const pack = {
     paintBackpack()
     return true
   },
+  /** The slot or held record `remove` takes of `kind` first. */
+  next(kind) {
+    return [...HAND_KEYS.map((key) => hands.holding(key)).reverse(), ...backpack].findLast((s) => s !== null && s.kind === kind)
+  },
   /** From the backpack first, then from a hand. */
   remove(kind, n = 1) {
     if (!Number.isInteger(n) || n < 1) throw new Error(`pack.remove: ${n} of ${kind}`)
@@ -3115,8 +3127,6 @@ const capTints = new Map()
 const herTorches = []
 const torchSorted = []
 const breathTmp = []
-// The light of a dragon's breath: one lamp in the middle of it.
-const BREATH_LIGHT = { strength: 2, reach: 14 }
 
 // Her sword's blade (singe.js SWORD): BLADE_POINTS points end to end along each sword she holds, this frame, while either end moves faster than SWORD.mps and SWORD.every s have passed since any cut landed; what the animals and dragons are cut by.
 const BLADE_POINTS = 5
@@ -4589,6 +4599,7 @@ let player = null
 let bodyPush = null
 let walk = null
 let waterSurfaces = null
+const worldWater = () => (questToggles.bakedWater ? mirrorWater.material : water.material)
 let trees = null
 let fitTrees = null
 let ferns = null
@@ -4697,6 +4708,7 @@ let roomProps = null
 let townPlan = null
 let towns = null
 let townsfolk = null
+let handovers = null
 // The children's sheet costumes after dark (render/sheets.js), with the townsfolk.
 let sheets = null
 // The unsaddled striders of the open overworld, and her ride on one (render/wild-striders.js); null in a village.
@@ -4834,7 +4846,7 @@ let ready = false
 const questToggles = {
   terrain: true, huts: true, towns: true, townsfolk: true,
   trees: true, boulders: true, grass: true, ferns: true, litter: true, animals: true, fish: true, frogs: true, crabs: true, butterflies: true, grasshoppers: true, fireflies: true, spiders: true, wildlife: true, snowmen: true, leafkin: true, dragons: true,
-  water: true, reflections: true, skyProbe: true, aurora: true, clouds: true, precip: true, fire: true, sound: true,
+  water: true, reflections: true, aurora: true, clouds: true, precip: true, fire: true, sound: true,
   // Off until the summit wreaths are redone; the menu row still turns them on.
   wreaths: false,
   critterTint: false, mirror: false, terrainWire: false, roadLines: false, obstacleWire: false,
@@ -4845,7 +4857,7 @@ const questToggles = {
   teleport: true, standHeight: true,
   world: true,
   // Trace-only A/B rows: true is the world as it ships.
-  terrainStipple: true, terrainFlat: true, terrainSort: true, terrainLast: true, treeClumps: true, treeMeshes: true, treeCutout: true, treeSolid: true, treeLod2: true, treeFit3: true, treeFit8: true, msaa4: true, msaa0: true,
+  terrainStipple: true, terrainFlat: true, terrainSort: true, terrainLast: true, treeClumps: true, treeMeshes: true, treeCutout: true, treeSolid: true, treeLod2: true, treeFit3: true, treeFit8: true, bakedWater: true, msaa4: true, msaa0: true,
 }
 // `world` off draws the dome and what rides on her rig and nothing else, whichever layer added it and whatever its update
 // sets: every other top-level object is hidden for the length of each render of the scene. A row's own switch can miss
@@ -4904,7 +4916,7 @@ const perfTrace = new PerfTrace({
   },
   play: (clip, rate, gain) => { if (ambience) sound.play(clip, { bus: 'near', rate, gain }) },
   pulse: (intensity, ms) => { questPulse('left', intensity, ms); questPulse('right', intensity, ms) },
-  refresh: () => { refreshQuestRow('perfTrace'); refreshQuestRow('treeTrace') },
+  refresh: () => { refreshQuestRow('perfTrace'); refreshQuestRow('treeTrace'); refreshQuestRow('waterTrace') },
 })
 /** What the `tree trace` row shows while its trees load, after they failed to, or where no tree stands near enough to swap; null leaves the row to the trace. */
 let treeTraceStatus = null
@@ -4914,6 +4926,8 @@ async function startTreeTrace() {
   refreshQuestRow('treeTrace')
   try {
     await fitTrees.load()
+    // The battery's baseline is the trees that ship, whatever the `near trees` row had up.
+    setTreeLook(0)
     const near = fitTrees.counts(headTmp.x, headTmp.y, headTmp.z)
     treeTraceStatus = near.high + near.mid === 0 ? 'no trees near' : null
     if (treeTraceStatus === null) perfTrace.start(TREE_SUITE)
@@ -4923,6 +4937,31 @@ async function startTreeTrace() {
     throw err
   } finally {
     refreshQuestRow('treeTrace')
+  }
+}
+const TREE_LOOKS = ['current', '1-triangle leaves', 'hex/oct leaves']
+/** What the `near trees` row shows while the fitted trees load or after they failed to; null leaves the row to the look. */
+let treeLookStatus = null
+/** The TREE_LOOKS index standing now, read off the two toggles the tree battery drives, so a trace records it. */
+const treeLook = () => (!questToggles.treeFit3 ? 1 : !questToggles.treeFit8 ? 2 : 0)
+function setTreeLook(look) {
+  for (const [key, on] of [['treeFit3', look !== 1], ['treeFit8', look !== 2]]) if (questToggles[key] !== on) applyQuestToggle(key)
+  refreshQuestRow('treeLook')
+}
+async function cycleTreeLook() {
+  if (perfTrace.running || treeLookStatus === 'loading' || treeTraceStatus === 'loading') return
+  treeLookStatus = 'loading'
+  refreshQuestRow('treeLook')
+  try {
+    await fitTrees.load()
+    treeLookStatus = null
+    setTreeLook((treeLook() + 1) % TREE_LOOKS.length)
+  } catch (err) {
+    treeLookStatus = 'FAILED'
+    reportWarning(`[trees] the fitted trees did not load: ${err.message}`)
+    throw err
+  } finally {
+    refreshQuestRow('treeLook')
   }
 }
 const GL_ERRORS = { 1280: 'INVALID_ENUM', 1281: 'INVALID_VALUE', 1282: 'INVALID_OPERATION', 1285: 'OUT_OF_MEMORY', 1286: 'INVALID_FRAMEBUFFER_OPERATION' }
@@ -4982,6 +5021,8 @@ async function sendProgramCheck() {
 }
 window.v2perfTrace = perfTrace // console: `v2perfTrace.start()` runs it on the desktop
 window.v2treeTrace = startTreeTrace
+window.v2waterTrace = () => perfTrace.start(WATER_SUITE)
+window.v2treeLook = cycleTreeLook
 /** Whether an animal layer runs this frame: its own row and the `animals` row both on. */
 const animalOn = (key) => questToggles.animals && questToggles[key]
 
@@ -5163,7 +5204,7 @@ async function bootWorld() {
   const flareGunMesh = loadCritterGlb(FLAREGUN_GLB, { origin: [0, 0, 0] })
   const flintMesh = loadCritterGlb(FLINT_GLB, { origin: [0, 0, 0] })
   // The items' meshes land in the background; until one has, its kind dresses nothing (items.js), and a cave's veins wait for all of them.
-  itemsLanded = Promise.all(Object.keys(ITEMS).filter((kind) => !ITEMS[kind].built).map((kind) => loadCritterGlb(itemUrl(kind), { origin: [0, 0, 0] }).then((asset) => { items.wear(kind, asset); if (paintBackpack) paintBackpack() })))
+  itemsLanded = Promise.all(Object.keys(ITEMS).filter((kind) => !ITEMS[kind].built).map((kind) => Promise.all([loadCritterGlb(itemUrl(kind), { origin: [0, 0, 0] }), ITEMS[kind].skins ? loadItemSkins(kind) : null]).then(([asset, skins]) => { items.wear(kind, asset, skins?.array); if (paintBackpack) paintBackpack() })))
   itemsLanded.catch(reportRuntimeError)
   const key = buildKey()
   items.wearBuilt('key', key.geometry, key.material)
@@ -5390,14 +5431,14 @@ function disposeRoom() {
   if (wildlife) petsIn.set(petRoom, wildlife.pets())
   if (hands) lanternsIn.set(petRoom, roomLanterns())
   for (const layer of [
-    leafkin, villagers, hobs, entrances, dragons, roosts, creatureNet, handsNet, skeletons, wisps, treats, castleGhost, hands, snowmen, wildlife, spiders, fireflies, grasshoppers, butterflies, crabs, frogs, fishLeap, fish, seaweed,
+    leafkin, villagers, hobs, entrances, dragons, roosts, creatureNet, handsNet, handovers, skeletons, wisps, treats, castleGhost, hands, snowmen, wildlife, spiders, fireflies, grasshoppers, butterflies, crabs, frogs, fishLeap, fish, seaweed,
     boats, rowboats, carrots, pumpkins, bones, mushrooms, litter, grass, ferns, trees, deadwood, litterCards, sticks, wildfire, rocks, roomProps, lamps, hearth, stools, boulders, shell, terrainWire, terrain,
   ]) gone(layer)
   buildScheduler.clear()
   if (overworld !== null && waterSurfaces === overworld.waterSurfaces) waterSurfaces.detach()
   else gone(waterSurfaces)
   lighting.clearLamps()
-  leafkin = villagers = hobs = entrances =dragons = roosts = creatureNet = handsNet = skeletons = wisps = treats = castleGhost = hands =snowmen = wildlife = spiders = fireflies = grasshoppers = butterflies = crabs = frogs = fishLeap = fish = seaweed = null
+  leafkin = villagers = hobs = entrances =dragons = roosts = creatureNet = handsNet = handovers = skeletons = wisps = treats = castleGhost = hands =snowmen = wildlife = spiders = fireflies = grasshoppers = butterflies = crabs = frogs = fishLeap = fish = seaweed = null
   boats = rowboats = carrots = pumpkins = bones = mushrooms = litter = grass = ferns = trees = deadwood = litterCards = sticks = wildfire = rocks = roomProps = lamps = hearth = stools = boulders = shell = waterSurfaces = terrainWire = terrain = null
   roofPlants = []
   terrainTint = player = bodyPush = walk = height = layers = roomSpec = roomHeightmap = null
@@ -6297,15 +6338,29 @@ function stepChimeskinks(dt, t) {
   hands.toss(slot, head.x, head.y - 0.5, head.z, 0, 1, 0)
 }
 
+/** All but one of the stack `rec` back in her backpack, or let fall with no room there. */
+function stowRest(rec) {
+  const rest = items.slot(rec.kind, rec.count - 1), head = handsHead()
+  if (stow(backpack, rest)) paintBackpack()
+  else hands.toss(rest, head.x, head.y - 0.5, head.z, 0, 1, 0)
+}
+
 /** A gem in her hand to a Chimeskink or the Rumpus: one of the stack taken, the rest back in her backpack, or let fall with no room there. */
 function handGem(lure, eater) {
   const rec = hands.eatLure(lure, eater)
-  if (rec !== null && rec.count > 1) {
-    const rest = items.slot(rec.kind, rec.count - 1), head = handsHead()
-    if (stow(backpack, rest)) paintBackpack()
-    else hands.toss(rest, head.x, head.y - 0.5, head.z, 0, 1, 0)
-  }
+  if (rec !== null && rec.count > 1) stowRest(rec)
   return rec
+}
+/** What her hand holds given to a townsperson (render/handovers.js), one of a stack and the rest back in her backpack. A torch goes out. */
+function takeHeld(lure) {
+  const given = hands.giveLure(lure)
+  if (given === null) return null
+  if (given.rec.lit) given.slot.lit = false
+  if (given.rec.count > 1) {
+    stowRest(given.rec)
+    given.slot = items.slot(given.rec.kind, 1)
+  }
+  return given
 }
 const feedChimeskink = (lure) => handGem(lure, 'chimeskink')
 const feedRumpus = (lure) => handGem(lure, 'rumpus')
@@ -6629,10 +6684,14 @@ async function buildRoom(room, at) {
     waterSurfaces = kept.waterSurfaces
     waterSurfaces.attach()
   } else {
-    waterSurfaces = new WaterSurfaces({ water, layers, field: height })
+    waterSurfaces = new WaterSurfaces({ water, layers, field: height, material: worldWater() })
     const built = waterSurfaces.rebuild(null, bakedShores)
     console.log(`[v2] water ${built.bodies} bodies, ${built.triangles} triangles; ${built.baked} lake shores baked, the rest traced live`)
-    if (!room.village) overworld = { island, height, layers, townPlan, roadPlan, caveSites, waterSurfaces }
+    if (!room.village) {
+      overworld = { island, height, layers, townPlan, roadPlan, caveSites, waterSurfaces }
+      const surfaces = waterSurfaces
+      if (room.id === 'overworld') skyline.load(SKYLINE_URL, uploadQuestTexture).then((worn) => { if (worn) surfaces.setSkyline(skyline) })
+    }
   }
 
   await bootStep('spawn')
@@ -6853,6 +6912,9 @@ async function buildRoom(room, at) {
   trees.syncSnowLine(layers)
   fitTrees = new FitTrees(scene, trees, { patch: (m, cacheKey) => lighting.patch(m, { mode: 'vertex', cacheKey, torchFlat: true, liftAlbedo: TREE_LIFT }) })
   window.v2fitTrees = fitTrees
+  // A new room's near trees are the shipped ones until the row is pressed.
+  questToggles.treeFit3 = questToggles.treeFit8 = true
+  refreshQuestRow('treeLook')
   trees.place(spawn.x, spawn.z)
   // Loose sticks under the trees; a village lays none (render/sticks.js).
   sticks = new Sticks(scene, height, waterSurfaces, (await loadInteriorTextures()).grain, { seed, none: !!room.village, trees })
@@ -7335,6 +7397,11 @@ async function buildRoom(room, at) {
   hands.addSource(fish, 'fish')
   hands.addSource(crabs, 'crab')
   hands.addSource(frogs, 'frog')
+  if (townsfolk) {
+    handovers = new Handovers({ folk: townsfolk, hands, take: takeHeld, bite: (x, y, z) => { if (ambience) sound.play('eat', { bus: 'near', gain: 0.7, at: heardAt({ x, y, z }) }) } })
+    creatureNet.add(handovers, ['gv'])
+    window.v2handovers = handovers
+  }
   // Pebbles are not picked up; the source still dresses one already in a backpack.
   hands.addSource({ pickAt: () => null, take: () => { throw new Error('a pebble is not picked up') }, dress: (slot) => litter.dress(slot) }, 'pebble')
   hands.addSource(grasshoppers, 'grasshopper')
@@ -7461,7 +7528,7 @@ async function buildRoom(room, at) {
     const keeps = layers.castles.list.map((site) => { const [x, z] = castleToWorld(site, site.gate[0], site.gate[1]); return { site: site.id, x, z } })
     const hideouts = townsfolk ? townHideouts(townsfolk.towns, caves, keeps) : null
     if (townsfolk) talkRegion = { towns: townsfolk.towns, caves }
-    conversations = new Conversations(scene, { seed: SEED, towns: townsfolk ? townsfolk.towns : [], townsfolk, villagers, villageSeed: villagers ? villageSeed() : 0, mem: talkMem, known: talkKnown, rapport: talkRapport, log: talkLog, upload: uploadQuestTexture, engine: () => sound, pack, roosts, wrongs: talkWrongs, heard: heardAt, caves, castles: keeps, hideouts, castle: () => castleFolk, yule: (t) => (christmas === null ? null : christmas.yule(t)), hang: (t, i) => christmas !== null && christmas.hangOn(t, i), around: talkAround, sights: dragonSights, lanterns: () => hands.loose.filter((i) => i.rec.kind === LANTERN), unlocked: (site) => loot.taken(place('k', castleKey(site)), DUNGEON_BITS.unlocked), putOut: () => { if (indoors !== null && !doorBusy) leaveHouse().catch(reportRuntimeError) } })
+    conversations = new Conversations(scene, { seed: SEED, towns: townsfolk ? townsfolk.towns : [], townsfolk, villagers, villageSeed: villagers ? villageSeed() : 0, mem: talkMem, known: talkKnown, rapport: talkRapport, log: talkLog, upload: uploadQuestTexture, engine: () => sound, pack, roosts, wrongs: talkWrongs, heard: heardAt, caves, castles: keeps, hideouts, castle: () => castleFolk, yule: (t) => (christmas === null ? null : christmas.yule(t)), hang: (t, i, skin) => christmas !== null && christmas.hangOn(t, i, skin), around: talkAround, sights: dragonSights, lanterns: () => hands.loose.filter((i) => i.rec.kind === LANTERN), unlocked: (site) => loot.taken(place('k', castleKey(site)), DUNGEON_BITS.unlocked), putOut: () => { if (indoors !== null && !doorBusy) leaveHouse().catch(reportRuntimeError) } })
   }
   window.v2conversations = conversations
   if (!room.village) christmas = window.v2christmas = new Christmas(christmasWorld())
@@ -8022,6 +8089,7 @@ function applySky(state, head, elapsedReal) {
   stars.update(head, state, clock.elapsed, elapsedReal)
   if (questToggles.aurora) aurora.update(head, state, elapsedReal)
   if (questToggles.water) water.update(elapsedReal, hemi)
+  mirrorWater.light(sun, hemi, scene.fog)
   // Returns at once until the eye has moved LOD_STEP or the terrain's render set changed; the rivers' distance ladder and the terrain rung under each are read per ten metres walked or per re-split, not per frame.
   if (waterSurfaces !== null) waterSurfaces.updateLod(head.x, head.z, terrain)
 
@@ -8036,7 +8104,10 @@ function applySky(state, head, elapsedReal) {
   if (currentRoom.village && !submerged) sinkCave()
   if (cave !== null) darkCave()
   else if (roomLight.view !== null) roomLight.wear(sun, hemi, scene.fog, lighting.uniforms)
-  else if (!submerged && effects.clearSight > 0) clearNight(state, effects.clearSight)
+  else if (!submerged && effects.clearSight > 0) {
+    clearNight(state, effects.clearSight)
+    mirrorWater.light(sun, hemi, scene.fog)
+  }
 }
 
 // --- underwater (§11) --------------------------------------------------------
@@ -8129,6 +8200,7 @@ function applySubmersion(head, elapsedReal, state) {
   waterY = level
 
   water.setSubmerged(submerged)
+  mirrorWater.setSubmerged(submerged)
 
   // THE RUNG SWAP, which is what gives the ground a net at all: the stipple
   // rung is patched in vertex mode and only its wet build emits CAUSTIC_APPLY.
@@ -8520,6 +8592,8 @@ const lures = []
 const feedGiant = (lure) => hands.eatLure(lure, 'giant')
 // The townsfolk's meals of this frame, for the talk (Townsfolk.drainAte).
 const ateTmp = []
+// The thanks they owe for what they were handed (Handovers.drain).
+const handedTmp = []
 // Hers and the hobs, for the frogs; and the frogs chasing a hob, for the villagers and the hobs (render/frogs.js chasers).
 const frogLures = []
 const frogChases = []
@@ -9738,14 +9812,15 @@ function tick() {
   // In a leafkin house the village goes on without her (~1 ms a second), so its own come home and go out (Residents.sync).
   else if (indoors && !indoors.town && villagers) stepAnimal('leafkin', () => villagers.settle(clock.seconds, dt))
   // In a town's house the town goes on without her too, so its folk come home and go out (TownResidents.sync).
-  else if (indoors && indoors.town && townsfolk && questToggles.townsfolk) townsfolk.settle(clock.seconds)
+  else if (indoors && indoors.town && townsfolk && questToggles.townsfolk) townsfolk.stepInside(clock.seconds, player.originPosition(), lures, dt)
+  if (handovers && questToggles.townsfolk) handovers.update(lures, clock.seconds, dt, player.originPosition(), cave !== null || effects.dreaper)
   // After the townsfolk and villagers, whose chatter of this frame it voices; in a house she talks with its residents, and in a cave it only ends her conversation.
   if (conversations) {
     player.headPosition(talkHead)
     camera.getWorldDirection(talkGaze)
     talkGaze.y = 0
     talkGaze.normalize()
-    conversations.update(dt, { seconds: clock.seconds, head: talkHead, gaze: talkGaze, scale: herScale(), hour: clock.hour, trusts: villagers ? trustsHer : () => true, indoors: cave !== null, room: indoors ? indoors.talk : null, dreaded: effects.dreaper, ate: townsfolk ? townsfolk.drainAte(ateTmp.splice(0)) : ateTmp })
+    conversations.update(dt, { seconds: clock.seconds, head: talkHead, gaze: talkGaze, scale: herScale(), hour: clock.hour, trusts: villagers ? trustsHer : () => true, indoors: cave !== null, room: indoors ? indoors.talk : null, dreaded: effects.dreaper, ate: townsfolk ? townsfolk.drainAte(ateTmp.splice(0)) : ateTmp, handed: handovers ? handovers.drain(handedTmp.splice(0)) : handedTmp })
   }
   stepEating(dt)
   stepSize()
@@ -9834,7 +9909,8 @@ function tick() {
   // a render target and toggle renderer.xr off to get their own camera looked
   // through. See sky-probe.js.
   spikes.lap('menu stats')
-  if (questToggles.reflections && questToggles.skyProbe && cave === null && !indoors) probe.update(renderer, scene, headTmp, dt, aurora.mesh.visible)
+  const liveCubes = questToggles.reflections && !questToggles.bakedWater && cave === null && !indoors
+  if (liveCubes) probe.update(renderer, scene, headTmp, dt, aurora.mesh.visible)
   // `waterY` is the surface she is at or nearest to, written by applySubmersion
   // earlier this same frame. It is a FLOOR on how low the capture may sit, not
   // the answer -- see WORLD_PROBE.duck, which is what stops a lake shore
@@ -9842,7 +9918,7 @@ function tick() {
   // The air hook on every frame: the linear ramp ends are wanted for every
   // capture, wet or dry, and the hook itself decides whether there is murk to lift.
   airHook.state = state
-  if (questToggles.reflections && cave === null && !indoors && inCastle === null) worldProbe.update(renderer, scene, headTmp, waterY, dt, airHook, camera.getWorldDirection(probeLook))
+  if (liveCubes && inCastle === null) worldProbe.update(renderer, scene, headTmp, waterY, dt, airHook, camera.getWorldDirection(probeLook))
   if (inCastle !== null) stepInCastle()
   if (questToggles.reflections && inCastle !== null) castles.reflect(renderer, scene, headTmp, dt, camera.getWorldDirection(probeLook))
   if (cave !== null) stepCave(headTmp, now / 1000)

@@ -8,7 +8,8 @@ import * as THREE from 'three'
 import { planBuilding } from '../src/buildings/plan.js'
 import { rollTownInterior } from '../src/v2/rooms/town-interior.js'
 import { TownResidents } from '../src/v2/render/town-residents.js'
-import { TOWNSFOLK, Townsfolk } from '../src/v2/render/townsfolk.js'
+import { Handovers, HANDOVER } from '../src/v2/render/handovers.js'
+import { ARM_CLIPS, TOWNSFOLK, Townsfolk } from '../src/v2/render/townsfolk.js'
 import { makeSettledMaterial } from '../src/v2/render/puppet.js'
 import { setPuppetMode } from '../src/v2/render/baked-puppet.js'
 import { readGlb } from '../tools/creatures/apply-rig-edit.mjs'
@@ -48,10 +49,12 @@ function makeBody() {
   g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(new Uint16Array(n * 4), 4))
   g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(new Float32Array(n * 4).map((_, i) => (i % 4 === 0 ? 1 : 0)), 4))
   const clips = json.animations.map((a) => new THREE.AnimationClip(a.name, Math.max(...a.samplers.map((s) => json.accessors[s.input].max[0])), [new THREE.QuaternionKeyframeTrack('Spine.quaternion', [0, 1], [0, 0, 0, 1, 0, 0, 0, 1])]))
+  for (const name in ARM_CLIPS) clips.push(new THREE.AnimationClip(name, ARM_CLIPS[name].s, [new THREE.QuaternionKeyframeTrack('Spine.quaternion', [0, 1], [0, 0, 0, 1, 0, 0, 0, 1])]))
   const asset = { root, skeleton, tiers: [g], clips, map: null, extras: biped, ...biped, legs }
   return { asset, pool: 0, skin: 1, squash: 1, skins: new THREE.DataArrayTexture(new Uint8Array(4), 1, 1, 1), heightM: biped.sizeM, height: biped.height, gait: biped.gait, wheelbase: biped.wheelbase, durations: Object.fromEntries(clips.map((c) => [c.name, c.duration])) }
 }
-const body = makeBody()
+// Its hips stand in for shoulders and its feet for hands.
+const body = Object.assign(makeBody(), { wrist: 7, elbow: 6, left: { wrist: 4, elbow: 3 }, shoulders: [2, 5] })
 const bodies = TOWNSFOLK.bodies.map((_, i) => ({ ...body, pool: i % TOWNSFOLK.meshes.length }))
 const pools = TOWNSFOLK.meshes.map((id) => ({ id, plain: makeSettledMaterial(`townsfolk-${id}`) })), patch = () => {}, tint = () => {}
 const COME = 1.4
@@ -112,7 +115,7 @@ check(tally.houses >= 10 && all('freed'), 'released, it goes about its house aga
   check(T.fed.has('0:1') && T.outbox.length === 1 && T.outbox[0][0] === 'ts:f0,1' && T.drainAte([]).length === 1, 'a mushroom held to a resident\'s mouth at home is eaten, sent to the room and told to the talk', T.outbox.map((a) => a[0]).join(' '))
   run(M.easeS + 0.5)
   check(Math.abs(r.grow - 2) < 1e-6, 'a parasol eaten at home doubles it where it stands', r.grow.toFixed(3))
-  T._ate('0:1', T.now, { size: 1, react: 'wonder', hurt: false }, feet, T.now)
+  T.hadMeal('0:1', T.now, { size: 1, react: 'wonder', hurt: false }, feet, T.now)
   const at = { x: r.x, z: r.z }, heads = new Set()
   run(20, () => heads.add(Math.round(r.heading * 4)))
   check(r.state === 'meal' && Math.hypot(r.x - at.x, r.z - at.z) < 1e-6 && heads.size > 3 && res.talkers([]).includes(r), 'wondering at home, it stands where it was looking about and can still be talked with', `${r.state}, ${heads.size} headings`)
@@ -121,15 +124,29 @@ check(tally.houses >= 10 && all('freed'), 'released, it goes about its house aga
   for (let w = 0; w < 240 && !(r.level === 0 && res.free(r)); w++) run(1)
   res.voices([])
   const from = Math.hypot(r.x - feet.x, r.z - feet.z), clips = new Set()
-  T._ate('0:1', T.now, { size: 1, react: 'scare', hurt: true }, feet, T.now)
+  T.hadMeal('0:1', T.now, { size: 1, react: 'scare', hurt: true }, feet, T.now)
   let talked = false
   run(M.scareS - 1, () => { clips.add(r.clip); talked ||= res.talkers([]).includes(r) })
   const to = Math.hypot(r.x - feet.x, r.z - feet.z), cries = res.voices([])
   check(clips.has('run') && to > from + 1 && !talked && cries.length === 1 && cries[0].sound.startsWith('humanScream'), 'scared at home, it screams and runs from her, and will not talk meanwhile', `${from.toFixed(1)} -> ${to.toFixed(1)} m, ${cries.map((c) => c.sound).join(' ')}`)
   let red = 0
-  T._ate('0:1', T.now, { size: 1, react: 'poison', hurt: true }, feet, T.now)
+  T.hadMeal('0:1', T.now, { size: 1, react: 'poison', hurt: true }, feet, T.now)
   run(2, () => { red = Math.max(red, r.red) })
   check(red > 0.5 && r.flee === null, 'poisoned at home, it flushes red', red.toFixed(2))
+  for (let w = 0; w < 240 && !(r.level === 0 && res.free(r)); w++) run(1)
+  // Handed a sword at home: held at its chest as handovers.js finds it.
+  T.shown = []
+  const items = [], taken = [], thanks = [], gone = { rec: { kind: 'sword' } }
+  const hands = { carriers: 0, byKind: new Map(), dressed: (slot) => ({ ...slot, size: 0.2, scale: [1, 1, 1] }), carry: () => ({ add: (rec) => { items.push({ rec, q: new THREE.Quaternion() }); return items.at(-1) }, release: () => { items.length = 0 } }) }
+  const give = new Handovers({ folk: T, hands, bite: () => {}, rand: () => 0.99, take: (l) => { taken.push(l); return { ...gone, slot: gone.rec, hand: 'left', x: l.x, y: l.y, z: l.z, q: new THREE.Quaternion() } } })
+  const him = () => ({ key: '0:1', c: r, res })
+  const sword = { by: null, kind: 'sword', rec: gone.rec, x: 0, y: 0, z: 0 }, was = { x: r.x, z: r.z }, seen = new Set()
+  const hold = () => { const a = give._bone(him(), 2, new THREE.Vector3()), b = give._bone(him(), 5, new THREE.Vector3()); Object.assign(sword, { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 - HANDOVER.chestDown * r.size * r.grow, z: (a.z + b.z) / 2 }) }
+  const step = (sec, lures) => run(sec, () => { if (taken.length === 0) hold(); give.update(taken.length ? [] : lures, T.now, dt, feet); give.drain(thanks); seen.add(`${r.state} ${r.clip}`) })
+  step(HANDOVER.holdS + 0.1, [sword])
+  check(taken.length === 1 && r.state === 'hand' && r.clip === 'take' && Math.hypot(r.x - was.x, r.z - was.z) < 0.01, 'at home it stops for a thing held out and takes it at 2 s', [...seen].join(', '))
+  step(ARM_CLIPS.take.s + 0.2, [])
+  check(thanks.length === 1 && items.length === 0 && r.state !== 'hand', 'then thanks her and goes about its house again', `${thanks.length} thanks, ${r.state}`)
   res.dispose()
 }
 

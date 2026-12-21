@@ -1,6 +1,7 @@
 import THREE from '../three-instance.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { GRIP as KNIFE_GRIP } from './knife.js'
+import { loadStrip } from './render/skins.js'
 
 // The valuables and the smith's tools (design/42-valuables.md): one Hands source for every kind in ITEMS, each
 // wearing its shipped mesh (public/gen-props/items/<kind>.glb, design/43 "Adaptive collapse"), or a `built` one's mesh made in code. Small kinds stack: a record
@@ -8,7 +9,7 @@ import { GRIP as KNIFE_GRIP } from './knife.js'
 // lying in the world -- a plinth's gem, a roost's hoard, a dead dragon's gems -- is a spot laid here against a
 // place in the loot ledger (loot.js), drawn while the ledger says it is still there.
 
-// `size` is the longest side in metres; `stack` how many share one backpack cell.
+// `size` is the longest side in metres; `stack` how many share one backpack cell; `skins` how many looks its strip (<kind>-skins.webp) holds, one picked at random when it is made and carried as its record's `attrs.aSkin`.
 export const ITEMS = {
   coin: { name: 'coin', stack: 100, size: 0.04 },
   jade: { name: 'jade', stack: 20, size: 0.05 },
@@ -19,7 +20,7 @@ export const ITEMS = {
   candle: { name: 'beeswax candle', stack: 20, size: 0.12 },
   beehive: { name: 'beehive', stack: 1, size: 0.36 },
   bough: { name: 'pine bough', stack: 20, size: 0.34, built: true },
-  wreath: { name: 'wreath', stack: 1, size: 0.7 },
+  wreath: { name: 'wreath', stack: 1, size: 0.7, skins: 10 },
   'bog-iron': { name: 'bog iron', stack: 1, size: 0.16 },
   lodestone: { name: 'lodestone', stack: 1, size: 0.16 },
   rimesilver: { name: 'rimesilver', stack: 1, size: 0.16 },
@@ -39,7 +40,7 @@ export const SMALL = Object.keys(ITEMS).filter((k) => ITEMS[k].stack > 1)
 export function itemSlot(kind, count = 1) {
   const def = ITEMS[kind]
   if (!def) throw new Error(`itemSlot: no item ${kind}`)
-  const s = { kind, name: def.name, size: def.size, scale: [1, 1, 1], color: null, stowable: true, attrs: {} }
+  const s = { kind, name: def.name, size: def.size, scale: [1, 1, 1], color: null, stowable: true, attrs: def.skins ? { aSkin: [Math.floor(Math.random() * def.skins)] } : {} }
   if (def.stack > 1) s.count = count
   else if (count !== 1) throw new Error(`itemSlot: ${count} of a ${kind}, which does not stack`)
   return s
@@ -111,6 +112,37 @@ function lookMaterial(map, look) {
       .replace('#include <aomap_fragment>', LOOK_LIGHT_GLSL)
   }
   material.customProgramCacheKey = () => 'item-ramp'
+  return material
+}
+
+const ITEM_SKIN_PX = 128
+/** A kind's skins as skins.js loadStrip has them. */
+export const loadItemSkins = (kind) => loadStrip(`gen-props/items/${kind}-skins.webp`, ITEM_SKIN_PX, ITEMS[kind].skins)
+
+/** `geometry`'s own buffers under an instanced `aSkin` with room for `cap`, the layer of the skin each instance wears. */
+export function skinnedGeometry(geometry, cap) {
+  const geo = new THREE.BufferGeometry()
+  for (const [name, attr] of Object.entries(geometry.attributes)) geo.setAttribute(name, attr)
+  geo.setIndex(geometry.index)
+  geo.setAttribute('aSkin', new THREE.InstancedBufferAttribute(new Float32Array(cap), 1))
+  geo.boundingBox = geometry.boundingBox
+  geo.boundingSphere = geometry.boundingSphere
+  return geo
+}
+
+/** A Lambert in `skins` (a DataArrayTexture), the layer from `aSkin`. Its `map`, the GLB's own, is what a far card is photographed in. */
+function skinnedMaterial(map, skins) {
+  const material = new THREE.MeshLambertMaterial({ map })
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.uSkins = { value: skins }
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute float aSkin;\nflat varying float vSkin;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSkin = aSkin;')
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform highp sampler2DArray uSkins;\nflat varying float vSkin;')
+      .replace('#include <map_fragment>', 'diffuseColor.rgb *= texture( uSkins, vec3( vMapUv, vSkin ) ).rgb;')
+  }
+  material.customProgramCacheKey = () => 'item-skins'
   return material
 }
 
@@ -200,12 +232,15 @@ export class Items {
     this.shelves = new Set()
   }
 
-  /** A kind's mesh as critters.js loadCritterGlb hands it over, worn as wornGeometry makes it. */
-  wear(kind, asset) {
+  /** A kind's mesh as critters.js loadCritterGlb hands it over, worn as wornGeometry makes it; `skins` the array texture of a kind that has them. */
+  wear(kind, asset, skins = null) {
     const def = ITEMS[kind]
     if (!def) throw new Error(`Items.wear: no item ${kind}`)
     if (this.worn.has(kind)) throw new Error(`Items.wear: ${kind} twice`)
-    this.wearBuilt(kind, wornGeometry(asset, def.size), lookMaterial(asset.map, LOOKS[kind]))
+    if (Boolean(def.skins) !== (skins !== null)) throw new Error(`Items.wear: ${kind} ${def.skins ? 'without its' : 'has no'} skins`)
+    const geometry = wornGeometry(asset, def.size)
+    if (skins === null) this.wearBuilt(kind, geometry, lookMaterial(asset.map, LOOKS[kind]))
+    else this.wearBuilt(kind, skinnedGeometry(geometry, 1), skinnedMaterial(asset.map, skins))
   }
 
   /** A kind's mesh, already centred and ITEMS[kind].size long. */

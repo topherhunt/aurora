@@ -19,6 +19,12 @@ const KIND = { bogiron: 'bog-iron', flares: 'flare-charges' }
 const ID = Object.fromEntries(Object.entries(KIND).map(([id, kind]) => [kind, id]))
 const LOOSE = { fish: ['fish'], carrot: ['carrot'], spider: ['spider'], porcini: ['mushroom', 'porcini'], chanterelle: ['mushroom', 'chanterelle'] }
 
+/** The book's id for a held thing of `kind` (and `name`, a mushroom's), or null when the book has no name for it. */
+export function itemOf(kind, name) {
+  const id = kind === 'mushroom' ? name : ID[kind] ?? kind
+  return ITEMS[id] === undefined ? null : id
+}
+
 /** Her pack as a Talk's bag (talk.js Pocket is the mock-up's). `pack` is main.js's. */
 export class PackBag {
   constructor(pack) {
@@ -32,8 +38,8 @@ export class PackBag {
   /** What she carries that the book has a name for, as item ids, one an item. */
   items() {
     return this.pack.carried().flatMap(({ kind, name, n }) => {
-      const id = kind === 'mushroom' ? name : ID[kind] ?? kind
-      return ITEMS[id] === undefined ? [] : Array(n).fill(id)
+      const id = itemOf(kind, name)
+      return id === null ? [] : Array(n).fill(id)
     })
   }
 

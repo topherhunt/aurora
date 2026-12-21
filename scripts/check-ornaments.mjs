@@ -4,7 +4,7 @@
 
 import THREE from '../src/three-instance.js'
 import { Lasting } from '../src/v2/lasting.js'
-import { ITEMS, Items, buildBauble } from '../src/v2/items.js'
+import { ITEMS, Items, buildBauble, skinnedGeometry } from '../src/v2/items.js'
 import { GEM_KINDS, Ornaments } from '../src/v2/render/ornaments.js'
 import { LitterCards } from '../src/v2/render/litter-cards.js'
 
@@ -28,6 +28,9 @@ function client() {
     g.computeBoundingBox()
     items.wearBuilt(kind, g, new THREE.MeshLambertMaterial())
   }
+  const wreath = new THREE.BoxGeometry(0.7, 0.7, 0.1)
+  wreath.computeBoundingBox()
+  items.wearBuilt('wreath', skinnedGeometry(wreath, 1), new THREE.MeshLambertMaterial())
   const cards = new LitterCards(512)
   cards.bake = () => {}
   const orn = new Ornaments(new THREE.Scene(), { lasting, items, cards, renderer: null, frameOf: (key, out) => standing && key === TREE && out.makeRotationY(1).setPosition(at) !== null })
@@ -80,6 +83,13 @@ const rec = a.items.take(hit)
 check(rec.kind === 'ruby' && rec.count === 1 && a.orn.countOn(TREE).hung === 2, 'a hand takes the ruby back off, as one ruby')
 b.lasting.merge(sent(a))
 check(b.orn.countOn(TREE).hung === 2, 'and it is gone for the other')
+
+const skins = () => { const mesh = a.orn.meshes.get('wreath'); return [...mesh.geometry.getAttribute('aSkin').array.slice(0, mesh.count)].join() }
+const lend = (...worn) => { for (const n of worn) a.orn.lend('wreath', new THREE.Matrix4().makeTranslation(40 + n, 7, -12), undefined, 40, n); a.orn.update(9, 40, -10, GLOW) }
+lend(3, 7)
+check(skins() === '3,7', 'two wreaths lent in two skins are one draw, each in its own', skins())
+lend(5)
+check(skins() === '5', 'and the next frame draws only what is lent then', skins())
 
 standing = false
 a.orn.update(10, 40, -10, GLOW)

@@ -4,7 +4,7 @@
 // Every key is a QUEST_TOGGLE_ROWS key in main.js, and a state lists only the
 // rows it turns OFF; everything else stays as it was when the run started.
 
-/** Ms thrown away after a state is applied (shader compiles, re-placement), then ms measured. */
+/** Ms thrown away after a state is applied (shader compiles, re-placement) unless its suite sets its own `settleMs`, then ms measured. */
 export const SETTLE_MS = 1000
 export const MEASURE_MS = 3000
 
@@ -42,7 +42,7 @@ const ladder = (parts) => parts.slice(0, -1).map((_, k) => ({ name: parts.slice(
 // once, and only when the group crossed DRILL_MIN_MS.
 
 // The GPU cuts measured alone (_notes/perf-ledger.md), stacked one at a time: near trees as cards, the lake, the ground's stipple.
-const STACK = ['treeMeshes', 'water', 'reflections', 'terrainStipple']
+const STACK = ['treeMeshes', 'water', 'terrainStipple']
 
 // The animals row's parts (`?suite=full`). Their js and rend savings hold whatever is holding the frame; their frame-ms savings only once the main thread is.
 const ANIMALS = {
@@ -69,7 +69,7 @@ const GPU_GROUPS = [
   // The near tiers on the program their dissolves use (a saving below `animals` is what the solid program buys), then the far card from LOD1's edge.
   { name: 'trees on fade program+animals', off: ['treeSolid', 'animals'], drill: [] },
   { name: 'no lod2+animals', off: ['treeLod2', 'animals'], drill: [] },
-  { name: 'water+animals', off: ['water', 'reflections', 'animals'], drill: [] },
+  { name: 'water+animals', off: ['water', 'animals'], drill: [] },
   { name: 'gpu stack', off: STACK, drill: [] },
   { name: 'rows', off: ROWS, drill: [], once: true },
   { name: 'everything', off: [...ROWS, 'world'], drill: [], once: true },
@@ -83,13 +83,12 @@ const FULL_GROUPS = [
     name: 'sky+fire', off: ['aurora', 'clouds', 'precip', 'fire'],
     drill: [
       { name: 'aurora', off: ['aurora'] },
-      { name: 'sky probe', off: ['skyProbe'] },
       { name: 'clouds', off: ['clouds'] },
       { name: 'precip', off: ['precip'] },
       { name: 'fire', off: ['fire'] },
     ],
   },
-  { name: 'water', off: ['water', 'reflections'], drill: [{ name: 'reflections', off: ['reflections'] }] },
+  { name: 'water', off: ['water'], drill: [] },
   // A Leafkin village's fixtures, a human town's buildings, and a town's people and striders. Drills for layers the
   // current room lacks are skipped (host.present).
   { name: 'village', off: VILLAGE, drill: [...['towns', 'townsfolk', 'huts'].map((k) => ({ name: k, off: [k] })), { name: 'people', off: ['townsPeople'] }, { name: 'striders', off: ['townsStriders'] }, { name: 'hearth+forge', off: ['townsFires'] }] },
@@ -111,13 +110,19 @@ const SCATTER_GROUPS = ['trees', 'grass', 'ferns', 'boulders', 'litter'].map((k)
 const SUITES = { full: FULL_GROUPS, scatter: SCATTER_GROUPS }
 const suite = new URLSearchParams(location.search).get('suite')
 if (suite !== null && !(suite in SUITES)) throw new Error(`?suite=${suite} is not a battery; the choices are ${Object.keys(SUITES).join(', ')}`)
-export const SUITE = { name: suite ?? 'default', groups: suite === null ? GPU_GROUPS : SUITES[suite] }
+export const SUITE = { name: suite ?? 'default', settleMs: SETTLE_MS, groups: suite === null ? GPU_GROUPS : SUITES[suite] }
 
 // The `tree trace` button's battery (design/52-low-poly-trees.md): the near trees swapped for the fitted pine, one step a variant. A `swap` step puts something in instead of taking it away, so its saving is negative where the new trees cost more.
 export const TREE_SUITE = {
-  name: 'trees',
+  name: 'trees', settleMs: SETTLE_MS,
   groups: [
     { name: '1-tri', off: ['treeFit3'], swap: true, drill: [] },
     { name: 'hex/oct', off: ['treeFit8'], swap: true, drill: [] },
   ],
+}
+
+// The `water trace` button's battery: the live-cube water swapped in for the baked, twice, so the samples run baked, live, baked, live, baked. The long settle covers the live water's compile and the filling of its cubes, which only it captures.
+export const WATER_SUITE = {
+  name: 'water', settleMs: 5000,
+  groups: [{ name: 'old water', off: ['bakedWater'], swap: true, drill: [] }],
 }

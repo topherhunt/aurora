@@ -30,7 +30,7 @@ A thing in motion is the same entry written again, at most 5 times a second, by 
 | `o` ornament | `o:<treeKey>.<n>` | `[kind, x, y, z, lit]` in the tree's own unscaled frame |
 | `s` sleigh | `s:<id>` | `[by, x, y, z, yaw, pitch, roll, pulledBy]`, pulledBy `''`, `p:<playerId>` or `d:<deerKey>`; the 4 newest stamps exist |
 | `h` beehive | `h:<treeKey>` | `[state, onHer, by]`, state `knocked`, `gone` or `empty`; the stamp is the swarm's clock |
-| `w` wreath | `w:<town>.<door>` | `[variant]` |
+| `w` wreath | `w:<town>.<door>` | `[variant, skin]`: how askew it hangs, and which look it wears |
 | `k` kettle wax | `k:<kettleId>` | `[taken]`; the candle afloat is closed-form from the entry's stamp (`src/v2/kettles.js`) |
 
 `treeKey` is a trunk's x and z in centimetres, base 36, joined by `_`. It is the same on every client because a trunk's place is a pure draw.
@@ -53,7 +53,7 @@ Pure logic is three-free and has its own `scripts/check-*.mjs`. Only the integra
 | `render/snowmen.js` | A yeti wanting a gem, turning three times, holding out a sleigh (clip `offer`, his alone: `SNOWMAN_CLIPS`). A yeti following her goes below the snow line but never into a town, so a town shakes it off. |
 | `talk/yule.js` | What townsfolk say and ask, stage by stage: asked once, only what the town wishes for (`need`); asked again, one of the stage's `clues` at a time, or who else to ask from someone who doesn't know. A raised tree's praise has three tiers (`DRESS`): bare under 10 hung; then wanting whichever of baubles, candles and gems it has fewest of while any is under 5; then grand. A remark said unasked is worded by the shared clock, so every player reads the same one. |
 | `town-help.js`, `render/townsfolk.js` | Villagers coming to lift, marvel and thank. Each walks to a place at the tip and holds the `heave` clip (human clips) where its hands meet the rising tree; one that makes no headway for 3 s walks straight through what stops it. The healer is left out: its robe tears in `heave`. |
-| `wreaths-door.js` | Boughs cut with the knife, a wreath made of them, doors it hangs on. One given to a townsperson goes on their own door (`christmas.js` `hangOn`). Hung ones are drawn by the ornaments' pool, a mesh to 40 m and a card to 400 m. |
+| `wreaths-door.js` | Boughs cut with the knife, a wreath made of them, doors it hangs on. One given to a townsperson goes on their own door (`christmas.js` `hangOn`), in the skin it was made in. Hung ones are drawn by the ornaments' pool, a mesh to 40 m and a card to 400 m. |
 | `kettles.js` | House hearth pots and castle cauldrons, their wax and the candle afloat. |
 | `render/ornaments.js` | Gems, baubles, candles and wreaths hung, in one set of pools. |
 | `christmas.js` | Joins all of it in the overworld room; `main.js` gives it the world and calls it once a frame. |
@@ -63,6 +63,14 @@ Pure logic is three-free and has its own `scripts/check-*.mjs`. Only the integra
 Deer: red-nose (one in ten), pinto, palomino, dapple. Fox: white, silver, calico, piebald. Hare: brown, black, calico, piebald. The plain coat keeps its 512 px map; the others are 256 px layers of one array texture per species (`public/creatures/skins/<glb>.webp`), about 341 KB a layer on the GPU with mipmaps, painted by code from each texel's place on the body (`tools/creatures/skins/`). An animal's coat is a draw from its key, but the first 10 of each species to wake in a play session (page load, loaded game or new game) wear the plain one, and the room shares which, so everyone sees one coat. A pet keeps the coat it was tamed in.
 
 The red nose glows after dark: the layer's alpha is how much of a texel is self-lit (1 none, 0.5 all), so it costs no texture, read or draw, only one multiply-add a pixel. Its strength is `SKIN_GLOW.night` times the towns' window dial, full in caves.
+
+## Wreath skins (`tools/props/wreath-skins/`)
+
+A wreath is made in one of ten looks at random and keeps it for good: the look's index is `attrs.aSkin` on its slot (hand, backpack, chest, dropped, given) and the second number of its lasting entry once hung. The looks and their prompts are `looks.json`, in index order. The order is saved in games, so only append, and repaint a rejected look in its own slot; a new one also raises `ITEMS.wreath.skins`. All ten are pickable on the wreath's page in `/models`.
+
+`node --env-file=.env tools/props/wreath-skins/make-skin.mjs <look> --budget=<usd>` paints a look's front with FLUX 3.1 (about $0.0225) into `masters/`. `node tools/props/wreath-skins/pack.mjs [--tile=128]` wraps every master onto the mesh, the back and sides toned to plain pine, and writes `wreath.glb` (the first look as its own map) and the strip `public/gen-props/items/wreath-skins.webp`.
+
+The strip loads as one array texture of 128 px layers, about 0.9 MB on the GPU with mipmaps, so all wreaths are one draw a pool whatever they wear. Far cards all show the first look, one picture.
 
 ## Feel
 

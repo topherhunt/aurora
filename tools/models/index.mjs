@@ -8,6 +8,8 @@ import { batchOf, readBatches } from './batch.mjs'
 import { CREATURES } from '../creatures/creature-roster.mjs'
 import { TRADES } from '../../src/v2/layers/trades.js'
 
+const WREATHS = JSON.parse(fs.readFileSync(new URL('../props/wreath-skins/looks.json', import.meta.url), 'utf8')).looks
+
 export const THUMBS = 'tmp/model-thumbs'
 // Raise it when models-main.js draws its stills differently: every key changes, so every still is drawn again.
 const THUMB_REV = 2
@@ -77,7 +79,7 @@ function origFile(root, set, id) {
  * `rungs` are the `<id>-lodN.glb` files beside it as [{ n, glb }]; `puppet` says its clips live in `<id>-anim.bin`, drawn by its layer's
  * shader and not here; `layers` maps a mesh name to the texture the game draws it with in place of the GLB's stub, null for one coloured by its vertices (the props library);
  * `card` the far card the game bakes of it (CARDS); `clipsNote` CLIPS_UNPLAYED's; `orig` the URL of its generated mesh as picked (origFile).
- * A people mesh has `skins`, the trades it wears (TRADES.wear), each `{ trade, name }` in its strip's order. The child, `of` the mesh it
+ * A people mesh has `skins`, the trades it wears (TRADES.wear), and the wreath its looks (tools/props/wreath-skins/looks.json), each `{ name }` in the order of `strip`, the file they are in. The child, `of` the mesh it
  * is drawn on, wears `skin` (its 0-based layer) and is drawn at `scale` [x, y, z], its stature over the mesh's and its squash.
  */
 export function modelIndex(root) {
@@ -132,9 +134,11 @@ export function modelIndex(root) {
   }))
 
   for (const m of out) if (TRADES.wear[m.id]) {
-    m.skins = TRADES.wear[m.id].map((trade) => ({ trade, name: titleCase(trade.replace(/-\d+$/, '')) }))
-    m.images.push(`public/creatures/skins/${m.id}.webp`)
+    m.skins = TRADES.wear[m.id].map((trade) => ({ name: titleCase(trade.replace(/-\d+$/, '')) }))
+    m.strip = `public/creatures/skins/${m.id}.webp`
   }
+  Object.assign(out.find((m) => m.id === 'wreath'), { skins: Object.values(WREATHS).map(({ label }) => ({ name: label })), strip: 'public/gen-props/items/wreath-skins.webp' })
+  for (const m of out) if (m.strip) m.images.push(m.strip)
   const mesh = Object.keys(TRADES.wear).find((id) => TRADES.wear[id].includes(CHILD)), base = out.find((m) => m.id === mesh)
   const k = TRADES.heightM[CHILD] / roster.get(mesh).sizeM, squash = TRADES.squash[CHILD]
   out.push({ ...base, id: 'villager-child', name: 'Villager child', of: mesh, skins: null, skin: TRADES.wear[mesh].indexOf(CHILD), scale: [k, k * squash, k], orig: null, images: [...base.images] })

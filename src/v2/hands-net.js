@@ -24,7 +24,7 @@ import { HOLD_OFFSET } from './hands.js'
 // keeps it out of the registry so it never is.
 // ---------------------------------------------------------------------------
 
-const HAND_INDEX = { left: 0, right: 1, desk: 2 }
+export const HAND_INDEX = { left: 0, right: 1, desk: 2 }
 // Pose parts on the wire: the head at 0, the grips at 7 and 14 (net.js).
 const GRIP_AT = [7, 14]
 const TAKE_PER_MESSAGE = 100

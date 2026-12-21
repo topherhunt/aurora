@@ -3,6 +3,7 @@ import { footprint, lakeBox, SHAPE_RECT } from '../layers/water-bodies.js'
 import { RIVER_WIDEN, RIVER_WIDEN_FRAC, drawnHalfWidth } from '../layers/paths.js'
 import { traceShore, shoreKey } from './shoreline.js'
 import { ribbonVertices, flowFrame, ribbonLod, lodIndices, LOD_FINE, LOD_STEP, LOD_STATE_FINE, LOD_STATE_COARSE, FLOW_FADE_HALF_WIDTHS, FLOW_FADE_MIN } from './ribbon.js'
+import { NO_SKYLINE } from './skyline.js'
 import { riverRaise, RAISE_RUNGS, RUNG_AT_DEPTH, RAISE_EYE, RAISE_EYE_LIFT, RAISE_SLOPE } from './river-raise.js'
 import { smoothstep } from '../../sim/mathx.js'
 import { unpackKey } from '../terrain/quadtree-v2.js'
@@ -42,12 +43,15 @@ const LOD_RUNG_NEAR = 400
 const LOD_RUNG_STRIDE = 4
 
 export class WaterSurfaces {
-  constructor({ water, layers, field }) {
+  constructor({ water, layers, field, material = water.material }) {
     if (!water || !water.material || !water.group) throw new Error('WaterSurfaces needs the shared Water, for its material and its group')
     if (!layers || !layers.lakes || !layers.paths) throw new Error('WaterSurfaces needs Layers, for the lake and path sets')
     if (!field || typeof field.heightAt !== 'function') throw new Error('WaterSurfaces needs the height field, heightAt(x, z, cell), to trace the lakes\' shores')
 
     this.water = water
+    // What the merged mesh is drawn with, and the baked skyline its aSky points into; null reflects the sky alone.
+    this.material = material
+    this.skyline = null
     this.layers = layers
     this.field = field
 
@@ -166,13 +170,37 @@ export class WaterSurfaces {
     const index = new THREE.BufferAttribute(new Uint32Array(capacity), 1)
     index.setUsage(THREE.DynamicDrawUsage)
     geo.setIndex(index)
+    geo.setAttribute('aSky', new THREE.BufferAttribute(new Float32Array(verts * 4).fill(NO_SKYLINE), 4))
     if (verts > 0) geo.boundingSphere = sphere
-    const mesh = new THREE.Mesh(geo, this.water.material)
+    const mesh = new THREE.Mesh(geo, this.material)
     mesh.name = 'v2-water'
     this.merged = mesh
     this.group.add(mesh)
     this.composeRung()
     this.composeIndex()
+    if (this.skyline !== null) this.composeSky()
+  }
+
+  /** The merged `aSky`: where each lake's vertices look in the baked skyline (skyline.js). Rivers have no probes and keep the fill. */
+  composeSky() {
+    const { position, aSky } = this.merged.geometry.attributes
+    for (const [id, mesh] of this.meshes) {
+      const base = mesh.userData.base
+      if (mesh.userData.kind === 'lake') this.skyline.place(this.layers.lakes.lakes.get(id), position.array, aSky.array, base, base + mesh.geometry.attributes.position.count)
+    }
+    aSky.needsUpdate = true
+  }
+
+  /** Points every lake at a loaded skyline, now and after each rebuild. */
+  setSkyline(skyline) {
+    this.skyline = skyline
+    this.composeSky()
+  }
+
+  /** Draws the water with `material` from the next frame on. */
+  wear(material) {
+    this.material = material
+    this.merged.material = material
   }
 
   /** The merged index: each body's drawn indices, offset to its place in the merged vertex buffers. */

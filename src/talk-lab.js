@@ -151,7 +151,7 @@ function drawLine(l, i) {
     row.append(b)
   }
   if (l.note) row.append(el('div', 'note qa-note', l.note))
-  if (l.who === 'them' || l.who === 'you') row.append(button('say-so qa-comment', '✎', () => commentBox(row, { line: l, before: lines.slice(Math.max(0, i - 2), i).map((b) => b.text) })))
+  if (l.who === 'them' || l.who === 'you') row.append(button('say-so qa-comment', '✎', () => commentBox(row, { line: l })))
   row.classList.toggle('commented', Boolean(l.commented))
   return row
 }
@@ -297,15 +297,18 @@ async function change(fn) {
   drawComments()
 }
 
+/** A line as a comment keeps it: who said what, its id in the book, and the words of the recording heard with it. */
+const told = (l) => ({ who: l.name ?? l.who, text: l.text, ...(l.id && { id: l.id }), ...(l.voiced && { heard: `${l.voiced.pack}: ${l.voiced.line}` }) })
+
 function commentBox(after, about) {
   $('.comment-box')?.remove()
   const box = el('div', 'comment-box'), text = el('textarea', 'qa-comment-text'), row = el('div', 'row')
   text.placeholder = about.line ? 'What is wrong with this line, or good about it?' : 'What did you want to say that is not here?'
   row.append(button('qa-comment-save', 'Save', () => {
     if (!text.value.trim()) return
-    const { line, before, choices } = about
+    const { line, choices } = about
     const now = new Date().toISOString()
-    const c = { at: now, comment: text.value.trim(), scenario: scenario.id, where: castName(cast), who: line?.role ?? talk?.who ?? scene.who, name: line?.name ?? cast.person(talk?.who ?? scene.who).name, temper: line?.temper ?? talk?.temper ?? null, regard: line?.regard ?? null, ...(line ? { id: line.id, line: line.text, before } : { after: lines.at(-1)?.text ?? null, choices }) }
+    const c = { at: now, comment: text.value.trim(), scenario: scenario.id, where: castName(cast), who: line?.role ?? talk?.who ?? scene.who, name: line?.name ?? cast.person(talk?.who ?? scene.who).name, temper: line?.temper ?? talk?.temper ?? null, regard: line?.regard ?? null, ...(line ? { id: line.id, line: line.text } : { after: lines.at(-1)?.text ?? null, choices }), talk: lines.map(told) }
     if (line) line.commented = true
     box.remove()
     after.classList.add('commented')
