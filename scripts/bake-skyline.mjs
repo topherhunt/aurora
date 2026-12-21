@@ -1,29 +1,22 @@
-// Bakes what the overworld's water reflects (src/v2/skyline-file.js, design/11-water.md) and writes it as world/skyline.bin: for a grid of probes over every sheet of water, how high the ground, the trees and the buildings rise along each compass direction, their colour, and how far off they are. vite.config.js runs it for `npm run build` and for the dev server.
+// Bakes what the water of the overworld and of the leafkin villages reflects (src/v2/skyline-file.js, design/11-water.md) and writes it as world/skyline.bin: for a grid of probes over every sheet of water, how high the ground and everything standing on it (lib/skyline-things.mjs) rise along each compass direction, their colour, and how far off they are. vite.config.js runs it for `npm run build` and for the dev server.
 //
 //   node scripts/bake-skyline.mjs <out.bin>
 import { writeFileSync } from 'node:fs'
 import { availableParallelism } from 'node:os'
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads'
-import THREE from '../src/three-instance.js'
 import { smoothstep } from '../src/sim/mathx.js'
 import { FOREST_TINT, FOREST_TINT_NEAR, FOREST_TINT_FAR, PLAIN_GRASS_TONE } from '../src/terrain/terrain-material.js'
-import { buildTextureArray } from '../src/textures.js'
-import { CASTLE, castleLayout } from '../src/v2/castles/layout.js'
 import { SEED } from '../src/v2/config.js'
 import { BiomeField } from '../src/v2/layers/biome.js'
-import { toWorld } from '../src/v2/layers/castles.js'
 import { forestKeepAt } from '../src/v2/layers/forest.js'
-import { POST_HEIGHT, TOWER } from '../src/v2/layers/labyrinths.js'
 import { Layers } from '../src/v2/layers/layers.js'
-import { PLANK, SCAFFOLD, levelY } from '../src/v2/layers/scaffold.js'
-import { townsOccupyAt } from '../src/v2/layers/towns.js'
 import { lakeBox, lakeLevelOf } from '../src/v2/layers/water-bodies.js'
-import { LitterCards } from '../src/v2/render/litter-cards.js'
-import { TILE, Trees } from '../src/v2/render/trees.js'
+import { villageBiome } from '../src/v2/rooms/village.js'
 import { FAR_REACH, NEAR, diamondDir, diamondOf, gridTransform, packSkyline, sheetKey } from '../src/v2/skyline-file.js'
 import { shade } from '../src/v2/terrain/chunk-mesh-v2.js'
 import { islandHeight } from '../src/v4/world.js'
 import { openShipped, planShipped } from './lib/island.mjs'
+import { STRIDE, overworldThings, villageGround, villageThings } from './lib/skyline-things.mjs'
 
 // `sea`: half the side of the square its probes fill; past it the last one stands in.
 const LAYERS = {
@@ -33,70 +26,57 @@ const LAYERS = {
 const EYE = 0.2 // m over the water a probe looks from
 // The far layer marches the ground off a grid of heights and colours this many metres apart, over the land and its shallows.
 const GROUND = { x0: -1760, z0: -1640, pitch: 4, nx: 888, nz: 840 }
-const SPIRE = { half: 0.26, spike: 0.85 } // a tree's half width over its height, and how far its edges fall from its tip
-const TREE_REACH = 1100 // m; past it the ground's own forest tint stands for the trees
-const BUILT_REACH = 1500
+const VILLAGE = 9 // m between the probes over a village's pond and streams
 const BUCKET = 100
 const SNOW = { half: 1750, n: 64 }
 
-// Linear albedo, the means of the textures they are built from (public/buildings).
-const SLATE = [0.0385, 0.0385, 0.0385], SHAKE = [0.113, 0.086, 0.067], PANTILE = [0.154, 0.042, 0.027], THATCH = [0.185, 0.105, 0.038]
-const ROOF = { slate: SLATE, shake: SHAKE, pantile: PANTILE, thatch: THATCH }
-const STONE = [0.234, 0.245, 0.244], TIMBER = [0.133, 0.085, 0.046]
-
 const stepsOf = ({ from, to, grow }) => { const out = []; for (let r = from; r < to; r *= grow) out.push(r); return out }
+
+/** Things sorted into BUCKET squares from (x0, z0): `starts` holds where each square's run begins and `reaches` how far off its furthest-drawn thing is seen, [far, near]. */
+function bucketed(at, x0, z0, bx, bz) {
+  const n = at.length / STRIDE, side = (v, lo, most) => Math.max(0, Math.min(most - 1, Math.floor((v - lo) / BUCKET)))
+  const keys = Uint32Array.from({ length: n }, (_, i) => side(at[i * STRIDE + 1], z0, bz) * bx + side(at[i * STRIDE], x0, bx))
+  const order = Uint32Array.from(keys, (_, i) => i).sort((a, b) => keys[a] - keys[b] || a - b)
+  const shared = (length) => new Float32Array(new SharedArrayBuffer(length * 4))
+  const list = shared(at.length), starts = shared(bx * bz + 1), reaches = shared(bx * bz * 2)
+  order.forEach((i, k) => {
+    for (let c = 0; c < STRIDE; c++) list[k * STRIDE + c] = at[i * STRIDE + c]
+    starts[keys[i] + 1]++
+    for (const c of [0, 1]) reaches[keys[i] * 2 + c] = Math.max(reaches[keys[i] * 2 + c], at[i * STRIDE + 9 + c])
+  })
+  for (let k = 0; k < bx * bz; k++) starts[k + 1] += starts[k]
+  return { list, starts, reaches, x0, z0, bx, bz }
+}
 
 if (isMainThread) {
   const out = process.argv[2]
   if (!out) throw new Error('usage: node scripts/bake-skyline.mjs <out.bin>')
   const t0 = performance.now()
-  const { layers, field, world } = await planShipped()
-  const biome = new BiomeField({ seed: SEED, ground: field }), level = lakeLevelOf(layers), towns = world.townPlan.towns
+  const shipped = await planShipped(), { layers, field } = shipped, level = lakeLevelOf(layers)
+  const { at, villages, counts } = overworldThings(shipped, [GROUND.x0, GROUND.z0], [-GROUND.x0, -GROUND.z0])
+  const things = bucketed(at, GROUND.x0, GROUND.z0, Math.ceil((-2 * GROUND.x0) / BUCKET), Math.ceil((-2 * GROUND.z0) / BUCKET))
+  const thingsAt = performance.now()
 
-  // --- what stands on the ground ---
-  // The wood as every client grows it, off the ground the buildings keep; dead wood and boulders, which turn a few trees away, are left out.
-  const water = { isSubmerged: (x, z, h) => { const l = level(x, z); return l !== null && h < l } }
-  const deadwood = { occupiesAt: (x, z, pad) => townsOccupyAt(towns, x, z, pad) || layers.clefts.occupiesAt(x, z, pad) }
-  const wood = new Trees(new THREE.Scene(), field, water, buildTextureArray(), { cards: new LitterCards(12288), seed: SEED, biome, paths: layers.paths, deadwood })
-  const flat = []
-  for (let tz = Math.floor(GROUND.z0 / TILE); tz * TILE < -GROUND.z0; tz++) for (let tx = Math.floor(GROUND.x0 / TILE); tx * TILE < -GROUND.x0; tx++) wood.pureSpiresInto(tx, tz, flat)
-  // Sorted into BUCKET squares: `starts` holds where each one's run of [x, z, ground, height] begins.
-  const bx = Math.ceil((-2 * GROUND.x0) / BUCKET), bz = Math.ceil((-2 * GROUND.z0) / BUCKET)
-  const bucketOf = (x, z) => Math.floor((z - GROUND.z0) / BUCKET) * bx + Math.floor((x - GROUND.x0) / BUCKET)
-  const n = flat.length / 4, order = Uint32Array.from({ length: n }, (_, i) => i), keys = Uint32Array.from(order, (i) => bucketOf(flat[i * 4], flat[i * 4 + 1]))
-  order.sort((a, b) => keys[a] - keys[b] || a - b)
-  const trees = new Float32Array(new SharedArrayBuffer(n * 16)), starts = new Uint32Array(new SharedArrayBuffer((bx * bz + 1) * 4))
-  order.forEach((i, k) => { for (let c = 0; c < 4; c++) trees[k * 4 + c] = flat[i * 4 + c]; starts[keys[i] + 1]++ })
-  for (let k = 0; k < bx * bz; k++) starts[k + 1] += starts[k]
-
-  /** [x, z, foot, half width, height, spike, r, g, b] */
-  const built = []
-  for (const t of towns) {
-    for (const { box, y, plan } of t.buildings) {
-      const roof = ROOF[plan.roofKind]
-      if (!roof) throw new Error(`bake-skyline: no colour for a ${plan.roofKind} roof`)
-      built.push([box.x, box.z, y, (box.hx + box.hz) / 2, plan.stats.ridgeY, 0.35, ...roof])
-    }
-    for (const { kind, box, y } of t.works) if (kind === 'smithy' || kind === 'shed') built.push([box.x, box.z, y, (box.hx + box.hz) / 2, kind === 'smithy' ? 4 : 3, 0.35, ...SHAKE])
+  const ground = new Float32Array(new SharedArrayBuffer(GROUND.nx * GROUND.nz * 16))
+  const threads = Math.max(1, Math.min(8, availableParallelism() - 1))
+  const workers = Array.from({ length: threads }, () => new Worker(new URL(import.meta.url), { workerData: { doc: layers.serialize(), ground, things } }))
+  /** Hands `list` out a job at a time; their answers, in its order. */
+  const run = (list) => {
+    let next = 0
+    const answers = []
+    return Promise.all(workers.map((w) => new Promise((ok, fail) => {
+      let doing = -1
+      const feed = () => { if (next < list.length) w.postMessage(list[(doing = next++)]); else { w.off('message', take); w.off('error', fail); ok() } }
+      const take = (answer) => { answers[doing] = answer; feed() }
+      w.on('message', take)
+      w.on('error', fail)
+      feed()
+    }))).then(() => answers)
   }
-  for (const site of world.castlePlan.sites) {
-    const lay = castleLayout(site.seed)
-    for (const s of lay.sections) {
-      const [x, z] = toWorld(site, lay.X(s.x0 + s.w / 2), lay.Z(s.z0 + s.d / 2))
-      built.push([x, z, site.y, ((s.w + s.d) / 4) * CASTLE.cell, s.floors * CASTLE.storey + 1.5, 0.05, ...STONE])
-    }
-  }
-  for (const site of world.labyrinthPlan.sites) {
-    const { cx, cz, rOuter } = site
-    for (let k = 0; k < 16; k++) {
-      const x = cx + rOuter * Math.cos((k * Math.PI) / 8), z = cz + rOuter * Math.sin((k * Math.PI) / 8)
-      built.push([x, z, field.heightAt(x, z), rOuter * 0.2, POST_HEIGHT, 0.02, ...TIMBER])
-    }
-    const { towers, scaffold } = biome.labyrinths.mazeOf(site)
-    if (scaffold) { const foot = field.heightAt(cx, cz); built.push([cx, cz, foot, (SCAFFOLD.bay * SCAFFOLD.bays) / 2, levelY(scaffold, (x, z) => field.heightAt(x, z), PLANK) - foot, 0.02, ...TIMBER]) }
-    for (const { x, z } of towers) built.push([x, z, field.heightAt(x, z), TOWER.half, TOWER.height, 0.02, ...TIMBER])
-  }
-  for (const b of built) if (!b.every(Number.isFinite)) throw new Error(`bake-skyline: a building of ${b}`)
+  // Each village is baked whole by one worker; the far layer's ground is laid beside them.
+  const rows = []
+  for (let j = 0; j < GROUND.nz; j += 20) rows.push({ rows: [j, Math.min(GROUND.nz, j + 20)] })
+  const rooms = (await run([...villages.map((village) => ({ village })), ...rows])).slice(0, villages.length)
 
   // --- the probes: a grid over each sheet, and which of them float ---
   const lakes = [...layers.lakes.lakes.values()], jobs = []
@@ -106,9 +86,18 @@ if (isMainThread) {
       const sea = lake.rx > 4000, b = sea ? { minX: -L.seaHalf, maxX: L.seaHalf, minZ: -L.seaHalf, maxZ: L.seaHalf } : lakeBox(lake), space = sea ? L.sea : L.lake
       return { lake, sea, x0: b.minX, x1: b.maxX, z0: b.minZ, z1: b.maxZ, nx: Math.ceil((b.maxX - b.minX) / space) + 1, nz: Math.ceil((b.maxZ - b.minZ) / space) + 1 }
     })
-    const { W, H } = pack(grids)
+    // A village's near probes, and the one far probe that holds the stone all round it.
+    const roomGrids = rooms.map((r) => ({ lake: { id: r.village }, ...r.box, wet: r.wet, ...(name === 'near' ? { nx: r.nx, nz: r.nz } : { nx: 1, nz: 1, wet: [[0, 0]] }) }))
+    const { W, H } = pack([...grids, ...roomGrids])
     const data = new Uint8Array(new SharedArrayBuffer(W * H * L.az * 4))
-    volumes[name] = { W, H, D: L.az, grids, data }
+    volumes[name] = { W, H, D: L.az, grids: [...grids, ...roomGrids], data }
+    roomGrids.forEach((g, k) => {
+      const texels = rooms[k][name]
+      for (let a = 0; a < L.az; a++) for (let j = 0; j < g.nz; j++) {
+        const from = ((a % (texels.length / (g.nx * g.nz * 4))) * g.nz + j) * g.nx * 4
+        data.set(texels.subarray(from, from + g.nx * 4), ((a * H + g.v0 + j) * W + g.u0) * 4)
+      }
+    })
     for (const g of grids) {
       const wetAt = (x, z) => level(x, z) === g.lake.y && field.heightAt(x, z) < g.lake.y
       g.wet = []
@@ -123,26 +112,10 @@ if (isMainThread) {
         if (!at) throw new Error(`bake-skyline: lake ${g.lake.id} has no water to stand a probe on`)
         g.wet.push([Math.round(((at[0] - g.x0) / (g.x1 - g.x0)) * (g.nx - 1)), Math.round(((at[1] - g.z0) / (g.z1 - g.z0)) * (g.nz - 1)), ...at])
       }
-      for (let k = 0; k < g.wet.length; k += 12) jobs.push({ layer: name, W, H, y: g.lake.y, probes: g.wet.slice(k, k + 12).map(([i, j, x, z]) => [g.u0 + i, g.v0 + j, x, z]) })
+      for (let k = 0; k < g.wet.length; k += 12) jobs.push({ layer: name, W, H, data, probes: g.wet.slice(k, k + 12).map(([i, j, x, z]) => [g.u0 + i, g.v0 + j, x, g.lake.y, z]) })
     }
   }
 
-  const ground = new Float32Array(new SharedArrayBuffer(GROUND.nx * GROUND.nz * 16))
-  const rows = []
-  for (let j = 0; j < GROUND.nz; j += 20) rows.push({ rows: [j, Math.min(GROUND.nz, j + 20)] })
-  const threads = Math.max(1, Math.min(8, availableParallelism() - 1))
-  const shared = { doc: layers.serialize(), ground, trees, starts, bx, bz, built, near: volumes.near.data, far: volumes.far.data }
-  const workers = Array.from({ length: threads }, () => new Worker(new URL(import.meta.url), { workerData: shared }))
-  const run = (list) => {
-    let next = 0
-    return Promise.all(workers.map((w) => new Promise((ok, fail) => {
-      const feed = () => { if (next < list.length) w.postMessage(list[next++]); else { w.off('message', feed); w.off('error', fail); ok() } }
-      w.on('message', feed)
-      w.on('error', fail)
-      feed()
-    })))
-  }
-  await run(rows)
   await run(jobs)
   await Promise.all(workers.map((w) => w.terminate()))
 
@@ -166,21 +139,23 @@ if (isMainThread) {
   const header = {
     near: size(near), far: size(far), snow: { ...SNOW, lo, hi },
     sheets: Object.fromEntries(lakes.map((lake, i) => [lake.id, { key: sheetKey(lake), sea: near.grids[i].sea, near: gridTransform(near.grids[i], near.W, near.H), far: gridTransform(far.grids[i], far.W, far.H) }])),
+    villages: Object.fromEntries(rooms.map((r, i) => [r.village, { key: r.key, near: gridTransform(near.grids[lakes.length + i], near.W, near.H), far: gridTransform(far.grids[lakes.length + i], far.W, far.H) }])),
   }
   const bytes = await packSkyline(header, new Uint8Array(near.data), new Uint8Array(far.data), Uint8Array.from(lines, (v) => Math.round(((v - lo) / (hi - lo)) * 255)))
   writeFileSync(out, bytes)
   const say = (v) => `${v.W}x${v.H}x${v.D}, ${(v.data.length / 2 ** 20).toFixed(1)} MB, ${v.grids.reduce((s, g) => s + g.wet.length, 0)} probes afloat`
-  console.log(`[bake-skyline] ${(bytes.length / 2 ** 20).toFixed(1)} MB in ${((performance.now() - t0) / 1000).toFixed(1)} s on ${threads} threads -> ${out}\n  near ${say(near)}\n  far ${say(far)}\n  ${n} trees, ${built.length} built things, snow line ${lo} to ${hi} m`)
+  console.log(`[bake-skyline] ${(bytes.length / 2 ** 20).toFixed(1)} MB in ${((performance.now() - t0) / 1000).toFixed(1)} s on ${threads} threads -> ${out}\n  near ${say(near)}\n  far ${say(far)}\n  ${Object.entries(counts).map(([name, n]) => `${n} ${name}`).join(', ')} (${((thingsAt - t0) / 1000).toFixed(1)} s), ${rooms.length} villages, snow line ${lo} to ${hi} m`)
 } else {
-  const { doc, ground, trees, starts, bx, bz, built } = workerData
-  const layers = Layers.deserialize(doc), field = islandHeight(await openShipped(), layers), biome = new BiomeField({ seed: SEED, ground: field })
-  const { altLo, altSpan } = field.bands, GREEN = [0.45, 0.92, 0.45], SNOW_ALBEDO = 0.65
+  const { doc, ground, things } = workerData
+  const layers = Layers.deserialize(doc), field = islandHeight(await openShipped(), layers)
+  const ISLAND = { layers, field, heightAt: (x, z) => field.heightAt(x, z), biome: new BiomeField({ seed: SEED, ground: field }), things }
+  const GREEN = [0.45, 0.92, 0.45], SNOW_ALBEDO = 0.65
 
   /** The ground's drawn colour at (x, z): terrain-material.js's plain ground. `bare` leaves out its snow and `trees` (0..1) lays on the forest's far tint. */
-  const albedoAt = (x, z, h, bare, tint, out) => {
+  const albedoAt = ({ layers, field, biome }, x, z, h, bare, tint, out) => {
     const tan = Math.hypot(field.heightAt(x + 2, z, 4) - field.heightAt(x - 2, z, 4), field.heightAt(x, z + 2, 4) - field.heightAt(x, z - 2, 4)) / 4
     const line = field.snowLineAt(x, z)
-    shade(h, 1 / Math.hypot(tan, 1), bare ? 1e6 : line, layers.snow.band, layers.dirtAt(x, z), layers.shoreAt(x, z, h), altLo, altSpan, x, z, out, 0)
+    shade(h, 1 / Math.hypot(tan, 1), bare ? 1e6 : line, layers.snow.band, layers.dirtAt(x, z), layers.shoreAt(x, z, h), field.bands.altLo, field.bands.altSpan, x, z, out, 0)
     const green = smoothstep(0.004, 0.03, out[1] - Math.max(out[0], out[2])) * PLAIN_GRASS_TONE, snow = smoothstep(0.3, 0.6, out[2])
     const forest = tint * forestKeepAt(h, tan, h - line, biome, x, z)
     for (let k = 0; k < 3; k++) {
@@ -201,59 +176,72 @@ if (isMainThread) {
   const byte = (v) => Math.max(0, Math.min(255, Math.round(v * 255)))
   const setups = Object.fromEntries(Object.entries(LAYERS).map(([name, L]) => {
     const steps = stepsOf(L)
-    return [name, { ...L, far: name === 'far', data: workerData[name], steps, dirs: Array.from({ length: L.az }, (_, a) => diamondDir((a + 0.5) / L.az)), top: new Float64Array(L.az), dist: new Float64Array(L.az), sum: new Float64Array(L.az * 4), ridge: new Float32Array(L.az * (steps.length + 1)) }]
+    return [name, { ...L, far: name === 'far', steps, dirs: Array.from({ length: L.az }, (_, a) => diamondDir((a + 0.5) / L.az)), top: new Float64Array(L.az), dist: new Float64Array(L.az), sum: new Float64Array(L.az * 4) }]
   }))
   const c = [0, 0, 0]
+  let order = new Float64Array(4096)
 
-  function probe({ az, from, to, grow, far, data, steps, dirs, top, dist, sum, ridge }, W, H, y, [i, j, x, z]) {
-    const eye = y + EYE, S = steps.length + 1
+  /** One probe afloat at (x, y, z) in `world`, into texel (i, j) of the W x H volume `data`. */
+  function probe({ az, from, to, grow, far, steps, dirs, top, dist, sum }, world, data, W, H, [i, j, x, y, z]) {
+    const eye = y + EYE
     top.fill(0)
     dist.fill(0)
     sum.fill(0)
-    // What a direction holds is the mean of all it passes on the way up, each weighted by the slice of view it fills.
-    const add = (a, w, r, g, b, d) => { dist[a] += d * w; sum[a * 4] += r * w; sum[a * 4 + 1] += g * w; sum[a * 4 + 2] += b * w; sum[a * 4 + 3] += w }
-    for (let a = 0; a < az; a++) {
-      const [dx, dz] = dirs[a]
-      for (let s = 0; s < steps.length; s++) {
-        const r = steps[s], px = x + dx * r, pz = z + dz * r
-        ridge[a * S + s] = top[a]
-        const h = far ? roughAt(px, pz) : field.heightAt(px, pz), e = (h - eye) / r
-        if (e <= top[a]) continue
-        if (far) {
-          const o = (Math.round((pz - z0) / pitch) * nx + Math.round((px - x0) / pitch)) * 4
-          add(a, e - top[a], ground[o + 1], ground[o + 2], ground[o + 3], r)
-        } else {
-          albedoAt(px, pz, h, false, smoothstep(FOREST_TINT_NEAR, FOREST_TINT_FAR, r), c)
-          add(a, e - top[a], ...c, r)
-        }
-        top[a] = e
+    const { list, starts, reaches, bx, bz } = world.things, which = far ? 0 : 1, least = far ? from : 2
+    // The things in view, nearest first: each number holds the distance in centimetres over the row.
+    let n = 0
+    for (let b = 0; b < bx * bz; b++) {
+      const u = world.things.x0 + (b % bx) * BUCKET, v = world.things.z0 + Math.floor(b / bx) * BUCKET
+      if (Math.hypot(Math.max(u - x, 0, x - u - BUCKET), Math.max(v - z, 0, z - v - BUCKET)) > Math.min(reaches[b * 2 + which], to)) continue
+      for (let k = starts[b]; k < starts[b + 1]; k++) {
+        const r = Math.hypot(list[k * STRIDE] - x, list[k * STRIDE + 1] - z)
+        if (r < least || r > to || r >= list[k * STRIDE + 9 + which]) continue
+        if (n === order.length) { const more = new Float64Array(n * 2); more.set(order); order = more }
+        order[n++] = Math.round(r * 100) * 2 ** 20 + k
       }
-      ridge[a * S + S - 1] = top[a]
     }
-    const splat = (tx, tz, ty, half, tall, spike, cr, cg, cb) => {
-      const ex = tx - x, ez = tz - z, r = Math.hypot(ex, ez)
-      if (r < (far ? from : 2) || r > to) return
+    order.subarray(0, n).sort()
+
+    // What a direction holds is the mean of all it passes on the way out, each weighted by the slice of view it shows over what stands before it.
+    const rise = (a, e, r, g, b, d) => {
+      const w = e - top[a]
+      top[a] = e
+      dist[a] += d * w
+      sum[a * 4] += r * w
+      sum[a * 4 + 1] += g * w
+      sum[a * 4 + 2] += b * w
+      sum[a * 4 + 3] += w
+    }
+    const splat = (o) => {
+      const ex = list[o] - x, ez = list[o + 1] - z, r = Math.hypot(ex, ez), half = list[o + 3], base = list[o + 2] - eye, tall = list[o + 4], spike = list[o + 5]
       const mid = diamondOf(ex, ez) * az - 0.5, w = Math.ceil((half / r) * az * 0.25) + 1
       // At least a direction's own width, or a far tree falls between two of them and vanishes.
-      const cover = Math.max(half, (r * 2.6) / az), s = Math.max(0, Math.floor(Math.log(r / from) / Math.log(grow)))
+      const cover = Math.max(half, (r * 2.6) / az)
       for (let k = Math.floor(mid) - w; k <= Math.ceil(mid) + w; k++) {
         const a = ((k % az) + az) % az, side = Math.abs(ex * dirs[a][1] - ez * dirs[a][0])
         if (side > cover || ex * dirs[a][0] + ez * dirs[a][1] < 0) continue
-        // Only what clears the ground in front of it is seen.
-        const e = (ty + tall * (1 - spike * (side / cover)) - eye) / r, shown = e - ridge[a * S + s]
-        if (shown <= 0) continue
-        add(a, Math.min(tall / r, shown) * 1.3, cr, cg, cb, r)
-        if (e > top[a]) top[a] = e
+        const e = (base + tall * (1 - spike * (side / cover))) / r
+        if (e > top[a]) rise(a, e, list[o + 6], list[o + 7], list[o + 8], r)
       }
     }
-    const reach = far ? TREE_REACH : to + BUCKET / 2, half = SPIRE.half
-    const u0 = Math.max(0, Math.floor((x - reach - x0) / BUCKET)), u1 = Math.min(bx - 1, Math.floor((x + reach - x0) / BUCKET))
-    const v0 = Math.max(0, Math.floor((z - reach - z0) / BUCKET)), v1 = Math.min(bz - 1, Math.floor((z + reach - z0) / BUCKET))
-    for (let v = v0; v <= v1; v++) for (let t = starts[v * bx + u0] ?? 0, end = u1 < u0 ? 0 : starts[v * bx + u1 + 1]; t < end; t++) {
-      const o = t * 4, tall = trees[o + 3]
-      if ((trees[o] - x) ** 2 + (trees[o + 1] - z) ** 2 < reach * reach) splat(trees[o], trees[o + 1], trees[o + 2], tall * half, tall, SPIRE.spike, ...FOREST_TINT)
+    let next = 0
+    for (let s = 0; s <= steps.length; s++) {
+      const r = s < steps.length ? steps[s] : Infinity
+      for (; next < n && order[next] < r * 100 * 2 ** 20; next++) splat((order[next] % 2 ** 20) * STRIDE)
+      if (r === Infinity) break
+      for (let a = 0; a < az; a++) {
+        const px = x + dirs[a][0] * r, pz = z + dirs[a][1] * r
+        const h = far ? roughAt(px, pz) : world.heightAt(px, pz), e = (h - eye) / r
+        if (e <= top[a]) continue
+        if (far) {
+          const o = (Math.round((pz - z0) / pitch) * nx + Math.round((px - x0) / pitch)) * 4
+          rise(a, e, ground[o + 1], ground[o + 2], ground[o + 3], r)
+        } else {
+          albedoAt(world, px, pz, h, false, smoothstep(FOREST_TINT_NEAR, FOREST_TINT_FAR, r), c)
+          rise(a, e, ...c, r)
+        }
+      }
     }
-    for (const b of built) if (Math.hypot(b[0] - x, b[1] - z) < BUILT_REACH) splat(...b)
     for (let a = 0; a < az; a++) {
       const o = ((a * H + j) * W + i) * 4, n = sum[a * 4 + 3]
       const [r, g, b] = n ? [sum[a * 4] / n, sum[a * 4 + 1] / n, sum[a * 4 + 2] / n] : FOREST_TINT
@@ -264,17 +252,39 @@ if (isMainThread) {
     }
   }
 
+  /** A leafkin village's sheet: a probe on the water nearest each point of a grid over its pond and streams, and the stone round it all as the far layer's every direction. */
+  function village(key) {
+    const g = villageGround(key), { layers, field, room, heightAt } = g, { at, stone, away } = villageThings(key, g), { r } = room.ground.bounds
+    const world = { layers, field, heightAt, biome: villageBiome(SEED, room.clearing, layers.paths), things: bucketed(at, -r, -r, 1, 1) }
+    const lakes = [...layers.lakes.lakes.values()], afloat = []
+    if (lakes.length !== 1) throw new Error(`bake-skyline: ${key} has ${lakes.length} ponds`)
+    for (let z = -r; z <= r; z++) for (let x = -r; x <= r; x++) { const y = layers.waterLevelAt(x, z); if (y !== null && heightAt(x, z) > -100 && heightAt(x, z) < y) afloat.push([x, y, z]) }
+    const span = (c) => afloat.reduce(([lo, hi], p) => [Math.min(lo, p[c]), Math.max(hi, p[c])], [Infinity, -Infinity])
+    const [x0, x1] = span(0), [z0, z1] = span(2), nx = Math.ceil((x1 - x0) / VILLAGE) + 1, nz = Math.ceil((z1 - z0) / VILLAGE) + 1
+    const near = new Uint8Array(nx * nz * LAYERS.near.az * 4), wet = []
+    for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
+      const gx = x0 + ((x1 - x0) * i) / (nx - 1), gz = z0 + ((z1 - z0) * j) / (nz - 1), off = (p) => Math.hypot(p[0] - gx, p[2] - gz)
+      const best = afloat.reduce((a, b) => (off(b) < off(a) ? b : a))
+      if (off(best) > VILLAGE * 0.7) continue
+      wet.push([i, j])
+      probe(setups.near, world, near, nx, nz, [i, j, ...best])
+    }
+    return { village: key, key: sheetKey(lakes[0]), box: { x0, x1, z0, z1 }, nx, nz, wet, near, far: Uint8Array.of(byte(Math.sqrt(stone[0])), byte(Math.sqrt(stone[1])), byte(Math.sqrt(away / FAR_REACH)), 255) }
+  }
+
   parentPort.on('message', (job) => {
+    let answer = null
     if (job.rows) {
       for (let j = job.rows[0]; j < job.rows[1]; j++) for (let i = 0; i < nx; i++) {
         const o = (j * nx + i) * 4, x = x0 + i * pitch, z = z0 + j * pitch, h = field.heightAt(x, z, pitch)
         ground[o] = h
         if (h < 0) continue
-        albedoAt(x, z, h, true, 1, c)
+        albedoAt(ISLAND, x, z, h, true, 1, c)
         ground.set(c, o + 1)
       }
-    } else for (const p of job.probes) probe(setups[job.layer], job.W, job.H, job.y, p)
-    parentPort.postMessage(null)
+    } else if (job.village) answer = village(job.village)
+    else for (const p of job.probes) probe(setups[job.layer], ISLAND, job.data, job.W, job.H, p)
+    parentPort.postMessage(answer)
   })
 }
 

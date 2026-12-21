@@ -11,7 +11,10 @@
 // One that does not trust the players (trust.js), awake and not eating, cowers
 // facing her, whimpering, while she stands within COWER_M; a mushroom in her
 // hand draws it to her round the ring instead, and held over it is taken and
-// trusted as the glade's are (villagers.js `court`).
+// trusted as the glade's are (villagers.js `court`). Her other things go the
+// same way (leafkin-gifts.js): what tempts a shy one draws it, a frightening
+// one it looks at and runs from, and what is held to one HANDOVER.holdS it
+// takes, to eat, hold up to the others in, swap, wear, spit out or fling.
 // ---------------------------------------------------------------------------
 
 import THREE from '../../three-instance.js'
@@ -21,6 +24,9 @@ import { CARRIERS } from '../hands.js'
 import { CARRY_SPAN } from './leafkin.js'
 import { makePuppetMaterials } from './puppet.js'
 import { makePuppet } from './baked-puppet.js'
+import { HANDOVER } from './handovers.js'
+import { idOf, idParts } from './beast-gifts.js'
+import { LEAFKIN_GIFTS, LOOK_AT, LeafkinHands, SPIT_AT, actFor, leafkinSees, tempts, wins } from './leafkin-gifts.js'
 import { BECKONS, CALM_S, COURT_STOP_M, FUSS_S, LURE_M, OFFER_M, OFFER_UP, PACE, REPLAN_M, SIT, SIT_CUT, SIZE_M, SIZE_VAR, TALKS, gripAt, pickIndoors } from './villagers.js'
 
 // The house's own leafkin, beyond its villagers indoors: up to this many, trusted under ids from HOMEBODY_ID (trust.js keeps ids under 256).
@@ -35,6 +41,10 @@ const SHY_M = 3
 // Seconds from one cowering whimper's start to the next: the 3.6 s clip, then 2-10 s quiet.
 export const COWER_WHIMPER_S = [5.6, 13.6]
 // The lie clip's hold between its lying back and its sitting up (tools/creatures/anim/clips/human/lie.json), and how far it shuffles up the bed as it lies.
+// Seconds the walk toward a frightening thing lasts, before one frightened is so again, and one waits on a thing no longer held to it.
+const DARE_S = 1.2
+const SPOOKED_S = 10
+const WAIT_S = 1
 const LIE_CUT = [1.7, 3.7]
 const LIE_SLIDE = 0.4
 // Seconds each activity holds, and how likely each is picked.
@@ -65,8 +75,9 @@ export class Residents {
    * @param who      the villagers indoors, `[{ id, size, pace, feast }]`; the homebodies are rolled here
    * @param seed     the village's seed
    * @param hands    hands.js, and the mushrooms layer its feasts hold, both or neither
+   * @param take     with `trade` and `bite`, for the things handed them, as Villagers has them; all or none
    */
-  constructor(scene, room, { asset, plain, patch, sitY, who, seed, ox, oy, oz, hands = null, mushrooms = null, hour = () => 12 }) {
+  constructor(scene, room, { asset, plain, patch, sitY, who, seed, ox, oy, oz, hands = null, mushrooms = null, hour = () => 12, take = null, trade = null, bite = null }) {
     if (!asset || !(sitY > 0)) throw new Error('Residents: need the villagers\' loaded asset and its seated height')
     if ((hands === null) !== (mushrooms === null)) throw new Error('Residents: hands and mushrooms come together')
     this.hands = hands
@@ -80,6 +91,9 @@ export class Residents {
     this.group = new THREE.Group()
     this.group.position.set(ox, oy, oz)
     scene.add(this.group)
+    this.take = take
+    this.trade = trade
+    this.fists = take === null ? null : new LeafkinHands({ hands, asset, bite, origin: this.group.position })
     this.plain = plain
     this.patch = patch
     this.fades = []
@@ -121,6 +135,8 @@ export class Residents {
       id, size, pace, k: size / this.asset.height, puppet, x: d.x, z: d.z, y: 0, heading: Math.PI / 2, level: 0,
       state: 'walk', spot: null, phase: '', hold: 0, clip: 'idle', from: -1, cue: 0, left: 0, route: [], slide: 0, on: 0, partner: null, feast, carrier: null,
       calm: 0, voice: 0, hx: 0, hz: 0, wary: false, planX: 0, planZ: 0, her: null,
+      // What it was handed, `{ id, act, t }` with t the seconds since, or null; what is held to it, `{ lure, t }`; seconds till it can be spooked again; and whether it runs.
+      gift: null, offer: null, spooked: 0, haste: false,
       pose: { x: this.group.position.x + d.x, y: this.group.position.y, z: this.group.position.z + d.z },
       mutter: between(this.rand, MUTTER_S), body: { x: 0, y: 0, z: 0, size, speed: 0, clip: 'walk', cycle: this.durations.walk / pace },
     }
@@ -181,6 +197,7 @@ export class Residents {
 
   /** Off its spot and out of its talk. */
   _drop(r) {
+    r.haste = false
     if (r.partner) { r.partner.partner = null; r.partner = null }
     this._release(r)
   }
@@ -307,7 +324,7 @@ export class Residents {
   /** Who she can talk with: anyone awake, staying, and stood on her floor, not on the stair. */
   talkers(into) {
     for (const r of this.all) {
-      if (r.state === 'leave' || r.state === 'gone' || r.phase === 'lie' || r.phase === 'sleep' || r.phase === 'rise') continue
+      if (r.state === 'leave' || r.state === 'gone' || this._rapt(r) || r.phase === 'lie' || r.phase === 'sleep' || r.phase === 'rise') continue
       if (r.level === this.herLevel && Math.abs(r.y - (r.level === 1 ? this.room.loft.y : 0)) < 0.05) into.push(r)
     }
     return into
@@ -361,12 +378,149 @@ export class Residents {
 
   _leave(r) {
     r.her = null
+    r.haste = false
+    this._part(r, 'gone')
     r.feast = false
     if (r.state === 'act' && (r.phase === 'hold' || r.phase === 'sleep')) r.hold = 0
     this._release(r)
     const d = this.room.doorIn
     this._goTo(r, { kind: 'wander', x: d.x, z: d.z, lookX: -1, lookZ: 0, level: 0 }, false)
     r.state = 'leave'
+  }
+
+  /** Busy with a thing handed to it, or held out. */
+  _rapt(r) { return r.state === 'gift' || r.state === 'spook' || r.state === 'crowd' }
+
+  /** Its handed thing out of its hands, if it has one (LeafkinHands.end). */
+  _part(r, how, v) {
+    if (r.gift === null) return
+    this.fists.end(r.gift.id, how, true, v)
+    r.gift = null
+  }
+
+  /** Still, where it stands, in `state`. */
+  _halt(r, state, phase, clip) {
+    this._drop(r)
+    r.state = state
+    r.phase = phase
+    r.route = []
+    this._play(r, clip, clip === 'idle' ? Infinity : this.durations[clip] / r.pace)
+  }
+
+  /** On its feet and awake, with an arm for a thing. */
+  _handable(r) {
+    return r.gift === null && !r.feast && (r.state === 'walk' || r.state === 'court' || (r.state === 'gift' && r.phase === 'notice') || (r.state === 'act' && (r.phase === 'stand' || r.phase === 'busy' || r.phase === 'talk')))
+  }
+
+  /** What of `goods`, `{ lure, cls }`, is held to it: noticed, then its. True while one is. */
+  _offered(r, goods, trusted, dt) {
+    const g = goods.find(({ lure, cls }) => (trusted || (tempts(cls) && r.state === 'court')) && this._handable(r) && this._under(r, lure))
+    if (g === undefined) { r.offer = null; return false }
+    if (r.offer?.lure !== g.lure) r.offer = { lure: g.lure, t: 0 }
+    r.offer.t += dt
+    if (r.offer.t >= LEAFKIN_GIFTS.noticeS && r.state !== 'court' && r.state !== 'gift') this._halt(r, 'gift', 'notice', 'idle')
+    r.hold = WAIT_S
+    if (r.offer.t < HANDOVER.holdS) return true
+    r.offer = null
+    goods.splice(goods.indexOf(g), 1)
+    const given = this.take(g.lure)
+    // Something else had it out of her hand this frame.
+    if (given === null) return true
+    const act = actFor(g.cls, this.rand())
+    this._halt(r, 'gift', 'take', act === 'eat' || act === 'nibble' ? 'munch' : 'take')
+    if (act === 'nibble') r.left = SPIT_AT / r.pace
+    if (act === 'fling') r.left = LOOK_AT / r.pace
+    r.gift = { id: this.fists.take(given), act, t: 0 }
+    r.calm = CALM_S
+    if (wins(g.cls)) this.won.push(r.id)
+    return true
+  }
+
+  /** `gift`'s phases, as Villagers._tickGift has them; `notice` is her thing held to it, not yet its. */
+  _stepGift(r, dt) {
+    this._face(r, r.hx, r.hz, dt)
+    r.left -= dt
+    if (r.phase === 'notice') {
+      if ((r.hold -= dt) <= 0) this._choose(r, false)
+      return
+    }
+    if (r.phase === 'show' && (r.voice -= dt) <= 0) { r.voice = between(this.rand, FUSS_S); this._chatter(r) }
+    if (r.left > 0) return
+    const then = (phase, clip) => { r.phase = phase; this._play(r, clip, this.durations[clip] / r.pace) }
+    if (r.phase === 'take') {
+      const { act } = r.gift
+      // A heading here looks along (sin h, cos h).
+      const at = (turn, v, up) => [Math.sin(r.heading + turn) * v, up, Math.cos(r.heading + turn) * v]
+      if (act === 'eat') { this._part(r, 'gone'); this._say(r, 'leafkinSqueal'); then('done', 'talk-nod') }
+      else if (act === 'nibble') { this._part(r, 'fall', at(0, LEAFKIN_GIFTS.spitV, LEAFKIN_GIFTS.spitV)); this._say(r, 'leafkinWhimper'); then('done', 'recoil') }
+      else if (act === 'fling') { this._part(r, 'fall', at(1.2, LEAFKIN_GIFTS.flingV, LEAFKIN_GIFTS.flingUp)); this._say(r, 'leafkinScream'); then('flung', 'recoil') }
+      else if (act === 'wear') { this._say(r, 'leafkinSqueal'); then('done', 'wave') }
+      else if (act === 'swap') then('think', 'talk-shrug')
+      else if (act === 'boast') {
+        this._say(r, 'leafkinSqueal')
+        r.phase = 'show'
+        this._play(r, 'boast', between(this.rand, LEAFKIN_GIFTS.showS))
+        for (const o of this.all) if (o !== r && o.level === r.level && o.her === null && (this.free(o) || o.state === 'walk') && !o.feast) { this._halt(o, 'crowd', '', 'idle'); o.crowd = r; o.voice = between(this.rand, [0.3, 1.5]) }
+      } else throw new Error(`Residents: no act ${act}`)
+      return
+    }
+    if (r.phase === 'think') {
+      const id = idOf(hash32(...idParts(r.gift.id), 1), 0), p = r.pose
+      this._part(r, 'gone')
+      this.fists.make(id, this.trade(this.rand()), p.x, p.y + r.size * 0.35, p.z)
+      r.gift = { id, act: 'trade', t: 0 }
+      r.phase = 'offer'
+      this._chatter(r)
+      this._play(r, 'offer', LEAFKIN_GIFTS.offerS)
+      return
+    }
+    if (r.phase === 'offer') { this._part(r, 'fall'); then('done', 'talk-shrug'); return }
+    if (r.phase === 'show') this._part(r, 'gone')
+    if (r.phase === 'flung' || r.phase === 'sulk') this._bolt(r)
+    else this._choose(r, false)
+  }
+
+  /** Its look at a frightening thing over, a few steps toward her where there is room for them; those over, away. */
+  _dare(r) {
+    if (r.phase === 'look' && this.herLevel === 0 && r.level === 0 && Math.hypot(r.x - r.hx, r.z - r.hz) > COURT_STOP_M + 0.5) {
+      this._toHer(r, COURT_STOP_M)
+      r.state = 'spook'
+      r.phase = 'dare'
+      r.hold = DARE_S
+    } else { r.route = []; this._bolt(r) }
+  }
+
+  /** Off somewhere else at a run, whimpering. */
+  _bolt(r) {
+    this._say(r, 'leafkinWhimper')
+    r.spooked = SPOOKED_S
+    r.wary = true
+    this._choose(r, false)
+    if (r.state !== 'walk') return
+    r.haste = true
+    this._play(r, 'run', Infinity)
+  }
+
+  _chatter(r) { this._say(r, `leafkinChatter${1 + Math.floor(this.rand() * CHATTERS)}`) }
+
+  _face(r, x, z, dt) {
+    const want = Math.atan2(x - r.x, z - r.z)
+    r.heading += Math.atan2(Math.sin(want - r.heading), Math.cos(want - r.heading)) * Math.min(1, TURN_RATE * dt)
+  }
+
+  /** Its handed thing this frame, where its body is drawn; one taken out of its fist it takes hard, unless it was its own to give. */
+  _pose(r, dt) {
+    const g = r.gift
+    g.t += dt
+    if (this.fists.state(g.id) === 'held') {
+      this.fists.pose(g.id, { x: r.pose.x, y: r.pose.y, z: r.pose.z, heading: r.heading - Math.PI / 2, size: r.size }, r.puppet, g.t * r.pace, g.act)
+      return
+    }
+    const fair = g.act === 'trade'
+    this._part(r, 'gone')
+    if (r.state === 'leave' || r.state === 'gone' || r.her !== null) return
+    this._halt(r, 'gift', fair ? 'done' : 'sulk', fair ? 'talk-nod' : 'recoil')
+    this._say(r, fair ? 'leafkinSqueal' : 'leafkinWhimper')
   }
 
   /**
@@ -379,11 +533,17 @@ export class Residents {
     const fx = feet.x - g.x, fy = feet.y - g.y, fz = feet.z - g.z
     const herLevel = this.herLevel = this.room.loft && fy > this.room.loft.y / 2 ? 1 : 0
     const held = this.hands === null ? [] : lures.filter((l) => l.by === null && l.kind === 'mushroom')
+    const goods = []
+    if (this.fists !== null) for (const lure of lures) {
+      const cls = lure.by === null ? leafkinSees(lure.kind) : null
+      if (cls !== null) goods.push({ lure, cls })
+    }
     for (const r of this.all) {
       r.calm = Math.max(0, r.calm - dt)
+      r.spooked = Math.max(0, r.spooked - dt)
       r.hx = fx; r.hz = fz
       r.wary = !trusts(r.id)
-      if (r.her !== null) continue
+      if (r.her !== null || this._offered(r, goods, !r.wary, dt) || this._rapt(r)) continue
       const fearing = r.state === 'cower' || r.state === 'court'
       if (trusts(r.id)) { if (fearing) this._choose(r, false); continue }
       const lure = r.state === 'court' ? held.find((l) => this._under(r, l)) : undefined
@@ -399,7 +559,12 @@ export class Residents {
       }
       if (r.feast || r.state === 'leave' || r.state === 'gone') continue
       const d = Math.hypot(r.x - fx, r.y - fy, r.z - fz)
-      const want = held.length > 0
+      if (r.spooked <= 0 && held.length === 0 && r.level === herLevel && d < LEAFKIN_GIFTS.spookM && (fearing || this.free(r) || r.state === 'walk') && goods.some((g) => g.cls === 'scary')) {
+        this._halt(r, 'spook', 'look', 'idle')
+        r.hold = LEAFKIN_GIFTS.lookS
+        continue
+      }
+      const want = held.length > 0 || goods.some((g) => tempts(g.cls))
         ? (d < LURE_M && r.level === 0 && herLevel === 0 ? 'court' : null)
         : r.calm <= 0 && d < (r.state === 'cower' ? COWER_OFF_M : COWER_M) ? 'cower' : null
       if (want === r.state) {
@@ -469,7 +634,7 @@ export class Residents {
     this._her(dt, feet, lures, trusts)
     for (const r of this.all.slice()) {
       this._step(r, dt)
-      if (r.state === 'gone' || r.state === 'cower' || r.state === 'court' || r.state === 'her' || r.phase === 'sleep' || r.phase === 'lie' || r.phase === 'rise') continue
+      if (r.state === 'gone' || r.state === 'cower' || r.state === 'court' || r.state === 'her' || this._rapt(r) || r.phase === 'sleep' || r.phase === 'lie' || r.phase === 'rise') continue
       r.mutter -= r.phase === 'talk' ? dt * 3 : dt
       if (r.mutter > 0) continue
       const eating = r.feast && r.phase === 'hold'
@@ -483,8 +648,8 @@ export class Residents {
   bodies(into) {
     const g = this.group.position
     for (const r of this.all) {
-      if (r.state !== 'walk' && r.state !== 'leave' && !((r.state === 'court' || r.state === 'her') && r.route.length > 0)) continue
-      Object.assign(r.body, { x: g.x + r.x, y: g.y + r.y, z: g.z + r.z, speed: this.asset.gait.walk * r.k * r.pace })
+      if (!this._afoot(r)) continue
+      Object.assign(r.body, { x: g.x + r.x, y: g.y + r.y, z: g.z + r.z, speed: this.asset.gait[r.haste ? 'run' : 'walk'] * r.k * r.pace })
       into.push(r.body)
     }
     return into
@@ -497,16 +662,23 @@ export class Residents {
     return into
   }
 
+  _afoot(r) {
+    return r.state === 'walk' || r.state === 'leave' || ((r.state === 'court' || r.state === 'her' || r.state === 'spook') && r.route.length > 0)
+  }
+
   _step(r, dt) {
-    if (r.state === 'walk' || r.state === 'leave' || ((r.state === 'court' || r.state === 'her') && r.route.length > 0)) {
+    if (r.state === 'spook' && (r.hold -= dt) <= 0) this._dare(r)
+    if (this._afoot(r)) {
       const p = r.route[0]
       const dx = p.x - r.x, dz = p.z - r.z, d = Math.hypot(dx, dz)
-      const v = this.asset.gait.walk * r.k * r.pace
+      const v = this.asset.gait[r.haste ? 'run' : 'walk'] * r.k * r.pace
       if (d <= Math.max(NEAR_M, v * dt)) {
         r.x = p.x; r.z = p.z; r.y = p.y
         r.route.shift()
         if (r.route.length === 0) {
+          r.haste = false
           if (r.state === 'leave') { r.puppet.show(-1, FADE_S); r.state = 'gone' }
+          else if (r.state === 'spook') this._play(r, 'idle', Infinity)
           else if (r.state === 'court') { r.phase = 'wait'; r.voice = 0.5; this._play(r, 'idle', Infinity) }
           else if (r.state === 'her') { r.her.at = 0; this._play(r, 'wave', this.durations.wave) }
           else { r.heading = this._stand(r, r.spot).heading; this._begin(r, false) }
@@ -531,6 +703,22 @@ export class Residents {
       else if (r.phase === 'lie') r.slide = LIE_SLIDE * t
       else if (r.phase === 'rise') r.slide = LIE_SLIDE * (1 - t)
       if (r.left <= 0) this._next(r)
+    } else if (r.state === 'gift') {
+      this._stepGift(r, dt)
+    } else if (r.state === 'crowd') {
+      const o = r.crowd
+      if (o.state !== 'gift' || o.phase !== 'show') { r.crowd = null; this._choose(r, false) } else {
+        this._face(r, o.x, o.z, dt)
+        if ((r.voice -= dt) <= 0) {
+          r.voice = between(this.rand, FUSS_S)
+          this._chatter(r)
+          const c = TALKS[Math.floor(this.rand() * TALKS.length)]
+          this._play(r, c, this.durations[c])
+        }
+        if ((r.left -= dt) <= 0) this._play(r, 'idle', Infinity)
+      }
+    } else if (r.state === 'spook') {
+      this._face(r, r.hx, r.hz, dt)
     } else if (r.state === 'cower' || r.state === 'court') {
       // Facing her: a cower whimpering (it stands still, so never panting), a court beckoning, chattering half the time.
       const want = Math.atan2(r.hx - r.x, r.hz - r.z)
@@ -597,6 +785,7 @@ export class Residents {
     r.pose.x = o.x + x; r.pose.y = o.y + y; r.pose.z = o.z + z
     if (p.baked) this.tint(r.pose.x, r.pose.y + r.size * CHEST, r.pose.z, p.tint)
     if (this.hands) this._carry(r)
+    if (r.gift !== null) this._pose(r, dt)
   }
 
   /** A feast's mushroom in its fist, the one its villager carried in (villagers.js _carry), until it is eaten. */
@@ -616,7 +805,7 @@ export class Residents {
   }
 
   dispose() {
-    for (const r of this.all) { r.carrier?.release(); r.puppet.release(); r.puppet.skeleton.dispose() }
+    for (const r of this.all) { this._part(r, 'gone'); r.carrier?.release(); r.puppet.release(); r.puppet.skeleton.dispose() }
     this.group.removeFromParent()
     for (const m of this.fades) m.dispose()
   }

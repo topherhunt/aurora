@@ -15,6 +15,9 @@
 // whimpering and panting, and none calms under thirty metres.
 
 import * as THREE from 'three'
+import { ACTS, leafkinSees } from '../src/v2/render/leafkin-gifts.js'
+import { ARM_CLIPS } from '../src/v2/render/arm-clips.js'
+import { idParts } from '../src/v2/render/beast-gifts.js'
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 
@@ -118,6 +121,8 @@ const biped = json.scenes[json.scene ?? 0].extras.biped
 // Where the stand-in's idle-sit holds its body over its own floor, as a fraction of its height: the shipped leafkin's seated underside (villagers.js seatY) measures 0.189. FOOT_M is how far a sitter's feet may then hang off the ground or sink into it -- the last centimetres a seated foot IK would take (design/30-leafkin.md).
 const SEAT = 0.19
 const FOOT_M = 0.06
+// arm-clips.js leafkinClips, for a body without its arms.
+const GIFT_CLIPS = [['take', ARM_CLIPS.take.s], ['munch', ARM_CLIPS.munch.s], ['boast', 1.6], ['offer', 3.2]]
 function makeAsset() {
   const root = new THREE.Bone()
   root.name = 'tripoRoot'
@@ -143,6 +148,15 @@ function makeAsset() {
     bones.push(hip, knee, foot)
     legs.push({ id: side, chain: [hip.name, knee.name, foot.name] })
   }
+  // The left forearm, held out, and the head: what a handed thing is posed on.
+  const left = biped.arms.find((a) => a.side === 1)
+  for (const [name, x, y, z] of [[left.elbow, 0.1, 0.05, -0.2], [left.chain.at(-1), 0.3, 0.1, -0.2], [biped.head.at(-1), 0, 0.25, 0]]) {
+    const b = new THREE.Bone()
+    b.name = THREE.PropertyBinding.sanitizeNodeName(name)
+    b.position.set(x, y, z)
+    spine.add(b)
+    bones.push(b)
+  }
   root.updateMatrixWorld(true)
   const skeleton = new THREE.Skeleton(bones, bones.map((b) => b.matrixWorld.clone().invert()))
   const tiers = Array.from({ length: LOD_TIERS }, (_, k) => {
@@ -161,6 +175,7 @@ function makeAsset() {
     if (a.name === 'idle-sit') tracks.push(new THREE.VectorKeyframeTrack('tripoRoot.position', [0, dur], [0, lift, 0, 0, lift, 0]))
     return new THREE.AnimationClip(a.name, dur, tracks)
   })
+  for (const [name, s] of GIFT_CLIPS) clips.push(new THREE.AnimationClip(name, s, [new THREE.QuaternionKeyframeTrack('Spine.quaternion', [0, s], [0, 0, 0, 1, 0, 0, 0, 1])]))
   return { root, skeleton, tiers, clips, map: null, extras: biped, ...biped, legs }
 }
 
@@ -179,6 +194,19 @@ function fakeHands() {
   h.held = []
   h.eaten = []
   h.eatLure = (lure) => { const i = h.held.indexOf(lure); if (i < 0) return false; h.held.splice(i, 1); h.eaten.push(lure); return true }
+  // Things handed over (hands.js entrust, letFall, lift, netLift), `tag` this client's name in the room or null alone.
+  h.n = 0
+  h.falls = []
+  h.gone = []
+  h.entrust = (slot, x, y, z, q, id = h.tag === null ? null : `${h.tag}-${(h.n++).toString(36)}`) => {
+    const item = { rec: { kind: slot.kind, size: 0.1, scale: [1, 1, 1] }, off: new THREE.Vector3(), r: 0.05, q: new THREE.Quaternion().copy(q), x, y, z, state: 'grip', netId: id }
+    h.loose.push(item)
+    if (id !== null) h.sent?.({ type: 'loose', id, kind: slot.kind, x, y, z })
+    return item
+  }
+  h.letFall = (item, mine, vx = 0, vy = 0, vz = 0) => { item.state = 'fall'; h.falls.push({ item, mine, v: [vx, vy, vz] }) }
+  h.netLift = (id) => { const i = h.loose.findIndex((o) => o.netId === id); if (i >= 0) h.gone.push(h.loose.splice(i, 1)[0]) }
+  h.take = (lure) => { const i = h.held.indexOf(lure); if (i < 0) return null; h.held.splice(i, 1); return { slot: { kind: lure.kind }, x: lure.x, y: lure.y, z: lure.z, q: new THREE.Quaternion() } }
   return h
 }
 const T0 = 1000
@@ -919,6 +947,192 @@ console.log('\nher mushroom, in the room')
   check(threw, 'an offer to a villager this village has not is refused')
 }
 
+// --- handing them things ---------------------------------------------------------------
+console.log('\nhanding them things')
+{
+  const makeG = (hands) => new Villagers(new THREE.Scene(), water, { walk, roads: room.doc.roads, doors, lake: room.lake, seats, seed: spec.seed, asset: makeAsset(), exit: room.exit, hands, mushrooms: { record: () => ({}) }, take: hands.take, trade: () => ({ kind: 'pebble' }), bite: () => { hands.bites = (hands.bites ?? 0) + 1 } })
+  // A village with one out on the road, and her a few metres off holding `kind`.
+  const scene = (kind, trusted = false) => {
+    const hands = fakeHands(), v = makeG(hands), trusts = () => trusted
+    let t = run(v, T0, 120, FAR)
+    let c = outFor(v, 3.6, 4.6)
+    for (let i = 0; c === undefined && i < 60; i++) { t = run(v, t, 5, FAR); c = outFor(v, 3.6, 4.6) }
+    const feet = standOff(v, c, 3.6, 4.6), lure = { kind, x: feet.x, y: feet.y + 1.1, z: feet.z, by: null }
+    hands.held.push(lure)
+    const w = { hands, v, c, feet, lure, t, sounds: [], states: [] }
+    // Held to it, `over`, from where it stands each frame.
+    w.go = (seconds, { over = false, at = feet, each = null } = {}) => {
+      w.t = run(v, w.t, seconds, at, () => {
+        for (const s of v.voices([])) w.sounds.push(s.sound)
+        const said = c.state === 'gift' ? `gift:${c.phase}` : c.state
+        if (w.states.at(-1) !== said) w.states.push(said)
+        if (over) { lure.x = c.pose.x; lure.y = c.pose.y + c.size * 0.7; lure.z = c.pose.z }
+        if (each) each()
+      }, 60, hands.held, trusts)
+    }
+    // `c` handed the thing for `act`, as _handOver would.
+    w.hand = (act) => {
+      const id = v.fists.take({ slot: { kind }, x: feet.x, y: feet.y + 1, z: feet.z, q: new THREE.Quaternion() }), tick = v.tick + 8
+      hands.held.length = 0
+      v.whose.set(id, { c, by: null, tick, had: false })
+      v._raise('gift', feet.x, feet.y, feet.z, [c.id], tick, [ACTS.indexOf(act), ...idParts(id)])
+      w.item = hands.loose.at(-1)
+      w.states.length = w.sounds.length = 0
+      return id
+    }
+    return w
+  }
+
+  check(['carrot', 'egg'].every((k) => leafkinSees(k) === 'food') && leafkinSees('ruby') === 'shiny' && leafkinSees('wreath') === 'wear' && leafkinSees('skull') === 'scary' && leafkinSees('flaregun') === 'scary' && leafkinSees('pebble') === 'junk' && leafkinSees('mushroom') === null && leafkinSees('hob') === null, 'a leafkin takes food, shinies, hats, horrors and junk for what they are')
+
+  for (const [kind, wonOver] of [['carrot', true], ['coin', true], ['pebble', false], ['wreath', false]]) {
+    const w = scene(kind)
+    w.go(20)
+    const came = w.c.state === 'court', still = w.hands.held.length === 1
+    w.go(1.5, { over: true })
+    const soon = w.hands.held.length === 1
+    w.go(1.2, { over: true })
+    check(came && still && soon && w.hands.held.length === 0 && w.c.state === 'gift' && w.v.stats.startles === 0, `a shy one creeps to a ${kind} and takes it once it is held to it 2 s`, `came ${came}, early ${!soon}, now ${w.c.state}`)
+    const won = w.v.befriended([])
+    check(won.includes(w.c.id) === wonOver, `a ${kind} ${wonOver ? 'wins it over' : 'does not win it over'}`, won.join())
+  }
+  {
+    const w = scene('sword')
+    const d0 = Math.hypot(w.c.x - w.feet.x, w.c.z - w.feet.z)
+    let near = d0
+    w.go(14, { each: () => { near = Math.min(near, Math.hypot(w.c.x - w.feet.x, w.c.z - w.feet.z)) } })
+    check(w.states.includes('spook') && w.states.includes('flee') && near < d0 - 0.4 && w.sounds.includes('leafkinWhimper') && w.hands.held.length === 1, 'a shy one looks at a sword, comes a few steps nearer, and runs off whimpering without it', `${w.states.join(' > ')}, ${d0.toFixed(1)} to ${near.toFixed(1)} m`)
+  }
+  {
+    const w = scene('skull', true)
+    w.go(0.2)
+    w.go(6, { over: true })
+    const flung = w.hands.falls[0]
+    check(w.hands.held.length === 0 && flung !== undefined && flung.mine && Math.hypot(...flung.v) > 3 && w.sounds.includes('leafkinScream') && w.v.befriended([]).length === 0, 'one that trusts her takes a skull, screams and flings it', `${w.states.join(' > ')}`)
+  }
+  {
+    const w = scene('carrot'), id = w.hand('eat')
+    w.go(2.6)
+    const shrunk = w.item.rec.scale[0], p = w.c.pose
+    const inFist = Math.hypot(w.item.x - p.x, w.item.z - p.z) < 0.5 && w.item.y > p.y
+    w.go(3)
+    check(shrunk < 1 && inFist && w.hands.bites >= 3 && w.hands.lifted.includes(w.item) && w.c.gift === null && !w.v.fists.live.has(id), 'food is bitten smaller in its fist, and gone', `scale ${shrunk}, bites ${w.hands.bites}`)
+  }
+  {
+    const w = scene('pebble')
+    w.hand('nibble')
+    w.go(4)
+    check(w.hands.loose.includes(w.item) && w.item.state === 'fall' && w.item.rec.scale[0] === 1 && w.hands.bites === 1, 'a pebble is bitten once and spat out whole')
+  }
+  {
+    const w = scene('wreath')
+    w.hand('wear')
+    w.go(9, { at: FAR })
+    const worn = w.c.gift?.act === 'wear' && w.item.y > w.c.pose.y + w.c.size * 0.6 && w.c.state !== 'gift'
+    // The wreath's mesh is a ring in its own XY plane.
+    const { q } = w.item, level = 2 * (q.y * q.z - q.x * q.w)
+    const stray = w.c.puppet === null ? Math.hypot(w.item.x - w.c.pose.x, w.item.z - w.c.pose.z) : Infinity
+    let hats = 0
+    w.go(400, { at: FAR, each: () => { if (w.c.gift !== null && !w.c.hidden) hats++ } })
+    check(worn && hats > 0 && w.hands.lifted.includes(w.item) && w.c.gift === null, 'a wreath goes on its head and about with it till it is home', `worn ${worn}, ${(hats / 60).toFixed(0)} s more`)
+    check(stray < 0.05, 'what it carries goes with it where it has no puppet', `${stray.toFixed(2)} m off`)
+    check(level > 0.99, 'a wreath lies level round its crown, not on edge', `its axis is ${level.toFixed(2)} upright`)
+  }
+  {
+    const w = scene('wreath')
+    w.hand('wear')
+    w.go(5, { at: FAR })
+    w.go(1, { at: { x: w.c.x + 1, y: w.c.y, z: w.c.z } })
+    check(w.item.state === 'fall' && w.c.state === 'flee', 'frightened, it drops what it wears')
+  }
+  {
+    const w = scene('ruby')
+    let crowd = 0, high = false
+    w.hand('boast')
+    w.go(16, { at: FAR, each: () => { crowd = Math.max(crowd, w.v.all.filter((o) => o.state === 'crowd').length); high ||= w.c.clip === 'boast' } })
+    check(high && crowd > 0 && w.states.includes('gift:show'), 'a ruby is run to another leafkin and held up to it', `${crowd} came, ${w.states.join(' > ')}`)
+    w.go(120, { at: FAR })
+    check(w.hands.lifted.includes(w.item) && w.v.all.every((o) => o.state !== 'crowd'), 'and is taken home, the crowd gone about its business')
+  }
+  {
+    const w = scene('stick')
+    w.hand('swap')
+    w.go(6)
+    const own = w.hands.loose.find((i) => i.rec.kind === 'pebble')
+    const out = own !== undefined && own.state === 'grip' && w.c.clip === 'offer' && w.hands.lifted.includes(w.item)
+    // Her hand on it.
+    w.hands.loose.splice(w.hands.loose.indexOf(own), 1)
+    w.go(1)
+    const pleased = w.c.phase === 'done' && w.c.gift === null && w.c.clip === 'talk-nod'
+    check(out && pleased, 'a swap puts its own pebble in its fist for her, and it nods when she takes it', `offered ${out}, pleased ${pleased}: ${w.states.join(' > ')}`)
+  }
+  {
+    const w = scene('stick')
+    w.hand('swap')
+    w.go(18)
+    const own = w.hands.loose.find((i) => i.rec.kind === 'pebble')
+    check(own?.state === 'fall' && w.c.gift === null, 'a swap she leaves is let fall')
+  }
+  {
+    const w = scene('ruby')
+    w.hand('boast')
+    w.go(1.2)
+    w.hands.loose.splice(w.hands.loose.indexOf(w.item), 1)
+    w.go(4)
+    check(w.states.includes('gift:sulk') && w.states.includes('flee') && w.sounds.includes('leafkinWhimper'), 'robbed of its ruby, it runs home whimpering', w.states.join(' > '))
+  }
+
+  // Two clients, the things loose in both: hers told `lag` s late, so B rolls back into every act.
+  for (const act of ['eat', 'boast', 'swap', 'wear', 'nibble', 'fling']) {
+    const ha = fakeHands(), hb = fakeHands()
+    ha.tag = 'aaaaaaaa'; hb.tag = 'bbbbbbbb'
+    const wire = []
+    let t = T0
+    ha.sent = (m) => wire.push({ at: t + 0.1, m })
+    const lift = ha.lift
+    ha.lift = (item) => { lift(item); wire.push({ at: t + 0.1, m: { type: 'lift', id: item.netId } }) }
+    const A = makeG(ha), B = makeG(hb)
+    B.keeps = () => false
+    const step = (seconds) => {
+      for (let i = 0; i < seconds * 60; i++) {
+        t += 1 / 60
+        A.update(FAR, FAR, t, 1 / 60); B.update(FAR, FAR, t, 1 / 60)
+        A.voices([]); B.voices([])
+        for (const a of A.pending([])) wire.push({ at: t + 0.6, a: [...a.slice(0, 8), 'a', ...a.slice(9)] })
+        for (let k = wire.length - 1; k >= 0; k--) {
+          if (wire[k].at > t) continue
+          const { a, m } = wire.splice(k, 1)[0]
+          if (a) B.apply(a)
+          else if (m.type === 'lift') hb.netLift(m.id)
+          else hb.loose.push({ rec: { kind: m.kind, size: 0.1, scale: [1, 1, 1] }, off: new THREE.Vector3(), r: 0.05, q: new THREE.Quaternion(), x: m.x, y: m.y, z: m.z, state: 'fall', netId: m.id })
+        }
+      }
+    }
+    step(120)
+    const c = outFor(A, 0, 50)
+    const id = A.fists.take({ slot: { kind: 'stick' }, x: c.x, y: c.y + 0.5, z: c.z, q: new THREE.Quaternion() }), tick = A.tick + 8
+    A.whose.set(id, { c, by: null, tick, had: false })
+    A._raise('gift', c.x + 1, c.y, c.z, [c.id], tick, [ACTS.indexOf(act), ...idParts(id)])
+    let apart = 0, saw = 0
+    for (let i = 0; i < 30; i++) {
+      step(1)
+      if (!sameState(A, B) || JSON.stringify(A.all.map((o) => o.gift && [o.gift.id, o.gift.act, o.gift.T])) !== JSON.stringify(B.all.map((o) => o.gift && [o.gift.id, o.gift.act, o.gift.T]))) apart++
+      const ia = ha.loose.find((o) => o.state === 'grip'), ib = hb.loose.find((o) => o.netId === ia?.netId)
+      if (ia && ib && ib.state === 'grip' && Math.hypot(ia.x - ib.x, ia.y - ib.y, ia.z - ib.z) < 0.05) saw++
+    }
+    const left = ha.loose.map((o) => o.netId).sort().join() === hb.loose.map((o) => o.netId).sort().join()
+    // B has yet to hear of the gift for the first second at most.
+    check(apart <= 1 && saw > 0 && left && ha.falls.every((f) => f.mine) && hb.falls.every((f) => !f.mine), `another client sees the same ${act}`, `apart ${apart} s, in the same fist ${saw} s, left alike ${left}, rewinds ${B.stats.rewinds}`)
+  }
+  {
+    const A = makeG(fakeHands())
+    run(A, T0, 1, FAR)
+    let threw = 0
+    for (const more of [[99, 1, 2], [0, 1.5, 2], [0, 1]]) try { A.apply([`${A.wire}zz:t1`, T0 + 1, 0, 0, 0, 0, 0, 'gift', 'a', 0, ...more]) } catch { threw++ }
+    check(threw === 3, 'a gift of no act or no thing is refused', `${threw}`)
+  }
+}
+
 // --- the room ------------------------------------------------------------------------
 console.log('\nthe room')
 {
@@ -1081,6 +1295,82 @@ console.log('\nat home')
   Object.assign(lure, { x: r.x, y: r.y + r.size * 0.5, z: r.z })
   run(wary, 1 / 60)
   check(wary.hands.eaten[0] === lure && wary.res.befriended([]).join() === '3' && wary.res.befriended([]).length === 0 && r.feast && r.state === 'walk', 'held over it, her mushroom is taken to eat, its taker named once by befriended')
+}
+
+// Her other things, held to one at home.
+{
+  const home = (trusts, kind, act = null) => {
+    // Rooms of other seeds until the act asked for comes up.
+    for (let seed = 1; seed < 30; seed++) {
+      const hands = fakeHands()
+      hands.carriers = CARRIERS
+      const room = rollInterior({ seed: spec.seed, index: 0, height: 5 })
+      const who = [{ id: 3, size: 1, pace: 1, feast: false }, { id: 4, size: 1, pace: 1, feast: false }]
+      const res = new Residents(new THREE.Scene(), room, { asset: makeAsset(), plain: makeSettledMaterial('villagers'), patch: () => {}, sitY: make().sitY, who, seed, ox: 0, oy: 0, oz: 0, hands, mushrooms: { record: () => ({}) }, take: hands.take, trade: () => ({ kind: 'stick' }), bite: () => {} })
+      const h = { res, hands, room, r: res.all.find((o) => o.id === 3), feet: null, heard: [], states: [], took: null, t: 0 }
+      const lure = { kind, by: null, x: 0, y: 0, z: 0 }
+      hands.held.push(lure)
+      h.step = (held, at) => {
+        const { r } = h
+        if (at) h.feet = at
+        else if (h.took === null) h.feet = { x: r.x + Math.sin(r.heading) * 1.2, y: r.y, z: r.z + Math.cos(r.heading) * 1.2 }
+        if (held) Object.assign(lure, { x: r.x, y: r.y + r.size * 0.5, z: r.z })
+        else Object.assign(lure, { x: h.feet.x, y: h.feet.y + 1, z: h.feet.z })
+        res.update(1 / 60, () => {}, h.feet, hands.held, trusts)
+        h.t += 1 / 60
+        for (const v of res.voices([])) h.heard.push(v.sound)
+        const s = r.state === 'gift' || r.state === 'spook' ? `${r.state}.${r.phase}` : r.state
+        if (h.states.at(-1) !== s) h.states.push(s)
+        if (r.gift !== null && h.took === null) h.took = { act: r.gift.act, t: h.t }
+      }
+      if (act === null) return h
+      for (let i = 0; i < 40 * 60 && h.took === null; i++) h.step(h.r.state === 'act' && ['stand', 'busy', 'talk'].includes(h.r.phase) || h.r.state === 'gift')
+      if (h.took?.act === act) return h
+    }
+    throw new Error(`no ${act} came up at home`)
+  }
+  const fond = () => true, wary = () => false
+  const rest = (h, s) => { for (let i = 0; i < s * 60; i++) h.step(false) }
+
+  const ate = home(fond, 'carrot', 'eat')
+  const inHand = ate.hands.loose.length
+  rest(ate, 5)
+  check(inHand === 1 && ate.hands.lifted.length === 1 && ate.hands.falls.length === 0 && ate.r.gift === null && ate.res.befriended([]).join() === '3', 'one at home handed food eats it, and trusts her for it', ate.states.join(' '))
+  const spat = home(fond, 'chalk', 'nibble')
+  rest(spat, 4)
+  check(spat.hands.falls.length === 1 && spat.hands.lifted.length === 0 && spat.res.befriended([]).length === 0, 'one handed what is no food may bite it and spit it out on the floor', spat.states.join(' '))
+  const flung = home(fond, 'bone', 'fling')
+  let ran = 0
+  for (let i = 0; i < 6 * 60; i++) { flung.step(false); if (flung.r.clip === 'run' && flung.res.bodies([]).includes(flung.r.body)) ran = Math.max(ran, flung.r.body.speed) }
+  check(flung.hands.falls.length === 1 && Math.hypot(...flung.hands.falls[0].v) > 2 && flung.heard.includes('leafkinScream') && ran > 0, 'one handed a bone screams, flings it and runs', flung.states.join(' '))
+  const boast = home(fond, 'coin', 'boast')
+  let crowd = 0
+  for (let i = 0; i < 12 * 60; i++) { boast.step(false); if (boast.r.phase === 'show') crowd = Math.max(crowd, boast.res.all.filter((o) => o.state === 'crowd').length) }
+  check(boast.states.includes('gift.show') && boast.res.all.every((o) => o.state !== 'crowd'), 'one handed a coin holds it up to whoever is on its floor, and they go back to their own', `${crowd} round it`)
+  const swap = home(fond, 'coin', 'swap')
+  rest(swap, 6)
+  const back = swap.hands.loose[0]
+  check(swap.r.phase === 'offer' && back?.rec.kind === 'stick' && swap.hands.lifted.length === 1, 'one may think it over and hold out something of its own', swap.states.join(' '))
+  swap.hands.loose.length = 0
+  rest(swap, 0.2)
+  check(swap.r.gift === null && !swap.states.includes('gift.sulk'), 'its own thing taken from its hand is no theft', swap.states.join(' '))
+  const hat = home(fond, 'wreath', 'wear')
+  rest(hat, 12)
+  check(hat.r.gift?.act === 'wear' && hat.r.state !== 'gift', 'a wreath goes on its head and about the house with it', hat.states.join(' '))
+  hat.hands.loose.length = 0
+  rest(hat, 0.2)
+  check(hat.r.gift === null && hat.states.includes('gift.sulk'), 'her snatching it back is taken hard', hat.states.at(-1))
+
+  const shy = home(wary, 'bone')
+  const across = () => shy.room.ringPts.reduce((a, p) => (Math.hypot(p.x - shy.r.x, p.z - shy.r.z) > Math.hypot(a.x - shy.r.x, a.z - shy.r.z) ? p : a))
+  let from = null, steps = 0, last = null
+  for (let i = 0; i < 120 * 60 && !(shy.states.includes('spook.dare') && shy.r.state !== 'spook'); i++) {
+    if (shy.r.state !== 'spook') { const p = across(); shy.at = { x: p.x, y: 0, z: p.z } }
+    shy.step(false, shy.at)
+    if (shy.r.phase === 'dare') { if (last !== null) steps += Math.hypot(shy.r.x - last.x, shy.r.z - last.z); last = { x: shy.r.x, z: shy.r.z } }
+    if (shy.r.state === 'spook') from = Math.hypot(shy.r.x - shy.at.x, shy.r.z - shy.at.z)
+  }
+  check(shy.states.includes('spook.look') && steps > 0.3 && from > 0.5 && shy.r.haste && shy.heard.includes('leafkinWhimper') && shy.hands.held.length === 1, 'a shy one looks at a bone, comes a few steps, and runs off whimpering', `${steps.toFixed(2)} m of steps, ${from.toFixed(1)} m short of her`)
 }
 
 checkChide()

@@ -71,11 +71,11 @@ export class Skyline {
     this.header = header
   }
 
-  /** Writes aSky (near x, y, far x, y) for `lake`'s vertices `from` to `to`. A lake moved or reshaped since the bake reflects no land. */
-  place(lake, position, aSky, from, to) {
-    const sheet = this.header.sheets[lake.id]
+  /** Writes aSky (near x, y, far x, y) for vertices `from` to `to` of `lake`, or of the leafkin village `village` whose pond it is. A lake moved or reshaped since the bake reflects no land. */
+  place(lake, position, aSky, from, to, village = null) {
+    const sheet = village === null ? this.header.sheets[lake.id] : this.header.villages[village]
     if (sheet === undefined || sheet.key !== sheetKey(lake)) {
-      console.warn(`[v2] lake ${lake.id} is not as the skyline was baked: it reflects no land`)
+      console.warn(`[v2] lake ${village === null ? '' : `${village} `}${lake.id} is not as the skyline was baked: it reflects no land`)
       aSky.fill(NO_SKYLINE, from * 4, to * 4)
       return
     }
@@ -86,8 +86,8 @@ export class Skyline {
     for (let i = from; i < to; i++) {
       const x = position[i * 3], z = position[i * 3 + 2]
       ;[sheet.near, sheet.far].forEach((t, k) => {
-        aSky[i * 4 + 2 * k] = x * t[0] + t[1]
-        aSky[i * 4 + 2 * k + 1] = z * t[2] + t[3]
+        aSky[i * 4 + 2 * k] = Math.min(Math.max(x * t[0] + t[1], t[4]), t[5])
+        aSky[i * 4 + 2 * k + 1] = Math.min(Math.max(z * t[2] + t[3], t[6]), t[7])
       })
     }
   }
@@ -117,9 +117,12 @@ export const SKYLINE_GLSL = /* glsl */ `
     near = textureLod( uSkyNear, vec3( uv.xy, az ), 0.0 );
     far = textureLod( uSkyFar, vec3( uv.zw, az ), 0.0 );
   }
-  // How far off the far land is, from its texel's blue, and how much of it is under snow at height y, that far along dir.
+  // The sine of elevation the far land rises to, from its texel's alpha. Full alpha is a village's stone, which closes overhead.
+  float skylineTop( float a ) { return a > 0.999 ? 2.0 : a * a; }
+  // How far off the far land is, from its texel's blue, and how much of it is under snow, that far along dir. Nearer than the far layer starts is a village's stone, which takes none.
   float skylineAway( float b ) { return ${FAR_REACH.toFixed(1)} * b * b; }
   float skylineSnow( vec3 dir, float away ) {
+    if ( away < 100.0 ) return 0.0;
     vec2 at = ( vWorldPos.xz + dir.xz * away ) * uSnowRange.z + 0.5;
     float line = mix( uSnowRange.x, uSnowRange.y, textureLod( uSnowLine, at, 0.0 ).r );
     return smoothstep( line - 25.0, line + 25.0, vWorldPos.y + dir.y * away );

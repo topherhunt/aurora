@@ -91,6 +91,8 @@ function villagerAsset() {
   root.updateMatrixWorld(true)
   const skeleton = new THREE.Skeleton(bones, bones.map((b) => b.matrixWorld.clone().invert()))
   const clips = standInClips(json, 'Spine')
+  // The arm clips leafkinClips adds to the rig's own.
+  for (const name of ['take', 'munch', 'boast', 'offer']) clips.push(new THREE.AnimationClip(name, 2, [new THREE.QuaternionKeyframeTrack('Spine.quaternion', [0, 2], [0, 0, 0, 1, 0, 0, 0, 1])]))
   const sit = clips.find((c) => c.name === 'idle-sit')
   sit.tracks.push(new THREE.VectorKeyframeTrack('tripoRoot.position', [0, sit.duration], [0, 0.19 * biped.height, 0, 0, 0.19 * biped.height, 0]))
   return { root, skeleton, tiers: boxTiers(biped.span, biped.height, biped.width), clips, map: null, extras: biped, ...biped, legs }

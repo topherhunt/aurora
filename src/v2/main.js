@@ -156,7 +156,7 @@ import { LAMP, Lamps, loadLampBank } from './render/lamps.js'
 import { Hearth } from './render/hearth.js'
 import { Stools } from './render/stools.js'
 import { Shell } from './render/shell.js'
-import { rollVillage, buildVillage, gardenSpots, plotsOccupy, roofFerns, weedGardens, WOOD } from './rooms/village.js'
+import { rollVillage, buildVillage, gardenSpots, plotsOccupy, roofFerns, villageBiome, weedGardens, WOOD } from './rooms/village.js'
 import { keyHash } from '../sim/score.js'
 import { loadCritterGlb, setTierTint } from './render/critters.js'
 import { eyeLift } from './render/tile-pool.js'
@@ -792,6 +792,7 @@ const worldProbe = new WorldProbe()
 // Its material reads the two probes' live cubes and is worn only while `bakedWater` is off (the `water trace`), the one time the probes capture. The world's water wears `mirrorWater`, which reflects the baked skyline (design/11-water.md) and shares these uniforms.
 const water = new Water(scene, { sky, lighting, probe, world: worldProbe })
 const skyline = new Skyline()
+let skylineLoad = null // its one load's promise, shared by every room with water the bake holds
 const mirrorWater = new MirrorWater({ water, skyline })
 // Both under the sky's clouds, by reference: the cloud that hides the sun hides the stars and the curtain behind it.
 const stars = new Stars(scene, { seed: SEED, pixelRatio: renderer.getPixelRatio(), clouds: sky.uniforms })
@@ -5619,7 +5620,7 @@ async function openHouse(e) {
   inner.flyThrough = true
   const home = villagers.graph.doorNodes[e.k]
   const who = villagers.all.filter((c) => c.home === home && c.state === 'inside').map((c) => ({ id: c.id, size: c.size, pace: c.pace, feast: c.feast }))
-  const residents = new Residents(scene, room, { asset: villagers.asset, plain: villagers.plain, patch: (m) => lighting.patch(m, { mode: 'vertex', cacheKey: 'v2-villagers' }), sitY: villagers.sitY, who, seed: villageSeed(), ox, oy, oz, hands, mushrooms, hour: () => clock.hour })
+  const residents = new Residents(scene, room, { asset: villagers.asset, plain: villagers.plain, patch: (m) => lighting.patch(m, { mode: 'vertex', cacheKey: 'v2-villagers' }), sitY: villagers.sitY, who, seed: villageSeed(), ox, oy, oz, hands, mushrooms, hour: () => clock.hour, ...leafkinHands })
   const rDoor = rAt(room.rs, Math.PI)
   indoors = { e, back: e.back, room, view, chest: null, residents, talk: { residents, t: null }, door: { x: ox - rDoor, y: oy, z: oz, nx: -1, nz: 0 }, outside: walk }
   if (sound) sound.setIndoors(true)
@@ -6365,6 +6366,25 @@ function takeHeld(lure) {
   }
   return given
 }
+/** What a leafkin gives back for a thing it was handed (render/leafkin-gifts.js), by `r` in [0, 1): a pebble, a stick or a mushroom. */
+function leafkinTrade(r) {
+  if (r < 0.4) return sticks.slot()
+  if (r < 0.7) return hands.pack(mushrooms.record(Math.floor(r * 1e6)))
+  const e = litter.pebbleExt, k = 0.07 / Math.max(e.width, e.height, e.depth)
+  return { kind: 'pebble', name: 'pebble', size: 0.07, color: [0.62, 0.6, 0.57], scale: [k, k, k], stowable: true, attrs: {} }
+}
+const leafkinHands = {
+  take: takeHeld,
+  trade: leafkinTrade,
+  bite: (x, y, z) => { if (ambience) sound.play('eat', { bus: 'near', rate: 1.3, gain: 0.5, at: heardAt({ x, y, z }) }) },
+}
+/** Whether this client settles what the player `by` (null for her) handed a leafkin: its own, or one whose giver has left, the lowest id left doing it. */
+function keepsGift(by) {
+  if (by === null || by === netplay.id) return true
+  if (netplay.peers.has(by)) return false
+  for (const id of netplay.peers.keys()) if (id < netplay.id) return false
+  return true
+}
 const feedChimeskink = (lure) => handGem(lure, 'chimeskink')
 const feedRumpus = (lure) => handGem(lure, 'rumpus')
 const feedBoneDrake = (lure) => handGem(lure, 'bone-drake')
@@ -6691,10 +6711,12 @@ async function buildRoom(room, at) {
     waterSurfaces = new WaterSurfaces({ water, layers, field: height, material: worldWater() })
     const built = waterSurfaces.rebuild(null, bakedShores)
     console.log(`[v2] water ${built.bodies} bodies, ${built.triangles} triangles; ${built.baked} lake shores baked, the rest traced live`)
-    if (!room.village) {
-      overworld = { island, height, layers, townPlan, roadPlan, caveSites, waterSurfaces }
-      const surfaces = waterSurfaces
-      if (room.id === 'overworld') skyline.load(SKYLINE_URL, uploadQuestTexture).then((worn) => { if (worn) surfaces.setSkyline(skyline) })
+    if (!room.village) overworld = { island, height, layers, townPlan, roadPlan, caveSites, waterSurfaces }
+    if (room.village || room.id === 'overworld') {
+      const surfaces = waterSurfaces, village = room.village ? cameInBy.key : null
+      skylineLoad ??= skyline.load(SKYLINE_URL, uploadQuestTexture)
+      // She may have left the room before it landed.
+      skylineLoad.then((worn) => { if (worn && surfaces.merged !== null) surfaces.setSkyline(skyline, village) })
     }
   }
 
@@ -7517,7 +7539,7 @@ async function buildRoom(room, at) {
     await bootStep('villagers')
     // Their seats: the hearth's stools, sat on facing the fire, and the scattered ones.
     const seats = [...hearth.stools.map((s) => ({ x: hearth.x + s.x, z: hearth.z + s.z, top: hearth.y + s.top, r: s.r, lookX: hearth.x, lookZ: hearth.z })), ...stools.seats()]
-    villagers = new Villagers(scene, waterSurfaces, { walk, roads: roomSpec.doc.roads, doors: roomProps.doors(), lake: roomSpec.lake, seats, seed: villageSeed(), exit: roomSpec.exit, hands, mushrooms, fire: { x: hearth.x, z: hearth.z }, hourAt: (s) => clock.hourAt(s) })
+    villagers = new Villagers(scene, waterSurfaces, { walk, roads: roomSpec.doc.roads, doors: roomProps.doors(), lake: roomSpec.lake, seats, seed: villageSeed(), exit: roomSpec.exit, hands, mushrooms, fire: { x: hearth.x, z: hearth.z }, hourAt: (s) => clock.hourAt(s), keeps: keepsGift, ...leafkinHands })
     for (const m of villagers.materials) lighting.patch(m, { mode: 'vertex', cacheKey: 'v2-villagers' })
     villagers.ready.then(() => console.log(`[v2] villagers ${villagers.all.length} over ${villagers.graph.nodes.length} road nodes`))
     creatureNet.add(villagers, ['vg'])
@@ -7655,20 +7677,6 @@ async function buildRoom(room, at) {
   // and a save to apply after this returns; a swap has nothing after it.
   if (build > 1) bootReport(room.id)
   return { spawn, fresh }
-}
-
-/** A village's wood (village.js WOOD): meadow in the clearing, full cover along the roads' verges and WOOD.cover between them. */
-function villageBiome(seed, clearing, paths) {
-  const { x, z, r } = clearing
-  return {
-    seed,
-    coverAt: (px, pz) => {
-      const dx = px - x, dz = pz - z
-      if (dx * dx + dz * dz < r * r) return 0
-      const road = paths.nearest(px, pz, 'road')
-      return road !== null && road.dist - road.halfWidth < WOOD.verge ? 1 : WOOD.cover
-    },
-  }
 }
 
 /**

@@ -1093,8 +1093,8 @@ export class Hands {
     this._letGo(item, { x, y, z })
   }
 
-  /** A packed slot into a creature's fist (beast-gifts.js) at (x, y, z), turned `q`: loose, so anyone may take it, and in state 'grip', posed by whoever holds it until letFall. */
-  entrust(slot, x, y, z, q) {
+  /** A packed slot into a creature's fist (beast-gifts.js) at (x, y, z), turned `q`: loose, so anyone may take it, and in state 'grip', posed by whoever holds it until letFall. `id` its room id where every client must know it beforehand. */
+  entrust(slot, x, y, z, q, id = this._looseId()) {
     const rec = this.dressed(slot)
     if (rec === null) throw new Error(`Hands.entrust: the ${slot.kind} has no asset yet`)
     const item = this._item(rec, this.byKind.get(slot.kind))
@@ -1102,19 +1102,19 @@ export class Hands {
     item.q.copy(q)
     item.state = 'grip'
     item.world = this.world
-    item.netId = this._looseId()
+    item.netId = id
     this.loose.push(item)
     this._capLoose(rec.kind)
     if (item.netId !== null) this._emit(this._looseEvent(item))
     return item
   }
 
-  /** An entrusted thing let fall from where it is; `mine` when this client settles it and tells the room. */
-  letFall(item, mine) {
+  /** An entrusted thing let fall from where it is, or thrown at (vx, vy, vz) m/s; `mine` when this client settles it and tells the room. */
+  letFall(item, mine, vx = 0, vy = 0, vz = 0) {
     item.state = 'fall'
     item.t = 0
     item.tried = false
-    item.vx = 0; item.vy = 0; item.vz = 0
+    item.vx = vx; item.vy = vy; item.vz = vz
     item.head = { x: item.x, y: item.y, z: item.z }
     item.mine = mine
     if (mine && item.netId !== null) this._emit(this._looseEvent(item))

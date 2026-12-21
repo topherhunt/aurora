@@ -4622,7 +4622,7 @@ export class Rocks {
 
     // A room (DESIGN.md §30) has no hollow bed: no village inside a village.
     const beds = hollows !== null ? BEDS : BEDS.filter((cfg) => !cfg.hollow)
-    // The world's own biome field, for the labyrinths and the castles. A room has neither: its forest is its own (main.js villageBiome).
+    // The world's own biome field, for the labyrinths and the castles. A room has neither: its forest is its own (village.js villageBiome).
     const biome = hollows !== null ? new BiomeField({ seed, ground: field }) : null
     // Every other bed keeps clear of the entrance boulders' ground: see HOLLOW_CLEAR_M.
     let hollow = null

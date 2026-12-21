@@ -63,7 +63,7 @@ import { keyHash } from '../src/sim/score.js'
 import { GEN_PROPS_DIR, readShippedAsset, readShippedLadder } from './lib/gen-prop-node.mjs'
 import {
   ARRIVE_M, CLEARING, CLEARING_RELIEF_M, DECOR, DROP, EXIT, FLOOR, GARDEN, GREAT_HUT, HER_SCALE, HUTS, JUNCTION_M, LAKE, LAMPS, OUTLYING, PAST, RIM_WOOD, RIVER, ROAD_GRADE, ROAD_WIDTH, STOOLS, STRAIGHT_M, TEXELS, TILE_TEXELS, WOOD,
-  buildVillage, closestNodes, gardenSpots, longestStraight, roadsCross, rollVillage, roofFerns, sharpestTurn, sinuosity, weedGardens,
+  buildVillage, closestNodes, gardenSpots, longestStraight, roadsCross, rollVillage, roofFerns, sharpestTurn, sinuosity, villageBiome, weedGardens,
 } from '../src/v2/rooms/village.js'
 
 let failures = 0
@@ -628,15 +628,8 @@ const water = {
 }
 {
   const c = room.clearing
-  // main.js villageBiome and its Trees boot: meadow in the clearing, full cover within WOOD.verge of a road's edge, WOOD.cover between, at WOOD.density times the forest's density.
-  const biome = {
-    seed: SEED,
-    coverAt: (x, z) => {
-      if ((x - c.x) ** 2 + (z - c.z) ** 2 < c.r ** 2) return 0
-      const road = layers.paths.nearest(x, z, 'road')
-      return road !== null && road.dist - road.halfWidth < WOOD.verge ? 1 : WOOD.cover
-    },
-  }
+  // The wood as main.js boots it.
+  const biome = villageBiome(SEED, c, layers.paths)
   const trees = new Trees(new THREE.Scene(), field, water, texArray, { cards: new LitterCards(12288), seed: SEED, radius: 200, density: TREE_DENSITY * WOOD.density, biome, deadwood: roomProps, paths: layers.paths })
   trees.place(0, 0)
   // The way from the exit to the nearest hut runs through the wood: trees stand within EXIT_WOOD_M of the line between them.

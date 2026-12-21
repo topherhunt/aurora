@@ -21,6 +21,8 @@ const LOOK = /* glsl */ `
   // How much of the roughness blurs the far picture of land and sky.
   const float BLUR = 0.05;
   const float GAIN = 1.5;
+  const float MOON_GAIN = 0.45;
+  const float MOON_WIDE = 0.35;
   // Seen from below: the sine at the window's edge, and how far the waves bend the view.
   const float EDGE = 0.3;
   const float WOBBLE = 2.0;
@@ -107,7 +109,7 @@ const LAND_GLSL = /* glsl */ `
     vec4 n, t;
     skylineAt( dir.xz, n, t );
     n *= n;
-    float sine = t.a * t.a;
+    float sine = skylineTop( t.a );
     // The mean distance along this direction, nearer at the foot of the land and further at its top.
     float away = skylineAway( t.b ) * ( 0.75 + 0.5 * min( dir.y / ( sine + 1e-4 ), 1.0 ) );
     // Blue follows from red over green: low for leaf and grass, level with green for rock, lower again for sand.
@@ -133,8 +135,8 @@ const LAND_GLSL = /* glsl */ `
     if ( ! skylineBaked() ) return 1.0;
     vec4 n, t;
     skylineAt( L.xz, n, t );
-    float top = max( n.a, t.a );
-    return smoothstep( top * top - 0.012, top * top + 0.02, L.y );
+    float top = max( n.a * n.a, skylineTop( t.a ) );
+    return smoothstep( top - 0.012, top + 0.02, L.y );
   }
 `
 
@@ -220,7 +222,7 @@ const FRAGMENT = /* glsl */ `
       return;
     }
     float nv = max( dot( N, Vt ), 0.02 );
-    // Two roughnesses. The sun and moon take all of it. The picture of land and sky takes only BLUR of it from CLEAR metres on, or a far mountain smears away: more faithful than wind-roughened water is, by choice.
+    // Three roughnesses. The sun takes all of it, the moon MOON_WIDE of it, for a narrower path. The picture of land and sky takes only BLUR of it from CLEAR metres on, or a far mountain smears away: more faithful than wind-roughened water is, by choice.
     float calm = smoothstep( 0.5 * CRISP, CLEAR, dist );
     float share = mix( 1.0, BLUR, calm ), seen = var * share;
     vec2 gr = g * mix( 1.0, 0.15 + 0.85 * BLUR, calm );
@@ -233,7 +235,7 @@ const FRAGMENT = /* glsl */ `
 
     float al = var + 0.0004;
     if ( uSunFade > 0.0 ) refl += vec3( 1.0, 0.94, 0.82 ) * ( lobe( uSunDir, Vt, N, nv, al ) * GAIN * sunOut() * lightSeen( uSunDir ) );
-    if ( uMoon.y > 0.0 ) refl += vec3( 0.86, 0.91, 1.0 ) * ( lobe( uMoonDir, Vt, N, nv, al ) * GAIN * 1.7 * uMoon.y * lightSeen( uMoonDir ) );
+    if ( uMoon.y > 0.0 ) refl += vec3( 0.86, 0.91, 1.0 ) * ( lobe( uMoonDir, Vt, N, nv, al * MOON_WIDE ) * MOON_GAIN * uMoon.y * lightSeen( uMoonDir ) );
 
     float x = 1.0 - nv;
     float x2 = x * x;

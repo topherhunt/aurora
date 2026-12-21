@@ -65,6 +65,13 @@
 //   peer     she is PEER.size or smaller (leafkin.js): her feet frighten
 //            nobody, and one free within PEER.m that does not trust her stops,
 //            faces her and gestures PEER.s, then goes on; an event too.
+//   gift     what she held to it HANDOVER.holdS is in its fist or on its head
+//            (leafkin-gifts.js), and it eats it, shows it off, swaps it, wears
+//            it, spits it out or flings it away. The giver's client rolls
+//            which and tells the room; the rest is the village's own.
+//   crowd    called to see a shiny: over to it, chattering while it is held up.
+//   spook    she holds something frightening, and it does not trust her: a
+//            look, a few steps nearer, and home at a run, whimpering.
 // ---------------------------------------------------------------------------
 
 import THREE from '../../three-instance.js'
@@ -81,6 +88,10 @@ import { makePuppet } from './baked-puppet.js'
 import { loadBipedGlb } from './snowmen.js'
 import { LEAD_TICKS, ease, easeFields, keepWas, popM, warnPop } from './net-ease.js'
 import { keyOf as frogKey } from './frogs.js'
+import { idOf, idParts } from './beast-gifts.js'
+import { HANDOVER } from './handovers.js'
+import { leafkinClips } from './arm-clips.js'
+import { ACTS, LEAFKIN_GIFTS, LOOK_AT, LeafkinHands, SPIT_AT, actFor, leafkinSees, tempts, wins } from './leafkin-gifts.js'
 
 export const LOD_TIERS = LOD_RUNGS
 export const PUPPETS = 8
@@ -200,7 +211,11 @@ const NO_CHASES = []
 const NO_LURES = []
 const NOBODY = () => false
 const NOWHERE = { x: 1e6, y: 0, z: 1e6 }
-const PREFIX = { startle: '', dread: 'd', find: 'f', frog: 'g', lure: 'l', offer: 'o', greet: 'w', hail: 'h', peer: 'p', chide: 'c' }
+const PREFIX = { startle: '', dread: 'd', find: 'f', frog: 'g', lure: 'l', offer: 'o', greet: 'w', hail: 'h', peer: 'p', chide: 'c', gift: 't', spook: 's' }
+// The events that name one villager and three numbers more: a frog's key, or a gift's act and its thing's id.
+const TRIPLES = new Set(['frog', 'gift'])
+// The ends of a walk made over something handed to it, or held out: nothing else calls it away.
+const RAPT = new Set(['boast', 'peek', 'crowd', 'spook'])
 // Ticks between looks for someone to talk to, or to call for a mushroom.
 const MEET_TICKS = 10
 // Seconds before a chapter's turn that everyone makes for home, so the turn finds them indoors.
@@ -211,7 +226,7 @@ const SNAPS = 30
 // A startle's anchor: its extra fields are the villagers it names (server/src/main.js ANCHOR_MAX_FIELDS).
 const MAX_NAMED = 15
 // A villager's state the rollback keeps; route, partner and seat are kept beside them.
-const KEPT = ['rs', 'x', 'y', 'z', 'heading', 'px', 'py', 'pz', 'ph', 'aim', 'state', 'hidden', 'at', 'wp', 'then', 'hold', 'voice', 'panted', 'talked', 'phase', 'stall', 'side', 'clip', 'left', 'dur', 'cycle', 'speed', 'from', 'fx', 'fz', 'trip', 'bundle', 'saw', 'fed', 'feast', 'frog', 'toss', 'tossAt', 'lapse', 'calm', 'glad', 'greeted', 'warm', 'peered', 'hers']
+const KEPT = ['rs', 'x', 'y', 'z', 'heading', 'px', 'py', 'pz', 'ph', 'aim', 'state', 'hidden', 'at', 'wp', 'then', 'hold', 'voice', 'panted', 'talked', 'phase', 'stall', 'side', 'clip', 'left', 'dur', 'cycle', 'speed', 'from', 'fx', 'fz', 'trip', 'bundle', 'saw', 'fed', 'feast', 'frog', 'toss', 'tossAt', 'lapse', 'calm', 'glad', 'greeted', 'warm', 'peered', 'hers', 'gift', 'ends']
 // Salts the chapter's forage roll off the villagers' own.
 const FORAGE_SALT = 0xf0a6e
 
@@ -226,11 +241,11 @@ function roll(c) {
 
 export const TALKS = ['talk-gesture', 'talk-point', 'talk-nod', 'talk-shrug']
 export const BECKONS = ['beckon', 'beckon', 'wave', 'talk-gesture', 'talk-point']
-export const CLIPS = ['idle', 'walk', 'run', 'sit', 'idle-sit', 'recoil', 'gather', 'threaten', 'beckon', 'wave', ...TALKS]
+export const CLIPS = ['idle', 'walk', 'run', 'sit', 'idle-sit', 'recoil', 'gather', 'threaten', 'beckon', 'wave', 'take', 'munch', 'boast', 'offer', ...TALKS]
 // The standing gestures, each ending on the idle (_step).
-const GESTURES = new Set(['beckon', 'wave', ...TALKS])
+const GESTURES = new Set(['beckon', 'wave', 'take', 'munch', ...TALKS])
 // The clips whose feet stay put (puppet.js FootIK). A sit is not among them: the solver drops the root onto the ground under the feet, which is the one thing that would pull a seated body off its stool.
-export const PLANTED = new Set(['idle', ...GESTURES])
+export const PLANTED = new Set(['idle', 'boast', 'offer', ...GESTURES])
 
 const between = (rand, [lo, hi]) => lo + (hi - lo) * rand()
 const sameFrog = (a, b) => a[0] === b[0] && a[1] === b[1] && a[2] === b[2]
@@ -431,7 +446,7 @@ export class Villagers {
    * @param opts.fire    the hearth, `{ x, z }`: the seats looking at it are its stools, for the evening's `fire` errand; without it there is none
    * @param opts.hourAt  (seconds) => the hour of day at a room time (clock.js WorldClock.hourAt), for NIGHT's pulls; noon when absent
    */
-  constructor(scene, water, { walk, roads, doors, lake, seats = [], seed = 1, asset = null, exit = null, hands = null, mushrooms = null, fire = null, hourAt = () => 12 } = {}) {
+  constructor(scene, water, { walk, roads, doors, lake, seats = [], seed = 1, asset = null, exit = null, hands = null, mushrooms = null, fire = null, hourAt = () => 12, take = null, trade = null, bite = null, keeps = (by) => by === null } = {}) {
     if (!water || typeof water.isSubmerged !== 'function') throw new Error('Villagers need WaterSurfaces, for isSubmerged')
     if (!walk || typeof walk.heightAt !== 'function') throw new Error('Villagers need the WalkSurface, for heightAt')
     if (!Number.isInteger(seed) || seed < 0) throw new Error(`Villagers: the seed is a uint32, got ${seed}`)
@@ -445,6 +460,11 @@ export class Villagers {
     this.hourAt = hourAt
     this.pull = { fire: 0, home: 0 }
     this.hands = hands
+    // For handed things, all or none: main.js takeHeld, a slot of something of a leafkin's own for a roll 0..1, the sound of a bite at a place, and whether this client ends for the room a gift given by peer `by` (null for hers).
+    this.take = take
+    this.trade = trade
+    this.bite = bite
+    this.keeps = keeps
     this.mushrooms = mushrooms
     this.water = water
     this.walk = walk
@@ -512,7 +532,7 @@ export class Villagers {
         x: 0, y: 0, z: 0, heading: 0, px: 0, py: 0, pz: 0, ph: 0, aim: 0,
         // The frame's pose, what the puppet and the ear are given.
         pose: { x: 0, y: 0, z: 0, heading: 0, k: 1, speed: 0, clip: 'idle', cycle: 0, size: 1 },
-        // inside, walk, stand, gaze, sit, talk, startle, flee, away, give, pick, frog, court, greet or peer; inside or away, it is drawn by nobody.
+        // inside, walk, stand, gaze, sit, talk, startle, flee, away, give, pick, frog, court, greet, peer, chide, gift, crowd or spook; inside or away, it is drawn by nobody.
         state: 'inside', hidden: true,
         // The node it stands at or is making for, the route on from it (`{ x, z, node }`, node -1 off the road), the point of it it is on, and what the route's end is for: stand, gaze, sit, enter, hide, errand, leave, take, pick.
         at: 0, route: [], wp: 0, then: 'stand',
@@ -528,6 +548,8 @@ export class Villagers {
         frog: null, toss: null, tossAt: null, claim: { phase: 'wait', x: 0, y: 0, z: 0, heading: 0, t0: 0, from: { x: 0, y: 0, z: 0 }, to: { x: 0, z: 0 } },
         // Her, standing for whom it courts or greets at (fx, fz): seconds till a court lapses, till she can frighten it again, whether it chatters home with her mushroom, till it greets her again, whether the greeting is a friend's, till it peers at her again, and whether the one it chides is her and not a peer.
         lapse: 0, calm: 0, glad: false, greeted: 0, warm: false, peered: 0, hers: false,
+        // What it was handed, `{ id, act, T, by }` with T the second it was and by the giver (null for her), and how the last one left it, `{ how, v }` (LeafkinHands.end); neither ever changed in place.
+        gift: null, ends: null,
         lod: LOD_TIERS, puppet: null,
         ...easeFields(),
       }
@@ -572,6 +594,11 @@ export class Villagers {
     this.sought = new WeakSet()
     // Her mushrooms in hand this frame (hands.js lures, hers alone), whether villager `id` trusts her, and whom she has fed since befriended() last drained them.
     this.held = []
+    // Her other things in hand, `{ lure, cls }` (leafkinSees); which villager each is held to and for how long, `{ id, t }` by lure; and each handed thing's holder by gift id, `{ c, by, tick, had }`.
+    this.goods = []
+    this.offered = new Map()
+    this.fists = null
+    this.whose = new Map()
     this.trusts = NOBODY
     this.won = []
     // The villager chiding her (chide()), or null; and its scolds at her since chides() last drained them, each { id, x, y, z }.
@@ -603,13 +630,14 @@ export class Villagers {
   }
 
   async load() {
-    this.setAsset(await loadBipedGlb(CRITTER_GLB.leafkin))
+    this.setAsset(leafkinClips(await loadBipedGlb(CRITTER_GLB.leafkin)))
     return true
   }
 
   setAsset(asset) {
     for (const name of CLIPS) if (!asset.clips.some((c) => c.name === name)) throw new Error(`Villagers: the asset has no ${name} clip`)
     this.asset = asset
+    if (this.take !== null) this.fists = new LeafkinHands({ hands: this.hands, asset, bite: this.bite })
     this.sitY = seatY(asset)
     if (Math.abs((this.sitY / asset.height) * SIZE_M - SEAT_M) > 0.03) throw new Error(`Villagers: a ${SIZE_M} m body of this one sits ${((this.sitY / asset.height) * SIZE_M).toFixed(3)} m up, and the stools are cut to ${SEAT_M}`)
     this.durations = Object.fromEntries(asset.clips.map((c) => [c.name, c.duration]))
@@ -645,7 +673,7 @@ export class Villagers {
   }
 
   get stats() {
-    const states = { inside: 0, walk: 0, stand: 0, gaze: 0, sit: 0, talk: 0, startle: 0, flee: 0, away: 0, give: 0, pick: 0, frog: 0, court: 0, greet: 0, peer: 0 }
+    const states = { inside: 0, walk: 0, stand: 0, gaze: 0, sit: 0, talk: 0, startle: 0, flee: 0, away: 0, give: 0, pick: 0, frog: 0, court: 0, greet: 0, peer: 0, chide: 0, gift: 0, crowd: 0, spook: 0 }
     for (const c of this.all) states[c.state]++
     return { count: this.all.length, states, forager: this.forager, gifts: this.gifts, offers: this.offers, greets: this.greets, puppets: this.puppets.length - this.freePuppets.length, starved: this.starved, talks: this.talks, startles: this.startles, peers: this.peers, rewinds: this.rewinds, maxRewind: this.maxRewind, jumps: this.jumps, popped: this.popped, nodes: this.graph.nodes.length, seats: this.seats.length, taken: this.seats.filter((s) => s.by !== null).length }
   }
@@ -752,6 +780,7 @@ export class Villagers {
       c.saw = c.fed = c.feast = c.glad = c.warm = false
       c.lapse = c.calm = c.greeted = c.peered = 0
       c.frog = c.toss = c.tossAt = null
+      this._part(c, 'gone')
       if (c.seat !== null) this._leaveSeat(c)
       this._inside(c, c.trip === 'out' ? between(c.rand, LEAVE_S) : c.rand() * INSIDE_S[1] * (1 + this.pull.home * NIGHT.longer))
     }
@@ -768,6 +797,7 @@ export class Villagers {
   }
 
   _inside(c, wait) {
+    this._part(c, 'gone')
     c.state = 'inside'
     c.hidden = true
     c.hold = wait
@@ -936,6 +966,27 @@ export class Villagers {
         c.voice = Math.min(c.voice, 0.3)
         this._play(c, 'idle', STEP_S)
         break
+      case 'boast': this._show(c); break
+      case 'peek':
+        c.state = 'gift'
+        c.phase = 'peek'
+        c.hold = LEAFKIN_GIFTS.peekS
+        c.aim = this._toward(c, c.fx, c.fz)
+        this._play(c, 'talk-point', this.durations['talk-point'] / c.pace)
+        break
+      case 'crowd':
+        c.state = 'crowd'
+        c.aim = this._toward(c, c.fx, c.fz)
+        c.voice = Math.min(c.voice, 0.3)
+        this._play(c, 'idle', STEP_S)
+        break
+      case 'spook':
+        c.state = 'spook'
+        c.phase = 'shy'
+        c.hold = LEAFKIN_GIFTS.lookS / 2
+        c.aim = this._toward(c, c.fx, c.fz)
+        this._play(c, 'idle', STEP_S)
+        break
       case 'grab':
         c.state = 'frog'
         c.phase = 'grab'
@@ -989,6 +1040,7 @@ export class Villagers {
 
   /** Out of the mouth and gone, unheard, AWAY_S. */
   _away(c) {
+    this._part(c, 'gone')
     c.state = 'away'
     c.hidden = true
     c.hold = between(c.rand, AWAY_S)
@@ -1036,7 +1088,7 @@ export class Villagers {
     let called = 0
     for (const o of this.all) if (o.partner === g && o.then === 'take') called++
     for (const o of this.all) {
-      if (o === g || o.hidden || o.fed || o.state === 'flee' || o.state === 'startle' || Math.hypot(o.x - g.x, o.z - g.z) > SEE_M) continue
+      if (o === g || o.hidden || o.fed || this._rapt(o) || o.state === 'flee' || o.state === 'startle' || Math.hypot(o.x - g.x, o.z - g.z) > SEE_M) continue
       if (!o.saw) { o.saw = true; this._voice(o, 'leafkinSqueal') }
       if (called >= g.bundle || o.partner !== null || o.frog !== null || (o.state !== 'walk' && o.state !== 'stand' && o.state !== 'gaze')) continue
       this._go(o, g.at, 'take', [g])
@@ -1066,12 +1118,12 @@ export class Villagers {
     return null
   }
 
-  /** This client's event of `kind` naming `ids` on `tick`, at (x, y, z) -- her feet for a startle, lure or greeting, the mushroom for a find or an offer, the frog for a frog, whose `[tx, tz, index]` is `frog`: logged, and owed to the room. */
-  _raise(kind, x, y, z, ids, tick, frog = null) {
+  /** This client's event of `kind` naming `ids` on `tick`, at (x, y, z) -- her feet for a startle, lure or greeting, the mushroom for a find or an offer, the frog for a frog -- with a TRIPLES kind's three numbers `more`: logged, and owed to the room. */
+  _raise(kind, x, y, z, ids, tick, more = null) {
     const fx = snap(x), fy = snap(y), fz = snap(z)
-    const key = `${this.wire}${tick.toString(36)}:${PREFIX[kind]}${hash32(Math.round(fx * 1000), Math.round(fz * 1000), ...ids, ...(frog ?? [])).toString(36)}`
-    const e = this._log({ key, kind, tick, fx, fy, fz, ids, frog, by: null, done: false })
-    this.outbox.push([key, tick / TICK_HZ, fx, fy, fz, 0, 0, kind, null, ...ids, ...(frog ?? [])])
+    const key = `${this.wire}${tick.toString(36)}:${PREFIX[kind]}${hash32(Math.round(fx * 1000), Math.round(fz * 1000), ...ids, ...(more ?? [])).toString(36)}`
+    const e = this._log({ key, kind, tick, fx, fy, fz, ids, frog: kind === 'frog' ? more : null, gift: kind === 'gift' ? more : null, by: null, done: false })
+    this.outbox.push([key, tick / TICK_HZ, fx, fy, fz, 0, 0, kind, null, ...ids, ...(more ?? [])])
     return e
   }
 
@@ -1102,6 +1154,7 @@ export class Villagers {
     this._leaveSeat(c)
     c.partner = null
     c.frog = c.toss = c.tossAt = null
+    this._part(c, 'fall')
     c.fx = e.fx
     c.fz = e.fz
     c.voice = 0.1
@@ -1134,9 +1187,14 @@ export class Villagers {
     this._play(c, 'run', STEP_S)
   }
 
+  /** Busy with something handed to it, or held out: a thing it only wears is no business. */
+  _rapt(c) {
+    return c.state === 'gift' || c.state === 'crowd' || c.state === 'spook' || (c.state === 'walk' && RAPT.has(c.then)) || (c.gift !== null && c.gift.act !== 'wear')
+  }
+
   /** Free to go after a mushroom it sees: out and about its own business, with nothing in its arms. */
   _findable(c) {
-    return !c.hidden && (c.state === 'walk' || c.state === 'stand' || c.state === 'gaze') && c.partner === null && c.seat === null && c.trip === '' && !this._carrying(c) && c.then !== 'pick' && c.frog === null && !this.homing
+    return !c.hidden && (c.state === 'walk' || c.state === 'stand' || c.state === 'gaze') && c.partner === null && c.seat === null && c.trip === '' && !this._carrying(c) && c.then !== 'pick' && c.frog === null && !this.homing && !this._rapt(c)
   }
 
   /** The node nearest (x, z), and how far it is. */
@@ -1195,7 +1253,7 @@ export class Villagers {
 
   /** Free to see to a frog: out about its own business or talking, nothing in its arms and nobody waiting on it. */
   _scoldable(c) {
-    return !c.hidden && (c.state === 'walk' || c.state === 'stand' || c.state === 'gaze' || c.state === 'talk') && c.frog === null && c.trip === '' && !this._carrying(c) && c.then !== 'pick' && c.then !== 'take' && !this.homing
+    return !c.hidden && (c.state === 'walk' || c.state === 'stand' || c.state === 'gaze' || c.state === 'talk') && c.frog === null && c.trip === '' && !this._carrying(c) && c.then !== 'pick' && c.then !== 'take' && !this.homing && !this._rapt(c)
   }
 
   /** Whether a villager is seeing to frog `[tx, tz, index]`. */
@@ -1330,7 +1388,7 @@ export class Villagers {
 
   /** Free to take her mushroom: out, nothing in its arms, and not running, hurt or seated. */
   _takes(c) {
-    return !c.hidden && !this._carrying(c) && c.frog === null && c.trip === '' && c.state !== 'flee' && c.state !== 'startle' && c.state !== 'pick' && c.state !== 'sit'
+    return !c.hidden && !this._carrying(c) && c.frog === null && c.trip === '' && c.state !== 'flee' && c.state !== 'startle' && c.state !== 'pick' && c.state !== 'sit' && !this._rapt(c)
   }
 
   /** Her lure: a squeal the first time, and a creep toward her feet, planned again when she has moved REPLAN_M. */
@@ -1574,7 +1632,7 @@ export class Villagers {
     this._go(c, c.home, 'enter')
   }
 
-  /** Her mushrooms in hand: a lure to each villager free to come within LURE_M (again, for one courting, every LURE_EVERY_S or when she has moved), and an offer to the one it is held over. Empty-handed, a greeting to each that trusts her. Raised for `tick`. */
+  /** Her mushrooms in hand: a lure to those free to come, and an offer to the one it is held over. Her other things handed over, and lures for what tempts. A greeting to each that trusts her. Raised for `tick`. */
   _seeHer(t, tick) {
     const f = this.feet
     if (this.held.length > 0) {
@@ -1587,20 +1645,311 @@ export class Villagers {
         this.held.splice(i, 1)
         this.won.push(c.id)
       }
-      if (t % MEET_TICKS !== 0 || this.held.length === 0) return
-      const ids = []
-      for (const c of this.all) {
-        if (Math.hypot(c.x - f.x, c.z - f.z) >= LURE_M || !this._courtable(c) || this._owed(c.id, t)) continue
-        if (c.state !== 'court' || c.lapse < COURT_S - LURE_EVERY_S || Math.hypot(c.fx - f.x, c.fz - f.z) >= REPLAN_M) ids.push(c.id)
-      }
-      if (ids.length > 0) this._raise('lure', f.x, f.y, f.z, ids.slice(0, MAX_NAMED), tick)
+      if (t % MEET_TICKS === 0 && this.held.length > 0) this._lure(t, tick)
       return
     }
+    if (this.goods.length > 0) this._handOver(t, tick)
     if (t % MEET_TICKS !== 0) return
+    if (this.goods.length > 0) this._lure(t, tick)
     const friend = this.all.every((c) => this.trusts(c.id))
     const ids = []
-    for (const c of this.all) if (this.trusts(c.id) && c.greeted <= 0 && this._findable(c) && Math.hypot(c.x - f.x, c.z - f.z) < (friend ? FRIEND_M : GREET_M) && !this._owed(c.id, t)) ids.push(c.id)
+    for (const c of this.all) if (this.trusts(c.id) && !this._tempted(c) && c.greeted <= 0 && this._findable(c) && Math.hypot(c.x - f.x, c.z - f.z) < (friend ? FRIEND_M : GREET_M) && !this._owed(c.id, t)) ids.push(c.id)
     if (ids.length > 0) this._raise(friend ? 'hail' : 'greet', f.x, f.y, f.z, ids.slice(0, MAX_NAMED), tick)
+  }
+
+  /** Whether something in her hands is worth `c`'s coming for: a mushroom to anyone, food and shinies to one that trusts her, all but the frightening to one that does not. */
+  _tempted(c) {
+    return this.held.length > 0 || this.goods.some((g) => (this.trusts(c.id) ? wins(g.cls) : tempts(g.cls)))
+  }
+
+  /** A lure to each villager tempted and free to come within LURE_M, again for one courting every LURE_EVERY_S or when she has moved. */
+  _lure(t, tick) {
+    const f = this.feet, ids = []
+    for (const c of this.all) {
+      if (!this._tempted(c) || Math.hypot(c.x - f.x, c.z - f.z) >= LURE_M || !this._courtable(c) || this._owed(c.id, t)) continue
+      if (c.state !== 'court' || c.lapse < COURT_S - LURE_EVERY_S || Math.hypot(c.fx - f.x, c.fz - f.z) >= REPLAN_M) ids.push(c.id)
+    }
+    if (ids.length > 0) this._raise('lure', f.x, f.y, f.z, ids.slice(0, MAX_NAMED), tick)
+  }
+
+  /** Each thing in her hands held to a villager that would have it, HANDOVER.holdS running, is its: `gift`, what it does with it rolled here. A shy one takes only what tempts it over; a frightening thing makes the shy ones near her look. */
+  _handOver(t, tick) {
+    const f = this.feet
+    for (const l of this.offered.keys()) if (!this.goods.some((g) => g.lure === l)) this.offered.delete(l)
+    for (let i = this.goods.length - 1; i >= 0; i--) {
+      const { lure, cls } = this.goods[i], was = this.offered.get(lure)
+      if (t % MEET_TICKS === 0 && cls === 'scary') this._spookNear(t, tick)
+      const c = this.all.find((o) => o.gift === null && this._takes(o) && !this.talking.has(o.id) && (this.trusts(o.id) || (tempts(cls) && o.state === 'court')) && this._under(o, lure))
+      if (c === undefined) { this.offered.delete(lure); continue }
+      const o = was?.id === c.id ? was : { id: c.id, t: 0 }
+      this.offered.set(lure, o)
+      o.t += TICK_S
+      // On its way somewhere, it stops for what is held to it.
+      if (o.t >= LEAFKIN_GIFTS.noticeS && c.state !== 'court' && c.state !== 'greet' && this._courtable(c) && !this._owed(c.id, t)) this._raise('lure', f.x, f.y, f.z, [c.id], tick)
+      if (o.t < HANDOVER.holdS || this._owed(c.id, t)) continue
+      this.offered.delete(lure)
+      this.goods.splice(i, 1)
+      const given = this.take(lure)
+      // Something else had it out of her hand this frame.
+      if (given === null) continue
+      const id = this.fists.take(given)
+      this.whose.set(id, { c, by: null, tick, had: false })
+      this._raise('gift', f.x, f.y, f.z, [c.id], tick, [ACTS.indexOf(actFor(cls, hash32(tick, c.id) / 4294967296)), ...idParts(id)])
+      if (wins(cls)) this.won.push(c.id)
+    }
+  }
+
+  _spookNear(t, tick) {
+    const f = this.feet, ids = []
+    for (const c of this.all) if (!this.trusts(c.id) && this._courtable(c) && Math.hypot(c.x - f.x, c.z - f.z) < LEAFKIN_GIFTS.spookM && !this._owed(c.id, t)) ids.push(c.id)
+    if (ids.length > 0) this._raise('spook', f.x, f.y, f.z, ids.slice(0, MAX_NAMED), tick)
+  }
+
+  /** Its handed thing out of its hands, if it has one: 'gone', or let fall, at `v` m/s. */
+  _part(c, how, v = [0, 0, 0]) {
+    if (c.gift === null) return
+    c.gift = null
+    c.ends = { how, v }
+  }
+
+  /** Off whatever it was at, and still. */
+  _halt(c, state, phase) {
+    if (c.state === 'talk') this._untalk(c)
+    for (const o of this.all) if (o.partner === c) o.partner = null
+    this._leaveSeat(c)
+    c.partner = null
+    c.route.length = 0
+    c.wp = 0
+    c.state = state
+    c.phase = phase
+  }
+
+  /** What it was handed, into its left fist; or what it had, taken back out of it. */
+  _handed(c, e) {
+    const [n, hi, lo] = e.gift, id = idOf(hi, lo), act = ACTS[n]
+    if (act === 'robbed') {
+      if (c.gift === null || c.gift.id !== id) return
+      const fair = c.gift.act === 'trade'
+      this._part(c, 'gone')
+      this._halt(c, 'gift', fair ? 'done' : 'sulk')
+      c.fx = e.fx
+      c.fz = e.fz
+      c.aim = this._toward(c, c.fx, c.fz)
+      this._voice(c, fair ? 'leafkinSqueal' : 'leafkinWhimper')
+      this._gesture(c, fair ? 'talk-nod' : 'recoil')
+      return
+    }
+    if (c.gift !== null || !this._takes(c)) return
+    this._halt(c, 'gift', 'take')
+    c.gift = { id, act, T: this.tick / TICK_HZ, by: e.by }
+    c.fx = e.fx
+    c.fz = e.fz
+    c.aim = this._toward(c, c.fx, c.fz)
+    this._voice(c, this._chatter(c))
+    this._gesture(c, act === 'eat' || act === 'nibble' ? 'munch' : 'take')
+    if (act === 'nibble') c.hold = SPIT_AT / c.pace
+    if (act === 'fling') c.hold = LOOK_AT / c.pace
+  }
+
+  /** `clip` once through, its state held as long. */
+  _gesture(c, clip) {
+    c.hold = this.durations[clip] / c.pace
+    this._play(c, clip, c.hold)
+  }
+
+  /** The clip played over, `gift`'s phases run on: take (the munch too), then think and offer for a swap, show for a shiny, flung and peek for a fright, sulk for one robbed, and done. */
+  _tickGift(c, dt) {
+    c.hold -= dt
+    this._turn(c, dt)
+    if (this.homing) { this._go(c, c.home, 'enter'); return }
+    if (c.phase === 'show') {
+      c.voice -= dt
+      if (c.voice <= 0) { c.voice = between(c.rand, CHATTER_S); this._voice(c, this._chatter(c)) }
+    }
+    if (c.hold > 0) return
+    switch (c.phase) {
+      case 'take': this._use(c); break
+      case 'think': {
+        const [hi, lo] = idParts(c.gift.id)
+        const { by } = c.gift
+        this._part(c, 'gone')
+        c.gift = { id: idOf(hash32(hi, lo, 1), 0), act: 'trade', T: this.tick / TICK_HZ, by }
+        c.phase = 'offer'
+        c.hold = LEAFKIN_GIFTS.offerS
+        this._voice(c, this._chatter(c))
+        this._play(c, 'offer', STEP_S)
+        break
+      }
+      case 'offer':
+        this._part(c, 'fall')
+        c.phase = 'done'
+        this._gesture(c, 'talk-shrug')
+        break
+      case 'show': this._go(c, c.home, 'enter'); break
+      case 'flung':
+        if (c.rand() < LEAFKIN_GIFTS.peek) this._toHer(c, 'peek')
+        else this._scamper(c)
+        break
+      case 'peek':
+      case 'sulk': this._scamper(c); break
+      case 'done': c.phase = ''; this._errand(c); break
+      default: throw new Error(`Villagers: no gift phase named ${c.phase}`)
+    }
+  }
+
+  /** The thing well in its fist, what it does with it. */
+  _use(c) {
+    const { act } = c.gift
+    if (act === 'eat') {
+      this._part(c, 'gone')
+      this._voice(c, 'leafkinSqueal')
+      c.phase = 'done'
+      this._gesture(c, 'talk-nod')
+    } else if (act === 'nibble') {
+      const v = LEAFKIN_GIFTS.spitV
+      this._part(c, 'fall', [Math.cos(c.heading) * v, v, -Math.sin(c.heading) * v])
+      this._voice(c, 'leafkinWhimper')
+      c.phase = 'done'
+      this._gesture(c, 'recoil')
+    } else if (act === 'fling') {
+      // Past her side, not into her: it lands a couple of metres off.
+      const { flingV: v, flingUp: up } = LEAFKIN_GIFTS, h = c.heading + 1.2
+      this._part(c, 'fall', [Math.cos(h) * v, up, -Math.sin(h) * v])
+      c.fx = c.x + Math.cos(h) * 2
+      c.fz = c.z - Math.sin(h) * 2
+      this._voice(c, 'leafkinScream')
+      c.phase = 'flung'
+      this._gesture(c, 'recoil')
+    } else if (act === 'wear') {
+      this._voice(c, 'leafkinSqueal')
+      c.phase = 'done'
+      this._gesture(c, 'wave')
+    } else if (act === 'swap') {
+      c.phase = 'think'
+      this._gesture(c, 'talk-shrug')
+    } else if (act === 'boast') {
+      this._voice(c, 'leafkinSqueal')
+      let to = null, at = LEAFKIN_GIFTS.runM
+      for (const o of this.all) {
+        const d = Math.hypot(o.x - c.x, o.z - c.z)
+        if (o !== c && this._findable(o) && d < at) { at = d; to = o }
+      }
+      // Nobody about, it is held up to her.
+      if (to === null) { this._show(c); return }
+      this._halt(to, 'crowd', '')
+      to.hold = LEAFKIN_GIFTS.runM
+      this._watch(to, c)
+      c.fx = to.x
+      c.fz = to.z
+      this._toHer(c, 'boast')
+      if (c.state === 'walk') this._play(c, 'run', STEP_S)
+    } else throw new Error(`Villagers: no act ${act}`)
+  }
+
+  /** Its shiny held up where it stands, to whoever is about: they come over (`crowd`). */
+  _show(c) {
+    c.state = 'gift'
+    c.phase = 'show'
+    c.hold = between(c.rand, LEAFKIN_GIFTS.showS)
+    c.aim = this._toward(c, c.fx, c.fz)
+    c.voice = 0.6
+    this._voice(c, 'leafkinSqueal')
+    this._play(c, 'boast', STEP_S)
+    for (const o of this.all) {
+      if (o === c || !this._findable(o) || Math.hypot(o.x - c.x, o.z - c.z) >= LEAFKIN_GIFTS.crowdM) continue
+      o.hold = LEAFKIN_GIFTS.runM
+      o.fx = c.x
+      o.fz = c.z
+      this._toHer(o, 'crowd')
+    }
+  }
+
+  /** Stood to look at `c`. */
+  _watch(o, c) {
+    o.fx = c.x
+    o.fz = c.z
+    o.aim = this._toward(o, c.x, c.z)
+    this._play(o, 'idle', STEP_S)
+  }
+
+  /** Faced to whoever has a shiny up, or is bringing it, chattering, till nobody near is. */
+  _tickCrowd(c, dt) {
+    c.hold -= dt
+    const o = this.all.find((b) => b.gift !== null && b.gift.act === 'boast' && ((b.state === 'gift' && b.phase === 'show') || (b.state === 'walk' && b.then === 'boast')) && Math.hypot(b.x - c.x, b.z - c.z) < (b.state === 'walk' ? LEAFKIN_GIFTS.runM * 1.5 : LEAFKIN_GIFTS.crowdM))
+    if (o === undefined || c.hold <= 0 || this.homing) { c.phase = ''; this._errand(c); return }
+    c.aim = this._toward(c, o.x, o.z)
+    this._turn(c, dt)
+    if (o.state === 'walk') return
+    c.voice -= dt
+    if (c.voice > 0) return
+    c.voice = between(c.rand, CHATTER_S)
+    this._voice(c, this._chatter(c))
+    const gesture = TALKS[(c.rand() * TALKS.length) | 0]
+    this._play(c, gesture, this.durations[gesture] / c.pace)
+  }
+
+  /** Something frightening in her hand: it stops and looks. */
+  _spook(c, e) {
+    this._halt(c, 'spook', 'look')
+    c.hold = LEAFKIN_GIFTS.lookS
+    c.fx = e.fx
+    c.fz = e.fz
+    c.aim = this._toward(c, c.fx, c.fz)
+    this._play(c, 'idle', STEP_S)
+  }
+
+  /** The look, a few steps to her, and off home. */
+  _tickSpook(c, dt) {
+    c.hold -= dt
+    this._turn(c, dt)
+    if (this.homing) { c.phase = ''; this._errand(c); return }
+    if (c.hold > 0) return
+    if (c.phase === 'look') {
+      const d = Math.hypot(c.fx - c.x, c.fz - c.z), k = Math.min(LEAFKIN_GIFTS.stepM, d - COURT_STOP_M) / d
+      const x = c.x + (c.fx - c.x) * k, z = c.z + (c.fz - c.z) * k
+      if (k > 0 && this.seat(x, z) !== null) {
+        c.route = [{ x: c.x, z: c.z, node: -1 }, { x, z, node: -1 }]
+        c.wp = 0
+        c.then = 'spook'
+        c.state = 'walk'
+        this._play(c, 'walk', STEP_S)
+        return
+      }
+    }
+    this._scamper(c)
+  }
+
+  /** Home from (fx, fz) at a run, whimpering. */
+  _scamper(c) {
+    c.phase = ''
+    c.voice = 0.1
+    c.panted = true
+    this._flee(c)
+  }
+
+  /** This frame's handed things: posed where the bodies are drawn, finished where the ticks have, a swap's own thing brought out, and one taken from a fist told of -- each by the client that keeps it. */
+  _tend(seconds) {
+    for (const c of this.all) {
+      const g = c.gift
+      if (g === null) continue
+      const { fists } = this, mine = this.keeps(g.by), p = c.pose
+      let is = fists.state(g.id)
+      if (is === 'missing' && g.act === 'trade' && mine && !this.whose.has(g.id)) {
+        fists.make(g.id, this.trade(hash32(...idParts(g.id)) / 4294967296), p.x, p.y + c.size * 0.35, p.z)
+        is = 'held'
+      }
+      if (is === 'missing') continue
+      this.whose.set(g.id, { c, by: g.by, tick: 0, had: true })
+      if (is === 'held') fists.pose(g.id, p, c.puppet, (seconds - g.T) * c.pace, g.act)
+      else if (mine && this._startlable(c) && !this._owed(c.id, this.tick, 'gift')) this._raise('gift', this.feet.x, this.feet.y, this.feet.z, [c.id], this.tick + LEAD_TICKS, [ACTS.indexOf('robbed'), ...idParts(g.id)])
+    }
+    for (const [id, w] of this.whose) {
+      if (w.c.gift?.id === id || this.tick < w.tick) continue
+      this.whose.delete(id)
+      // One it could no longer take when the tick came falls.
+      const { how, v } = w.had ? w.c.ends : { how: 'fall', v: [0, 0, 0] }
+      this.fists.end(id, how, this.keeps(w.by), v)
+    }
   }
 
   /** Whether `lure` is held over its body or its fist as drawn this frame: within OFFER_M across, and between its feet and OFFER_UP of its size. */
@@ -1770,7 +2119,7 @@ export class Villagers {
 
   /** Someone else passing within TALK_M, with neither just out of a talk, on its way to a stool or about the forage trip's business. */
   _meet(c) {
-    const busy = (o) => o.talked > 0 || o.seat !== null || o.partner !== null || o.feast || o.trip !== '' || o.frog !== null
+    const busy = (o) => o.talked > 0 || o.seat !== null || o.partner !== null || o.feast || o.trip !== '' || o.frog !== null || this._rapt(o)
     if (this.homing || busy(c)) return null
     for (const o of this.all) {
       if (o === c || o.hidden || busy(o) || (o.state !== 'walk' && o.state !== 'stand')) continue
@@ -1795,6 +2144,12 @@ export class Villagers {
       if (e) this._peer(c, e)
     }
     if (this._takes(c) && this._eventOf(c, 'offer')) this._accept(c)
+    const handed = this._eventOf(c, 'gift')
+    if (handed) this._handed(c, handed)
+    if (this._courtable(c)) {
+      const e = this._eventOf(c, 'spook')
+      if (e) this._spook(c, e)
+    }
     if (this._findable(c)) {
       const e = this._eventOf(c, 'find')
       if (e) this._find(c, e)
@@ -1906,6 +2261,9 @@ export class Villagers {
       case 'greet': this._tickGreet(c, dt); break
       case 'peer': this._tickPeer(c, dt); break
       case 'chide': this._tickChide(c, dt); break
+      case 'gift': this._tickGift(c, dt); break
+      case 'crowd': this._tickCrowd(c, dt); break
+      case 'spook': this._tickSpook(c, dt); break
       case 'flee':
         c.voice -= dt
         if (c.voice <= 0) this._call(c, 'leafkinWhimper', WHIMPER_S)
@@ -1964,8 +2322,12 @@ export class Villagers {
     if (!this.loaded) return
     this.chases = chases
     this.trusts = trusts
-    this.held.length = 0
+    this.held.length = this.goods.length = 0
     if (this.hands) for (const l of lures) if (l.by === null && l.kind === 'mushroom') this.held.push(l)
+    if (this.fists !== null) for (const lure of lures) {
+      const cls = lure.by === null ? leafkinSees(lure.kind) : null
+      if (cls !== null) this.goods.push({ lure, cls })
+    }
     this.frame++
     this.feet.x = feet.x; this.feet.y = feet.y; this.feet.z = feet.z
     this.head.x = head.x; this.head.y = head.y; this.head.z = head.z
@@ -1986,6 +2348,7 @@ export class Villagers {
     for (let t = this.tick + 1; t <= tick; t++) this._stepAll(t, tick)
     this.alpha = Math.min(1, Math.max(0, (seconds - this.tick * TICK_S) * TICK_HZ))
     for (const c of this.all) this._draw(c, dt, seconds)
+    if (this.fists !== null) this._tend(seconds)
     this.claims.clear()
     for (const c of this.all) if (c.frog !== null && !c.hidden) this.claims.set(frogKey(...c.frog), this._claim(c))
     if (tick - live > SILENT_TICKS) this.calls.length = this.turns.length = 0
@@ -2045,7 +2408,7 @@ export class Villagers {
       }
       if (!this.dreaper && this.held.length === 0) {
         for (const c of this.all) {
-          if (this.trusts(c.id)) continue
+          if (this.trusts(c.id) || this._rapt(c) || this._tempted(c)) continue
           const d = Math.hypot(c.x - f.x, c.y - f.y, c.z - f.z)
           if (!small && this._startlable(c) && c.state !== 'court' && c.state !== 'greet' && c.state !== 'chide' && c.calm <= 0 && d < STARTLE_M && !this._owed(c.id, t, 'startle')) ids.push(c.id)
           else if (small && this._findable(c) && c.peered <= 0 && d < PEER.m && !this._owed(c.id, t, 'peer')) peers.push(c.id)
@@ -2147,13 +2510,14 @@ export class Villagers {
   apply(a) {
     if (typeof a[0] !== 'string' || !a[0].startsWith(this.wire) || !Object.hasOwn(PREFIX, a[7])) return
     const tick = Math.round(a[1] * TICK_HZ)
-    const ids = a[7] === 'frog' ? a.slice(9, 10) : a.slice(9)
-    const frog = a[7] === 'frog' ? a.slice(10) : null
-    if (frog !== null && (frog.length !== 3 || !frog.every(Number.isInteger))) throw new Error(`Villagers: a frog naming no frog ${JSON.stringify(a)}`)
+    const ids = TRIPLES.has(a[7]) ? a.slice(9, 10) : a.slice(9)
+    const more = TRIPLES.has(a[7]) ? a.slice(10) : null
+    if (more !== null && (more.length !== 3 || !more.every(Number.isInteger))) throw new Error(`Villagers: a ${a[7]} naming nothing ${JSON.stringify(a)}`)
+    if (a[7] === 'gift' && ACTS[more[0]] === undefined) throw new Error(`Villagers: a gift of no act ${JSON.stringify(a)}`)
     if (![tick, a[2], a[3], a[4]].every(Number.isFinite) || ids.length === 0) throw new Error(`Villagers: a malformed ${a[7]} ${JSON.stringify(a)}`)
     if (!ids.every((id) => Number.isInteger(id) && id >= 0 && id < this.all.length)) throw new Error(`Villagers: a ${a[7]} names villagers this village has not: ${JSON.stringify(a)}`)
     if (this.tick !== null && tick <= tickOf(chapterOf(this.tick / TICK_HZ, this.key).start)) return
-    const e = { key: a[0], kind: a[7], tick, fx: a[2], fy: a[3], fz: a[4], ids, frog, by: a[8], done: false }
+    const e = { key: a[0], kind: a[7], tick, fx: a[2], fy: a[3], fz: a[4], ids, frog: a[7] === 'frog' ? more : null, gift: a[7] === 'gift' ? more : null, by: a[8], done: false }
     if (this._log(e) !== e) return
     if (this.tick !== null && tick <= this.tick) this.rewind = Math.min(this.rewind, tick)
   }

@@ -2,13 +2,14 @@
 //
 //   node scripts/check-v2-skyline.mjs
 //
-// The volumes here are small made-up ones: what the bake marches, and how the water looks, are not covered.
+// The volumes here are small made-up ones: what the bake marches, and how the water looks, are not covered. What the bake stands on the ground (lib/skyline-things.mjs) is, over the whole island and one village.
 
 import { diamondDir, diamondOf, gridTransform, packSkyline, sheetKey, unpackSkyline } from '../src/v2/skyline-file.js'
 import { lakeBox } from '../src/v2/layers/water-bodies.js'
 import { NO_SKYLINE, Skyline } from '../src/v2/render/skyline.js'
 import { WaterSurfaces } from '../src/v2/render/water-surfaces.js'
-import { openShipped } from './lib/island.mjs'
+import { openShipped, planShipped } from './lib/island.mjs'
+import { STRIDE, overworldThings, villageGround, villageThings } from './lib/skyline-things.mjs'
 import * as THREE from 'three'
 
 export async function run() {
@@ -41,7 +42,7 @@ export async function run() {
     const grid = gridTransform({ x0: b.minX, x1: b.maxX, nx: 6, u0: 3, z0: b.minZ, z1: b.maxZ, nz: 5, v0: 7 }, W, H)
     return { key: sheetKey(lake), sea: isSea, near: grid, far: grid }
   }
-  const header = { near: { W, H, D: 8 }, far: { W, H, D: 8 }, snow: { n: 4, half: 100, lo: 10, hi: 50 }, sheets: { [sea.id]: sheetOf(sea, true), [pond.id]: sheetOf(pond, false) } }
+  const header = { near: { W, H, D: 8 }, far: { W, H, D: 8 }, snow: { n: 4, half: 100, lo: 10, hi: 50 }, sheets: { [sea.id]: sheetOf(sea, true), [pond.id]: sheetOf(pond, false) }, villages: {} }
   const bytes = (n, k) => Uint8Array.from({ length: n }, (_, i) => (i * k) % 251)
   const parts = () => [bytes(W * H * 8 * 4, 7), bytes(W * H * 8 * 4, 11), bytes(16, 13)]
 
@@ -77,6 +78,16 @@ export async function run() {
     check(warned === 1 && aSky.subarray(0, 8).every((v) => v === NO_SKYLINE), 'a lake moved since the bake reflects no land, and says so')
   }
 
+  const { at, villages, counts } = overworldThings(await planShipped(), [-1760, -1640], [1760, 1640])
+  const village = villages[0], ground = villageGround(village)
+  console.log('\nthings')
+  {
+    check(villages.length > 0 && Object.values(counts).every((n) => n > 0), 'the island gives rocks, dead wood, roosts, trees, entrances and buildings', Object.entries(counts).map(([k, n]) => `${n} ${k}`).join(', '))
+    check(at.length % STRIDE === 0 && Array.from(at).every(Number.isFinite), 'every number of every thing is finite')
+    const inside = villageThings(village, ground)
+    check(inside.at.length / STRIDE > 100 && inside.away > 10 && inside.away < 100, 'a village gives its huts, trees and stones, and the stone round it nearer than the shader puts snow on', `${inside.at.length / STRIDE} things, ${inside.away.toFixed(0)} m`)
+  }
+
   console.log('\nsurfaces')
   {
     const water = { material: new THREE.MeshBasicMaterial(), group: new THREE.Group(), uniforms: {} }
@@ -90,6 +101,14 @@ export async function run() {
     surfaces.setSkyline(sky)
     const texels = attr().filter((v) => v > 0).length, seas = attr().filter((v) => v === -1).length
     check(texels > 0 && seas > 0 && texels + seas === attr().length && attr().every((v) => v <= 1), 'a skyline reaches every vertex of every lake, the sea by its own mark', `${attr().length / 4} vertices`)
+    const room = new WaterSurfaces({ water, layers: ground.layers, field: ground.field })
+    room.rebuild()
+    const home = [...ground.layers.lakes.lakes.values()][0], sheet = sheetOf(home, false), t = sheet.near
+    sky.wear({ ...bake, header: { ...all, villages: { [village]: sheet } } }, () => {})
+    room.setSkyline(sky, village)
+    const seen = room.merged.geometry.attributes.aSky.array, streams = [...room.meshes.values()].filter((m) => m.userData.kind !== 'lake').length
+    const slack = 1e-6
+    check(streams > 0 && seen.every((v, i) => v >= t[i % 2 ? 6 : 4] - slack && v <= t[i % 2 ? 7 : 5] + slack), 'a village\'s pond and streams all look inside its own sheet', `${streams} streams, ${seen.length / 4} vertices`)
     const other = new THREE.MeshBasicMaterial()
     surfaces.wear(other)
     check(surfaces.merged.material === other, 'wear() changes what the drawn mesh is made of')

@@ -50,6 +50,7 @@ export class WaterSurfaces {
     // What the merged mesh is drawn with, and the baked skyline its aSky points into; null reflects the sky alone.
     this.material = material
     this.skyline = null
+    this.village = null
     this.layers = layers
     this.field = field
 
@@ -179,19 +180,21 @@ export class WaterSurfaces {
     if (this.skyline !== null) this.composeSky()
   }
 
-  /** The merged `aSky`: where each lake's vertices look in the baked skyline (skyline.js). Rivers have no probes and keep the fill. */
+  /** The merged `aSky`: where each lake's vertices look in the baked skyline (skyline.js). A village's streams look where its one pond does; no other river has probes, and they keep the fill. */
   composeSky() {
     const { position, aSky } = this.merged.geometry.attributes
+    const { lakes } = this.layers.lakes, pond = this.village === null ? null : [...lakes.values()][0]
     for (const [id, mesh] of this.meshes) {
-      const base = mesh.userData.base
-      if (mesh.userData.kind === 'lake') this.skyline.place(this.layers.lakes.lakes.get(id), position.array, aSky.array, base, base + mesh.geometry.attributes.position.count)
+      const base = mesh.userData.base, lake = pond ?? (mesh.userData.kind === 'lake' ? lakes.get(id) : null)
+      if (lake !== null) this.skyline.place(lake, position.array, aSky.array, base, base + mesh.geometry.attributes.position.count, this.village)
     }
     aSky.needsUpdate = true
   }
 
-  /** Points every lake at a loaded skyline, now and after each rebuild. */
-  setSkyline(skyline) {
+  /** Points every lake at a loaded skyline, now and after each rebuild; `village` is the leafkin village's key when this is its water. */
+  setSkyline(skyline, village = null) {
     this.skyline = skyline
+    this.village = village
     this.composeSky()
   }
 

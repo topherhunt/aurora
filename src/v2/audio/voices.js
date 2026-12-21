@@ -2,6 +2,8 @@
 // fetched whole the first time anyone in it speaks, and a line is decoded only when it plays, kept in a small LRU.
 // Speech is placed at the speaker: quieter with distance, a little duller, nearly dry, gone past `reach`.
 
+import { trim, stitch } from './stitch.js'
+
 export const SPEECH = {
   // Metres past which nobody is heard, and the span before it over which they fade out.
   reach: 20,
@@ -38,9 +40,9 @@ export class Voices {
     return p
   }
 
-  /** Line `line` of `pack` decoded and in the engine's buffers: its clip name. */
-  async _decode(pack, line) {
-    const name = `voice:${pack}:${line}`
+  /** `line` of `pack`, or `said` (sentences of gossip pieces) joined up, decoded and in the engine's buffers: its clip name. */
+  async _decode({ pack, line, said }) {
+    const name = `voice:${pack}:${line ?? said.map((s) => s.join(' ')).join('/')}`
     let job = this.decoded.get(name)
     if (job !== undefined) {
       // Refresh its place in the LRU.
@@ -49,9 +51,13 @@ export class Voices {
       return job
     }
     job = this._pack(pack).then(async ({ lines, bytes }) => {
-      const at = lines[line]
-      if (at === undefined) throw new Error(`Voices: ${pack} has no line ${line}`)
-      this.engine.buffers.set(name, await this.engine.ctx.decodeAudioData(bytes.slice(at[0], at[0] + at[1])))
+      const { ctx, buffers } = this.engine
+      const read = (l) => {
+        const at = lines[l]
+        if (at === undefined) throw new Error(`Voices: ${pack} has no line ${l}`)
+        return ctx.decodeAudioData(bytes.slice(at[0], at[0] + at[1]))
+      }
+      buffers.set(name, line !== undefined ? await read(line) : await joined(ctx, said, read))
       return name
     })
     this.decoded.set(name, job)
@@ -70,13 +76,13 @@ export class Voices {
   }
 
   /**
-   * Say `pick` (talk/lines.js `{ pack, line, rate, tilt }`) from `at` {x, y, z}, `d` metres from her. `reply` is a
+   * Say `pick` (`{ pack, line, rate, tilt }` from talk/lines.js, or gossip with `said` for its `line`) from `at` {x, y, z}, `d` metres from her. `reply` is a
    * conversation line, which always plays; `outside` a speaker out in the open, behind the walls when she is indoors
    * (anyone else shares her room, on the engine's `near`). Resolves to the seconds it runs, or 0 when it is not heard.
    */
   async say(pick, at, d, { reply = false, outside = false } = {}) {
     if (d >= SPEECH.reach || (!reply && this.playing.size >= SPEECH.speaking)) return 0
-    const name = await this._decode(pick.pack, pick.line)
+    const name = await this._decode(pick)
     // Only leafkin are `bright`: theirs are muffled recorded takes. The human packs are clean TTS, and brightening them clips and turns them tinny.
     const src = this.engine.play(name, { at, rate: pick.rate, tilt: pick.tilt, gain: Voices.level(d) * (reply ? 1 : SPEECH.aside), distance: d, air: SPEECH.air, bright: pick.pack === 'leafkin', bus: outside ? 'air' : 'near', walled: outside })
     if (src === null) return 0
@@ -84,6 +90,18 @@ export class Voices {
     src.addEventListener('ended', () => this.playing.delete(src))
     return this.engine.duration(name) / pick.rate
   }
+}
+
+/** `said` as one AudioBuffer, each piece got by `read(token)`. */
+export async function joined(ctx, said, read) {
+  const cut = async (k) => {
+    const b = await read(k)
+    return trim(b.getChannelData(0), b.sampleRate)
+  }
+  const samples = stitch(await Promise.all(said.map((s) => Promise.all(s.map(cut)))), ctx.sampleRate)
+  const out = ctx.createBuffer(1, samples.length, ctx.sampleRate)
+  out.copyToChannel(samples, 0)
+  return out
 }
 
 async function fetchOk(url) {

@@ -148,13 +148,15 @@ function propOriginals() {
 
 // --- files baked from the overworld: its towns and roads (src/v2/layers/world-plan.js), its far terrain tiles (src/v2/terrain/tin.js), the skyline its water reflects (src/v2/skyline-file.js) ---
 //
-// The dev server answers world/<file> and `npm run build` emits it, both from tmp/<name>/<key><ext>. The key is a SHA-256 over the CONTENT of every input: the baked island (public/world-v4), every file in the bake script's import closure, three's version and the Node version. A bake runs (in a child process, so the code is read fresh) only when no file has that key. It is written under a temporary name and renamed, so an interrupted bake never leaves a file that looks finished. Every other file in tmp/<name>/ is deleted once the current one is in hand.
+// The dev server answers world/<file> and `npm run build` emits it, both from tmp/<name>/<key><ext>. The key is a SHA-256 over the CONTENT of every input: the baked island (public/world-v4), every file in the bake script's import closure, whatever else it `reads`, three's version and the Node version. A bake runs (in a child process, so the code is read fresh) only when no file has that key. It is written under a temporary name and renamed, so an interrupted bake never leaves a file that looks finished. Every other file in tmp/<name>/ is deleted once the current one is in hand.
 const BAKE_SPEC = /(?:^|[\s;}])(?:from|import)\s*\(?\s*(?:\/\*[^*]*\*\/\s*)?(['"])([^'"\n]+)\1/gm
 const BAKE_DYNAMIC = /\bimport\s*\(\s*(?!\/\*[^*]*\*\/\s*['"]|['"])/g
-function worldBake(name, script, file, contentType) {
+// The meshes scripts/lib/skyline-things.mjs reads.
+const SKYLINE_PROPS = ['stump-rotting', 'log-fallen', 'cave-mouth'].flatMap((id) => ['', '-lod1', '-lod2', '-lod3'].map((lod) => `public/gen-props/${id}${lod}.glb`))
+function worldBake(name, script, file, contentType, reads = []) {
   // A dependency this scan cannot follow would leave a change out of the key, so it throws rather than skip it.
   const inputs = (root) => {
-    const files = ['height.bin', 'sea.bin', 'plan.json'].map((f) => resolve(root, 'public/world-v4', f))
+    const files = [...['height.bin', 'sea.bin', 'plan.json'].map((f) => `public/world-v4/${f}`), ...reads].map((f) => resolve(root, f))
     const todo = [resolve(root, script)]
     const seen = new Set()
     while (todo.length) {
@@ -1633,7 +1635,7 @@ const useHttps = process.env.AURORA_HTTP !== '1'
 // catalogue of what each one answers is DESIGN.md §17.
 export default defineConfig({
   base: './',
-  plugins: [...(useHttps ? [basicSsl()] : []), propOriginals(), worldBake('world-plan', 'scripts/bake-world-plan.mjs', 'plan.json', 'application/json'), worldBake('far-tiles', 'scripts/bake-far-tiles.mjs', 'far-tiles.bin', 'application/octet-stream'), worldBake('skyline', 'scripts/bake-skyline.mjs', 'skyline.bin', 'application/octet-stream'), clientLog(), dialogueComments(), dialogueCasts(), perfTraces(), charactersSave(), sheetGen(), fishGen(), creatureGen(), treeGen(), propGen(), modelsPlugin(), bareRoutes(), unknownRouteGuard(), appBanner()],
+  plugins: [...(useHttps ? [basicSsl()] : []), propOriginals(), worldBake('world-plan', 'scripts/bake-world-plan.mjs', 'plan.json', 'application/json'), worldBake('far-tiles', 'scripts/bake-far-tiles.mjs', 'far-tiles.bin', 'application/octet-stream'), worldBake('skyline', 'scripts/bake-skyline.mjs', 'skyline.bin', 'application/octet-stream', SKYLINE_PROPS), clientLog(), dialogueComments(), dialogueCasts(), perfTraces(), charactersSave(), sheetGen(), fishGen(), creatureGen(), treeGen(), propGen(), modelsPlugin(), bareRoutes(), unknownRouteGuard(), appBanner()],
   // HMR IS OFF ON PURPOSE, and the refresh is yours: Cmd-R.
   //
   // None of these pages accepts a hot update -- there is no `import.meta.hot`

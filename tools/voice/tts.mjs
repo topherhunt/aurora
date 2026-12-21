@@ -7,13 +7,13 @@
 //   node tools/voice/tts.mjs --yes    # spends OpenRouter credit on the missing lines, then trims all
 
 import { execFileSync } from 'node:child_process'
-import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs'
+import { writeFileSync, mkdirSync, existsSync } from 'node:fs'
 import { HUMAN } from './atoms.js'
 import { cleanTake, encodeWav } from './audio.js'
+import { speak, key } from './eleven-v4.mjs'
 
 const WORK = new URL('./work/', import.meta.url)
-const MODEL = 'elevenlabs/eleven-v4'
-// Pack -> OpenRouter's ElevenLabs voice (a fixed list; no library or designed voices).
+// Pack -> speaker.
 const VOICES = { man: 'george', woman: 'alice' }
 const RATE = 44100
 const AT_ONCE = 4
@@ -44,22 +44,6 @@ function lines() {
     })
   }
   return out
-}
-
-function key() {
-  const m = /^OPENROUTER_API_KEY=(.*)$/m.exec(readFileSync(new URL('../../.env', import.meta.url), 'utf8'))
-  if (m === null || m[1].trim() === '') throw new Error('tts: OPENROUTER_API_KEY is not in .env')
-  return m[1].trim().replace(/^['"]|['"]$/g, '')
-}
-
-async function speak(auth, voice, input) {
-  const r = await fetch('https://openrouter.ai/api/v1/audio/speech', {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${auth}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ model: MODEL, input, voice, response_format: 'mp3' }),
-  })
-  if (!r.ok) throw new Error(`tts: ${voice} "${input}": HTTP ${r.status} ${(await r.text()).slice(0, 400)}`)
-  return Buffer.from(await r.arrayBuffer())
 }
 
 function trim(mp3Path, wavPath) {

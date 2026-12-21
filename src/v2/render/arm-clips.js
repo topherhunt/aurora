@@ -63,6 +63,16 @@ export function armClip(asset, name, { arm: which, s, keys } = ARM_CLIPS[name]) 
 // The yeti's body's own meal: a longer forearm than the townsfolk's, turned less to reach its mouth.
 export const FEED = { arm: 1, s: 3.6, keys: [[0, 0, 0, 0], [0.5, 62, 22, 0], [0.85, 62, 22, 0], [1.3, 20, 100, 60], [1.55, 25, 80, 50], [1.8, 20, 100, 60], [2.2, 15, 90, 30], [2.6, 20, 100, 60], [2.85, 25, 80, 50], [3.1, 20, 100, 60], [3.6, 0, 0, 0]] }
 
+// A leafkin's own, both looping: what it is proudest of held high and shaken, and a thing held out to her.
+const BOAST = { arm: 1, s: 1.6, keys: [[0, 160, 5, 0], [0.4, 148, 22, 0], [0.8, 160, 5, 0], [1.2, 148, 22, 0], [1.6, 160, 5, 0]] }
+const OFFER = { arm: 1, s: 3.2, keys: [[0, 62, 22, 0], [1.6, 68, 16, 0], [3.2, 62, 22, 0]] }
+
+/** A leafkin's asset given the clips of leafkin-gifts.js. */
+export function leafkinClips(asset) {
+  asset.clips.push(armClip(asset, 'take'), armClip(asset, 'munch'), armClip(asset, 'boast', BOAST), armClip(asset, 'offer', OFFER))
+  return asset
+}
+
 /** The yeti's asset given the clips it takes and eats things with. */
 export function giftClips(asset) {
   asset.clips.push(armClip(asset, 'take'), armClip(asset, 'feed', FEED))
