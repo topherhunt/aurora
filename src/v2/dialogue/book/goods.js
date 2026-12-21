@@ -24,6 +24,7 @@ export const WARES = {
   smith: [
     { id: 'sword', ask: 'Do you have any swords?', coins: 100, bogiron: 3 }, { id: 'shield', ask: 'Do you have any shields?', coins: 100, bogiron: 3 },
     { id: 'pickaxe', ask: 'Do you have any pickaxes?', coins: 50 }, { id: 'knife', ask: 'Do you have a small knife?', coins: 15 },
+    { id: 'flint', ask: 'Do you have a flint and steel?', coins: 15 },
   ],
   potion: [{ id: 'flares', ask: 'Do you have any flare charges?', coins: 40, firestone: 1 }],
 }

@@ -1,1 +1,18 @@
-[]
+[
+  {
+    "at": "2026-12-21T16:00:36.307Z",
+    "comment": "So this is part of an NPC to NPC chat, and it seems to be, according to the text that you show here, it seems to be based on my conversation with one of the NPCs earlier that's causing kind of a gossip mill in town. But the audio version, which I can overhear, doesn't correspond at all to what Hakon and Sten's detailed text dialogue here. The text dialog makes sense, but the audio clips just don't stitch together. Can you hear them? Can you see the same problem I'm seeing?",
+    "scenario": "fox",
+    "where": "Mirevik",
+    "who": "town0:7",
+    "name": "Hakon",
+    "temper": "gruff",
+    "regard": null,
+    "id": "chatter.you.open.bad.0",
+    "line": "You know that traveller? The one who told Gunnhild to chase off her fox?",
+    "before": [
+      "I should never have come over. Goodbye.",
+      "Hakon and Sten are talking, and have not seen you."
+    ]
+  }
+]

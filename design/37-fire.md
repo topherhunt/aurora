@@ -8,7 +8,7 @@ Drop is the grip in the headset and `e` on the desktop (the physical key, so the
 
 ## Flint and steel
 
-It starts in the backpack. Held, the trigger or a click kicks it up in size like the flare gun, clicks (synthesised, `clickBuffer`), and strikes a spark `STRIKE` (8 cm) in front of it: a second `Flares` layer in spark mode, at 0.25 m, a random colour from orange to yellow, fading over 250 ms. Under water it only clicks. Below the snowline in rain it catches one time in five. Sparks are local: peers see the flames they light, not the sparks.
+It starts in the backpack, and any blacksmith sells another for 15 coins. Held, the trigger or a click kicks it up in size like the flare gun, clicks (synthesised, `clickBuffer`), and strikes a spark `STRIKE` (8 cm) in front of it: a second `Flares` layer in spark mode, at 0.25 m, a random colour from orange to yellow, fading over 250 ms. Under water it only clicks. Below the snowline in rain it catches one time in five. Sparks are local: peers see the flames they light, not the sparks.
 
 On the one-handed desktop a torch cannot be lit with a flint in one hand and a stick in the other, so a click with a stick in hand and the flint in the backpack strikes at the stick's tip.
 
@@ -27,6 +27,12 @@ On the one-handed desktop a torch cannot be lit with a flint in one hand and a s
 - A flame is a function of where and when. The lighting machine sends `[id, room, x, y, z, lifeS]`; the relay keeps `FLAME_CAP` and forwards each once with its age; a peer burns its copy and never spreads it, so flames do not double.
 - Every card that turns to face the player (trees' cards, critters, gen-props, wreaths) turns toward the head, not the eye being drawn, through `src/head-eye.js`; `main.js` sets it once a frame. In a headset `cameraPosition` is per-eye, so a card turned toward it doubles up close. New billboard shaders take `HEAD_EYE_DECL` / `bindHeadEye` / `HEAD_EYE_GLSL`; `check-flames` and `check-shaders` pin it.
 - The campfire loop (`RULES.blaze`) is one loop at the nearest flame. It plays on the `near` bus, so the walls a house or cave stands her behind (`setIndoors`) do not smother it. One flame in the hand is faint (level 0.01875); each flame in reach adds its share and the level grows with the square root of the sum, to 8x at a blaze of dozens.
+
+## A dragon's breath
+
+`src/v2/render/dragon-fire.js` (`BREATH`). A dragon on the ground charging her breathes once she is within `reach` (10 m) and ahead of it, at most every `rest` (8 s) and never in a labyrinth, whose paths leave no way round it. The flame is out for about a second, sweeping with the head. It burns her `hp` (20) once a burst if she is in it, blackens grass, and at each of three moments (`strikes`) lights at most `light` (2) flammables in its cone through `Wildfire.scorch`, the nearest first, as a spark would; from there they are ordinary flames, relayed and spreading. A blow that makes the dragon flinch, or its death, cuts the burst short.
+
+It adds no draw: its tongues are flames lying along their flight (`TriFlames.place`'s `along`) in `Wildfire`'s own draw, about 17 in the air at once and at most `JET_CAP` (40) from every dragon together. Every tongue is a function of the burst and the time, so each client draws the same burst from the synced pose, and only the client steering the dragon decides what it lights. It is one more light among the torches'.
 
 ## Torches
 

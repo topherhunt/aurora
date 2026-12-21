@@ -7,7 +7,7 @@ import { fits } from '../src/v2/talk/caption.js'
 import { TEMPERS, REGARD } from '../src/v2/dialogue/temper.js'
 import { Cast } from '../src/v2/dialogue/cast.js'
 import { Talk, Pocket, newMemory, person, setRegard, nextDay, placesFor, leadsFor, insultsFor, everything } from '../src/v2/dialogue/talk.js'
-import { seedOf } from '../src/v2/dialogue/game.js'
+import { PackBag, seedOf } from '../src/v2/dialogue/game.js'
 import { hear, overhear, subjectsFor } from '../src/v2/dialogue/chatter.js'
 import { SCENARIOS, CLEAR, setUp, setIn, fitsCast } from '../src/v2/dialogue/scenarios.js'
 import { LEADS, CAUGHT, GRUDGE } from '../src/v2/dialogue/book/leads.js'
@@ -20,6 +20,7 @@ import * as MOMENTS from '../src/v2/dialogue/book/moments.js'
 import * as TOPIC_BOOK from '../src/v2/dialogue/book/topics.js'
 import * as GOODS from '../src/v2/dialogue/book/goods.js'
 import { islandCasts } from './lib/casts.mjs'
+import { stubPack } from './lib/stub-pack.mjs'
 
 // A choice is one short line, so eight of them sit on the panel uncramped.
 const BUTTON = 40
@@ -343,6 +344,14 @@ for (const role of Object.keys(WARES)) for (const temper of tempers) for (let re
   if (mem.coins === 500) unsold.push(`${role} ${temper} at ${regard} took no coins: ${t.log.at(-1).text}`)
 }
 check('a shopkeeper in their shop sells to anyone, however they are hated', unsold)
+{
+  const flint = [], [cast, who] = someone('smith'), pack = stubPack({ coin: 20 })
+  pack.carried = () => []
+  const mem = newMemory(), t = new Talk({ ...CLEAR, who, start: 'you', place: 'work', seed: seed++ }, mem, cast, new PackBag(pack))
+  for (const c of ['shop', 'buy-flint', 'take']) t.choose(c)
+  if (pack.count('flint') !== 1 || pack.count('coin') !== 5) flint.push(`20 coins became ${JSON.stringify(pack.n)}: ${t.log.at(-1).text}`)
+  check('a blacksmith sells a flint and steel for 15 coins', flint)
+}
 
 // Compliments and gifts add up, with no limit but the top of the scale.
 const kindness = []

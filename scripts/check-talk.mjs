@@ -724,7 +724,7 @@ check(!new Conversation(smith, ctxAt(fire(smithTown))).menu().some((c) => c.topi
 const offer = new Conversation(smith, inShop(stubPack())).say('shop:offer').text
 check(/sword/.test(offer) && /shield/.test(offer) && /pickaxe/.test(offer) && /100 coins/.test(offer) && /3 bog iron/.test(offer) && /50 coins/.test(offer), 'asked what he has, he lists the sword, shield and pickaxe with their prices', offer)
 check(trade.SHOP.sword.coin === 100 && trade.SHOP.sword['bog-iron'] === 3 && trade.SHOP.shield.coin === 100 && trade.SHOP.shield['bog-iron'] === 3 && trade.SHOP.pickaxe.coin === 50 && trade.SHOP.pickaxe['bog-iron'] === undefined, 'the shop prices are sword and shield 100 coins and 3 bog iron, pickaxe 50 coins')
-for (const [item, have] of [['sword', { coin: 100, 'bog-iron': 3 }], ['shield', { coin: 100, 'bog-iron': 3 }], ['pickaxe', { coin: 50 }]]) {
+for (const [item, have] of [['sword', { coin: 100, 'bog-iron': 3 }], ['shield', { coin: 100, 'bog-iron': 3 }], ['pickaxe', { coin: 50 }], ['flint', { coin: 15 }]]) {
   const pk = stubPack(have)
   const sold = new Conversation(smith, inShop(pk)).say(`shop:buy:${item}`)
   check(pk.count(item) === 1 && pk.count('coin') === 0 && pk.count('bog-iron') === 0 && sold.moment === 'trade.done', `buying a ${item} with the coins and iron it costs hands it over and takes the payment`, JSON.stringify(pk.n))

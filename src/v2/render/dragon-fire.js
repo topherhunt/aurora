@@ -17,11 +17,11 @@ import { swing } from '../../sim/score.js'
  * her `hp` once a burst. A dragon breathes no oftener than every `rest` s.
  */
 export const BREATH = { from: 0.8, to: 1.85, dur: 2.4, reach: 10, sweep: 0.18, drop: 0.2, half: 0.35, strikes: [1.05, 1.4, 1.8], light: 2, hp: 20, rest: 8 }
-// A burst's tongues, evenly let out; how long each lives; its radius leaving the snout and at its fullest, for a body BODY_M long, and its length over that.
+// A burst's tongues, evenly let out; how long each lives; its radius and its length leaving the snout and at its fullest, for a body BODY_M long. Fresh ones fly a metre apart, so each is longer than that and the burst reads as one jet.
 export const TONGUES = 32
 export const TONGUE_S = 0.55
-const RADIUS = [0.12, 0.6]
-const LONG = 3.4
+const RADIUS = [0.2, 0.85]
+const LENGTH = [1.9, 3]
 const BODY_M = 9
 
 const RAND = (() => {
@@ -59,14 +59,15 @@ export function tongues(b, now, into) {
     const h = b.heading + sweepAt(s) + r.side * 0.13
     const pitch = -BREATH.drop + r.up * 0.09
     const dist = out * BREATH.reach * r.far
-    const radius = lerp(RADIUS[0], RADIUS[1], u ** 0.7) * r.big * Math.min(1, (1 - u) / 0.3) * size
+    const wane = r.big * Math.min(1, (1 - u) / 0.3) * size
+    const radius = lerp(RADIUS[0], RADIUS[1], u ** 0.7) * wane
     mouthAt(b, s, _mouth)
     // It curls upward as it burns out.
     const ax = Math.cos(h), ay = Math.sin(pitch) + 1.2 * u * u, az = -Math.sin(h)
     const n = Math.hypot(ax, ay, az)
     into.push({
       x: _mouth.x + ax * dist, y: _mouth.y + Math.sin(pitch) * dist + 0.7 * u * u * size, z: _mouth.z + az * dist,
-      along: { x: ax / n, y: ay / n, z: az / n }, height: radius * LONG, radius, phase: r.phase,
+      along: { x: ax / n, y: ay / n, z: az / n }, height: lerp(LENGTH[0], LENGTH[1], u) * wane, radius, phase: r.phase,
     })
   }
 }

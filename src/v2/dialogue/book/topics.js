@@ -159,7 +159,7 @@ export const TOPICS = {
 // "Tell me about {someone}": a fact by their trade, then how to handle them, by their temperament as it really is.
 export const ABOUT_TRADE = {
   farmer: ["Keeps the farm. Carrots, mostly, and pumpkins."],
-  smith: ["Sells swords, shields, pickaxes, and a small knife. Only at the smithy, mind."],
+  smith: ["Sells swords, shields, pickaxes, small knives, and flint and steel. Only at the smithy, mind."],
   potion: ["Sells flare charges, and buys gems and firestone. Keeps the potion shop."],
   inn: ["Keeps the inn. Buys gems too, if you find any."],
   herb: ["Knows more about mushrooms than anyone alive, and that's why {who.he}'s alive."],

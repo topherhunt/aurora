@@ -10,10 +10,10 @@ export const ORES = ['bog-iron', 'lodestone', 'firestone', 'rimesilver']
 // Coins a human pays for one. Rimesilver and eggs have no table price (a rare ore, a thief's prize): these are set here.
 export const PRICE = { 'bog-iron': 5, lodestone: 25, firestone: 30, jade: 40, ruby: 60, sapphire: 75, diamond: 100, rimesilver: 200, egg: 150 }
 // What the shops sell, each item's price: the blacksmith's tools (coins and bog iron) and the alchemist's jar of flare charges (coins and a firestone).
-export const SHOP = { sword: { coin: 100, 'bog-iron': 3 }, shield: { coin: 100, 'bog-iron': 3 }, pickaxe: { coin: 50 }, knife: { coin: 15 }, 'flare-charges': { coin: 40, firestone: 1 } }
-const STOCK = { smith: ['sword', 'shield', 'pickaxe', 'knife'], alchemist: ['flare-charges'] }
+export const SHOP = { sword: { coin: 100, 'bog-iron': 3 }, shield: { coin: 100, 'bog-iron': 3 }, pickaxe: { coin: 50 }, knife: { coin: 15 }, flint: { coin: 15 }, 'flare-charges': { coin: 40, firestone: 1 } }
+const STOCK = { smith: ['sword', 'shield', 'pickaxe', 'knife', 'flint'], alchemist: ['flare-charges'] }
 // Sold when asked for, but never named in a shop's offer.
-const UNSAID = new Set(['knife'])
+const UNSAID = new Set(['knife', 'flint'])
 // Deals a trader names aloud when asked what they offer.
 const OFFER_SAID = 3
 // A thief's one stolen gem sells at this times its price.
@@ -22,7 +22,7 @@ const STOLEN = 3
 const NAME = {
   coin: ['coin', 'coins'], jade: ['jade', 'jade'], ruby: ['ruby', 'rubies'], sapphire: ['sapphire', 'sapphires'], diamond: ['diamond', 'diamonds'],
   'bog-iron': ['bog iron', 'bog iron'], lodestone: ['lodestone', 'lodestones'], rimesilver: ['rimesilver', 'rimesilver'], firestone: ['firestone', 'firestone'],
-  egg: ['dragon egg', 'dragon eggs'], pickaxe: ['pickaxe', 'pickaxes'], sword: ['sword', 'swords'], shield: ['shield', 'shields'], knife: ['knife', 'knives'], key: ['iron key', 'iron keys'],
+  egg: ['dragon egg', 'dragon eggs'], pickaxe: ['pickaxe', 'pickaxes'], sword: ['sword', 'swords'], shield: ['shield', 'shields'], knife: ['knife', 'knives'], flint: ['flint and steel', 'flints and steels'], key: ['iron key', 'iron keys'],
   'flare-charges': ['jar of flare charges', 'jars of flare charges'],
   bauble: ['bauble', 'baubles'], candle: ['beeswax candle', 'beeswax candles'], beehive: ['beehive', 'beehives'], bough: ['pine bough', 'pine boughs'], wreath: ['wreath', 'wreaths'],
 }

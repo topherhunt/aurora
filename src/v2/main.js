@@ -2681,8 +2681,8 @@ function pressCell(i) {
   else pressBackpackSlot(i)
 }
 
-// The roosts' eggs are a hands kind of their own (hands.addSource(roosts, 'egg')), large, outside ITEMS.
-const PACKABLE = new Set([...Object.keys(ITEMS), 'egg'])
+// The roosts' eggs and the flint & steel are hands kinds of their own, outside ITEMS.
+const PACKABLE = new Set([...Object.keys(ITEMS), 'egg', FLINT])
 /** What she carries, for the talk to trade against (conversations ctx.pack): the backpack and both hands. */
 const pack = {
   count(kind) {
@@ -2702,10 +2702,10 @@ const pack = {
   },
   holds(kind) { return HAND_KEYS.some((key) => hands.holding(key)?.kind === kind) },
   add(kind, n = 1) {
-    if (!ITEMS[kind] || !Number.isInteger(n) || n < 1) throw new Error(`pack.add: ${n} of ${kind}`)
+    if (!(ITEMS[kind] || kind === FLINT) || !Number.isInteger(n) || n < 1) throw new Error(`pack.add: ${n} of ${kind}`)
     if (roomFor(backpack, kind) < n) return false
     if (stackOf(kind) > 1) stow(backpack, items.slot(kind, n))
-    else for (let k = 0; k < n; k++) stow(backpack, items.slot(kind))
+    else for (let k = 0; k < n; k++) stow(backpack, kind === FLINT ? flints.slot() : items.slot(kind))
     paintBackpack()
     return true
   },

@@ -1,9 +1,10 @@
 // A pack in the shape of main.js's, over the real backpack cells (src/v2/backpack.js), with empty hands. Like the real one it throws on a kind it cannot hold.
 import { PACK_SLOTS, countIn, fits, roomFor, stow, takeOut } from '../../src/v2/backpack.js'
+import { KIND as FLINT } from '../../src/v2/flint.js'
 import { ITEMS, stackOf } from '../../src/v2/items.js'
 
-/** What her pack may hold (main.js PACKABLE): the items, plus the roosts' eggs. */
-export const PACKABLE = new Set([...Object.keys(ITEMS), 'egg'])
+/** What her pack may hold (main.js PACKABLE): the items, plus the roosts' eggs and the flint and steel. */
+export const PACKABLE = new Set([...Object.keys(ITEMS), 'egg', FLINT])
 
 /** `have` counts by kind, in `slots` cells. `n` reads the counts back. */
 export function stubPack(have = {}, slots = PACK_SLOTS) {
