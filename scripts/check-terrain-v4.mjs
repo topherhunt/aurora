@@ -10,6 +10,7 @@ import { docOf } from '../src/v4/doc.js'
 import { COUNT } from '../src/v4/places.js'
 import { SNOW, snowLine } from '../src/v4/waters.js'
 import { VALLEY } from '../src/v4/shape.js'
+import { POND, distanceTo } from '../src/v4/ponds.js'
 import { N, CELL, HALF, blur, cellAt, quantile, sample, slopeAt, xOf, zOf } from '../src/v4/grid.js'
 import { islandHeight, openIsland } from '../src/v4/world.js'
 import { Layers } from '../src/v2/layers/layers.js'
@@ -98,6 +99,23 @@ export async function run() {
 
   console.log('lakes and snow')
   check(Math.abs(plan.lakes.length - plan.dryBowls) <= 1, `${plan.lakes.length} bowls hold lakes and ${plan.dryBowls} stay dry`)
+  const { places: before, ponds: pressed } = g.heights, most = POND.digs.at(-1)
+  let cut = 0, raised = 0, coarse = 0
+  for (let k = N; k < N * N - N; k++) {
+    const d = before[k] - pressed[k]
+    cut = Math.max(cut, d); raised = Math.max(raised, -d)
+    if (d > 0 || before[k + 1] > pressed[k + 1]) coarse = Math.max(coarse, Math.abs(before[k + 1] - pressed[k + 1] - d))
+  }
+  check(plan.ponds.length > 8 && cut <= most + 1e-3 && raised === 0, `${plan.ponds.length} extra lakes, pressed ${cut.toFixed(1)} m into the ground at most`)
+  check(coarse < 1.3, `the brush takes no more than ${coarse.toFixed(2)} m more off one texel than the next, so the bumps stay`)
+  const inside = plan.ponds.map((l) => { const cells = []; for (let z = l.z - l.rz; z <= l.z + l.rz; z += CELL) for (let x = l.x - l.rx; x <= l.x + l.rx; x += CELL) if (inRing(l.ring[0], x, z)) cells.push(l.y - sample(h, x, z)); return cells })
+  check(inside.every((c) => c.filter((d) => d > POND.swim - 0.1).length * CELL * CELL > POND.pool * 0.7 && Math.max(...c) < POND.deepest + 0.5), `each has room to swim and is ${Math.min(...inside.map((c) => Math.max(...c))).toFixed(1)} to ${Math.max(...inside.map((c) => Math.max(...c))).toFixed(1)} m deep`)
+  const near = (l, x, z) => inRing(l.ring[0], x, z) ? 0 : Math.min(...Array.from({ length: l.ring[0].length / 2 }, (_, i) => Math.hypot(l.ring[0][2 * i] - x, l.ring[0][2 * i + 1] - z)))
+  const lapped = plan.ponds.filter((l) => [...plan.roads, ...plan.paths].some(({ pts }) => pts.some((_, i) => i % 3 === 0 && i > 0 && [0, 0.25, 0.5, 0.75, 1].some((f) => near(l, pts[i - 3] + (pts[i] - pts[i - 3]) * f, pts[i - 1] + (pts[i + 2] - pts[i - 1]) * f) < 6))) || [...plan.towns, ...plan.castles, ...plan.roosts, ...plan.caves, ...plan.labyrinths, ...plan.leafkin].some((s) => near(l, s.x, s.z) < 40))
+  check(lapped.length === 0, `the extra lakes' water keeps 6 m off every road and path and 40 m off every place ${lapped.map((l) => l.id).join(' ')}`)
+  const spread = (m, filled) => { const d = distanceTo((k) => m[k] < 0 || filled(k)), out = []; for (let k = 0; k < N * N; k += 3) if (m[k] > 0 && !filled(k)) out.push(d[k]); return out }
+  const walk = spread(h, (k) => g.wet[k] === 1), far = walk.filter((d) => d > 300).length / walk.length
+  check(far < 0.005 && quantile(walk, 1) < 340, `water, the coast included, is ${quantile(walk, 0.5).toFixed(0)} m from the middling spot and never over ${quantile(walk, 1).toFixed(0)}; ${(100 * far).toFixed(2)}% of the land is more than 300 m from it`)
   let white = 0, ground = 0, low = Infinity, high = 0
   for (let k = 0; k < N * N; k += 5) if (h[k] > 0 && !g.wet[k]) { const l = snowLine(plan.snow, xOf(k), zOf(k)); ground++; low = Math.min(low, l); high = Math.max(high, l); if (h[k] > l) white++ }
   const { base, top: peak } = plan.snow, floor = base * (1 - SNOW.down), roof = base + SNOW.up * (peak - base)
@@ -143,14 +161,14 @@ export async function run() {
   check(worst < plan.snow.band && flipped / seen < 0.01, `the engine's snowline keeps within ${worst.toFixed(1)} m of the plan's where the ground is near it, inside its ${plan.snow.band} m blend; ${((100 * flipped) / seen).toFixed(1)}% of the land changes side`)
   const level = lakeLevelOf(layers), wet = []
   for (let k = 0; k < N * N; k++) if (g.wet[k]) wet.push(k)
-  const held = plan.lakes.filter((l) => { const k = wet.find((c) => inRing(l.ring[0], xOf(c), zOf(c))); return k !== undefined && level(xOf(k), zOf(k)) === l.y && h[k] < l.y })
-  check(held.length === plan.lakes.length, `${held.length} of ${plan.lakes.length} lakes stand at their own level, over their bowls`)
+  const every = [...plan.lakes, ...plan.ponds], held = every.filter((l) => { const k = wet.find((c) => inRing(l.ring[0], xOf(c), zOf(c))); return k !== undefined && level(xOf(k), zOf(k)) === l.y && h[k] < l.y })
+  check(held.length === every.length, `${held.length} of ${every.length} lakes stand at their own level, over their bowls`)
   const island = openIsland({ plan, h, sea }), map = island.heightmap
   check(map.width === BASE_N, `the 8 m grid is ${BASE_N} texels and the 2 m window over it ${(island.window.byteLength / 1e6).toFixed(1)} MB, on each of three threads`)
   let off = 0
   for (let k = 0; k < 400; k++) { const x = -1900 + (k % 20) * 199.3, z = -1900 + Math.floor(k / 20) * 199.3; off = Math.max(off, Math.abs(map.sample(x, z) - sample(h, x, z))) }
   check(off < 0.01, `everywhere it reads the 2 m heights, ${(off * 100).toFixed(2)} cm off at most`)
-  const field = islandHeight(island, Layers.deserialize(docOf(plan, { ways: false, lakes: false })))
+  const field = islandHeight(island, Layers.deserialize(docOf(plan, { ways: false, lakes: false, ponds: false })))
   const keel = Math.max(...[-1, 0, 1].map((d) => field.heightAt(boat.x + (d * LENGTH[1] / 2) * Math.sin(boat.yaw), boat.z + (d * LENGTH[1] / 2) * Math.cos(boat.yaw))))
   check(behind > 5 && behind < 40 && -keel > DRAFT * LENGTH[1] + KEEL_CLEAR, `her boat floats ${behind.toFixed(0)} m behind her over ${(-keel).toFixed(1)} m of water at least`)
   let rough = 0

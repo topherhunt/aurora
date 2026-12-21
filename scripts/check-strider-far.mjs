@@ -87,6 +87,9 @@ console.log('the pool')
   let threw = false
   try { lc.addPicture({ kind: 'fixed', cx: 0, cy: 0, hw: 1, hh: 1, drift: 0 }) } catch { threw = true }
   check(threw, 'a reach of zero is refused')
+  const tinted = new LitterCards(8)
+  for (let i = 0; i < 40; i++) tinted.addPicture({ kind: 'fixed', cx: 0, cy: 0, hw: 1, hh: 1, creature: i === 3 || i === 31 || i === 32 })
+  check([...Array(40).keys()].filter((i) => (tinted.creatures[i >> 5] >>> (i & 31)) & 1).join() === '3,31,32', 'the pool knows which of its pictures are creatures, for the critter LOD tint to colour those alone')
 }
 
 console.log('a far calm strider')

@@ -342,13 +342,13 @@ export function setTierTint(on) {
 }
 export const tierTintOn = () => tierTint
 
-/** Splice the tint of tier `k` over a material's output, from its onBeforeCompile. */
-export function tierTintSplice(shader, k) {
+/** Splice the tint of tier `k` over a material's output, from its onBeforeCompile; `only`, a GLSL bool, narrows it to the fragments that are a creature's. */
+export function tierTintSplice(shader, k, only = null) {
   if (!(k >= 0 && k < TIER_TINT_UNIFORMS.length)) throw new Error(`tierTintSplice: no tint for tier ${k}`)
   shader.uniforms.uTierTint = TIER_TINT_UNIFORMS[k]
   shader.fragmentShader = shader.fragmentShader
     .replace('#include <common>', '#include <common>\nuniform vec4 uTierTint;')
-    .replace('#include <dithering_fragment>', '#include <dithering_fragment>\nif ( uTierTint.w > 0.5 ) gl_FragColor.rgb = uTierTint.xyz;')
+    .replace('#include <dithering_fragment>', `#include <dithering_fragment>\nif ( uTierTint.w > 0.5${only === null ? '' : ` && ${only}`} ) gl_FragColor.rgb = uTierTint.xyz;`)
 }
 
 // ---------------------------------------------------------------------------

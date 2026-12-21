@@ -26,6 +26,13 @@ export function findBowls(h) {
   return bowls.sort((a, b) => b.spill - b.floor - (a.spill - a.floor))
 }
 
+/** One body of water at `level`: the texels of a grid `n` wide joined to `from`, corners included, each under the level once the bake has rounded it. */
+export function pool(h, from, level, n = N) {
+  const cells = [from], mine = new Set(cells)
+  for (let q = 0; q < cells.length; q++) for (const d of [-1, 1, -n, n, -n - 1, -n + 1, n - 1, n + 1]) if (h[cells[q] + d] < level - 0.005 && !mine.has(cells[q] + d)) { mine.add(cells[q] + d); cells.push(cells[q] + d) }
+  return cells
+}
+
 /** The half of the bowls that hold water, as lake records of the layers document, with the texels they cover marked in `wet`. */
 export function fillLakes(h, seed) {
   const bowls = findBowls(h), rnd = rng(seed * 104729 + 3), roll = new Map(bowls.map((b) => [b, rnd()]))
@@ -33,9 +40,7 @@ export function fillLakes(h, seed) {
   const wet = new Uint8Array(N * N), lakes = []
   for (const b of picked) {
     const level = Math.floor((b.spill - LAKE.below) * 100) / 100 // whole centimetres, as the record and the bake keep it
-    // One body: the wet texels joined to the deepest, each under the level once the bake has rounded it. A bowl's side pools stay dry.
-    const deepest = b.cells.reduce((m, c) => (h[c] < h[m] ? c : m)), cells = [deepest], mine = new Set(cells)
-    for (let q = 0; q < cells.length; q++) for (const n of [-1, 1, -N, N, -N - 1, -N + 1, N - 1, N + 1]) if (h[cells[q] + n] < level - 0.005 && !mine.has(cells[q] + n)) { mine.add(cells[q] + n); cells.push(cells[q] + n) }
+    const cells = pool(h, b.cells.reduce((m, c) => (h[c] < h[m] ? c : m)), level) // a bowl's side pools stay dry
     const { rec } = ringLake({ cells, level }, h, N, CELL, HALF, [])
     for (const c of cells) wet[c] = 1
     lakes.push({ id: `l${lakes.length + 2}`, ...rec })

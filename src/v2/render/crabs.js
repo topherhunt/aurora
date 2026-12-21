@@ -426,7 +426,7 @@ export class Crabs {
     const ext = critterCardExtents(this.bounds)
     this.cardLift = (ext.y0 + ext.y1) / 2
     if (this.cardPicture < 0) {
-      this.cardPicture = this.litterCards.addPicture({ kind: 'fixed', cx: 0, cy: 0, hw: ext.hx, hh: ext.hz })
+      this.cardPicture = this.litterCards.addPicture({ kind: 'fixed', cx: 0, cy: 0, hw: ext.hx, hh: ext.hz, creature: true })
       for (let i = 0; i < MAX; i++) this.cards.setLayerShiftAt(i, this.cardPicture)
     }
     this.loaded = true

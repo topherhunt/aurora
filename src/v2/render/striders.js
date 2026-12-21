@@ -266,7 +266,7 @@ export class Striders {
       p.play('idle')
       p.step(0)
       p.group.updateMatrixWorld(true)
-      const i = this.litterCards.addPicture({ ...cardPicture('heading', bounds), drift: STRIDER.glide })
+      const i = this.litterCards.addPicture({ ...cardPicture('heading', bounds), drift: STRIDER.glide, creature: true })
       this.litterCards.bake(renderer, i, p.group, a.map, bounds, 'heading')
       p.release()
       p.skeleton.dispose()

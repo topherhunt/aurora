@@ -31,6 +31,7 @@ const LAYERS = [
   { id: 'lakes', key: '3', name: 'Lakes', stage: 'rock', lakes: true },
   { id: 'snow', key: '4', name: 'Snow', stage: 'rock', lakes: true, snow: true },
   { id: 'places', key: '5', name: 'Places and roads', stage: 'places', lakes: true, snow: true, ways: true },
+  { id: 'ponds', key: '6', name: 'Extra lakes', stage: 'ponds', lakes: true, snow: true, ways: true, ponds: true },
 ]
 // A meadow green for the ground: the game's own is as dark as its roads, and waits for grass to stand on it.
 const GREEN = { size: 2, world: WORLD_SIZE, classes: new Uint8Array(4), palette: new Float32Array([0.085, 0.15, 0.05]) }
@@ -97,7 +98,7 @@ const generated = (seed) => new Promise((resolve, reject) => {
 
 function build() {
   const h = island.heights[layer.stage], plan = island.plan, open = openIsland({ plan, h, sea: island.sea }), { heightmap, fine, window: heights } = open
-  const layers = Layers.deserialize(docOf(plan, { lakes: !!layer.lakes, snow: !!layer.snow, ways: !!layer.ways }))
+  const layers = Layers.deserialize(docOf(plan, { lakes: !!layer.lakes, ponds: !!layer.ponds, snow: !!layer.snow, ways: !!layer.ways }))
   height = islandHeight(open, layers)
   lakeAt = lakeLevelOf(layers)
   const terrain = new TerrainV2(scene, { heightmapRaw: heightmap.toRaw(), doc: layers.serialize(), relief: RELIEF_DEFAULTS, fine, workers: 2, axis: true, atlas, ground: GREEN, window: heights })
@@ -119,7 +120,7 @@ async function show(next) {
   layer = next
   if (!island.heights[layer.stage]) {
     say('Loading the earlier layers')
-    island.heights = await loadStages(read, island.heights.places)
+    island.heights = await loadStages(read, island.heights.ponds)
   }
   drop()
   build()
@@ -133,7 +134,7 @@ async function open(seed) {
   let next
   if (seed === null) {
     const { plan, h, sea } = await loadIsland(read)
-    next = { plan, sea, heights: { places: h }, baked: true }
+    next = { plan, sea, heights: { ponds: h }, baked: true }
   } else next = { ...(await generated(seed)), baked: false }
   island = next
   $('seed').value = island.plan.seed
@@ -248,15 +249,15 @@ addEventListener('mousemove', (e) => {
   look.pitch = Math.max(-1.5, Math.min(1.5, look.pitch - e.movementY * 0.0022))
 })
 
-const input = new Input(renderer)
+const input = new Input(renderer), gaze = new THREE.Vector3()
 function readInput() {
   const axis = (a, b) => (held.has(a) ? 1 : 0) - (held.has(b) ? 1 : 0)
   if (renderer.xr.isPresenting) {
     const state = input.update(), [rx, ry] = state.connected ? state.right.axes : [0, 0]
-    Object.assign(moveInput, { move: -ry, strafe: 0, lift: 0, turn: rx, instant: false })
+    Object.assign(moveInput, { move: -ry, strafe: 0, lift: 0, turn: rx, instant: false, flyDirection: camera.getWorldDirection(gaze) }) // no climb key on a stick, so she flies where she looks
     return
   }
-  Object.assign(moveInput, { move: axis('forward', 'back'), strafe: axis('right', 'left'), lift: axis('up', 'down'), turn: axis('turnRight', 'turnLeft'), instant: true })
+  Object.assign(moveInput, { move: axis('forward', 'back'), strafe: axis('right', 'left'), lift: axis('up', 'down'), turn: axis('turnRight', 'turnLeft'), instant: true, flyDirection: null })
   camera.rotation.set(look.pitch, look.yaw, 0)
   camera.position.set(0, LOCOMOTION.eyeHeight, 0)
 }

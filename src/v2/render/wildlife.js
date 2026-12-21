@@ -739,7 +739,7 @@ export class Wildlife {
       p.group.updateMatrixWorld(true)
       // In the unit frame the puppet's meshes are in, so one `k` scales both and the handover is the same animal at the same size; as wide as the body's longest side, since the one picture stands in for every side of it.
       const bounds = { halfX: asset.span / 2, halfZ: asset.width / 2, height: asset.height }
-      sp.picture = this.litterCards.addPicture(cardPicture('heading', bounds))
+      sp.picture = this.litterCards.addPicture({ ...cardPicture('heading', bounds), creature: true })
       this.litterCards.bake(renderer, sp.picture, p.group, asset.map, bounds, 'heading')
       p.release()
       p.skeleton.dispose()

@@ -5,7 +5,7 @@ import { N, CELL, HALF } from './grid.js'
 
 export const BASE_CELL = 8, BASE_N = (2 * WORLD_HALF) / BASE_CELL + 1
 export const OFF = (WORLD_HALF - HALF) / BASE_CELL // the window's first base texel
-export const STAGES = ['massif', 'valleys', 'eased', 'rock', 'places'] // the heights kept, in order; lakes and snow move no ground
+export const STAGES = ['massif', 'valleys', 'eased', 'rock', 'places', 'ponds'] // the heights kept, in order; lakes and snow move no ground
 
 /** That grid, for Heightmap.fromRaw: `sea` outside the window, the 2 m heights filtered down inside it. */
 export function baseRaw({ h, sea }) {

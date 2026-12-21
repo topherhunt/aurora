@@ -762,22 +762,20 @@ export class Player {
     return (L.flyLowSpeed + (L.flyHighSpeed - L.flyLowSpeed) * t) * this.scale
   }
 
-  // Free 6DOF flight. Forward follows the full look direction including pitch,
-  // so she can dive at a valley just by looking at it -- and `liftIn` is world
-  // up regardless of where she is looking, which is what makes "hold space to
-  // rise" behave the way it does in Minecraft rather than the way "forward"
-  // does. Both at once compose into a diagonal, as they should.
+  // Free flight. The keys go like a helicopter: forward and strafe are level
+  // whatever the camera's pitch, and `liftIn` alone climbs and sinks. A
+  // `flyDirection` (the headset's pointing hand) is followed pitch and all,
+  // since a stick has no climb key.
   _fly(dt, fwdIn, strafeIn, liftIn, flyDirection = null) {
     if (this.speed <= 0.001) return
 
-    if (flyDirection) this._fwd.copy(flyDirection)
-    else {
-      this.camera.getWorldQuaternion(this._quat)
-      this._fwd.set(0, 0, -1).applyQuaternion(this._quat)
-    }
+    this.camera.getWorldQuaternion(this._quat)
     this._right.set(1, 0, 0).applyQuaternion(this._quat)
-    this._right.y = 0 // strafe stays level even when looking up or down
+    this._right.y = 0
     if (this._right.lengthSq() > 1e-6) this._right.normalize()
+    // Forward level is read off the right, which has a heading even looking straight down.
+    if (flyDirection) this._fwd.copy(flyDirection)
+    else this._fwd.set(this._right.z, 0, -this._right.x)
 
     // Built raw and normalised below. The old version pre-divided each term by
     // `demand` and then normalised anyway, which was redundant -- and with

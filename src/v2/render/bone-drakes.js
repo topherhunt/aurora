@@ -236,7 +236,7 @@ export class BoneDrakes {
     const bake = (clip, lift, box) => {
       const bounds = { halfX: Math.max(-box.min.x, box.max.x), halfZ: Math.max(-box.min.z, box.max.z), height: box.max.y + lift }
       const { p, done } = this._flatPuppet(clip, (m) => m.makeTranslation(0, lift, 0))
-      const i = this.litterCards.addPicture(cardPicture('heading', bounds))
+      const i = this.litterCards.addPicture({ ...cardPicture('heading', bounds), creature: true })
       this.litterCards.bake(renderer, i, p.group, a.map, bounds, 'heading')
       done()
       return i

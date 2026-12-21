@@ -346,7 +346,7 @@ addEventListener('mousemove', (e) => {
   look.pitch = Math.max(-1.5, Math.min(1.5, look.pitch - e.movementY * 0.0022))
 })
 
-const input = new Input(renderer)
+const input = new Input(renderer), gaze = new THREE.Vector3()
 
 function readInput() {
   const on = (a) => held.has(a)
@@ -358,6 +358,7 @@ function readInput() {
     moveInput.lift = 0
     moveInput.turn = rx
     moveInput.instant = false
+    moveInput.flyDirection = camera.getWorldDirection(gaze) // no climb key on a stick, so she flies where she looks
     return
   }
   moveInput.move = (on('forward') ? 1 : 0) - (on('back') ? 1 : 0)
@@ -365,6 +366,7 @@ function readInput() {
   moveInput.lift = (on('flyUp') ? 1 : 0) - (on('flyDown') ? 1 : 0)
   moveInput.turn = (on('turnRight') ? 1 : 0) - (on('turnLeft') ? 1 : 0)
   moveInput.instant = true
+  moveInput.flyDirection = null
   camera.rotation.set(look.pitch, look.yaw, 0)
   camera.position.set(0, LOCOMOTION.eyeHeight, 0)
 }

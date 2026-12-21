@@ -554,8 +554,8 @@ export class Dragons {
     const bounds = this._cardBounds()
     const ext = critterCardExtents(bounds)
     this.pictures = [
-      this.litterCards.addPicture(cardPicture('fixed', bounds)),
-      this.litterCards.addPicture({ kind: 'fixed', cx: 0, cy: 0, hw: ext.hx, hh: ext.hz }),
+      this.litterCards.addPicture({ ...cardPicture('fixed', bounds), creature: true }),
+      this.litterCards.addPicture({ kind: 'fixed', cx: 0, cy: 0, hw: ext.hx, hh: ext.hz, creature: true }),
     ]
     this.cardFrames = [
       new THREE.Matrix4().makeTranslation(0, this.fly.minY, 0),

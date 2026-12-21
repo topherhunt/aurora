@@ -976,7 +976,7 @@ for (const wind of [true, false]) for (const instancedFade of [false, true]) {
   SHADERS.push([`${label}  frag`, 'frag', builtinPrologue('frag', defines), frag])
   CROSS_STAGE.push([label, vert, frag])
   if (!frag.includes('texture( uCardPics, vec3( vCardUv, vCardLayer ) )')) MISSING_MARKS.push(`${label} frag: the picture`)
-  if (!frag.includes('uTierTint.w > 0.5')) MISSING_MARKS.push(`${label} frag: the tier tint`)
+  if (!frag.includes('uTierTint.w > 0.5 && ( uCreaturePics[')) MISSING_MARKS.push(`${label} frag: the tier tint, on creatures' pictures alone`)
   if (frag.includes('hueK')) MISSING_MARKS.push(`${label} frag: a hue turn the pool no longer carries`)
 }
 

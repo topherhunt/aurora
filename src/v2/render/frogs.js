@@ -508,7 +508,7 @@ export class Frogs {
       this.tiers[k].geometry.setAttribute('skinWeight', new THREE.BufferAttribute(Float32Array.from(asset.skinWeight), 4))
     }
     if (this.cardPicture < 0) {
-      this.cardPicture = this.litterCards.addPicture(cardPicture('heading', this.bounds))
+      this.cardPicture = this.litterCards.addPicture({ ...cardPicture('heading', this.bounds), creature: true })
       for (let i = 0; i < MAX; i++) this.cards.setLayerShiftAt(i, this.cardPicture)
     }
     this.loaded = true

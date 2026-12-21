@@ -5,6 +5,7 @@ import { raiseValleys, easeRegions } from './shape.js'
 import { raiseRock } from './rock.js'
 import { fillLakes, growSnow } from './waters.js'
 import { placeAll } from './places.js'
+import { addPonds } from './ponds.js'
 import { N, CELL, HALF, cellAt, sample, slopeAt } from './grid.js'
 import { BASE_CELL, BASE_N, OFF } from './base.js'
 
@@ -43,11 +44,13 @@ export function generate({ seed, log = () => {} }) {
   tick('valleys and eased regions')
   const rock = raiseRock(eased.h, eased.mask, seed)
   tick('cliffs and peaks')
-  const { lakes, wet, dry } = fillLakes(rock.h, seed)
+  const { lakes, wet: bowls, dry } = fillLakes(rock.h, seed)
   tick('lakes')
-  const snow = growSnow(rock.h, wet, seed)
+  const snow = growSnow(rock.h, bowls, seed)
   tick('snow')
-  const { h: places, plan } = placeAll({ h: rock.h, rock: rock.mask, wet, snow, seed })
+  const { h: places, plan } = placeAll({ h: rock.h, rock: rock.mask, wet: bowls, snow, seed })
   tick('places')
-  return { seed, sea, wet, heights: { massif, valleys: valleys.h, eased: eased.h, rock: rock.h, places }, stats: valleys.stats, plan: { seed, snow, lakes, dryBowls: dry.length, regions: eased.regions, ranges: rock.spots, spawn: spawnAt(places, plan, seed), ...plan } }
+  const spawn = spawnAt(places, plan, seed), { h: ponded, wet, ponds } = addPonds({ h: places, wet: bowls, plan: { ...plan, spawn }, first: lakes.length + 2, seed })
+  tick('extra lakes')
+  return { seed, sea, wet, heights: { massif, valleys: valleys.h, eased: eased.h, rock: rock.h, places, ponds: ponded }, stats: valleys.stats, plan: { seed, snow, lakes, dryBowls: dry.length, ponds, regions: eased.regions, ranges: rock.spots, spawn, ...plan } }
 }
