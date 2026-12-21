@@ -24,7 +24,7 @@ const DEEDS = `stranger rude >farmer/farmer laughed >skald/innkeeper accused >sh
   skald ranaway >dragon/weeone trick >thane/wolf attacked >hunter/healer kind >weeone/shepherd helped >healer/woodcutter offered >fisher/fisher gave >smith/cook sorry >maid/shieldmaiden saved >fox/maid fancy >woodcutter/
   lord married >herbalist/trapper deal >me/steward seenwith >yardhand/me asked >weather/herbalist looking >key/yeti found >trapper/littlefolk brought >animals/servant lost >money/fox stole >sleigh/farmer hid >food/
   strider broke >door/battlemage mess >work/cook made >something/everybody hung >tree/yardhand fed >stranger/trapper chased >cook/nobody killed >dragon/dragon burned >house/nobody opened >door/farmer saw >lord`
-const CLOSERS = `farmer asked >gem/guard hung >wreath/hunter asked >atree/miner asked >wolf/skald asked >yeti/healer asked >ghost/trapper asked >strider/smith asked >traveller/farmer shouted >everybody/skald shouted >servant/shepherd asked >littlefolk`
+const CLOSERS = `farmer hung >gem/guard hung >wreath/hunter asked >atree/miner asked >wolf/skald asked >yeti/healer asked >ghost/trapper asked >strider/smith asked >traveller/farmer shouted >everybody/skald shouted >servant/shepherd asked >littlefolk`
 const MORE = `about >work/then farmer furious/tree bare/tree none/tree lit/door shut/door open/dragon cameDown/fox near/ghost noise/weeone missing/weeone home/shepherd scared`
 const inMore = new Set(MORE.split(/[/ ]/))
 const ANYONE = ['farmer', 'miner', 'skald', 'hunter', 'guard', 'healer']

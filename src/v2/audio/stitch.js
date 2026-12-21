@@ -3,7 +3,7 @@
 // A 10 ms window is speech above `gate`; `before` and `after` more are kept. Trimming what was decoded, too, drops the silence an MP3 encoder adds, whichever browser decodes it.
 const EDGE = { winS: 0.01, gate: 0.004, before: 1, after: 3 }
 // Pieces of one sentence overlap by `lapS` under short fades; `gapS` parts two sentences.
-const JOIN = { lapS: 0.015, inS: 0.005, outS: 0.02, gapS: 0.28 }
+export const JOIN = { lapS: 0.015, inS: 0.005, outS: 0.02, gapS: 0.28 }
 
 /** `s` without the silence at either end. */
 export function trim(s, rate) {

@@ -27,7 +27,7 @@ export function migrateSave(doc, spawn) {
       hp: MAX_HP, loot: [], lasting: [], lanterns: {},
     }
   }
-  return wreathed(talked(pursed(doc)))
+  return wreathed(taled(talked(pursed(doc))))
 }
 
 /** `doc` with a skin on every wreath: one from before they had any gets its by its door, so every save of a room agrees, or by its cell. A hung one's stamp moves on, to win over the room's copy. */
@@ -49,6 +49,20 @@ function wreathed(doc) {
 function talked(doc) {
   if (doc.talk === undefined || doc.talk.people !== undefined) return doc
   return { ...doc, talk: { ...doc.talk, day: 1, knows: newMemory().knows, people: {}, quests: [] } }
+}
+
+// What neighbours said you did, in the sentences an older save kept, as the tales of dialogue/book/gossip.js.
+const GRUDGE_TALES = [[/walked (right )?in|waiting for/, 'barged'], [/laughed/, 'laughed'], [/called .*(thief|liar|cheat)/, 'accused']]
+const DEED_TALES = [[/^opened/, 'opened'], [/^offered|^said yes/, 'offered']]
+
+/** `doc` with everyone's grudges and your deeds as tales. */
+function taled(doc) {
+  if (doc.talk === undefined) return doc
+  const tale = (x, known, rest) => known.find(([re]) => re.test(x.gossip ?? ''))?.[1] ?? rest
+  const grudge = (g) => { if (g.tale !== undefined) return g; const { gossip, ...kept } = g; return { ...kept, tale: tale(g, GRUDGE_TALES, 'rude') } }
+  const deeds = (list) => [...new Set(list.map((d) => d.tale ?? tale(d, DEED_TALES, 'kind')))].map((t) => ({ tale: t }))
+  const people = Object.fromEntries(Object.entries(doc.talk.people).map(([id, p]) => [id, { ...p, grudges: p.grudges.map(grudge), deeds: deeds(p.deeds) }]))
+  return { ...doc, talk: { ...doc.talk, people } }
 }
 
 /** `doc` with one kind of cell: a backpack of 8 slots, or of 12 beside a `purse` of counts by kind, becomes PACK_SLOTS cells with the purse in stacks. What will not fit goes to the chest. */

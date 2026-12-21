@@ -1,111 +1,123 @@
-// People talking to each other. A scene is one subject: `open` (the first speaker), an `answer` by the other's temper, a `more` from the first, and a `last` word. Any opening goes with any answer and any detail
-// of the same subject, so write each to stand after all of them. {a} and {b} are the two; {x} the neighbour a scene is about; {traveller} is you. `notWith` are roles a subject can't be raised by or to.
+// People talking to each other, in the recorded pieces of gossip.js. A scene is one subject in four turns: `open` (the first speaker), an `answer` by the other's temper, `more` from the first, and the other's `last` word.
+// Any opening goes with any answer and any detail of the same subject, so write each to stand after all of them. {x} is the neighbour a scene is about, {me} the person you did something to, {keeper} a fox's farmer and {lord} the castle's:
+// each becomes their piece, or "I" when it is the speaker. A turn is a string, or { when, say } with `when` a key of the world that must be true, or 'boy', the missing child being one. `notWith` are roles a subject can't be raised by or to.
+
+/**
+ * What you did, as others tell it: the id kept with a person's grudges and deeds (talk.js), alone or as 'id/what it was about'. One not here is a deed of gossip.js done to that person.
+ */
+export const TALES = { opened: 'stranger opened >door', brought: 'stranger brought >weeone', hung: 'stranger hung >wreath' }
+/** The tales that speak well of you. */
+export const GOOD = new Set(['offered', 'kind', 'helped', 'gave', 'sorry', ...Object.keys(TALES)])
+
+const EACH = (list) => ({ proud: list, gruff: list, shy: list, boastful: list, kind: list, jolly: list })
 
 export const SUBJECTS = {
+  // {tale} is what you did and {about} what it was about; a tale with no {about} takes the lines without one.
   you: {
     title: 'You, and what you did', needs: 'gossip', cues: [],
-    real: { file: 'src/v2/dialogue/chatter.js', what: 'something you really said to somebody here' },
-    open: ["You know that traveller? The one who {did}?", "Did you hear about the traveller? They {did}.", "So there's this traveller, and they {did}."],
+    real: { file: 'src/v2/dialogue/chatter.js', what: 'something you really did to somebody here' },
+    open: ['hear/{tale}', 'guess/{tale}', 'between/{tale}', '{tale}'],
     answer: {
-      bad: { proud: ["And nobody said anything? I would have. In full sentences."], gruff: ["Did they. Hm. Tell them to come and say it to me."], shy: ["That's horrible. I'm going to stay indoors until they've gone."], boastful: ["They'd not try that with me. I'd have had an answer ready. I've several."], kind: ["Oh, no. Perhaps they were tired? People say things when they're tired."], jolly: ["They never! To {me}? Oh, that's terrible. Tell me again."] },
-      good: { proud: ["Did they, now. I'd begun to think we only got the other sort."], gruff: ["Hm. Good for them."], shy: ["Oh. That's nice. Maybe I could talk to them. Maybe."], boastful: ["They remind me of me. When I was younger, and slightly less good."], kind: ["There, you see? There are still decent people on the road."], jolly: ["Well! Somebody buy that person a drink! Not me. Somebody."] },
+      bad: { proud: ['no', 'really'], gruff: ['tsk'], shy: ['dear', 'sigh'], boastful: ['really'], kind: ['dear'], jolly: ['no', 'gods'] },
+      good: { proud: ['really'], gruff: ['nice'], shy: ['like'], boastful: ['really'], kind: ['nice', 'like'], jolly: ['gods', 'like'] },
     },
+    // What the answer goes on to ask, which the next turn tells.
+    ask: { about: 'whathappened', felt: 'howtake' },
+    // By the temper of {me}.
     more: {
-      bad: ["{me} is still going on about it. I would be, too.", "{me} says one more word like that, and it's no good coming round with a sad face.", "I saw {me} after. You don't want to see {me} after."],
-      good: ["{me} has told everyone. Twice, in my case.", "{me} was smiling. I had to look again to be sure.", "{me} says they can come back any time they like."],
+      bad: { proud: ['{me} badly'], gruff: ['{me} furious'], shy: ['{me} quiet'], boastful: ['{me} goingon', '{me} badly'], kind: ['{me} heart'], jolly: ['{me} badly'] },
+      good: { proud: ['{me} proud'], gruff: ['{me} delighted'], shy: ['{me} joy'], boastful: ['{me} proud'], kind: ['{me} delighted'], jolly: ['{me} sang'] },
+      sorry: EACH(['{me} forgave']),
+      brought: EACH(['{me} joy']),
     },
-    last: { bad: ["If they want to put it right, they'd better go and say so.", "Well, they've had their one. We'll see."], good: ["I'll say good day to them, if I see them.", "Let's hope it lasts."] },
+    last: {
+      bad: { proud: ['shame', 'stood'], gruff: ['nocall', 'saysorry'], shy: ['dontlike', 'nocall'], boastful: ['stood', 'trouble'], kind: ['saysorry', 'nocall'], jolly: ['shame', 'trouble'] },
+      good: { proud: ['abouttime'], gruff: ['goodfor', 'abouttime'], shy: ['glad'], boastful: ['seenit', 'goodfor'], kind: ['glad'], jolly: ['goodfor', 'seenit'] },
+    },
+    // The last word of someone who can't stand {me}.
+    rival: ['served', 'expect', 'chuckle/served'],
   },
   tree: {
     title: 'The Yule tree', of: 'town', real: { file: 'src/v2/talk/yule.js', what: 'the tree as it stands today' }, byWorld: (w) => w.tree,
     open: {
-      none: ["Another day, and no Yule tree.", "I keep walking round the place where the tree should be."],
-      bare: ["Well, we have a tree. We have a stick with needles on, anyway.", "Have you looked at the tree? There's nothing on it."],
-      grand: ["I went to look at the tree again last night.", "Have you seen the tree with the candles lit?"],
+      none: ['tree none', 'sigh/tree none'],
+      bare: ['tree bare', 'sigh/tree bare'],
+      grand: [{ when: 'lit', say: 'tree lit' }, { when: 'lit', say: 'hear/tree lit' }, 'everybody delighted/about >tree', 'hear/everybody sang/about >tree'],
     },
     answer: {
-      none: { proud: ["We should have settled it weeks ago. I said so. I have it written down."], gruff: ["Someone needs to go and cut one."], shy: ["I miss it. It's strange. You wouldn't think you could miss a tree."], boastful: ["I'd carry one down on my shoulder. It's only my shoulder that's stopping me."], kind: ["I'd so hoped we'd have one this year."], jolly: ["We could all stand in a heap and hold candles!"] },
-      bare: { proud: ["It lets us down. I can see it from my own door."], gruff: ["It's a tree. It's got what trees have."], shy: ["I think it's lovely anyway. A bit cold."], boastful: ["If I had a gem to spare, I'd hang it at the very top. I've the reach."], kind: ["Give people time. Everyone will bring something."], jolly: ["I hung my hat on it! Then I needed my hat."] },
-      grand: { proud: ["I'll admit it. It's very well done."], gruff: ["Good tree."], shy: ["I cried a little. Don't tell anyone."], boastful: ["They'll be able to see it from {next}. They'll think we're on fire."], kind: ["Everyone's faces, all lit up. That's the part I like."], jolly: ["I sang to it! It didn't leave! That's better than I get by the fire!"] },
+      none: { proud: ['tsk/ought'], gruff: ['tsk'], shy: ['dear'], boastful: ['ought'], kind: ['dear'], jolly: ['no'] },
+      bare: { proud: ['tsk/ought'], gruff: ['tsk'], shy: ['dear'], boastful: ['ought'], kind: ['dear'], jolly: ['no'] },
+      grand: { proud: ['abouttime'], gruff: ['nice'], shy: ['like'], boastful: ['really'], kind: ['nice'], jolly: ['gods'] },
     },
-    more: {
-      none: ["It takes a sleigh to bring it home, and the yetis build those. You need a gem before one will so much as look at you.", "It takes three people to stand it up. Three! We couldn't get three people to agree on soup."],
-      bare: ["The leafkin make baubles. For a gem, mind. Nobody here can make one that doesn't fall apart.", "Candles would do it. Beeswax. But you'd have to get the bees out first, and that takes a torch."],
-      grand: ["Somebody hung a gem on it, and nobody's stolen it. That's Yule for you.", "And it hasn't burned down. I had a bet on that, and I'm glad I lost."],
-    },
-    last: { none: ["Somebody will do it.", "Let's hope somebody braver than us comes through town."], bare: ["I'll see what I've got at home.", "Somebody ought to start. Then everyone will."], grand: ["Best Yule we've had.", "I'm going past again tonight. See you there."] },
+    more: { none: ['nobody brought >atree', 'everybody asked >atree'], bare: ['everybody asked >gem'], grand: ['me joy', 'everybody joy'] },
+    last: { none: ['ought', 'sigh'], bare: ['ought', 'sigh'], grand: ['glad', 'like'] },
   },
   doors: {
     title: 'Wreaths, or none', of: 'town', when: (w) => w.doors !== 'none', byWorld: (w) => w.doors, real: { file: 'src/v2/wreaths-door.js', what: "the wreaths on the town's doors, or that there are none" },
-    open: {
-      bare: ["Does the street look plain to you? I think it's the doors.", "Yule, and not a wreath on a single door."],
-      hung: ["Have you seen? There's a wreath up.", "Somebody's hung a wreath. A real one, all pine."],
-    },
+    open: { bare: ['nobody hung >wreath', 'sigh/nobody hung >wreath'], hung: ['somebody hung >wreath', 'hear/somebody hung >wreath'] },
     answer: {
-      bare: { proud: ["I've washed mine. It is now a very clean bare door."], gruff: ["Doors are for shutting."], shy: ["I used to like the smell, going past."], boastful: ["Mine carries it off. Most of them don't."], kind: ["It'd be nice for whoever comes home last."], jolly: ["I drew a wreath on mine, in chalk! Then it rained!"] },
-      hung: { proud: ["I saw. It hangs a little crooked. I've decided to like it."], gruff: ["Saw it. Smells good."], shy: ["I walked past it twice. Slowly."], boastful: ["Very nice. I'd have made it bigger. I'd have needed a bigger door."], kind: ["It makes you want to knock, only to say so."], jolly: ["I knocked to say how nice it was! Then I'd nothing else to say! We just stood there!"] },
+      bare: { proud: ['tsk'], gruff: ['tsk'], shy: ['dear'], boastful: ['really'], kind: ['dear'], jolly: ['no'] },
+      hung: { proud: ['abouttime'], gruff: ['nice'], shy: ['like'], boastful: ['really'], kind: ['nice'], jolly: ['gods'] },
     },
-    more: {
-      bare: ["It only wants a few pine boughs. The low ones, that anybody could reach.", "I tried to pull a bough off a pine, and I'm still sticky. It wants a knife."],
-      hung: ["You can smell the pine from right across the street.", "I'd like to see one on every door, all the way down."],
-    },
-    last: { bare: ["One would do it. One wreath, and it'd be Yule.", "I'd stop and look, if there was one."], hung: ["It feels like Yule now.", "I'm going home the long way, past it."] },
+    more: { bare: ['everybody asked >wreath'], hung: ['everybody delighted'] },
+    last: { bare: ['ought', 'sigh/ought'], hung: ['glad', 'like'] },
   },
   missing: {
-    title: 'The missing child', of: 'town', when: (w) => w.missing, notWith: ['parent'], real: { file: 'src/v2/talk/quests.js', what: 'the child who is really gone, and where he was going' },
-    open: ["{child} still isn't home.", "Have you heard? {parent}'s boy didn't come back."],
-    answer: { proud: ["I've been out to look. I called until I had no voice. Nothing."], gruff: ["I know. I went out to look, until the light went."], shy: ["I keep thinking I hear him. Then it's only the wind."], boastful: ["I said I'd find him. I say a lot of things. I want this one to be true."], kind: ["Oh, that poor boy. And poor {parent}. Has anyone sat with {parent.him}?"], jolly: ["Don't. I can't make it funny. I've tried, and I can't."] },
-    more: ["He was going to {hide.place}, {hide.dir} of here. He told {parent} he'd find a gem for Yule.", "He went off {hide.dir}, toward {hide.place}, all by himself."],
-    last: ["Somebody has to go in there with a light.", { when: ({ cast }) => cast.hide === 'cave', say: "If anyone goes, they should take chalk. It forks." }, "I've left a lamp in my window. It's silly. But he might see it."],
+    title: 'The missing child', of: 'town', when: (w) => w.missing, notWith: ['parent', 'child'], real: { file: 'src/v2/talk/quests.js', what: 'the child who is really gone, and where he was going' },
+    open: ['weeone missing', 'hear/weeone missing'],
+    answer: { proud: ['no/whathappened'], gruff: ['gods/whathappened'], shy: ['dear/whathappened'], boastful: ['no/whathappened'], kind: ['dear/whathappened'], jolly: ['gods/whathappened'] },
+    more: ['weeone looking >gem/{parent} worried', 'weeone looking >gem/everybody worried'],
+    // "I hope he's found soon."
+    last: [{ when: 'boy', say: 'hope' }, { when: 'boy', say: 'ought/hope' }, 'ought', 'dear/ought'],
   },
   dragon: {
     title: 'The dragon that came down', when: (w) => w.dragon, real: { file: 'src/v2/render/dragons.js', what: 'a dragon that really came down near town' },
-    open: ["I'm still finding ash in my hair.", "Did you see where it landed? The dragon?"],
-    answer: { proud: ["I saw it from indoors. It looked quite as large from there."], gruff: ["Saw it. Shut the door. It went away."], shy: ["I was under the bed. I might go back there."], boastful: ["I looked it right in the eye. Then I looked it in the other eye, from further off."], kind: ["Is everyone all right? I've been round to every door."], jolly: ["I've never seen {x} run like that! I was behind {x.him}! I was behind everyone!"] },
-    more: ["They nest in twos. So if that was one, there's one still up there on the egg.", "{smith} says a sword would do it. I notice {smith.he} was indoors, with all the swords."],
-    last: ["If it comes back, I'm running first.", "Keep your boots by the door, that's all I say."],
+    open: ['dragon cameDown', 'hear/dragon cameDown'],
+    answer: { proud: ['no/whathappened'], gruff: ['gods'], shy: ['no/whathappened'], boastful: ['really/whathappened'], kind: ['dear/allright'], jolly: ['gods/whathappened'] },
+    more: ['everybody ranaway >dragon', 'everybody scared'],
+    last: ['doors', 'trouble', 'dontlike'],
   },
   fox: {
     title: "A farm's fox", needs: 'fox', real: { file: 'src/v2/render/wildlife.js', what: "a fox at every farm's fence each evening" },
-    open: ["{keeper} is feeding that fox again.", "I said good evening to a fox last night. {keeper}'s one. It seemed rude not to."],
-    answer: { proud: ["He sat straighter than anyone at the fire. I noticed that."], gruff: ["It's a good fox."], shy: ["He let me sit next to him. I didn't breathe the whole time."], boastful: ["He bowed to me. They can tell."], kind: ["I'm glad {keeper} has him. And I'm glad he has {keeper}."], jolly: ["He's the only one in {town} who says grace!"] },
-    more: ["{keeper} holds the fish out, and he waits for the nod. He waits! I've sat at table with worse.", "Anyone can do it, {keeper} says. Hold out a fish, keep still, and don't grab."],
-    last: ["I'd like a fox.", "He'll be running for jarl next."],
-  },  noises: {
+    open: ['fox near', 'hear/fox near'],
+    answer: { proud: ['really'], gruff: ['really'], shy: ['no'], boastful: ['really'], kind: ['really'], jolly: ['no'] },
+    more: ['{keeper} fed >fox'],
+    last: ['funny', 'like', 'nice'],
+  },
+  noises: {
     title: 'The noises below', of: 'castle', when: (w) => !w.unlocked, real: { file: 'src/v2/render/castle-folk.js', what: 'the dungeon under every castle, and what walks in it' },
-    open: ["There it was again last night. Under the floor.", "Did you hear that, below? No? Listen."],
-    answer: { proud: ["It is an old building. Old buildings... no. That was footsteps."], gruff: ["Heard it. Shut the door. Went to bed."], shy: ["Please don't. I have to go past that door."], boastful: ["I shouted down at it once. It shouted back. We've agreed not to do it again."], kind: ["I hope whatever it is isn't lonely."], jolly: ["Perhaps it wants feeding! Don't look at me, I'm all elbows!"] },
-    more: ["The door's locked. And there's only the one key, and nobody can find it. I'd look in {key}, myself.", "Something was dragging down there. Dragging, and then stopping, as if it had heard me."],
-    last: ["We'll leave the candle lit tonight, then.", "It's stayed down there so far. That's all I ask."],
+    open: ['somebody noise', 'hear/somebody noise'],
+    answer: { proud: ['really/who'], gruff: ['tsk'], shy: ['no'], boastful: ['really/who'], kind: ['dear/allright'], jolly: ['gods/who'] },
+    more: ['everybody scared/{lord} lost >key', 'everybody scared'],
+    last: ['doors', 'trouble', 'dontlike'],
   },
   wards: {
     title: 'The wards', of: 'castle', real: { file: 'src/v2/castles/wards.js', what: 'the sealed doors, and the people the wards caught inside' },
     byWorld: (w) => (w.wards === 'all' ? 'open' : 'shut'),
-    open: {
-      shut: ["I walked past the sealed door again. I put my ear to it.", "I keep counting us at supper. We always come up short."],
-      open: ["Every door in the place opens now. I tried them all twice.", "It's loud at supper again. I'd forgotten loud."],
-    },
+    open: { shut: ['door shut', 'sigh/door shut'], open: ['door open', 'hear/door open'] },
     answer: {
-      shut: { proud: ["There is a way to do it. There is always a way. We haven't found it."], gruff: ["They're alive in there. That's something."], shy: ["Sometimes I say good night to the wall. In case they can hear."], boastful: ["I pushed one with my shoulder. I nearly had it. It nearly had me."], kind: ["They must be so frightened. I talk to them through the door."], jolly: ["I'd tell them a joke through the wall, but I'd never hear them laugh."] },
-      open: { proud: ["As it should be. It took long enough."], gruff: ["Good."], shy: ["Somebody hugged me. I didn't know what to do with my arms."], boastful: ["I always said it would be done. I may have said by whom."], kind: ["All of them home. I cried into the soup."], jolly: ["I opened a door just now for no reason at all! It was wonderful!"] },
+      shut: { proud: ['tsk/ought'], gruff: ['tsk'], shy: ['dear'], boastful: ['ought'], kind: ['dear/allright'], jolly: ['no'] },
+      open: { proud: ['abouttime'], gruff: ['nice'], shy: ['glad'], boastful: ['really'], kind: ['glad'], jolly: ['gods'] },
     },
-    more: { shut: ["Every sealed door has its sign over it. Somebody clever could make something of that.", "A door like that has to have a way of being opened. Nobody builds one that hasn't."], open: ["You can hear people on the stairs. I used to complain about that.", "I keep holding doors open for people. I like watching them come through."] },
-    last: { shut: ["Somebody will come who can do it.", "Say good night to them from me."], open: ["Long may it stay that way.", "I'm going to go and slam one."] },
+    more: { shut: ['everybody worried'], open: ['everybody joy', 'everybody delighted'] },
+    last: { shut: ['ought', 'trouble', 'sigh'], open: ['like', 'nice', 'glad'] },
   },
 
   neighbour: {
     title: 'A neighbour', neighbour: true, real: { file: 'src/v2/dialogue/book/topics.js', what: "how that person really takes things, by their temperament" },
-    // The opening and the detail are by {x}'s temper, so what is overheard is true and useful.
+    // The whole scene but its answer is by {x}'s temper, so what is overheard is true and useful.
     open: {
-      proud: ["Somebody told {x} {x.his} work was 'nice'. Just 'nice'.", "I made a joke about {x}'s work today. A small one."], gruff: ["I told {x} {x.he} was looking well. You'd have thought I'd stolen something.", "I said good morning to {x}. {x.He} said 'What for?'"],
-      shy: ["I raised my voice near {x}. I wasn't even cross.", "Somebody teased {x} yesterday. I had to go and knock on the door."], boastful: ["{x} told me a story last night. I said 'that never happened'.", "Somebody told a better story than {x}'s. While {x.he} was in the room."],
-      kind: ["Somebody told {x} that other people's troubles weren't {x.his} business.", "I told {x} I was fine. {x.He} knew I wasn't."], jolly: ["Somebody explained {x}'s joke. Out loud. To everyone.", "Somebody told {x} to be serious for once."],
+      proud: ['somebody laughed >{x}/about >work'], gruff: ['me kind >{x}'], shy: ['somebody shouted >{x}'], boastful: ['somebody wouldnt >{x}'], kind: ['me night/{x} helped >me'], jolly: ['{x} sang'],
     },
-    answer: { proud: ["Well, that was foolish."], gruff: ["Your own fault."], shy: ["Oh no. Oh, I couldn't have watched."], boastful: ["I'd have handled it better. But go on."], kind: ["Oh dear. How did {x} take it?"], jolly: ["You're alive, though! That's something!"] },
-    more: {
-      proud: ["You have to be exact with {x}. Ask how it's done. Then you get a whole afternoon, and you learn something."], gruff: ["You just say what you want, with {x}. Nothing on top. Then {x.he}'s the best there is."], shy: ["You have to wait, with {x}. Don't push. It's worth it when {x.he} does talk."],
-      boastful: ["All you say to {x} is 'and then what happened?' I don't know why I ever say anything else."], kind: ["Just tell {x} the truth. {x.He}'d rather have that than a present."], jolly: ["You have to join in, with {x}. It costs you nothing."],
+    answer: {
+      proud: { proud: ['no/howtake'], gruff: ['tsk/howtake'], shy: ['dear/howtake'], boastful: ['really/howtake'], kind: ['dear/howtake'], jolly: ['no/howtake'] },
+      gruff: EACH(['nice/howtake', 'really/howtake']),
+      shy: { proud: ['no/howtake'], gruff: ['tsk/howtake'], shy: ['dear/howtake'], boastful: ['really/howtake'], kind: ['dear/howtake'], jolly: ['no/howtake'] },
+      boastful: { proud: ['really/howtake'], gruff: ['tsk/howtake'], shy: ['dear/howtake'], boastful: ['no/howtake'], kind: ['dear/howtake'], jolly: ['laugh/howtake'] },
+      kind: { proud: ['really'], gruff: ['nice'], shy: ['dear'], boastful: ['really'], kind: ['dear'], jolly: ['no'] },
+      jolly: { proud: ['again'], gruff: ['again'], shy: ['no'], boastful: ['again'], kind: ['really'], jolly: ['laugh'] },
     },
-    last: ["I'll remember that.", "You'd think we'd have learned by now."],
+    more: { proud: ['{x} badly'], gruff: ['{x} furious'], shy: ['{x} quiet'], boastful: ['{x} goingon'], kind: ['{x} worried'], jolly: ['everybody laughedoff', 'everybody delighted'] },
+    last: { proud: ['nocall', 'saysorry'], gruff: ['funny', 'chuckle/funny'], shy: ['nocall', 'shame'], boastful: ['chuckle', 'expect', 'funny'], kind: ['like', 'glad'], jolly: ['seenit', 'like'] },
   },
 }

@@ -49,6 +49,11 @@ export function person(mem, id) {
 // How many of the skald's neighbours greet you with your verse.
 const HEARERS = 3
 
+// How many good turns of yours each person has to tell of.
+const DEEDS = 3
+/** Person record `p` has `tale` (chatter.js TALES) to tell of you, for good. */
+const praise = (p, tale) => { p.deeds = [...p.deeds.filter((d) => d.tale !== tale), { tale }].slice(-DEEDS) }
+
 /** Every id `mem.knows` can hold among the people of `cast`. */
 export const everything = (cast) => [...Object.keys(TOPICS).filter((k) => k !== 'fox'), ...Object.keys(cast.foxes).map((id) => `fox@${id}`), ...Object.keys(cast.people).map((id) => `@${id}`)]
 
@@ -82,7 +87,7 @@ export function setRegard(mem, cast, id, temper, regard, seed) {
   if (p.grudges.length) return
   const all = insultsFor(cast, id, temper)
   const r = all[hash32(seed, 77) % all.length]
-  p.grudges.push({ text: r.grudge, gossip: r.gossip ?? null, sorry: r.sorry, day: 0 })
+  p.grudges.push({ text: r.grudge, tale: r.gossip ?? 'rude', sorry: r.sorry, day: 0 })
 }
 
 // --- where a person can be met --------------------------------------------------------------------------------------------------
@@ -131,8 +136,11 @@ const slotsOf = ({ name, trade, p: { he, him, his } }) => ({ self: name, 'self.t
  */
 export function thanksFor(cast, who, i, { mem, scene, mine, hung, again, r }) {
   const p = cast.person(who), { temper } = p, me = person(mem, who), more = slotsOf(p)
-  const { by, pool, path } = giftOf(i, p, temper, mine ? me.regard : 0, again)
-  if (mine) me.regard = clampRegard(me.regard + by)
+  const { welcome, by, pool, path } = giftOf(i, p, temper, mine ? me.regard : 0, again)
+  if (mine) {
+    me.regard = clampRegard(me.regard + by)
+    if (welcome) praise(me, hung ? 'hung' : 'gave')
+  }
   const { place, at: from, hour, weather, hurt, world } = scene
   const lines = usable({ cast, who, temper, place, from, more, hour, weather, hurt, world, carry: [], mem: me, hung }, pool, path, { speaker: who, from, more })
   if (!lines.length) throw new Error(`dialogue: nothing for ${p.role} (${temper}) of ${cast.name} to say at ${path}`)
@@ -159,7 +167,7 @@ const ROAD = { x: 120, z: -500 }
 
 /**
  * `cast` (cast.js) is who and what is really here. `scene`: { who: a person's id, temper?, start: 'them' | 'you', place: one of placesFor's, at?: { x, z } where they stand, hour, weather, sword, hurt,
- * world: { tree, doors (game.js treeWord, doorsWord), missing, dragon, strider, carved (a carved pumpkin lies about the town), trespass, and of a castle wards (talk/castle.js wardTier), unlocked (its dungeon) }, lead?: a LEADS id, overheard?: 'you' | 'other', seed }.
+ * world: { tree, doors (game.js treeWord, doorsWord), missing, dragon, strider, lit (candles burn on its Yule tree), carved (a carved pumpkin lies about the town), trespass, and of a castle wards (talk/castle.js wardTier), unlocked (its dungeon) }, lead?: a LEADS id, overheard?: 'you' | 'other', seed }.
  * `errand` is what is between you and them today, or null: { id: one of ERRANDS, key: the quest's, more: the slots it fills, words?: the ways you might say the message, [text, right] }.
  * `hang()`, if there is one, puts a wreath they were given on their own door, and says whether it could.
  * `did(what)` is told each reply as `<lead>.<reply>`, and each ERRANDS record as they raise it, `<errand>.say`.
@@ -339,6 +347,7 @@ export class Talk {
     if (LEADS[id]) this.me.leads.push(id)
     else if (ERRANDS[id]) this.me.leads.push(this.errand.key)
     Object.assign(this.more, lead.with?.(this.ctx))
+    if (lead.praise) praise(this.me, lead.praise)
     if (this.scene.start === 'them' && id !== 'caught') this.stage(`${this.p.name} comes up to you.`)
     const said = this.them(lead.say, `${id}.say`, `${lead.title}. In the game: ${lead.real.file}, ${lead.real.what}.${lead.real.build ? ` Needs building: ${lead.real.build}.` : ''}${lead.earns ? ` ${this.move(lead.earns, 'You earned this.')}` : ''}`, more)
     if (ERRANDS[id]) this.did(`${id}.say`)
@@ -377,7 +386,7 @@ export class Talk {
 
   please(r, path, more) {
     const why = `Pleased: someone ${this.temper} likes ${TEMPERS[this.temper].likes}.`
-    if (r.deed) this.me.deeds.push({ text: r.deed, gossip: r.praise })
+    if (r.praise) praise(this.me, r.praise)
     this.them(r.good, `${path}.${r.id}.good`, this.move(REGARD.please, why), more)
   }
 
@@ -385,7 +394,7 @@ export class Talk {
     const { me } = this
     const { walk, hates } = TEMPERS[this.temper]
     const note = this.move(REGARD.insult, `Insulted: someone ${this.temper} hates ${hates}.`)
-    if (r.grudge) me.grudges.push({ text: r.grudge, gossip: r.gossip ?? null, sorry: r.sorry ? this.mine(r.sorry) : null, day: this.mem.day })
+    if (r.grudge) me.grudges.push({ text: r.grudge, tale: r.gossip ?? 'rude', sorry: r.sorry ? this.mine(r.sorry) : null, day: this.mem.day })
     this.them(r.bad, `${path}.${r.id}.bad`, note, more)
     if (this.scene.place === 'home') { this.them(M.ANGER.thrown, 'ANGER.thrown', 'Insulted in their own house.'); return this.end('thrown') }
     if (this.shopOnly) { this.them(M.SHOP_ONLY, 'SHOP_ONLY', `Regard ${me.regard}, but a shopkeeper always serves you.`); return this.floor() }
@@ -411,7 +420,7 @@ export class Talk {
       run: () => { this.you(text, `SORRY.${k}`); this.apologize(land(M.SORRY[k].land, this.temper)) },
     }))
   }
-  forgiven(note) { this.me.grudges.pop(); return this.move(REGARD.forgiven, note) }
+  forgiven(note) { this.me.grudges.pop(); praise(this.me, 'sorry'); return this.move(REGARD.forgiven, note) }
   apologize(l) {
     if (l === 1 || (l === 0 && this.chance(0.5))) {
       this.them(M.ANGER.calm, 'ANGER.calm', this.forgiven(l === 1 ? 'That convinced them.' : 'That only half convinced them, and it was enough this time.'))
@@ -664,7 +673,10 @@ export class Talk {
     this.hands({ [i]: 1 })
     if (this.hung) this.scene.world.doors = 'hung'
     const note = !welcome ? 'Not a gift anyone wants. No harm done.' : this.move(by, ITEMS[i].worth === 'rare' ? 'A rare gift.' : 'A small gift.')
-    if (welcome) this.gifts++
+    if (welcome) {
+      this.gifts++
+      praise(this.me, this.hung ? 'hung' : 'gave')
+    }
     this.them(pool, path, note)
     this.floor()
   }

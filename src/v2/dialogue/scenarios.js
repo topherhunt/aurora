@@ -1,9 +1,9 @@
 // Moments to start the mock-up from (/talk-lab). Each is a whole scene, and any part of it can then be changed on the page. `who` is a part (cast.js `who`) that whichever town or castle it is set in must
 // have; `regard` is what they already think of you; `chatter` names who you overhear first, by part.
 import { newMemory, setRegard, insultsFor, everything } from './talk.js'
-import { gossip } from './chatter.js'
+import { neighbours } from './chatter.js'
 
-export const CLEAR = { place: 'street', hour: 'day', weather: 'clear', sword: false, hurt: false, regard: 0, start: 'them', lead: null, carry: [], coins: 60, chatter: null, world: { tree: 'none', doors: 'bare', missing: false, dragon: false, strider: false, carved: false, trespass: false, wards: 'shut', unlocked: false } }
+export const CLEAR = { place: 'street', hour: 'day', weather: 'clear', sword: false, hurt: false, regard: 0, start: 'them', lead: null, carry: [], coins: 60, chatter: null, world: { tree: 'none', lit: false, doors: 'bare', missing: false, dragon: false, strider: false, carved: false, trespass: false, wards: 'shut', unlocked: false } }
 const scene = (id, title, blurb, over) => ({ id, title, blurb, ...CLEAR, ...over, world: { ...CLEAR.world, ...over.world } })
 
 export const SCENARIOS = [
@@ -29,6 +29,9 @@ export const SCENARIOS = [
   scene('friend', 'An old friend', 'She likes you, and she has something to tell you.', { who: 'inn', regard: 3, place: 'work', start: 'them' }),
 ]
 
+/** Whom you could have insulted for `a` to tell `b` of, or undefined. */
+export const wronged = (cast, a, b) => neighbours(cast, a, b).find((id) => insultsFor(cast, id, cast.person(id).temper).length > 0)
+
 /** Whether `cast` has everyone scenario `s` needs. */
 export function fitsCast(s, cast) {
   if ((s.place === 'castle') !== (cast.kind === 'castle')) return false
@@ -46,13 +49,10 @@ export function setUp(scene, seed, cast) {
   if (scene.heardAll) mem.knows = everything(cast)
   setRegard(mem, cast, scene.who, scene.temper ?? cast.person(scene.who).temper, scene.regard, seed)
   if (scene.chatter?.[2] === 'you') {
-    const tellable = (id) => insultsFor(cast, id, cast.person(id).temper).some((x) => x.gossip)
-    const third = cast.grown().find((id) => !scene.chatter.includes(id) && tellable(id))
+    const [a, b] = scene.chatter, third = wronged(cast, a, b)
     if (third === undefined) throw new Error(`setUp: nobody in ${cast.name} to have been insulted`)
-    for (let k = seed; !gossip(mem, cast).some((g) => g.me === third); k++) {
-      delete mem.people[third]
-      setRegard(mem, cast, third, cast.person(third).temper, -2, k)
-    }
+    delete mem.people[third]
+    setRegard(mem, cast, third, cast.person(third).temper, -2, seed)
   }
   return mem
 }

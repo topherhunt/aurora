@@ -1,29 +1,37 @@
-// Two people talking to each other within earshot (design/51-dialogue.md §Chatter): one subject, opened, answered by temperament, enlarged on and closed. Three-free, seeded.
+// Two people talking to each other within earshot (design/51-dialogue.md §Chatter): one subject, opened, answered by temperament, enlarged on and closed, in the recorded pieces of book/gossip.js. Three-free, seeded.
 import { mulberry32 } from '../../sim/mathx.js'
 import { hash32 } from '../../sim/score.js'
 import { learn } from './talk.js'
-import { SUBJECTS } from './book/chatter.js'
-import { clipFor } from './book/clips.js'
+import { GOOD, SUBJECTS, TALES } from './book/chatter.js'
+import { broken, called, sentences, wordsOf } from './book/gossip.js'
 
-/** What anyone of `cast` could tell of you: [{ me: a person's id, text, kind: 'good' | 'bad' }], text still holding its {me}. */
-export function gossip(mem, cast) {
-  return Object.entries(mem.people).filter(([me]) => cast.people[me]).flatMap(([me, p]) => [
-    ...p.grudges.filter((g) => g.gossip).map((g) => ({ me, text: g.gossip, kind: 'bad' })),
-    ...p.deeds.filter((d) => d.gossip).map((d) => ({ me, text: d.gossip, kind: 'good' })),
-  ])
+/** Whether `a` can speak of person `id` to `b` by their role and be understood: it is neither of them (but `a` may tell of themselves), nor called what either is, nor "a traveller", who would be somebody new at each mention. */
+const speakable = (cast, id, a, b) => {
+  const as = (who) => called(cast.person(who).role)
+  return id !== b && as(id) !== as(b) && (id === a || (as(id) !== as(a) && as(id) !== 'traveller'))
 }
 
-/** Whose farm fox `a` and `b` could be on about: owners who are neither of them. */
-const keepers = (cast, a, b) => Object.keys(cast.foxes).filter((id) => id !== a && id !== b)
+/** What `a` could tell `b` of you: [{ me: whom you did it to, deed, about, kind: 'good' | 'bad' }], `about` null when it was about nothing in particular. */
+export function gossip(mem, cast, a, b) {
+  return Object.entries(mem.people).filter(([me]) => cast.people[me] && speakable(cast, me, a, b)).flatMap(([me, p]) => [...p.grudges, ...p.deeds].map(({ tale }) => {
+    const [deed, about = null] = tale.split('/')
+    return { me, deed, about, kind: GOOD.has(deed) ? 'good' : 'bad' }
+  }))
+}
 
-/** Which subjects `a` and `b` (people of `cast`) could be on about, as SUBJECTS ids. */
+/** Whose farm fox `a` could tell `b` of. */
+const keepers = (cast, a, b) => Object.keys(cast.foxes).filter((id) => speakable(cast, id, a, b))
+/** Whom `a` and `b` could be on about: grown-ups who live here and are neither of them. */
+export const neighbours = (cast, a, b) => cast.grown().filter((id) => id !== a && speakable(cast, id, a, b))
+
+/** Which subjects `a` and `b` (people of `cast`) could be on about, `a` raising it, as SUBJECTS ids. */
 export function subjectsFor(a, b, world, mem, cast) {
   return Object.keys(SUBJECTS).filter((id) => {
     const s = SUBJECTS[id]
     if (s.of && s.of !== cast.kind) return false
-    if (s.needs === 'gossip') return gossip(mem, cast).some((g) => g.me !== a && g.me !== b)
+    if (s.needs === 'gossip') return gossip(mem, cast, a, b).length > 0
     if (s.needs === 'fox') return keepers(cast, a, b).length > 0
-    if (s.neighbour) return cast.grown().some((x) => x !== a && x !== b)
+    if (s.neighbour) return neighbours(cast, a, b).length > 0
     return (!s.when || s.when(world)) && !s.notWith?.some((r) => cast.is(a, r) || cast.is(b, r))
   })
 }
@@ -31,54 +39,72 @@ export function subjectsFor(a, b, world, mem, cast) {
 /** What hearing `line` (one of overhear's) teaches you, as log entries. */
 export function hear(line, mem, cast) {
   const log = []
-  learn(mem, cast, line.text, line.heard, log)
+  // The fox goes by "the fox" here and by name in a talk.
+  learn(mem, cast, line.fox === null ? line.text : `${line.text} ${cast.foxes[line.fox].name}`, line.heard, log)
   return log
 }
 
-/** The talk between `a` and `b`: { subject, lines: [{ who, id, text, clip, heard }], about: 'you' | 'other' }, `heard` whom the line names (hear()). `subject` may be null for any that fits; the words depend only on the subject, the seed and the day unless it is gossip. */
+/**
+ * The talk between `a` and `b`: { subject, lines: [{ who, id, said, text, heard, fox }], about: 'you' | 'other' }: `said` its sentences of pieces (audio/stitch.js) and `text` their words, `heard` whom it tells you of and `fox` whose fox, or null (hear()).
+ * `subject` may be null for any that fits; the words depend only on the subject, the seed and the day unless it is gossip.
+ */
 export function overhear({ a, b, subject = null, world, seed }, mem, cast) {
   const rand = mulberry32(hash32(seed, mem.day, 9))
   const one = (list) => list[Math.floor(rand() * list.length)]
   const id = subject ?? one(subjectsFor(a, b, world, mem, cast))
-  const s = SUBJECTS[id], at = cast.places.square ?? cast.places.castle
-  const others = cast.grown().filter((r) => r !== a && r !== b), x = others.length ? one(others) : null
-  const more = x === null ? {} : { 'role:x': x }
-  // Names the pool a line came from, for its id.
-  let from = ''
-  let pools = { open: s.open, answer: s.answer, more: s.more, last: s.last }
+  const s = SUBJECTS[id], tb = cast.person(b).temper
+  // What a line's `when` may ask.
+  const now = { ...world, boy: cast.child !== null && cast.person(cast.child).p.he === 'he' }
+  // Whom a slot stands for.
+  const who = { lord: cast.who('lord'), parent: cast.parent }
+  let pools = { open: s.open, answer: s.answer[tb], more: s.more, last: s.last }, fox = null, tale = null
   if (s.needs === 'gossip') {
-    const g = one(gossip(mem, cast).filter((v) => v.me !== a && v.me !== b))
-    more['role:me'] = g.me
-    from = `.${g.kind}`
-    more.did = cast.fill(g.text, { speaker: null, from: at, more })
-    pools = { open: s.open, answer: s.answer[g.kind], more: s.more[g.kind], last: s.last[g.kind] }
+    tale = one(gossip(mem, cast, a, b))
+    who.me = tale.me
+    const { kind, me } = tale
+    pools = {
+      open: s.open.map((l) => l.replace('{tale}', TALES[tale.deed] ?? `stranger ${tale.deed} >{me}`)), answer: s.answer[kind][tb],
+      more: (s.more[tale.deed] ?? s.more[kind])[cast.person(me).temper], last: kind === 'bad' && me !== a && cast.person(b).rival === me ? s.rival : s.last[kind][tb],
+    }
+    if (tale.about !== null) {
+      pools.answer = pools.answer.map((l) => `${l}/${s.ask.about}`)
+      pools.more = pools.more.map((l) => `about >${tale.about}/${l}`)
+    } else if (rand() < 0.5) pools.answer = pools.answer.map((l) => `${l}/${s.ask.felt}`)
   } else if (s.needs === 'fox') {
-    more['role:keeper'] = one(keepers(cast, a, b))
-    more.fox = cast.foxes[more['role:keeper']].name
+    who.keeper = one(keepers(cast, a, b))
+    fox = who.keeper
   } else if (s.byWorld) {
     const w = s.byWorld(world)
-    from = `.${w}`
-    pools = { open: s.open[w], answer: s.answer[w], more: s.more[w], last: s.last[w] }
+    pools = { open: s.open[w], answer: s.answer[w][tb], more: s.more[w], last: s.last[w] }
   } else if (s.neighbour) {
-    const t = cast.person(x).temper
-    from = `.${t}`
-    pools = { open: s.open[t], answer: s.answer, more: s.more[t], last: s.last }
+    who.x = one(neighbours(cast, a, b))
+    const t = cast.person(who.x).temper
+    pools = { open: s.open[t], answer: s.answer[t][tb], more: s.more[t], last: s.last[t] }
   }
-  const lines = []
-  // Nobody names themselves, or the one they are talking to, as if they were someone else.
-  const named = (text) => [...text.matchAll(/\{([a-z]+)(?:\.(\w+))?\}/gi)].some(([, k, part]) => !['way', 'dir', 'place'].includes(part) && more[k] === undefined && [a, b].includes(cast.who(k, more)))
-  const say = (who, part, list) => {
-    const { temper } = cast.person(who)
-    const ok = list.map((l, i) => ({ text: l.say ?? l, when: l.when, i })).filter((l) => (!l.when || l.when({ cast, world })) && !named(l.text) && cast.can(l.text, { speaker: who, from: at, more }))
+
+  const piece = (speaker, key) => (who[key] === speaker ? 'me' : called(cast.person(who[key]).role))
+  /** `line` as `speaker` would say it to `other`, or null if they can't. */
+  const fill = (line, speaker, other) => {
+    const slots = [...line.matchAll(/\{(\w+)\}/g)].map(([, k]) => k)
+    if (slots.some((k) => who[k] === undefined || who[k] === null || !speakable(cast, who[k], speaker, other))) return null
+    const turn = line.replace(/\{(\w+)\}/g, (_, k) => piece(speaker, k))
+    return turn.split('/').some((x) => broken(x.trim().split(/\s+/)) !== null) && slots.some((k) => who[k] === speaker) ? null : { slots, turn }
+  }
+  // Those a role tells apart from everyone else here.
+  const alone = (p) => Object.values(cast.people).filter((q) => called(q.role) === called(cast.person(p).role)).length === 1
+  const lines = [], used = { [a]: new Set(), [b]: new Set() }
+  const say = (speaker, other, part) => {
+    // Nobody says the same thing twice.
+    const ok = pools[part].filter((l) => !l.when || now[l.when]).map((l) => fill(l.say ?? l, speaker, other)).filter((l) => l !== null && !l.turn.split('/').some((x) => used[speaker].has(x)))
     if (!ok.length) throw new Error(`chatter: ${a} and ${b} of ${cast.name} have no ${part} for ${id}`)
-    const l = one(ok), heard = new Set()
-    const text = cast.fill(l.text, { speaker: who, from: at, more, heard })
-    const line = `chatter.${id}.${part}${from}${part === 'answer' ? `.${temper}` : ''}.${l.i}`
-    lines.push({ who, id: line, text, clip: clipFor(line, text, cast.person(who).temper), heard })
+    const { slots, turn } = one(ok), said = sentences(turn), heard = new Set(slots.map((k) => who[k]).filter((p) => p !== speaker && alone(p)))
+    for (const x of turn.split('/')) used[speaker].add(x)
+    if (id === 'missing' && turn.includes('weeone')) heard.add(cast.child)
+    lines.push({ who: speaker, id: `chatter.${id}.${part}`, said, text: wordsOf(said), heard, fox: said.flat().some((k) => k === 'fox' || k === '>fox') ? fox : null })
   }
-  say(a, 'open', pools.open)
-  say(b, 'answer', pools.answer[cast.person(b).temper])
-  say(a, 'more', pools.more)
-  say(b, 'last', pools.last)
-  return { subject: id, lines, about: s.needs === 'gossip' ? 'you' : 'other' }
+  say(a, b, 'open')
+  say(b, a, 'answer')
+  say(a, b, 'more')
+  say(b, a, 'last')
+  return { subject: id, lines, about: tale === null ? 'other' : 'you' }
 }

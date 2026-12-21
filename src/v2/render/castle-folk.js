@@ -42,11 +42,11 @@ export const FOLK = {
   nod: 0.25,
   color: 0.7,
   mouth: 1.55,
-  // Two standing within `pairM` of each other talk (dialogue/chatter.js) every `chatS` seconds by the clock, up to `turns` turns, one each `turnS`; she hears it within `overhearM`.
+  // Two standing within `pairM` of each other talk (dialogue/chatter.js) every `chatS` seconds by the clock, `turns` turns, the opener's `turnS[0]` long and the other's `turnS[1]`; she hears it within `overhearM`.
   pairM: 5,
   chatS: 40,
-  turns: 6,
-  turnS: 3.3,
+  turns: 4,
+  turnS: [4.4, 3],
   overhearM: 16,
   // Clear metres round a chamber stand: from a prop's footprint, and from a portal.
   clear: 0.45,
@@ -503,7 +503,8 @@ export class CastleFolk {
   chatter(her, seconds) {
     const cast = this.inner.visible ? this.inside : this.outer.visible ? this.outside : null
     if (cast === null) return []
-    const chat = Math.floor(seconds / FOLK.chatS), turn = Math.floor((seconds - chat * FOLK.chatS) / FOLK.turnS)
+    const chat = Math.floor(seconds / FOLK.chatS), s = seconds - chat * FOLK.chatS, [mine, theirs] = FOLK.turnS
+    const turn = 2 * Math.floor(s / (mine + theirs)) + (s % (mine + theirs) < mine ? 0 : 1)
     if (turn >= FOLK.turns || (cast.said === chat * FOLK.turns + turn)) return []
     cast.said = chat * FOLK.turns + turn
     cast.pairs ??= cast.people.flatMap((p) => cast.people.filter((q) => q !== p && stays(p) && stays(q) && Math.abs(q.spec.y - p.spec.y) < 1 && Math.hypot(q.spec.x - p.spec.x, q.spec.z - p.spec.z) < FOLK.pairM).map((q) => [p, q]))

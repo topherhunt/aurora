@@ -20,10 +20,10 @@ export const ERRANDS = {
       jolly: ["How's your memory? Mine's dreadful! Take this to {to} in {to.town} before I lose it: '{words}'", "You've got legs! Would they go to {to.town}? Tell {to} for me: '{words}'"],
     },
     replies: [
-      { id: 'yes', say: "I'll tell {to}, word for word.", land: { any: 1 }, deed: 'took a message to {to.town} for me', settles: true, good: ["Thank you. Word for word, mind. People always change something, and then there's trouble.", "You're good to do it. Say it just as I said it, and {to.he}'ll know it's from me."] },
+      { id: 'yes', say: "I'll tell {to}, word for word.", land: { any: 1 }, praise: 'helped', settles: true, good: ["Thank you. Word for word, mind. People always change something, and then there's trouble.", "You're good to do it. Say it just as I said it, and {to.he}'ll know it's from me."] },
       { id: 'way', say: "I'm not going that way.", land: { any: 0 }, flat: ["Then it'll keep. If you do end up there, come and ask me again.", "No matter. It has waited this long."] },
       { id: 'mean', say: 'What does it mean?', land: { any: 0, proud: -1, gruff: -1 }, flat: ["It means what it says. {to} will know.", "It's between me and {to}. It's nothing bad."], grudge: 'pried into a private message', bad: ["It means it's private.", "It means I'm asking you to carry it, not to read it."], sorry: "It was private. I shouldn't have asked." },
-      { id: 'self', say: 'Carry your own messages.', land: { any: -1 }, grudge: 'told me to carry my own messages', gossip: 'told {me} to walk to {to.town}, when {me.he} only asked a favour', bad: ["I only asked. A no would have done.", "Well. I'll remember that when you want something."], sorry: 'You only asked a favour. I was rude.' },
+      { id: 'self', say: 'Carry your own messages.', land: { any: -1 }, grudge: 'told me to carry my own messages', gossip: 'refused', bad: ["I only asked. A no would have done.", "Well. I'll remember that when you want something."], sorry: 'You only asked a favour. I was rude.' },
     ],
   },
 
@@ -52,7 +52,7 @@ export const ERRANDS = {
   wordback: {
     title: 'Your message arrived',
     real: MESSAGE,
-    earns: REGARD.please,
+    earns: REGARD.please, praise: 'helped',
     say: {
       any: ["{to} had my message, and you had it right to the word. Thank you.", "I've heard back from {to}. '{words}' You got every word of it there. Thank you."],
       gruff: ["{to} got my message. All of it, and in order. Good work."],
@@ -76,14 +76,14 @@ export const ERRANDS = {
     replies: [
       { id: 'sorry', say: 'I muddled it. I am sorry.', land: { any: 1 }, good: ["It's all right. I've put it straight. Thank you for owning up.", "It happens. No harm done. {to} and I had a laugh over it in the end."] },
       { id: 'long', say: "It's a long way to remember.", land: { any: 0, jolly: 1 }, good: ["It is! I'd have forgotten my own name halfway!", "Ha! It is, at that."], flat: ["I suppose it is. I've put it right now.", "That's true. I should have kept it shorter."] },
-      { id: 'close', say: 'It was close enough.', land: { any: -1, jolly: 0 }, flat: ["Close enough to be funny, anyway."], grudge: 'got my message wrong and said it was close enough', gossip: "got {me}'s message wrong, and said it was close enough", bad: ["It was the wrong message. There's no close enough.", "If I'd wanted something close to it, I'd have said that instead."], sorry: "I got your message wrong. I'm sorry." },
+      { id: 'close', say: 'It was close enough.', land: { any: -1, jolly: 0 }, flat: ["Close enough to be funny, anyway."], grudge: 'got my message wrong and said it was close enough', gossip: 'wouldnt', bad: ["It was the wrong message. There's no close enough.", "If I'd wanted something close to it, I'd have said that instead."], sorry: "I got your message wrong. I'm sorry." },
     ],
   },
 
   childback: {
     title: 'You found the child',
     real: { file: 'src/v2/render/wisps.js', what: 'the child you found, who is home again' },
-    earns: REGARD.rare,
+    earns: REGARD.rare, praise: 'brought',
     say: {
       any: ["{child}'s home! He told me you came for him. In the dark, all that way. I don't know how to thank you.", "You found him. You found my {child}. He's home, and he's eaten everything in the house. Thank you."],
       gruff: ["{child}'s home. That was you. Thank you. I don't say that much.", "You found my boy. I won't forget it."],

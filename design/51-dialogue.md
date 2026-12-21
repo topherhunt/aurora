@@ -174,13 +174,13 @@ So a friend hiding a runaway child doesn't lie about it. They say "I promised I 
 
 ## Voice
 
-**The words are text; the voice carries only the act and the mood** (asking for help, remembering, refusing), never a fact, so the two can't disagree. A line's id finds its clip in `book/clips.js`, where the longest matching front of the id wins, and a line with no fitting clip fails `check-dialogue` unless it is silent on purpose. Rewording a line needs no new recording as long as its act and mood stay the same.
+**In a talk with you, the words are text and the voice carries only the act and the mood** (asking for help, remembering, refusing), never a fact, so the two can't disagree. A line's id finds its clip in `book/clips.js`, where the longest matching front of the id wins, and a line with no fitting clip fails `check-dialogue` unless it is silent on purpose. Rewording a line needs no new recording as long as its act and mood stay the same.
 
 The recordings are `tools/voice/atoms.js` in the four human voices (`_notes/conversation-and-quests.md` §Voice says how they are made). A new batch costs well under a dollar.
 
 ## Chatter
 
-People talking to each other are short scenes of 3 to 6 lines about one real subject. You only hear them: the words never show on the panel. The subjects are you and what you did, the missing child, the Yule tree, the wreaths on the doors or the lack of them, a dragon that came down, the farmer's fox, and a neighbour. A scene is an opening, an answer by temperament, a detail, and a last word, each picked from several that fit together.
+People talking to each other are short scenes of four turns about one real subject. You only hear them: the words never show on the panel, so here the voice carries the facts too, in sentences joined from recorded pieces (`53-gossip-grammar.md`). The subjects are you and what you did, the missing child, the Yule tree, the wreaths on the doors or the lack of them, a dragon that came down, the farmer's fox, and a neighbour. A scene is an opening, an answer by temperament, a detail, and a last word, each picked from several that fit together.
 
 Overhearing is useful: it unlocks topics to ask about, and tells you how to handle someone before you meet them.
 
@@ -203,7 +203,7 @@ Townsfolk, castle folk and road travellers. Leafkin keep their own system until 
 
 - `talk.js`: one talk, and what a player remembers. `temper.js`: temperaments and the rules of regard. `chatter.js`: two people talking to each other.
 - `cast.js`: who and what is really there, for a town or a castle. It fills every slot and refuses a line whose person or thing is missing.
-- `book/`: the words. `leads.js` (what people come to you with), `topics.js`, `moments.js` (greetings, anger, apologies, directions), `goods.js` (wares, gifts, prices), `errands.js` (messages and the missing child), `chatter.js`, `clips.js`.
+- `book/`: the words. `leads.js` (what people come to you with), `topics.js`, `moments.js` (greetings, anger, apologies, directions), `goods.js` (wares, gifts, prices), `errands.js` (messages and the missing child), `chatter.js` (scenes between neighbours) in the pieces of `gossip.js`, `clips.js`.
 - `game.js`: the talk's hold on the running game: her pack, the day turning, errands, the save.
 - `src/v2/conversations.js` runs it in the world (who comes over, who storms off, when it ends), and `ui/dialog-panel.js` draws it.
 

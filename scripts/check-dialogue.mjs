@@ -14,7 +14,13 @@ import { LEADS, CAUGHT, GRUDGE } from '../src/v2/dialogue/book/leads.js'
 import { ERRANDS } from '../src/v2/dialogue/book/errands.js'
 import { MESSAGES, GHOST_WORDS } from '../src/v2/talk/quests.js'
 import { TOPICS, SMALL } from '../src/v2/dialogue/book/topics.js'
-import { SUBJECTS } from '../src/v2/dialogue/book/chatter.js'
+import { SUBJECTS, TALES } from '../src/v2/dialogue/book/chatter.js'
+import { DID, broken, called } from '../src/v2/dialogue/book/gossip.js'
+import { JOIN } from '../src/v2/audio/stitch.js'
+import { TALK } from '../src/v2/conversations.js'
+import { TOWNSFOLK } from '../src/v2/render/townsfolk.js'
+import { gossipPick } from '../src/v2/talk/lines.js'
+import { VOICE } from '../src/v2/talk/mind.js'
 import { ITEMS, WARES } from '../src/v2/dialogue/book/goods.js'
 import * as MOMENTS from '../src/v2/dialogue/book/moments.js'
 import * as TOPIC_BOOK from '../src/v2/dialogue/book/topics.js'
@@ -54,7 +60,7 @@ const walk = (v, path) => {
   else if (v instanceof RegExp || typeof v === 'function' || v === null) return
   else if (typeof v === 'object') for (const [k, x] of Object.entries(v)) if (!['real', 'who', 'where', 'then', 'notFor', 'notWith', 'title', 'id', 'expert', 'worth', 'buyers', 'needs', 'gives', 'when', 'with', 'local', 'of', 'byWorld'].includes(k)) walk(x, `${path}.${k}`)
 }
-for (const [n, m] of Object.entries({ LEADS, ERRANDS, CAUGHT, GRUDGE, SUBJECTS, ...MOMENTS, ...TOPIC_BOOK, ...GOODS })) walk(m, n)
+for (const [n, m] of Object.entries({ LEADS, ERRANDS, CAUGHT, GRUDGE, ...MOMENTS, ...TOPIC_BOOK, ...GOODS })) walk(m, n)
 
 // What no player could ever go and find. A creature or relation goes off this list when the game has it.
 const ABSENT = /\b(goats?|cows?|goose|geese|pony|ponies|pigs?|hens?|sheep|dogs?|cats?|horses?|cockerels?|mules?|livestock|weaver|baker|priest|brothers?|sisters?|husband|wife|cousins?|aunt|uncle|daughters?|grandmother)\b/i
@@ -94,7 +100,7 @@ check('everyone has something real to hold against you', casts.flatMap((c) => c.
 
 // --- whole talks ---
 
-const WORLDS = [{}, { missing: true }, { tree: 'bare', doors: 'hung' }, { tree: 'grand', doors: 'none', dragon: true }, { strider: true, carved: true, trespass: true, wards: 'some' }, { wards: 'all', unlocked: true }]
+const WORLDS = [{}, { missing: true }, { tree: 'bare', doors: 'hung' }, { tree: 'grand', doors: 'none', dragon: true }, { tree: 'grand', lit: true }, { strider: true, carved: true, trespass: true, wards: 'some' }, { wards: 'all', unlocked: true }]
 const ITEM_IDS = Object.keys(ITEMS)
 const clips = JSON.parse(readFileSync(resolve(root, 'public/sounds/voice/moments.json'), 'utf8')).human, voiced = new Set()
 const long = [], mute = [], wide = [], dead = [], untrue = [], wrong = [], unsold = [], stuck = [], crowded = [], lies = []
@@ -120,7 +126,7 @@ function audit(talk, s, from = 0) {
     if (/[{}]|undefined|NaN/.test(l.text)) wrong.push(`${l.id}: ${l.text}`)
     if (/^[a-z]/.test(l.text) || /[.!?] [a-z]/.test(l.text.replace(/\.\.\. [a-z]/g, ''))) wrong.push(`${l.id}, lower case: ${l.text}`)
     if (l.clip) voiced.add(l.clip)
-    if (l.who !== 'you' && (l.clip === undefined || (l.clip !== null && !clips[l.clip]?.length))) mute.push(`${l.id}: ${l.clip}`)
+    if (l.who !== 'you' && l.said === undefined && (l.clip === undefined || (l.clip !== null && !clips[l.clip]?.length))) mute.push(`${l.id}: ${l.clip}`)
     if (l.who !== 'them') continue
     for (const [n] of l.text.matchAll(NAMES)) if (!here.has(n) && !s.errand?.names.includes(n)) untrue.push(`there is no ${n} in ${s.cast.name}: ${l.text}`)
     if (new RegExp(`\\b${s.cast.person(s.who).name}\\b`).test(l.text) && !/newcomer/.test(l.id)) wrong.push(`${s.who} names themselves: ${l.text}`)
@@ -388,14 +394,36 @@ for (const base of SCENARIOS) {
 }
 
 // People talking to each other: every pair in every town and castle, on every subject they could be on.
+const tales = [...new Set([...[...Object.values(LEADS), ...Object.values(ERRANDS), CAUGHT, GRUDGE].flatMap((l) => [...(l.replies ?? []), ...Object.values(l.follow ?? {}), l]), ...Object.values(SMALL).flat(), ...Object.values(TOPICS)].flatMap((r) => [r.gossip, r.praise]).filter(Boolean)), 'gave', 'hung', 'sorry', 'rude']
+check('everything you can do to someone is a tale neighbours have the words for', tales.filter((t) => {
+  const [deed, about] = t.split('/')
+  return (TALES[deed] === undefined && DID[deed] === undefined) || (about !== undefined && broken(['about', `>${about}`]) !== null)
+}))
+const ROLES = new Set(Object.values(casts).flatMap((c) => Object.values(c.people).map((p) => called(p.role))))
+const gossiped = new Set(), slow = [], strangers = []
+const packs = Object.fromEntries(['gossip-man', 'gossip-woman'].map((p) => [p, JSON.parse(readFileSync(resolve(root, `public/sounds/voice/${p}.json`), 'utf8')).lines]))
+/** Seconds `who` takes over `said`, at the slowest anyone speaks. */
+const runs = (who, said) => {
+  const pick = gossipPick({ pack: who.child ? 'girl' : who.p.he === 'he' ? 'man' : 'woman', rate: 1 - VOICE.rate, tilt: 0 }, said)
+  return (said.flat().reduce((s, k) => s + packs[pick.pack][k][2] - JOIN.lapS, 0) + (said.length - 1) * (JOIN.gapS + JOIN.lapS)) / pick.rate
+}
 for (const cast of casts) {
   const ids = cast.grown(), mem = newMemory()
-  for (const id of ids) for (const g of insultsFor(cast, id, cast.person(id).temper).filter((x) => x.gossip)) person(mem, id).grudges.push({ text: g.grudge, gossip: g.gossip })
-  for (const l of Object.values(LEADS)) for (const r of l.replies.filter((x) => x.praise)) for (const id of ids) if (!l.who || l.who.some((w) => cast.is(id, w))) person(mem, id).deeds.push({ text: r.deed, gossip: r.praise })
+  for (const id of ids) for (const g of insultsFor(cast, id, cast.person(id).temper)) person(mem, id).grudges.push({ text: g.grudge, tale: g.gossip ?? 'rude' })
+  for (const id of ids) person(mem, id).deeds.push(...tales.filter((t) => (t !== 'opened' || cast.kind === 'castle') && (!/weeone|brought/.test(t) || cast.child !== null)).map((tale) => ({ tale })))
   for (const a of ids) for (const b of ids) if (a !== b) for (const over of WORLDS) {
     const world = { ...CLEAR.world, ...over, ...(cast.child === null && { missing: false }) }
     for (const subject of subjectsFor(a, b, world, mem, cast)) {
       const o = overhear({ a, b, subject, world, seed: seed++ }, mem, cast)
+      let free = 0
+      o.lines.forEach((l, i) => {
+        const turnS = TOWNSFOLK.talk.turnS, due = 0.2 + Math.floor(i / 2) * (turnS[0] + turnS[1]) + (i % 2) * turnS[0], at = Math.max(due, free), who = cast.person(l.who), tokens = l.said.map((s) => s.join(' ')).join('/')
+        free = at + runs(who, l.said) + TALK.breathS
+        if (at - due > 3 || free > TOWNSFOLK.talk.s[0]) slow.push(`${subject}: ${(at - due).toFixed(1)} s late, done at ${free.toFixed(1)}: ${l.text}`)
+        gossiped.add(tokens)
+        const here = new Set(Object.values(cast.people).map((p) => called(p.role))), other = called(cast.person(l.who === a ? b : a).role)
+        for (const k of l.said.flat().map((x) => x.replace('>', ''))) if (ROLES.has(k) && (!here.has(k) || k === other || k === called(who.role))) strangers.push(`${who.role} to ${other} in ${cast.name}: ${l.text}`)
+      })
       audit({ log: o.lines.map((l) => ({ ...l, who: 'chat' })) }, { cast, who: a, world })
       for (const l of o.lines) hear(l, mem, cast)
       for (const l of o.lines) if (l.text.includes(cast.person(l.who).name)) wrong.push(`${l.who} names themselves: ${l.text}`)
@@ -403,9 +431,19 @@ for (const cast of casts) {
   }
 }
 
+check('neighbours speak only of who is there, and call neither of the two by role', strangers)
+check('a talk between neighbours is over before they part, and no turn waits long', slow)
+// {x} is anybody, and a tale may come with what it was about.
+const turnsOf = (v, path) => (typeof v === 'string' ? [[path, v]] : Array.isArray(v) || v?.say === undefined ? Object.entries(v).flatMap(([k, x]) => turnsOf(x, `${path}.${k}`)) : [[path, v.say]])
+const turnsIn = Object.entries(SUBJECTS).flatMap(([id, s]) => ['open', 'answer', 'more', 'last', 'ask', 'rival'].filter((k) => s[k]).flatMap((k) => turnsOf(s[k], `${id}.${k}`)))
+const heardTurns = [...gossiped]
+check('every turn of gossip can be reached', [...turnsIn, ...Object.entries(TALES)].filter(([, t]) => {
+  const re = new RegExp(`(^|/)${t.replace(/\{tale\}/g, 'stranger [^/]+').replace(/\{\w+\}/g, '\\w+')}(/|$)`)
+  return !heardTurns.some((h) => re.test(h))
+}).map(([p, t]) => `${p}: ${t}`))
 check('every line fits the headset caption', long)
 check('every line has a recorded clip that fits it, or is silent on purpose', mute)
-check('every clip of the dialogue book is used by some line', Object.keys(clips).filter((m) => /^(say|chat)\./.test(m) && !voiced.has(m)))
+check('every clip of the dialogue book is used by some line', Object.keys(clips).filter((m) => /^say\./.test(m) && !voiced.has(m)))
 check('no talk is left with nothing to choose', dead)
 check('no talk goes round for ever', stuck)
 check(`every choice is at most ${BUTTON} characters`, wide)

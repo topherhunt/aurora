@@ -43,6 +43,15 @@ const TIER_FALLBACK = { native: ['native', 'mixed', 'pidgin'], mixed: ['mixed', 
 // A recorded form for who is meant: `{he|she}` and `{him|her}` lines alike.
 const FORM = { he: ['he', 'him'], she: ['she', 'her'], it: ['it'] }
 
+// A child has no gossip pack of their own: they borrow the woman's, this much quicker and higher.
+const CHILD_RATE = 1.2
+
+/** `said`, sentences of gossip pieces (dialogue/book/gossip.js), in someone's own `voice` (mind.js), as Voices.say takes it. */
+export const gossipPick = ({ pack, rate, tilt }, said) => {
+  const child = pack === 'boy' || pack === 'girl'
+  return { pack: pack === 'man' ? 'gossip-man' : 'gossip-woman', said, rate: child ? rate * CHILD_RATE : rate, tilt }
+}
+
 export class LinePicker {
   /** `table` is moments.json: `{ human: { moment: [line] }, leafkin: { atom: { tier: [line] } } }`. */
   constructor(table, seed) {

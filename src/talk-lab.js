@@ -1,13 +1,13 @@
 // /talk-lab: the dialogue mock-up (design/51-dialogue.md). Pick a scene, talk, and comment on any line. The rules and the words are in src/v2/dialogue; this only draws them.
 import { Talk, nextDay, person, placesFor, leadsFor } from './v2/dialogue/talk.js'
 import { hear, overhear, subjectsFor } from './v2/dialogue/chatter.js'
-import { SCENARIOS, setUp, setIn, fitsCast } from './v2/dialogue/scenarios.js'
+import { SCENARIOS, setUp, setIn, fitsCast, wronged } from './v2/dialogue/scenarios.js'
 import { TEMPERS, REGARD } from './v2/dialogue/temper.js'
 import { Cast } from './v2/dialogue/cast.js'
 import { LEADS } from './v2/dialogue/book/leads.js'
 import { SUBJECTS } from './v2/dialogue/book/chatter.js'
 import { ITEMS } from './v2/dialogue/book/goods.js'
-import { clipOf, playAll } from './talk-lab-voice.js'
+import { clipOf, gossipOf, playAll } from './talk-lab-voice.js'
 
 const $ = (sel) => document.querySelector(sel)
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e }
@@ -52,7 +52,7 @@ function settle() {
 const leadChoices = () => leadsFor({ ...scene, cast, from: cast.places.square ?? cast.places.castle, more: {}, temper: scene.temper ?? cast.person(scene.who).temper, mem: { regard: scene.regard, leads: [], met: scene.regard !== 0 } }, false)
 /** `scene.who` and a neighbour who could be on about `subject`, or null. */
 function chatterFor(subject) {
-  const other = cast.grown().find((r) => r !== scene.who && (subject === 'you' || subjectsFor(scene.who, r, scene.world, { people: {} }, cast).includes(subject)))
+  const other = cast.grown().find((r) => r !== scene.who && (subject === 'you' ? wronged(cast, scene.who, r) !== undefined : subjectsFor(scene.who, r, scene.world, { people: {} }, cast).includes(subject)))
   return other ? [scene.who, other, subject] : null
 }
 
@@ -87,7 +87,7 @@ function listen(a, b, subject) {
   const o = overhear({ a, b, subject, world: scene.world, seed: seed++ }, mem, cast)
   talk = null
   lines.push({ who: 'stage', text: `${cast.person(a).name} and ${cast.person(b).name} are talking, and have not seen you.` })
-  for (const l of o.lines) lines.push({ who: 'them', name: cast.person(l.who).name, role: l.who, id: l.id, text: l.text, clip: l.clip, note: `${SUBJECTS[o.subject].title}. In the game: ${SUBJECTS[o.subject].real.file}, ${SUBJECTS[o.subject].real.what}.` })
+  for (const l of o.lines) lines.push({ who: 'them', name: cast.person(l.who).name, role: l.who, id: l.id, text: l.text, said: l.said, note: `${SUBJECTS[o.subject].title}. In the game: ${SUBJECTS[o.subject].real.file}, ${SUBJECTS[o.subject].real.what}.` })
   for (const l of o.lines) lines.push(...hear(l, mem, cast))
   pendingChat = { a, b, about: o.about }
   draw()
@@ -113,8 +113,8 @@ function draw() {
   const place = { street: `in the street in ${town}`, fire: `by the fire in ${town}`, work: `at ${cast.places[who.at]?.name} in ${town}`, inn: `at the inn in ${town}`, home: `inside ${who.name}'s house`, road: `on the road to ${town}`, castle: `at the castle near ${town}` }[s.place]
   $('.qa-where').textContent = `${who.name}, ${who.trade}, ${place}. ${HOURS[s.hour]}, ${WEATHERS[s.weather].toLowerCase()}.${mem.day > 1 ? ` Day ${mem.day}.` : ''}`
 
-  const fresh = lines.filter((l) => l.clip && !l.voiced)
-  for (const l of fresh) l.voiced = clipOf(cast.person(l.role), l.clip)
+  const fresh = lines.filter((l) => (l.clip || l.said) && !l.voiced)
+  for (const l of fresh) l.voiced = l.said ? gossipOf(cast.person(l.role), l.said) : clipOf(cast.person(l.role), l.clip)
   if (sound && navigator.userActivation.hasBeenActive && fresh.length) playAll(fresh.map((l) => l.voiced))
 
   const log = $('.qa-log')
@@ -147,7 +147,7 @@ function drawLine(l, i) {
   row.append(said)
   if (l.voiced) {
     const b = button('say-so qa-play', '\u25b6', () => playAll([l.voiced]))
-    b.title = `They say: ${l.voiced.line}`
+    b.title = `They say: ${l.voiced.line ?? l.text}`
     row.append(b)
   }
   if (l.note) row.append(el('div', 'note qa-note', l.note))
@@ -249,7 +249,7 @@ function drawPickers() {
     select('Time', 'hour', Object.entries(HOURS), scene.hour, (v) => { scene.hour = v }),
     select('Weather', 'weather', Object.entries(WEATHERS), scene.weather, (v) => { scene.weather = v }),
     select('Overhear first', 'chatter', [['', 'Nobody'], ...subjects.map((id) => [id, SUBJECTS[id].title])], scene.chatter?.[2] ?? '', (v) => { scene.chatter = v ? chatterFor(v) : null }),
-    select('Yule tree', 'tree', [['none', 'There is none'], ['bare', 'Up, but bare'], ['grand', 'Up and decorated']], scene.world.tree, (v) => { scene.world.tree = v }),
+    select('Yule tree', 'tree', [['none', 'There is none'], ['bare', 'Up, but bare'], ['grand', 'Up and decorated'], ['lit', 'Decorated and candlelit']], scene.world.lit ? 'lit' : scene.world.tree, (v) => { scene.world.lit = v === 'lit'; scene.world.tree = v === 'lit' ? 'grand' : v }),
     select('Doors', 'doors', [['bare', 'No wreath on any'], ['hung', 'A wreath is up']], scene.world.doors, (v) => { scene.world.doors = v }),
     coins,
     checks('Today', [
@@ -298,7 +298,7 @@ async function change(fn) {
 }
 
 /** A line as a comment keeps it: who said what, its id in the book, and the words of the recording heard with it. */
-const told = (l) => ({ who: l.name ?? l.who, text: l.text, ...(l.id && { id: l.id }), ...(l.voiced && { heard: `${l.voiced.pack}: ${l.voiced.line}` }) })
+const told = (l) => ({ who: l.name ?? l.who, text: l.text, ...(l.id && { id: l.id }), ...(l.voiced && { heard: `${l.voiced.pack}: ${l.voiced.line ?? l.text}` }) })
 
 function commentBox(after, about) {
   $('.comment-box')?.remove()

@@ -1,23 +1,12 @@
 # Gossip you can follow by ear
 
-**Status: a proposal. Nothing is recorded or built.**
+You overhear two villagers. From the sound alone, you should be able to tell what happened, who did it, and how people feel about it. The words are never shown.
 
-You overhear two villagers. From the sound alone, you should be able to tell what happened, who did it, and how people feel about it. Today you can't: the voices say things like "Really?" and "Funny old world" whatever the subject is (`51-dialogue.md`, Voice).
-
-## The answer in numbers
-
-| Set | Clips | What it covers |
-|---|---|---|
-| **Starter** | **127** | Everything villagers can gossip about in the game today |
-| **Full** | **185** | The starter, plus 58 more clips for events the game doesn't have yet: theft, love, feuds, illness, accidents |
-
-**I recommend the full set.** It is the smallest one I tried that comes close to "any conceivable event". Each clip is recorded once as a man and once as a woman, so 185 clips make 370 recordings, at roughly $0.75 going by what earlier batches cost. That adds about 1.5 MB to each adult voice file, now 4.5 MB.
-
-About a third of the full set (58) is words for people, because nearly every one is recorded twice: once to start a sentence ("The farmer...") and once to end it ("...the farmer."). If one recording can do both jobs, the starter drops to about 95 clips and the full set to about 148. That has to be judged by ear.
+The full set below is recorded in a man's and a woman's voice: 203 pieces each, about 1.2 MB a voice. Children borrow the woman's, played faster. About a third of the set is words for people, because each is said once to start a sentence ("The farmer...") and once to end it ("...the farmer.").
 
 ## How it works
 
-A sentence is two or three clips with a short pause between them, the way people pause when they gossip:
+A sentence is two or three clips run together as if said in one go, with 0.28 s of quiet between sentences:
 
 - **Who, did what to, whom:** "The stranger... was rude to... the farmer."
 - **Who, what happened:** "The wee one... went missing."
@@ -38,7 +27,7 @@ A conversation adds whole phrases around those, and the listener's questions joi
 
 ## The clips
 
-Phrases in **bold** are in the starter set. The rest complete the full set.
+Phrases in **bold** cover everything villagers can gossip about in the game today. The rest are for events it doesn't have yet, or for variety. The exact list is `src/v2/dialogue/book/gossip.js`.
 
 **People, each recorded to start and to end a sentence (28, so 56 clips):** **the stranger, the farmer, the innkeeper, the alchemist, the blacksmith, the skald, the guard, the trapper, the miner, the fisher, the shepherd, the hunter, the woodcutter, the herbalist, the healer, the battlemage, the shieldmaiden, the jarl's man, the wee one, a traveller, his lordship, the steward, the cook, the maid, one of the servants, the yard hand, everybody, I / me**
 
@@ -46,7 +35,7 @@ Phrases in **bold** are in the starter set. The rest complete the full set.
 
 **Creatures and landmarks (18):**
 - To start and to end a sentence: **the dragon, the fox, the Yule tree, the sealed door**, a wolf, a yeti, one of the little folk.
-- **A ghost** is in the starter set to start a sentence, and **a strider** to end one. The full set adds the other reading of each.
+- **A ghost** and **a strider**, likewise.
 
 **Things, to end a sentence only (12):** **a gem, a wreath, the dungeon key, the work**, something, the food, money, the weather, the animals, the house, a tree, the sleigh
 
@@ -94,19 +83,21 @@ What the misses taught, now rules for writing the conversations:
 - **A new kind of thing needs its own clip.** If the game adds a goat that people talk about, "the goat" is one or two clips, and every existing verb then works with it.
 - **It never says where.** "Gone north, toward the cave" stays something you learn by asking.
 
-## What would change in the game
+## In the game
 
-- **Conversations are written as clips first, and any text shown is made from them,** so the two can't disagree. That replaces most of today's chatter wording, jokes included. Talking to someone directly doesn't change.
-- **Turns get longer.** A turn lasts 3.3 seconds today, and a three-clip sentence needs an estimated 4 to 6. All players would still see and hear the same turns, except gossip about you, which each player hears about themselves.
-- **Each turn plays its clips in order with a set pause.** Today a turn is a single clip.
-- **The mock-up gives each villager their own voice.** At present all its men sound the same.
-- **A check fails the build** if a conversation uses a missing clip, breaks the rules above, or leaves an event with no way to say it.
+- **A scene is four turns:** what happened, the neighbour's reply by their temperament, how it was taken, and a last word (`src/v2/dialogue/book/chatter.js`). It is written in clips and its text is made from them, so the two can't disagree.
+- **What you did is kept as a tale,** such as `rude/fox` (you were rude, about the fox), with the person you did it to: every dislike they hold, and the last three kindnesses. That person or anyone else can tell it. "The stranger opened the sealed door", "brought back the wee one" and "hung up a wreath" are tales of their own.
+- **Nobody is named who isn't there.** A role the two talkers share with the person they mean is skipped, and so is "a traveller", who would sound like somebody new at each mention.
+- **A neighbour's story is made up; how they take it is not.** "Somebody shouted at the shepherd" never happened, but the shepherd really is the sort who then won't say a word.
+- **The opener's turn is 4.4 s and the reply's 3 s,** the same for every player. A sentence that runs over pushes the next one back a little, by 3 s at most, and two townsfolk stand together long enough (17.5 s or more) to finish. Every player hears the same scene, except gossip about you, which each hears about themselves.
+- `check-dialogue` fails if a tale has no words, a turn can't be said or reached, somebody absent is mentioned, or a scene runs too long. `check-voice` fails if a piece is missing from a voice.
 
-## Before paying for anything
+## How the joins are made
 
-The main risk is that stitched clips sound like a railway announcement. A pilot in the real voices tests that: `tmp/gossip-pilot/` (`record.mjs`, then `build.mjs`, then open `index.html`) has six sentences in each voice, stitched from pieces recorded on their own (A), stitched from pieces cut out of other whole sentences, spoken slowly (B) or at normal speed (C), and said in one go for comparison. A "..." in the script makes the voice drag its words, so A and B run well over the length of the whole sentence. If none of them sounds natural, the fallback is whole short sentences as the unit ("It was the stranger." "Such rudeness!" "The poor farmer.").
+Pieces are cut out of whole sentences said at normal speed (`tools/voice/gossip.mjs`; `align.py` finds the word edges), so each keeps the running speech around it. The game trims the silence off both ends and overlaps them by 15 ms (`src/v2/audio/stitch.js`). Pieces recorded alone, or from slow speech, sound dragged. A "..." in the script makes the voice drag its words.
+
+**To add a word:** put it in `gossip.js`, give `gossip.mjs` a sentence that holds it, and run `node tools/voice/gossip.mjs --yes`. Only new sentences are paid for. The whole set cost about $0.75.
 
 ## To decide
 
-1. **Full set or starter set?** I recommend the full one.
-2. **How much wit to give up?** Shared clips can't carry lines like "He sat straighter than anyone at the fire". A few favourites could be recorded whole, one clip each.
+**How much wit to give up?** Shared clips can't carry lines like "He sat straighter than anyone at the fire". A few favourites could be recorded whole, one clip each.

@@ -7,7 +7,7 @@ import { homebodyMind, villageMinds } from './talk/mind.js'
 import { Chat, chatterStep, wantsHer } from './talk/chat.js'
 import * as trade from './talk/trade.js'
 import { DialogGrid, GRID } from './talk/grid.js'
-import { LinePicker, leafkinTier } from './talk/lines.js'
+import { LinePicker, gossipPick, leafkinTier } from './talk/lines.js'
 import { epochOf, questsFor } from './talk/quests.js'
 import { RAPPORT } from './talk/rapport.js'
 import { LK } from './talk/leafkin.js'
@@ -49,6 +49,8 @@ export const TALK = {
   // Metres, at her scale: within which she overhears two people's talk with each other; the odds they talk of her when they have heard something.
   overhearM: 8,
   gossip: 0.25,
+  // Seconds of quiet between one's words and the other's answer, when the first ran long.
+  breathS: 0.25,
   // Metres from their shop, bench or forge a person is still at it, and from the square they are at its fire.
   workM: 8,
   fireM: 25,
@@ -221,11 +223,11 @@ export class Conversations {
   _worldAt(p, near) {
     if (p.kind === 'castle') {
       const folk = this.castle(), { open, total } = folk.wards(p.c.site)
-      return { tree: 'none', doors: 'none', missing: false, dragon: false, strider: false, carved: false, trespass: folk.trespassed(p.c), wards: wardTier(open, total), unlocked: this.unlocked(p.c.site) }
+      return { tree: 'none', doors: 'none', missing: false, dragon: false, strider: false, carved: false, trespass: folk.trespassed(p.c), lit: false, wards: wardTier(open, total), unlocked: this.unlocked(p.c.site) }
     }
     const t = p.kind === 'road' ? p.mind.town : p.t
     const yule = this.yuleState(t)
-    return { tree: treeWord(yule), doors: doorsWord(yule), missing: this.lost().some(({ child }) => child.town === t), dragon: this.sights.recent('dragon', t, this.now), strider: near.strider, carved: this._carvedIn(this.townsfolk.towns[t]), trespass: false }
+    return { tree: treeWord(yule), doors: doorsWord(yule), missing: this.lost().some(({ child }) => child.town === t), dragon: this.sights.recent('dragon', t, this.now), strider: near.strider, lit: yule !== null && yule.townTree && yule.candles > 0, carved: this._carvedIn(this.townsfolk.towns[t]), trespass: false }
   }
 
   /** Whether a carved pumpkin lies about `town`. */
@@ -484,7 +486,7 @@ export class Conversations {
       for (const [k, was] of this.pairs) if (was.time !== undefined && this.now - was.time > TALK.pairGap) this.pairs.delete(k)
       const world = this._worldAt(p, { strider: false }), seed = seedOf(key), all = subjectsFor(a.id, b.id, world, this.mem, cast), shared = all.filter((id) => id !== 'you')
       const subject = all.length > shared.length && (seed % 100) / 100 < TALK.gossip ? 'you' : shared[Math.floor(seed / 100) % shared.length]
-      x = { ...overhear({ a: a.id, b: b.id, subject, world, seed }, this.mem, cast), time: this.now }
+      x = { ...overhear({ a: a.id, b: b.id, subject, world, seed }, this.mem, cast), time: this.now, spoken: Promise.resolve() }
       this.pairs.set(key, x)
     }
     x.time = this.now
@@ -495,9 +497,10 @@ export class Conversations {
       hear(line, this.mem, cast)
       this.exchange = { ids: [a.id, b.id], about: x.about, at: this.now }
     }
-    if (this.picker === null || line.clip === null || this.voices === null && !this._voices()) return
-    const pick = this.picker.pick(p.mind, line.clip, { now: this.now })
-    if (pick !== null) this.voices.say(pick, { x: mouth.x, y: mouth.y, z: mouth.z }, d, { outside: this._outside(p) })
+    if (this.voices === null && !this._voices()) return
+    // A long turn runs past its slot (townsfolk.js talk.turnS), and the answer waits for it.
+    const { voices } = this, at = { x: mouth.x, y: mouth.y, z: mouth.z }, outside = this._outside(p)
+    x.spoken = x.spoken.then(() => voices.say(gossipPick(p.mind.voice, line.said), at, d, { outside })).then((s) => new Promise((done) => { setTimeout(done, s > 0 ? (s + TALK.breathS) * 1000 : 0) }))
   }
 
   /** The mind of `c`, one of alive town `t`'s people or a guest there. */

@@ -7,6 +7,7 @@
 // every pack that speaks it. What this can NOT check: how the lines sound.
 
 import { readFileSync } from 'node:fs'
+import { PIECES } from '../src/v2/dialogue/book/gossip.js'
 import { bodyVoice } from '../src/v2/talk/mind.js'
 import { TOWNSFOLK } from '../src/v2/render/townsfolk.js'
 
@@ -19,7 +20,8 @@ const check = (ok, label, detail = '') => {
 const dir = new URL('../public/sounds/voice/', import.meta.url)
 const table = JSON.parse(readFileSync(new URL('moments.json', dir), 'utf8'))
 const humanPacks = [...new Set(TOWNSFOLK.bodies.map((b) => bodyVoice(b).pack))]
-const packs = new Map([...humanPacks, 'leafkin'].map((name) => [name, { lines: JSON.parse(readFileSync(new URL(`${name}.json`, dir), 'utf8')).lines, bytes: readFileSync(new URL(`${name}.mp3`, dir)) }]))
+const GOSSIP = ['gossip-man', 'gossip-woman']
+const packs = new Map([...humanPacks, 'leafkin', ...GOSSIP].map((name) => [name, { lines: JSON.parse(readFileSync(new URL(`${name}.json`, dir), 'utf8')).lines, bytes: readFileSync(new URL(`${name}.mp3`, dir)) }]))
 
 for (const [name, { lines, bytes }] of packs) {
   const slices = Object.entries(lines).sort((a, b) => a[1][0] - b[1][0])
@@ -40,6 +42,10 @@ const expand = (line) => {
 for (const name of humanPacks) {
   const missing = Object.entries(table.human).flatMap(([m, ls]) => ls.flatMap(expand).filter((l) => packs.get(name).lines[l] === undefined).map((l) => `${m}:${l}`))
   check(missing.length === 0, `${name}: every human moment's lines are in the pack`, missing.slice(0, 5).join(', '))
+}
+for (const name of GOSSIP) {
+  const { lines } = packs.get(name), wrong = [...Object.keys(PIECES).filter((k) => lines[k] === undefined), ...Object.keys(lines).filter((k) => PIECES[k] === undefined)]
+  check(wrong.length === 0, `${name}: holds every piece of gossip and nothing else`, wrong.slice(0, 5).join(', '))
 }
 const lkMissing = Object.entries(table.leafkin).flatMap(([atom, tiers]) => Object.values(tiers).flat().filter((l) => packs.get('leafkin').lines[l] === undefined).map((l) => `${atom}:${l}`))
 check(lkMissing.length === 0, 'leafkin: every atom\'s lines are in the pack', lkMissing.slice(0, 5).join(', '))

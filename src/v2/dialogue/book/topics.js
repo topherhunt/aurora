@@ -99,7 +99,7 @@ export const TOPICS = {
     },
   },
   leafkin: {
-    ask: 'the leafkin', words: /leafkin/i, who: null, expert: 'herb',
+    ask: 'the leafkin', words: /leafkin|little folk/i, who: null, expert: 'herb',
     real: { file: 'src/v2/render/leafkin.js', what: 'leafkin villages in the hills, trades of baubles and metal for gems' },
     say: {
       any: ["Little leaf-people. They live inside the hills, behind doors no bigger than my boot. They make baubles, and they'll trade for gems.", "Shy little things. Bring them mushrooms, and they'll come out. They love a piece of jade better than their own mothers."],
@@ -137,7 +137,7 @@ export const TOPICS = {
     say: { any: ["The lord hid it himself, for safety. It's been very safe. Nobody's seen it since. I'd look in {key}.", "It opens the dungeon, and there's a chest down there. {Key}, that's where I'd look for the key. But he says he's looked."] },
   },
   wards: {
-    ask: 'the wards', words: /\bwards?\b/i, who: ['sentry', 'steward', 'lore', 'maid', 'servant', 'cook', 'mage'], expert: 'steward',
+    ask: 'the wards', words: /\bwards?\b|sealed door/i, who: ['sentry', 'steward', 'lore', 'maid', 'servant', 'cook', 'mage'], expert: 'steward',
     real: { file: 'src/v2/castles/wards.js', what: 'three runes from a floating book open one ward' },
     say: {
       any: ["Glowing doors that won't let you by. Each has a gem beside it. Draw three runes there, out of one of the floating books.", "Any book opens any ward, and then it's spent. There are a few more books than doors, so you can waste one. Not three."],
@@ -224,7 +224,7 @@ export const SMALL = {
   ],
   potion: [
     { id: 'jars', ask: "What's in all the jars?", land: { any: 0, proud: 1, shy: 1 }, good: ["Finally, somebody who looks up. Ground firestone, in the main. The labels aren't for decoration. Please don't lick anything."], flat: ["Firestone, ground. Don't touch it."] },
-    { id: 'eyebrows', ask: 'Did you always have only one eyebrow?', land: { any: -1, jolly: 1, gruff: 0, boastful: 0 }, grudge: 'mocked my eyebrows', gossip: 'asked {me} about {me.his} eyebrows', good: ["No! I had two! I traded one for knowledge! Worth it!"], flat: ["No. Firestone.", "I had several, once."], bad: ["I lost it to firestone, making the thing that will light your way home."], sorry: "I shouldn't have laughed. I'm sorry." },
+    { id: 'eyebrows', ask: 'Did you always have only one eyebrow?', land: { any: -1, jolly: 1, gruff: 0, boastful: 0 }, grudge: 'mocked my eyebrows', gossip: 'laughed', good: ["No! I had two! I traded one for knowledge! Worth it!"], flat: ["No. Firestone.", "I had several, once."], bad: ["I lost it to firestone, making the thing that will light your way home."], sorry: "I shouldn't have laughed. I'm sorry." },
   ],
   inn: [
     { id: 'news', ask: "What's the news?", land: { any: 0, jolly: 1, kind: 1 }, good: ["Nothing's on fire, and nobody's married! It's been a slow week. Ask me about somebody, and I'll tell you everything I shouldn't."], flat: ["Nothing much. Ask me about someone, I might know."] },
@@ -243,11 +243,11 @@ export const SMALL = {
   ],
   skald: [
     { id: 'verse', ask: 'Will you sing something?', land: { any: 1, shy: 0, gruff: 0 }, good: ["At last! 'Oh, {smith} the smith had a hammer and tongs, and nothing to say to a skald and his songs.' It's true, too. He hasn't.", "A short one. 'There once was a stranger with sand in both shoes...' I've not finished it. Do something, and I will."], flat: ["Not sober.", "Oh. Um. Not with you looking."] },
-    { id: 'true', ask: 'Are any of your stories true?', land: { any: 0, boastful: -1, jolly: 1, proud: -1 }, grudge: 'asked me if any of my stories were true', gossip: 'asked {me} if any of {me.his} stories were true', good: ["One! And I'll never tell you which!"], flat: ["The parts with weather in them."], bad: ["Are any of them... every one of them is true, somewhere. I can't be blamed for where."], sorry: "I asked that badly. I'm sorry." },
+    { id: 'true', ask: 'Are any of your stories true?', land: { any: 0, boastful: -1, jolly: 1, proud: -1 }, grudge: 'asked me if any of my stories were true', gossip: 'rude/work', good: ["One! And I'll never tell you which!"], flat: ["The parts with weather in them."], bad: ["Are any of them... every one of them is true, somewhere. I can't be blamed for where."], sorry: "I asked that badly. I'm sorry." },
   ],
   trapper: [
     { id: 'road', ask: 'How is the road?', land: { any: 0, gruff: 1 }, good: ["Muddy to the bend. Dry after. Good question."], flat: ["Long. Muddy. It goes to {next}."] },
-    { id: 'smell', ask: 'What is that smell?', land: { any: -1, jolly: 1, gruff: 0 }, grudge: 'told me I smell', gossip: 'told {me} {me.he} smells', good: ["That's me! It's a week of road! Stand upwind, that's what my friends do!"], flat: ["Fish. For the striders."], bad: ["That's fish. For the striders. So I don't get killed."], sorry: "It keeps you alive out here. I'm sorry." },
+    { id: 'smell', ask: 'What is that smell?', land: { any: -1, jolly: 1, gruff: 0 }, grudge: 'told me I smell', gossip: 'laughed', good: ["That's me! It's a week of road! Stand upwind, that's what my friends do!"], flat: ["Fish. For the striders."], bad: ["That's fish. For the striders. So I don't get killed."], sorry: "It keeps you alive out here. I'm sorry." },
   ],
   guard: [
     { id: 'quiet', ask: 'Is it always this quiet?', land: { any: 0, gruff: 1 }, good: ["Yes. That's how you know I'm good at it."], flat: ["It was. Then you came."] },
@@ -255,15 +255,15 @@ export const SMALL = {
   ],
   mage: [
     { id: 'fire', ask: 'How do you make the fire?', land: { any: 0, proud: 1, boastful: 1 }, good: ["You think of something you never said to someone, and you say it to your hands. There's more to it. But that's where it starts."], flat: ["Carefully."] },
-    { id: 'trick', ask: 'Can you light a candle with your finger?', land: { any: 0, proud: -1, jolly: 1 }, grudge: 'asked me to light a candle like a market trick', gossip: 'asked {me} to light a candle with {me.his} finger', good: ["Yes! And a table! And my sleeve! I'm better at the big ones!"], flat: ["Yes."], bad: ["I have thrown fire at things that would eat this town. And you'd like a candle."], sorry: "I'd no idea who I was talking to. Sorry." },
+    { id: 'trick', ask: 'Can you light a candle with your finger?', land: { any: 0, proud: -1, jolly: 1 }, grudge: 'asked me to light a candle like a market trick', gossip: 'laughed/work', good: ["Yes! And a table! And my sleeve! I'm better at the big ones!"], flat: ["Yes."], bad: ["I have thrown fire at things that would eat this town. And you'd like a candle."], sorry: "I'd no idea who I was talking to. Sorry." },
   ],
   wood: [
     { id: 'wood', ask: 'How do you know which tree to cut?', land: { any: 1, gruff: 0 }, good: ["You put your hand on it, and you ask yourself if you'd miss it. If you would, you walk on."], flat: ["The one that isn't holding anything up."] },
-    { id: 'chair', ask: "Couldn't anybody do that?", land: { any: -1, jolly: 1, gruff: 0 }, grudge: 'said anybody could cut wood', gossip: "said anybody could do {me}'s work", good: ["Anybody could! Once! Then they'd want their arms back!"], flat: ["Yes. Nobody does."], bad: ["Anybody can sit by a fire. Somebody has to bring it."], sorry: "I was warm last night because of you." },
+    { id: 'chair', ask: "Couldn't anybody do that?", land: { any: -1, jolly: 1, gruff: 0 }, grudge: 'said anybody could cut wood', gossip: 'rude/work', good: ["Anybody could! Once! Then they'd want their arms back!"], flat: ["Yes. Nobody does."], bad: ["Anybody can sit by a fire. Somebody has to bring it."], sorry: "I was warm last night because of you." },
   ],
   fisher: [
     { id: 'catch', ask: 'What did you catch today?', land: { any: 1, gruff: 0 }, good: ["Two fish and a cold! One of the fish was that big. The cold is bigger."], flat: ["Fish."] },
-    { id: 'smellfish', ask: 'Do you ever stop smelling of fish?', land: { any: -1, jolly: 1, gruff: 0 }, grudge: 'said I smell of fish', gossip: 'said {me} smells of fish', good: ["Never! Foxes follow me home!"], flat: ["No."], bad: ["That smell feeds people."], sorry: "That was rude. I like fish." },
+    { id: 'smellfish', ask: 'Do you ever stop smelling of fish?', land: { any: -1, jolly: 1, gruff: 0 }, grudge: 'said I smell of fish', gossip: 'laughed/work', good: ["Never! Foxes follow me home!"], flat: ["No."], bad: ["That smell feeds people."], sorry: "That was rude. I like fish." },
   ],
   hunter: [
     { id: 'track', ask: 'How do you track something?', land: { any: 1, gruff: 0 }, good: ["Slowly. Everyone looks for feet. Look for where it stopped to look at you."], flat: ["Slowly."] },
@@ -271,28 +271,28 @@ export const SMALL = {
   ],
   shepherd: [
     { id: 'hills', ask: 'What is it like, out at your farm?', land: { any: 1, gruff: 0 }, good: ["Quiet, and then windy, and then quiet. A rabbit came right up to me once, for a carrot. I think about that a lot."], flat: ["Windy."] },
-    { id: 'lonely', ask: 'Is it not a dull life?', land: { any: -1, jolly: 1, gruff: 0 }, grudge: 'called my life dull', gossip: "called {me}'s life dull", good: ["Dreadfully! That's why I talk to the pumpkins!"], flat: ["Yes. That's the good part."], bad: ["It's a life. It doesn't have to be a song."], sorry: "It isn't dull. I'm just restless." },
+    { id: 'lonely', ask: 'Is it not a dull life?', land: { any: -1, jolly: 1, gruff: 0 }, grudge: 'called my life dull', gossip: 'rude/animals', good: ["Dreadfully! That's why I talk to the pumpkins!"], flat: ["Yes. That's the good part."], bad: ["It's a life. It doesn't have to be a song."], sorry: "It isn't dull. I'm just restless." },
   ],
   thief: [
     { id: 'hands', ask: 'What do you buy?', land: { any: 0, gruff: 1, jolly: 1 }, good: ["Gems. Ore. An egg, if it's a big egg, off a high peak. A hundred and fifty for one of those. We never spoke."], flat: ["Gems, ore, a dragon's egg. I don't ask where they came from."] },
-    { id: 'honest', ask: 'Are you a thief?', land: { any: -1, jolly: 1, boastful: 1, gruff: 0 }, grudge: 'called me a thief to my face', gossip: 'called {me} a thief', good: ["What a word! I find things. Early."], flat: ["Traveller."], bad: ["I travel. I buy things. Count your pockets, if it helps."], sorry: "I'd no right to ask that." },
+    { id: 'honest', ask: 'Are you a thief?', land: { any: -1, jolly: 1, boastful: 1, gruff: 0 }, grudge: 'called me a thief to my face', gossip: 'accused', good: ["What a word! I find things. Early."], flat: ["Traveller."], bad: ["I travel. I buy things. Count your pockets, if it helps."], sorry: "I'd no right to ask that." },
     { id: 'far', ask: 'Where have you travelled?', land: { any: 1 }, good: ["Everywhere with a road, and two places without."] },
   ],
   healer: [
     { id: 'cure', ask: 'What helps, if I get hurt?', land: { any: 1 }, good: ["Food. Any food. A carrot, a fish. I wish it were cleverer than that. Eat, and you'll mend."] },
-    { id: 'quack', ask: 'So you just tell people to eat?', land: { any: -1, jolly: 1, gruff: 0 }, grudge: 'said all I do is tell people to eat', gossip: 'said all {me} does is tell people to eat', good: ["And I look very worried while I do it! That's the skill!"], flat: ["Works, doesn't it."], bad: ["They walk away afterwards. That's rather the point."], sorry: "They walk away well. That's what counts." },
+    { id: 'quack', ask: 'So you just tell people to eat?', land: { any: -1, jolly: 1, gruff: 0 }, grudge: 'said all I do is tell people to eat', gossip: 'laughed/work', good: ["And I look very worried while I do it! That's the skill!"], flat: ["Works, doesn't it."], bad: ["They walk away afterwards. That's rather the point."], sorry: "They walk away well. That's what counts." },
   ],
   maiden: [
     { id: 'shield', ask: 'How do you use a shield?', land: { any: 1 }, good: ["Hold it up, and keep it between you and the teeth. It turns most of a bite. Most people drop it to run. Don't."] },
-    { id: 'heavy', ask: "Isn't that a bit heavy for you?", land: { any: -1, jolly: 0 }, grudge: 'asked if my shield was too heavy for me', gossip: 'asked if {me} could lift {me.his} own shield', flat: ["Yes! It's a shield! Heavy is the idea!"], bad: ["Hold this a moment. No? Then don't ask."], sorry: "You carry it better than I would." },
+    { id: 'heavy', ask: "Isn't that a bit heavy for you?", land: { any: -1, jolly: 0 }, grudge: 'asked if my shield was too heavy for me', gossip: 'laughed/work', flat: ["Yes! It's a shield! Heavy is the idea!"], bad: ["Hold this a moment. No? Then don't ask."], sorry: "You carry it better than I would." },
   ],
   thane: [
     { id: 'jarl', ask: "What does a jarl's man do?", land: { any: 1, gruff: 0 }, good: ["I stand about looking as if the jarl were behind me. It works on nearly everyone. You're the first to ask."], flat: ["What the jarl says."] },
-    { id: 'errands', ask: 'So you run errands for the jarl.', land: { any: -1, jolly: 1, gruff: 0 }, grudge: 'called me an errand boy', gossip: 'called {me} an errand boy', good: ["I do! In very good boots!"], flat: ["Yes."], bad: ["I speak for the jarl. Errands are what I give to people like you."], sorry: "I spoke out of turn. I'm sorry." },
+    { id: 'errands', ask: 'So you run errands for the jarl.', land: { any: -1, jolly: 1, gruff: 0 }, grudge: 'called me an errand boy', gossip: 'laughed/work', good: ["I do! In very good boots!"], flat: ["Yes."], bad: ["I speak for the jarl. Errands are what I give to people like you."], sorry: "I spoke out of turn. I'm sorry." },
   ],
   lord: [
     { id: 'castle', ask: 'How old is this castle?', land: { any: 1 }, good: ["Older than my family, and my family is mostly old. I'm told the walls will last. Nobody has told me about the roof."] },
-    { id: 'draughty', ask: "It's a bit draughty, isn't it?", land: { any: -1, jolly: 1, kind: 0 }, grudge: 'called my hall draughty', gossip: "called {me}'s hall draughty", good: ["Dreadfully! I wear two pairs of socks to look this noble!"], flat: ["It is. Stand nearer to the fire, do."], bad: ["It is a castle. If you want it snug, try a barrel."], sorry: "It's a grand hall. I forgot myself." },
+    { id: 'draughty', ask: "It's a bit draughty, isn't it?", land: { any: -1, jolly: 1, kind: 0 }, grudge: 'called my hall draughty', gossip: 'rude/house', good: ["Dreadfully! I wear two pairs of socks to look this noble!"], flat: ["It is. Stand nearer to the fire, do."], bad: ["It is a castle. If you want it snug, try a barrel."], sorry: "It's a grand hall. I forgot myself." },
   ],
   steward: [
     { id: 'run', ask: 'How do you keep it all running?', land: { any: 1 }, good: ["Lists. I have a list of the lists. You're the first person to ask, so I'm putting you on one."] },
@@ -300,7 +300,7 @@ export const SMALL = {
   ],
   cook: [
     { id: 'cooking', ask: 'What are you cooking?', land: { any: 1, gruff: 0 }, good: ["Soup. It was going to be a stew, and then more people came. It's always soup by evening."], flat: ["Soup."] },
-    { id: 'salt', ask: 'Does it need more salt?', land: { any: -1, jolly: 1 }, grudge: 'said my soup needed salt', gossip: "said {me}'s soup needed salt", good: ["It needs a miracle! But go on, a pinch!"], bad: ["Out of my soup. It has had salt. It has had plenty of salt."], sorry: "It smells perfect as it is." },
+    { id: 'salt', ask: 'Does it need more salt?', land: { any: -1, jolly: 1 }, grudge: 'said my soup needed salt', gossip: 'rude/food', good: ["It needs a miracle! But go on, a pinch!"], bad: ["Out of my soup. It has had salt. It has had plenty of salt."], sorry: "It smells perfect as it is." },
   ],
   maid: [
     { id: 'night', ask: 'What do you hear at night?', land: { any: 1 }, good: ["Scratching. Behind the dungeon door. I hum, so I can't hear it, and then I think it hums back."] },
@@ -308,7 +308,7 @@ export const SMALL = {
   ],
   servant: [
     { id: 'stairs', ask: 'How many stairs are there?', land: { any: 1, gruff: 0 }, good: ["I counted once. I got to four hundred, and somebody rang for tea. So, at least four hundred."], flat: ["Too many."] },
-    { id: 'boots', ask: 'You missed a spot.', land: { any: -1, jolly: 1 }, grudge: 'told me I missed a spot', gossip: 'told {me} {me.he} missed a spot', good: ["I missed several! I'm saving them for tomorrow!"], bad: ["That's your boot print. That's you. You're the spot."], sorry: "Those were my boots. I'm sorry." },
+    { id: 'boots', ask: 'You missed a spot.', land: { any: -1, jolly: 1 }, grudge: 'told me I missed a spot', gossip: 'rude/work', good: ["I missed several! I'm saving them for tomorrow!"], bad: ["That's your boot print. That's you. You're the spot."], sorry: "Those were my boots. I'm sorry." },
   ],
   sentry: [
     { id: 'sentryquiet', ask: 'Does anything ever happen here?', land: { any: 0, gruff: 1 }, good: ["No. That's how you know I'm good at it."], flat: ["It did. Then you came, and it's happening again."] },
@@ -316,7 +316,7 @@ export const SMALL = {
   ],
   lore: [
     { id: 'oldest', ask: 'How long have you been here?', land: { any: 1 }, good: ["Since the stairs had corners. Ask me about any stone you like. I was probably standing on it."] },
-    { id: 'retire', ask: "Aren't you too old for this?", land: { any: -1, jolly: 1 }, grudge: 'said I was too old for this', gossip: 'said {me} was too old for the job', good: ["Far too old! I've told my knees that. They won't listen either!"], bad: ["Too old? I'm still here. Ask the ones who weren't too old."], sorry: "You've outlasted everyone. I'm sorry." },
+    { id: 'retire', ask: "Aren't you too old for this?", land: { any: -1, jolly: 1 }, grudge: 'said I was too old for this', gossip: 'laughed/work', good: ["Far too old! I've told my knees that. They won't listen either!"], bad: ["Too old? I'm still here. Ask the ones who weren't too old."], sorry: "You've outlasted everyone. I'm sorry." },
   ],
   yard: [
     { id: 'busy', ask: 'Can I help with anything?', land: { any: 1 }, good: ["You're the first person to ask that since I got here. No. But I'll remember it."] },

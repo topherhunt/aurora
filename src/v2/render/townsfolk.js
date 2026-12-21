@@ -118,8 +118,8 @@ export const TOWNSFOLK = {
   stand: [4, 12],
   sit: [25, 70],
   homing: 60,
-  // Two talking take turns, one every `turnS`. `mouth` is where a talker's voice comes from, of its height.
-  talk: { m: 2.2, s: [15, 22], cool: 45, turnS: 3.3, everyTicks: 10, mouth: 0.9 },
+  // Two talking take turns (dialogue/chatter.js), the opener's `turnS[0]` long and the other's `turnS[1]`. `mouth` is where a talker's voice comes from, of its height.
+  talk: { m: 2.2, s: [17.5, 22], cool: 45, turnS: [4.4, 3], everyTicks: 10, mouth: 0.9 },
   // One who has had enough of her walks off for `s` seconds at `pace` times their walk.
   storm: { s: 5, pace: 1.35 },
   // Each class's errands (TRADES.roles): a guard patrols the ways, a traveller sits at the fire and minds the striders, a child runs between the doors. A child's pace is `childPace` times its own.
@@ -783,7 +783,7 @@ export class TownLife {
       c.turn = first ? 0 : 1
       c.partner = other
       c.hold = hold
-      c.voice = 0.2 + c.turn * TOWNSFOLK.talk.turnS
+      c.voice = 0.2 + c.turn * TOWNSFOLK.talk.turnS[0]
       c.aim = this._toward(c, other.x, other.z)
       c.route.length = 0
       c.wp = 0
@@ -1212,7 +1212,7 @@ export class TownLife {
         this._turn(c, dt)
         c.voice -= dt
         if (c.voice <= 0) {
-          c.voice += 2 * TOWNSFOLK.talk.turnS
+          c.voice += TOWNSFOLK.talk.turnS[0] + TOWNSFOLK.talk.turnS[1]
           const gesture = TALKS[(c.rand() * TALKS.length) | 0]
           this._play(c, gesture, this.bodies[c.body].durations[gesture] / c.pace)
           if (this.voicing) this.chatter.push({ id: c.id, partner: c.partner.id, chat: c.chat, turn: c.turn, x: c.x, y: c.y + c.size * TOWNSFOLK.talk.mouth, z: c.z })

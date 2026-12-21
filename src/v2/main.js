@@ -114,6 +114,7 @@ import { Lithians } from './render/lithians.js'
 import { Chimeskinks } from './render/chimeskinks.js'
 import { Rumpuses } from './render/rumpuses.js'
 import { CaveHost } from './cave-host.js'
+import { HOUSE_WIRE, HouseHost } from './house-host.js'
 import { Leafkin } from './render/leafkin.js'
 import { LeafkinGround } from './render/leafkin-ground.js'
 import { Villagers } from './render/villagers.js'
@@ -4644,6 +4645,8 @@ let chimeskinks = null
 let rumpuses = null
 // Who in her cave decides for its creatures, and who is there (cave-host.js): the dreapers', Lithians', Chimeskinks' and Rumpus's one view of the cave's players.
 const caveHost = new CaveHost()
+// The same for the leafkin house she is in (house-host.js).
+const houseHost = new HouseHost()
 let wisps = null
 let treats = null
 let castleGhost = null
@@ -5620,14 +5623,16 @@ async function openHouse(e) {
   inner.flyThrough = true
   const home = villagers.graph.doorNodes[e.k]
   const who = villagers.all.filter((c) => c.home === home && c.state === 'inside').map((c) => ({ id: c.id, size: c.size, pace: c.pace, feast: c.feast }))
-  const residents = new Residents(scene, room, { asset: villagers.asset, plain: villagers.plain, patch: (m) => lighting.patch(m, { mode: 'vertex', cacheKey: 'v2-villagers' }), sitY: villagers.sitY, who, seed: villageSeed(), ox, oy, oz, hands, mushrooms, hour: () => clock.hour, ...leafkinHands })
+  const within = { x: ox, z: oz, r: room.R + 1, floor: oy - 0.5 }
+  houseHost.update(within, { x: ox, y: oy, z: oz }, netplay.id, peerHeadsNow(), clock.seconds)
+  const residents = new Residents(scene, room, { asset: villagers.asset, plain: villagers.plain, patch: (m) => lighting.patch(m, { mode: 'vertex', cacheKey: 'v2-villagers' }), sitY: villagers.sitY, who, seed: villageSeed(), ox, oy, oz, hands, mushrooms, hour: () => clock.hour, net: houseHost, folk: (id) => villagers.all.find((c) => c.id === id), ...leafkinHands })
   const rDoor = rAt(room.rs, Math.PI)
-  indoors = { e, back: e.back, room, view, chest: null, residents, talk: { residents, t: null }, door: { x: ox - rDoor, y: oy, z: oz, nx: -1, nz: 0 }, outside: walk }
+  indoors = { e, back: e.back, room, within, view, chest: null, residents, talk: { residents, t: null }, door: { x: ox - rDoor, y: oy, z: oz, nx: -1, nz: 0 }, outside: walk }
   if (sound) sound.setIndoors(true)
   walk = window.v2walk = inner
   player.setGround(inner)
   peerAvatars.ground(inner)
-  handsInto({ id: `house ${e.k}`, x: ox, z: oz, r: room.R + 1, floor: oy - 0.5 }, inner)
+  handsInto({ id: `house ${e.k}`, ...within }, inner)
   console.log(`[v2] house ${e.k}: ${room.items.length} things, ${room.windows.length} windows, ${room.loft ? 'a loft' : 'no loft'}, ${residents.all.length} at home`)
 }
 
@@ -6366,10 +6371,11 @@ function takeHeld(lure) {
   }
   return given
 }
-/** What a leafkin gives back for a thing it was handed (render/leafkin-gifts.js), by `r` in [0, 1): a pebble, a stick or a mushroom. */
+/** What a leafkin gives back for a thing it was handed (render/leafkin-gifts.js), by `r` in [0, 1): a stick, a mushroom, a pebble or a Christmas bauble. */
 function leafkinTrade(r) {
-  if (r < 0.4) return sticks.slot()
-  if (r < 0.7) return hands.pack(mushrooms.record(Math.floor(r * 1e6)))
+  if (r < 0.3) return sticks.slot()
+  if (r < 0.55) return hands.pack(mushrooms.record(Math.floor(r * 1e6)))
+  if (r >= 0.8) return items.slot('bauble')
   const e = litter.pebbleExt, k = 0.07 / Math.max(e.width, e.height, e.depth)
   return { kind: 'pebble', name: 'pebble', size: 0.07, color: [0.62, 0.6, 0.57], scale: [k, k, k], stowable: true, attrs: {} }
 }
@@ -7543,6 +7549,7 @@ async function buildRoom(room, at) {
     for (const m of villagers.materials) lighting.patch(m, { mode: 'vertex', cacheKey: 'v2-villagers' })
     villagers.ready.then(() => console.log(`[v2] villagers ${villagers.all.length} over ${villagers.graph.nodes.length} road nodes`))
     creatureNet.add(villagers, ['vg'])
+    creatureNet.add(houseHost, [HOUSE_WIRE])
     // Their pets (render/hobs.js): a hob weevil at most houses, trailing its owner or keeping the yard, babies trailing it.
     hobs = new Hobs(scene, { walk, villagers, seed: villageSeed() })
     hands.addSource(hobs, 'hob')
@@ -9905,6 +9912,7 @@ function tick() {
   if (indoors) indoors.view.update((now / 1000) % 1024, dayness, headTmp)
   roomLight.step(dt, indoors ? indoors.view : inCastle ? castles : null, headTmp)
   if (indoors) {
+    if (!indoors.town) houseHost.update(indoors.within, player.originPosition(), netplay.id, peerHeadsNow(), clock.seconds)
     indoors.residents.sync(indoors.town ? townInside(indoors.town.t, indoors.town.i) : new Map(villagers.all.filter((c) => c.home === villagers.graph.doorNodes[indoors.e.k] && c.state === 'inside').map((c) => [c.id, c])))
     indoors.residents.update(dt, roomLight.tint, player.originPosition(), lures, trustsHer)
   }

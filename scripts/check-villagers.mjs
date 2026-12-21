@@ -16,7 +16,6 @@
 
 import * as THREE from 'three'
 import { ACTS, leafkinSees } from '../src/v2/render/leafkin-gifts.js'
-import { ARM_CLIPS } from '../src/v2/render/arm-clips.js'
 import { idParts } from '../src/v2/render/beast-gifts.js'
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
@@ -29,14 +28,13 @@ import { validate } from '../src/v2/layers/doc.js'
 import { buildRockBank } from '../src/props/rock-bank.js'
 import { buildTextureArray } from '../src/textures.js'
 import { SOUNDS } from '../src/v2/audio/ambience.js'
-import { CRITTER_GLB } from '../src/v2/render/critters.js'
 import { LAMP_GLB, LAMP_ORIGIN, Lamps, lampBankFrom } from '../src/v2/render/lamps.js'
 import { HOUSE_BOUNDS, RoomProps } from '../src/v2/render/room-props.js'
 import { Shell } from '../src/v2/render/shell.js'
 import { HEARTH, buildHearth } from '../src/v2/render/hearth.js'
 import { Stools } from '../src/v2/render/stools.js'
 import {
-  Villagers, AWAY_S, CLIPS, DOOR_FADE_S, EXTRA, HOMING_S, MOUTH_M, NODE_M, SPACE_M, GAZE_OFF_M, GAZE_S, INSIDE_S, LOD_TIERS, PACE, SIT, SIT_CUT, SIT_S, STARTLE_M, HIDE_S, FIND_M, TALK_M, TALK_S, WHIMPER_S, LURE_M, COURT_S, CALM_S, GREET_M, GREET_S, GREET_COOL_S, FRIEND_M, BECKONS, COURT_STOP_M, CHIDE_M, TALKS, dijkstra, pickIndoors, roadGraph,
+  Villagers, AWAY_S, CLIPS, DOOR_FADE_S, EXTRA, HOMING_S, MOUTH_M, NODE_M, SPACE_M, GAZE_OFF_M, GAZE_S, INSIDE_S, PACE, SIT, SIT_CUT, SIT_S, STARTLE_M, HIDE_S, FIND_M, TALK_M, TALK_S, WHIMPER_S, LURE_M, COURT_S, CALM_S, GREET_M, GREET_S, GREET_COOL_S, FRIEND_M, BECKONS, COURT_STOP_M, CHIDE_M, TALKS, dijkstra, pickIndoors, roadGraph,
 } from '../src/v2/render/villagers.js'
 import { keyOf as frogKey } from '../src/v2/render/frogs.js'
 import { WalkSurface } from '../src/v2/walk.js'
@@ -48,8 +46,8 @@ import { COWER_WHIMPER_S, PICK, Residents } from '../src/v2/render/residents.js'
 import { mulberry32 } from '../src/sim/mathx.js'
 import { makeSettledMaterial } from '../src/v2/render/puppet.js'
 import { PEER, STARTLE_S } from '../src/v2/render/leafkin.js'
-import { readGlb } from '../tools/creatures/apply-rig-edit.mjs'
 import { GEN_PROPS_DIR, readShippedAsset } from './lib/gen-prop-node.mjs'
+import { FOOT_M, fakeHands, makeAsset } from './lib/leafkin-stand-in.mjs'
 import { HER_SCALE, buildVillage, rollVillage } from '../src/v2/rooms/village.js'
 import { Trust } from '../src/v2/trust.js'
 import { setPuppetMode } from '../src/v2/render/baked-puppet.js'
@@ -115,100 +113,7 @@ const roadNear = (x, z) => {
   return best
 }
 
-// --- a stand-in asset: a slab on a skeleton of a spine and two legs, the shipped clips and numbers ---------
-const { json } = readGlb(new URL(`../public/${CRITTER_GLB.leafkin}`, import.meta.url))
-const biped = json.scenes[json.scene ?? 0].extras.biped
-// Where the stand-in's idle-sit holds its body over its own floor, as a fraction of its height: the shipped leafkin's seated underside (villagers.js seatY) measures 0.189. FOOT_M is how far a sitter's feet may then hang off the ground or sink into it -- the last centimetres a seated foot IK would take (design/30-leafkin.md).
-const SEAT = 0.19
-const FOOT_M = 0.06
-// arm-clips.js leafkinClips, for a body without its arms.
-const GIFT_CLIPS = [['take', ARM_CLIPS.take.s], ['munch', ARM_CLIPS.munch.s], ['boast', 1.6], ['offer', 3.2]]
-function makeAsset() {
-  const root = new THREE.Bone()
-  root.name = 'tripoRoot'
-  const spine = new THREE.Bone()
-  spine.name = 'Spine'
-  spine.position.set(0, 0.5, 0)
-  root.add(spine)
-  const bones = [root, spine]
-  const legs = []
-  for (const [side, sz] of [['L', 1], ['R', -1]]) {
-    const hip = new THREE.Bone()
-    hip.name = `Hip${side}`
-    hip.position.set(0, biped.height * 0.55, sz * biped.width * 0.3)
-    const knee = new THREE.Bone()
-    knee.name = `Knee${side}`
-    knee.position.set(biped.height * 0.1, -biped.height * 0.27, 0)
-    const foot = new THREE.Bone()
-    foot.name = `Foot${side}`
-    foot.position.set(-biped.height * 0.1, -biped.height * 0.26, 0)
-    root.add(hip)
-    hip.add(knee)
-    knee.add(foot)
-    bones.push(hip, knee, foot)
-    legs.push({ id: side, chain: [hip.name, knee.name, foot.name] })
-  }
-  // The left forearm, held out, and the head: what a handed thing is posed on.
-  const left = biped.arms.find((a) => a.side === 1)
-  for (const [name, x, y, z] of [[left.elbow, 0.1, 0.05, -0.2], [left.chain.at(-1), 0.3, 0.1, -0.2], [biped.head.at(-1), 0, 0.25, 0]]) {
-    const b = new THREE.Bone()
-    b.name = THREE.PropertyBinding.sanitizeNodeName(name)
-    b.position.set(x, y, z)
-    spine.add(b)
-    bones.push(b)
-  }
-  root.updateMatrixWorld(true)
-  const skeleton = new THREE.Skeleton(bones, bones.map((b) => b.matrixWorld.clone().invert()))
-  const tiers = Array.from({ length: LOD_TIERS }, (_, k) => {
-    const g = new THREE.BoxGeometry(biped.span, biped.height, biped.width, LOD_TIERS - k, 1, 1).translate(0, biped.height / 2, 0)
-    const n = g.getAttribute('position').count
-    g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(n * 2), 2))
-    g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(new Uint16Array(n * 4), 4))
-    g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(new Float32Array(n * 4).map((_, i) => (i % 4 === 0 ? 1 : 0)), 4))
-    return g
-  })
-  const clips = json.animations.map((a) => {
-    const dur = Math.max(...a.samplers.map((s) => json.accessors[s.input].max[0]))
-    const tracks = [new THREE.QuaternionKeyframeTrack('Spine.quaternion', [0, dur], [0, 0, 0, 1, 0, 0, 0, 1])]
-    // The hold lifts the whole slab a seat's height, so what the sitter is set down by is a real measurement off a real pose.
-    const lift = SEAT * biped.height
-    if (a.name === 'idle-sit') tracks.push(new THREE.VectorKeyframeTrack('tripoRoot.position', [0, dur], [0, lift, 0, 0, lift, 0]))
-    return new THREE.AnimationClip(a.name, dur, tracks)
-  })
-  for (const [name, s] of GIFT_CLIPS) clips.push(new THREE.AnimationClip(name, s, [new THREE.QuaternionKeyframeTrack('Spine.quaternion', [0, s], [0, 0, 0, 1, 0, 0, 0, 1])]))
-  return { root, skeleton, tiers, clips, map: null, extras: biped, ...biped, legs }
-}
-
 const make = (hands = null) => new Villagers(new THREE.Scene(), water, { walk, roads: room.doc.roads, doors, lake: room.lake, seats, seed: spec.seed, asset: makeAsset(), exit: room.exit, hands, mushrooms: hands && { record: () => ({ kind: 'mushroom' }) } })
-/** A stand-in for hands.js: carriers that log what each is asked, and a ground of loose things. */
-function fakeHands() {
-  const h = { loose: [], tag: null, carriers: 0, lifted: [], log: [] }
-  h.carry = (owner) => {
-    h.carriers++
-    let n = 0
-    const say = (what) => () => { h.log.push([what, owner]) }
-    return { count: () => n, add: () => { n++ }, clear: () => { n = 0 }, place: say('place'), grip: say('grip'), scatter: say('scatter'), release: () => { h.carriers--; h.log.push(['release', owner]) } }
-  }
-  h.lift = (item) => { h.loose.splice(h.loose.indexOf(item), 1); h.lifted.push(item) }
-  // Her hands: the mushrooms she holds, as hands.js lures has them, and those a villager took.
-  h.held = []
-  h.eaten = []
-  h.eatLure = (lure) => { const i = h.held.indexOf(lure); if (i < 0) return false; h.held.splice(i, 1); h.eaten.push(lure); return true }
-  // Things handed over (hands.js entrust, letFall, lift, netLift), `tag` this client's name in the room or null alone.
-  h.n = 0
-  h.falls = []
-  h.gone = []
-  h.entrust = (slot, x, y, z, q, id = h.tag === null ? null : `${h.tag}-${(h.n++).toString(36)}`) => {
-    const item = { rec: { kind: slot.kind, size: 0.1, scale: [1, 1, 1] }, off: new THREE.Vector3(), r: 0.05, q: new THREE.Quaternion().copy(q), x, y, z, state: 'grip', netId: id }
-    h.loose.push(item)
-    if (id !== null) h.sent?.({ type: 'loose', id, kind: slot.kind, x, y, z })
-    return item
-  }
-  h.letFall = (item, mine, vx = 0, vy = 0, vz = 0) => { item.state = 'fall'; h.falls.push({ item, mine, v: [vx, vy, vz] }) }
-  h.netLift = (id) => { const i = h.loose.findIndex((o) => o.netId === id); if (i >= 0) h.gone.push(h.loose.splice(i, 1)[0]) }
-  h.take = (lure) => { const i = h.held.indexOf(lure); if (i < 0) return null; h.held.splice(i, 1); return { slot: { kind: lure.kind }, x: lure.x, y: lure.y, z: lure.z, q: new THREE.Quaternion() } }
-  return h
-}
 const T0 = 1000
 const FAR = { x: 400, y: 100, z: 400 }
 // The longest a walker may go without headway: a brush past someone, not a queue behind them.
@@ -1223,6 +1128,14 @@ console.log('\nthe room')
 }
 
 console.log('\nat home')
+/** The first house from `spec.seed` on, as `build(seed)` makes it, with no homebody in it and its villager awake. */
+function ownHome(build) {
+  for (let seed = spec.seed; seed < spec.seed + 100; seed++) {
+    const res = build(seed)
+    if (res.all.length === 1 && res.all[0].phase !== 'sleep') return res
+  }
+  throw new Error('no house with its villager alone and awake')
+}
 {
   const room = rollInterior({ seed: spec.seed, index: 0, height: 5 })
   const sitY = make().sitY
@@ -1230,7 +1143,7 @@ console.log('\nat home')
     const hands = fakeHands()
     // No carrier free, so a feast never asks the stand-in for the fist it lacks.
     hands.carriers = CARRIERS
-    const res = new Residents(new THREE.Scene(), room, { asset: makeAsset(), plain: makeSettledMaterial('villagers'), patch: () => {}, sitY, who: [{ id: 3, size: 1, pace: 1, feast: false }], seed: spec.seed, ox: 0, oy: 0, oz: 0, hands, mushrooms: { record: () => ({ kind: 'mushroom' }) } })
+    const res = ownHome((seed) => new Residents(new THREE.Scene(), room, { asset: makeAsset(), plain: makeSettledMaterial('villagers'), patch: () => {}, sitY, who: [{ id: 3, size: 1, pace: 1, feast: false }], seed, ox: 0, oy: 0, oz: 0, hands, mushrooms: { record: () => ({ kind: 'mushroom' }) } }))
     return { res, hands, trusts, feet: { x: 400, y: 0, z: 400 }, lures: [], heard: [], whimpers: [], t: 0, clips: new Set() }
   }
   const run = (h, s) => {
@@ -1281,7 +1194,8 @@ console.log('\nat home')
   check(rounds.filter((o) => o.cowered).length >= 3 && rounds.every((o) => o.off > 2.5 && o.again === 0 && o.whimpers === 0), 'her backed off across the room, again and again, it stops whimpering, goes back to its home and stays away from her', rounds.map((o) => `${o.cowered ? '' : 'never cowered, '}${o.off.toFixed(1)} m: ${o.again} s cowering, ${o.whimpers} whimpers`).join('; '))
   wary.feet = { x: 400, y: 0, z: 400 }
 
-  // A mushroom in her hand, her on the ring's far side from it.
+  // A mushroom in her hand, her on the ring's far side from it once it is up and about.
+  for (let i = 0; i < 180 && !(r.level === 0 && wary.res.free(r)); i++) run(wary, 1)
   const g = room.ringPts.reduce((a, p) => (Math.hypot(p.x - r.x, p.z - r.z) > Math.hypot(a.x - r.x, a.z - r.z) ? p : a))
   wary.feet = { x: g.x, y: 0, z: g.z }
   const lure = { kind: 'mushroom', by: null, x: g.x, y: 1, z: g.z }
@@ -1395,7 +1309,8 @@ checkChide()
   const room = rollInterior({ seed: spec.seed, index: 0, height: 5 })
   const hands = fakeHands()
   hands.carriers = CARRIERS
-  const res = new Residents(new THREE.Scene(), room, { asset: makeAsset(), plain: makeSettledMaterial('villagers'), patch: () => {}, sitY: make().sitY, who: [{ id: 3, size: 1, pace: 1, feast: false }], seed: spec.seed, ox: 0, oy: 0, oz: 0, hands, mushrooms: { record: () => ({ kind: 'mushroom' }) } })
+  const { sitY } = make()
+  const res = ownHome((seed) => new Residents(new THREE.Scene(), room, { asset: makeAsset(), plain: makeSettledMaterial('villagers'), patch: () => {}, sitY, who: [{ id: 3, size: 1, pace: 1, feast: false }], seed, ox: 0, oy: 0, oz: 0, hands, mushrooms: { record: () => ({ kind: 'mushroom' }) } }))
   const trusts = () => true
   let feet = { x: 400, y: 0, z: 400 }
   const clips = new Set()

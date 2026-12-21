@@ -124,6 +124,19 @@ export class LeafkinHands {
     item.q.copy(g.q).slerp(_q, k)
   }
 
+  /** Whether the room has let gift `id` fall since it was last posed here. */
+  fallen(id) {
+    const g = this.live.get(id)
+    return g !== undefined && g.item.state !== 'grip'
+  }
+
+  /** Gift `id` no longer posed here, another client having ended it: whatever is still in the fist falls, the room told if `mine`. */
+  drop(id, mine) {
+    const g = this.live.get(id)
+    this.live.delete(id)
+    if (g !== undefined && g.item.state === 'grip' && this.hands.loose.includes(g.item)) this.hands.letFall(g.item, mine)
+  }
+
   _bone(puppet, name, out) {
     const i = puppet.skeleton.bones.findIndex((b) => b.name === THREE.PropertyBinding.sanitizeNodeName(name))
     if (i < 0) throw new Error(`LeafkinHands: no bone ${name}`)

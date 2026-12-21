@@ -48,6 +48,11 @@ check(same(migrateSave(structuredClone(here), null), { ...here }), 'comes back a
 const met = migrateSave({ ...structuredClone(here), talk: { topics: ['x'] } }, null).talk
 check(same(met, { topics: ['x'], day: 1, knows: ['striders', 'caves', 'yule'], people: {}, quests: [] }) && same(migrateSave({ ...structuredClone(here), talk: met }, null).talk, met), "and one that kept only leafkin's topics has met nobody")
 
+const spoken = { ...met, people: { 't0:1': { regard: -2, deeds: [{ text: 'x', gossip: 'offered to fetch us a Yule tree' }, { text: 'y', gossip: "offered to find {me}'s key" }, { text: 'z', gossip: 'opened one of the wards' }], grudges: ['walked right into {me.his} house', 'laughed at {me}', 'called {me} a liar', 'called {me} a poor thing', null].map((gossip) => ({ text: 'You did.', gossip, sorry: 's', day: 1 })) } } }
+const tales = migrateSave({ ...structuredClone(here), talk: spoken }, null)
+check(same(tales.talk.people['t0:1'].grudges, ['barged', 'laughed', 'accused', 'rude', 'rude'].map((tale) => ({ text: 'You did.', sorry: 's', day: 1, tale }))) && same(tales.talk.people['t0:1'].deeds, [{ tale: 'offered' }, { tale: 'opened' }]), 'what neighbours said of her in sentences becomes tales they can tell')
+check(same(migrateSave(structuredClone(tales), null).talk, tales.talk), 'and migrated again it stays')
+
 const bare = { kind: 'wreath', n: 1, attrs: {} }, worn = { ...bare, attrs: { aSkin: [6] } }, skinIn = (s) => s.attrs.aSkin[0]
 const wreathy = { ...here, backpack: here.backpack.with(5, bare).with(6, worn), held: { right: sword, left: bare }, chest: here.chest.with(2, bare), lasting: [['w:3.12', 500, [2]], ['w:3.13', 500, [1, 8]], ['w:3.14', 500, null], ['k:a', 500, [1]]] }
 const hung = migrateSave(structuredClone(wreathy), null)

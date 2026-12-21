@@ -25,15 +25,11 @@ const CLIPS = {
   'egg.say': 'say.secret', 'yetiface.say': 'say.secret', 'rabbitway.say': 'say.secret',
   'business.say': 'say.halt', 'trespass.say': 'say.trespass', 'caught.say': 'say.caught', 'grudge.say': 'say.grudge', 'missing.say': 'say.missing',
   'bringword.say': 'say.wonder', 'bringword.right': 'say.thanks', 'ghostword.say': 'say.wonder', 'ghostword.right': 'say.thanks.rare', 'wordback.say': 'say.thanks', 'wordwrong.say': 'say.easy', 'childback.say': 'say.thanks.rare',
-
-  'chatter.you.open': 'chat.open.hushed', 'chatter.neighbour.open': 'chat.open.hushed', 'chatter.noises.open': 'say.noises', 'chatter.missing': 'chat.grave',
-  'chatter.you.answer.bad': 'chat.answer.bad', 'chatter.neighbour.answer': 'chat.answer.bad', 'chatter.fox.answer': 'chat.answer.laugh',
 }
-// The rest, by what they are the end of: a reaction, a lead, an answer to a follow-up, a turn of chatter.
+// The rest, by what they are the end of: a reaction, a lead, an answer to a follow-up.
 const KINDS = [
   [/^missing\..*\.good\b/, 'say.missing.hope'], [/^missing\..*\.bad\b/, 'say.missing.hurt'], [/^missing\./, 'say.worried'],
   [/^(caught|grudge)\..*\.good\b/, 'say.forgive'], [/^hurt\..*\.good\b/, 'say.flat'], [/^noises\..*\.good\b/, 'say.flat'], [/^trespass\..*\.good\b/, 'say.flat'],
-  [/^chatter\.\w+\.open\b/, 'chat.open'], [/^chatter\.\w+\.answer\b/, 'chat.answer'], [/^chatter\.\w+\.more\b/, 'chat.more'], [/^chatter\.\w+\.last\b/, 'chat.last'],
   [/\.good\b/, 'say.pleased'], [/\.bad\b/, 'say.insulted'], [/\.flat\b/, 'say.flat'], [/\.follow\./, 'say.easy'], [/^\w+\.say\b/, 'say.raise'],
 ]
 const TONE = { shy: 'soft', kind: 'soft', gruff: 'curt', proud: 'curt' }
