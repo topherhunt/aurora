@@ -12,10 +12,10 @@ The game's world: an island the project generates and bakes itself, in place of 
 2. **Valley shaping.** Layer 1 makes valleys symmetrical to the peaks, like rugged V-shapes. Layer 2 smooths them into curves: valleys are gently raised so they are only 1/3 as deep as the mountains are tall, and their centres are raised more than their rims.
 3. **Lakes** in a random half of the bowls. No rivers for now.
 4. **Snowline.** A flat line halfway from the sea to the highest peak, moved by a cloud (Perlin) texture over the whole island, repeating at most four times: mid-grey leaves the line where it is, white brings it down by 40% of the way to the sea, black lifts it by 40% of the way to the peak. The flat line's height is then set so snow covers about 33% of the land. Some higher patches stay bare and green, some lower ones are snow-locked. Topher will tune the numbers after a look.
-5. **Places.** Villages, roads, labyrinths, castles, dragon roosts, leafkin village entrances and cave entrances. 35% of villages are above the snowline. About 15 towns, 8 castles, 20 cave entrances, 20 labyrinths, and at least 8 dragon roosts spread evenly round the island.
+5. **Places.** Villages, roads, labyrinths, castles, dragon roosts, 20 leafkin village entrances and cave entrances. 35% of villages are above the snowline. About 15 towns, 8 castles, 20 cave entrances, 20 labyrinths, and at least 8 dragon roosts spread evenly round the island.
    - A hilltop may be flattened in a castle's footprint to make room for it.
    - A labyrinth gets a smoothed, gentle flattening, never a tabletop and never fully erasing the bumps and dips.
-6. **Extra lakes.** Wherever she stands, some water (a lake or the coast) should be within 300 m. Where none is, a soft brush presses a hollow up to 3 m deep into a spot that suits one, and it is filled. The brush keeps the ground's own bumps and jaggedness. The lakes should not feel artificial, and are deep enough to swim and find fish in. One long continuous slope may have to go without.
+6. **Extra lakes.** Wherever she stands, some water (a lake or the coast) should be within 300 m. Where none is, a soft brush presses a hollow into a spot that suits one, and it is filled. All lakes, the bowls' own included, read as small lakes and not ponds: most are at least 5 m deep at their deepest. The brush keeps the ground's own bumps and jaggedness. The lakes should not feel artificial, and have fish in them. A lake's sheet of water always runs on under its banks. One long continuous slope may have to go without.
 
 ### Gentle ground
 
@@ -66,10 +66,9 @@ Saves keep their inventory only, and move the player to the new spawn point. She
 - **"Twice Pocket's cone" is the bare cone's height**, 300 m against the 150 of Pocket's macro (`src/v16/world.js`); the jitter keeps Pocket's amplitudes.
 - **3 km x 3 km is the island's extent, not its land area.** Pocket's island spans 3.4 x 3.2 km and holds about 5 km² of land.
 - **Valley depth is measured from the surrounding ground's smoothed height** (blurred over about 200 m): ground above it is left alone, ground below it is raised.
-- **The other half of the bowls stay as dry hollows,** except where an extra lake is wanted: 5 of the 15 fill one. Very small dips do not count as bowls.
+- **The other half of the bowls stay as dry hollows,** except where an extra lake is wanted. Very small dips do not count as bowls.
 - **The tree bands are measured by height**, from the local snowline up to the highest peak.
 - **The cloud texture is three octaves of gradient noise, 900 m across at its broadest, never repeating,** and its levels are stretched so its darkest and lightest over the island are full black and white.
-- **5 leafkin entrances**, since no number was given.
 - **Dragon roosts are not part of "Show Graph" until their own tick box is on**, since the request does not list them.
 - **The cliffs take v6.1's shapes in grey rock and snow**, with no red canyon.
 - **The viewer is `/terrain-v4`.**
@@ -84,7 +83,7 @@ Saves keep their inventory only, and move the player to the new spawn point. She
 | Towns, roads, trails, signs laid out on them (`world/plan.json`) | 0.7 MB | small |
 | Decimated tiles, 16 m and up (`world/far-tiles.bin`) | 6.1 MB | the same, held once |
 
-About 9 MB before compression, against the 16 MB agreed. `stages.bin` (1.27 MB) holds the earlier layers and only the viewer loads it.
+About 9 MB before compression, against the 16 MB agreed. `stages.bin` (1.44 MB) holds the earlier layers and only the viewer loads it.
 
 - **Everything loads at boot.** The heights are small enough to hold whole, so nothing pages in while moving.
 - **The tiles** are drawn from 16 m across up, each with at most the 640 triangles an even grid would use. How they are made, stored and kept fresh, with their size and error by level: `design/18-v2-world.md` "Terrain tiles are baked". They are smaller than first estimated because a tile stores only which points it uses, about a byte each; the device looks the heights up.
@@ -105,17 +104,18 @@ About 9 MB before compression, against the 16 MB agreed. `stages.bin` (1.27 MB) 
 | Peaks | 25 stand at least 25 m over their surroundings, 11 of them above half the summit; 19 have a way up 6 m wide under 48 degrees |
 | Cliffs | the fall line over 50 degrees is 14 m high in the middle, 33 m at the 90th percentile, 52 m at the 99th |
 | Valleys, before the cliffs | 0.32 as deep as the mountains are tall (0.65 before Layer 2) |
-| Lakes | 36 in bowls, 35 bowls left dry, and 15 extra: mostly 24-48 m across, one of 128 m, 2.2-6.4 m deep |
-| Distance to water, the coast included | half the land is within 72 m and 95% within 221 m; 0.03% is over 300 m, 309 m at most. Without the extra lakes 4.2% is over 300 m, up to 424 m |
-| Snow | 33.0% of the land; the line runs 51-198 m about a base of 86 m |
+| Lakes | 43: 32 in widened bowls and 11 extra. The middling one is 114 x 65 m and 7.8 m deep; every one is at least 5 m deep, the deepest 30 m, a crater at (61, -279) |
+| Distance to water, the coast included | half the land is within 64 m, and none is over 300 m |
+| Snow | 32.7% of the land; the line runs 51-198 m about a base of 86 m |
 | Towns | 15, 5 of them in the snow, at least 272 m apart |
 | Castles / roosts | 8 at least 820 m apart / 8 at least 588 m apart; 95% of the land is within 670 m of a roost |
-| Caves / labyrinths / leafkin | 20 / 20 / 5, at least 306 / 293 / 905 m apart |
-| Roads and paths | 16 roads join every town, the steepest stretch 38%; 53 paths reach every other place except the roosts |
+| Caves / labyrinths / leafkin | 20 / 20 / 20, at least 306 / 293 / 345 m apart |
+| Roads and paths | 16 roads join every town, the steepest stretch 38%; 68 paths reach every other place except the roosts |
 
 - Seeds 1, 2, 3, 4, 8 and 10 all fit 15 towns and everything else. Peaks with a way up: 26/34 on seed 1, 19-31 of 21-35 on the others (counted from 25 m over the ring, so more than the gate's).
 - The generator picks 20 steep hillsides for caves and carves a short face into each, which then passes the game's own cave test.
 - Castles pass the game's own test for a castle site.
+- Leafkin entrances stand on ground under 20 degrees, one to a 300 m tile: the boulder bed (`src/v2/render/rocks.js`) throws on any other.
 
 ### Gentle ground
 
@@ -124,14 +124,15 @@ How the easing works: split the land into its broad shape (wider than about 60 m
 - The 40 eased regions keep all of their small bumps (finer than about 6 m), labyrinths about 90% and castles about 65%. `scripts/check-terrain-v4.mjs` holds a floor under each.
 - Average steepness does not drop, so the land between the regions does not need to be made steeper.
 
-### How the extra lakes work
+### How the lakes are widened and added
 
-`src/v4/ponds.js`, run last. It moves no place, road or path: the brush and the water both keep off all of them.
+`src/v4/ponds.js`, run last. It moves no place, road or path: the brush and the water both keep off all of them. `plan.bowls` holds the bowls' lakes as layer 3 finds them, for the viewer; `plan.lakes` holds the final ones, which the game uses.
 
-- It scans for land far from water and tries the gentlest broad spots there, using the shallowest press that holds a lake deep enough to swim in. The brush is an uneven oval, narrower and longer along the contour on a slope. It only takes height away, by one smooth amount, so the bumps stay on the bed and banks.
-- The first rounds serve land over 300 m from water; the last adds lakes where broad, gentle ground over 200 m from water invites them.
-- What stays far from water is steep slope, near (300, -600), (-300, 600), (0, 600) and (900, 300).
-- Fish live in 13 of the 15; the draw that stocks each lake left l39 (203, 576) and l51 (-331, -857) empty.
+- The brush is an uneven oval, narrower and longer along the contour on a slope. It only takes height away, by one smooth amount and 18 m at most, so the bumps stay on the bed and banks.
+- Each bowl's lake is widened first, up to 2.2 times. Four of the 36 (l13, l19, l24 and l33) have no room for a small lake between the places and ways round them, and are left dry.
+- The extra ones follow: two rounds for land over 300 m from water, then one where broad, gentle ground over 200 m from water invites them.
+- The water stands 1.5 m under its lowest way out, and its sheet runs on to where the ground is 1.4 m over it. Both are read off a copy of the ground lowered to each texel's lowest neighbour, so the sheet's edge stays buried on steep banks too, 0.96 m under at the least. The gate walks every edge against the ground with its finest bumps.
+- Every lake holds fish, 25 to 304 of them.
 
 ### How the cliffs and peaks work
 
@@ -175,7 +176,7 @@ The engine draws ground coarser with distance: at 3 degrees a triangle, a peak 6
 | Layers 1, 2 and the eased regions | `src/v4/macro.js`, `src/v4/shape.js` |
 | Cliffs and peaks | `src/v4/rock.js` |
 | Lakes and snow | `src/v4/waters.js` |
-| Extra lakes | `src/v4/ponds.js` |
+| Lakes widened and added | `src/v4/ponds.js` |
 | Places, roads and paths | `src/v4/places.js` |
 | All of it in order | `src/v4/generate.js` |
 | The bake: `node scripts/bake-terrain-v4.mjs [seed]` | `src/v4/bake.js`, into `public/world-v4/` |
@@ -198,7 +199,7 @@ The engine draws ground coarser with distance: at 3 degrees a triangle, a peak 6
 
 1. Built: layers 1 and 2, the eased regions, the 2 m height map, and the viewer.
 2. Built: layers 3 and 4.
-3. Built: layer 5 and "Show Graph", and layer 6, the extra lakes.
+3. Built: layer 5 and "Show Graph", and layer 6, the lakes widened and added.
 4. Built: cliffs and peaks in the height map, made climbable, on the doubled cone. The rock faces are proposed, not agreed.
 5. Built: the decimated tiles. Open: their worker cost on the Quest 2.
 6. Built: the game on the island. Open: a look in the headset, and frame-rate traces on the Quest 2 at 3.0 and 2.0 degrees a triangle.

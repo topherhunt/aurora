@@ -77,11 +77,11 @@ export class LinePicker {
     return out
   }
 
-  /** What `mind` says for `moment` at `now` s: `{ pack, line, rate, tilt }`, or null when they have nothing for it or spoke too lately. `only` limits it to those utterance ids. */
+  /** What `mind` says for `moment` at `now` s: `{ pack, line, rate, tilt }`, or null when they have nothing for it or spoke too lately. `only` limits a person's to those utterance ids; a leafkin's have no words to choose between. */
   pick(mind, moment, { now, form = null, tier = 'native', force = false, only = null }) {
     if (!force && now - (this.spoke.get(mind.id) ?? -Infinity) < LINES.speakerGap) return null
     const all = this.pool(mind, moment, { form, tier })
-    const pool = only === null ? all : all.filter((l) => only.includes(l.slice(0, l.indexOf('.'))))
+    const pool = only === null || mind.kind === 'leafkin' ? all : all.filter((l) => only.includes(l.slice(0, l.indexOf('.'))))
     if (pool.length === 0) return null
     const key = `${mind.id} ${moment}`
     const n = this.said.get(key) ?? 0

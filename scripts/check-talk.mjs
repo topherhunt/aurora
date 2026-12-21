@@ -1018,7 +1018,9 @@ for (const seed of [1, 2, 3]) walkTalks(world, seed, 500, (mind, who, topic, lin
   if (captionRows(line.text) > CAPTION.rows) walked.long.push(`${who} [${topic}] ${line.text}`)
   if (!/^[\x20-\x7e]*$/.test(line.text)) walked.odd.push(`${who} [${topic}] ${line.text}`)
   if (mind.kind === 'leafkin') return
-  if (/Like I said|Same as before|As I told you/.test(line.text) !== (line.moment === 'answer.again')) walked.again.push(at)
+  // Being out of answers may also send her back to the same person; there "nothing more" is the clip.
+  const repeats = /Like I said|Same as before|As I told you|yet\? Remember: /.test(line.text) || (/^who:/.test(topic) && /Same answer: |Still [A-Z]|again, I'm afraid/.test(line.text))
+  if (repeats !== (line.moment === 'answer.again')) walked.again.push(at)
   if (/Easy\. |Everyone knows this|Or no, wait/.test(line.text) && ['answer.nervous', 'answer.sure', 'answer.again'].includes(line.moment)) walked.crow.push(at)
   if (mind.cls === 'travel' && ['talk.home', 'talk.town'].includes(line.moment)) walked.home.push(at)
   if (/^who:/.test(topic) && /\bAsk [A-Z]/.test(line.text) && line.moment !== 'answer.refer') walked.refer.push(at)
@@ -1063,6 +1065,13 @@ check(walked.refer.length === 0, 'sending her on to someone else is voiced as a 
     if (!chat.ended) lines.push(chat.ask('bye'))
     return lines
   }
+  const rude = []
+  for (const who of ['lord', 'steward', 'cook', 'maid', 'servant', 'guard', 'watch', 'gate', 'yard', 'traveller', 'lore']) for (const open of [0, 7]) for (let salt = 0; salt < 40; salt++) for (const l of said({ open, total: 7 }, who, salt)) {
+    const clips = l.only ?? [...new Set(moments[l.moment].map((c) => c.split('.')[0]))]
+    if (clips.some((c) => ['out-kitchen', 'dont-touch', 'no-time-no-time', 'lordship-busy', 'mind-manners', 'floor-wet', 'dont-go-down'].includes(c))) rude.push(`${who}: ${clips} over "${l.text}"`)
+    if (WARD_TALK.shut.greet.concat(WARD_TALK.shut.castle).includes(l.text) && l.moment !== 'worry.general') rude.push(`${who}: ${l.moment} over "${l.text}"`)
+  }
+  check(rude.length === 0, 'castle folk in a talk never sound like shooing her off, and sound worried when they speak of the sealed keep', rude[0])
   const tiersOf = { shut: { open: 0, total: 7 }, some: { open: 2, total: 7 }, most: { open: 4, total: 7 }, all: { open: 7, total: 7 } }
   const owner = new Map()
   for (const [tier, lists] of Object.entries(WARD_TALK)) for (const t of Object.values(lists).flat()) owner.set(t, [...(owner.get(t) ?? []), tier])

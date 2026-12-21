@@ -10,6 +10,7 @@ export const TEMPERS = {
   jolly: { walk: 0.15, patience: 7, likes: 'playing along', hates: 'being corrected or lectured' },
 }
 
+// Every compliment, gift and apology counts, however many you give. A limit of one a day was tried, and only made it harder to reason about how to improve your relationships with people.
 export const REGARD = {
   min: -4, max: 4,
   insult: -2, please: 1, common: 1, rare: 2, forgiven: 1,

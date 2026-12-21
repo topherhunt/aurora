@@ -39,7 +39,7 @@ export const SUBJECTS = {
     title: 'The missing child', when: (w) => w.missing, notWith: ['parent'], real: { file: 'src/v2/talk/quests.js', what: 'the child who is really gone, and where he was going' },
     open: ["{child} still isn't home.", "Have you heard? {parent}'s boy didn't come back."],
     answer: { proud: ["I've been out to look. I called until I had no voice. Nothing."], gruff: ["I know. I went as far as the cliff. It's dark in there."], shy: ["I keep thinking I hear him. Then it's only the wind."], boastful: ["I said I'd find him. I say a lot of things. I want this one to be true."], kind: ["Oh, that poor boy. And poor {parent}. Has anyone sat with him?"], jolly: ["Don't. I can't make it funny. I've tried, and I can't."] },
-    more: ["He was going to the cave, {cave.dir} of here. He told {parent} he'd find a gem for Yule.", "He went off {cave.dir}, toward the cave, with that stick of his."],
+    more: ["He was going to the cave, {cave.dir} of here. He told {parent} he'd find a gem for Yule.", "He went off {cave.dir}, toward the cave, all by himself."],
     last: ["Somebody has to go in there with a light.", "If anyone goes, they should take chalk. It forks."],
   },
   dragon: {

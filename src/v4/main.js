@@ -28,10 +28,10 @@ const LAYERS = [
   { id: 'valleys', key: '2', name: 'Valleys raised', stage: 'valleys' },
   { id: 'eased', key: 'E', name: 'Regions eased', stage: 'eased' },
   { id: 'rock', key: 'K', name: 'Cliffs and peaks', stage: 'rock' },
-  { id: 'lakes', key: '3', name: 'Lakes', stage: 'rock', lakes: true },
-  { id: 'snow', key: '4', name: 'Snow', stage: 'rock', lakes: true, snow: true },
-  { id: 'places', key: '5', name: 'Places and roads', stage: 'places', lakes: true, snow: true, ways: true },
-  { id: 'ponds', key: '6', name: 'Extra lakes', stage: 'ponds', lakes: true, snow: true, ways: true, ponds: true },
+  { id: 'lakes', key: '3', name: 'Bowls that hold water', stage: 'rock', lakes: 'bowls' },
+  { id: 'snow', key: '4', name: 'Snow', stage: 'rock', lakes: 'bowls', snow: true },
+  { id: 'places', key: '5', name: 'Places and roads', stage: 'places', lakes: 'bowls', snow: true, ways: true },
+  { id: 'ponds', key: '6', name: 'Lakes, widened and added', stage: 'ponds', lakes: 'lakes', snow: true, ways: true },
 ]
 // A meadow green for the ground: the game's own is as dark as its roads, and waits for grass to stand on it.
 const GREEN = { size: 2, world: WORLD_SIZE, classes: new Uint8Array(4), palette: new Float32Array([0.085, 0.15, 0.05]) }
@@ -98,7 +98,7 @@ const generated = (seed) => new Promise((resolve, reject) => {
 
 function build() {
   const h = island.heights[layer.stage], plan = island.plan, open = openIsland({ plan, h, sea: island.sea }), { heightmap, fine, window: heights } = open
-  const layers = Layers.deserialize(docOf(plan, { lakes: !!layer.lakes, ponds: !!layer.ponds, snow: !!layer.snow, ways: !!layer.ways }))
+  const layers = Layers.deserialize(docOf(plan, { lakes: layer.lakes ? plan[layer.lakes] : [], snow: !!layer.snow, ways: !!layer.ways }))
   height = islandHeight(open, layers)
   lakeAt = lakeLevelOf(layers)
   const terrain = new TerrainV2(scene, { heightmapRaw: heightmap.toRaw(), doc: layers.serialize(), relief: RELIEF_DEFAULTS, fine, workers: 2, axis: true, atlas, ground: GREEN, window: heights })

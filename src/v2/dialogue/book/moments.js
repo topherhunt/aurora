@@ -208,7 +208,7 @@ export const LATE_SORRY_NO = {
   proud: ["Pretty words. I'll wait and see if there's anything behind them."],
   gruff: ["Words. Show me."],
   shy: ["I heard you. I just need a bit longer."],
-  boastful: ["I've had better apologies from doors. Try again tomorrow."],
+  boastful: ["I've had better apologies from doors. Go away and practise."],
   kind: ["I hear you, and I'll try. I'm not there yet."],
   jolly: ["Hm. Seven out of ten. Come back with a better one."],
 }

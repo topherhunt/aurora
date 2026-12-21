@@ -441,7 +441,7 @@ export class Conversations {
       this.panel.show(p.mind.name, line.text, EMPTY)
     }
     if (this.picker === null || this.voices === null && !this._voices()) return
-    const pick = this.picker.pick(p.mind, line.moment, { now: this.now, tier: 'native', force: true })
+    const pick = this.picker.pick(p.mind, line.moment, { now: this.now, tier: 'native', force: true, only: line.only ?? null })
     if (pick !== null) this.voices.say(pick, this._heard(p.c), this._far(p.c, head), { reply: true, outside: this._outside(p) })
   }
 

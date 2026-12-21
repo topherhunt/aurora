@@ -17,7 +17,7 @@ export const SITE = {
   roost: { r: 40, apart: 450, rise: 12, ring: 120 },
   cave: { r: 24, apart: 200, slope: [0.38, 0.8] },
   labyrinth: { r: 32, apart: 220, slope: 0.36 },
-  leafkin: { r: 30, apart: 200, slope: 0.3 },
+  leafkin: { r: 30, apart: 200, slope: 0.3, tile: 300 }, // the boulder bed (rocks.js 'hollow') throws on ground past 20 degrees over 8 m each way, or on two in one of its tiles
 }
 const GAP = 30
 // The ground under a town, a castle and a labyrinth: region radius and fade as eachTexel, `broad` the blur that parts shape from bumps, `pull` of the way to the target, `level` of that target flat and the rest the hill's own smooth tilt.
@@ -95,9 +95,10 @@ function mainland(grid) {
 
 /** `n` of the candidates { x, z, q } spread evenly: each next is the one furthest from its kind, `q` (0 worst .. 1 best) breaking near ties. */
 function spread(cands, n, kind, taken, start) {
-  const { r, apart } = SITE[kind], free = cands.filter((c) => taken.every((t) => Math.hypot(t.x - c.x, t.z - c.z) >= t.r + r + GAP)), out = [...start]
+  const { r, apart, tile = 0 } = SITE[kind], free = cands.filter((c) => taken.every((t) => Math.hypot(t.x - c.x, t.z - c.z) >= t.r + r + GAP)), out = [...start]
   const near = new Float64Array(free.length).fill(1400)
-  const note = (s) => free.forEach((c, i) => { near[i] = Math.min(near[i], Math.hypot(s.x - c.x, s.z - c.z)) })
+  const shared = (a, b) => tile > 0 && Math.floor(a.x / tile) === Math.floor(b.x / tile) && Math.floor(a.z / tile) === Math.floor(b.z / tile)
+  const note = (s) => free.forEach((c, i) => { near[i] = shared(s, c) ? 0 : Math.min(near[i], Math.hypot(s.x - c.x, s.z - c.z)) })
   out.forEach(note)
   while (out.length < start.length + n) {
     let best = -1, top = -Infinity
@@ -214,7 +215,7 @@ export function placeAll({ h: before, rock, wet, snow, seed }) {
     caves.push(...keep('cave', [m]))
   }
   // The leafkin's boulders stand in the green woods.
-  const K = SITE.leafkin, dells = cands.filter(({ x, z }) => over(x, z) < -6 && sample(h, x, z) > 5 && dryWithin(x, z, 40) && slopeAt(mid, cellAt(x, z), 8) < K.slope).map((c) => ({ ...c, q: 0.5 }))
+  const K = SITE.leafkin, dells = cands.filter(({ x, z }) => over(x, z) < -6 && sample(h, x, z) > 5 && dryWithin(x, z, 40) && slopeAt(mid, cellAt(x, z), 8) < K.slope && Math.hypot(sample(h, x + 8, z) - sample(h, x - 8, z), sample(h, x, z + 8) - sample(h, x, z - 8)) / 16 < K.slope).map((c) => ({ ...c, q: 0.5 }))
   const leafkin = keep('leafkin', spread(dells, COUNT.leafkin, 'leafkin', taken, []))
 
   const pt = (s, i, p, more = {}) => ({ id: `${p}${i}`, x: round1(s.x), z: round1(s.z), y: round1(sample(h, s.x, s.z)), ...more })

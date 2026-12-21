@@ -43,6 +43,14 @@ for (const [n, m] of Object.entries({ LEADS, CAUGHT, GRUDGE, SUBJECTS, ...MOMENT
 const ABSENT = /\b(goats?|cows?|goose|geese|pony|ponies|pigs?|hens?|sheep|dogs?|cats?|horses?|cockerels?|mules?|livestock|weaver|baker|priest|brothers?|sisters?|husband|wife|cousins?|aunt|uncle|daughters?|grandmother)\b/i
 check('no line speaks of an animal, trade or relative the game does not have', strings.filter(([, t]) => ABSENT.test(t)).map(([p, t]) => `${p}: ${t}`))
 const NAMES = new RegExp(`\\b(${[...Object.values(PEOPLE).map((p) => p.name), PLACES.next.name, PLACES.castle.name].join('|')})\\b`)
+// The Yule quest is told one step at a time: an answer holds one thing you did not know, besides whatever the question named.
+const STEPS = { sleigh: /sleigh/i, yeti: /yeti/i, nose: /red.nose/i, gem: /\bgems?\b/i, three: /\bthree\b/i, leafkin: /leafkin/i, cap: /ink cap/i, wax: /wax/i, smoke: /smok|torch/i }
+const told = [...['tree', 'trimtree'].flatMap((id) => [...LEADS[id].replies, ...Object.values(LEADS[id].follow)]), ...Object.values(TOPICS.yule.say).map((say) => ({ say }))]
+check('one answer about Yule gives away one step at most', told.flatMap((x) => {
+  const asked = x.ask ?? (typeof x.say === 'string' ? x.say : '')
+  const lines = [x.good, x.flat, x.bad, typeof x.say === 'object' ? Object.values(x.say) : []].flat(2).filter(Boolean)
+  return lines.filter((t) => Object.values(STEPS).filter((re) => re.test(t) && !re.test(asked)).length > 1)
+}))
 check('people and places are slots, never written into a line', strings.filter(([, t]) => NAMES.test(t)).map(([p, t]) => `${p}: ${t}`))
 check('no em dashes', strings.filter(([, t]) => t.includes('\u2014')).map(([p]) => p))
 
@@ -132,7 +140,7 @@ for (const [id, l] of Object.entries(LEADS)) for (const who of l.who ?? speakers
   const mem = newMemory()
   const place = placesFor(who).find((p) => l.where === null || l.where.includes(p))
   if (!place) { dead.push(`${id}: ${who} is never where it can be raised`); continue }
-  for (let k = 0; k < 12; k++) {
+  for (let k = 0; k < 18; k++) {
     setRegard(mem, who, temper, l.friend ? 3 : 0, k)
     mem.carry = ['chanterelle']
     play({ ...CLEAR, who, temper, place, world: { tree: id === 'trimtree' ? 'bare' : 'none', missing: id === 'missing', dragon: id === 'dragon', strider: true, trespass: true }, hurt: id === 'hurt', lead: id, seed: seed++ }, mem, rand)
@@ -172,10 +180,31 @@ for (const who of Object.keys(WARES)) for (const temper of tempers) for (let reg
   while (!t.over && !t.choices().some((c) => c.id === 'shop')) t.choose(t.choices().at(-1).id)
   if (t.over) { unsold.push(`${who} ${temper} at ${regard} would not serve you: ${t.over}`); continue }
   t.choose('shop')
+  if (t.choices().some((c) => /coin/.test(c.text))) unsold.push(`${who} puts a price on a choice`)
   t.choose(`buy-${WARES[who][0].id}`)
+  t.choose('take')
   if (mem.coins === 500) unsold.push(`${who} ${temper} at ${regard} took no coins: ${t.log.at(-1).text}`)
 }
 check('a shopkeeper in their shop sells to anyone, however they are hated', unsold)
+
+// Compliments and gifts add up, with no limit but the top of the scale.
+const kindness = []
+for (const who of speakers) {
+  const mem = newMemory()
+  const place = placesFor(who)[0]
+  mem.carry = ['fish', 'fish', 'fish']
+  const t = new Talk({ ...CLEAR, who, start: 'you', place, seed: seed++ }, mem)
+  for (let k = 0; k < 3; k++) { t.choose('give'); t.choose('give-fish') }
+  if (mem.people[who].regard !== 3) kindness.push(`${who}: three gifts in one talk left regard at ${mem.people[who].regard}`)
+  mem.people[who].regard = 0
+  for (let k = 0; k < 3; k++) {
+    const talk = new Talk({ ...CLEAR, who, start: 'you', place, seed: seed++ }, mem)
+    const nice = talk.choices().find((c) => c.hint === 'pleases')
+    if (nice) talk.choose(nice.id)
+  }
+  if (mem.people[who].regard !== 3) kindness.push(`${who}: a kind word in each of three talks left regard at ${mem.people[who].regard}`)
+}
+check('every gift and every compliment counts, and everyone can be paid one', kindness)
 
 // The scenarios on the page, each through several seeds.
 for (const sc of SCENARIOS) for (let k = 0; k < 40; k++) {
@@ -191,7 +220,7 @@ for (const sc of SCENARIOS) for (let k = 0; k < 40; k++) {
 const town = speakers.filter((r) => !PEOPLE[r].away)
 for (const a of town) for (const b of town) if (a !== b) for (const over of WORLDS) {
   const world = { ...CLEAR.world, ...over }
-  for (let k = 0; k < 12; k++) {
+  for (let k = 0; k < 18; k++) {
     const mem = newMemory()
     for (const r of town) for (const g of insultsFor(r, PEOPLE[r].temper).filter((x) => x.gossip)) person(mem, r).grudges.push({ text: g.grudge, gossip: g.gossip })
     for (const l of Object.values(LEADS)) for (const r of l.replies.filter((x) => x.praise)) if (l.who) person(mem, l.who[0]).deeds.push({ text: r.deed, gossip: r.praise })

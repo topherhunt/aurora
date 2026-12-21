@@ -21,9 +21,9 @@ const priceOf = (w) => coins(w.coins) + (w.bogiron ? ` and ${WORDS[w.bogiron]} l
 /** All that one player's talks leave behind. `knows` holds topic ids, and `@role` for people they have heard of. */
 export const newMemory = () => ({ day: 1, coins: 60, carry: [], knows: ['striders', 'caves', 'yule'], people: {} })
 
-/** What `role` holds about the player. The days are when a thing last counted, so each counts once a day. */
+/** What `role` holds about the player. */
 export function person(mem, role) {
-  mem.people[role] ??= { regard: 0, met: false, used: [], leads: [], grudges: [], deeds: [], praised: 0, gifted: 0, sorried: 0, verse: null }
+  mem.people[role] ??= { regard: 0, met: false, used: [], leads: [], grudges: [], deeds: [], verse: null }
   return mem.people[role]
 }
 
@@ -96,6 +96,7 @@ export class Talk {
     this.options = []
     this.queue = []
     this.asked = new Set()
+    this.gifts = 0
     this.answers = 0
     this.warned = false
     this.lead = null
@@ -267,11 +268,9 @@ export class Talk {
   }
 
   please(r, path, more) {
-    const first = this.me.praised !== this.mem.day
     const why = `Pleased: someone ${this.temper} likes ${TEMPERS[this.temper].likes}.`
-    this.me.praised = this.mem.day
     if (r.deed) this.me.deeds.push({ text: r.deed, gossip: r.praise })
-    this.them(r.good, `${path}.${r.id}.good`, first ? this.move(REGARD.please, why) : `${why} Counts once a day, so regard stays ${this.me.regard}.`, more)
+    this.them(r.good, `${path}.${r.id}.good`, this.move(REGARD.please, why), more)
   }
 
   insult(r, path, more) {
@@ -316,9 +315,9 @@ export class Talk {
     this.floor()
   }
   lateSorry(l) {
-    this.me.sorried = this.mem.day
+    this.asked.add('apology')
     if (l === 1 || (l === 0 && this.chance(0.5))) this.them(M.LATE_SORRY, 'LATE_SORRY', this.forgiven('They accept it.'))
-    else this.them(M.LATE_SORRY_NO, 'LATE_SORRY_NO', 'Not yet. They will hear another tomorrow.')
+    else this.them(M.LATE_SORRY_NO, 'LATE_SORRY_NO', 'Not yet. You can try again the next time you talk.')
     this.floor()
   }
 
@@ -334,15 +333,18 @@ export class Talk {
 
   floor() {
     const { me, mem } = this
-    const own = SMALL[this.who].filter((f) => !f.when || f.when(this.scene.world))
+    const open = (f, i, a) => !this.asked.has(f.id) && a.findIndex((x) => x.id === f.id) === i
     const back = { id: 'bye', text: 'Goodbye.', run: () => this.goodbye() }
     const shop = WARES[this.who] && this.counter ? [{ id: 'shop', text: 'What do you sell?', run: () => { this.you('What do you sell?'); this.shop() } }] : []
     const give = mem.carry.length ? [{ id: 'give', text: this.shopOnly ? 'I have something to sell.' : 'I have something for you...', run: () => this.giveMenu() }] : []
     if (this.shopOnly) return this.show([...shop, ...give, back])
-    const sorry = me.regard < 0 && me.sorried !== mem.day && me.grudges.length ? [{ id: 'apology', text: 'I owe you an apology.', run: () => this.showSorry() }] : []
+    const sorry = me.regard < 0 && !this.asked.has('apology') && me.grudges.length ? [{ id: 'apology', text: 'I owe you an apology.', run: () => this.showSorry() }] : []
     const menus = [{ id: 'where', text: 'Where is...', run: () => this.whereMenu() }, { id: 'about', text: 'Tell me about...', run: () => this.aboutMenu() }]
     const room = Math.min(2, MAX_CHOICES - 1 - menus.length - shop.length - give.length - sorry.length)
-    const follow = [...this.queue, ...own].filter((f, i, a) => !this.asked.has(f.id) && a.findIndex((x) => x.id === f.id) === i).slice(0, room)
+    // Small talk fills what the follow-ups leave, one that would please them first in line, so you can always choose to be nice.
+    const queue = this.queue.filter(open).slice(0, room), small = this.shuffle(SMALL[this.who].filter((f) => !f.when || f.when(this.scene.world)).filter(open))
+    small.sort((a, b) => (land(b.land, this.temper) > 0) - (land(a.land, this.temper) > 0))
+    const follow = [...queue, ...this.shuffle(small.slice(0, room - queue.length))]
       .map((f) => ({ id: `ask-${f.id}`, text: this.mine(f.ask), hint: f.land && this.hint(f.land), run: () => this.followUp(f) }))
     this.show([...shop, ...follow, ...menus, ...give, ...sorry, back])
   }
@@ -501,16 +503,16 @@ export class Talk {
     ])
   }
   gift(i) {
-    const { worth } = ITEMS[i], { me, mem } = this
+    const { worth } = ITEMS[i], { me } = this
     const things = GIFT.things[i]
     const role = things?.[this.who]
     const welcome = worth === 'odd' ? (i === 'spider' ? Boolean(things[this.temper]) : Boolean(role)) : true
     this.drop(i)
     const by = !welcome ? 0 : worth === 'rare' ? REGARD.rare : REGARD.common
-    const again = me.gifted === mem.day
+    const again = this.gifts > 0
     const cold = me.regard < 0
-    const note = !welcome ? 'Not a gift anyone wants. No harm done.' : again ? `One gift a day counts, so regard stays ${me.regard}.` : this.move(by, worth === 'rare' ? 'A rare gift.' : 'A small gift.')
-    if (welcome) me.gifted = mem.day
+    const note = !welcome ? 'Not a gift anyone wants. No harm done.' : this.move(by, worth === 'rare' ? 'A rare gift.' : 'A small gift.')
+    if (welcome) this.gifts++
     if (worth === 'odd') this.them(role ?? things, role ? `GIFT.${i}.${this.who}` : `GIFT.${i}`, note)
     else if (again) this.them(GIFT.again, 'GIFT.again', note)
     else if (cold) this.them(GIFT.cold, 'GIFT.cold', note)
@@ -525,14 +527,25 @@ export class Talk {
     const rude = this.me.regard < 0
     this.them(rude ? SHOP_SAY.offerRude : SHOP_SAY.offer, rude ? 'SHOP.offerRude' : 'SHOP.offer', `You have ${this.mem.coins} coins. They serve you whatever they think of you.`)
     this.show([
-      ...WARES[this.who].map((w) => ({ id: `buy-${w.id}`, text: `${w.name}: ${priceOf(w)}.`, run: () => this.buy(w, rude) })),
+      ...WARES[this.who].map((w) => ({ id: `buy-${w.id}`, text: w.ask, run: () => this.price(w, rude) })),
       { id: 'nothing', text: 'Nothing today.', run: () => { this.you('Nothing today.'); this.them(SHOP_SAY.nothing, 'SHOP.nothing'); this.floor() } },
+    ])
+  }
+  /** They name the price only once you ask after the thing, as a shopkeeper would. */
+  price(w, rude) {
+    const price = priceOf(w)
+    this.you(w.ask, `price.${w.id}`)
+    this.them(rude ? SHOP_SAY.priceRude : SHOP_SAY.price, rude ? 'SHOP.priceRude' : 'SHOP.price', "The game's price.", { price, Price: cap(price) })
+    this.show([
+      { id: 'take', text: "I'll take it.", run: () => this.buy(w, rude) },
+      { id: 'other', text: 'What else do you have?', run: () => { this.you('What else do you have?'); this.shop() } },
+      { id: 'nothing', text: 'Not today.', run: () => { this.you('Not today.'); this.them(SHOP_SAY.nothing, 'SHOP.nothing'); this.floor() } },
     ])
   }
   buy(w, rude) {
     const { mem } = this
     const has = (i) => mem.carry.filter((x) => x === i).length
-    this.you(`${w.name}, please.`, `buy.${w.id}`)
+    this.you("I'll take it.", `buy.${w.id}`)
     if (mem.coins < w.coins || has('bogiron') < (w.bogiron ?? 0) || has('firestone') < (w.firestone ?? 0)) this.them(SHOP_SAY.short, 'SHOP.short', `You have ${mem.coins} coins, ${has('bogiron')} bog iron, ${has('firestone')} firestone.`, { price: priceOf(w) })
     else {
       mem.coins -= w.coins

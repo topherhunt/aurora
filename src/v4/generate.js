@@ -44,13 +44,13 @@ export function generate({ seed, log = () => {} }) {
   tick('valleys and eased regions')
   const rock = raiseRock(eased.h, eased.mask, seed)
   tick('cliffs and peaks')
-  const { lakes, wet: bowls, dry } = fillLakes(rock.h, seed)
-  tick('lakes')
-  const snow = growSnow(rock.h, bowls, seed)
+  const { lakes: bowls, wet: filled, dry } = fillLakes(rock.h, seed)
+  tick('bowls')
+  const snow = growSnow(rock.h, filled, seed)
   tick('snow')
-  const { h: places, plan } = placeAll({ h: rock.h, rock: rock.mask, wet: bowls, snow, seed })
+  const { h: places, plan } = placeAll({ h: rock.h, rock: rock.mask, wet: filled, snow, seed })
   tick('places')
-  const spawn = spawnAt(places, plan, seed), { h: ponded, wet, ponds } = addPonds({ h: places, wet: bowls, plan: { ...plan, spawn }, first: lakes.length + 2, seed })
-  tick('extra lakes')
-  return { seed, sea, wet, heights: { massif, valleys: valleys.h, eased: eased.h, rock: rock.h, places, ponds: ponded }, stats: valleys.stats, plan: { seed, snow, lakes, dryBowls: dry.length, ponds, regions: eased.regions, ranges: rock.spots, spawn, ...plan } }
+  const spawn = spawnAt(places, plan, seed), { h: ponded, wet, lakes } = addPonds({ h: places, wet: filled, plan: { ...plan, bowls, spawn }, seed })
+  tick('lakes')
+  return { seed, sea, wet, heights: { massif, valleys: valleys.h, eased: eased.h, rock: rock.h, places, ponds: ponded }, stats: valleys.stats, plan: { seed, snow, bowls, dryBowls: dry.length, lakes, regions: eased.regions, ranges: rock.spots, spawn, ...plan } }
 }

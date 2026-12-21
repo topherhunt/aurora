@@ -8,8 +8,10 @@ import { Rapport } from '../src/v2/talk/rapport.js'
 import { QuestLog, questsFor, hideouts } from '../src/v2/talk/quests.js'
 import { Conversation } from '../src/v2/talk/speak.js'
 import { fits } from '../src/v2/talk/caption.js'
+import { LinePicker } from '../src/v2/talk/lines.js'
+import { HUMAN } from '../tools/voice/atoms.js'
 import { ITEMS } from '../src/v2/items.js'
-import { ADVICE, DRESS, GENERAL, REMARKS, yuleState, treeStage, stagesNow, stageFor, knows, remark, admiration, wreathGoal, baubleDeal } from '../src/v2/talk/yule.js'
+import { ADVICE, DRESS, REMARKS, STAGES, yuleState, treeStage, stagesNow, stageFor, knows, noIdea, remark, admiration, wreathGoal, baubleDeal } from '../src/v2/talk/yule.js'
 import { BOUGHS_PER_WREATH, VARIANTS, WREATH, canMake, doorFor, hangPlace, parseWreathId, variantFor, wreathData, wreathId } from '../src/v2/wreaths-door.js'
 import { HELP, chooseHelpers, helpersNeeded, placeAt } from '../src/v2/town-help.js'
 
@@ -68,13 +70,16 @@ check(treeStage({ ...base, townTree: true, hung: 10, baubles: 2, candles: 2, gem
 check(stagesNow(base)[0] === 'wreaths' && stagesNow({ ...base, wreaths: 3 })[0] === 'deer', 'stage: wreaths come first while doors lack them, and drop out once the goal is met')
 
 // -- every line fits and is voiced --------------------------------------------------------------------------
-const moments = Object.keys(JSON.parse(readFileSync(new URL('../public/sounds/voice/moments.json', import.meta.url), 'utf8')).human)
+const table = JSON.parse(readFileSync(new URL('../public/sounds/voice/moments.json', import.meta.url), 'utf8'))
+const moments = Object.keys(table.human)
 const all = []
-for (const [stage, a] of Object.entries(ADVICE)) {
-  for (const k of ['warm', 'curt', 'leaf']) for (const t of a[k]) all.push([`${stage}.${k}`, t])
-  check(a.warm.length >= 4 && a.curt.length >= 2 && a.leaf.length >= 2, `lines: ${stage} has several variants`, `${a.warm.length}/${a.curt.length}/${a.leaf.length}`)
+const REGISTERS = ['warm', 'curt', 'leaf']
+for (const stage of STAGES) {
+  const { need, clues } = ADVICE[stage]
+  for (const k of REGISTERS) for (const t of need[k]) all.push([`${stage}.need.${k}`, t])
+  for (const c of clues) for (const k of REGISTERS) for (const t of c[k]) all.push([`${stage}.${c.gives}.${k}`, t])
+  check(need.warm.length >= 4 && need.curt.length >= 2 && need.leaf.length >= 2 && clues.every((c) => REGISTERS.every((k) => c[k].length >= 2)), `lines: ${stage}'s wish and each clue have several wordings`)
 }
-for (const k of ['warm', 'curt', 'leaf']) for (const t of GENERAL[k]) all.push([`general.${k}`, t])
 for (const [k, set] of Object.entries(REMARKS)) {
   for (const t of set.lines) all.push([`remark.${k}`, t.replace('{gem}', 'sapphire').replace('{thing}', 'candles')])
   check(set.lines.length >= 3, `lines: remark ${k} has at least three wordings`)
@@ -89,29 +94,54 @@ check(new Set(all.map(([, t]) => t)).size === all.length, 'lines: no wording is 
 const mindsAll = world.towns.flatMap((t) => t.minds)
 const leaf = villageMinds(12345, 6, [0, 1, 2, 3, 4, 0])
 const ctxFor = (yule, rapport = new Rapport(), more = {}) => ({ world, rapport, quests, log: new QuestLog(), epoch: 7, from: { x: 0, z: 0 }, hour: 12, known: new Set(), pack: stubPack(), wants: null, inWorkshop: false, inShop: false, armed: false, wronged: false, yule, witness: null, trip: null, ...more })
-const adviceOf = (stage) => ['warm', 'curt', 'leaf'].flatMap((k) => ADVICE[stage][k])
+const needOf = (stage) => REGISTERS.flatMap((k) => ADVICE[stage].need[k])
+const clueOf = (stage, n) => REGISTERS.flatMap((k) => ADVICE[stage].clues[n][k])
 // The engine may lead a line with a word or two (words.js dress); the advice stays whole inside it.
 const has = (lines, text) => lines.some((l) => text.includes(l))
 const talk = (mind, st, rapport, salt = 0) => new Conversation(mind, ctxFor(st, rapport), salt).say('talk:yule')
 const owners = new Map()
 for (const [stage, st] of Object.entries({ wreaths: base, ...STAGE_STATES })) {
   const st2 = stage === 'wreaths' ? base : st
-  const speakers = mindsAll.filter((m) => stageFor(m, st2) === stage)
+  const speakers = mindsAll.filter((m) => stageFor(m, st2) === stage && knows(m, stage))
   check(speakers.length > 0, `reach: ${stage} is known by someone (${speakers.length} of ${mindsAll.length})`)
   const said = new Set()
   for (const m of speakers.slice(0, 60)) {
     const line = talk(m, st2, new Rapport())
     said.add(line.text)
     if (!fits(line.text)) { check(false, `reach: ${stage} line ${m.id} fits once dressed`, line.text); break }
-    if (!has(adviceOf(stage), line.text)) { check(false, `reach: ${stage} speaker ${m.id} said its own advice`, line.text); break }
+    if (!has(needOf(stage), line.text)) { check(false, `reach: ${stage} speaker ${m.id}, first asked, says only the wish`, line.text); break }
   }
-  const lines = new Set([...said].map((t) => adviceOf(stage).find((l) => t.includes(l))))
-  check(lines.size >= 2, `reach: ${stage} advice has variety across speakers`, `${lines.size}`)
+  const lines = new Set([...said].map((t) => needOf(stage).find((l) => t.includes(l))))
+  check(lines.size >= 2, `reach: ${stage}'s wish has variety across speakers`, `${lines.size}`)
   owners.set(stage, [...lines])
 }
-for (const [a, sa] of owners) for (const [b, sb] of owners) if (a < b) check(!sa.some((t) => sb.includes(t)), `reach: ${a} and ${b} give different advice`)
-const askers = mindsAll.filter((m) => stageFor(m, base) === null)
-check(askers.length === 0 || askers.every((m) => has([...GENERAL.warm, ...GENERAL.curt], talk(m, base, new Rapport()).text)), 'reach: one who knows no step says the town wants dressing', `${askers.length} such`)
+for (const [a, sa] of owners) for (const [b, sb] of owners) if (a < b) check(!sa.some((t) => sb.includes(t)), `reach: ${a} and ${b} wish for different things`)
+
+// Asked on, one who knows the step gives its clues one at a time and in order, then says them again; one who does not says so, and names somebody of their own town who does.
+for (const stage of STAGES.filter((x) => x !== 'merry')) {
+  const st = stage === 'wreaths' ? base : { ...STAGE_STATES[stage], wreaths: 3 }, clues = ADVICE[stage].clues
+  const m = mindsAll.find((x) => stageFor(x, st) === stage && knows(x, stage)), rap = new Rapport()
+  const asks = Array.from({ length: clues.length + 2 }, () => talk(m, st, rap))
+  check(has(needOf(stage), asks[0].text) && clues.every((_, n) => has(clueOf(stage, n), asks[n + 1].text)) && has(clueOf(stage, 0), asks.at(-1).text), `asked on: ${stage} is told a clue at a time, in order`, asks.map((l) => l.text).join(' | '))
+  check(asks[0].moment === 'needs.yes' && asks.slice(1, -1).every((l) => l.moment === 'answer.muse') && asks.at(-1).moment === 'answer.again', `asked on: ${stage} is voiced as a wish, then a thought, then "like I said"`)
+  const lost = mindsAll.filter((x) => !stagesNow(st).some((s) => knows(x, s))).slice(0, 40)
+  let named = 0, wrong = null
+  for (const x of lost) {
+    const r2 = new Rapport()
+    talk(x, st, r2)
+    const line = talk(x, st, r2), first = stagesNow(st)[0]
+    if (!has(REGISTERS.flatMap((k) => noIdea(k === 'leaf' ? leaf[0] : x, k === 'curt' ? 'curt' : 'plain').list), line.text) || line.moment !== 'answer.unknown') wrong = line.text
+    if (line.about.length === 0) continue
+    named++
+    const to = world.person(line.about[0].id)
+    if (to.town !== x.town || to.id === x.id || !knows(to, first) || !line.text.includes(to.name)) wrong = line.text
+  }
+  check(wrong === null, `asked on: one who cannot help with ${stage} says so, and sends her to a neighbour who can`, wrong ?? `${lost.length} such, ${named} name someone`)
+}
+const brought = new Conversation(mindsAll[0], ctxFor(base), 0)
+check([0, 1, 2].every(() => has(STAGES.flatMap(needOf), brought.yule(false).text)), 'one who brings Yule up unasked only ever wishes')
+const chip = (c) => c.menu().find((x) => x.topic === 'talk:yule').label
+check(chip(new Conversation(mindsAll[0], ctxFor(base), 0)) === 'Is the town ready for Yule?' && chip(brought) === 'How can I help with Yule?', 'told of the wish, she may ask how to help')
 check(mindsAll.filter((m) => knows(m, 'deer')).length < mindsAll.length * 0.8 && mindsAll.filter((m) => knows(m, 'deer')).length > 0, 'reach: different people know different steps')
 
 // A standing tree is never asked for again, and no town advice names a step already done.
@@ -131,15 +161,42 @@ const on = new Conversation(sample, ctxFor(base), 0)
 check(on.yule() !== null && on.menu().some((c) => c.topic === 'talk:yule'), 'with a Yule state: a Yule lead and a Yule chip')
 check(throws(() => new Conversation(sample, ctxFor({ ...base, hung: -2 }), 0)), 'a malformed ctx.yule throws')
 
-// What townsfolk know: the sleigh, the deer, dressing the tree, the leafkin's baubles, candles and the wax.
-const says = (stage, re) => ADVICE[stage].warm.filter((t) => re.test(t)).length
-check(says('sleigh', /yeti/i) === ADVICE.sleigh.warm.length && says('sleigh', /shiny|gem|glitter/i) === ADVICE.sleigh.warm.length, 'knows: a yeti builds the sleigh, for something shiny')
-check(says('deer', /red-nosed/i) === ADVICE.deer.warm.length && says('deer', /pull/i) >= 3, 'knows: a tame red-nosed deer pulls the sleigh')
-check(says('ornaments', /gems/i) === ADVICE.ornaments.warm.length && says('ornaments', /candles/i) === ADVICE.ornaments.warm.length, 'knows: a tree is dressed with gems and candles')
-check(says('ornaments', /leafkin/i) === ADVICE.ornaments.warm.length && says('baubles', /leafkin|little folk/i) === ADVICE.baubles.warm.length && says('baubles', /only|nobody else|alone|cannot buy|to themselves/i) === ADVICE.baubles.warm.length, 'knows: baubles come from the leafkin alone')
-check(says('candles', /pot/i) >= 4 && says('candles', /wax/i) === ADVICE.candles.warm.length, 'knows: a candle is beeswax melted in a pot')
-const order = ADVICE.candles.warm.filter((t) => /smok/i.test(t))
-check(order.length >= 3 && order.every((t) => t.search(/smok/i) < t.search(/knock/i)), 'knows: smoke the bees out first, then knock the hive down', order.find((t) => t.search(/smok/i) > t.search(/knock/i)) ?? '')
+// One answer a line: a wish holds none of its stage's answers, and a clue only its own and those told before it.
+const ANSWERS = {
+  wreaths: { boughs: /bough|pine|twig/i, knife: /knife|sharp/i, three: /three/i },
+  deer: { nose: /red.nose|nose|\bdeer\b/i, rare: /\bten\b|rare|many deer/i, carrot: /carrot/i, later: /sleigh|sled|yeti|snow-giant/i },
+  sleigh: { sleigh: /sleigh|\bsled/i, yeti: /yeti|snow-giant/i, shiny: /shiny|sparkle|\bgem/i, later: /chop|sword|small pine/i },
+  fell: { small: /small|little|not much taller/i, turns: /turns|looks|look at|knows|point/i, chop: /chop|sword|axe|blade/i, later: /\bthree\b|lift/i },
+  haul: { load: /sleigh|\bsled/i, raise: /three|lift|raise|many hands/i, later: /gem|candle|bauble/i },
+  ornaments: { gems: /\bgem|shiny stone/i, candles: /candle|fire-stick/i, baubles: /bauble/i, later: /leafkin|wax|hive|cave/i },
+  baubles: { leafkin: /leafkin/i, trade: /\bgem|trade/i, shrink: /ink cap/i },
+  candles: { wax: /wax|hive|bee/i, smoke: /smoke|torch/i, knock: /knock|bonk/i, pot: /\bpot\b/i },
+  gems: { caves: /cave/i, pickaxe: /pick/i },
+  merry: {},
+}
+for (const stage of STAGES) {
+  const { need, clues } = ADVICE[stage], re = ANSWERS[stage], order = clues.map((c) => c.gives)
+  check(JSON.stringify(order) === JSON.stringify(Object.keys(re).filter((k) => k !== 'later')), `one answer a line: ${stage} has its clues in order`)
+  const early = [], silent = []
+  // Leafkin name themselves in every line, so theirs are not held to it.
+  for (const k of ['warm', 'curt']) {
+    for (const t of need[k]) for (const [key, x] of Object.entries(re)) if (x.test(t)) early.push(`${key}: ${t}`)
+    clues.forEach((c, n) => {
+      for (const t of c[k]) for (const [key, x] of Object.entries(re)) if (x.test(t) && !order.slice(0, n + 1).includes(key)) early.push(`${key}: ${t}`)
+    })
+  }
+  for (const c of clues) for (const t of c.warm) if (!re[c.gives].test(t)) silent.push(`${c.gives}: ${t}`)
+  check(early.length === 0, `one answer a line: ${stage} never gives the next one away`, early.join(' | '))
+  check(silent.length === 0, `one answer a line: ${stage}'s clues each give theirs`, silent.join(' | '))
+}
+
+// The recorded words behind a line: a wish must sound like one, never like a local content with their town.
+const picker = new LinePicker(table, 1)
+const heardWith = (m, line) => new Set(Array.from({ length: 40 }, (_, i) => picker.pick(m, line.moment, { now: i * 100, force: true, only: line.only })?.line.split('.')[0]))
+const WISHFUL = ['now-you-ask', 'one-thing', 'use-a-hand']
+const wishes = mindsAll.slice(0, 60).map((m) => [m, talk(m, STAGE_STATES.deer, new Rapport())])
+check(wishes.every(([m, l]) => [...heardWith(m, l)].every((id) => WISHFUL.includes(id))), 'voice: "the square wants a tree" is said wanting help', [...new Set(wishes.flatMap(([m, l]) => [...heardWith(m, l)]))].map((id) => HUMAN.find((h) => h.id === id)?.text ?? id).join(' / '))
+check(Object.values(REMARKS).every((x) => x.only === undefined || x.only.every((id) => table.human[x.moment].some((l) => l.startsWith(`${id}.`)))), 'voice: every clip a remark is held to is recorded for its moment')
 
 // Never the same wording twice running from one person, over many asks.
 let repeats = 0
@@ -156,7 +213,7 @@ check(repeats === 0, 'the same person never words the same advice twice running'
 
 // Leafkin speak pidgin: no "I", short, and about the stage.
 const leafLines = leaf.map((m) => talk(m, STAGE_STATES.ornaments, new Rapport()).text)
-check(leafLines.every((t) => has([...adviceOf('ornaments'), ...GENERAL.leaf], t)) && leafLines.every((t) => !/\bI\b/.test(t)), 'leafkin speak pidgin about the stage, without "I"')
+check(leafLines.every((t) => has(needOf('ornaments').concat(needOf('wreaths')), t)) && leafLines.every((t) => !/\bI\b/.test(t)), 'leafkin speak pidgin about the stage, without "I"')
 const offers = [0, 0.4, 0.8].map((r) => remark('baubleOffer', r, { gem: 'ruby' }).text)
 check(offers.every((t) => /ruby/.test(t) && /bauble/i.test(t) && !/\bI\b/.test(t)) && new Set(offers).size === 3, 'a leafkin offers a bauble for a named gem, three ways')
 const deal = baubleDeal('ruby')

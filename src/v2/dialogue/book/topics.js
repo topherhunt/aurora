@@ -7,9 +7,9 @@ export const TOPICS = {
     real: { file: 'src/v2/talk/yule.js', what: 'the tree quest and its three stages' },
     byWorld: (w) => w.tree,
     say: {
-      none: { any: ["There isn't one. It wants a small pine off the hills, a sleigh to drag it, and three of us to stand it up.", "We've a bare square and no tree. Somebody needs a sleigh first, and the yetis build those, for a gem."],
-        gruff: ["Small pine. Sleigh. Three people to lift. That's a tree."], shy: ["It's my favourite thing, all year. We haven't got one yet. It takes a sleigh, and somebody braver than me."], jolly: ["We haven't one! You need a small pine, a sleigh, and three people who don't mind needles in their ears."] },
-      bare: { any: ["It's up, and it's bare. Gems, candles, baubles, anything that shines. Hang it on.", "Standing there with nothing on. Candles would help. Beeswax ones."], proud: ["It stands straight. It's also bare. Gems, candles, and leafkin baubles, in that order of difficulty."],
+      none: { any: ["There isn't one. The square wants a tree, and none of us can haul one that far.", "We've a bare square and no tree. A small pine would do. It doesn't have to be a grand one."],
+        gruff: ["There isn't one. Too heavy to haul."], shy: ["It's my favourite thing, all year. We haven't got one yet. I look at the square and imagine it."], jolly: ["We haven't one! It takes three people to stand one up, and so far there's me, and I've a bad back."] },
+      bare: { any: ["It's up, and it's bare. Hang something on it. Anything that shines.", "Standing there with nothing on. Candles would help."], proud: ["It stands straight. It's also bare. In a better year there would be baubles."],
         jolly: ["It's up! It's naked! Hang a gem on it, for decency's sake!"] },
       grand: { any: ["Have you seen it at night, with the candles? I stood there until my feet went numb.", "I've walked past it four times today. I had no reason to, for three of them."], gruff: ["It's good. I looked at it twice."],
         shy: ["I go out late to look at it, when nobody's there. Last night everybody was there. We'd all had the same idea."], boastful: ["Finest tree on the island. I told it where to stand."], proud: ["It is the best tree this town has had. I wouldn't change it. I looked for something to change."] },
@@ -49,8 +49,8 @@ export const TOPICS = {
     real: { file: 'src/v2/caves', what: 'forking caves, chalk, deep ore and gems, big harmless spiders' },
     say: {
       any: ["Dark, and they fork. Pick up some chalk in there, and mark the wall as you go. Otherwise you'll meet yourself coming back.", "Take a light, or don't bother. The good things are deep in, and so is getting lost."],
-      gruff: ["Light. Chalk. A pickaxe. Go a hundred strides in before you start. Listen for the roof."], proud: ["I buy what comes out of them. I don't go in. People go in clever and come out muddy, or they don't come out."],
-      jolly: ["I love a cave! Quiet, cool, and nobody asks you to help with the dishes! Mark the walls with chalk, though, or you'll be in there till spring.", "A cave's like an inn with no beds, no beer and no way out! Bring chalk, mark your turnings, and listen for the roof!"],
+      gruff: ["Light. Chalk. A pickaxe. Go a hundred strides in before you start."], proud: ["I buy what comes out of them. I don't go in. People go in clever and come out muddy, or they don't come out."],
+      jolly: ["I love a cave! Quiet, cool, and nobody asks you to help with the dishes! Mark the walls with chalk, though, or you'll be in there till spring.", "A cave's like an inn with no beds, no beer and no way out! Bring chalk, and mark your turnings!"],
       kind: ["Take a light, and chalk for the walls, and tell somebody you're going. Tell me. I'll worry, but I'll know."],
     },
   },
@@ -140,14 +140,14 @@ export const TOPICS = {
 
 // "Tell me about {someone}": a fact by their trade, then how to handle them, by their temperament as it really is.
 export const ABOUT_TRADE = {
-  farmer: ["Farms the field on the east side. Carrots, and pumpkins on the last row."],
+  farmer: ["Keeps the farm. Carrots, mostly, and pumpkins."],
   smith: ["Sells swords, shields, pickaxes, and a small knife. Only at the smithy, mind."],
   potion: ["Sells flare charges, and buys gems and firestone. Keeps the potion shop."],
   inn: ["Keeps the inn. Buys gems too, if you find any."],
-  herb: ["Lives out by the trees. Knows more about mushrooms than anyone alive, and that's why {who.he}'s alive."],
+  herb: ["Knows more about mushrooms than anyone alive, and that's why {who.he}'s alive."],
   parent: ["Cuts the wood for everyone. {child} is {who.his} boy."],
   miner: ["Digs. If you want to know about caves, start there."],
-  skald: ["Sings at the inn of an evening. Makes verses about people, so mind what you do."],
+  skald: ["Makes verses about people, so mind what you do."],
   trapper: ["Walks the road between here and {next}. Buys gems, and pays fair."],
   guard: ["Stands guard at {castle}."],
   mage: ["Fights with fire, up at {castle}. Knows about the wards."],
@@ -161,7 +161,7 @@ export const ABOUT_TEMPER = {
   jolly: ["Play along with {who}. It doesn't have to be funny, it only has to be silly.", "Never correct {who}'s jokes. I've seen the light go out of {who.his} eyes."],
 }
 export const ABOUT_CHILD = {
-  home: ["{who} is {parent}'s boy. You'll see him in the square. He'll tell you he's not lost.", "He's a good lad. He collects sticks. Nobody knows what for."],
+  home: ["{who} is {parent}'s boy. You'll see him in the square. He'll tell you he's not lost.", "He's a good lad. He asks more questions than the rest of us put together."],
   missing: ["He's {parent}'s boy, and he's missing. He went toward the cave this morning. If you're going that way, please look."],
   own: ["He's my boy, and he's in that cave. I can't talk about him as if he were in the next room. Please."],
 }
@@ -191,7 +191,7 @@ export const SMALL = {
   ],
   parent: [
     { id: 'wood', ask: 'How do you know which tree to cut?', when: (w) => !w.missing, land: { any: 1, gruff: 0 }, good: ["You put your hand on it, and you ask yourself if you'd miss it. If you would, you walk on."], flat: ["The one that isn't holding anything up."] },
-    { id: 'boy', ask: 'How is your boy?', when: (w) => !w.missing, land: { any: 1 }, good: ["{child}? He brought me a stick today, and said it was a sword. Yesterday the same stick was a fish.", "Growing out of everything. He's in the square. If he offers you a stick, take it. It's an honour."] },
+    { id: 'boy', ask: 'How is your boy?', when: (w) => !w.missing, land: { any: 1 }, good: ["{child}? He asked me this morning where the snow goes in summer. I've been thinking about it all day.", "Growing out of everything he owns. I can't cut wood as fast as he grows."] },
   ],
   miner: [
     { id: 'deep', ask: 'How deep have you been?', land: { any: 1, gruff: 0 }, good: ["Down to the great cavern, where the rimesilver is! It's white as frost, and it's worth two hundred coins, and I dropped it on my foot!"], flat: ["Deep enough. Bring chalk."] },

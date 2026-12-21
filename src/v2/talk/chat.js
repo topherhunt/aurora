@@ -95,14 +95,14 @@ export class Chat {
     }
     if (opener.quest !== undefined || opener.shop !== undefined || opener.trade !== undefined) return opener
     // Having come to her, they say plainly what brought them; a chatty one hailed may bring up a rumour unasked.
-    const lead = this.approached ? conv.news() ?? conv.yule() ?? conv.wish() ?? this._rumour() : !opener.quirked && this._roll('volunteer') < CHAT.volunteer * T.chattiness ? this._rumour() : null
+    const lead = this.approached ? conv.news() ?? conv.yule(false) ?? conv.wish() ?? this._rumour() : !opener.quirked && this._roll('volunteer') < CHAT.volunteer * T.chattiness ? this._rumour() : null
     if (lead === null) return opener
     // Too much for one breath: one who came to her skips the greeting, one hailed keeps the rumour back.
     const both = `${opener.text} ${lead.text}`
     if (!fits(both) && !this.approached) return opener
     conv.about = lead.about
     conv._hear(lead.about)
-    return { ...opener, text: fits(both) ? both : lead.text, unlocks: lead.unlocks, about: lead.about }
+    return { ...(fits(both) ? { ...opener, text: both } : { ...opener, text: lead.text, moment: lead.moment, only: lead.only }), unlocks: lead.unlocks, about: lead.about }
   }
 
   /** A tall tale from one away from home (road.js); else a fact of lore they know, sometimes of a thing she has never heard of, or null. */

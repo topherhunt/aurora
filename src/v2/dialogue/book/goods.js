@@ -17,10 +17,10 @@ export const ITEMS = {
 
 export const WARES = {
   smith: [
-    { id: 'sword', name: 'A sword', coins: 100, bogiron: 3 }, { id: 'shield', name: 'A shield', coins: 100, bogiron: 3 },
-    { id: 'pickaxe', name: 'A pickaxe', coins: 50 }, { id: 'knife', name: 'A small knife', coins: 15, gives: 'knife' },
+    { id: 'sword', ask: 'Do you have any swords?', coins: 100, bogiron: 3 }, { id: 'shield', ask: 'Do you have any shields?', coins: 100, bogiron: 3 },
+    { id: 'pickaxe', ask: 'Do you have any pickaxes?', coins: 50 }, { id: 'knife', ask: 'Do you have a small knife?', coins: 15, gives: 'knife' },
   ],
-  potion: [{ id: 'flares', name: 'A jar of flare charges', coins: 40, firestone: 1 }],
+  potion: [{ id: 'flares', ask: 'Do you have any flare charges?', coins: 40, firestone: 1 }],
 }
 
 export const SHOP_SAY = {
@@ -29,6 +29,11 @@ export const SHOP_SAY = {
     jolly: ["Come on, then! What'll it be?"], shy: ["Have a look. You don't have to buy anything. I mean, you can."], kind: ["What can I get you, dear?"], boastful: ["The finest on the island. Choose anything. You can't choose wrong."],
   },
   offerRude: { any: ["Pick something. Quickly.", "What. Buy it, and go."] },
+  price: {
+    any: ["I do. That's {price}.", "Yes. {Price}, and it's worth it."], gruff: ["{Price}.", "Yes. {Price}."], proud: ["I do, and it's as good as it looks. {Price}."],
+    jolly: ["Do I! It's {price}, and I'll throw in the advice for nothing. Point it away from you!"], shy: ["I do. It's {price}. Is that all right?"], kind: ["Of course, dear. That's {price}."], boastful: ["The best you'll ever hold. {Price}, and people will ask where you got it."],
+  },
+  priceRude: { any: ["{Price}. For anyone else I'd have said it nicely.", "Yes. {Price}. Take it or stop breathing on it."] },
   sold: { any: ["Done. Look after it.", "Yours. Mind your fingers."], gruff: ["Done."], jolly: ["Sold! To the one with the muddy knees!"], proud: ["A good choice. Treat it better than you treat your boots."] },
   soldRude: { any: ["There. Now go.", "Done. Don't thank me. I mean it."] },
   short: { any: ["You're short. It's {price}.", "That's not enough. It costs {price}."], kind: ["Oh, dear. You haven't quite got it. It's {price}."], jolly: ["It's {price}! And you've pockets full of nothing!"] },
@@ -55,7 +60,7 @@ export const GIFT = {
     proud: ["How thoughtful. It's a good one, too. You chose it."], gruff: ["Hm. All right. Thanks."], shy: ["Oh! Thank you. Nobody brings me things."],
     boastful: ["A gift! Word gets about. I accept."], kind: ["That's so kind of you. Have you kept some for yourself?"], jolly: ["For me? I'll treasure it! For about an hour, and then I'll eat it! Unless it isn't food!"],
   },
-  // Handed a second thing on the same day: welcome, no warmer.
+  // Handed another thing in the same talk.
   again: { any: ["Another? You'll spoil me. Thank you.", "More! You don't have to buy me, you know. But thank you."], gruff: ["You already did this. Fine. Thanks."] },
   // From someone they are still cross with.
   cold: { any: ["Hm. I see what you're doing. ...Thank you.", "I'm still cross. I'll be cross with this in my hand."], gruff: ["Doesn't fix it. Helps."], shy: ["Oh. That's... all right. Thank you. I didn't expect that."] },

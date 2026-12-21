@@ -195,6 +195,14 @@ export function allCastleLines() {
   return out
 }
 
+// The voice that suits half a keep shut up by sorcery, and how each of the household greets one they are glad to help: their own passing calls (castle.cook's "Out of my kitchen!") would contradict it.
+const TROUBLED = { moment: 'worry.general', only: ['terrible-business', 'what-will-we-do', 'i-worry', 'sigh-worried'] }
+const GREET = {
+  lord: { moment: 'castle.lord', only: ['speak-then', 'not-often-visited'] },
+  maid: { moment: 'castle.maid', only: ['gave-fright'] },
+  servant: { moment: 'castle.servant', only: ['beg-pardon'] },
+}
+
 // What they say of a way they cannot give: they do not know it, know only its start, or know a ward holds it.
 const DUNNO = ['Never been. Ask someone else.', 'I could not say. This place is a maze.', "Don't ask me. I only know my own corner.", 'No idea, truly. I keep to my post.']
 const MUDDLE = ['After that? I lose the thread.', 'And then, er... I forget the rest.', 'Then it gets muddled. Ask again up there.']
@@ -274,14 +282,13 @@ export class CastleChat {
   open() {
     const who = this.mind.who
     if (this.rand() < CASTLE_TALK.tone) {
-      if (this.tier === 'shut') return line(this._pick(WARD_TALK.shut.greet), 'talk-gesture', { moment: this.approached ? 'castle.halt' : who === 'lore' ? 'greet.stranger' : { lord: 'castle.lord', steward: 'castle.steward', cook: 'castle.cook', maid: 'castle.maid', servant: 'castle.servant' }[who] ?? 'greet.stranger' })
+      if (this.tier === 'shut') return line(this._pick(WARD_TALK.shut.greet), 'talk-gesture', TROUBLED)
       return line(this._pick(WARD_TALK[this.tier].greet), this.tier === 'some' ? 'talk-nod' : 'wave', { moment: 'give.thanks' })
     }
     if (who === 'lore') return line(this._pick(['Welcome to the top! Finest view in the realm, this. Ask me anything about the castle.', 'Up at last! Catch your breath. I know every tale these walls have.']), 'wave', { moment: 'greet.stranger' })
     if (this.approached) return line(this._urge(this._mood(this._pick(['Hold there. A visitor? Mind yourself, then.', 'You there. No trouble, now.']), 'greet')), 'talk-point', { moment: 'castle.halt' })
-    const hi = { lord: 'castle.lord', steward: 'castle.steward', cook: 'castle.cook', maid: 'castle.maid', servant: 'castle.servant' }[who]
     const text = this._pick(GUARDS.has(who) ? ['Hm. What is it?', 'Keep it short.'] : ['Oh! A visitor.', 'Yes? Can I help?', 'Well met.'])
-    return line(this._urge(this._mood(text, 'greet')), 'wave', { moment: hi === undefined ? 'greet.stranger' : hi })
+    return line(this._urge(this._mood(text, 'greet')), 'wave', GUARDS.has(who) ? { moment: 'greet.curt' } : GREET[who] ?? { moment: 'greet.stranger' })
   }
 
   /** Her sentence `topic` answered. */
@@ -305,10 +312,10 @@ export class CastleChat {
     const who = this.mind.who
     if (topic === 'self') {
       const text = this._pick(SELF[GUARDS.has(who) && who !== 'lore' ? 'guard' : who]), more = this.mind.mood === 'plain' ? '' : ` ${quirkLines({ kind: this.mind.mood }).self}`
-      return line(fits(text + more) ? text + more : text, 'talk-gesture', { moment: 'answer.self' })
+      return line(fits(text + more) ? text + more : text, 'talk-gesture', { moment: 'talk.self', only: ['oh-me', 'keep-busy', 'this-and-that'] })
     }
     if (topic === 'castle' && this.tier !== 'shut') return line(this._pick(WARD_TALK[this.tier].castle), 'talk-gesture', { moment: 'give.thanks' })
-    if (topic === 'castle') return line(this._pick(WARD_TALK.shut.castle), 'talk-gesture', { moment: 'answer.muse' })
+    if (topic === 'castle') return line(this._pick(WARD_TALK.shut.castle), 'talk-gesture', TROUBLED)
     if (topic === 'castle') return line(this._urge(this._mood(this._pick(CASTLE), 'aside')), 'talk-gesture', { moment: 'answer.muse' })
     if (topic === 'news') {
       const fresh = this.news.filter((s) => !this.used.has(s))
@@ -324,7 +331,7 @@ export class CastleChat {
     if (topic === 'tale') {
       if (this.rand() < CASTLE_TALK.ghost) return this._answer('ghost')
       const [d, t] = this._pick(TALE.did)
-      return line(`${this._pick(TALE.open)} ${this._pick(TALE.who)} ${d}, ${t}`, 'talk-gesture', { moment: 'answer.sure' })
+      return line(`${this._pick(TALE.open)} ${this._pick(TALE.who)} ${d}, ${t}`, 'talk-gesture', { moment: 'answer.sure', only: ['listen', 'now-then', 'ah-yes'] })
     }
     if (topic === 'where:here') return this._where()
     if (topic.startsWith('way:')) return this._way(topic.slice(4))

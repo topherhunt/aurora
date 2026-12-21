@@ -119,7 +119,7 @@ export const WATER = {
   // the ripples; rivers hold still (see `aLake`). The queries (levelAt) answer
   // the still level -- the eye test adds the current rise, nothing else does.
   lapHeight: 0.08,
-  lapPeriod: 4,
+  lapPeriod: 2,
 
   // The high-eye lift. A lake's sheet rises `lakeRaise` metres over its level
   // once the eye stands `lakeRaiseTo` metres above it, none of it under

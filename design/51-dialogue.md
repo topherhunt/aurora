@@ -13,6 +13,8 @@ Topher's complaints:
 - Everything is fragments. A grid of 16 buttons, each the start of a sentence or a couple of words, turned out samey, with little reason for the grouping.
 - Much of what people say maps to no mechanic and nothing you can find. It is decoration: a goat nobody owns, livestock that doesn't exist.
 - What people say to each other has no subject: "Did you hear?" "The shame in it!" "Something's been at the livestock."
+- The recorded clip often doesn't go with the words: "Born and raised here." over a wish for a Yule tree.
+- One question about Yule laid out half the quest, and spoiled the surprise.
 - The writing was never vetted. It was checked in the headset for not breaking, not for being good.
 
 What the current code shows:
@@ -110,7 +112,7 @@ One whole number for each person's view of you. Each player has their own, so on
 | You give them a rare thing: a gem, a tool, a weapon | +2 |
 | A game day passes and they dislike you | +1, stopping at 0 |
 
-One compliment and one gift count per person per game day, so ten carrots are not ten points. **(proposed)** Liking does not fade. A game day is 24 real minutes and passes while you are away, so every grudge is gone within an hour and a half; that is fine.
+Every compliment and gift counts, however many: if you want to butter someone up, you can. Liking does not fade. A game day is 24 real minutes and passes while you are away, so every grudge is gone within an hour and a half; that is fine.
 
 You never see the number in the headset. You infer it from what people say and do.
 
@@ -128,7 +130,7 @@ You never see the number in the headset. You infer it from what people say and d
 
 **Nobody refuses you for being busy.** Someone who has somewhere to be warns you ("One more, then I must get on"), answers one more, and leaves with no hard feelings. Walk up to them again a moment later and they talk again.
 
-**You can make it up.** With regard -1 to -3 the open floor also offers "I owe you an apology.", once a day. **(proposed)**
+**You can make it up.** With regard -1 to -3 the open floor also offers "I owe you an apology.", once in each talk. **(proposed)**
 
 **Their house.** Someone with regard 0 or lower gets angry if they find you in their home. It plays as Anger does, except that they throw you out rather than walk off. Shops, inns and anyone who invited you in are exempt **(proposed)**.
 
@@ -156,7 +158,7 @@ To keep the lists tractable **(proposed)**:
 - Seeing a thing unlocks it too: walk past a strider and you may ask about striders.
 - A question already answered in this talk leaves the list.
 
-**Giving and trading are the same gesture (proposed).** You hold out a ruby. Someone who buys rubies names a price, and your replies are "Deal.", "Keep it, it's a gift." and "On second thought, no." Someone who doesn't buy them takes it as a gift. A shopkeeper in their own shop leads with "What do you need?", and the wares are your replies.
+**Giving and trading are the same gesture (proposed).** You hold out a ruby. Someone who buys rubies names a price, and your replies are "Deal.", "Keep it, it's a gift." and "On second thought, no." Someone who doesn't buy them takes it as a gift. A shopkeeper in their own shop leads with "What do you need?", and your replies ask after the wares ("Do you have any pickaxes?"). A price is only ever something they say, never on a choice.
 
 ## Truth
 
@@ -173,6 +175,8 @@ What this changes in quests: the friend hiding a runaway child no longer lies ab
 - **Whole, hand-written lines, a handful for each moment.** What gets combined is which opening, which lead, which reactions and which follow-ups meet in one talk, plus names, places and things in slots. Sentences are not glued together from halves.
 - **The bar for a line:** would a person standing in the street say it, to this person, right now? Then: does it have a joke, a feeling or a fact in it? If it has none of the three, cut it.
 - **A running story becomes a lead only once it's true.** Bertil is now a fox with a torn ear, and gets built. The rest of today's nine are about things that don't exist: each gets a real thing behind it, or goes.
+- **One answer at a time.** Asked about something with steps to it, people say what they wish for first, then one thing per question. An answer never lays out the next step; it makes you want to ask.
+- **The clip fits the words.** A clip carries only the act and the mood (asking for help, remembering, refusing), never a fact. Each group of lines names the clips that suit it, and a line with none fails the check.
 - **A person is only ever a slot,** filled from the roster of the town you are in, never a name in the text.
 - **Names match the person.** Any name can fall to any body today, so Ulf can be a woman and it reads as a bug.
 - Every line keeps its text and its id in a data file, not in code, so it can be listed, commented on and replaced.
@@ -204,9 +208,37 @@ The engine is `src/v2/dialogue/` (`talk.js` one talk, `chatter.js` people talkin
 
 ## Steps
 
-1. **Agree this doc.** Done.
-2. **Mock-up:** the engine for one talk, and a dozen scenarios written properly. Play, comment, rewrite until it's fun. Nothing else starts before that. *We are here.*
-3. **Write the full book** of leads, reactions, answers and gossip, reviewed in the viewer. Vet hardest: everything about Christmas, the topics people bring up themselves, and how real the answers to questions sound.
-4. **Into the game:** the panel, walking up, walking off, being thrown out, regard saved and synced. Remove the old engine for everyone in scope.
-5. **Recorded voices** for the new moments: angry, apology accepted, slammed door.
+The doc is agreed, and the mock-up is built and liked. What remains, in order:
+
+1. **The real town behind the lines.** `src/v2/dialogue/town.js` is one invented town; the game has 15 generated ones, with their own people, buildings and hours. Build the same shape from the town you stand in (`castMinds` in `talk/mind.js`, `TalkWorld` in `talk/world.js`): who lives there, who is whose parent, where each is by the hour, the way to everything, and a temperament for each. Then a line may only be said if everything it names is there. `check-dialogue` walks all 15 towns and the castles, at every hour, and fails on any line that isn't true there.
+2. **The full book,** reviewed in the mock-up grown into a viewer: every trade and place below, and a clip for every line, playing beside it. Vet hardest: everything about Christmas, the topics people bring up themselves, and how real the answers sound.
+3. **Into the game.** A panel of whole sentences instead of the 4x4 grid; walking up, being hailed, walking off, being thrown out; regard, topics heard of and quests taken saved for each player (today only the topics are); trading and giving; the existing errands and missing child, told in the new words; overheard chatter with its text; castle and road folk. What people visibly do (walk over, storm off, chatter) is the same for every player in the room. The old talk is removed for everyone but the leafkin.
+4. **The things people talk about** that don't exist yet, listed below. Each can be built any time from step 1 on; its lines stay out of the game until it is.
+5. **New recordings** for moments no clip fits: angry, apology accepted, slammed door. The existing five voices, under a dollar a batch.
 6. **Quests** on top, as their own project.
+
+### What the lines promise, and what is so
+
+Already true: striders, dragons and their roosts, caves, ore, gems and prices, wards, giants, mushrooms, flares, the lit pumpkin that scares yetis, the whole Yule tree quest, and the child who really is gone until found.
+
+| What is said | What the game has | To do |
+|---|---|---|
+| Bertil, a fox with a torn left ear, comes to the farmer's fence each evening | Wild foxes that take a fish; none is marked, or tied to a farm | Build |
+| The skald repeats your verse, and others have heard it | Nothing | Build, with step 3 |
+| An owner finds you in their house and throws you out | Clips for it, no such behaviour | Build, with step 3 |
+| A castle guard finds you in the lord's rooms | Nothing | Build |
+| "A dragon came down", "there's a wild strider on the road ahead" | Both happen, but nothing tells the talk about it | Connect |
+| People thank you for a wreath or candle and use it | Not confirmed | Check, then build or reword |
+| The missing child went to the cave | In 14 of the 15 towns he is in a castle | Write castle lines; pick by where he really is |
+| The dungeon key is in the lord's rooms | The throne room 7 times in 10, else the treasury or the lord's bedchamber | Reword |
+| Evenings at the inn, the skald singing there | The town gathers at the campfire until 21-23, then goes home; nobody sings | Reword to the campfire **(proposed)** |
+| A carved pumpkin lights a doorstep | Only ones a player has carved | Place some at Yule, or reword |
+
+What the book lacks for the real towns:
+
+- Lines for the fisherman, hunter, shepherd, thief, healer, shieldmaiden and jarlsthane, and in castles for the lord, steward, cook, maid and servants.
+- "Parent" as something anyone can be: today it is the woodcutter, but the real parents have every trade.
+- A town with no smith, and the five whose child has no family (Eldervik, Graydale, Hawdale, Fenngarth, Ostgarth), where nobody can miss him. Giving those children a parent is simpler than writing around it **(proposed)**.
+- Child names that match: every child is drawn as a boy, but some are called Signe or Liv.
+
+The island is still being changed, so all of this is read from the towns as they are, never from a list.

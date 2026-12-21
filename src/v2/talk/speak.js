@@ -10,7 +10,7 @@ import { LK, lkLine } from './leafkin.js'
 import { dress } from './words.js'
 import { fits } from './caption.js'
 import * as trade from './trade.js'
-import { yuleState, stageFor, adviceFor, GENERAL } from './yule.js'
+import { yuleState, stageFor, needFor, clueFor, noIdea, knowerOf, knows } from './yule.js'
 import * as road from './road.js'
 import { armedRefusal } from './armed.js'
 import { QUIRKS, quirkLines } from './quirks.js'
@@ -86,6 +86,10 @@ const HOLD_BACK = {
 const SMALL_TALK = new Set(['talk:town', 'nice:work', 'nice:life'])
 const LEAFKIN_FAR = { "right here": 'here-here', "a stone's throw": 'close', 'a short walk': 'little walk', 'a fair walk': 'far', 'a long walk': 'far-far', 'a long road': 'far-far-far' }
 
+// Which clips of a moment suit a line, where the moment is wider than it (tools/voice/atoms.js ids): laying out facts, speaking of oneself at length, bad news.
+const TELLING = ['listen', 'ah-yes', 'now-then']
+const OF_ME = ['oh-me', 'keep-busy', 'this-and-that']
+const BAD_NEWS = ['listen', 'someones-missing', 'did-you-hear']
 const HE = { he: 'he', him: 'him', his: 'his', He: 'He', His: 'His' }
 const SHE = { he: 'she', him: 'her', his: 'her', He: 'She', His: 'Her' }
 
@@ -249,7 +253,7 @@ export class Conversation {
     const nice = this._niceties()
     const chips = [...trade.chips(this), ...this._followUps(), ...road.chips(this), ...nice.lead]
     chips.push(['talk:self', ['Tell me about', 'yourself.']], ['talk:needs', ['Do you', 'need anything?']])
-    if (this.ctx.yule !== null) chips.push(['talk:yule', ['Is the town', 'ready for Yule?']])
+    if (this.ctx.yule !== null) chips.push(['talk:yule', this._yuleTold() ? ['How can I', 'help with Yule?'] : ['Is the town', 'ready for Yule?']])
     chips.push(...nice.rest)
     if (!this.leafkin) {
       const home = this.ctx.trip === null
@@ -837,7 +841,7 @@ export class Conversation {
       const unlocks = this._unlock(trade)
       // A parent whose child is missing has no room for their quirk.
       const quirk = this._worried() ? '' : ` ${quirkLines(mind.quirk).self}`
-      if (this.tone === 'curt') return this._line(`${text}${quirk}`, 'talk-gesture', { moment: 'talk.self', unlocks, about: this._named(trade) })
+      if (this.tone === 'curt') return this._line(`${text}${quirk}`, 'talk-gesture', { moment: 'talk.self', only: OF_ME, unlocks, about: this._named(trade) })
       const about = this._named(trade)
       // Who they live with, a friend, a rival: each said while the line still fits the caption.
       const kin = mind.household.map((i) => this.town.minds[i])
@@ -859,7 +863,7 @@ export class Conversation {
           if (m.rel !== undefined) about.push({ kind: 'person', id: k.id, rel: m.rel })
         }
       }
-      return this._line(`${text}${quirk}`, 'talk-gesture', { moment: 'talk.self', unlocks, about })
+      return this._line(`${text}${quirk}`, 'talk-gesture', { moment: 'talk.self', only: OF_ME, unlocks, about })
     }
     if (arg === 'town') {
       const t = this.town
@@ -885,8 +889,9 @@ export class Conversation {
         this._mention(`ask:person:${child.id}`, child.name)
         about.push({ kind: 'missing', id: child.id })
       }
-      // A traveller tells the town as a fact, not as their home.
-      return this._line(text, 'talk-gesture', { moment: mind.cls === 'travel' ? 'answer.sure' : 'talk.town', about })
+      // A traveller tells the town as a fact, not as their home; nobody says it does them well enough with a child missing.
+      const sad = about.some((a) => a.kind === 'missing')
+      return this._line(text, 'talk-gesture', { ...(mind.cls === 'travel' || sad ? { moment: 'answer.sure', only: TELLING } : { moment: 'talk.town' }), about })
     }
     if (arg === 'news') return this._gossip()
     if (arg === 'yule') {
@@ -956,7 +961,7 @@ export class Conversation {
       return say(high ? [`Busy enough. I ${work}, and I like it.`, `I ${work}. There are worse ways to spend a day.`, `Oh, I ${work}. It keeps me going.`, `I ${work}, mostly. I can't complain.`, `Same as ever: I ${work}.`] : ['It gets done.', 'Work is work.', 'Same as ever.', 'It pays.', 'Keeps me busy.'], 'talk.self')
     }
     if (move === 'life') {
-      if (travel) return say(high ? ['I come and go. Here a while, then on down the road.', 'Here a while, then gone again. That is my life.', 'I never stay long. The road calls.', 'A bit of everywhere, really. Never long in one place.', 'Always on the move. I like it that way.'] : ['Not long.', 'Passing through.', 'Not long at all.', 'Just passing.', 'A while.'], 'talk.self')
+      if (travel) return say(high ? ['I come and go. Here a while, then on down the road.', 'Here a while, then gone again. That is my life.', 'I never stay long. The road calls.', 'A bit of everywhere, really. Never long in one place.', 'Always on the move. I like it that way.'] : ['Not long.', 'Passing through.', 'Not long at all.', 'Just passing.', 'A while.'], 'answer.muse')
       return say(high ? [`All my life. ${this.town.name} is home.`, `Born here. ${this.town.name} is all I know, and I like it.`, `Since I was small. ${this.town.name} is home.`, `Always. I would not live anywhere but ${this.town.name}.`, `A lifetime. ${this.town.name} has been good to me.`] : ['Long enough.', 'A good while.', 'Always, near enough.', 'Years.', 'Long enough to know it.'], 'talk.home')
     }
     if (move === 'town') {
@@ -1002,14 +1007,27 @@ export class Conversation {
     return want === undefined || this.mind.traits.kindness > 0.75 ? null : want
   }
 
-  /** What they say of dressing the town for Yule, by the stage it is at and the steps they know (yule.js), or null with no Yule state. */
-  yule() {
-    const st = this.ctx.yule
-    if (st === null) return null
-    const stage = stageFor(this.mind, st)
-    const tone = this.tone
-    const from = stage === null ? { list: this.leafkin ? GENERAL.leaf : tone === 'curt' ? GENERAL.curt : GENERAL.warm, moment: 'talk.town' } : adviceFor(stage, this.mind, tone)
-    return this._line(this._pick(`yule:${stage}`, from.list), 'talk-gesture', { moment: from.moment })
+  /** What they say of dressing the town for Yule (yule.js), or null with no Yule state: what the town wishes for first, then as she asks on, one clue at a time from one who knows the step, or who else might know. `asked` false when they bring it up themselves, which is only ever the wish. */
+  yule(asked = true) {
+    const { mind, ctx, tone } = this
+    if (ctx.yule === null) return null
+    const stage = stageFor(mind, ctx.yule), told = ctx.rapport.get(mind.id).yule
+    const n = told.get(stage)
+    const wish = needFor(stage, mind, tone)
+    const from = !asked || n === undefined ? wish : knows(mind, stage) ? clueFor(stage, mind, tone, n) ?? wish : noIdea(mind, tone)
+    if (from === wish) told.set(stage, n ?? 0)
+    else told.set(stage, n + 1)
+    const line = this._line(this._pick(`yule:${stage}:${from.gives ?? from.moment}`, from.list), 'talk-gesture', { moment: from.moment, only: from.only, plain: true })
+    if (from.moment !== 'answer.unknown' || this.town === null || !this._helpful()) return line
+    const to = knowerOf(this.town.minds.filter((m) => m.id !== mind.id), stage)
+    if (to === null) return line
+    const sent = this._sendTo(to)
+    return { ...line, text: `${line.text} ${sent.text}`, about: sent.about }
+  }
+
+  /** Whether they have told her what the town wants for Yule, so she may ask how to help. */
+  _yuleTold() {
+    return this.ctx.yule !== null && this.ctx.rapport.get(this.mind.id).yule.has(stageFor(this.mind, this.ctx.yule))
   }
 
   /** Their wish told to her, or null. */
@@ -1061,7 +1079,7 @@ export class Conversation {
     const child = world.person(q.child)
     this._mention(`ask:person:${child.id}`, child.name)
     const pr = this._pr(parent)
-    return this._line(`Have you heard? ${parent.name}'s ${child.name} has gone missing. ${pr.He}'s beside ${pr.him}self.`, 'talk-gesture', { moment: 'gossip.lead', about: [{ kind: 'missing', id: child.id }] })
+    return this._line(`Have you heard? ${parent.name}'s ${child.name} has gone missing. ${pr.He}'s beside ${pr.him}self.`, 'talk-gesture', { moment: 'gossip.lead', only: BAD_NEWS, about: [{ kind: 'missing', id: child.id }] })
   }
 
   /** The parent's plea; answering it accepts the quest. A parent who swears it this time (`q.wolf`) says so in place of the direction. */
@@ -1122,7 +1140,7 @@ export class Conversation {
       return this._line(`You told ${to.name}? Thank you. I won't forget it.`, 'talk-nod', { mood: 'warm', quest: m.id, moment: 'give.thanks' })
     }
     const about = [{ kind: 'town', index: town.index }]
-    if (state === 'accepted') return this._line(`Have you seen ${to.name} yet? Remember: "${words}"`, 'talk-nod', { quest: m.id, moment: 'errand.ask', about })
+    if (state === 'accepted') return this._line(`Have you seen ${to.name} yet? Remember: "${words}"`, 'talk-nod', { quest: m.id, moment: 'answer.again', only: ['like-i-said', 'as-i-told'], about })
     log.accept(m)
     return this._line(`Would you carry word to ${to.name} in ${town.name}? ${to.name} is ${m.bond}. Tell ${this._pr(to).him}: "${words}" Those words exactly.`, 'talk-gesture', { quest: m.id, moment: 'errand.ask', about })
   }
@@ -1305,17 +1323,22 @@ export class Conversation {
     return to === null ? line : { ...line, text: `${line.text} ${to.text}`, about: to.about }
   }
 
-  /** Who would know `topic`, as `{ text, about }`: the town's expert by name (where they are is another question), else the kind of person to find; or null. */
+  /** Who would know `topic`, as `{ text, about, again }`: the town's expert by name (where they are is another question), else the kind of person to find; or null. */
   _sentTo(topic) {
     const about = this._expertAbout(topic)
     if (about.length > 0) {
-      const p = this.ctx.world.person(about[0].id), c = this._called(p), pr = this._pr(p)
-      const again = this.sent.has(p.id)
-      this.sent.add(p.id)
-      return { text: again ? this._pick('sent:again', [`${p.name} again, I'm afraid.`, `Still ${p.name}. ${pr.He} knows a bit of everything.`, `Same answer: ${p.name}.`]) : this._pick('sent', [`Ask ${c}.`, `${c} would know.`, `Try ${c}.`]), about }
+      return { ...this._sendTo(this.ctx.world.person(about[0].id)), about }
     }
     const body = expertBody(topic)
-    return body === null ? null : { text: `${cap(article(CALLING[body]))} would know, if you can find one.`, about: [] }
+    return body === null ? null : { text: `${cap(article(CALLING[body]))} would know, if you can find one.`, about: [], again: false }
+  }
+
+  /** Her sent to `p`, by name: `{ text, about, again }`, `again` when they have sent her there already this talk. */
+  _sendTo(p) {
+    const c = this._called(p), again = this.sent.has(p.id)
+    this.sent.add(p.id)
+    const text = again ? this._pick('sent:again', [`${p.name} again, I'm afraid.`, `Still ${p.name}. ${this._pr(p).He} knows a bit of everything.`, `Same answer: ${p.name}.`]) : this._pick('sent', [`Ask ${c}.`, `${c} would know.`, `Try ${c}.`])
+    return { text, about: [{ kind: 'person', id: p.id }], again }
   }
 
   /** A scoff `line`, from a helpful speaker, sends her to the town's teller of tall tales. */
@@ -1353,7 +1376,7 @@ export class Conversation {
       return this._line(this._pick('who:me', ["You're looking at one. What do you want to know?", 'That would be me. Ask away.']), 'talk-nod', { moment: 'answer.self', about: [{ kind: 'lore', topic, named: true }] })
     }
     const to = this._sentTo(topic)
-    return to === null ? this._line(this._dunno(), 'talk-shrug', { moment: 'answer.unknown' }) : this._line(to.text, 'talk-gesture', { moment: 'answer.refer', about: to.about })
+    return to === null ? this._line(this._dunno(), 'talk-shrug', { moment: 'answer.unknown' }) : this._line(to.text, 'talk-gesture', { moment: to.again ? 'answer.again' : 'answer.refer', about: to.about })
   }
 
   /** The one in the speaker's town who knows most of `topic` (lore.js `expertise`), as an `about`, or none. */

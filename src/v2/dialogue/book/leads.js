@@ -10,7 +10,7 @@ export const LEADS = {
     title: 'The fox at the fence',
     who: ['farmer'], where: ['street', 'work', 'inn'],
     real: { file: 'src/v2/render/wildlife.js', what: 'red foxes, which take a fish from your hand', build: 'one fox with this mark that comes to the farm fence each evening' },
-    slots: { mark: roll(['Torn left ear', 'torn left ear', 'white front paw'], ['One white front paw', 'white front paw', 'torn left ear'], ['Half a tail', 'half a tail', 'torn left ear']) },
+    slots: { mark: roll(['Torn left ear', 'torn left ear', 'white front paw']) },
     say: {
       any: [
         "There's a fox that sits by my fence every evening. {mark}, terribly good manners. I call him Bertil. Have you seen him?",
@@ -205,10 +205,10 @@ export const LEADS = {
     },
     replies: [
       { id: 'which', say: "I'll fetch one. How big?", land: { any: 1 }, deed: "said you'd fetch us a Yule tree", praise: 'offered to fetch us a Yule tree',
-        good: ["You will? A small pine! Small, mind. It has to come home on a sleigh, and someone has to stand it up.", "Bless you! A small pine, no taller than a house door or two. You'll want a sleigh to drag it."], then: ['sleigh', 'raise'] },
+        good: ["You will? A small pine! Small, mind. Somebody has to stand it up.", "Bless you! A small pine, no taller than a house door or two."], then: ['home', 'raise'] },
       { id: 'why', say: 'Why has nobody gone yet?', land: { any: 0, kind: 0, proud: 0, shy: -1 }, grudge: 'as good as called me lazy about the tree',
-        flat: ["Because it takes a sleigh, and only the yetis build those. After that, people remember they've soup on.", "We've all been waiting for somebody braver. And here you are, asking why."],
-        bad: ["I... I would have. I'm not strong enough. I did say."], sorry: "You did say, and I should have offered instead of asking. Let me help.", then: ['sleigh'] },
+        flat: ["Because the hills are a long way off, and a tree is heavy. Then people remember they've soup on.", "We've all been waiting for somebody braver. And here you are, asking why."],
+        bad: ["I... I would have. I'm not strong enough. I did say."], sorry: "You did say, and I should have offered instead of asking. Let me help.", then: ['home'] },
       { id: 'jump', say: 'Did anyone hang a bauble on you?', land: { any: 0, jolly: 1, kind: 1, proud: -1 }, grudge: "laughed at us for not having a tree",
         good: ["Ha! One! It fell off when I sneezed. No, but really. Will you help us?", "Don't give them ideas! I'd be out there till spring. But will you think about the tree?"], flat: ["No. Very funny. We still need a tree."],
         bad: ["It matters to people here, and you make jokes about it."], sorry: "You're right, it matters. I'll look for a pine." },
@@ -217,9 +217,12 @@ export const LEADS = {
         sorry: "The one time everyone stands together. I didn't think of that. I'm sorry." },
     ],
     follow: {
-      sleigh: { ask: 'Where does anyone get a sleigh?', say: { any: ["From a yeti, if you can believe it. Up in the snow. Offer one a gem, and it'll build you one with its own hands.", "The yetis build them, for a gem. You'll want to be very polite, and I'd have a fast way out."] }, then: ['yeti'] },
-      yeti: { ask: 'Do yetis not kill people?', say: { any: ["Oh, very often! They can't stand a carved pumpkin with a light in it, though. Take one along.", "They do. So hold the gem where it can see it, and keep a lit pumpkin by you. It hates the face."] } },
-      raise: { ask: 'Can I stand it up alone?', say: { any: ["No, it takes three. Start lifting, and shout. People come. They like being asked.", "Three people at the least. Drag it into the square and take hold, and the rest of us will come and heave."] } },
+      home: { ask: 'How do I get a tree home?', say: { any: ["Not on your back! You'd want a sleigh. I haven't got one. Nobody has, that's rather the trouble.", "I've thought about that. Dragging it is no good. It would have to ride on a sleigh."] }, then: ['sleigh', 'puller'] },
+      sleigh: { ask: 'Where does anyone get a sleigh?', say: { any: ["From a yeti, if you can believe it. They build them, up in the snow. I've never met anyone who dared to ask for one.", "Ah. Well. It's the yetis who build them. I did say it was a trouble."] }, then: ['shiny', 'yeti'] },
+      shiny: { ask: 'Why would a yeti build me one?', say: { any: ["They can't resist a gem. Nor can I, but I'd be no help to you.", "For something that sparkles, they say. A gem would do it."] } },
+      yeti: { ask: 'Do yetis not kill people?', say: { any: ["Oh, very often! They can't stand a carved pumpkin with a light in it, though. Take one along.", "They do. So keep a lit pumpkin by you. It hates the face."] } },
+      puller: { ask: 'What would pull a sleigh?', say: { any: ["There are stories about a deer with a red nose. I always hoped they were true.", "A deer, in all the old stories. One with a red nose. I've never got close enough to one to ask."] } },
+      raise: { ask: 'Can I stand it up alone?', say: { any: ["No, it takes three. Start lifting, and people come. They like being asked.", "Three people at the least. Take hold of the top, and the rest of us will come and heave."] } },
     },
   },
 
@@ -238,18 +241,22 @@ export const LEADS = {
     },
     replies: [
       { id: 'what', say: 'What do people hang on it?', land: { any: 0, kind: 1, jolly: 1, shy: 1 },
-        good: ["Gems, candles, and baubles, if you can get them. Gems from the caves, candles from beeswax, and baubles only from the leafkin.", "Anything that shines! Gems. Candles. The leafkin make baubles, and nobody else can."],
-        flat: ["Gems. Candles. Baubles, from the leafkin. Anything that catches the light."], then: ['candles', 'baubles'] },
+        good: ["Candles! And baubles, if you ever see one. I saw one once, and I've never got over it.", "Anything that shines! Candles and baubles, best of all."],
+        flat: ["Candles. Baubles. Anything that catches the light."], then: ['candles', 'baubles'] },
       { id: 'gem', say: 'I might have a gem I can spare.', land: { any: 1 }, deed: 'offered a gem for the tree', praise: 'offered a gem for the tree. A whole gem',
-        good: ["For the tree? You'd do that? {smith} would only sell it. Go on, hang it up high, where he can't reach.", "A whole gem! Go and hang it before you come to your senses."], then: ['candles', 'baubles'] },
-      { id: 'cold', say: 'It does look a bit cold.', land: { any: 0, shy: 1, kind: 1, jolly: 1 }, good: ["It does, doesn't it? I nearly gave it my scarf.", "Poor thing. Straight off a hill, and everybody staring."], flat: ["It's a tree. But yes."], then: ['candles'] },
+        good: ["For the tree? You'd do that? {smith} would only sell it. Go on, hang it up high, where he can't reach.", "A whole gem! Go and hang it before you come to your senses."], then: ['else'] },
+      { id: 'cold', say: 'It does look a bit cold.', land: { any: 0, shy: 1, kind: 1, jolly: 1 }, good: ["It does, doesn't it? I nearly gave it my scarf.", "Poor thing. Straight off a hill, and everybody staring."], flat: ["It's a tree. But yes."], then: ['else'] },
       { id: 'fine', say: 'Trees grow like that. Leave it alone.', land: { any: -1, gruff: 0, proud: 0 }, grudge: 'told me to leave the tree alone', gossip: 'told {me} to leave the tree alone',
         bad: ["Trees grow on hills like that! In a square, at Yule, they get candles!", "Well. That's told me. I only wanted it to look nice."], flat: ["It'd save a lot of bother. But the others will sulk."],
         sorry: "You only wanted it to look nice, and you're right. What should I bring?" },
     ],
     follow: {
-      candles: { ask: 'How do I make a candle?', say: { any: ["Beeswax, melted in a pot over a fire. For the wax you need a hive, and for the hive you need the bees not to be in it.", "Melt beeswax in a pot. Smoke the hive with a torch first. If you knock it down with the bees at home, run."] } },
-      baubles: { ask: 'How do I get a bauble?', say: { any: ["From the leafkin. They'll trade you one for a gem. You have to be small enough for their door, mind. An ink cap does that.", "The leafkin make them, for a gem. Eat an ink cap to shrink, or you'll only get one eye through the door."] } },
+      else: { ask: 'What else goes on a Yule tree?', say: { any: ["Candles, so you can find it in the dark. And baubles, if you ever see one.", "Baubles! And candles. Anything that shines, really."] }, then: ['candles', 'baubles'] },
+      candles: { ask: 'How do I make a candle?', say: { any: ["You melt beeswax in a pot, over a fire. That's the easy half. The other half has bees in it.", "Beeswax, in a hot pot. Getting the wax is what puts people off."] }, then: ['wax'] },
+      wax: { ask: 'How do I get wax from bees?', say: { any: ["Smoke! Hold a torch by the hive until they've all gone out. Then knock it down. Never the other way round.", "Wait until they're out. A smoking torch will see to that. Then give the hive a good knock."] } },
+      baubles: { ask: 'How do I get a bauble?', say: { any: ["From the leafkin. Nobody else can make them, and people have tried. You should see what I made.", "Only the leafkin make them. They won't tell anybody how."] }, then: ['swap', 'door'] },
+      swap: { ask: 'What would a leafkin want for one?', say: { any: ["A gem. One gem, one bauble. They're very fair, and they can't be talked down.", "They'll swap you one for a gem. They think they're robbing you."] } },
+      door: { ask: 'How do I visit the leafkin?', say: { any: ["You'd have to be a lot smaller. Eat an ink cap. It wears off, they say.", "Their door comes up to my shin. People eat an ink cap, and then it's just the right size."] } },
     },
   },
 
@@ -273,8 +280,8 @@ export const LEADS = {
         bad: ["For children! I've seen grown men weep over that one!", "Oh dear. Did it die in there, whatever used to laugh?"], flat: ["Fair. It's a deer with a red nose, if you care."], sorry: "All right. Ask me another one. I'll try properly." },
     ],
     follow: {
-      find: { ask: 'Where would I see one?', say: { any: ["Out on the hills at night. The nose gives it away. Bring a carrot, and it may let you near.", "Wherever the deer are, about one in ten. Go at night. In the daytime it only looks like it has a cold."] } },
-      sleighdeer: { ask: 'What is it good for, a red nose?', say: { any: ["Pulling a sleigh, they say. It'll go where it's told, and you can see where you're going!", "It'll pull a sleigh, if it likes you. Feed it first. I wouldn't pull a sleigh on an empty stomach either."] } },
+      find: { ask: 'Where would I see one?', say: { any: ["Out on the hills at night. The nose gives it away. You'll see it before it sees you.", "Wherever the deer are, about one in ten. Go at night. In the daytime it only looks like it has a cold."] } },
+      sleighdeer: { ask: 'What is it good for, a red nose?', say: { any: ["Pulling a sleigh, they say. It'll go where it's told, and you can see where you're going!", "It'll pull a sleigh, if it likes you. Try a carrot. I wouldn't pull a sleigh on an empty stomach either."] } },
     },
   },
 
@@ -453,7 +460,7 @@ export const LEADS = {
     },
     replies: [
       { id: 'go', say: "I'll go and look for him now.", land: { any: 1 }, deed: 'went looking for my boy', praise: 'said yes at once when {me} asked for help looking for {child}', good: ["You'd do that? The cave is {cave.way}. Take a light. Call his name. He knows not to answer strangers, but he'll answer to that.", "Thank you. Oh, thank you. It's {cave.way}. He'll be frightened. He'll say he isn't."], then: ['light', 'like'] },
-      { id: 'when', say: 'When did you last see him?', land: { any: 1 }, good: ["This morning. He had a stick, and he said he was going to find a gem for Yule. I said 'be back by noon'. I didn't even look up.", "This morning. He was walking {cave.dir}, toward the cave. I thought he was playing."], then: ['light', 'like'] },
+      { id: 'when', say: 'When did you last see him?', land: { any: 1 }, good: ["This morning. He said he was going to find a gem for Yule. I said 'be back by noon'. I didn't even look up.", "This morning. He was walking {cave.dir}, toward the cave. I thought he was playing."], then: ['light', 'like'] },
       { id: 'no', say: "I haven't seen him. I'm sorry.", land: { any: 0 }, flat: ["No. No, of course. If you do. He's called {child}. Please.", "All right. Thank you. If you pass the cave, call for him. {child}."], then: ['like'] },
       { id: 'boys', say: "Boys wander. He'll come home when he's hungry.", land: { any: -1 }, grudge: "told me my boy would come home when he was hungry", gossip: "told {me} that boys wander, with {child} lost in a cave",
         bad: ["He has been gone since morning. He's hungry now. He's hungry in the dark.", "He's in a cave. Don't tell me about boys."], sorry: "He's been gone since morning, and I made light of it. Tell me where the cave is. I'll go." },
