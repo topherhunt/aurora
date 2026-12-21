@@ -27,8 +27,8 @@ import {
   validRect,
 } from './stream-policy.js'
 import { createTerrainMaterial } from '../../terrain/terrain-material.js'
-import { restippleChunk } from './chunk-mesh-v2.js'
-import { FAR_MIN_SIZE, TinSurface, farNodes, farTilesKey, unpackFarTiles } from './tin.js'
+import { restippleChunk, restippleTin } from './chunk-mesh-v2.js'
+import { TinSurface, farTilesKey, unpackFarTiles } from './tin.js'
 import { RELIEF_DEFAULTS, normalizeRelief, sameRelief } from '../height/relief.js'
 import { GroundTint } from '../layers/ground.js'
 import { HEARTHS } from '../hearth-light.js'
@@ -162,8 +162,9 @@ export class TerrainV2 {
    * @param ground        {size, world, classes: Uint8Array, palette: Float32Array} for layers/ground.js, or null: the biome class grid the mesher tints the ground from. Copied to every worker like the heightmap.
    * @param fine          {seed, cell} for a v3 island, or null: the rungs of the jitter ladder its image was too coarse to bake, which the worker rebuilds as the field's detail term. Travels for the reason `relief` does -- see the note by `this.relief`.
    * @param tiles         {cell} for a v3 island, or null: the pitch of the fine pyramid this world pages (src/v3/tiles.js). Each worker then holds a TileStore and takes putTile/dropTile below; without it a tile message is a protocol error.
+   * @param window        the baked island's 2 m heights as whole centimetres (src/v4/window.js WindowHeights), or null: copied to every worker, whose field reads them over the 8 m grid as the main thread's does.
    */
-  constructor(scene, { heightmapRaw, doc, relief = RELIEF_DEFAULTS, workers = 2, queueDepth = WORKER_QUEUE_DEPTH, atlas = null, axis = false, ground = null, fine = null, tiles = null, hearths = [] } = {}) {
+  constructor(scene, { heightmapRaw, doc, relief = RELIEF_DEFAULTS, workers = 2, queueDepth = WORKER_QUEUE_DEPTH, atlas = null, axis = false, ground = null, fine = null, tiles = null, window: heights = null, hearths = [] } = {}) {
     if (!heightmapRaw) throw new Error('TerrainV2: no heightmapRaw -- the workers have no coarse field to sample and would mesh a flat world')
     // Validated here so a wrong grid throws on the main thread at boot rather than inside a worker.
     if (ground !== null) new GroundTint(ground)
@@ -208,6 +209,7 @@ export class TerrainV2 {
     // travels at init and putTile below keeps the copies in step.
     if (tiles !== null && !(tiles.cell > 0)) throw new Error(`TerrainV2: tiles must be null or { cell }, got ${JSON.stringify(tiles)}`)
     this.tiles = tiles
+    if (tiles !== null && heights !== null) throw new Error('TerrainV2: a world has paged tiles or a resident window, not both')
     if (hearths.length > HEARTHS) throw new Error(`TerrainV2: ${hearths.length} hearths, uHearthFar holds ${HEARTHS}`)
     for (const h of hearths) {
       if (![h.x, h.y, h.z].every(Number.isFinite)) throw new Error(`TerrainV2: hearth must be a finite {x, y, z}, got ${JSON.stringify(h)}`)
@@ -269,8 +271,8 @@ export class TerrainV2 {
     // the wireframe overlay (wire.js) can read it as a texture; each slot's
     // `heights` is a view of its row. 289 floats x 1024 slots is 1.18 MB, fixed.
     this.heightsArena = new Float32Array(SLOT_COUNT * GRID_VERTS)
-    // Each slot's stippleFloor grid, for the restipple. 1.18 MB, fixed.
-    this.stipFloorArena = new Float32Array(SLOT_COUNT * GRID_VERTS)
+    // Each slot's stippleFloor per surface vertex, for the restipple. 1.46 MB, fixed.
+    this.stipFloorArena = new Float32Array(SLOT_COUNT * CHUNK_VERTS)
     this.heightsVersion = 0
     this._free = []
     for (let i = 0; i < SLOT_COUNT; i++) {
@@ -281,7 +283,7 @@ export class TerrainV2 {
       // restipple writes straight into.
       const { vertexStart } = this.batch.getGeometryRangeAt(geometryId)
       if (!Number.isInteger(vertexStart)) throw new Error(`v2 terrain: this three's getGeometryRangeAt gives no vertexStart (${vertexStart})`)
-      this._free.push({ geometryId, instanceId, row: i, vertexStart, heights: this.heightsArena.subarray(i * GRID_VERTS, (i + 1) * GRID_VERTS), stipFloor: this.stipFloorArena.subarray(i * GRID_VERTS, (i + 1) * GRID_VERTS) })
+      this._free.push({ geometryId, instanceId, row: i, vertexStart, heights: this.heightsArena.subarray(i * GRID_VERTS, (i + 1) * GRID_VERTS), stipFloor: this.stipFloorArena.subarray(i * CHUNK_VERTS, (i + 1) * CHUNK_VERTS) })
     }
 
     this._mat = new THREE.Matrix4()
@@ -411,9 +413,9 @@ export class TerrainV2 {
     // what the panel reads to say a remesh is in flight.
     this._editPending = new Set()
 
-    // The baked far tiles (tin.js), once loadFarTiles has found a file baked against this world. `_farStale` holds the far nodes an edit has moved since, which mesh as grid until a rebake matches again; `farStatus` is the panel's account of it.
+    // The baked far tiles (tin.js), once loadFarTiles has found a file baked against this world. `_farStale` holds the rects an edit has moved since (null: everywhere), whose nodes mesh as grid until a rebake matches again; `farStatus` is the panel's account of it.
     this.far = null
-    this._farStale = new Set()
+    this._farStale = []
     this._doc = doc
     this.farStatus = 'off'
 
@@ -444,10 +446,11 @@ export class TerrainV2 {
       // COOP/COEP cross-origin isolation headers, which vite.config.js does not
       // set and which are not this file's to add.
       const copy = data.slice()
+      const windowCopy = heights === null ? null : heights.slice()
       const groundCopy = ground ? { ...ground, classes: ground.classes.slice(), palette: ground.palette.slice() } : null
       w.postMessage(
-        { type: 'init', heightmap: { width, height, data: copy, meta }, doc, relief: this.relief, fine: this.fine, tiles: this.tiles, epoch: this.epoch, ground: groundCopy, hearths: this.hearths },
-        groundCopy ? [copy.buffer, groundCopy.classes.buffer, groundCopy.palette.buffer] : [copy.buffer]
+        { type: 'init', heightmap: { width, height, data: copy, meta }, doc, relief: this.relief, fine: this.fine, tiles: this.tiles, window: windowCopy, epoch: this.epoch, ground: groundCopy, hearths: this.hearths },
+        [copy.buffer, ...(windowCopy ? [windowCopy.buffer] : []), ...(groundCopy ? [groundCopy.classes.buffer, groundCopy.palette.buffer] : [])]
       )
       this.workers.push(w)
     }
@@ -780,25 +783,33 @@ export class TerrainV2 {
     const key = farTilesKey(this._doc, this.relief, heightmapRaw)
     if (file.key !== key) {
       if (this.far === null) console.warn(`[v2] ${url} was baked against another document, relief or heightmap; far terrain drawn as grid`)
-      this.farStatus = this.far === null ? 'mismatch' : `${this._farStale.size} stale, reload`
+      this.farStatus = this.far === null ? 'mismatch' : 'stale, reload'
       return
     }
-    const remesh = this.far === null ? null : this._farStale
+    const first = this.far === null
+    const remesh = [...this.cache.values()].map((e) => e.node).filter((n) => file.tileOf(n) !== null && (first || this._farMovedOver(n)))
     this.far = file
-    this._farStale = new Set()
+    this._farStale = []
     this.farStatus = 'baked'
     this.epoch++
-    this._invalidateKeys([...this.cache.keys()].filter((k) => this.cache.get(k).node.size >= FAR_MIN_SIZE && (remesh === null || remesh.has(k))))
+    this._invalidateKeys(remesh.map((n) => n.key))
     this._dirty = true
   }
 
   // An edit moved the ground under `rect` (null: everywhere), so the far tiles over it no longer describe it.
   _farMoved(rect) {
     if (this.far === null) return
-    for (const n of farNodes()) {
-      if (rect === null || (n.x < rect.maxX && n.x + n.size > rect.minX && n.z < rect.maxZ && n.z + n.size > rect.minZ)) this._farStale.add(n.key)
-    }
-    this.farStatus = `${this._farStale.size} stale, save to rebake`
+    this._farStale.push(rect)
+    this.farStatus = 'stale, save to rebake'
+  }
+
+  _farMovedOver(n) {
+    return this._farStale.some((r) => r === null || (n.x < r.maxX && n.x + n.size > r.minX && n.z < r.maxZ && n.z + n.size > r.minZ))
+  }
+
+  // The node's baked tile, packed, or null where the grid draws it.
+  _tileOf(node) {
+    return this.far === null || this._farMovedOver(node) ? null : this.far.tileOf(node)
   }
 
   _nearness() {
@@ -966,17 +977,8 @@ export class TerrainV2 {
     let surface = null
     if (msg.tin === null) for (let i = 0; i < GRID_VERTS; i++) heights[i] = msg.positions[i * 3 + 1]
     else {
-      const V = msg.tin.verts
-      const xs = new Float32Array(V), zs = new Float32Array(V), hs = new Float32Array(V)
-      for (let i = 0; i < V; i++) {
-        xs[i] = msg.positions[i * 3]
-        hs[i] = msg.positions[i * 3 + 1]
-        zs[i] = msg.positions[i * 3 + 2]
-      }
-      surface = new TinSurface(xs, zs, hs, msg.indices.slice(0, msg.tin.surfTris * 3), msg.tin.surfTris, entry.node.size)
-      // The wireframe overlay's grid, read off the drawn triangles.
-      const step = entry.node.size / CHUNK_RES
-      for (let j = 0; j <= CHUNK_RES; j++) for (let i = 0; i <= CHUNK_RES; i++) heights[j * (CHUNK_RES + 1) + i] = surface.at(i * step, j * step)
+      surface = new TinSurface(msg.tin.surface)
+      heights.set(msg.tin.heights)
     }
     this.heightsVersion++
     slot.stipFloor.set(msg.stipFloor)
@@ -1011,6 +1013,7 @@ export class TerrainV2 {
     this._restipDirty = true
     entry.tris = msg.tin === null ? CHUNK_INDICES / 3 : msg.tin.tris
     entry.tin = surface
+    entry.rim = msg.tin === null ? null : msg.tin.rim
 
     if (this.inFlight === 0) pruneFloors(this._floors)
 
@@ -1022,7 +1025,7 @@ export class TerrainV2 {
   _request(node) {
     let entry = this.cache.get(node.key)
     if (!entry) {
-      entry = { node, slot: null, state: 'queued', lastUsed: this.frame, tris: 0, tin: null, visible: false, pinned: false, sentCam: null, stipCam: null }
+      entry = { node, slot: null, state: 'queued', lastUsed: this.frame, tris: 0, tin: null, rim: null, visible: false, pinned: false, sentCam: null, stipCam: null }
       this.cache.set(node.key, entry)
     }
     entry.lastUsed = this.frame
@@ -1071,8 +1074,7 @@ export class TerrainV2 {
     // re-sizes it from a nearer one.
     const cam = { x: this._cam.x, y: this._cam.y, z: this._cam.z }
     entry.sentCam = cam
-    // A fresh baked tile is sliced out of the file's buffer: a view would clone all of it.
-    const tin = this.far !== null && node.size >= FAR_MIN_SIZE && !this._farStale.has(node.key) ? this.far.tiles.get(node.key).slice() : null
+    const tin = this._tileOf(node)
     w.postMessage({ type: 'chunk', key: node.key, epoch: this.epoch, ox: node.x, oz: node.z, size: node.size, res: CHUNK_RES, cam, tin }, tin === null ? [] : [tin.buffer])
     this.inFlight++
   }
@@ -1424,8 +1426,6 @@ export class TerrainV2 {
     const stale = []
     for (const key of this._render) {
       const entry = this.cache.get(key)
-      // A far tile's vertices are not the grid restippleChunk walks; one this near is a stand-in about to be replaced.
-      if (entry.tin !== null) continue
       const n = entry.node
       const range = Math.hypot(Math.max(n.x - cam.x, 0, cam.x - n.x - n.size), Math.max(n.z - cam.z, 0, cam.z - n.z - n.size))
       if (range > RESTIP_RADIUS) continue
@@ -1441,7 +1441,9 @@ export class TerrainV2 {
       const entry = stale[i]
       const n = entry.node
       const at = entry.slot.vertexStart * 4
-      restippleChunk(attr.array.subarray(at, at + CHUNK_VERTS * 4), entry.slot.heights, entry.slot.stipFloor, n.x, n.z, n.size, CHUNK_RES, cam)
+      const span = attr.array.subarray(at, at + CHUNK_VERTS * 4)
+      if (entry.tin === null) restippleChunk(span, entry.slot.heights, entry.slot.stipFloor, n.x, n.z, n.size, CHUNK_RES, cam)
+      else restippleTin(span, entry.tin, entry.rim, entry.slot.stipFloor, n.x, n.z, cam)
       attr.addUpdateRange(at, CHUNK_VERTS * 4)
       entry.stipCam = { x: cam.x, y: cam.y, z: cam.z }
     }

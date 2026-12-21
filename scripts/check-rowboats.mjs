@@ -53,8 +53,8 @@ const DRY = {
   field: { heightAt: () => 40, heightAndSlopeAt: () => ({ h: 40, tan: 0 }) },
   water: { levelAt: () => null, lakeLevelAt: () => null, lakeShoreDistAt: (x, z, reach) => reach },
 }
-const place = (world, { seed = 5, radius = null, cards = new LitterCards(4096) } = {}) => {
-  const r = new Rowboats(new THREE.Scene(), world.field, world.water, { seed, radius, bank: shippedBank(), cards })
+const place = (world, { seed = 5, radius = null, cards = new LitterCards(4096), moored = [] } = {}) => {
+  const r = new Rowboats(new THREE.Scene(), world.field, world.water, { seed, radius, bank: shippedBank(), cards, moored })
   r.place(0, 0)
   return r
 }
@@ -235,6 +235,27 @@ const eachBoat = (r, fn) => {
   a.update(0, 1.6, 0)
   check(keyOf(a) === before, 'and walking back finds them where they were')
   a.dispose(); b.dispose(); c.dispose()
+}
+
+// --- a boat the world plan moors --------------------------------------------
+{
+  console.log('\na boat given moored')
+  const world = coast(40, 0.2), at = { x: 30, z: 12, yaw: 0.7 }
+  const r = place(world, { moored: [at] })
+  const [boat] = r.near(at.x, at.z, 1), ahead = r.bank.hull.bow
+  check(boat !== undefined && boat.origin === r._posKey(at.x, at.z) && Math.abs(boat.y - (40 - DRAFT * boat.length)) < 1e-6, 'it floats where it was given, known by its tile\'s key')
+  check(boat !== undefined && Math.abs(Math.sin(boat.yaw) * ahead + Math.sin(at.yaw)) < 1e-6 && Math.abs(Math.cos(boat.yaw) * ahead + Math.cos(at.yaw)) < 1e-6, 'its bow the way a camera of that yaw looks')
+  // Taken out, left a tile away and walked away from, it is still one boat, where it was left.
+  r.setLive(boat)
+  r.moor(boat, at.x, boat.y, at.z + 200, 0)
+  r.update(9000, 1.6, 9000)
+  r.update(0, 1.6, 0)
+  const here = r.near(0, 0, 400).filter((b) => b.origin === boat.origin)
+  check(here.length === 1 && here[0] === boat && boat.z === at.z + 200, 'rowed off and left, its tile seats no second one', `${here.length} found`)
+  let threw = ''
+  try { place(world, { moored: [{ x: -50, z: 0, yaw: 0 }] }) } catch (err) { threw = err.message }
+  check(/no water to moor/.test(threw), 'one given on dry land throws', threw)
+  r.dispose()
 }
 
 console.log(failures ? `\n${failures} rowboat check(s) FAILED` : '\nall rowboat checks passed')

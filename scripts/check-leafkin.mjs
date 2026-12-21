@@ -15,7 +15,6 @@
 
 import * as THREE from 'three'
 import fs from 'node:fs'
-import { readFile } from 'node:fs/promises'
 import {
   Leafkin, CLIPS, LOD_TIERS, MAX, PUPPETS, SIZE_M, SIZE_VAR, ROAM_M, RETARGET_S, OUT_M, OUT_FAR_M, SEEK_M, GATHER_KEY, GIVE_UP_S, STARTLE_M, STARTLE_S, PEER, FINAL_M, HOME_M, EMPTY_S, HOMING_S, CHATTER_S, WHIMPER_S, SQUEAL_S, CARRY_SPAN, ARC_M, ARC_CURVE,
 } from '../src/v2/render/leafkin.js'
@@ -856,11 +855,6 @@ for (const [lag, rewinds] of [[0.1, false], [1.5, true]]) {
 console.log('\nthe real ground')
 {
   const { SEED } = await import('../src/v2/config.js')
-  const { Heightmap } = await import('../src/v2/height/heightmap.js')
-  const { V2Height } = await import('../src/v2/height/field.js')
-  const { RELIEF_SHIPPED } = await import('../src/v2/height/relief.js')
-  const { Layers } = await import('../src/v2/layers/layers.js')
-  const { validate } = await import('../src/v2/layers/doc.js')
   const { BiomeField } = await import('../src/v2/layers/biome.js')
   const { buildRockBank } = await import('../src/props/rock-bank.js')
   const { buildTextureArray } = await import('../src/textures.js')
@@ -873,8 +867,8 @@ console.log('\nthe real ground')
   const { Entrances, SCREEN_POOL, mouthBankFrom } = await import('../src/v2/render/entrances.js')
   const { readShippedLadder } = await import('./lib/gen-prop-node.mjs')
 
-  const layers = Layers.deserialize(validate(JSON.parse(await readFile('public/world/layers.json', 'utf8'))))
-  const field = new V2Height({ heightmap: await Heightmap.read({ path: 'public/world/height.png', metaPath: 'public/world/height.json' }), layers, seed: SEED, relief: RELIEF_SHIPPED })
+  const { planShipped } = await import('./lib/island.mjs')
+  const { plan, layers, field } = await planShipped()
   const waterS = new WaterSurfaces({ water: { material: new THREE.ShaderMaterial(), group: new THREE.Group() }, layers, field })
   waterS.rebuild()
   const tex = buildTextureArray()
@@ -884,7 +878,7 @@ console.log('\nthe real ground')
   const mouthBank = mouthBankFrom(readShippedLadder('cave-mouth'))
   /** One client's world grown about (x, z): its own rocks, dead wood, trees, caps and mouths. */
   const grow = (x, z) => {
-    const rocks = new Rocks(S(), field, waterS, layers, tex, { seed: SEED, bank: buildRockBank() })
+    const rocks = new Rocks(S(), field, waterS, layers, tex, { seed: SEED, bank: buildRockBank(), hollows: plan.leafkin })
     rocks.syncBands(layers)
     rocks.place(x, z)
     const deadwood = new Deadwood(S(), field, waterS, layers, { seed: SEED, bank: deadBank, biome: biome(), cards: new LitterCards(4096) })
@@ -899,7 +893,7 @@ console.log('\nthe real ground')
     entrances.place(x, z)
     return { rocks, deadwood, trees, mushrooms, entrances, ground }
   }
-  const [cx, cz] = [160, -356]
+  const [cx, cz] = [plan.leafkin[3].x, plan.leafkin[3].z]
   const w0 = grow(cx, cz)
   const g = w0.ground()
   // The nearest mouth with caps in roaming reach, which the tests below roam to.

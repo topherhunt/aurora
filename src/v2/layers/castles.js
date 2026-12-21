@@ -1,23 +1,11 @@
-// Castle sites (design/44-castles.md, Siting): one per region at most, on the most prominent hill whose ground the castle's
-// footing covers, and the footprint queries the scatter layers keep out of. Three-free; a site is plain JSON for the plan bake.
-import { mulberry32 } from '../../sim/mathx.js'
+// Castle sites (design/44-castles.md, Siting): how a castle seats on the ground at a given place, and the footprint queries the
+// scatter layers keep out of. Three-free; a site is plain JSON for the plan bake.
 import { CASTLE, castleLayout } from '../castles/layout.js'
-import { WORLD_HALF } from '../config.js'
-import { TOWN, townsOccupyAt } from './towns.js'
 
-// `region` metres a side, `chance` of a castle in one; candidates every `grid` m, prominence against a ring `ring` m out, at least
-// `rise` m. `footing`: how far below the floor the shell's footing reaches (shell.js profile) less a margin.
-export const CASTLE_SITE = { region: 1400, chance: 0.75, grid: 40, ring: 120, rise: 3, keep: 12, footing: 5.5, roadClear: 6, shoreRise: 1.6, pad: 1.6 }
+// `footing`: how far below the floor the shell's footing reaches (shell.js profile) less a margin.
+export const CASTLE_SITE = { footing: 5.5, roadClear: 6, shoreRise: 1.6, pad: 1.6 }
 // The gate ramp (shell.js ramp): a flat run out of the door, then `run` m falling at 30 deg; its skirts reach `skirt` below the floor.
 export const RAMP = { flat: 1.2, run: 11, slope: Math.tan(Math.PI / 6), skirt: 6.8, half: 2.2 }
-const YAWS = 8
-
-function regionHash(rx, rz, seed) {
-  let h = Math.imul(rx | 0, 0x1b873593) ^ Math.imul(rz | 0, 0x2c1b3c6d) ^ Math.imul(seed | 0, 0x297a2d39) ^ 0x4341534c
-  h = Math.imul(h ^ (h >>> 16), 0x85ebca6b)
-  h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35)
-  return (h ^ (h >>> 16)) >>> 0
-}
 
 /** A layout's plan extents about its centre and its gate door, in castle-local metres (+z out of the gate). */
 export function castleExtents(lay) {
@@ -58,48 +46,18 @@ export function fitAt(ext, x, z, yaw, { surface, layers }) {
   return { y, foot }
 }
 
-/** Every castle site in the world, and a trail (trails.js, ids `keep<k>`) from each ramp's foot to the roads. Sited after the
- * labyrinths, whose trails are roads it keeps off; `routeTrails(avoid)` is trails.js routeTrails keeping off the labyrinths and `avoid`. */
-export function planCastles({ towns, routeTrails, labs, surface, ground, layers, seed }) {
-  const R = CASTLE_SITE.region, sites = []
-  const n0 = Math.ceil(-WORLD_HALF / R), n1 = Math.floor(WORLD_HALF / R) - 1
-  for (let rx = n0; rx <= n1; rx++) for (let rz = n0; rz <= n1; rz++) {
-    const rand = mulberry32(regionHash(rx, rz, seed))
-    if (rand() > CASTLE_SITE.chance) continue
-    let lay = null
-    for (let i = 0; i < 8 && (lay === null || !lay.stats.ok); i++) lay = castleLayout(1 + Math.floor(rand() * 1e6))
-    if (!lay.stats.ok) continue
-    const ext = castleExtents(lay), reach = Math.hypot(ext.hx, ext.hz + RAMP.flat + RAMP.run) + CASTLE_SITE.pad
-    const margin = reach + CASTLE_SITE.ring
-    const cands = []
-    for (let x = rx * R + margin; x <= (rx + 1) * R - margin; x += CASTLE_SITE.grid) for (let z = rz * R + margin; z <= (rz + 1) * R - margin; z += CASTLE_SITE.grid) {
-      if (Math.abs(z) + margin > TOWN.realZ) continue
-      let ring = 0
-      for (let k = 0; k < 12; k++) ring += ground(x + Math.cos(k * Math.PI / 6) * CASTLE_SITE.ring, z + Math.sin(k * Math.PI / 6) * CASTLE_SITE.ring) / 12
-      const rise = ground(x, z) - ring
-      if (rise >= CASTLE_SITE.rise) cands.push([rise, x, z])
-    }
-    cands.sort((p, q) => q[0] - p[0])
-    let best = null
-    for (const [, x, z] of cands.slice(0, 96)) {
-      if (labs.reaches(x, z, reach + CASTLE_SITE.keep) || townsOccupyAt(towns, x, z, reach + CASTLE_SITE.keep)) continue
-      if (towns.some((t) => Math.hypot(x - t.x, z - t.z) < t.radius + reach + 60)) continue
-      const a0 = rand() * Math.PI * 2
-      for (let k = 0; k < YAWS && best === null; k++) {
-        const yaw = a0 + k * Math.PI * 2 / YAWS, fit = fitAt(ext, x, z, yaw, { surface, layers })
-        if (fit !== null) best = { id: `${rx},${rz}`, seed: lay.seed, x, z, y: fit.y, yaw, hx: ext.hx, hz: ext.hz, reach, gate: ext.gate, foot: fit.foot }
-      }
-      if (best !== null) break
-    }
-    if (best !== null) sites.push(best)
-  }
-  const castles = new CastleSites(sites)
-  const ends = sites.map((s) => {
-    const [x, z] = toWorld(s, s.gate[0], s.gate[1] + s.foot)
-    return { id: s.id, x, z, nx: Math.sin(s.yaw), nz: Math.cos(s.yaw), y: surface(x, z) }
-  })
-  const route = routeTrails((x, z, r) => castles.occupiesAt(x, z, r))
-  return { sites, ...route.lay(ends, { prefix: 'keep', foot: (m, out) => ({ pins: [out(0)], level: 0 }) }) }
+/** The site record of the castle at the given `{ id, seed, x, z, yaw }`, seated on the ground there. */
+export function siteCastle(given, { surface, layers }) {
+  const { id, seed, x, z, yaw } = given
+  const ext = castleExtents(castleLayout(seed)), fit = fitAt(ext, x, z, yaw, { surface, layers })
+  if (fit === null) throw new Error(`siteCastle: ${id} does not fit the ground at ${x}, ${z}`)
+  return { id, seed, x, z, y: fit.y, yaw, hx: ext.hx, hz: ext.hz, reach: Math.hypot(ext.hx, ext.hz + RAMP.flat + RAMP.run) + CASTLE_SITE.pad, gate: ext.gate, foot: fit.foot }
+}
+
+/** Where castle `s`'s ramp meets the ground, as trails.js layTrails takes a door. */
+export function castleDoor(s, surface) {
+  const [x, z] = toWorld(s, s.gate[0], s.gate[1] + s.foot)
+  return { id: s.id, x, z, nx: Math.sin(s.yaw), nz: Math.cos(s.yaw), y: surface(x, z) }
 }
 
 /** The sited castles' footprints, for the layers that must keep off them. */

@@ -1,6 +1,5 @@
 // Every cave system of the shipped world, planned and built as entering it does: a throw anywhere here is a cave that fails under her (design/39-caves.md §4). Four threads, a few minutes. What it can NOT check: the GPU, and a headset's memory.
 
-import { readFileSync } from 'node:fs'
 import { Worker, isMainThread, parentPort } from 'node:worker_threads'
 import * as THREE from 'three'
 import { planCave } from '../src/v2/caves/build.js'
@@ -10,12 +9,8 @@ import { routeFrom, veinsOf } from '../src/v2/caves/veins.js'
 import { CaveWalk } from '../src/v2/caves/walk.js'
 import { CaveRoom } from '../src/v2/render/cave-room.js'
 import { Dreapers } from '../src/v2/render/dreapers.js'
-import { SEED, SPAWN } from '../src/v2/config.js'
-import { Heightmap } from '../src/v2/height/heightmap.js'
-import { V2Height } from '../src/v2/height/field.js'
-import { RELIEF_SHIPPED } from '../src/v2/height/relief.js'
-import { Layers } from '../src/v2/layers/layers.js'
-import { planWorld } from '../src/v2/layers/world-plan.js'
+import { SEED } from '../src/v2/config.js'
+import { planShipped } from './lib/island.mjs'
 
 const OY = -2000
 const THREADS = 4
@@ -29,12 +24,7 @@ const PAST = [{
 }]
 
 async function shipped() {
-  const root = new URL('../public/world/', import.meta.url)
-  const hm = await Heightmap.read({ path: new URL('height.png', root), metaPath: new URL('height.json', root) })
-  const layers = Layers.deserialize(JSON.parse(readFileSync(new URL('layers.json', root), 'utf8')))
-  const field = new V2Height({ heightmap: hm, layers: new Layers(), seed: SEED, relief: RELIEF_SHIPPED })
-  field.setLayers(layers)
-  const { mouths, townPlan } = planWorld({ heightmap: hm, ground: (x, z) => hm.sample(x, z), field, surface: (x, z) => field.heightAt(x, z), layers, seed: SEED, spawn: SPAWN })
+  const { world: { mouths, townPlan } } = await planShipped({ apply: false })
   const cellars = siteCellars(townPlan.towns, SEED)
   return groupSystems(mouths, SEED, cellars).map((s) => ({ name: `system ${s.id} (mouths ${s.mouths.join(' ')})`, seed: s.seed, entries: caveEntries(s, mouths, cellars) }))
 }
@@ -102,7 +92,7 @@ if (isMainThread) {
     deal()
   })))
   for (const t of threw) console.log(`       ${t}`)
-  const ok = list.length > 100 && threw.length === 0
+  const ok = list.length > PAST.length && threw.length === 0
   console.log(`${ok ? '  ok  ' : ' FAIL '} every shipped cave system plans, builds and meshes round its doors   ${threw.length} of ${list.length} threw`)
   process.exit(ok ? 0 : 1)
 } else {

@@ -1,64 +1,80 @@
 // The overworld's towns, names, roads, cave mouths, labyrinths and their trails as one plan, which scripts/bake-world-plan.mjs lays at build time and the client lays live only when the baked one was laid against other inputs. Three-free.
 import { planBuilding } from '../../buildings/plan.js'
-import { TOWN, planTowns, townsOccupyAt } from './towns.js'
+import { TOWN, planTowns } from './towns.js'
 import { nameTowns } from './names.js'
-import { ROAD, planRoads } from './roads.js'
-import { routeTrails } from './trails.js'
-import { Labyrinths } from './labyrinths.js'
-import { planCastles } from './castles.js'
-import { WORLD_HALF } from '../config.js'
-import { siteMouths } from '../caves/sites.js'
-import { RELIEF_KNOBS } from '../height/relief.js'
+import { planRoads, roadLines, townArms } from './roads.js'
+import { doorFoot, layTrails, mouthFoot } from './trails.js'
+import { Labyrinths, layLabyrinth } from './labyrinths.js'
+import { castleDoor, siteCastle } from './castles.js'
 import { earlyFetch } from '../early-fetch.js'
 import { cyrb53 } from '../hash.js'
 import { traceShore, shoreKey } from '../render/shoreline.js'
 import { fieldRecord } from './trades.js'
 
-/** Lays towns, names, roads, cave trails, labyrinth trails and castle trails into `layers` (adding their records), as the overworld boot needs them. `ground` samples the raw `heightmap`, `field` is the live V2Height over `layers` and `surface` its heightAt. The mouths are sited on the roads' ground and the labyrinths on the cave trails' and the castles on the labyrinth trails', each before their own trails, which would move them. */
-export function planWorld({ heightmap, ground, field, surface, layers, seed, spawn }) {
-  const townPlan = planTowns({ ground, surface, layers, seed, keepClear: [{ ...spawn, r: 0 }] })
-  layers.addGenerated(townPlan.records)
-  nameTowns(townPlan.towns, { ground, layers, seed })
-  const roadPlan = planRoads({ towns: townPlan.towns, ground, surface, layers, seed })
-  layers.addGenerated(roadPlan.records)
-  const wet = (x, z) => {
-    const level = layers.waterLevelAt(x, z)
-    return level !== null && surface(x, z) < level + 0.3
-  }
-  const route = routeTrails({ towns: townPlan.towns, roadPlan, surface, layers })
-  // Off the mirrored strip past the real map, as the roads keep (roads.js buildGrid), and only where a trail can reach.
-  const mouths = siteMouths({ heightmap, field: { heightAt: surface }, wet, keepOut: (x, z, r) => Math.abs(z) > TOWN.realZ - 60 || townsOccupyAt(townPlan.towns, x, z, r), reaches: (m) => route.start(m) >= 0 })
-  const trailPlan = route.lay(mouths)
-  layers.addGenerated(trailPlan.records)
+// A leafkin's trail starts this far from the middle of the hollow boulder it lives in, clear of the largest (render/rocks.js HOLLOW).
+const LEAFKIN_CLEAR = 16
+// A labyrinth's gate looks at its path's first point past this from its middle.
+const GATE_LOOK = 45
+
+/**
+ * Lays out the world's given `places` (world-v4/plan.json), for applyWorldPlan to put in the layers: towns round the ends of the roads, their names, the road web and its signs, and a trail from every cave mouth, labyrinth, castle and leafkin's hollow.
+ * `field` is the live V2Height over `layers`, which hold no roads yet: every place seats on the island's own ground.
+ */
+export function planWorld({ places, field, layers, seed }) {
   if (field.layers !== layers) throw new Error('planWorld: field must be the live height over layers')
-  const labs = new Labyrinths({ seed, ground: field })
-  const labyrinthPlan = planLabyrinths({ towns: townPlan.towns, roadPlan, labs, surface, layers })
-  layers.addGenerated(labyrinthPlan.records)
-  const avoid = (extra) => routeTrails({ towns: townPlan.towns, roadPlan, surface, layers, avoid: (x, z) => labs.reaches(x, z, ROAD.cell / 2) || extra(x, z, ROAD.cell / 2) })
-  const castlePlan = planCastles({ towns: townPlan.towns, routeTrails: avoid, labs, surface, ground, layers, seed })
-  layers.addGenerated(castlePlan.records)
-  return { townPlan, roadPlan, mouths, trailPlan, labyrinthPlan, castlePlan }
-}
-
-// Every labyrinth's footprint, and a trail (trails.js, ids `lane<k>`) from the gate between its torches to the roads, which keeps a half cell off every labyrinth's ground.
-function planLabyrinths({ towns, roadPlan, labs, surface, layers }) {
-  const sites = labs.sitesIn(-WORLD_HALF, -WORLD_HALF, WORLD_HALF, WORLD_HALF)
-  const gates = sites.map((s) => {
-    const { torches: [[ax, az], [bx, bz]], mouth } = labs.mazeOf(s)
-    const x = (ax + bx) / 2, z = (az + bz) / 2, d = Math.hypot(mouth[0] - x, mouth[1] - z)
-    return { id: `${s.rx},${s.rz}`, x, z, nx: (mouth[0] - x) / d, nz: (mouth[1] - z) / d, y: surface(x, z) }
+  const surface = (x, z) => field.heightAt(x, z)
+  const lines = roadLines({ roads: places.roads, towns: places.towns, surface })
+  const castles = places.castles.map((c) => siteCastle(c, { surface, layers }))
+  const mouths = places.caves.map(({ x, z, y, nx, nz }, id) => ({ id, x, z, y, nx, nz }))
+  const pathOf = (id) => {
+    const path = places.paths.find((p) => p.a === id)
+    if (path === undefined) throw new Error(`planWorld: ${id} has no path`)
+    return Array.from({ length: path.pts.length / 3 }, (_, i) => [path.pts[i * 3], path.pts[i * 3 + 2]])
+  }
+  const labyrinths = places.labyrinths.map(({ id, x, z }, k) => {
+    const pts = pathOf(id), [toX, toZ] = pts.find((p) => Math.hypot(p[0] - x, p[1] - z) > GATE_LOOK) ?? pts.at(-1)
+    return layLabyrinth({ k, cx: x, cz: z, toX, toZ, seed })
   })
-  const route = routeTrails({ towns, roadPlan, surface, layers, avoid: (x, z) => labs.reaches(x, z, ROAD.cell / 2) })
-  return { sites, ...route.lay(gates, { prefix: 'lane', foot: (m, out) => ({ pins: [out(0)], level: 0 }) }) }
+  const labs = new Labyrinths({ seed, ground: field })
+  const doors = new Map()
+  mouths.forEach((m, k) => doors.set(places.caves[k].id, { ...m, kind: 'cave', k, prefix: 'trail', foot: mouthFoot }))
+  castles.forEach((s, k) => doors.set(s.id, { ...castleDoor(s, surface), kind: 'castle', k, prefix: 'keep', foot: doorFoot }))
+  labyrinths.forEach((s, k) => doors.set(places.labyrinths[k].id, { ...gateDoor(s, labs, surface), kind: 'labyrinth', k, prefix: 'lane', foot: doorFoot }))
+  places.leafkin.forEach(({ id, x, z }, k) => {
+    const pts = pathOf(id), [px, pz] = pts.find((p) => Math.hypot(p[0] - x, p[1] - z) > LEAFKIN_CLEAR) ?? pts.at(-1)
+    const d = Math.hypot(px - x, pz - z), nx = (px - x) / d, nz = (pz - z) / d
+    const fx = x + nx * LEAFKIN_CLEAR, fz = z + nz * LEAFKIN_CLEAR
+    doors.set(id, { id, x: fx, z: fz, nx, nz, y: surface(fx, fz), kind: 'leafkin', k, prefix: 'leaf', foot: doorFoot })
+  })
+  const laid = layTrails({ paths: places.paths, ends: doors, lines, towns: places.towns, surface })
+  const trailsOf = (kind) => {
+    const mine = laid.filter((t) => t.kind === kind).sort((a, b) => a.k - b.k)
+    return { records: mine.map((t) => t.record), trails: mine.map((t) => t.trail) }
+  }
+  const trailPts = laid.map((t) => t.record.pts)
+
+  const arms = places.towns.map((_, t) => townArms(lines, places.towns, t))
+  const crosses = (t, pts) => pts.some((p) => Math.hypot(p[0] - t.x, p[2] - t.z) < TOWN.road.reach)
+  const townPlan = planTowns({ sites: places.towns.map(({ x, z }, t) => ({ x, z, arms: arms[t], trails: trailPts.filter((p) => crosses({ x, z }, p)) })), surface, layers, seed })
+  nameTowns(townPlan.towns, { ground: surface, layers, seed })
+  const roadPlan = planRoads({ lines, arms, towns: townPlan.towns, trails: trailPts, surface, seed })
+  const trailPlan = trailsOf('cave'), leafkinPlan = trailsOf('leafkin')
+  const labyrinthPlan = { sites: labyrinths, ...trailsOf('labyrinth') }, castlePlan = { sites: castles, ...trailsOf('castle') }
+  return { townPlan, roadPlan, mouths, trailPlan, labyrinthPlan, castlePlan, leafkinPlan }
 }
 
-/** What a plan was laid against, short of the heightmap and the planner code, which ship in the same deploy as the bake. `doc` is the layers document as loaded, before Layers.deserialize. */
-export function worldPlanKey({ doc, relief, seed, spawn }) {
-  return cyrb53(JSON.stringify([doc, RELIEF_KNOBS.map((k) => relief[k.key]), seed, spawn.x, spawn.z]))
+// A labyrinth's gate, between its torches, as trails.js layTrails takes a door.
+function gateDoor(s, labs, surface) {
+  const { torches: [[ax, az], [bx, bz]], mouth } = labs.mazeOf(s)
+  const x = (ax + bx) / 2, z = (az + bz) / 2, d = Math.hypot(mouth[0] - x, mouth[1] - z)
+  return { id: `${s.rx},${s.rz}`, x, z, nx: (mouth[0] - x) / d, nz: (mouth[1] - z) / d, y: surface(x, z) }
 }
+
+/** What a plan was laid against: the island's `places`, its layers document before Layers.deserialize, and the seed. The planner's code ships in the same deploy as the bake. */
+export const worldPlanKey = ({ places, doc, seed }) => cyrb53(JSON.stringify([places, doc, seed]))
 
 // Each building plan travels as the planBuilding inputs plus the two fields layoutTown seats it with, since the full plan is half the file and regenerates in ~20 ms for the lot. A post's `gate` is its first tether's `reach` and townPlan.records is every town's records: both are shared objects that JSON would split, so they are dropped here and rejoined in unpack.
-export function packWorldPlan({ townPlan, roadPlan, mouths, trailPlan, labyrinthPlan, castlePlan }) {
+export function packWorldPlan({ townPlan, roadPlan, mouths, trailPlan, labyrinthPlan, castlePlan, leafkinPlan }) {
   const towns = townPlan.towns.map((t) => ({
     ...t,
     buildings: t.buildings.map((b) => ({
@@ -67,10 +83,10 @@ export function packWorldPlan({ townPlan, roadPlan, mouths, trailPlan, labyrinth
     })),
     posts: t.posts.map(({ gate, ...p }) => p),
   }))
-  return { towns, roadPlan, mouths, trailPlan, labyrinthPlan, castlePlan }
+  return { towns, roadPlan, mouths, trailPlan, labyrinthPlan, castlePlan, leafkinPlan }
 }
 
-export function unpackWorldPlan({ towns, roadPlan, mouths, trailPlan, labyrinthPlan, castlePlan }) {
+export function unpackWorldPlan({ towns, roadPlan, mouths, trailPlan, labyrinthPlan, castlePlan, leafkinPlan }) {
   for (const t of towns) {
     for (const b of t.buildings) {
       const p = b.plan
@@ -81,14 +97,12 @@ export function unpackWorldPlan({ towns, roadPlan, mouths, trailPlan, labyrinthP
     }
     for (const post of t.posts) post.gate = post.tethers[0].reach
   }
-  if (mouths === undefined || trailPlan === undefined) throw new Error('unpackWorldPlan: the plan carries no cave mouths or trails; re-bake it')
-  if (labyrinthPlan === undefined) throw new Error('unpackWorldPlan: the plan carries no labyrinths; re-bake it')
-  if (castlePlan === undefined) throw new Error('unpackWorldPlan: the plan carries no castles; re-bake it')
-  return { townPlan: { towns, records: towns.flatMap((t) => t.records) }, roadPlan, mouths, trailPlan, labyrinthPlan, castlePlan }
+  return { townPlan: { towns, records: towns.flatMap((t) => t.records) }, roadPlan, mouths, trailPlan, labyrinthPlan, castlePlan, leafkinPlan }
 }
 
-// What the plan puts in the layers beyond its records: the towns' farm fields, a cleft cut into the face at each cave mouth, and the labyrinths' and castles' footprints. The boot and the bake both reach the ground through this, so a shore baked against it is traced on the boot's ground.
-export function applyWorldPlan(layers, { townPlan, mouths, labyrinthPlan, castlePlan }) {
+/** Puts a laid or unpacked plan in the layers: every road's record, the towns' farm fields, a cleft cut into the face at each cave mouth, and the labyrinths' and castles' footprints. The boot and the bake both reach the ground through this, so a shore baked against it is traced on the boot's ground. */
+export function applyWorldPlan(layers, { townPlan, roadPlan, mouths, trailPlan, labyrinthPlan, castlePlan, leafkinPlan }) {
+  for (const { records } of [townPlan, roadPlan, trailPlan, labyrinthPlan, castlePlan, leafkinPlan]) layers.addGenerated(records)
   layers.setFields(townPlan.towns.flatMap((t) => t.works.filter((w) => w.kind === 'field').map(fieldRecord)))
   layers.setClefts(mouths.map((m) => [m.x, m.z, m.nx, m.nz, m.y]))
   layers.setLabyrinthSites(labyrinthPlan.sites)

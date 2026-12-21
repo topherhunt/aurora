@@ -100,6 +100,7 @@ import {
   CARD_UP_MARK, FACADE_UP, PROP_FADE_SECONDS, setPropClock, getPropClock, setPropFadeTimerAt, setPropSolidAt, setDissolves,
 } from '../src/material.js'
 import { Trees, TREE_TUNING, TRUNK_STRIDE } from '../src/v2/render/trees.js'
+import { TREELINE, snowZoneAt } from '../src/v2/layers/forest.js'
 import { treeKey } from '../src/v2/felling.js'
 import { LitterCards } from '../src/v2/render/litter-cards.js'
 import { ROCK_STAND_MIN } from '../src/v2/render/rocks.js'
@@ -120,7 +121,7 @@ const near = (a, b, tol) => Math.abs(a - b) <= tol
 const pct = (v) => `${(v * 100).toFixed(2)}%`
 
 const { DENSITY, FULL_RADIUS, DRAW_RADIUS, LOD_BANDS, LOD_HYSTERESIS, Y_SQUASH,
-  TILE, QUANT, NEAR_MARGIN, PLACEMENT, PLACEMENT_CELL, SCALE, STRETCH, SINK_M, SHORE_SINK, TREELINE, BIOME,
+  TILE, QUANT, NEAR_MARGIN, PLACEMENT, PLACEMENT_CELL, SCALE, STRETCH, SINK_M, SHORE_SINK, BIOME,
   CLUMP_FULL_TO, CLUMP_TREES, CLUMP_MIN_KEEP, CARD_TILT } = TREE_TUNING
 
 const species = Object.keys(TREE_SPECIES)
@@ -2208,20 +2209,21 @@ console.log('\n-- placement --')
   const wet = { isSubmerged: () => true }
   const cliff = { ...flat, scatterAt: (x, z, cell, out) => { out.h = 60; out.tan = 9; return out } }
   const sunk = { ...flat, scatterAt: (x, z, cell, out) => { out.h = 1; out.tan = 0; return out } }
-  const snowy = { ...flat, snowLineAt: () => -1000 }
+  const snowy = { ...flat, scatterAt: (x, z, cell, out) => { out.h = TREELINE.peak; out.tan = 0; return out }, snowLineAt: () => 60 }
 
   const baseline = one(flat, dry)
   check(baseline > 1000, 'the reference bed does grow trees', `${baseline} at 200 m`)
   check(one(flat, wet) === 0, 'no trees in a lake')
   check(one(cliff, dry) === 0, 'no trees on a cliff')
   check(one(sunk, dry) === 0, 'no trees below the minimum elevation')
-  check(one(snowy, dry) === 0, 'no trees far above the snow line')
+  check(one(snowy, dry) === 0, 'no trees at the peak')
 
   // THE TREELINE IS A GRADIENT. Mean height and scale of the bed on flat ground
-  // whose snow line sits `above` metres below it, so every candidate reads the
-  // same point on the gradient; on the same seed the bed at 0 m above is the
-  // reference bed exactly.
-  const at = (above, opts = {}) => {
+  // `zone` of the way up the snow zone (below 0: under the snow line), so every
+  // candidate reads the same point on the gradient.
+  const at = (zone, opts = {}) => {
+    const above = zone <= 0 ? -100 : (TREELINE.peak - 60) * zone / (1 - zone)
+    if (zone > 0 && Math.abs(snowZoneAt(60, above) - zone) > 1e-9) throw new Error(`the fixture stands at ${snowZoneAt(60, above)} of the zone, not ${zone}`)
     const t = new Trees(new THREE.Scene(), { ...flat, snowLineAt: () => 60 - above }, dry, texArray, { cards: new LitterCards(12288), seed: 7, radius: 200, ...opts })
     t.place(0, 0)
     // The tree's own scale, not its matrix's: a clump draws at CLUMP_SCALE.
@@ -2237,17 +2239,19 @@ console.log('\n-- placement --')
     t.dispose()
     return out
   }
-  const ref = at(-100)
-  const mid = at(TREELINE.fade / 2)
-  const high = at(TREELINE.fade)
-  const higher = at((TREELINE.fade + TREELINE.top) / 2)
+  const ref = at(-1)
+  const low = at(TREELINE.full)
+  const mid = at((TREELINE.full + TREELINE.bare) / 2)
+  const high = at(TREELINE.bare)
+  const higher = at((TREELINE.bare + 1) / 2)
   check(ref.n === baseline, 'below the snow line the bed is the reference bed', `${ref.n} vs ${baseline}`)
+  check(low.n === ref.n && low.scale === ref.scale, `and still is ${TREELINE.full * 100}% of the way up the snow zone`, `${low.n} vs ${ref.n}`)
   check(mid.n < ref.n * 0.8 && mid.n > ref.n * TREELINE.floor * 2,
-    `halfway up the ${TREELINE.fade} m fade the wood has thinned but not to its floor`, `${mid.n} of ${ref.n}`)
+    `halfway from there to ${TREELINE.bare * 100}% the wood has thinned but not to its floor`, `${mid.n} of ${ref.n}`)
   check(Math.abs(high.n / ref.n - TREELINE.floor) < 0.03 && high.n > 20,
-    `at the top of the fade ${TREELINE.floor * 100}% of the trees still stand`, `${high.n} of ${ref.n}`)
+    `at ${TREELINE.bare * 100}% of the zone ${TREELINE.floor * 100}% of the trees still stand`, `${high.n} of ${ref.n}`)
   check(higher.n > 0 && higher.n < high.n,
-    'and above that they thin on toward the summit rather than stopping', `${higher.n} at ${(TREELINE.fade + TREELINE.top) / 2} m`)
+    'and above that they thin on toward the summit rather than stopping', `${higher.n} halfway from there to the peak`)
   check(Math.abs(high.scale / ref.scale - TREELINE.stunt) < 0.03,
     `and the trees up there are ${TREELINE.stunt}x the height`, `${high.scale.toFixed(2)} vs ${ref.scale.toFixed(2)}`)
   check(mid.scale < ref.scale && mid.scale > high.scale, 'stunting eases in with the thinning')
@@ -2255,7 +2259,7 @@ console.log('\n-- placement --')
   // THE BIOME. A field that answers one cover value everywhere, so the bed reads
   // one point on the ramp; meadow keeps a few lone trees, forest is the
   // reference bed untouched and taller.
-  const cover = (c) => at(-100, { biome: { coverAt: () => c } })
+  const cover = (c) => at(-1, { biome: { coverAt: () => c } })
   const meadow = cover(0)
   const wood = cover(1)
   const between = cover((BIOME.ramp[0] + BIOME.ramp[1]) / 2)

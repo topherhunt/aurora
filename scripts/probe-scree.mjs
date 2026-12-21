@@ -483,8 +483,8 @@ console.log('  (`used` is what the whole 140 m disc held at once; the pool never
 console.log('\n=== real-field cost per query, for converting the stub milliseconds ===\n')
 {
   const hm = await Heightmap.read({
-    path: new URL('../public/world/height.png', import.meta.url),
-    metaPath: new URL('../public/world/height.json', import.meta.url),
+    path: new URL('../reference/old-world/height.png', import.meta.url),
+    metaPath: new URL('../reference/old-world/height.json', import.meta.url),
   })
   const field = new V2Height({ heightmap: hm, layers: new Layers(), seed: WORLD_SEED })
   const out = { h: 0, tan: 0 }

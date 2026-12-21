@@ -1675,35 +1675,6 @@
       "billboard_quads": 3
     },
     {
-      "id": "boulder_mossy",
-      "src": "tmp/placeholder-props/high-poly-to-decimate/_x/boulder-rock-3d-model-free/source/Meshy_AI_Layered_Mossy_Boulder_0616172204_texture.glb",
-      "class": "medium",
-      "height_m": 1.9,
-      "lod_tris": [
-        150,
-        40
-      ],
-      "billboard": false
-    },
-    {
-      "id": "boulder_scan",
-      "src": "tmp/placeholder-props/high-poly-to-decimate/_x/boulder/source/nested/boulder.ply",
-      "class": "medium",
-      "height_m": 2.4,
-      "force_vertex_color": true,
-      "base_color": [
-        0.34,
-        0.32,
-        0.3,
-        1
-      ],
-      "lod_tris": [
-        150,
-        40
-      ],
-      "billboard": false
-    },
-    {
       "id": "tree_autumn_broadleaf",
       "src": "tmp/placeholder-props/high-poly-to-decimate/_x/autumn-tree/TR_01_autumn.fbx",
       "class": "large",

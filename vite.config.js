@@ -169,7 +169,7 @@ function worldDoc() {
     name: 'aurora:world-doc',
     apply: 'serve',
     configureServer(server) {
-      const file = resolve(server.config.root, 'public/world/layers.json')
+      const file = resolve(server.config.root, 'reference/old-world/layers.json')
       server.middlewares.use('/__world', (req, res) => {
         res.setHeader('content-type', 'application/json')
         if (req.method !== 'POST') {
@@ -210,13 +210,13 @@ function worldDoc() {
 
 // --- files baked from the overworld: its towns and roads (src/v2/layers/world-plan.js), its far terrain tiles (src/v2/terrain/tin.js) ---
 //
-// The dev server answers world/<file> and `npm run build` emits it, both from tmp/<name>/<key><ext>. The key is a SHA-256 over the CONTENT of every input: the world files, every file in the bake script's import closure, and the Node version. A bake runs (in a child process, so the code is read fresh) only when no file has that key. It is written under a temporary name and renamed, so an interrupted bake never leaves a file that looks finished. Every other file in tmp/<name>/ is deleted once the current one is in hand.
+// The dev server answers world/<file> and `npm run build` emits it, both from tmp/<name>/<key><ext>. The key is a SHA-256 over the CONTENT of every input: the baked island (public/world-v4), every file in the bake script's import closure, and the Node version. A bake runs (in a child process, so the code is read fresh) only when no file has that key. It is written under a temporary name and renamed, so an interrupted bake never leaves a file that looks finished. Every other file in tmp/<name>/ is deleted once the current one is in hand.
 const BAKE_SPEC = /(?:^|[\s;}])(?:from|import)\s*\(?\s*(?:\/\*[^*]*\*\/\s*)?(['"])([^'"\n]+)\1/gm
 const BAKE_DYNAMIC = /\bimport\s*\(\s*(?!\/\*[^*]*\*\/\s*['"]|['"])/g
 function worldBake(name, script, file, contentType) {
   // A dependency this scan cannot follow would leave a change out of the key, so it throws rather than skip it.
   const inputs = (root) => {
-    const files = ['public/world/layers.json', 'public/world/height.png', 'public/world/height.json'].map((f) => resolve(root, f))
+    const files = ['height.bin', 'sea.bin', 'plan.json'].map((f) => resolve(root, 'public/world-v4', f))
     const todo = [resolve(root, script)]
     const seen = new Set()
     while (todo.length) {
@@ -445,13 +445,13 @@ function perfTraces() {
 //
 // The terrain brush (src/v2/height/sculpt.js) is the one editor tool that
 // changes the IMPORT rather than the document, so Save has a second half: the
-// sculpted texels go back to public/world/height.png, the file
+// sculpted texels go back to reference/old-world/height.png, the file
 // scripts/make-heightmap.mjs baked and every boot loads.
 //
 // THIS ENDPOINT OVERWRITES A COMMITTED ASSET, which is a heavier act than
 // /__world's, so it verifies rather than trusts. The body is decoded with the
 // same decoder the browser loads the world through, and the result must match
-// world/height.json's own `size` and be RGB8 -- the rg16 encoding. A truncated
+// reference/old-world/height.json's own `size` and be RGB8 -- the rg16 encoding. A truncated
 // upload, a half-written stream, or a browser that quietly handed back a
 // re-encoded canvas image all fail here, at the cost of one inflate, rather than
 // on the next boot with the world already flattened.
@@ -471,8 +471,8 @@ function worldHeight() {
     name: 'aurora:world-height',
     apply: 'serve',
     configureServer(server) {
-      const file = resolve(server.config.root, 'public/world/height.png')
-      const metaFile = resolve(server.config.root, 'public/world/height.json')
+      const file = resolve(server.config.root, 'reference/old-world/height.png')
+      const metaFile = resolve(server.config.root, 'reference/old-world/height.json')
       server.middlewares.use('/__height', (req, res) => {
         res.setHeader('content-type', 'application/json')
         if (req.method !== 'POST') {
@@ -499,7 +499,7 @@ function worldHeight() {
             const png = await decodePng(new Uint8Array(buf))
             const meta = JSON.parse(readFileSync(metaFile, 'utf8'))
             if (png.width !== meta.size || png.height !== meta.size) {
-              throw new Error(`heightmap is ${png.width}x${png.height}, but world/height.json says ${meta.size}x${meta.size}`)
+              throw new Error(`heightmap is ${png.width}x${png.height}, but reference/old-world/height.json says ${meta.size}x${meta.size}`)
             }
             if (png.channels !== 3 || png.depth !== 8) {
               throw new Error(`heightmap is ${png.channels}x${png.depth}-bit, but the rg16 encoding is RGB8`)

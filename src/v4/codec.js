@@ -1,7 +1,7 @@
 // Height grids as files: whole centimetres, each stored as what it adds to the plane through its three neighbours, high bytes then low, gzipped. Runs in the browser, a worker and node.
 const pipe = async (bytes, stream) => new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(stream)).arrayBuffer())
 
-const MID = 20000 // the height (cm) stored as 0, so 16 bits hold -127 m to 527 m
+export const MID = 20000 // the height (cm) stored as 0, so 16 bits hold -127 m to 527 m
 
 /** Metres to whole centimetres over MID; the sea bed in steps of 10 cm from 3 m down and 50 cm from 20 m down. */
 export const toCm = (h) => Int16Array.from(h, (v) => {

@@ -194,9 +194,9 @@ const LABYRINTH_PAD = 4
 // a retry -- see ferns.js on why re-rolling would thicken the litter beside
 // every lake.
 const PLACEMENT = {
-  // Below the tree line and out of the mud, same band the ferns get: dead wood
+  // Below the tree line and off the beach, same band the ferns get: dead wood
   // comes from live wood, so it belongs exactly where the forest is.
-  minElev: 22,
+  minElev: 1,
   snowMargin: 3,
   // TIGHTER THAN THE FERN'S 32 degrees, and this is the one placement number
   // that is about the prop rather than about the biome: a fern GROWS on a steep

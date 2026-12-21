@@ -2,8 +2,9 @@ import { assetUrl } from './asset-stamps.js'
 import THREE from '../three-instance.js'
 import { setHeadEye } from '../head-eye.js'
 
-import { FAR_TILES_URL, HEIGHTMAP_URL, HEIGHTMAP_META_URL, SEED, SPAWN, WORLD_HALF, WORLD_PLAN_URL } from './config.js'
-import { Heightmap } from './height/heightmap.js'
+import { FAR_TILES_URL, SEED, WORLD_PLAN_URL } from './config.js'
+import { fetchIsland } from '../v4/fetch-island.js'
+import { ISLAND_RELIEF, islandHeight } from '../v4/world.js'
 import { V2Height } from './height/field.js'
 import { RELIEF_SHIPPED, normalizeRelief, sameRelief } from './height/relief.js'
 import { Layers } from './layers/layers.js'
@@ -21,7 +22,6 @@ import { Castles } from './render/castles.js'
 import { Climb } from './climb.js'
 import { loadStoneBridge } from '../bridges/stone-bridge.js'
 import { BiomeField } from './layers/biome.js'
-import { snowDefaults } from './layers/doc.js'
 import { TerrainV2 } from './terrain/terrain-v2.js'
 import { TerrainWire } from './terrain/wire.js'
 import { ObstacleWire } from './render/obstacle-wire.js'
@@ -73,7 +73,7 @@ import { LitterCards } from './render/litter-cards.js'
 import { Sticks, KIND as STICK, TIP as STICK_TIP } from './render/sticks.js'
 import { Bones, loadBonesBank } from './render/bones.js'
 import { Carrots, loadCarrotsBank } from './render/carrots.js'
-import { Pumpkins, KIND as PUMPKIN, LANTERN, FLAME, LIGHT_M as LANTERN_LIGHT_M, SIZE_M as PUMPKIN_SIZE, UNCUT, CARVE_BYTES, cutSweep, rayInto, encodeCarve, decodeCarve } from './render/pumpkins.js'
+import { Pumpkins, KIND as PUMPKIN, LANTERN, FLAME, LIGHT_M as LANTERN_LIGHT_M, SIZE_M as PUMPKIN_SIZE, CARVE_BYTES, cutSweep, rayInto, encodeCarve, decodeCarve } from './render/pumpkins.js'
 import { TIP as KNIFE_TIP, HEEL as KNIFE_HEEL } from './knife.js'
 import { buildKey } from './castle-key.js'
 import { Rowboats, loadRowboatsBank } from './render/rowboats.js'
@@ -122,6 +122,7 @@ import { Coats } from './coats.js'
 import { SKIN_GLOW } from './render/skins.js'
 import { ALTAR, LABYRINTH, altarY, entranceOf, labyrinthAt, timeLimit } from './layers/labyrinths.js'
 import { mulberry32 } from '../sim/mathx.js'
+import { SAVE_WORLD, migrateSave } from './saves.js'
 import { ITEMS, SMALL, Items, buildBauble, buildBough, itemUrl } from './items.js'
 import { Christmas, PLANT_ROOM } from './christmas.js'
 import { hearthPot } from './kettles.js'
@@ -295,17 +296,9 @@ const EDITOR_MODE = new URLSearchParams(location.search).has('editor')
 //   see the note at their construction. They are the cheapest layer in the world
 //   by a wide margin. See render/mushrooms.js.
 //
-// BOOT IS ASYNCHRONOUS AND ORDERED, forced by a real dependency:
-//
-//   heightmap -> V2Height (with a scratch empty document, because the
-//   constructor requires one) -> bands, which are measured off the image ->
-//   the snow defaults, which are a function of those bands -> the loaded or
-//   empty document -> height.setLayers(the real one).
-//
-// The scratch document exists for exactly one reason: `bands` needs a
-// constructed V2Height and `persist.loadInitial` needs `bands`. See the note on
-// setLayers() in height/field.js for why swapping it in later is safe and why
-// swapping it in by assigning `.layers` would not be.
+// BOOT IS ASYNCHRONOUS AND ORDERED: the baked island (src/v4/world.js openIsland:
+// its height map, its layers document, everything placed), then the laid world
+// (layers/world-plan.js), then the terrain, the water and the scatters round her.
 // ---------------------------------------------------------------------------
 
 const FOG_COLOR = 0x9db4cf
@@ -322,7 +315,7 @@ const bootSay = (html) => {
 //
 // Everything in bootWorld after the two fetches is synchronous, so a status
 // line written before a step is never painted: the browser gets no frame until
-// bootDone, and the overlay sits on "loading world/layers.json" for the whole
+// bootDone, and the overlay sits on the last fetch's line for the whole
 // build. bootStep closes the previous step's timer, writes the running
 // breakdown, then yields a frame so what it wrote is on screen while the step
 // runs. The step's clock starts after the yield, so a render the yield lets
@@ -929,27 +922,12 @@ const BACKPACK_PHOTO_COLS = 5
 // spawn in bootWorld).
 const SAVE_KEY = 'v2.save.2'
 const hasSave = () => localStorage.getItem(SAVE_KEY) !== null
-const readSave = () => { const raw = localStorage.getItem(SAVE_KEY); return raw === null ? null : migrateSave(JSON.parse(raw)) }
-/** An older save brought up to this one: one from before the purse gets its 8 large slots padded to 12, an empty purse and no loot; one from before carving has no lanterns left about, and its jack-o'-lanterns uncut; flares from before they could strike ground all rest in the sky; a fern, no longer carried, is dropped from the backpack and her hands; one from before health was saved, made waking, is at full health; one from before the inns' storage chest has it empty; a small kind the purse did not yet know counts none. */
-function migrateSave(doc) {
-  if (doc.purse === undefined) {
-    if (doc.backpack.length !== 8) throw new Error(`v2: a save with no purse has ${doc.backpack.length} slots, not 8`)
-    doc = { ...doc, backpack: [...doc.backpack, null, null, null, null], purse: Object.fromEntries(SMALL.map((k) => [k, 0])), loot: [] }
-  }
-  if (doc.lanterns === undefined) {
-    const uncut = (slot) => (slot !== null && slot.kind === LANTERN ? { ...slot, carve: UNCUT } : slot)
-    doc = { ...doc, backpack: doc.backpack.map(uncut), held: Object.fromEntries(Object.entries(doc.held ?? {}).map(([k, slot]) => [k, uncut(slot)])), lanterns: {} }
-  }
-  if (doc.castle === undefined) doc = { ...doc, castle: null }
-  if (doc.cave === undefined) doc = { ...doc, cave: null }
-  if (doc.hp === undefined) doc = { ...doc, hp: MAX_HP }
-  if (doc.chest === undefined) doc = { ...doc, chest: new Array(CHEST_SLOTS).fill(null) }
-  if (doc.lasting === undefined) doc = { ...doc, lasting: [] }
-  if (doc.pets !== undefined) doc = { ...doc, pets: Object.fromEntries(Object.entries(doc.pets).map(([k, list]) => [k, list.map((p) => ({ plain: false, ...p }))])) }
-  doc = { ...doc, purse: { ...Object.fromEntries(SMALL.map((k) => [k, 0])), ...doc.purse } }
-  doc = { ...doc, backpack: doc.backpack.map((slot) => (slot !== null && slot.kind === 'fern' ? null : slot)), held: Object.fromEntries(Object.entries(doc.held ?? {}).filter(([, slot]) => slot.kind !== 'fern')) }
-  if (doc.flares === undefined) return doc
-  return { ...doc, flares: doc.flares.map((a) => (a.length === 10 ? [...a, REST_M] : a)) }
+/** The saved game as this build saves it (saves.js), or null. A save of the old world wakes at the island's start. */
+async function readSave() {
+  const raw = localStorage.getItem(SAVE_KEY)
+  if (raw === null) return null
+  const doc = JSON.parse(raw)
+  return migrateSave(doc, doc.world === SAVE_WORLD ? null : (await fetchIsland()).plan.spawn)
 }
 // Which villagers trust which player, she among them as `trust.player` (trust.js).
 const trust = new Trust()
@@ -1031,6 +1009,7 @@ function saveGame(bed = null) {
     return { at: [feet[0] - o.x, feet[1] - o.y, feet[2] - o.z] }
   }
   const doc = {
+    world: SAVE_WORLD,
     // Outdoors, her feet; in a house, the landing before its door, which the room is built around; in a cave, the apron before the mouth she came in by; in a castle, the ground outside the door she came in by, where leaving it sets her down. `y` keeps a load under an awning from the roof.
     x: back ? back.x : feet[0], y: back ? back.y : feet[1], z: back ? back.z : feet[2],
     // A load opens the house again (it is rolled, not saved), the castle's interior, or the cave by the door she came in by, and puts her at the spot.
@@ -1200,7 +1179,7 @@ function askRoomHour() {
 
 /** The menu's Load, under the fade: out of any house, into the save's room and place (revive). */
 async function loadGame() {
-  const doc = readSave()
+  const doc = await readSave()
   if (doc === null) { console.warn('[v2] load: nothing saved'); return }
   makeBlackout()
   ready = false
@@ -1213,7 +1192,7 @@ async function loadGame() {
   await fade(0)
 }
 
-/** The menu's New game, under the fade: out of any house and back to the overworld (revive), since SPAWN is an overworld spot. */
+/** The menu's New game, under the fade: out of any house and back to the overworld (revive), since the start is an overworld spot. */
 async function menuNewGame() {
   makeBlackout()
   ready = false
@@ -1223,8 +1202,8 @@ async function menuNewGame() {
   await fade(0)
 }
 
-// The start as a first boot has it: SPAWN at CLOCK.startHour, facing the way
-// the world opens, the sky clear of flares, hands empty and a fresh flare gun
+// The start as a first boot has it: at the island's start at CLOCK.startHour,
+// facing its massif, the sky clear of flares, hands empty and a fresh flare gun
 // the only thing in the backpack -- what she held is let go where she stood,
 // but a gun in hand is gone with the old one. The saved game is kept until she
 // saves over it.
@@ -1253,13 +1232,19 @@ function newGame() {
   giveFlareGun()
   giveFlint()
   paintBackpack()
-  player.teleportTo(SPAWN.x, SPAWN.z)
-  rig.rotation.set(0, 0, 0)
-  if (!renderer.xr.isPresenting) camera.rotation.set(0, 0, 0)
+  const { x, z } = overworld.island.plan.spawn
+  player.teleportTo(x, z)
+  faceStart()
   health.heal()
   effects.reset()
   placeQuestPanel()
-  console.log(`[v2] new game at ${SPAWN.x}, ${SPAWN.z}`)
+  console.log(`[v2] new game at ${x}, ${z}`)
+}
+
+/** The way a new game opens: at the island's massif, the moored boat behind her. */
+function faceStart() {
+  rig.rotation.set(0, overworld.island.plan.spawn.yaw, 0)
+  if (!renderer.xr.isPresenting) camera.rotation.set(0, 0, 0)
 }
 
 // --- health and sleep (design/33-vitals.md) -----------------------------------
@@ -1435,7 +1420,8 @@ async function revive(doc) {
 /** The death card's choice, from a page button or the headset's pointer. */
 function reviveFrom(load) {
   if (!vitalsHud.deathShown || reviving) return
-  revive(load && hasSave() ? readSave() : null).catch(reportRuntimeError)
+  const saved = load ? readSave() : Promise.resolve(null)
+  saved.then(revive).catch(reportRuntimeError)
 }
 
 // --- eating (design/33-vitals.md §Eating) -------------------------------------
@@ -1765,10 +1751,10 @@ function worldSparks(feet) {
 /** The world's cave mouths, `{ x, y, z }` each. */
 const capMouths = () => (caveSites !== null ? caveSites.mouths : [])
 
-/** The gates of the labyrinths within a region of `feet`, `{ x, y, z }` each. */
+/** The gates of the labyrinths within LABYRINTH.seek of `feet`, `{ x, y, z }` each. */
 function capGates(feet) {
   if (palisades === null) return []
-  const R = LABYRINTH.region
+  const R = LABYRINTH.seek
   return palisades.labyrinths.sitesIn(feet.x - R, feet.z - R, feet.x + R, feet.z + R).map((s) => entranceOf(s))
 }
 
@@ -3403,7 +3389,7 @@ const HOARD = ['diamond', 'sapphire', 'ruby', 'firestone']
 
 const DUNGEON_BITS = { key: 8, coins: 9, gem: 10, spare: 11, spares: 5, unlocked: 16 }
 const WARD_BITS = { ward: 20, book: 40 }
-const castleKey = (s) => { const [rx, rz] = s.id.split(',').map(Number); return (rx + 0x8000) * 0x10000 + (rz + 0x8000) }
+const castleKey = (s) => Number(s.id.slice('castle'.length))
 
 /** Built castle `site`'s wards opened and runebooks spent, as bitmasks off the loot ledger. */
 function wardMasks(site) {
@@ -3557,15 +3543,14 @@ function layLoot() {
   }
   if (roosts && dragons) {
     for (const r of roosts.sites(roostSites)) {
-      const key = (r.tx + 0x8000) * 0x10000 + (r.tz + 0x8000)
-      const rand = mulberry32((SEED ^ Math.imul(key, 0x85ebca6b)) >>> 0)
+      const rand = mulberry32((SEED ^ Math.imul(r.key, 0x85ebca6b)) >>> 0)
       const at = (d) => {
         const a = rand() * Math.PI * 2, u = Math.cos(a) * d, v = Math.sin(a) * d
         return [r.x + u, r.y + r.gx * u + r.gz * v, r.z + v]
       }
-      items.lay(place('r', key), 0, 'coin', ...at(1.1), 30 + Math.floor(rand() * 51))
+      items.lay(place('r', r.key), 0, 'coin', ...at(1.1), 30 + Math.floor(rand() * 51))
       const gems = 1 + Math.floor(rand() * 2)
-      for (let k = 1; k <= gems; k++) items.lay(place('r', key), k, HOARD[Math.floor(rand() * HOARD.length)], ...at(0.9 + 0.3 * k))
+      for (let k = 1; k <= gems; k++) items.lay(place('r', r.key), k, HOARD[Math.floor(rand() * HOARD.length)], ...at(0.9 + 0.3 * k))
     }
     roostSites.length = 0
   }
@@ -4725,10 +4710,8 @@ let wildStriders = null
 // The striders that trust her and how much feeding has grown them, by key, the wild ones' and the towns' alike; kept across rooms for the session.
 const striderBond = { trusted: new Set(), grown: new Map() }
 let roadPlan = null
-// The overworld's macro layout, built on the page's first overworld build and kept until the page reloads, so a return from a village rebuilds none of it: `{ relief, heightmap, height, layers, from, townPlan, roadPlan, caveSites, waterSurfaces }`. Keyed on the relief its plans were laid against; a build under another relief lays them again. In game mode nothing mutates these after the build (the editor, which does, never swaps rooms).
+// The overworld's macro layout, built on the page's first overworld build and kept until the page reloads, so a return from a village rebuilds none of it: `{ island, height, layers, townPlan, roadPlan, caveSites, waterSurfaces }`. In game mode nothing mutates these after the build (the editor, which does, never swaps rooms).
 let overworld = null
-// The fetch of the baked towns and roads (world/plan.json), started beside the heightmap's on an overworld build that lays them.
-let baked = null
 let signposts = null
 let bridges = null
 let palisades = null
@@ -4750,7 +4733,7 @@ function runeAtlas() {
   return runeTexture
 }
 let castleFolk = null
-// The world plan's keep trails (layers/castles.js planCastles records), for the castles' travellers.
+// The world plan's keep trails (layers/world-plan.js castlePlan's trails), for the castles' travellers.
 let castleTrails = []
 let inCastle = null
 let giants = null
@@ -4765,7 +4748,6 @@ function buildRoadLines(plan, towns) {
   const v = []
   const run = (pts) => { for (let k = 1; k < pts.length; k++) v.push(pts[k - 1][0], pts[k - 1][1] + 2, pts[k - 1][2], pts[k][0], pts[k][1] + 2, pts[k][2]) }
   for (const w of plan.ways) if (w.pts) run(w.pts)
-  for (const b of plan.bridges) run(b.ends)
   for (const n of plan.nodes) if (n.port && n.ways.length > 0) { const t = towns[n.town]; run([[t.x, t.y, t.z], ...t.roads[n.port.stub]]) }
   const style = { color: 0x2f7bff, depthTest: false, depthWrite: false, fog: false, transparent: true }
   const lineGeo = new THREE.BufferGeometry()
@@ -5046,12 +5028,8 @@ function placeAnimals(cx, cz) {
 // THE RELIEF KNOBS. See height/relief.js for what each one is; this is only
 // where the live value lives and how it reaches the world.
 //
-// A MODULE-LEVEL let AND NOT PART OF THE DOCUMENT, deliberately. layers.json is
-// the world a human authored and is committed to the repo; relief is an
-// ablation setting for looking at that world two ways. Putting it in the
-// document would mean every experiment with a knob showed up as a diff to be
-// explained, and worse, would ship whichever setting happened to be on when the
-// file was last saved.
+// A MODULE-LEVEL let AND NOT PART OF THE DOCUMENT: the layers document is the
+// world, and relief is an ablation setting for looking at that world two ways.
 //
 // localStorage AND NOT A URL PARAMETER, which was the other option. A reload
 // with the knobs still where you left them is the whole point of a session
@@ -5149,8 +5127,8 @@ function buildGrass(style, cx, cz, opts = {}) {
 // world's metres; her size is what the mushrooms made her, the same in each,
 // and a glade is entered only small enough (entrances.js MOUTH).
 const ROOMS = {
-  overworld: { id: 'overworld', dir: 'world', height: HEIGHTMAP_URL, meta: HEIGHTMAP_META_URL, spawn: SPAWN, hollows: true, leafkin: true, village: false },
-  leafkin: { id: 'leafkin', hollows: false, leafkin: false, village: true },
+  overworld: { id: 'overworld', leafkin: true, village: false },
+  leafkin: { id: 'leafkin', leafkin: false, village: true },
 }
 let currentRoom = ROOMS.overworld
 /** Her size against the world (effects.size): every metre that is hers -- her pace, her reach, her lob, her menu -- follows it. Carried to the rig, walk, hands and wire by stepSize. */
@@ -5247,7 +5225,7 @@ async function bootWorld() {
   // Seen through the hills: drawn over everything but the vitals veil and the blackout.
   visions.material.depthTest = false
   visions.mesh.renderOrder = 990
-  let saved = EDITOR_MODE ? null : readSave()
+  let saved = EDITOR_MODE ? null : await readSave()
   let room = ROOMS[saved?.room ?? 'overworld']
   if (!room) throw new Error(`v2: the save is in a room this build has no file for: ${saved.room}`)
   if (room.village) {
@@ -5331,7 +5309,7 @@ async function bootWorld() {
     await intoSaved(saved)
     console.log(`[v2] resumed at ${saved.x.toFixed(0)}, ${saved.z.toFixed(0)} in ${currentRoom.id}${saved.house ? ', in a house' : saved.castle ? ', in a castle' : saved.cave ? ', in a cave' : ''}`)
   }
-  else { giveFlareGun(); giveFlint() }
+  else { faceStart(); giveFlareGun(); giveFlint() }
   logSceneCensus()
 
   ready = true
@@ -6524,7 +6502,7 @@ window.v2caves = () => ({ sites: caveSites, mouths: caveMouths, build: caveBuild
 // came in by (or a named door key), `v2enter(null)` back out. What the console
 // needs to time a room swap, which is the wait she actually complains about --
 // a cold page load is the app coming up, and the overworld pays more of it.
-window.v2enter = (key = cameInBy?.key ?? 'hollow:160.0:-356.0') => {
+window.v2enter = (key = cameInBy?.key ?? overworld.island.plan.leafkin.map(({ x, z }) => `hollow:${x.toFixed(1)}:${z.toFixed(1)}`)[0]) => {
   if (key === null) {
     const by = cameInBy
     cameInBy = null
@@ -6545,7 +6523,7 @@ function faceAlong(fx, fz) {
 }
 
 /**
- * The room's stack, built against its files or, for a village, against the
+ * The room's stack, built against the baked island or, for a village, the
  * valley built in memory: heightmap, layers, terrain, the water, then every
  * scatter and creature layer around `at` (or the room's own spawn when `at`
  * is null or under water), her walk surface, her hands, the mouths and, in
@@ -6560,9 +6538,10 @@ async function buildRoom(room, at) {
   visions.setRoom(flares.room)
   bootSteps.length = 0
   bootMarks.room = performance.now()
-  // ONE SEED FOR EVERY ROOM: the terrain worker seeds its own V2Height from the
-  // shared constant (terrain/worker.js), so a room seeded otherwise would draw
-  // one ground and collide with another.
+  // ONE SEED FOR EVERY ROOM: the terrain worker seeds its biome and a village's
+  // V2Height from the shared constant (terrain/worker.js), so a room seeded
+  // otherwise would draw one ground and collide with another. The island's own
+  // seed shapes only its baked heights and the bumps `fine` carries.
   const seed = SEED
   // EVERY GEN-PROP BANK AT ONCE, awaited where it is used. Each is a GLB fetch
   // and a texture decode that runs off the main thread, so taken in turn down
@@ -6578,6 +6557,9 @@ async function buildRoom(room, at) {
     lamp: room.village ? loadLampBank() : null,
   }
   let heightmap
+  let island = null
+  // The fetch of the laid-out world, started beside the island's; null on a return to an overworld already laid.
+  let world = null
   // The rock bank a village's shell is cut from; the rocks share it below.
   let bank = null
   if (room.village) {
@@ -6591,91 +6573,62 @@ async function buildRoom(room, at) {
     roomSpec = buildVillage({ spec, shell, house: HOUSE_BOUNDS })
     heightmap = roomSpec.heightmap
   } else {
-    bootSay(`loading <b>${room.height}</b> ...`)
+    bootSay('loading <b>world-v4</b> ...')
     await bootStep('heightmap')
-    if (overworld === null) baked = loadWorldPlan(WORLD_PLAN_URL)
-    heightmap = overworld !== null ? overworld.heightmap : await Heightmap.load({ url: room.height, metaUrl: room.meta })
+    if (overworld === null) world = loadWorldPlan(WORLD_PLAN_URL)
+    island = await fetchIsland()
+    heightmap = island.heightmap
     roomSpec = null
   }
+  const plan = island === null ? null : island.plan
   roomHeightmap = heightmap
   const bounds = roomSpec ? roomSpec.ground.bounds : null
   roomBounds = bounds
   if (bounds) console.log(`[v2] ${room.id} is a ${bounds.r.toFixed(0)} m disc; the scatters keep inside it`)
 
-  // BEFORE the scratch V2Height, because the relief changes what `bands` says
-  // and the snow defaults are derived from bands. Booting with the knobs off and
-  // applying them afterwards would put the snow line where the unrelieved world
-  // wanted it and then move the ground out from under it.
   await bootStep('height field')
-  relief = loadRelief()
-  const kept = !room.village && overworld !== null && sameRelief(overworld.relief, relief) ? overworld : null
-  if (!room.village && overworld !== null && kept === null) {
-    overworld.waterSurfaces.dispose()
-    overworld = null
-  }
-
-  let from
+  relief = room.village ? loadRelief() : ISLAND_RELIEF
+  const kept = room.village ? null : overworld
   let bakedShores = null
   caveSites = null
   if (kept !== null) {
-    ;({ height, layers, from, townPlan, roadPlan, caveSites } = kept)
+    ;({ height, layers, townPlan, roadPlan, caveSites } = kept)
+    await bootStep('layers')
+  } else if (room.village) {
+    layers = Layers.deserialize(roomSpec.doc)
+    height = new V2Height({ heightmap, layers, seed, relief })
     await bootStep('layers')
   } else {
-    // The scratch document. See the header: `bands` needs a V2Height and the snow
-    // defaults need `bands`, so something has to be constructed first.
-    height = new V2Height({ heightmap, layers: new Layers(), seed, relief })
-
+    layers = Layers.deserialize(island.doc)
+    height = islandHeight(island, layers)
     await bootStep('layers')
-    const snow = snowDefaults(height.bands)
-    let doc
-    if (room.village) {
-      // A village's document is what buildVillage drew: never the editor's.
-      doc = roomSpec.doc
-      from = 'the village build'
-    } else {
-      bootSay(`loading <b>${room.dir}/layers.json</b> ...`)
-      ;({ doc, from } = await persist.loadInitial(snow))
-    }
-    const key = room.id === 'overworld' ? worldPlanKey({ doc, relief, seed, spawn: room.spawn }) : null
-    layers = Layers.deserialize(doc)
-    height.setLayers(layers)
     // The towns' clearings, paths and roads go into the layers before the terrain first reads them, so the ground is shaped under them from the first chunk.
-    if (room.id === 'overworld') {
-      const t0 = performance.now()
-      const file = await (baked ?? loadWorldPlan(WORLD_PLAN_URL))
-      baked = null
-      let mouths, trailPlan, labyrinthPlan, castlePlan
-      if (file !== null && file.key === key) {
-        ;({ townPlan, roadPlan, mouths, trailPlan, labyrinthPlan, castlePlan } = unpackWorldPlan(file.plan))
-        if (file.shores === undefined) throw new Error(`${WORLD_PLAN_URL} carries no lake shores; re-bake it`)
-        bakedShores = file.shores
-        layers.addGenerated(townPlan.records)
-        layers.addGenerated(roadPlan.records)
-        layers.addGenerated(trailPlan.records)
-        layers.addGenerated(labyrinthPlan.records)
-        layers.addGenerated(castlePlan.records)
-      } else {
-        console.warn(`[v2] ${file === null ? `no ${WORLD_PLAN_URL}` : `${WORLD_PLAN_URL} was baked against another document or relief`}; laying the towns and roads live`)
-        ;({ townPlan, roadPlan, mouths, trailPlan, labyrinthPlan, castlePlan } = planWorld({ heightmap, ground: (x, z) => heightmap.sample(x, z), field: height, surface: (x, z) => height.heightAt(x, z), layers, seed, spawn: room.spawn }))
-      }
-      if (roadPlan.failed.length > 0) console.warn(`[v2] roads: no route for ${roadPlan.failed.join(', ')}`)
-      if (trailPlan.failed.length > 0) console.warn(`[v2] trails: no road reaches mouths ${trailPlan.failed.join(', ')}`)
-      if (labyrinthPlan.failed.length > 0) console.warn(`[v2] trails: no road reaches the labyrinths in regions ${labyrinthPlan.failed.join(' ')}`)
-      if (castlePlan.failed.length > 0) console.warn(`[v2] trails: no road reaches the castles in regions ${castlePlan.failed.join(' ')}`)
-      console.log(
-        `[v2] towns ${townPlan.towns.length}, ${townPlan.towns.reduce((n, t) => n + t.buildings.length, 0)} buildings, ` +
-          `roads ${roadPlan.ways.length} ways, ${roadPlan.bridges.length} bridges, ${roadPlan.signs.length} signposts, ${castlePlan.sites.length} castles, ${file !== null && file.key === key ? 'baked' : 'laid'} in ${(performance.now() - t0).toFixed(0)} ms`
-      )
-      applyWorldPlan(layers, { townPlan, mouths, labyrinthPlan, castlePlan })
-      castleTrails = castlePlan.records
-      caveSites = siteCaves(mouths, townPlan)
+    const t0 = performance.now()
+    const key = worldPlanKey({ places: plan, doc: island.doc, seed })
+    const file = await world
+    const isBaked = file !== null && file.key === key
+    let laid
+    if (isBaked) {
+      laid = unpackWorldPlan(file.plan)
+      if (file.shores === undefined) throw new Error(`${WORLD_PLAN_URL} carries no lake shores; re-bake it`)
+      bakedShores = file.shores
+    } else {
+      console.warn(`[v2] ${file === null ? `no ${WORLD_PLAN_URL}` : `${WORLD_PLAN_URL} was baked against another island`}; laying the towns and roads live`)
+      laid = planWorld({ places: plan, field: height, layers, seed })
     }
+    applyWorldPlan(layers, laid)
+    ;({ townPlan, roadPlan } = laid)
+    castleTrails = laid.castlePlan.records
+    caveSites = siteCaves(laid.mouths, townPlan)
+    console.log(
+      `[v2] towns ${townPlan.towns.length}, ${townPlan.towns.reduce((n, t) => n + t.buildings.length, 0)} buildings, ` +
+        `roads ${roadPlan.ways.length} ways, ${roadPlan.signs.length} signposts, ${laid.castlePlan.sites.length} castles, ${isBaked ? 'baked' : 'laid'} in ${(performance.now() - t0).toFixed(0)} ms`
+    )
   }
   const bands = height.bands
   console.log(
     `[v2] ${room.id} ${heightmap.width}x${heightmap.height} texels, ${heightmap.texelSize.toFixed(2)} m/texel, ` +
-      `relief ${bands.min.toFixed(1)}..${bands.max.toFixed(1)} m, snow line ${layers.snow.base.toFixed(0)} m +/- ${layers.snow.band.toFixed(0)} m, ` +
-      `document from ${from}`
+      `relief ${bands.min.toFixed(1)}..${bands.max.toFixed(1)} m, snow line ${layers.snow.base.toFixed(0)} m +/- ${layers.snow.band.toFixed(0)} m`
   )
 
   bootSay('building the world ...')
@@ -6683,6 +6636,7 @@ async function buildRoom(room, at) {
   await Promise.all([terrainDetail, propAtlas()])
   terrain = new TerrainV2(scene, {
     heightmapRaw: heightmap.toRaw(), doc: layers.serialize(), relief, workers: 2, atlas: propTextures, axis: true,
+    ...(island === null ? null : { window: island.window, fine: island.fine }),
     // Indexed as townsfolk.hearths is, so updateFire's uHearthFar[i] dims the right town's baked glow.
     hearths: townPlan ? townPlan.towns.map((t) => ({ x: t.x, y: t.y, z: t.z })) : [],
   })
@@ -6724,7 +6678,7 @@ async function buildRoom(room, at) {
     waterSurfaces = new WaterSurfaces({ water, layers, field: height })
     const built = waterSurfaces.rebuild(null, bakedShores)
     console.log(`[v2] water ${built.bodies} bodies, ${built.triangles} triangles; ${built.baked} lake shores baked, the rest traced live`)
-    if (!room.village) overworld = { relief, heightmap, height, layers, from, townPlan, roadPlan, caveSites, waterSurfaces }
+    if (!room.village) overworld = { island, height, layers, townPlan, roadPlan, caveSites, waterSurfaces }
   }
   markers = new Markers({ scene, layers })
   markers.sync()
@@ -6737,7 +6691,7 @@ async function buildRoom(room, at) {
     console.warn(`[v2] ${at.x.toFixed(0)}, ${at.z.toFixed(0)} is underwater; spawning fresh`)
     fresh = true
   }
-  const home = room.village ? roomSpec.spawn : room.spawn
+  const home = room.village ? roomSpec.spawn : plan.spawn
   const start = fresh ? home : at
   const spawn = { x: start.x, z: start.z, y: height.heightAt(start.x, start.z) }
   if (waterSurfaces.isSubmerged(spawn.x, spawn.z, spawn.y)) throw new Error(`v2: ${room.id}'s spawn (${spawn.x}, ${spawn.z}) is underwater`)
@@ -6764,7 +6718,7 @@ async function buildRoom(room, at) {
   // `batch.visible` and the beds are placed and stepped either way, so what the
   // trees see does not change when the rocks are switched off.
   await bootStep('rocks')
-  rocks = new Rocks(scene, height, waterSurfaces, layers, propTextures, { seed, ground: terrain, hollows: room.hollows, bank, bounds, keepOut: townPlan ? (x, z, r) => townsOccupyAt(townPlan.towns, x, z, r) || layers.clefts.occupiesAt(x, z, r) : null })
+  rocks = new Rocks(scene, height, waterSurfaces, layers, propTextures, { seed, ground: terrain, hollows: room.village ? null : plan.leafkin, bank, bounds, keepOut: townPlan ? (x, z, r) => townsOccupyAt(townPlan.towns, x, z, r) || layers.clefts.occupiesAt(x, z, r) : null })
   lighting.patch(rocks.material, { mode: 'vertex', cacheKey: 'v2-rock' })
   lighting.patch(rocks.cardMaterial, { mode: 'vertex', cacheKey: 'v2-rock-card', torchFlat: true })
   rocks.syncBands(layers)
@@ -6815,7 +6769,7 @@ async function buildRoom(room, at) {
   // the dead wood's and the card pool's meshes. Ahead of the trees, which keep
   // out of them, and the ferns, which grow thick in them.
   if (!room.village) {
-    roosts = new Roosts(scene, height, waterSurfaces, layers, { seed, rocks, deadwood, cards: litterCards, egg: await loadEggBank(), textures: propTextures, patch: (m, cacheKey) => lighting.patch(m, { mode: 'vertex', cacheKey }), ground: terrain })
+    roosts = new Roosts(scene, height, waterSurfaces, layers, { seed, spots: plan.roosts, rocks, deadwood, cards: litterCards, egg: await loadEggBank(), textures: propTextures, patch: (m, cacheKey) => lighting.patch(m, { mode: 'vertex', cacheKey }), ground: terrain })
     roosts.place(spawn.x, spawn.z)
     roosts.schedule(buildScheduler, { name: 'roosts', on: () => animalOn('dragons'), rank: 0 })
     console.log(`[v2] roosts ${roosts.stats.placed} with ${roosts.stats.eggs} eggs in ${roosts.placeMs.toFixed(1)} ms`)
@@ -6880,8 +6834,8 @@ async function buildRoom(room, at) {
     const patch = (m, cacheKey) => lighting.patch(m, { mode: 'vertex', cacheKey })
     signposts = new Signposts(scene, { signs: roadPlan.signs, names: townPlan.towns.map((t) => t.name), field: height, textures: propTextures, patch })
     signposts.update(spawn.x, spawn.z)
-    bridges = new Bridges(scene, { bridges: roadPlan.bridges, stone: await loadStoneBridge(), textures: propTextures, patch, water: waterSurfaces, cards: litterCards })
-    bridges.update(spawn)
+    if (roadPlan.bridges.length > 0) bridges = new Bridges(scene, { bridges: roadPlan.bridges, stone: await loadStoneBridge(), textures: propTextures, patch, water: waterSurfaces, cards: litterCards })
+    if (bridges) bridges.update(spawn)
     roadLines = buildRoadLines(roadPlan, townPlan.towns)
     roadLines.visible = questToggles.roadLines
     scene.add(roadLines)
@@ -7184,7 +7138,7 @@ async function buildRoom(room, at) {
   await bootStep('rowboats')
   // A village's pond is a puddle with no shoreline to moor on: `none` grows no
   // tile and photographs no card, which is a quarter second of GPU readback.
-  rowboats = new Rowboats(scene, height, waterSurfaces, { seed, bank: await banks.rowboats, none: !!room.village, bounds, cards: litterCards })
+  rowboats = new Rowboats(scene, height, waterSurfaces, { seed, bank: await banks.rowboats, none: !!room.village, moored: room.village ? [] : [plan.spawn.boat], bounds, cards: litterCards })
   for (const m of rowboats.materials) lighting.patch(m, { mode: 'vertex', cacheKey: 'v2-gen-prop' })
   rowboats.place(spawn.x, spawn.z)
   rowboats.bakeCards(renderer)
@@ -7289,7 +7243,7 @@ async function buildRoom(room, at) {
   petRoom = roomKey(room.id, room.village ? cameInBy : null)
   if (petsIn.has(petRoom)) { wildlife.restorePets(petsIn.get(petRoom), clock.seconds); petsIn.delete(petRoom) }
   wildlife.marks = (x, z) => {
-    const R = LABYRINTH.region
+    const R = LABYRINTH.seek
     const marks = [
       ...(townPlan ? townPlan.towns : []),
       ...(caveSites !== null ? caveSites.mouths : []),
@@ -7787,6 +7741,11 @@ function onDirty(rect) {
 function onRelief(next) {
   const want = normalizeRelief(next)
   if (sameRelief(want, relief)) return
+  if (room.id === 'overworld') {
+    panel.setRelief(relief)
+    panel.setError(ISLAND_IS_BAKED)
+    return
+  }
   relief = want
   localStorage.setItem(RELIEF_KEY, JSON.stringify(relief))
   // Two views of one value: the editor's relief zone and the world menu's
@@ -8008,45 +7967,17 @@ function onTool(name) {
   panel.syncSelection()
 }
 
+// What the editor cannot do: nothing it draws reaches the shipped world.
+const ISLAND_IS_BAKED = 'the island is generated: change src/v4 and run node scripts/bake-terrain-v4.mjs. Edits here last until the page reloads'
+
 async function onAction(name) {
   if (!editor || !panel) return
   panel.setError('')
   try {
-    if (name === 'save') {
-      // ONE SAVE BUTTON, TWO FILES. The terrain brush edits the import rather
-      // than the document (see height/sculpt.js), so a sculpted world is only
-      // half-saved by layers.json -- and a second button that has to be
-      // remembered is how an afternoon of sculpting gets lost to a reload.
-      // Written only when there is something to write: it is a megabyte of PNG.
-      //
-      // THE HEIGHTMAP GOES FIRST, and a failure to write it downloads it. The
-      // document has a localStorage tier behind it and the field has none, so
-      // between the two this is the one whose only other copy is a tab.
-      let sculpt = ''
-      if (editor.sculptor.dirty) {
-        try {
-          const h = await editor.sculptor.save()
-          sculpt = `, ${(h.bytes / 1024).toFixed(0)} kB to ${h.path}`
-        } catch (err) {
-          const f = await persist.exportHeightFile(editor.sculptor.heightmap)
-          throw new Error(
-            `${err.message} (downloaded ${f.name}, ${(f.bytes / 1024).toFixed(0)} kB -- ` +
-              'copy it over public/world/height.png if the retry does not work)'
-          )
-        }
-      }
-      const r = await persist.saveServer(layers)
-      panel.setError(`saved ${r.bytes} B to ${r.path}${sculpt}`)
-      // The dev server rebakes the far tiles from what was just written and answers when it is done.
-      if (room.id === 'overworld') terrain.loadFarTiles(FAR_TILES_URL, heightmap.toRaw())
-    } else if (name === 'load') {
-      const doc = await persist.loadServer()
-      if (!doc) throw new Error('no committed world/layers.json to load')
-      loadDoc(doc)
+    if (name === 'save' || name === 'load' || name === 'import') {
+      throw new Error(ISLAND_IS_BAKED)
     } else if (name === 'export') {
       persist.exportFile(layers)
-    } else if (name === 'import') {
-      loadDoc(await persist.importFile())
     } else if (name === 'undo') {
       editor.undo()
     } else if (name === 'redo') {
@@ -8059,25 +7990,6 @@ async function onAction(name) {
     panel.setError(err.message)
   }
   panel.syncSelection()
-}
-
-/**
- * Replace the whole document in place.
- *
- * `editor.loadDoc` restores INTO the live Layers rather than swapping in a new
- * instance, which is what makes this a one-liner: V2Height, WaterSurfaces and
- * Markers all hold that same object by reference and would otherwise every one
- * of them keep editing the document that was just replaced.
- * See restore.js.
- */
-function loadDoc(doc) {
-  editor.loadDoc(doc)
-  // A whole-document replacement is not a rect, so the terrain is told
-  // everything changed. This is the one call site where a full invalidation is
-  // correct rather than lazy.
-  terrain.setLayers(layers.serialize(), null)
-  waterSurfaces.rebuild()
-  markers.sync()
 }
 
 // --- input ------------------------------------------------------------------
@@ -10430,7 +10342,7 @@ function tick() {
     // The editor RECORDS what went wrong (a click that missed the ground, a
     // failed autosave) and the panel DISPLAYS what it is told; nothing joins the
     // two, so the host does. Only on change, so a message this file put up --
-    // "saved 710 B to public/world/layers.json" -- is not overwritten every
+    // "saved 710 B to reference/old-world/layers.json" -- is not overwritten every
     // quarter second by an empty string.
     if (editor && editor.error !== shownError) {
       shownError = editor.error

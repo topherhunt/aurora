@@ -8,6 +8,7 @@ import { GroundTint } from '../layers/ground.js'
 import { SEED } from '../config.js'
 import { FineJitter } from '../../v3/fine.js'
 import { TileStore } from '../../v3/tiles.js'
+import { WindowHeights } from '../../v4/window.js'
 
 // ---------------------------------------------------------------------------
 // The v2 terrain worker. Message plumbing only -- every line that computes
@@ -19,13 +20,13 @@ import { TileStore } from '../../v3/tiles.js'
 //
 // THE PROTOCOL. Fixed by the renderer side; terrain-v2.js codes against it too.
 //
-//   main -> worker   { type: 'init',   heightmap: { width, height, data, meta }, doc, relief, fine, tiles, epoch }
+//   main -> worker   { type: 'init',   heightmap: { width, height, data, meta }, doc, relief, fine, tiles, window, epoch }
 //                    { type: 'layers', doc, epoch }
 //                    { type: 'relief', relief, epoch }
 //                    { type: 'height', rect, data, epoch }
 //                    { type: 'tile',   key, data, epoch }
 //                    { type: 'untile', key }
-//                    { type: 'chunk',  key, epoch, ox, oz, size, res, cam, tin }   tin: a far tile's inserts, or null
+//                    { type: 'chunk',  key, epoch, ox, oz, size, res, cam, tin }   tin: a baked tile's packed points, or null
 //   worker -> main   { type: 'ready' }
 //                    { type: 'layered',  epoch, bakeMs }
 //                    { type: 'relieved', epoch, ms }
@@ -87,6 +88,7 @@ function onInit(msg) {
     tiles = new TileStore(msg.tiles)
     heightmap.attachTiles(tiles)
   }
+  if (msg.window) heightmap.attachTiles(new WindowHeights(msg.window))
   layers = Layers.deserialize(msg.doc)
   bakeSnow()
   // No seed in the message, deliberately: V2Height defaults it from a shared
@@ -101,9 +103,9 @@ function onInit(msg) {
   // an unknown key, so a protocol that has drifted takes the worker down at init
   // instead of meshing a world with one knob quietly missing.
   //
-  // `fine` is the third case: a v3 island's sub-texel jitter rungs, which are a
+  // `fine` is the third case: an island's sub-texel jitter rungs, which are a
   // continuation of the generator rather than a knob, so what travels is the
-  // descriptor and the object is rebuilt here. Null for the shipped world.
+  // descriptor and the object is rebuilt here. Null in a village.
   field = new V2Height({ heightmap, layers, relief: msg.relief, detail: msg.fine ? new FineJitter(msg.fine) : null })
   biome = new BiomeField({ seed: SEED, ground: field })
   // The biome class grid, when the world has one (v3 does, the shipped world does not); GroundTint validates it so a grid of the wrong size fails here, not as a wrongly coloured world.
@@ -244,6 +246,8 @@ self.onmessage = (e) => {
     if (!field) throw new Error('v2 terrain worker got a chunk request before init')
     const t0 = performance.now()
     const r = buildChunkV2(field, layers, msg, biome, ground, hearths)
+    const s = r.tin === null ? null : r.tin.surface
+    const tinBuffers = s === null ? [] : [s.xs, s.zs, s.hs, s.idx, s.start, s.tris, r.tin.rim, r.tin.heights].map((a) => a.buffer)
     // Transfer rather than copy: these buffers are the bulk of the per-chunk
     // cost and structured-cloning them would put that cost back on the main
     // thread, which is the one thing this worker exists to avoid.
@@ -268,7 +272,7 @@ self.onmessage = (e) => {
         tin: r.tin,
         ms: performance.now() - t0,
       },
-      [r.positions.buffer, r.normals.buffer, r.colors.buffer, r.stipple.buffer, r.stipFloor.buffer, r.forest.buffer, r.hearth.buffer, r.grain.buffer, r.road.buffer, r.indices.buffer]
+      [r.positions.buffer, r.normals.buffer, r.colors.buffer, r.stipple.buffer, r.stipFloor.buffer, r.forest.buffer, r.hearth.buffer, r.grain.buffer, r.road.buffer, r.indices.buffer, ...tinBuffers]
     )
     return
   }

@@ -190,7 +190,7 @@ export class Editor {
     // lake's water level, a snow-line delta, a carve depth -- is a fraction of
     // the world's VERTICAL extent, and v2 no longer knows that extent: the
     // coarse shape is an imported 8-bit JPEG carrying no metres, and its
-    // min/max are chosen at bake time and written into world/height.json. A
+    // min/max are chosen at bake time and written into reference/old-world/height.json. A
     // range hardcoded here would be right for exactly one bake and would then
     // put the top of the mountain outside a slider, silently, with no error to
     // notice. So the host must say, and there is no default to fall back to.
@@ -204,7 +204,7 @@ export class Editor {
       this.elevation = { min: height.minY, max: height.maxY }
     } else {
       throw new Error(
-        'Editor: no elevation range. Pass {elevation: {min, max}} from the loaded heightmap meta (world/height.json), or expose minY/maxY on V2Height. Hardcoding a range here would put half the mountain outside every slider the next time the heightmap is re-baked.'
+        'Editor: no elevation range. Pass {elevation: {min, max}} from the loaded heightmap meta (reference/old-world/height.json), or expose minY/maxY on V2Height. Hardcoding a range here would put half the mountain outside every slider the next time the heightmap is re-baked.'
       )
     }
 

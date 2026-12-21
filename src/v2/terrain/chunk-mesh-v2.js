@@ -3,7 +3,7 @@ import { Noise } from '../../sim/noise.js'
 import { CHUNK_VERTS, CHUNK_INDICES, CHUNK_RES, WORLD_SIZE, MAX_DEPTH } from '../config.js'
 import { forestKeepAt } from '../layers/forest.js'
 import { hearthGlowAt, hearthsReach, labyrinthGlowAt, labyrinthTorchesNear } from '../hearth-light.js'
-import { FAR_N, replayTile } from './tin.js'
+import { TinSurface, latticeOf, replayTile } from './tin.js'
 
 // ---- THE STIPPLE FRAME, one per vertex, read per FACE.
 //
@@ -134,6 +134,18 @@ export function restippleChunk(stipple, heights, stipFloor, ox, oz, size, res, c
       sv++
     }
   }
+}
+
+/** restippleChunk for a chunk drawn from a baked tile: its TinSurface, and `rim`, the surface vertex each skirt vertex copies. */
+export function restippleTin(stipple, { xs, zs, hs }, rim, stipFloor, ox, oz, cam) {
+  const V = xs.length
+  for (let vi = 0; vi < V; vi++) {
+    const wx = ox + xs[vi]
+    const wz = oz + zs[vi]
+    const k = stippleTilesPerM(Math.hypot(wx - cam.x, hs[vi] - cam.y, wz - cam.z))
+    writeStippleFrame(stipple, vi * 4, k, stipFloor[vi], wx, hs[vi], wz)
+  }
+  for (let n = 0; n < rim.length; n++) for (let c = 0; c < 4; c++) stipple[(V + n) * 4 + c] = stipple[rim[n] * 4 + c]
 }
 
 // ---------------------------------------------------------------------------
@@ -627,8 +639,8 @@ function shade(h, ny, snowLine, snowBand, dirt01, shore01, altLo, altSpan, wx, w
  *   the gates measure against. The shipped worker passes the real field.
  * @param ground GroundTint, or null for a world whose ground is grass everywhere; see layers/ground.js.
  * @param hearths town hearth flames `{x, y, z}` whose glow is baked per vertex, with `biome`'s labyrinth torches'; see v2/hearth-light.js.
- * @returns {{positions:Float32Array, normals:Float32Array, colors:Float32Array, stipple:Float32Array, stipFloor:Float32Array, forest:Float32Array, hearth:Float32Array, grain:Float32Array, road:Float32Array, indices:Uint16Array, minY:number, maxY:number, skirtDepth:number, culled:boolean, tin:{verts:number, surfTris:number, tris:number}|null}}
- *   `spec.tin` is a far tile's baked inserts (tin.js), drawn in place of the grid; `tin` in the result is then its surface vertex count, surface and drawn triangle counts, null for a grid chunk.
+ * @returns {{positions:Float32Array, normals:Float32Array, colors:Float32Array, stipple:Float32Array, stipFloor:Float32Array, forest:Float32Array, hearth:Float32Array, grain:Float32Array, road:Float32Array, indices:Uint16Array, minY:number, maxY:number, skirtDepth:number, culled:boolean, tin:{surface:TinSurface, rim:Uint16Array, heights:Float32Array, tris:number}|null}}
+ *   `spec.tin` is a baked tile's packed points (tin.js), drawn in place of the grid; `tin` in the result is then its surface, the surface vertex each skirt vertex copies, its heights on the grid (for the wireframe) and its drawn triangle count, null for a grid chunk.
  */
 export function buildChunkV2(field, layers, { ox, oz, size, res, cam, tin = null }, biome = null, ground = null, hearths = []) {
   if (!cam || !Number.isFinite(cam.x) || !Number.isFinite(cam.y) || !Number.isFinite(cam.z)) {
@@ -750,7 +762,7 @@ export function buildChunkV2(field, layers, { ox, oz, size, res, cam, tin = null
   const normals = new Float32Array(total * 3)
   const colors = new Float32Array(total * 3)
   const stipple = new Float32Array(total * 4)
-  const stipFloor = new Float32Array(vpr * vpr)
+  const stipFloor = new Float32Array(total)
   // The forest tint's weight, one float per vertex: the keep-probability
   // trees.js rolls against at this spot (layers/forest.js), from the same
   // fixed-band slope the colour classes on, so the ground reads as wood
@@ -881,7 +893,7 @@ export function buildChunkV2(field, layers, { ox, oz, size, res, cam, tin = null
     const plane = adx > 1 && adx >= adz ? 1 : adz > 1 ? 2 : 0
     stipple[vi * 4 + 3] = plane
     const floor = stippleFloor(field.slope01At(wx, wz))
-    if (tin === null) stipFloor[vi] = floor
+    stipFloor[vi] = floor
     writeStippleFrame(stipple, vi * 4, k, floor, wx, Math.fround(h), wz)
   }
 
@@ -933,9 +945,10 @@ export function buildChunkV2(field, layers, { ox, oz, size, res, cam, tin = null
   }
 
   if (tin !== null) {
-    // A baked far tile (tin.js): the replayed triangulation, heights at its lattice pitch, slopes at the grid's cell so it shades like the grid beside it. The slot is padded with copies of vertex 0 and (0, 0, 0) triangles.
-    const t = replayTile(tin)
-    const pitch = size / (FAR_N - 1)
+    // A baked tile (tin.js): its triangulation, heights at its lattice pitch, slopes at the grid's cell so it shades like the grid beside it. The slot is padded with copies of vertex 0 and (0, 0, 0) triangles.
+    const m = latticeOf(size) - 1
+    const t = replayTile(tin, m + 1)
+    const pitch = size / m
     const heightAtTin = touched ? (x, z) => field.heightAt(x, z, pitch) : (x, z) => field.baseAt(x, z, pitch)
     const V = t.px.length
     const north = [], south = [], west = [], east = []
@@ -947,9 +960,9 @@ export function buildChunkV2(field, layers, { ox, oz, size, res, cam, tin = null
       const dz = (heightAtCell(wx, wz + step) - heightAtCell(wx, wz - step)) / (2 * step)
       vertex(vi, lx, lz, heightAtTin(wx, wz), dx, dz)
       if (py === 0) north.push(vi)
-      if (py === FAR_N - 1) south.push(vi)
+      if (py === m) south.push(vi)
       if (px === 0) west.push(vi)
-      if (px === FAR_N - 1) east.push(vi)
+      if (px === m) east.push(vi)
     }
     north.sort((a, b) => t.px[a] - t.px[b])
     south.sort((a, b) => t.px[b] - t.px[a])
@@ -961,11 +974,21 @@ export function buildChunkV2(field, layers, { ox, oz, size, res, cam, tin = null
       indices[k++] = t.V[e + 2]
       indices[k++] = t.V[e + 1]
     }
-    const surfTris = k / 3
+    const idx = indices.slice(0, k)
+    const rim = Uint16Array.from([...north, ...south, ...west, ...east])
     const used = skirt([north, south, west, east], V)
-    if (used > CHUNK_VERTS || k > CHUNK_INDICES) throw new Error(`buildChunkV2: a far tile of ${V} vertices needs ${used} vertices and ${k / 3} triangles, the slot holds ${CHUNK_VERTS} and ${CHUNK_INDICES / 3}`)
+    if (used > CHUNK_VERTS || k > CHUNK_INDICES) throw new Error(`buildChunkV2: a baked tile of ${V} vertices needs ${used} vertices and ${k / 3} triangles, the slot holds ${CHUNK_VERTS} and ${CHUNK_INDICES / 3}`)
     for (let vi = used; vi < CHUNK_VERTS; vi++) copyVertex(vi, 0, 0)
-    return { positions, normals, colors, stipple, stipFloor, forest, hearth, grain, road, indices, minY, maxY, skirtDepth, culled: !touched, tin: { verts: V, surfTris, tris: k / 3 } }
+    const xs = new Float32Array(V), zs = new Float32Array(V), hs = new Float32Array(V)
+    for (let i = 0; i < V; i++) {
+      xs[i] = positions[i * 3]
+      hs[i] = positions[i * 3 + 1]
+      zs[i] = positions[i * 3 + 2]
+    }
+    const surface = TinSurface.of(xs, zs, hs, idx, size)
+    const heights = new Float32Array(innerCount)
+    for (let j = 0; j <= res; j++) for (let i = 0; i <= res; i++) heights[j * vpr + i] = surface.at(i * step, j * step)
+    return { positions, normals, colors, stipple, stipFloor, forest, hearth, grain, road, indices, minY, maxY, skirtDepth, culled: !touched, tin: { surface, rim, heights, tris: k / 3 } }
   }
 
   // One extra ring on every side, sampled at THE SAME cell as the interior. Two

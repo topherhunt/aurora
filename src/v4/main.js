@@ -2,8 +2,6 @@
 import THREE from '../three-instance.js'
 import { VRButton } from 'three/addons/webxr/VRButton.js'
 import { WORLD_SIZE } from '../v2/config.js'
-import { Heightmap } from '../v2/height/heightmap.js'
-import { V2Height } from '../v2/height/field.js'
 import { RELIEF_DEFAULTS } from '../v2/height/relief.js'
 import { Layers } from '../v2/layers/layers.js'
 import { lakeLevelOf } from '../v2/layers/water-bodies.js'
@@ -17,15 +15,12 @@ import { Input } from '../input.js'
 import { Player, LOCOMOTION } from '../player.js'
 import { buildTextureArray, loadImageLayers } from '../textures.js'
 import { setPropClock } from '../material.js'
-import { FineJitter } from '../v3/fine.js'
 import { Pines } from '../v3/pines.js'
-import { TileStore } from '../v3/tiles.js'
 import { BAKE_DIR, loadIsland, loadStages } from './bake.js'
 import { docOf } from './doc.js'
 import { Graph, MARKS, outline } from './graph.js'
-import { CELL } from './grid.js'
 import { snowLine } from './waters.js'
-import { WindowPager, baseRaw, fineOf } from './window.js'
+import { islandHeight, openIsland } from './world.js'
 
 // What the buttons show, each adding to the one before: which of the generator's heights, and what of the plan is drawn on them.
 const LAYERS = [
@@ -101,24 +96,20 @@ const generated = (seed) => new Promise((resolve, reject) => {
 })
 
 function build() {
-  const h = island.heights[layer.stage], plan = island.plan, fine = fineOf(plan)
-  const heightmap = Heightmap.fromRaw(baseRaw({ h, sea: island.sea })), store = new TileStore({ cell: CELL })
-  heightmap.attachTiles(store) // before V2Height, which takes a view of the map that carries the tiles with it
+  const h = island.heights[layer.stage], plan = island.plan, open = openIsland({ plan, h, sea: island.sea }), { heightmap, fine, window: heights } = open
   const layers = Layers.deserialize(docOf(plan, { lakes: !!layer.lakes, snow: !!layer.snow, ways: !!layer.ways }))
-  height = new V2Height({ heightmap, layers, seed: plan.seed, relief: RELIEF_DEFAULTS, detail: new FineJitter(fine) })
+  height = islandHeight(open, layers)
   lakeAt = lakeLevelOf(layers)
-  const terrain = new TerrainV2(scene, { heightmapRaw: heightmap.toRaw(), doc: layers.serialize(), relief: RELIEF_DEFAULTS, fine, workers: 2, axis: true, atlas, ground: GREEN, tiles: { cell: CELL } })
-  const pager = new WindowPager({ h, store, baseTexel: heightmap.texelSize, terrain })
+  const terrain = new TerrainV2(scene, { heightmapRaw: heightmap.toRaw(), doc: layers.serialize(), relief: RELIEF_DEFAULTS, fine, workers: 2, axis: true, atlas, ground: GREEN, window: heights })
   lighting.patch(terrain.material, { mode: 'fragment', cacheKey: 'v2-terrain-shadow-axis', worldPosVarying: 'vWorldPos' })
   const surfaces = new WaterSurfaces({ water, layers, field: height })
   surfaces.rebuild()
-  world = { terrain, pager, surfaces }
+  world = { terrain, surfaces }
 }
 
 function drop() {
   if (world === null) return
   world.surfaces.dispose()
-  world.pager.dispose()
   world.terrain.dispose()
   world = null
 }
@@ -327,7 +318,6 @@ renderer.setAnimationLoop(() => {
   if (near !== camera.near) { camera.near = near; camera.updateProjectionMatrix() }
   sky.update(head, state)
   LOD.triDeg = $('fine').checked && !renderer.xr.isPresenting ? MIN_TRI_DEG : COARSE
-  world.pager.update(head.x, head.z) // before the terrain picks what to mesh
   world.terrain.update({ x: head.x, y: head.y, z: head.z, yaw: player.headYaw() }) // not look.yaw, which is half a turn off and would put the fine ground behind her
   world.surfaces.updateLod(head.x, head.z, world.terrain) // after it
   setPropClock(now / 1000)

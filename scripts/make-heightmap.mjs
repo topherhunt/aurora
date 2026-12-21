@@ -3,7 +3,7 @@
 //   node scripts/make-heightmap.mjs [--minY m] [--maxY m] [--size n]
 //   node scripts/make-heightmap.mjs --survey        # the vertical-range table
 //
-// Writes public/world/height.png + public/world/height.json.
+// Writes reference/old-world/height.png + reference/old-world/height.json.
 //
 // The source is the ONE authored input to v2's world. §18 makes the coarse shape
 // something a human moves rather than something a seed decides, and this script
@@ -34,7 +34,7 @@ import { encodePng, readPng } from '../src/v2/height/png.js'
 import { WORLD_SIZE, WORLD_HALF } from '../src/v2/config.js'
 
 export const SOURCE_JPG = fileURLToPath(new URL('../reference/skyrim-height-map.jpg', import.meta.url))
-const OUT_DIR = new URL('../public/world/', import.meta.url)
+const OUT_DIR = new URL('../reference/old-world/', import.meta.url)
 const PNG_PATH = new URL('height.png', OUT_DIR)
 const JSON_PATH = new URL('height.json', OUT_DIR)
 
@@ -135,9 +135,9 @@ export const SRC_H = 873
 //
 // Raising it is a one-flag experiment: this constant is the only thing that has
 // to move, because the PNG stores normalised levels and every metre in v2 is
-// recovered through minY/maxY in world/height.json. What does NOT follow it is
+// recovered through minY/maxY in reference/old-world/height.json. What does NOT follow it is
 // the authored content -- snow base, snow point deltas, lake and spline
-// elevations are metres in public/world/layers.json and a rebake leaves them
+// elevations are metres in reference/old-world/layers.json and a rebake leaves them
 // where they were, at the wrong height on the new ground. Run
 // `node scripts/rescale-world.mjs <factor>` over the document in the same pass.
 export const MIN_Y = 0
@@ -162,7 +162,7 @@ export const MAX_Y = 900
 // boot is not, and a boulder scaled by the same 3 is a boulder in the wrong
 // world.
 //
-// So the ratio travels with the bake, in world/height.json, and V2Height divides
+// So the ratio travels with the bake, in reference/old-world/height.json, and V2Height divides
 // the calibrated amplitude by it. See calibrateRough in src/v2/height/detail.js.
 // An import with no `exaggeration` in its meta reads as 1, which is the only
 // honest reading of an image that never said it was stretched.
@@ -787,7 +787,7 @@ async function main(argv) {
     const prev = JSON.parse(readFileSync(JSON_PATH, 'utf8'))
     if (prev.sculpted) {
       throw new Error(
-        'make-heightmap: public/world/height.png has been sculpted in the v2 editor and re-baking would discard those edits.\n' +
+        'make-heightmap: reference/old-world/height.png has been sculpted in the v2 editor and re-baking would discard those edits.\n' +
           '  Copy it somewhere first if you want them, then re-run with --force.'
       )
     }

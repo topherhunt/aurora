@@ -1,24 +1,18 @@
-// The overworld's human towns (DESIGN.md §32): where they stand and how each is laid out. Three-free, and a pure function of the heightmap, the authored layers and the seed, so every netplay client builds the same towns and the node gate can hold them to their rules.
+// The overworld's human towns (DESIGN.md §32): how each is laid out round its given site. Three-free, and a pure function of the sites, the ground, the authored layers and the seed, so every netplay client builds the same towns and the node gate can hold them to their rules.
 //
-// Everything on the ground is a generated road (doc.js isGenerated): the clearing is concentric rings, each door has a winding path, and 1-2 main roads run out from the clearing. The road machinery then flattens, paints and keeps the scatters off all of it with no town-specific code. Buildings stand on the unflattened ground: the plan's floor goes at the highest corner and its plinth down past the lowest.
+// Everything on the ground is a generated road (doc.js isGenerated): the clearing is concentric rings, each door has a winding path, and the world's roads run in to the clearing. The road machinery then flattens, paints and keeps the scatters off all of it with no town-specific code. Buildings stand on the unflattened ground: the plan's floor goes at the highest corner and its plinth down past the lowest.
 import { planBuilding, KINDS } from '../../buildings/plan.js'
 import { mulberry32, smoothstep } from '../../sim/mathx.js'
 import { hash32 } from '../../sim/score.js'
-import { WORLD_HALF } from '../config.js'
 import { TRADES, fieldOutline, fieldRows, castFolk } from './trades.js'
-import { DEFAULT_ROAD_FEATHER } from './paths.js'
-import { townBearings } from './town-links.js'
+import { DEFAULT_ROAD_FEATHER, unshared } from './paths.js'
 
 export const TOWN = {
-  // About one town per `tile`, the best-scoring site in each, then the best remaining below the snow up to `target`. A site above the snow is kept with chance `snowKeep`. Score: water within `water` metres (times `waterWeight`: flat sites by water are rare on this map), a cliff (ground ramping through the `cliff.slope` range) within `cliff.r`, a sunk valley, less unevenness.
-  site: { grid: 40, slope: 0.2, flatR: 50, flatMax: 12, valleyR: 400, disc: 45, spacing: 512, tile: 1000, target: 64, snowKeep: 0.35, edge: 300, keepClear: 150, water: [30, 60, 100, 150, 220], waterWeight: 1.5, cliff: { r: [60, 120, 180], slope: [1.2, 2.4] } },
-  // The import mirror-extends the source past |z| = 3492 (config.js), so towns keep to the real map.
-  realZ: 3492,
   count: [8, 25],
   clearing: { r: 5, rings: [1.5, 4], width: 3 },
-  // `waves`: the meander's sines as [shortest, longest wavelength, amplitude per wavelength squared, amplitude cap]; the square keeps every bend's radius over about 1 / (4 pi^2 k).
-  road: { width: 2, step: 6, reach: 170, grade: 0.22, past: 12, apart: 60, waves: [[40, 80, 0.0008, 5], [90, 180, 0.0008, 8]] },
-  // A building's rank is its radius plus `cost` per metre of door path, so a door near an existing path beats one nearer the centre with a long walk to it.
+  // `reach`: metres of each road from the centre the layout may build along; the town keeps it as its own to `past` m beyond the last building.
+  road: { width: 2, reach: 170, past: 12 },
+  // A building's rank is its radius plus `cost` per metre of door path, so a door near an existing path beats one nearer the centre with a long walk to it. `waves`: the meander's sines as [shortest, longest wavelength, amplitude per wavelength squared, amplitude cap]; the square keeps every bend's radius over about 1 / (4 pi^2 k).
   path: { width: 0.8, max: 24, step: 2, cost: 1.5, waves: [[8, 16, 0.002, 0.5], [18, 36, 0.002, 1.8]] },
   // Metres between building footprints: base plus per-metre growth past the clearing edge, so the centre packs and the outskirts spread.
   gap: [1.2, 0.08],
@@ -27,6 +21,10 @@ export const TOWN = {
   // The most treads a door's steps may take down to the ground, each TREAD deep and RISER high (parts.js steps); the plan's box reserves room for them.
   stepsMax: 4,
   tries: 90,
+  // Layouts rolled for a town before its site is given up on, where the ground leaves a layout short of the fewest buildings.
+  rolls: 40,
+  // Of the layouts with enough buildings, how many are weighed for one with both a smithy and a farm before the first with the most of them stands.
+  picks: 12,
   // Hitching rails, `count` a town: along a house front beside its door, `out` m past its box, the first tether `first` m to one side of the door and the rest `spacing` apart. A strider's origin stands `stand` m past the rail facing it, its rump `rump` m further and its flank `half` m to each side. The ground under one may fall `rise` m.
   posts: { count: 3, tethers: 3, out: 1.2, first: 3.0, spacing: 3.1, stand: 1.5, rump: 1.8, half: 1.2, rise: 0.8, apart: 12 },
 }
@@ -46,91 +44,10 @@ const ROOFS_BY_PRESTIGE = ['thatch', 'shake', 'pantile', 'slate']
 const SWELL_MIN = 0.8
 // paths.js DEFAULT_ROAD_FEATHER, which the clearing's rings take.
 const RING_FEATHER = 8
+// The doors' paths' and the world's trails' (trails.js TRAIL).
+const PATH_FEATHER = 3
 export const TREAD = 0.3
 export const RISER = 0.19
-
-// Siting candidates, best first: dry, on ground flat across flatR, clear of rivers and roads across disc, scored as TOWN.site says. `snow` marks one above the snow line.
-function candidates(ground, layers, keepClear) {
-  const S = TOWN.site
-  const snowBase = layers.snow.base
-  const wetAt = (x, z, h) => {
-    const level = layers.waterLevelAt(x, z)
-    return level !== null && h < level
-  }
-  const dry = (x, z, h) => {
-    const level = layers.waterLevelAt(x, z)
-    return level === null || h > level + 3
-  }
-  const slopeAt = (x, z) => Math.hypot(ground(x + 4, z) - ground(x - 4, z), ground(x, z + 4) - ground(x, z - 4)) / 8
-  const out = []
-  const zMax = TOWN.realZ - S.edge
-  const xMax = WORLD_HALF - S.edge
-  for (let z = -zMax; z <= zMax; z += S.grid) {
-    for (let x = -xMax; x <= xMax; x += S.grid) {
-      const h0 = ground(x, z)
-      if (!dry(x, z, h0)) continue
-      if (Math.hypot(ground(x + 8, z) - ground(x - 8, z), ground(x, z + 8) - ground(x, z - 8)) / 16 > S.slope) continue
-      if (keepClear.some((k) => Math.hypot(x - k.x, z - k.z) < k.r + S.keepClear)) continue
-      let lo = h0
-      let hi = h0
-      for (let dz = -S.flatR; dz <= S.flatR; dz += 20) {
-        for (let dx = -S.flatR; dx <= S.flatR; dx += 20) {
-          if (dx * dx + dz * dz > S.flatR * S.flatR) continue
-          const h = ground(x + dx, z + dz)
-          if (h < lo) lo = h
-          if (h > hi) hi = h
-        }
-      }
-      if (hi - lo > S.flatMax) continue
-      // The grid barely touches the rim, where a valley's walls start.
-      for (let k = 0; k < 24; k++) {
-        const h = ground(x + Math.cos((k / 24) * Math.PI * 2) * S.flatR, z + Math.sin((k / 24) * Math.PI * 2) * S.flatR)
-        if (h < lo) lo = h
-        if (h > hi) hi = h
-      }
-      const range = hi - lo
-      if (range > S.flatMax) continue
-      let clear = true
-      for (let k = 0; k < 12 && clear; k++) {
-        const a = (k / 12) * Math.PI * 2
-        for (const r of [0, S.disc / 2, S.disc]) {
-          const px = x + Math.cos(a) * r
-          const pz = z + Math.sin(a) * r
-          const h = ground(px, pz)
-          const river = layers.paths.nearest(px, pz, 'river')
-          const road = layers.paths.nearest(px, pz, 'road')
-          if (!dry(px, pz, h) || (river !== null && river.dist < river.halfWidth * 3 + 10) || (road !== null && road.dist < road.halfWidth + 10)) {
-            clear = false
-            break
-          }
-        }
-      }
-      if (!clear) continue
-      let ring = 0
-      for (let k = 0; k < 16; k++) {
-        const a = (k / 16) * Math.PI * 2
-        ring += ground(x + Math.cos(a) * S.valleyR, z + Math.sin(a) * S.valleyR)
-      }
-      const valley = Math.min(Math.max(ring / 16 - h0, 0), 60) / 60
-      let water = 0
-      for (const r of S.water) {
-        for (let k = 0; k < 12 && water === 0; k++) {
-          const px = x + Math.cos((k / 12) * Math.PI * 2) * r
-          const pz = z + Math.sin((k / 12) * Math.PI * 2) * r
-          if (wetAt(px, pz, ground(px, pz))) water = 1 - (0.5 * r) / S.water.at(-1)
-        }
-        if (water > 0) break
-      }
-      let steep = 0
-      for (const r of S.cliff.r) {
-        for (let k = 0; k < 12; k++) steep = Math.max(steep, slopeAt(x + Math.cos((k / 12) * Math.PI * 2) * r, z + Math.sin((k / 12) * Math.PI * 2) * r))
-      }
-      const cliff = Math.min(1, Math.max(0, (steep - S.cliff.slope[0]) / (S.cliff.slope[1] - S.cliff.slope[0])))
-      out.push({ x, z, snow: h0 > snowBase, score: water * S.waterWeight + cliff + valley * 0.5 - range / 8 })
-    }
-  }
-  return out.sort((a, b) => b.score - a.score || a.x - b.x || a.z - b.z)
-}
 
 // --- geometry: oriented boxes in the XZ plane --------------------------------
 // A box is { x, z, c, s, hx, hz }: centre, cos/sin of yaw, half extents on its local X and Z. Local +Z maps to world (s, c), the three.js rotation.y convention.
@@ -285,21 +202,25 @@ function planBox(plan) {
   return [x0 - o, x1 + o, z0 - o, front]
 }
 
-function layoutTown(site, index, all, ctx) {
-  // Heights come from the live surface, so a building's plinth and the ways meet the ground as drawn.
-  const { surface: ground, layers, seed } = ctx
-  const rand = mulberry32(hash32(seed, 7717, Math.round(site.x), Math.round(site.z)))
+/** The height a town's clearing at (cx, cz) is laid at: the mean of the ground round it. */
+export function clearingY(ground, cx, cz) {
+  let y = 0
+  for (let k = 0; k < 16; k++) {
+    const a = (k / 16) * Math.PI * 2
+    y += ground(cx + Math.cos(a) * TOWN.clearing.r * 0.7, cz + Math.sin(a) * TOWN.clearing.r * 0.7)
+  }
+  return y / 16
+}
+
+// `ground` is the live surface, so a building's plinth and the ways meet the ground as drawn.
+function layoutTown(site, index, roll, { surface: ground, layers, seed }) {
+  const rand = mulberry32(hash32(seed, 7717, Math.round(site.x), Math.round(site.z), roll))
   const id = `town${index}`
   const cx = site.x
   const cz = site.z
   const C = TOWN.clearing
   const ringEdge = C.rings.at(-1) + C.width / 2 / SWELL_MIN
-  let yC = 0
-  for (let k = 0; k < 16; k++) {
-    const a = (k / 16) * Math.PI * 2
-    yC += ground(cx + Math.cos(a) * C.r * 0.7, cz + Math.sin(a) * C.r * 0.7)
-  }
-  yC /= 16
+  const yC = clearingY(ground, cx, cz)
 
   const wet = (x, z, h) => {
     const level = layers.waterLevelAt(x, z)
@@ -308,46 +229,8 @@ function layoutTown(site, index, all, ctx) {
     return river !== null && river.dist < river.halfWidth * 3 + 4
   }
 
-  // Main roads: one along each bearing the town's links leave on (town-links.js townBearings), else one toward the nearest other town, else a random one.
   const R = TOWN.road
-  const nearest = all.filter((o) => o !== site).sort((a, b) => Math.hypot(a.x - cx, a.z - cz) - Math.hypot(b.x - cx, b.z - cz))[0]
-  const bearings = site.bearings.length > 0 ? site.bearings : [nearest ? Math.atan2(nearest.z - cz, nearest.x - cx) : rand() * Math.PI * 2]
-  // A road runs out until the ground turns wet, steep or meets an authored road; the bearing swings up to 60 degrees either way to find one that gets clear of the town.
-  const growRoad = (bearing) => {
-    const wave = meander(rand, R.waves)
-    const pts = [[cx + Math.cos(bearing) * C.r * 0.6, yC, cz + Math.sin(bearing) * C.r * 0.6], [cx + Math.cos(bearing) * (C.r + 2), yC, cz + Math.sin(bearing) * (C.r + 2)]]
-    let heading = bearing
-    let px = pts[1][0]
-    let pz = pts[1][2]
-    let py = yC
-    for (let d = C.r + 2 + R.step; d <= R.reach; d += R.step) {
-      heading += (rand() - 0.5) * 0.18
-      const nx = px + Math.cos(heading) * R.step
-      const nz = pz + Math.sin(heading) * R.step
-      const side = wave(d) * Math.min(1, (d - C.r) / 30)
-      const wx = nx - Math.sin(heading) * side
-      const wz = nz + Math.cos(heading) * side
-      const wy = ground(wx, wz)
-      if (wet(wx, wz, wy) || Math.abs(wy - py) / R.step > R.grade) break
-      const authored = layers.paths.nearest(wx, wz, 'road')
-      if (authored !== null && authored.dist < authored.halfWidth + R.width + 4) break
-      pts.push([wx, wy, wz])
-      px = nx
-      pz = nz
-      py = wy
-    }
-    return pts
-  }
-  const roads = []
-  for (const bearing of bearings) {
-    let best = null
-    for (const swing of [0, 0.35, -0.35, 0.7, -0.7, 1.05, -1.05]) {
-      const pts = growRoad(bearing + swing)
-      if (best === null || pts.length > best.length) best = pts
-      if (pts.length * R.step >= R.reach * 0.6) break
-    }
-    roads.push(best)
-  }
+  const roads = site.arms.map((a) => a.pts)
 
   // The network a door's path may end on: the clearing's edge, the roads, and the paths laid so far (away from their own door end).
   const paths = []
@@ -392,6 +275,11 @@ function layoutTown(site, index, all, ctx) {
         if (segmentHitsBox(box, pts[i - 1][0], pts[i - 1][2], pts[i][0], pts[i][2], R.width / 2 / SWELL_MIN + 1.5)) return false
       }
     }
+    for (const pts of site.trails) {
+      for (let i = 1; i < pts.length; i++) {
+        if (segmentHitsBox(box, pts[i - 1][0], pts[i - 1][2], pts[i][0], pts[i][2], TOWN.path.width / 2 / SWELL_MIN + 1.5)) return false
+      }
+    }
     for (const p of paths) {
       for (let i = 1; i < p.pts.length; i++) {
         if (segmentHitsBox(box, p.pts[i - 1][0], p.pts[i - 1][2], p.pts[i][0], p.pts[i][2], TOWN.path.width / 2 / SWELL_MIN + 0.6)) return false
@@ -400,15 +288,15 @@ function layoutTown(site, index, all, ctx) {
     return true
   }
 
-  // The ground under local rectangle [x0, x1] x [z0, z1] of a frame at (x, z, yaw), a 3 x 3 grid of it: its highest, its fall, and whether any is wet.
-  const footing = (x, z, yaw, x0, x1, z0, z1) => {
+  // The ground under local rectangle [x0, x1] x [z0, z1] of a frame at (x, z, yaw), a 3 x 3 grid of it read through `at`: its highest, its fall, and whether any is wet.
+  const footing = (x, z, yaw, x0, x1, z0, z1, at = ground) => {
     let top = -Infinity
     let low = Infinity
     let isWet = false
     for (const lx of [x0, (x0 + x1) / 2, x1]) {
       for (const lz of [z0, (z0 + z1) / 2, z1]) {
         const [wx, wz] = toWorld(x, z, yaw, lx, lz)
-        const h = ground(wx, wz)
+        const h = at(wx, wz)
         if (wet(wx, wz, h)) isWet = true
         top = Math.max(top, h)
         low = Math.min(low, h)
@@ -416,26 +304,33 @@ function layoutTown(site, index, all, ctx) {
     }
     return { top, fall: top - low, wet: isWet }
   }
-  // The highest and lowest ground under the same rectangle once seated. The ground's detail moves tens of centimetres between the 3 x 3 the candidates read, so the seat is read every metre; the clearing's rings and the main roads will blend the ground toward their own height over their feather (paths.js smoothRoads), at the widest swell. A road climbing past a house lifts the ground under its wall otherwise.
-  const seat = (x, z, yaw, x0, x1, z0, z1) => {
+  // The ground as the clearing's rings will leave it, eased toward their height over their feather.
+  const cleared = (x, z) => {
+    const h = ground(x, z)
+    return yC + (h - yC) * smoothstep(0, 1, (Math.hypot(x - cx, z - cz) - ringEdge) / RING_FEATHER)
+  }
+  // The highest and lowest ground under the same rectangle once seated: `at` as footing's, and the ground the roads will leave. The ground's detail moves tens of centimetres between the 3 x 3 the candidates read, so the seat is read every metre; the clearing's rings, the main roads and the trails will blend the ground toward their own height over their feather (paths.js smoothRoads), at the widest swell. A road climbing past a house lifts the ground under its wall otherwise.
+  const seat = (x, z, yaw, x0, x1, z0, z1, at = ground) => {
     let hi = -Infinity
     let lo = Infinity
-    const hw = R.width / 2 / SWELL_MIN
     for (let lx = x0; lx <= x1 + 0.01; lx += (x1 - x0) / Math.ceil(x1 - x0)) {
       for (let lz = z0; lz <= z1 + 0.01; lz += (z1 - z0) / Math.ceil(z1 - z0)) {
         const [wx, wz] = toWorld(x, z, yaw, lx, lz)
-        const h = ground(wx, wz)
-        const g = yC + (h - yC) * smoothstep(0, 1, (Math.hypot(wx - cx, wz - cz) - ringEdge) / RING_FEATHER)
+        const h = at(wx, wz)
+        const g = cleared(wx, wz)
         hi = Math.max(hi, h, g)
         lo = Math.min(lo, h, g)
-        for (const pts of roads) {
-          for (let i = 1; i < pts.length; i++) {
-            const [, , t, d] = nearestOnSegment(pts[i - 1][0], pts[i - 1][2], pts[i][0], pts[i][2], wx, wz)
-            if (d >= hw + DEFAULT_ROAD_FEATHER) continue
-            const y = pts[i - 1][1] + (pts[i][1] - pts[i - 1][1]) * t
-            const r = y + (h - y) * smoothstep(0, 1, (d - hw) / DEFAULT_ROAD_FEATHER)
-            hi = Math.max(hi, r)
-            lo = Math.min(lo, r)
+        for (const [ways, width, feather] of [[roads, R.width, DEFAULT_ROAD_FEATHER], [[...site.trails, ...paths.map((p) => p.pts)], TOWN.path.width, PATH_FEATHER]]) {
+          const hw = width / 2 / SWELL_MIN
+          for (const pts of ways) {
+            for (let i = 1; i < pts.length; i++) {
+              const [, , t, d] = nearestOnSegment(pts[i - 1][0], pts[i - 1][2], pts[i][0], pts[i][2], wx, wz)
+              if (d >= hw + feather) continue
+              const y = pts[i - 1][1] + (pts[i][1] - pts[i - 1][1]) * t
+              const r = y + (h - y) * smoothstep(0, 1, (d - hw) / feather)
+              hi = Math.max(hi, r)
+              lo = Math.min(lo, r)
+            }
           }
         }
       }
@@ -457,7 +352,7 @@ function layoutTown(site, index, all, ctx) {
   const taken = () => [...buildings, ...works]
   let rMax = C.r
 
-  // The smithy: open to the clearing, its front a step past the clearing's edge, on dry ground falling at most smithy.range.
+  // The smithy: open to the clearing, its front a step past the clearing's edge, on dry ground falling at most smithy.range once the clearing has eased it.
   const SM = TRADES.smithy
   {
     const hx = SM.w / 2 + SM.over
@@ -471,13 +366,13 @@ function layoutTown(site, index, all, ctx) {
       const yaw = Math.atan2(cx - x, cz - z)
       const box = frameBox(x, z, yaw, -hx, hx, -hz, hz)
       if (!clearOfWays(box)) continue
-      const f = footing(x, z, yaw, -hx, hx, -hz, hz)
+      const f = footing(x, z, yaw, -hx, hx, -hz, hz, cleared)
       const rank = f.fall + rand() * 0.2
       if (f.wet || f.fall > SM.range || (best !== null && rank >= best.rank)) continue
       best = { rank, x, z, yaw, box, r }
     }
     if (best !== null) {
-      const [hi, lo] = seat(best.x, best.z, best.yaw, -hx, hx, -hz, hz)
+      const [hi, lo] = seat(best.x, best.z, best.yaw, -hx, hx, -hz, hz, cleared)
       works.push({ kind: 'smithy', id: `${id}-smithy`, x: best.x, z: best.z, y: hi, yaw: best.yaw, box: best.box, plinth: lo - hi - 0.3, anvils: rand() < 0.5 ? 1 : 2, sign: 'anvil' })
       rMax = Math.max(rMax, best.r)
     }
@@ -677,15 +572,28 @@ function layoutTown(site, index, all, ctx) {
     }
   }
 
-  // Each road stops at the outskirts: past its last point within the town's building radius plus road.past.
+  // Each road is the town's as far as the outskirts: past its last point within the town's building radius plus road.past. One forking off another beyond there is not the town's.
   const reach = rMax + R.past
-  for (const pts of roads) {
+  roads.length = 0
+  for (const arm of site.arms) {
+    const { pts, parent } = arm
+    if (parent !== null && (parent.stub < 0 || !parent.pts.includes(pts[0]))) { arm.stub = -1; continue }
     let keep = 2
     while (keep < pts.length && Math.hypot(pts[keep][0] - cx, pts[keep][2] - cz) <= reach) keep++
     pts.length = Math.min(pts.length, keep + 1)
+    arm.stub = roads.push(pts) - 1
   }
 
-  const posts = planPosts({ cx, cz, clearingR: C.r, buildings, works, roads, paths, ground, wet })
+  // The floors under a roof seated again over the door paths, laid since, which bank the ground up beside them.
+  for (const w of works) {
+    if (w.kind !== 'smithy' && w.kind !== 'shed') continue
+    const { w: wide, d: deep, over = 0 } = TRADES[w.kind]
+    const [hi, lo] = seat(w.x, w.z, w.yaw, -wide / 2 - over, wide / 2 + over, -deep / 2 - over, deep / 2 + over)
+    w.plinth = Math.min(w.y + w.plinth, lo - 0.3) - Math.max(w.y, hi)
+    w.y = Math.max(w.y, hi)
+  }
+
+  const posts = planPosts({ cx, cz, clearingR: C.r, buildings, works, roads: [...roads, ...site.trails], paths, ground, wet })
 
   const records = []
   C.rings.forEach((rr, j) => {
@@ -698,9 +606,9 @@ function layoutTown(site, index, all, ctx) {
     records.push({ id: `${id}-ring${j}`, pts })
   })
   roads.forEach((pts, j) => records.push({ id: `${id}-road${j}`, pts: pts.map(([x, y, z]) => [x, y, z, R.width]) }))
-  paths.forEach((p) => records.push({ id: p.id, feather: 3, pts: p.pts.map(([x, y, z]) => [x, y, z, TOWN.path.width]) }))
+  paths.forEach((p) => records.push({ id: p.id, feather: PATH_FEATHER, pts: p.pts.map(([x, y, z]) => [x, y, z, TOWN.path.width]) }))
 
-  return { id, x: cx, z: cz, y: yC, clearingR: C.r, radius: rMax + 10, buildings, works, folk, roads, paths, posts, records }
+  return { id, x: cx, z: cz, y: yC, clearingR: C.r, radius: rMax + 10, buildings, works, folk, roads: roads.map(unshared), paths, posts, records }
 }
 
 // Whether (x, z) is within `pad` (plus a metre) of a building's, work's or hitching post's box: what keeps the trees and rocks out of them. The clearing and paths are roads, which they keep off already.
@@ -720,32 +628,29 @@ export function townsOccupyAt(towns, x, z, pad) {
   return false
 }
 
-// `ground` is the raw heightmap (Heightmap.sample), which the siting reads; `surface` is the live field before the towns' own roads (V2Height.heightAt with the authored layers), which the layout seats buildings and ways on. Both are the same on every client. `keepClear` is [{x, z, r}] the towns stay TOWN.site.keepClear metres further from (the spawn). Returns { towns, records }, the records ready for Layers.addGenerated.
-export function planTowns({ ground, surface, layers, seed, keepClear = [] }) {
-  const S = TOWN.site
-  const cands = candidates(ground, layers, keepClear)
-  const sites = []
-  const spaced = (c) => sites.every((s) => Math.hypot(s.x - c.x, s.z - c.z) >= S.spacing)
-  // Each tile's best, in score order (the candidates come sorted, so a tile's first is its best).
-  const tiles = new Map()
-  for (const c of cands) {
-    const key = `${Math.floor(c.x / S.tile)},${Math.floor(c.z / S.tile)}`
-    if (!tiles.has(key)) tiles.set(key, c)
-  }
-  for (const c of tiles.values()) {
-    if (c.snow && mulberry32(hash32(seed, 9431, c.x, c.z))() >= S.snowKeep) continue
-    if (spaced(c)) sites.push(c)
-  }
-  for (const c of cands) {
-    if (sites.length >= S.target) break
-    if (!c.snow && spaced(c)) sites.push(c)
-  }
-  const bearings = townBearings({ sites, ground, surface, layers, zMax: TOWN.realZ - 60, apart: (TOWN.road.apart * Math.PI) / 180 })
-  sites.forEach((s, i) => (s.bearings = bearings[i]))
-  const towns = []
-  for (let i = 0; i < sites.length; i++) {
-    const t = layoutTown(sites[i], towns.length, sites, { surface, layers, seed })
-    if (t.buildings.length >= TOWN.count[0]) towns.push(t)
-  }
+/**
+ * The towns on their given sites, `{ towns, records }`, the records ready for Layers.addGenerated. `surface` is the live field before the towns' own roads (V2Height.heightAt with the authored layers).
+ * A site is `{ x, z, arms, trails }`: `arms` its roads from the centre outward (roads.js townArms), each cut here to what the town keeps and given its `stub`, its index in the town's `roads` (-1 for none); `trails` the polylines its buildings keep off.
+ */
+export function planTowns({ sites, surface, layers, seed }) {
+  const towns = sites.map((site, i) => {
+    const whole = site.arms.map((a) => a.pts)
+    // Cuts the site's arms to the town it lays, so the last one laid must be the one kept.
+    const lay = (roll) => {
+      site.arms.forEach((a, k) => { a.pts = [...whole[k]] })
+      return layoutTown(site, i, roll, { surface, layers, seed })
+    }
+    let best = null
+    for (let roll = 0, picks = 0; roll < TOWN.rolls && picks < TOWN.picks; roll++) {
+      const town = lay(roll)
+      if (town.buildings.length < TOWN.count[0]) continue
+      picks++
+      const has = ['smithy', 'field'].filter((kind) => town.works.some((w) => w.kind === kind)).length
+      if (has === 2) return town
+      if (best === null || has > best.has) best = { roll, has }
+    }
+    if (best !== null) return lay(best.roll)
+    throw new Error(`planTowns: ${TOWN.rolls} layouts of town${i} at ${site.x}, ${site.z} found no room for ${TOWN.count[0]} buildings`)
+  })
   return { towns, records: towns.flatMap((t) => t.records) }
 }

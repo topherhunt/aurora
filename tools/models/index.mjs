@@ -12,8 +12,8 @@ export const THUMBS = 'tmp/model-thumbs'
 // Raise it when models-main.js draws its stills differently: every key changes, so every still is drawn again.
 const THUMB_REV = 2
 const RUNG = /-lod(\d+)\.glb$/
-// The townsfolk (tools/characters/characters.json), and the one roster human outside it.
-const NPCS = new Set([...JSON.parse(fs.readFileSync(new URL('../characters/characters.json', import.meta.url), 'utf8')).characters.map((c) => c.id), 'wandering-trader'])
+// The townsfolk (tools/characters/characters.json).
+const NPCS = new Set(JSON.parse(fs.readFileSync(new URL('../characters/characters.json', import.meta.url), 'utf8')).characters.map((c) => c.id))
 
 // The far card each model's layer bakes: wildlife.js, striders.js, frogs.js and bone-drakes.js 'heading'; crabs.js and spiders.js a
 // top-down 'top'; dragons.js a side and a top; carrots.js and the skull of bones.js 'spun'; deadwood.js's log, bones.js's skeleton and

@@ -8,34 +8,7 @@
 // else -- see §18 "v2 does not replace v1".
 // ---------------------------------------------------------------------------
 
-// THE WORLD BOX, and it is 8 km rather than v1's 16 km because the coarse shape
-// is now IMPORTED and the import decides the scale. `reference/skyrim-height-map.jpg`
-// is the source and it measures 8 km edge to edge horizontally, so that is the
-// width of the world; the quadtree needs a square root node, so the box is
-// 8192 m on both axes.
-//
-// At 1024 px across 8192 m the imported field is 8 m/texel, which is the number
-// most of the rest of v2 is actually sized against -- the detail band limit, the
-// snow grid's resolution, the slope stencil. It is not an independent constant;
-// it moves whenever this one does.
-//
-// NOTE THE NEAR-AGREEMENT, because it is worth one line rather than a silent
-// rediscovery later: `scripts/heightmap-png.mjs` has recorded the same reference
-// image as "~4 miles (6437 m) across at 1024 px, i.e. 6.29 m/px" since build
-// step 2, and every §3 terrain-character comparison made against it used that
-// scale. 8 km is the number to use -- it is the one stated for this build -- and
-// it is within 27% of the older reading rather than the 1.57x the 4 km draft of
-// this file implied, so those §3 comparisons remain roughly meaningful.
-//
-// The source is 1024 x 873, not square, so it covers the full 8192 m in X and
-// 873/1024 * 8192 = 6984 m in Z, centred. Beyond that the IMPORT mirror-extends
-// the edge rows: 604 m at each Z edge. Clamping instead would extrude the last
-// row into flat ridges running the width of the map, which is exactly the kind
-// of artifact that reads as a bug in the mesher.
-//
-// That fit happens once, in scripts/make-heightmap.mjs, and the baked PNG is
-// square -- so heightmap.js keeps its plain edge-to-edge registration and the
-// runtime never branches on the shape of whatever image the world came from.
+// The world box: the quadtree's square root node. The generated island (src/v4) is the 4 km window in the middle of it and the sea floor runs on to the edges.
 export const WORLD_SIZE = 8192
 export const WORLD_HALF = WORLD_SIZE / 2
 
@@ -105,19 +78,9 @@ export const SLOT_COUNT = 1024
 // Depths 0-2, pinned forever so there is always SOMETHING to draw: 1 + 4 + 16.
 export const PINNED_CHUNKS = 21
 
-// Where the baked world lives, relative to the site root.
-export const HEIGHTMAP_URL = 'world/height.png'
-export const HEIGHTMAP_META_URL = 'world/height.json'
-export const LAYERS_URL = 'world/layers.json'
-// The overworld's towns and roads, and its far terrain tiles, baked from the three above at build time (scripts/bake-world-plan.mjs, bake-far-tiles.mjs).
+// The overworld laid out on the island (src/v4/fetch-island.js), and its far terrain tiles, baked at build time (scripts/bake-world-plan.mjs, bake-far-tiles.mjs).
 export const WORLD_PLAN_URL = 'world/plan.json'
 export const FAR_TILES_URL = 'world/far-tiles.bin'
-
-// Where the overworld starts. A fixed point rather than a search, so every boot
-// and every headset opens on the same view. Chosen by hand; the boot throws if
-// the water ever rises over it, since nothing else here checks the ground. The
-// towns keep clear of it, so the baked plan is keyed on it.
-export const SPAWN = { x: -320, z: 1367 }
 
 // The one seed every generated thing in v2 is derived from: the prop banks, the
 // scatters' placement, the shape of the rocks in the rock bank. It lives here

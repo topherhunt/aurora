@@ -203,7 +203,7 @@ export async function decodePng(bytes) {
 // --- encode ------------------------------------------------------------------
 //
 // The other direction, and it exists because the terrain brush writes texels
-// back to public/world/height.png. Same constraint as the decoder: three-free,
+// back to reference/old-world/height.png. Same constraint as the decoder: three-free,
 // node and browser off one code path, no npm encoder.
 //
 // RGB8 non-interlaced only, which is the rg16 encoding scripts/make-heightmap.mjs

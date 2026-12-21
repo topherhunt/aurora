@@ -1,11 +1,11 @@
 // ---------------------------------------------------------------------------
 // Rescale every ELEVATION in an authored v2 world document.
 //
-//   node scripts/rescale-world.mjs 2          public/world/layers.json in place
+//   node scripts/rescale-world.mjs 2          reference/old-world/layers.json in place
 //   node scripts/rescale-world.mjs 2 --dry    print what would change
 //
 // WHY THIS EXISTS. The vertical scale of the v2 world is not in the PNG -- the
-// image stores normalised levels and `world/height.json` says what 0 and 65535
+// image stores normalised levels and `reference/old-world/height.json` says what 0 and 65535
 // mean in metres, so re-baking with a different --maxY moves every mountain
 // without touching a texel. The authored layers do not follow: a lake's `y` is
 // an absolute elevation in metres, and after a re-bake it is an elevation of
@@ -39,7 +39,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 
 import { validate } from '../src/v2/layers/doc.js'
 
-const DEFAULT_PATH = new URL('../public/world/layers.json', import.meta.url)
+const DEFAULT_PATH = new URL('../reference/old-world/layers.json', import.meta.url)
 
 export function rescaleDoc(doc, k) {
   if (!Number.isFinite(k) || k <= 0) throw new Error(`rescale-world: factor must be a positive number, got ${k}`)

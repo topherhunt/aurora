@@ -9,9 +9,7 @@
 // ---------------------------------------------------------------------------
 
 import { smoothstep } from '../../sim/mathx.js'
-import { TREE_TUNING } from '../render/trees.js'
-
-const { TREELINE, BIOME } = TREE_TUNING
+import { BIOME, treelineKeep } from '../layers/forest.js'
 
 export const SENSE_HZ = 4
 
@@ -82,7 +80,7 @@ export class WorldSense {
 
     out.snowLine = field.snowLineAt(hx, hz)
     out.aboveSnow = s.h - out.snowLine
-    out.forest = this.forestAt(hx, hz, out.aboveSnow)
+    out.forest = this.forestAt(hx, hz, s.h, out.aboveSnow)
     out.cliff = this.cliffAt(hx, hz)
 
     // `out.fieldH`, not `s.h`: cliffAt has reused the scratch `s` by now.
@@ -103,14 +101,13 @@ export class WorldSense {
 
   /**
    * The forest's own keep-probability at a point -- the product Trees rolls a
-   * tree against (trees.js, TREELINE and BIOME) -- so "in a forest" means the
+   * tree against (layers/forest.js) -- so "in a forest" means the
    * same thing to the ear as to the eye. 0 on a summit or in a meadow, 1 deep
    * in full wood.
    */
-  forestAt(x, z, aboveSnow) {
-    if (aboveSnow > TREELINE.top) return 0
-    const snowT = smoothstep(0, TREELINE.fade, aboveSnow)
-    const keep = (1 + (TREELINE.floor - 1) * snowT) * (1 - smoothstep(TREELINE.fade, TREELINE.top, aboveSnow))
+  forestAt(x, z, h, aboveSnow) {
+    const keep = treelineKeep(h, aboveSnow)
+    if (keep === 0) return 0
     const cover = smoothstep(BIOME.ramp[0], BIOME.ramp[1], this.biome.coverAt(x, z))
     return keep * (BIOME.meadowKeep + (1 - BIOME.meadowKeep) * cover)
   }

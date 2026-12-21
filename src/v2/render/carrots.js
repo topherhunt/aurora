@@ -11,7 +11,7 @@ import { PropArena } from './prop-arena.js'
 import { RimFade } from './rim.js'
 import { shade } from '../terrain/chunk-mesh-v2.js'
 import { taken, TOLERANCE_M } from '../taken.js'
-import { CARROTS, DEAD_ENDS_MAX, LABYRINTH } from '../layers/labyrinths.js'
+import { CARROTS, DEAD_ENDS_MAX } from '../layers/labyrinths.js'
 
 // ---------------------------------------------------------------------------
 // Wild carrots: the shipped Tripo root (gen-props/carrot.glb, DESIGN.md §29)
@@ -85,7 +85,7 @@ const LEAF_SEEDS = [1]
 
 // Where a bunch may grow. Every one of these is a rejection, never a retry.
 const PLACEMENT = {
-  minElev: 22,
+  minElev: 1,
   snowMargin: 4,
   maxSlopeDeg: 30,
   // Metres of dry bank required between the bunch and the water's level.
@@ -286,11 +286,12 @@ export class Carrots {
     // Plus the most sown carrots resident at once: every plot near enough to any one plot that both fit inside the eviction disc.
     const span = 2 * (this.evictR + TILE)
     const sown = plots.reduce((most, p) => Math.max(most, plots.reduce((n, q) => (Math.hypot(p.x - q.x, p.z - q.z) <= span + p.r + q.r ? n + q.spots.length : n), 0)), 0)
-    // Plus every dead end's carrots in each labyrinth the disc can meet: one a region, and a disc under half a region across meets at most four.
-    if (labyrinths !== null && 2 * this.evictR >= LABYRINTH.region) throw new Error(`Carrots: an eviction disc ${this.evictR.toFixed(0)} m across meets more than four labyrinth regions`)
+    // Plus every dead end's carrots in the most labyrinths the disc can meet at once, counted as the plots are.
+    const mazes = labyrinths === null ? [] : labyrinths.sitesIn(-Infinity, -Infinity, Infinity, Infinity)
+    const met = mazes.reduce((most, s) => Math.max(most, mazes.filter((q) => Math.hypot(s.cx - q.cx, s.cz - q.cz) <= span + s.reach + q.reach).length), 0)
     this.labyrinths = labyrinths
     this._sites = []
-    this.maxInstances = bound * CLUMP_MAX + sown + (labyrinths === null ? 0 : 4 * DEAD_ENDS_MAX * CARROTS.most)
+    this.maxInstances = bound * CLUMP_MAX + sown + met * DEAD_ENDS_MAX * CARROTS.most
 
     const t0 = performance.now()
     this.variantCount = bank.tiers[0].geometries.length

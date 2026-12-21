@@ -315,8 +315,8 @@ const NEAR_MARGIN = TILE * 1.5
 
 // Where a fern may stand. Every one of these is a rejection, never a retry.
 const PLACEMENT = {
-  // Ferns live below the tree line but not down in the mud.
-  minElev: 22,
+  // Off the beach.
+  minElev: 1,
   // NOT IN SNOW: below the local line, with a margin, because a fern whose top
   // pokes into the drift looks like a mistake rather than like a hardy plant.
   snowMargin: 4,

@@ -52,10 +52,9 @@ import {
   buildGrassStripBank, stripTiles, STRIP_BASE, STRIP_TILE_ASPECT, grassCardAspect,
   GRASS_CLUMP, GRASS_HEIGHT_REF,
 } from '../src/props/grass-bank.js'
-import { Grass, GRASS_TUNING, SCORCH, shoreClumpAt, snowKeepAt } from '../src/v2/render/grass.js'
+import { Grass, GRASS_TUNING, SCORCH, shoreClumpAt, snowKeepAt, SNOW_TOP } from '../src/v2/render/grass.js'
 import { RIM_AT, RIM_HYST, RIM_HYST_FRAC } from '../src/v2/render/rim.js'
 import { snowBandAt } from '../src/v2/terrain/chunk-mesh-v2.js'
-import { TREELINE_HALF, forestKeepAt } from '../src/v2/layers/forest.js'
 import {
   LAYER, LAYER_COUNT, IMAGE_LAYERS, TEX_SIZE, SNOW_LAYERS, buildTextureArray,
   shapeImageLayer, GRASS_FRAY_TUNING,
@@ -1019,12 +1018,12 @@ console.log('\n-- placement --')
 {
   const wet = { isSubmerged: (x, z, y) => y < 61, shoreDistAt: (x, z, reach) => reach }
   const roaded = { nearest: (x, z, kind) => (kind === 'road' ? { dist: 0.1, halfWidth: 2 } : null), nearBox: (kind) => kind === 'road' }
-  // The ground where the forest has halved and a whole band under the
-  // snowline (where the ground starts to whiten).
+  // The ground SNOW_TOP over the snowline, and a whole band under it (where the
+  // ground starts to whiten).
   const snowAt = (line) => ({ heightAt: () => 60, heightAndSlopeAt: () => ({ h: 60, tan: 0, gx: 0, gz: 0 }), snowLineAt: () => line })
-  const snowy = snowAt(60 - TREELINE_HALF)
+  const snowy = snowAt(60 - SNOW_TOP)
   const cliff = { heightAt: () => 60, heightAndSlopeAt: () => ({ h: 60, tan: 9, gx: 9, gz: 0 }), snowLineAt: () => 9999 }
-  const sunk = { heightAt: () => 1, heightAndSlopeAt: () => ({ h: 1, tan: 0, gx: 0, gz: 0 }), snowLineAt: () => 9999 }
+  const sunk = { heightAt: () => 0.1, heightAndSlopeAt: () => ({ h: 0.1, tan: 0, gx: 0, gz: 0 }), snowLineAt: () => 9999 }
 
   const one = (field, water, paths) => {
     const g = new Grass(new THREE.Scene(), field, water, paths, texArray, { layers: noSand, seed: 7, style: 'tufts' })
@@ -1035,28 +1034,26 @@ console.log('\n-- placement --')
   }
   check(one(flat, wet, clear).placed === 0, 'no grass in a lake')
   check(one(flat, dry, roaded).placed === 0, 'no grass down the middle of a road')
-  const half = forestKeepAt(200 + TREELINE_HALF, 0, TREELINE_HALF, null, 0, 0)
-  check(Math.abs(half - 0.5) < 1e-6, 'TREELINE_HALF is where the forest has halved', `keep ${half} at ${TREELINE_HALF.toFixed(1)} m`)
-  check(one(snowy, dry, clear).placed === 0, 'no grass where the forest has halved')
+  check(one(snowy, dry, clear).placed === 0, 'no grass SNOW_TOP over the snowline')
   {
     const under = one(snowAt(60 + SNOW_BAND), dry, clear).placed
     const below = one(flat, dry, clear).placed
     check(under === below, 'full density below the snowline', `${under} vs ${below}`)
   }
   {
-    // Across the band at a few sites: 1 at the snowline, 0 where the forest has halved, never rising between.
+    // Across the band at a few sites: 1 at the snowline, 0 SNOW_TOP over it, never rising between.
     let ok = true
     for (const [x, z] of [[0, 0], [913, -2207], [-5120, 3301], [44000, 17]]) {
       const lo = 200 - snowBandAt(SNOW_BAND, x, z) / 2
       let prev = 1
-      const top = 200 + TREELINE_HALF
+      const top = 200 + SNOW_TOP
       for (let i = 0; i <= 20; i++) {
         const k = snowKeepAt(lo + (top - lo) * i / 20, 200, SNOW_BAND, x, z)
         if (k > prev || (i === 0 && k !== 1) || (i === 20 && k !== 0)) ok = false
         prev = k
       }
     }
-    check(ok, 'density falls from full at the snowline to none where the forest has halved')
+    check(ok, 'density falls from full at the snowline to none SNOW_TOP over it')
   }
   check(one(cliff, dry, clear).placed === 0, 'no grass on a cliff')
   check(one(sunk, dry, clear).placed === 0, 'no grass below the minimum elevation')
@@ -1065,7 +1062,7 @@ console.log('\n-- placement --')
   // reason grass has its own PLACEMENT block rather than importing the fern's.
   check(PLACEMENT.maxSlopeDeg > 32, 'grass holds ground a tree will not', `${PLACEMENT.maxSlopeDeg} deg`)
   check(PLACEMENT.pathClearance < 1.0, 'grass grows to the verge', `${PLACEMENT.pathClearance} m`)
-  check(PLACEMENT.minElev < 22, 'grass reaches lower than ferns do', `${PLACEMENT.minElev} m`)
+  check(PLACEMENT.minElev < 1, 'grass reaches lower than ferns do', `${PLACEMENT.minElev} m`)
 
   // THE SHORE: a straight water's edge along x = 0, dry side x > 0, so the
   // signed shore distance is x itself. Inside SHORE.reach of it, in a lush cell

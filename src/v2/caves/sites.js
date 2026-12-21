@@ -1,6 +1,6 @@
 // Cave mouths on the overworld and the systems they open onto (design/39-caves.md §2). Pure: no three, runs under node.
 //
-// A mouth stands at a cliff foot: level ground she can stand on, a face rising hard behind it. Candidates are scanned on the raw 8 m texels (integer taps, no bicubic), then each survivor is refined against the exact field the walker reads, so the hole's floor is the ground her feet are on. Every peer runs this on the same heightmap and gets the same list.
+// A mouth stands at a cliff foot: level ground she can stand on, a face rising hard behind it. `refine` finds the foot on the exact field the walker reads, so the hole's floor is the ground her feet are on.
 
 import { mulberry32 } from '../../sim/mathx.js'
 // The mouth's own shape: the arch (render/cave-mouths.js), the notch it stands in (layers/clefts.js) and the portal all read these.
@@ -17,18 +17,9 @@ export const MOUTH = {
   reach: 0.8,
 }
 import { hash32 } from '../../sim/score.js'
-import { WORLD_HALF } from '../config.js'
 import { rollTownInterior } from '../rooms/town-interior.js'
 
-// The eight scan directions as texel offsets, two texels out (16 m, 22.6 m on the diagonals).
-const DIRS = [[2, 0], [2, 2], [0, 2], [-2, 2], [-2, 0], [-2, -2], [0, -2], [2, -2]]
-// Metres the face must rise over its two texels, scaled by the diagonal's length.
-const RISE_MIN = 11
-// Metres the apron two texels out the other way may differ from the foot.
-const APRON_MAX = 3
-export const MOUTH_SPACING = 160
-export const MOUTH_CAP = 160
-// Mouths closer than this may share a system, each such pair with LINK_ODDS. Union-find chains links, so at MOUTH_SPACING this is what keeps a system a few mouths across, well inside chalk's ±655 m (caves/chalk.js); check-caves measures the shipped world's.
+// Mouths closer than this may share a system, each such pair with LINK_ODDS. Union-find chains links, so this is what keeps a system a few mouths across, well inside chalk's ±655 m (caves/chalk.js); check-caves measures the shipped world's.
 export const LINK_M = 250
 const LINK_ODDS = 0.6
 // Odds a town house roomier than a hut has a cellar door down to a cave, and the least distance between two cellars.
@@ -36,45 +27,6 @@ const CELLAR_ODDS = 0.15
 const CELLAR_SPACING = 40
 // A cellar joins the nearest cliff system whose centre is this near, on LINK_ODDS; chalk packs its points about that centre (caves/chalk.js), so this stays well inside its ±655 m.
 export const CELLAR_LINK_M = 250
-
-/**
- * The mouths, best faces first, as `{ id, x, z, y, nx, nz }`: the foot of the face at (x, z), its floor `y`, and (nx, nz) the unit plan direction OUT of the cliff.
- * `field.heightAt` is the walker's height; `wet(x, z)` and `keepOut(x, z, r)` refuse water and towns, and `reaches(m)` a mouth no trail can reach (layers/trails.js).
- */
-export function siteMouths({ heightmap, field, wet, keepOut, reaches = () => true }) {
-  const { width: W, height: H, field: t } = heightmap
-  const step = heightmap.texelSize
-  const cands = []
-  for (let j = 4; j < H - 4; j++) {
-    for (let i = 4; i < W - 4; i++) {
-      const h0 = t[j * W + i]
-      let best = 0, bd = -1
-      for (let d = 0; d < 8; d++) {
-        const [di, dj] = DIRS[d]
-        const scale = di !== 0 && dj !== 0 ? Math.SQRT2 : 1
-        const rise = (t[(j + dj) * W + i + di] - h0) / scale
-        if (rise < RISE_MIN || Math.abs(t[(j - dj) * W + i - di] - h0) > APRON_MAX) continue
-        if (rise > best) { best = rise; bd = d }
-      }
-      if (bd >= 0) cands.push({ i, j, d: bd, score: best })
-    }
-  }
-  cands.sort((a, b) => b.score - a.score || a.j - b.j || a.i - b.i)
-
-  const mouths = []
-  for (const c of cands) {
-    if (mouths.length >= MOUTH_CAP) break
-    const x0 = c.i * step - WORLD_HALF, z0 = c.j * step - WORLD_HALF
-    if (mouths.some((m) => Math.hypot(m.x - x0, m.z - z0) < MOUTH_SPACING)) continue
-    const [di, dj] = DIRS[c.d]
-    const len = Math.hypot(di, dj)
-    const m = refine(field, x0, z0, di / len, dj / len)
-    if (m === null || wet(m.x, m.z) || wet(m.x + m.nx * 3, m.z + m.nz * 3) || keepOut(m.x, m.z, 30) || !reaches(m)) continue
-    m.id = mouths.length
-    mouths.push(m)
-  }
-  return mouths
-}
 
 // The foot along the fall line's reverse (dx, dz, INTO the cliff) near (x0, z0), or null where the face is not a face up close.
 export function refine(field, x0, z0, dx, dz) {

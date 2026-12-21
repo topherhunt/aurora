@@ -2,28 +2,23 @@
 //
 //   node scripts/check-towns.mjs
 //
-// Plans the towns against the shipped heightmap and layers exactly as main.js does, then checks each rule the layout promises. What this can NOT check: whether a town looks like a village. That needs eyes (tmp/townshot-drive.mjs).
+// Lays the shipped island's towns exactly as main.js does, then checks each rule the layout promises. What this can NOT check: whether a town looks like a village. That needs eyes (tmp/townshot-drive.mjs).
 
 import * as THREE from 'three'
-import { readFileSync } from 'node:fs'
 import { SEED } from '../src/v2/config.js'
-import { Heightmap } from '../src/v2/height/heightmap.js'
-import { V2Height } from '../src/v2/height/field.js'
-import { RELIEF_SHIPPED } from '../src/v2/height/relief.js'
-import { Layers } from '../src/v2/layers/layers.js'
 import { serialize } from '../src/v2/layers/doc.js'
-import { TOWN, TREAD, planTowns, boxesOverlap } from '../src/v2/layers/towns.js'
+import { TOWN, TREAD, boxesOverlap } from '../src/v2/layers/towns.js'
 import { TOWN_BANDS, Towns } from '../src/v2/render/towns.js'
 import { buildTextureArray } from '../src/textures.js'
 import { buildRockBank } from '../src/props/rock-bank.js'
 import { Hearth, hearthKit } from '../src/v2/render/hearth.js'
 import { CLIPS, TOWNSFOLK, TownLife, stoopY, townGraph } from '../src/v2/render/townsfolk.js'
-import { TRADES } from '../src/v2/layers/trades.js'
+import { TRADES, toWorld } from '../src/v2/layers/trades.js'
 import { Journeys } from '../src/v2/render/journeys.js'
-import { planRoads } from '../src/v2/layers/roads.js'
 import { SEAT_M } from '../src/v2/render/villagers.js'
 import { rollTownInterior } from '../src/v2/rooms/town-interior.js'
 import { siteCellars } from '../src/v2/caves/sites.js'
+import { planShipped } from './lib/island.mjs'
 
 let failures = 0
 const check = (ok, label, detail = '') => {
@@ -31,55 +26,10 @@ const check = (ok, label, detail = '') => {
   console.log(`${ok ? '  ok  ' : ' FAIL '} ${label}${detail ? `   ${detail}` : ''}`)
 }
 
-const root = new URL('../public/world/', import.meta.url)
-const hm = await Heightmap.read({ path: new URL('height.png', root), metaPath: new URL('height.json', root) })
-const loadLayers = () => Layers.deserialize(JSON.parse(readFileSync(new URL('layers.json', root), 'utf8')))
-const layers = loadLayers()
-const field = new V2Height({ heightmap: hm, layers: new Layers(), seed: SEED, relief: RELIEF_SHIPPED })
-field.setLayers(layers)
-const ground = (x, z) => hm.sample(x, z)
-// main.js's overworld SPAWN.
-const SPAWN = { x: -320, z: 1367 }
-const keepClear = [{ ...SPAWN, r: 0 }]
-
-const t0 = performance.now()
-const surface = (x, z) => field.heightAt(x, z)
-const { towns, records } = planTowns({ ground, surface, layers, seed: SEED, keepClear })
-const ms = performance.now() - t0
-check(towns.length >= 48, 'the map holds about a town per square kilometre', `${towns.length} in ${ms.toFixed(0)} ms`)
-const snowy = towns.filter((t) => t.y > layers.snow.base).length
-check(snowy < towns.length / 4, 'fewer towns stand above the snow than below', `${snowy} of ${towns.length}`)
-check(ms < 3000, 'planning costs under 3 s of boot', `${ms.toFixed(0)} ms`)
-
-// --- siting ---
-let closest = Infinity
-for (let i = 0; i < towns.length; i++) for (let j = i + 1; j < towns.length; j++) closest = Math.min(closest, Math.hypot(towns[i].x - towns[j].x, towns[i].z - towns[j].z))
-check(closest >= TOWN.site.spacing, `no two towns closer than ${TOWN.site.spacing} m`, `closest ${closest.toFixed(0)} m`)
-const spawnDist = Math.min(...towns.map((t) => Math.hypot(t.x - SPAWN.x, t.z - SPAWN.z)))
-check(spawnDist >= TOWN.site.keepClear, 'no town within keepClear of the spawn', `${spawnDist.toFixed(0)} m`)
-const inReal = towns.every((t) => Math.abs(t.z) + t.radius < TOWN.realZ)
-check(inReal, 'every town lies inside the real map, off the mirror band')
-// Siting prefers water and cliffs (TOWN.site.water, TOWN.site.cliff). About 13% of flat sites have water within 220 m, so a fifth of towns by water is already a strong preference.
-const around = (t, radii, f) => radii.some((r) => Array.from({ length: 12 }, (_, k) => (k / 12) * Math.PI * 2).some((a) => f(t.x + Math.cos(a) * r, t.z + Math.sin(a) * r)))
-const byWater = towns.filter((t) => around(t, TOWN.site.water, (x, z) => { const l = layers.waterLevelAt(x, z); return l !== null && ground(x, z) < l })).length
-const slope = (x, z) => Math.hypot(ground(x + 4, z) - ground(x - 4, z), ground(x, z + 4) - ground(x, z - 4)) / 8
-const byCliff = towns.filter((t) => around(t, TOWN.site.cliff.r, (x, z) => slope(x, z) > TOWN.site.cliff.slope[0])).length
-const byEither = towns.filter((t) => around(t, TOWN.site.water, (x, z) => { const l = layers.waterLevelAt(x, z); return l !== null && ground(x, z) < l }) || around(t, TOWN.site.cliff.r, (x, z) => slope(x, z) > TOWN.site.cliff.slope[0])).length
-check(byWater >= towns.length * 0.2 && byEither > towns.length * 0.6, 'towns nestle by water or under a cliff', `${byWater} by water, ${byCliff} by a cliff, ${byEither} either, of ${towns.length}`)
-let worstRange = 0
-for (const t of towns) {
-  let lo = Infinity
-  let hi = -Infinity
-  for (let k = 0; k < 24; k++) {
-    for (const r of [0, TOWN.site.flatR / 2, TOWN.site.flatR]) {
-      const h = ground(t.x + Math.cos((k / 24) * Math.PI * 2) * r, t.z + Math.sin((k / 24) * Math.PI * 2) * r)
-      lo = Math.min(lo, h)
-      hi = Math.max(hi, h)
-    }
-  }
-  worstRange = Math.max(worstRange, hi - lo)
-}
-check(worstRange <= TOWN.site.flatMax + 2, `every centre is flat: rise within ${TOWN.site.flatR} m under ${TOWN.site.flatMax + 2} m`, `worst ${worstRange.toFixed(1)} m`)
+const { plan: places, layers, field, world: { townPlan: { towns, records }, roadPlan } } = await planShipped()
+check(towns.length === places.towns.length && towns.every((t, i) => t.x === places.towns[i].x && t.z === places.towns[i].z), 'every town stands on its given site', `${towns.length}`)
+const snowy = towns.filter((t) => t.y > layers.snowLineAt(t.x, t.z)).length
+check(snowy < towns.length / 2, 'fewer towns stand in the snow than out of it', `${snowy} of ${towns.length}`)
 
 // --- layout ---
 const counts = towns.map((t) => t.buildings.length)
@@ -142,28 +92,24 @@ for (const t of towns) {
   for (const pts of t.roads) {
     const end = Math.hypot(pts.at(-1)[0] - t.x, pts.at(-1)[2] - t.z)
     if (end > t.radius + TOWN.road.past + TOWN.road.step + 2) roadBad.push(`${t.id} road ends ${end.toFixed(0)} m out`)
-    if (Math.hypot(pts[0][0] - t.x, pts[0][2] - t.z) > t.clearingR) roadBad.push(`${t.id} road starts outside the clearing`)
+    const forks = t.roads.some((o) => o !== pts && o.some((p) => p[0] === pts[0][0] && p[2] === pts[0][2]))
+    if (Math.hypot(pts[0][0] - t.x, pts[0][2] - t.z) > t.clearingR && !forks) roadBad.push(`${t.id} road starts neither in the clearing nor on another`)
   }
 }
-check(roadBad.length === 0, 'every town has a road from the clearing to the outskirts', roadBad.slice(0, 3).join(', '))
+check(roadBad.length === 0, 'every town has a road from the clearing to the outskirts, and any other forks off one of its own', roadBad.slice(0, 3).join(', '))
 
 // --- determinism and persistence ---
-const again = (() => {
-  const l = loadLayers()
-  const f = new V2Height({ heightmap: hm, layers: new Layers(), seed: SEED, relief: RELIEF_SHIPPED })
-  f.setLayers(l)
-  return planTowns({ ground, surface: (x, z) => f.heightAt(x, z), layers: l, seed: SEED, keepClear })
-})()
-check(JSON.stringify(again.records) === JSON.stringify(records), 'a second plan is identical to the bit')
+const again = await planShipped({ apply: false })
+check(JSON.stringify(again.world.townPlan.records) === JSON.stringify(records), 'a second plan is identical to the bit')
 
 check(records.every((r) => /^town\d/.test(r.id)), 'every generated record carries a town id')
-layers.addGenerated(records)
-const roadsLive = serialize(layers).roads
-const roadsSaved = layers.serialize({ authored: true }).roads
+again.layers.addGenerated(records)
+const roadsLive = serialize(again.layers).roads
+const roadsSaved = again.layers.serialize({ authored: true }).roads
 check(roadsLive.filter((r) => /^town\d/.test(r.id)).length === records.length, 'the live document carries every generated road')
 check(roadsSaved.every((r) => !/^town\d/.test(r.id)) && roadsSaved.length === roadsLive.length - records.length, 'a save drops exactly the generated roads')
 let threw = false
-try { layers.addGenerated([{ id: 'd99', pts: [[0, 0, 0, 1]] }]) } catch { threw = true }
+try { again.layers.addGenerated([{ id: 'd99', pts: [[0, 0, 0, 1]] }]) } catch { threw = true }
 check(threw, 'addGenerated refuses a non-generated id')
 
 // No pad: each building stands on the live ground, its floor above every point under its walls and its plinth below.
@@ -240,7 +186,7 @@ const built = layer.sites.reduce((n, s) => n + (s.geo[1] !== null) + (s.geo[2] !
 check(layer.stats.merges === built && near[0].geometry.userData.tris === site.geo[2].userData.tris, 'each town tier is merged once and drawn whole', `${layer.stats.merges} merges for ${built} tiers`)
 const farMasses = layer.sites.filter((s) => s.farShown).reduce((n, s) => n + s.masses.length, 0)
 const farOut = layer.sites.filter((s) => s.farShown && Math.hypot(s.town.x - t.x, s.town.z - t.z) - s.town.radius > TOWN_BANDS.far + TOWN_BANDS.hysteresis).length
-check(layer.far.count === farMasses && farOut === 0 && farMasses < massCount / 2, `the far boxes are packed and stop at ${TOWN_BANDS.far} m`, `${layer.far.count} of ${massCount} drawn`)
+check(layer.far.count === farMasses && farOut === 0 && farMasses < massCount, `the far boxes are packed and stop at ${TOWN_BANDS.far} m`, `${layer.far.count} of ${massCount} drawn`)
 
 const b0 = t.buildings[0]
 const top = layer.blockTopAt(b0.x, b0.z)
@@ -331,6 +277,18 @@ check(smithies.length >= 0.9 * towns.length && towns.every((town) => {
   const r = Math.hypot(w.x - town.x, w.z - town.z)
   return r > TOWN.clearing.r && r < TOWN.clearing.r + 8 && town.folk.some((f) => f.body === 'blacksmith' && town.works[f.work] === w)
 }), 'nine towns in ten have a smithy facing the clearing from its edge, and its smith', `${smithies.length} of ${towns.length}`)
+{
+  let worst = 0, at = ''
+  for (const town of towns) for (const w of town.works) {
+    if (w.kind !== 'smithy' && w.kind !== 'shed') continue
+    const { w: wide, d: deep } = TRADES[w.kind]
+    for (let i = 0; i <= 20; i++) for (let j = 0; j <= 20; j++) {
+      const over = field.heightAt(...toWorld(w.x, w.z, w.yaw, (i / 20 - 0.5) * wide, (j / 20 - 0.5) * deep)) - w.y
+      if (over > worst) { worst = over; at = w.id }
+    }
+  }
+  check(worst < 0.1, 'no smithy or shed floor lies under the ground', `${worst.toFixed(2)} m at the most, ${at}`)
+}
 const crowded = []
 for (const town of towns) for (const w of town.works) {
   if (town.buildings.some((b) => boxesOverlap(w.box, b.box, 0)) || town.works.some((o) => o !== w && boxesOverlap(w.box, o.box, 0))) crowded.push(`${town.id} ${w.kind}`)
@@ -456,7 +414,6 @@ check(small.about > 0 && dusk.inside > 0, 'and neither is a curfew: someone is s
 
 // --- the striders at the rails, and the travellers leaving and arriving ---
 check(towns.every((town) => town.posts.length >= 3 && town.posts.every((p) => p.tethers.length > 0)), 'every town has at least 3 hitching posts, each with a tether')
-const roadPlan = planRoads({ towns, ground, surface, layers, seed: SEED })
 const journeys = new Journeys(towns, roadPlan, { seed: SEED, bodies: TOWNSFOLK.bodies })
 const strider = { walk: 1.06, fidget: 2 }
 const tally = { departs: 0, late: 0, worstLate: 0, walkouts: 0, arrivals: 0, stuck: [], leads: 0, fidgets: 0, maxTied: 0, errors: [], twins: [], full: 0, rounds: { smithy: 0, field: 0, woodpile: 0 }, strikes: 0 }

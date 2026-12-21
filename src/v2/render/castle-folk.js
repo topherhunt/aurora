@@ -256,7 +256,7 @@ const _m = new THREE.Matrix4()
 
 export class CastleFolk {
   /** `castles` render/castles.js Castles; `people()` the Townsfolk whose pools they are drawn in; `ground(x, z)` the overworld's ground or stone top; `patch(material, cacheKey)` the
-   * lighting's vertex patch; `trails` the keep trails' road records (layers/castles.js planCastles, `{ id, pts }`); `wards(site)` castle `site`'s `{ open, total }` wards;
+   * lighting's vertex patch; `trails` the keep trails' road records (the world plan's castlePlan, `{ id, pts }`); `wards(site)` castle `site`'s `{ open, total }` wards;
    * `gifts` `{ open(site), taken(site, bit) }`: whether every ward in `site` is open, and whether gift `bit` there is already hers. */
   constructor(scene, { castles, people, ground, patch, trails, wards, gifts }) {
     this.scene = scene

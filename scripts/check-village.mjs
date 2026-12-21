@@ -101,15 +101,16 @@ const LAMPS_GAP_M = 20
 const EXIT_LAMP_M = 6
 // main.js HOUSE_DOOR's reach at a house's door outside.
 const HOUSE_DOOR = { walk: 0.5, side: 0.4, rise: 0.6 }
-// The seeds gated: real entrance keys from the shipped overworld (probe-villages.mjs), hashed the way main.js villageSeed hashes them.
-const KEYS = ['hollow:-1018.0:-2759.0', 'hollow:160.0:-356.0', 'hollow:3660.0:190.0', 'hollow:-2218.0:-821.0', 'hollow:-244.0:-1563.0', 'hollow:-1947.0:380.0']
+// The seeds gated: the island's five entrance keys (check-island-life.mjs prints them), then six more for the spread of rolls, hashed the way main.js villageSeed hashes them.
+const KEYS = ['hollow:-198.1:-1211.0', 'hollow:1003.3:-779.1', 'hollow:-864.6:-346.9', 'hollow:721.3:80.3', 'hollow:-149.6:535.3',
+  'hollow:-1018.0:-2759.0', 'hollow:160.0:-356.0', 'hollow:3660.0:190.0', 'hollow:-2218.0:-821.0', 'hollow:-244.0:-1563.0', 'hollow:-1947.0:380.0']
 
 const texArray = buildTextureArray()
 const bank = buildRockBank()
 const lampBank = lampBankFrom(readShippedAsset(path.join(GEN_PROPS_DIR, path.basename(LAMP_GLB)), { origin: LAMP_ORIGIN }))
 const overworld = new V2Height({
-  heightmap: await Heightmap.read({ path: 'public/world/height.png', metaPath: 'public/world/height.json' }),
-  layers: Layers.deserialize(validate(JSON.parse(await readFile('public/world/layers.json', 'utf8')))),
+  heightmap: await Heightmap.read({ path: 'reference/old-world/height.png', metaPath: 'reference/old-world/height.json' }),
+  layers: Layers.deserialize(validate(JSON.parse(await readFile('reference/old-world/layers.json', 'utf8')))),
   seed: SEED, relief: RELIEF_SHIPPED,
 })
 
@@ -952,7 +953,7 @@ console.log('\nthe boot')
   }
   const roomProps = new RoomProps(new THREE.Scene(), field, { props: room.props, clearing: room.clearing, seed: spec.seed, textures: texArray, glowMap: new THREE.Texture(), patch: (m) => m })
   const scene = new THREE.Scene()
-  const rocks = new Rocks(scene, field, water, layers, texArray, { seed: SEED, hollows: false, bank })
+  const rocks = new Rocks(scene, field, water, layers, texArray, { seed: SEED, hollows: null, bank })
   check(rocks.bank === bank, 'the rocks share the shell\'s bank')
   rocks.place(0, 0)
   const hollows = new Float32Array(64)
@@ -1135,7 +1136,7 @@ console.log('\nthe creatures')
     const scene = new THREE.Scene()
     const water = new WaterSurfaces({ water: { material: new THREE.ShaderMaterial(), group: new THREE.Group() }, layers, field })
     water.rebuild()
-    const rocks = new Rocks(scene, field, water, layers, texArray, { seed: SEED, hollows: false, bank })
+    const rocks = new Rocks(scene, field, water, layers, texArray, { seed: SEED, hollows: null, bank })
     rocks.place(room.lake.x, room.lake.z)
     const walk = { heightAt: (x, z) => field.heightAt(x, z) }
     const hoppers = new Grasshoppers(scene, field, water, { seed, walk, assets: boxAsset(1) })

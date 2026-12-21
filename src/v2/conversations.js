@@ -7,7 +7,6 @@ import { TalkWorld } from './talk/world.js'
 import { homebodyMind, villageMinds } from './talk/mind.js'
 import { Chat, chatterStep, wantsHer } from './talk/chat.js'
 import * as trade from './talk/trade.js'
-import { TILE } from './render/roosts.js'
 import { DialogGrid, GRID } from './talk/grid.js'
 import { LinePicker, leafkinTier } from './talk/lines.js'
 import { epochOf, questsFor } from './talk/quests.js'
@@ -47,6 +46,9 @@ export const TALK = {
   answer: [1.2, 1.8],
 }
 
+// How near a town a dragon roost stands to be one its people speak of, m.
+const ROOST_NEAR = 1500
+
 const between = ([a, b]) => a + Math.random() * (b - a)
 const EMPTY = Array.from({ length: GRID.cols * GRID.rows }, () => ({ text: '', kind: 'empty' }))
 const FREE = new Set(['walk', 'stand', 'gaze', 'sit', 'talk', 'greet', 'peer', 'court', 'chide'])
@@ -68,15 +70,7 @@ export class Conversations {
     this.wrongs = wrongs
     this.heard = heard
     if (roosts) {
-      const sites = []
-      for (const { town } of this.world.towns) {
-        const tx = Math.floor(town.x / TILE), tz = Math.floor(town.z / TILE)
-        for (let dz = -2; dz <= 2; dz++) for (let dx = -2; dx <= 2; dx++) {
-          const site = roosts.siteAt(tx + dx, tz + dz)
-          if (site) sites.push(site)
-        }
-      }
-      this.world.seatDeer(sites)
+      this.world.seatDeer(roosts.all().filter((site) => this.world.towns.some(({ town }) => Math.hypot(site.x - town.x, site.z - town.z) < ROOST_NEAR)))
     }
     this.townsfolk = townsfolk
     this.villagers = villagers

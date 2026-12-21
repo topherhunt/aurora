@@ -12,7 +12,7 @@
 //   and a smeared heightmap is a landscape, just not the authored one. So each
 //   of the five filters gets its own synthesised image and an EXACT byte match.
 //
-//   The ROUND TRIP. The claim make-heightmap.mjs makes is that public/world/height.png is reference/skyrim-height-map.jpg, deblocked and fitted into the square world, to within the quantisation step. So the gate re-runs the whole bake in memory -- same JPEG, same converter, same deblock, same resample -- and compares. Comparing against numbers copied out of height.json would be circular: a bug that corrupted the write corrupted the numbers written beside it too. Anything wrong in the encoding, the byte order, the grid registration, the vertical range or the non-square fit shows up here as metres and nowhere else as anything.
+//   The ROUND TRIP. The claim make-heightmap.mjs makes is that reference/old-world/height.png is reference/skyrim-height-map.jpg, deblocked and fitted into the square world, to within the quantisation step. So the gate re-runs the whole bake in memory -- same JPEG, same converter, same deblock, same resample -- and compares. Comparing against numbers copied out of height.json would be circular: a bug that corrupted the write corrupted the numbers written beside it too. Anything wrong in the encoding, the byte order, the grid registration, the vertical range or the non-square fit shows up here as metres and nowhere else as anything.
 //
 //   THE FIT. The image is 1024 x 873 and the world is square, so Z is the axis where a world-scale error hides: it costs nothing at load time and shows up later as a landscape that is silently 17% too tall in one direction. The gate pins the mapping at three points and then runs the same residual against a deliberately WRONG mapping -- Z stretched to fill the square -- and demands that one be an order of magnitude worse.
 //
@@ -45,8 +45,8 @@ import {
 
 const PLAYER_PATH = new URL('../src/player.js', import.meta.url)
 
-const PNG_PATH = new URL('../public/world/height.png', import.meta.url)
-const JSON_PATH = new URL('../public/world/height.json', import.meta.url)
+const PNG_PATH = new URL('../reference/old-world/height.png', import.meta.url)
+const JSON_PATH = new URL('../reference/old-world/height.json', import.meta.url)
 
 // --- a minimal PNG writer, so the filter checks have something to decode -----
 // Deliberately separate from the one in make-heightmap.mjs: that one writes the

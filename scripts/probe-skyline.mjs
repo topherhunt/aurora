@@ -4,22 +4,19 @@
 //
 // Each camera (half at eye height, half 50-400 m up, random heading) traces the skyline every COL_DEG across the eye
 // cone: the highest elevation angle along that bearing out to MAX_R or the world edge. Truth is field.heightAt
-// band-limited to one Quest pixel at each range. Drawn, two ways, on the same selection:
-//   cell    every leaf as its 17x17 grid
-//   tin     every leaf of TIN_MIN m and up drawn as a 512-triangle greedy TIN
+// band-limited to one Quest pixel at each range. Drawn, on the same selection:
+//   cell     every leaf as its 17x17 grid
+//   tin256   every leaf of 256 m and up drawn as a 512-triangle greedy TIN
+//   tin16    the same from FAR_MIN_SIZE up, as the shipped tiles are cut
 // Error is drawn minus true in pixels at PX_PER_DEG; negative is a skyline drawn too low (a shaved peak). Rows are
 // split by the true skyline point's distance. Only the outer skyline: a near ridge against a far one is not measured.
-// Field: height.png + layers.json under RELIEF_SHIPPED; the generated towns and roads are not laid.
+// Field: the shipped island, its towns and roads not laid.
 
-import { readFile } from 'node:fs/promises'
-import { Heightmap } from '../src/v2/height/heightmap.js'
-import { V2Height, WORLD_SEED } from '../src/v2/height/field.js'
-import { RELIEF_SHIPPED } from '../src/v2/height/relief.js'
-import { Layers } from '../src/v2/layers/layers.js'
+import { openShipped } from './lib/island.mjs'
 import { buildChunkV2 } from '../src/v2/terrain/chunk-mesh-v2.js'
 import { selectNodes, nodeKey, unpackKey, inCone, EYE_HALF_ANGLE } from '../src/v2/terrain/quadtree-v2.js'
 import { WORLD_SIZE, WORLD_HALF, CHUNK_RES, MAX_DEPTH } from '../src/v2/config.js'
-import { Tin, orient } from '../src/v2/terrain/tin.js'
+import { FAR_MIN_SIZE, Tin, orient } from '../src/v2/terrain/tin.js'
 
 const CAMERAS = Number(process.argv[2] ?? 40)
 const TRI_DEG = Number(process.argv[3] ?? 5.72)
@@ -28,17 +25,13 @@ const PX_RAD = Math.PI / 180 / PX_PER_DEG
 const COL_DEG = 0.25
 const MAX_R = 6000
 const STEP_FRAC = 0.003
-const TIN_MIN = 256
 const SUB = 16
 const N = CHUNK_RES * SUB + 1
 const GRID_TRIS = CHUNK_RES * CHUNK_RES * 2
 const BANDS = [0, 10, 150, 1000, 3000, Infinity]
 const BUILD_CAM = { x: 0, y: 5000, z: 0 }
 
-const hm = await Heightmap.read({ path: new URL('../public/world/height.png', import.meta.url), metaPath: new URL('../public/world/height.json', import.meta.url) })
-const field = new V2Height({ heightmap: hm, layers: new Layers(), seed: WORLD_SEED, relief: RELIEF_SHIPPED })
-const layers = Layers.deserialize(JSON.parse(await readFile(new URL('../public/world/layers.json', import.meta.url), 'utf8')))
-field.setLayers(layers)
+const { field, layers } = await openShipped()
 
 const chunks = new Map()
 const info = {
@@ -147,15 +140,17 @@ function drawn(sel, far) {
 let seed = 20261213
 const rnd = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296)
 const cams = []
-for (let c = 0; c < CAMERAS; c++) {
-  const x = (rnd() - 0.5) * WORLD_SIZE * 0.9, z = (rnd() - 0.5) * WORLD_SIZE * 0.9
-  const air = c % 2 === 1
+while (cams.length < CAMERAS) {
+  const x = (rnd() - 0.5) * 3000, z = (rnd() - 0.5) * 3000
+  if (field.heightAt(x, z) < 1) continue
+  const air = cams.length % 2 === 1
   cams.push({ x, z, y: field.heightAt(x, z) + (air ? 50 + rnd() * 350 : 1.7), yaw: rnd() * Math.PI * 2 })
 }
 
 const VARIANTS = [
   { name: 'cell', far: null },
-  { name: 'tin', far: (leaf) => leaf.size >= TIN_MIN },
+  { name: 'tin256', far: (leaf) => leaf.size >= 256 },
+  { name: `tin${FAR_MIN_SIZE}`, far: (leaf) => leaf.size >= FAR_MIN_SIZE },
 ]
 const errs = VARIANTS.map(() => BANDS.slice(1).map(() => []))
 const tris = VARIANTS.map(() => 0)

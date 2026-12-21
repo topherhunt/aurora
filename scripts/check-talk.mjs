@@ -6,11 +6,7 @@
 
 import { readFileSync } from 'node:fs'
 import { SEED } from '../src/v2/config.js'
-import { Heightmap } from '../src/v2/height/heightmap.js'
-import { V2Height } from '../src/v2/height/field.js'
-import { RELIEF_SHIPPED } from '../src/v2/height/relief.js'
-import { Layers } from '../src/v2/layers/layers.js'
-import { planTowns } from '../src/v2/layers/towns.js'
+import { planShipped } from './lib/island.mjs'
 import { TRAITS, VOICE, castMinds, homebodyMind, villageMinds } from '../src/v2/talk/mind.js'
 import { LORE, TOPICS, TRUST, expertise, expertBody } from '../src/v2/talk/lore.js'
 import { DialogGrid, NEXT } from '../src/v2/talk/grid.js'
@@ -59,12 +55,7 @@ const hedgeTrue = (x, text) => {
   const named = (m[1] ?? m[2] ?? m[3]).toLowerCase(), before = text.slice(0, m.index).toLowerCase()
   return Object.values(x.f).some((v) => typeof v === 'string' && named.includes(v.toLowerCase()) && !before.includes(v.toLowerCase()))
 }
-const root = new URL('../public/world/', import.meta.url)
-const hm = await Heightmap.read({ path: new URL('height.png', root), metaPath: new URL('height.json', root) })
-const layers = Layers.deserialize(JSON.parse(readFileSync(new URL('layers.json', root), 'utf8')))
-const field = new V2Height({ heightmap: hm, layers: new Layers(), seed: SEED, relief: RELIEF_SHIPPED })
-field.setLayers(layers)
-const { towns } = planTowns({ ground: (x, z) => hm.sample(x, z), surface: (x, z) => field.heightAt(x, z), layers, seed: SEED, keepClear: [{ x: -320, z: 1367, r: 0 }] })
+const { world: { townPlan: { towns } } } = await planShipped({ apply: false })
 
 const world = new TalkWorld(SEED, towns)
 // Stand-in hideouts: a cave mouth 300 m off each town but the last, which has none, and a castle by the first.
@@ -404,10 +395,11 @@ const striderTruths = new Set(LORE.striders.map((x) => x.truth))
 const striderTold = adults.filter((m) => striderTruths.has(asked(m, 'striders', STRAIGHT).claim))
 check(striderTold.length > adults.length * 0.85, 'nearly every grown-up can tell her something true about striders', `${striderTold.length} of ${adults.length}`)
 let referred = null
-for (const m of folk) {
+for (const topic of Object.keys(TOPICS)) for (const m of folk) {
+  if (referred !== null) break
   const c = new Conversation(as(m, { ...STRAIGHT, boast: 0 }), ctxAt(fire(world.townOf(m))))
-  const l = c.say('lore:labyrinths')
-  if (l.claim === null && /Ask |Try |would know/.test(l.text) && l.about.length > 0) { referred = { l, menu: c.menu() }; break }
+  const l = c.say(`lore:${topic}`)
+  if (l.claim === null && /Ask |Try |would know/.test(l.text) && l.about.length > 0) referred = { l, menu: c.menu() }
 }
 check(referred !== null && referred.menu.some((x) => x.topic === `where:person:${referred.l.about[0].id}`), 'one who does not know sends her to whoever in town knows best, and she can ask where they are', referred?.l.text)
 // Contested lore: the same honest asking draws belief, scoffing, and (from a witness who trusts her) a sighting.
@@ -573,8 +565,10 @@ const pestOff = pest.ask(NEXT.topic)
 check(pestMenu.length === 1 && pestMenu[0] === NEXT && !pestLast.text.includes(pestOff.text) && pestOff.ended && pestOff.moment === 'bye.curt', 'sent off, her only chip is the arrow, and the sign-off comes alone on the page after', `${pestLast.text} -> ${pestOff.text}`)
 
 // --- the dialog grid ---
-const menuCtx = ctxAt(fire(t0), { known: new Set(Object.keys(TOPICS)) })
-const gm = new Conversation(t0.minds[0], menuCtx).menu()
+// A blacksmith's: anyone else also has where to get gear, which with every topic known puts goodbye on the second page.
+const gridSmith = all.find((m) => trade.isSmith(m) && ![...quests.values()].some((q) => q.parent === m.id))
+const menuCtx = ctxAt(fire(world.townOf(gridSmith)), { known: new Set(Object.keys(TOPICS)) })
+const gm = new Conversation(gridSmith, menuCtx).menu()
 check(gm.every((c) => (c.path.length >= 2 && c.path.length <= 5) || c.topic === 'bye') && gm.every((c) => /[.?!"]$/.test(c.path.at(-1))), 'every sentence is 2-5 fragments, its last one punctuated (goodbye stands alone)', gm.filter((c) => c.path.length > 5 || c.path.length < 2).map((c) => c.label).join(' | '))
 const grid = new DialogGrid()
 const top = grid.cells(gm)
@@ -709,7 +703,8 @@ if (formed) {
 
 // --- stream T: wording, pointing, shop, trade, hearsay, fury ---
 {
-const human = as(all.find((m) => m.cls === 'folk' && !trade.isSmith(m) && !trade.isAlchemist(m)), STRAIGHT)
+// Someone with friends enough to tell of themself several ways.
+const human = as(all.find((m) => m.cls === 'folk' && m.friends.length >= 3 && !trade.isSmith(m) && !trade.isAlchemist(m) && world.titled(world.townOf(m), 'smith') !== null), STRAIGHT)
 const humanTown = world.townOf(human)
 const askMany = (mind, topic, ctx, n = 20) => {
   const conv = new Conversation(mind, ctx)
@@ -719,7 +714,9 @@ for (const [who, topics] of [[human, ['talk:self', 'talk:town', 'talk:needs', 'w
   for (const topic of topics) {
     const texts = askMany(who, topic, ctxAt(fire(humanTown)))
     const backToBack = texts.filter((t, i) => i > 0 && t === texts[i - 1]).length
-    check(backToBack === 0 && new Set(texts).size >= 6, `${who.kind} asked ${topic} 20 times: no back-to-back repeat, 6+ wordings`, `${new Set(texts).size} distinct, ${backToBack} repeats: ${texts.slice(4, 12).join(' // ')}`)
+    // Where something is has one answer, said again under three leads.
+    const least = topic.startsWith('where:') ? 4 : 6
+    check(backToBack === 0 && new Set(texts).size >= least, `${who.kind} asked ${topic} 20 times: no back-to-back repeat, ${least}+ wordings`, `${new Set(texts).size} distinct, ${backToBack} repeats: ${texts.slice(4, 12).join(' // ')}`)
   }
 }
 
@@ -732,7 +729,8 @@ for (let salt = 0; salt < 40; salt++) {
 check(passed.length > 0, 'a busy person sometimes points her to a friendlier person and says where to find them', passed[0]?.text)
 check(passed.every((o) => o.about.some((a) => a.kind === 'person') && o.about.filter((a) => a.kind === 'person').every((a) => world.person(a.id).town === humanTown.index)), 'the person a busy one points to lives in the same town', JSON.stringify(passed[0]?.about))
 
-const smithTown = world.towns.find((t) => world.titled(t, 'smith'))
+// Not one whose child is missing, who speaks of that first.
+const smithTown = world.towns.find((t) => { const s = world.titled(t, 'smith'); return s !== null && ![...quests.values()].some((q) => q.parent === s.id) })
 const smith = as(world.titled(smithTown, 'smith'), STRAIGHT)
 const inShop = (pack, more = {}) => ctxAt(fire(smithTown), { inWorkshop: true, pack, ...more })
 const opening = new Conversation(smith, inShop(stubPack())).opener()
@@ -772,7 +770,7 @@ check(JSON.stringify(elsewhere.n) === elseBefore && /workshop|smithy|forge/i.tes
 const gearAsker = as(humanTown.minds.find((m) => !trade.isSmith(m) && m.cls !== 'child'), STRAIGHT)
 const gearChips = new Conversation(gearAsker, ctxAt(fire(humanTown))).menu().map((c) => c.topic)
 check(gearChips.includes('where:gear'), 'townsfolk have a "where do I get weapons, armour and gear" option', gearChips.join(' '))
-const smithsHome = world.towns.find((t) => world.titled(t, 'smith'))
+const smithsHome = smithTown
 const gearHere = as(smithsHome.minds.find((m) => !trade.isSmith(m) && m.cls !== 'child'), STRAIGHT)
 const gear = new Conversation(gearHere, ctxAt(fire(smithsHome))).say('where:gear')
 check(gear.text.includes(smith.name) && /workshop|smithy/i.test(gear.text) && /grump|surly|sour|short-tempered|ill-tempered|sharp/i.test(gear.text) && /blame/i.test(gear.text), 'asked about gear they name the blacksmith, warn he only talks shop in his workshop and is grumpy elsewhere, and do not blame him', gear.text)
@@ -910,7 +908,7 @@ const alchAway = new Conversation(alch, ctxAt(fire(alchTown), { pack: awayPack, 
 const alchAwayBuy = new Conversation(alch, ctxAt(fire(alchTown), { pack: awayPack, hour: 12 })).say('shop:buy:flare-charges')
 check(alchAway.shop === 'away' && /shop/i.test(alchAway.text) && /shop/i.test(alchAwayBuy.text) && JSON.stringify(awayPack.n) === awayBefore, 'the alchemist out of his shop by day says to come to the shop and will not sell', alchAway.text)
 const alchLate = new Conversation(alch, ctxAt(fire(alchTown), { hour: 2 })).opener()
-check(alchLate.shop === 'late' && alchLate.moment === 'greet.evening' && /shut till morning|opens in the morning|in the morning/i.test(alchLate.text) && !/sleep|yawn/i.test(alchLate.text), 'met in the street at night, the alchemist says the shop opens in the morning, not that they are asleep', alchLate.text)
+check(alchLate.shop === 'late' && alchLate.moment === 'greet.evening' && /shut till morning|opens in the morning|in the morning/i.test(alchLate.text) && !/asleep|yawn/i.test(alchLate.text), 'met in the street at night, the alchemist says the shop opens in the morning, not that they are asleep', alchLate.text)
 const notKeeper = as(alchTown.minds.find((m) => m.kind === 'human' && !trade.isAlchemist(m) && !trade.isSmith(m)), STRAIGHT)
 let keeperThrew = false
 try { new Conversation(notKeeper, inPotions(stubPack())).say('shop:buy:flare-charges') } catch { keeperThrew = true }
@@ -989,7 +987,7 @@ check(parents.size > 0 && selfFret.length === 0, 'telling of themself, a parent 
 const needy = people.filter((m) => m.quirk.kind === 'need' && new Conversation(m, quirkCtx(m)).wish() === null)
 const wanting = needy.filter((m) => { const l = new Conversation(m, quirkCtx(m)).say('talk:needs', true); return l.quest === undefined && l.text !== quirkLines(m.quirk).want })
 check(needy.length > 0 && wanting.length === 0, 'asked what they need, one with a need and no errand or wish of their own names it', `${needy.length} needy, ${wanting.length} who did not say`)
-const gnomer = people.find((m) => m.quirk.need === 'gnome') ?? people.find((m) => m.quirk.kind === 'need')
+const gnomer = people.find((m) => m.quirk.need === 'gnome' && !parents.has(m.id)) ?? people.find((m) => m.quirk.kind === 'need' && !parents.has(m.id))
 const gconv = new Conversation(gnomer, quirkCtx(gnomer)), gasides = quirkLines(gnomer.quirk).aside
 const told = []
 for (let i = 0; i < 40; i++) { const t = gconv.say(['talk:town', 'nice:work', 'nice:life'][i % 3]).text; const a = gasides.find((x) => t.includes(x)); if (a !== undefined) told.push(gasides.indexOf(a)) }

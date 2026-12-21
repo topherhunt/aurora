@@ -51,8 +51,8 @@ export class Layers {
     )
     this.clefts = new CleftSet(doc.clefts === undefined ? [] : doc.clefts)
     this.fields = new FieldSet(doc.fields === undefined ? [] : doc.fields)
-    // The labyrinths' footprints (labyrinths.js siteOf) as the world plan sited them, or null where nothing has: then Labyrinths sites its own.
-    this.labyrinthSites = doc.labyrinths === undefined ? null : doc.labyrinths
+    // The labyrinths' footprints (labyrinths.js layLabyrinth).
+    this.labyrinthSites = doc.labyrinths === undefined ? [] : doc.labyrinths
     this.castles = new CastleSites(doc.castles === undefined ? [] : doc.castles)
     this.ids = new IdAllocator(doc)
     this.epoch = 0

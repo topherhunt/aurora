@@ -17,7 +17,6 @@ import {
 import { RimFade, RIM_PHASES } from './rim.js'
 import { InstancedArena } from './instanced-arena.js'
 import { snowBandAt } from '../terrain/chunk-mesh-v2.js'
-import { TREELINE_HALF } from '../layers/forest.js'
 import { smoothstep } from '../../sim/mathx.js'
 
 // ---------------------------------------------------------------------------
@@ -312,10 +311,10 @@ const NEAR_MARGIN = TILE * 1.5
 // a candidate the lake refused would put DOUBLE density on the shoreline, and
 // the shoreline is where a player looks.
 const PLACEMENT = {
-  // Lower than a fern's 22 and a tree's 25. Grass is the thing that reaches the
+  // Lower than a fern's 1 and a tree's 1.5. Grass is the thing that reaches the
   // water's edge; the water test below is what actually keeps it dry, and this
   // only stops the carpet walking out to sea.
-  minElev: 20,
+  minElev: 0.4,
   // NOT ON CLIFFS, but a steeper limit than the 32 degrees trees and ferns
   // share. Grass really does hold ground that will not carry a tree, and the
   // failure mode is asymmetric: bare rock where there should be grass reads as
@@ -760,14 +759,17 @@ export function shoreClumpAt(x, z, seed) {
   return tileSeed(cx, cz, (seed | 0) ^ 0x5bd1e995) / 4294967296 < SHORE.clumpFrac
 }
 
+/** Metres above the snow line where the last grass goes. */
+export const SNOW_TOP = 38
+
 /**
  * THINNING INTO THE SNOW: a tuft's keep-probability at height h. Full below the
  * snowline, where the ground starts to whiten (the bottom of shade's snow band
- * in chunk-mesh-v2.js, so it wanders with the band), easing to 0 where the
- * treeline has halved the forest (TREELINE_HALF above `snowLineAt`).
+ * in chunk-mesh-v2.js, so it wanders with the band), easing to 0 SNOW_TOP
+ * metres above `snowLineAt`.
  */
 export function snowKeepAt(h, snowLine, band, x, z) {
-  return 1 - smoothstep(snowLine - snowBandAt(band, x, z) / 2, snowLine + TREELINE_HALF, h)
+  return 1 - smoothstep(snowLine - snowBandAt(band, x, z) / 2, snowLine + SNOW_TOP, h)
 }
 
 /** A uniform [0, 1) roll for the snow thinning, hashed from position at 1/64 m so it is fixed per tuft. */

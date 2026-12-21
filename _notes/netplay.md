@@ -54,7 +54,7 @@ Sampling is free: `player.headPosition(headTmp)` already runs every frame near l
 - **Headset removal kills everything silently.** The proximity sensor suspends the tab, `setAnimationLoop` stops, the socket dies with no close frame. Needs reconnect-with-backoff, and peers stale >3s should fade out rather than leave a statue standing in the meadow.
 - **Recentering is already handled.** `player.recenterXR()` (`src/player.js:489`) offsets the reference space *and* compensates `rig.position`, so world coords survive. A common multiplayer bug that this codebase happens to already avoid -- do not undo it.
 - **Room code in the URL** (`?room=xyz`) plus a per-room connection cap. An open relay costs nothing to abuse and the code costs one line.
-- **World divergence.** Both clients load the same static `public/world/layers.json`, so terrain agrees. If one edits locally, worlds silently differ. Editing is desktop-only and disabled entering XR, so this is fine for hiking -- just know it exists. *Unverified assumption:* prop scatters are pure functions of `SEED` + position and therefore match across clients. Only affects whether "I'm at the big rock" means the same thing to both; never netplay correctness.
+- **World divergence.** Both clients load the same baked island (`public/world-v4/`, `world/plan.json`), so terrain agrees; two on different deploys may not. *Unverified assumption:* prop scatters are pure functions of `SEED` + position and therefore match across clients. Only affects whether "I'm at the big rock" means the same thing to both; never netplay correctness.
 - **Foveation is at 1.0** (`main.js:157`), so off-center avatars are blurry in the periphery. Expected, not a bug.
 
 ## Open question

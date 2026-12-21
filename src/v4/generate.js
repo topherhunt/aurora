@@ -1,27 +1,16 @@
 // The island, layer by layer (_TERRAIN_V4_PROGRESS.md). Three-free: the bake runs it under node and /terrain-v4 in a worker.
 import { WORLD_HALF } from '../v2/config.js'
-import { decimate } from '../v3/tiles.js'
 import { makeMacro } from './macro.js'
 import { raiseValleys, easeRegions } from './shape.js'
 import { raiseRock } from './rock.js'
 import { fillLakes, growSnow } from './waters.js'
 import { placeAll } from './places.js'
 import { N, CELL, HALF, cellAt, sample, slopeAt } from './grid.js'
-
-export const BASE_CELL = 8, BASE_N = (2 * WORLD_HALF) / BASE_CELL + 1
-const OFF = (WORLD_HALF - HALF) / BASE_CELL // the window's first base texel
-export const STAGES = ['massif', 'valleys', 'eased', 'rock', 'places'] // the heights kept, in order; lakes and snow move no ground
-
-/** The whole world's 8 m grid: `sea` outside the window, the 2 m heights filtered down inside it. */
-export function baseOf(h, sea) {
-  const out = Float32Array.from(sea), { data, n } = decimate(h, N, BASE_CELL / CELL)
-  for (let j = 0; j < n; j++) out.set(data.subarray(j * n, (j + 1) * n), (OFF + j) * BASE_N + OFF)
-  return out
-}
+import { BASE_CELL, BASE_N, OFF } from './base.js'
 
 // Starts picked by eye, by seed; yaw as the viewer's camera has it, so she faces (-sin yaw, -cos yaw). Seed 1's is a beach on the west coast, facing the central massif across a bay.
 const PICKED = { 1: { x: -1408.9, z: -127.8, yaw: -1.709 } }
-const BOAT = { from: 6, to: 40, half: 1.9, under: 1 } // metres behind her searched, half the longest hull, water under it end to end
+const BOAT = { from: 6, to: 40, half: 1.9, under: 1.6 } // metres behind her searched, half the longest hull, water over the smooth ground end to end (the bumps rise about half a metre into it)
 
 /** Her boat: the nearest point behind her, bow the way she faces, with BOAT.under of water under bow, middle and stern. */
 function boatBehind(h, { x, z, yaw }) {

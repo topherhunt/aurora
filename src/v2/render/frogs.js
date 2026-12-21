@@ -339,7 +339,7 @@ export class Frogs {
       const mesh = new THREE.InstancedMesh(new THREE.BufferGeometry(), this.material, MAX)
       mesh.name = k ? `v2-frogs-lod${LOD_LEVELS[k]}` : 'v2-frogs'
       mesh.count = 0
-      // Hidden, not merely empty, until the asset lands: the boot's scene census throws on a visible mesh with no geometry.
+      // Hidden until the asset lands, though frogs may be seated on it before: the material compiles against the animation, and the boot's scene census throws on a visible mesh with no geometry.
       mesh.visible = false
       mesh.frustumCulled = false
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
@@ -1814,7 +1814,7 @@ export class Frogs {
       }
       this.tails[k] = counts[k]
       tier.count = this.gpuCounts[k] + counts[k]
-      tier.visible = tier.count > 0
+      tier.visible = this.loaded && tier.count > 0
     })
     this.table.flush()
     this.stats.alive = MAX - this.free.length

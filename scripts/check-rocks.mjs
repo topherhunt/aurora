@@ -53,7 +53,8 @@ import { buildRock, ROCK_TIERS, ROCK_LOD_AT, ROCK_LOD_FAR_MAX, rockLodSize, ROCK
 import {
   buildRockBank, rockCardGeometry, rockParams, CAP, ENVIRONMENTS, ENV_TINTS, ROCK_BAND_COUNT, TINTS, TINT_GAIN,
 } from '../src/props/rock-bank.js'
-import { Rocks, FIXED_STONES, LIFT_BEDS, ROCK_STAND_MIN, BLOCK_SETTLE_MAX, SPAN_STRIDE, BARREN_ABOVE_SNOW } from '../src/v2/render/rocks.js'
+import { snowZoneAt } from '../src/v2/layers/forest.js'
+import { Rocks, FIXED_STONES, LIFT_BEDS, ROCK_STAND_MIN, BLOCK_SETTLE_MAX, SPAN_STRIDE } from '../src/v2/render/rocks.js'
 import { pickProp } from '../src/v2/edit/pick.js'
 import {
   LAYER, TILE_METRES, IMAGE_LAYERS, TEX_SIZE, SNOW_LAYERS, SNOW_ROCK_LAYERS, SNOW_WOOD_LAYERS, MOSS_LAYERS,
@@ -1713,8 +1714,8 @@ console.log('\nscatter')
   // under it is painted -- see GROUND_CUE. 0..900 m is the world's own span, so
   // the flat worlds below sit low on the ramp and the peak world sits at the top
   // of it, which is what makes the tints they produce comparable to the real ones.
-  // The lakes and roads the labyrinth siting reads off the field (layers/labyrinths.js _fits): none, and the water at `level`.
-  const dryLayers = (level) => ({ lakes: { levelAt: () => level }, paths: { riverLevelAt: () => null, nearest: () => null }, labyrinthSites: null, castles: { occupiesAt: () => false } })
+  // No lakes, roads or labyrinths, and the water at `level`.
+  const dryLayers = (level) => ({ lakes: { levelAt: () => level }, paths: { riverLevelAt: () => null, nearest: () => null }, labyrinthSites: [], castles: { occupiesAt: () => false } })
   const world = (h, tan, snowLine, level) => ({
     field: {
       layers: dryLayers(level),
@@ -1771,7 +1772,7 @@ console.log('\nscatter')
   const texArray = buildTextureArray()
   const forest = world(60, 0, 9999, null)
   const cliff = world(60, 0.8, 9999, null) // 38.7 deg: past CLIFF_SLOPE_DEG, inside every bed's limit
-  const peak = world(900, 0.5, 880, null)
+  const peak = world(200, 0.5, 180, null)
   const river = world(60, 0, 9999, 60.8)
   // 68 degrees: a real WALL, and the only world here that is one. `cliff` above
   // is the apron -- past CLIFF_SLOPE_DEG and inside every bed's slope limit, so
@@ -1805,13 +1806,14 @@ console.log('\nscatter')
   // the cue has to be right in anyway.
   const layers = { flattenAt: () => 0, dirtAt: () => 0, shoreAt: () => 0, snow: { base: 780, band: 90 } }
 
-  const build = (w) => {
-    const r = new Rocks(new THREE.Scene(), w.field, w.water, layers, texArray, { seed: 7 })
+  const HOLLOWS = [{ x: 160, z: 140 }, { x: -170, z: 150 }, { x: 420, z: -160 }]
+  const build = (w, hollows = []) => {
+    const r = new Rocks(new THREE.Scene(), w.field, w.water, layers, texArray, { seed: 7, hollows })
     r.place(0, 0)
     return r
   }
 
-  const forestRocks = build(forest)
+  const forestRocks = build(forest, HOLLOWS)
   const byBed = Object.fromEntries(forestRocks.stats.beds.map((b) => [b.name, b]))
   check(forestRocks.beds.map((b) => b.cfg.name).join(' ') === 'boulders scree sunken giants hollow embedded shore',
     'seven beds in the table, named rather than counted', forestRocks.beds.map((b) => b.cfg.name).join(', '))
@@ -2002,11 +2004,10 @@ console.log('\nscatter')
         // positive form of that one.
         // `shoreOnly` is `footOnly` for the waterline, and none of these four
         // worlds has one -- the `bank` world below is where that bed has to
-        // actually place. And a `deep` bed asks the biome field, which these
-        // uniform worlds do not author -- the hollow bed's own block below is
-        // where it has to actually place.
+        // actually place. And the hollow bed places only at the spots given it,
+        // which its own block below tests.
         const tooFlat = bed.minSlopeTan > worlds[env].beds[0].field.scatterAt(0, 0, 4, { h: 0, tan: 0 }).tan
-        const declined = bed.cfg.footOnly || bed.cfg.shoreOnly > 0 || bed.cfg.deep > 0 || tooFlat || (env === 'river' && !bed.cfg.allowSubmerged)
+        const declined = bed.cfg.footOnly || bed.cfg.shoreOnly > 0 || bed.cfg.hollow || tooFlat || (env === 'river' && !bed.cfg.allowSubmerged)
         if (!declined && claims !== placed > 0) wrong.push(`${bed.cfg.name}/${env}`)
         census.push(`${bed.cfg.name[0]}/${env} ${claims ? placed : '-'}`)
       }
@@ -2037,13 +2038,10 @@ console.log('\nscatter')
 
   // --- the hollow bed: the entrance boulders (DESIGN.md §30) --------------
   //
-  // One standing stone per 300 m tile with a wood in it, so what is promised
-  // is the SPACING (100 m by construction: the site is at least 60 m in from
-  // the tile's edge and jittered 7), the STANCE (the boulder's longest axis
-  // upright, so the mouth's face is a wall and not a roof) and a pinned burial
-  // (never squashed, so the face is the hull's own). The forest disc is
-  // uniform ground, so what thins it here is the biome field alone, and the
-  // `deep` counter is what says that scan ran.
+  // One boulder at each spot given (`hollows`), so what is promised is that
+  // every spot gets one, the STANCE (the boulder's middle axis upright, so the
+  // mouth's face is a wall and not a roof) and a pinned burial (never squashed,
+  // so the face is the hull's own).
   {
     const bed = forestRocks.beds.find((b) => b.cfg.name === 'hollow')
     const rows = []
@@ -2053,14 +2051,14 @@ console.log('\nscatter')
         rows.push({ id, x: bed.instX[id], y: bed.instY[id], z: bed.instZ[id], scale: bed.instScale[id] })
       }
     }
-    check(rows.length >= 2, 'the wood grows hollows, one per deep-forest tile',
-      `${rows.length} in the disc, ${bed.rejected.deep} tiles without a wood deep enough`)
-    check(bed.rejected.deep > 0, 'and the forest scan refused some tiles', `${bed.rejected.deep} refused`)
-    let closest = Infinity
-    for (let i = 0; i < rows.length; i++) {
-      for (let j = i + 1; j < rows.length; j++) closest = Math.min(closest, Math.hypot(rows[i].x - rows[j].x, rows[i].z - rows[j].z))
+    check(rows.length === HOLLOWS.length && HOLLOWS.every((s) => rows.some((r) => Math.hypot(r.x - s.x, r.z - s.z) < 0.01)),
+      'every spot given has its boulder, and there is no other', `${rows.length} for ${HOLLOWS.length} spots`)
+    const refuses = (w, hollows, says) => {
+      try { new Rocks(new THREE.Scene(), w.field, w.water, layers, texArray, { seed: 7, hollows }).place(0, 0) } catch (e) { return says.test(e.message) }
+      return false
     }
-    check(closest >= 100, 'no two hollows within 100 m of each other', `closest pair ${closest.toFixed(0)} m`)
+    check(refuses(forest, [{ x: 40, z: 40 }, { x: 200, z: 200 }], /tile/), 'two spots in one tile throw')
+    check(refuses(cliff, [{ x: 40, z: 40 }], /refused/), 'and so does a spot no boulder can stand on', 'an open 39-degree face')
     // The matrix's columns are the boulder's own axes in the world: lying,
     // the width (its longest) stays level and the depth (its middle) points
     // along Y, so the flat bed face stands as a wall.
@@ -2114,7 +2112,7 @@ console.log('\nscatter')
     // HOLLOW_LADDER, against a mouth test that takes a boulder only at 1.4 times its size or more: each climbs to the 1.5 rung, its burial scaled with it and the ground under it forgotten; one that takes none stands exactly as placed.
     const pose = (b, id) => [b.instScale[id], b.instSink[id], b.instY[id], ...b.instM.subarray(id * 16, id * 16 + 16)]
     const fitWith = (takes) => {
-      const r = build(forest)
+      const r = build(forest, HOLLOWS)
       const b = r.beds.find((x) => x.cfg.hollow)
       const ids = [...b.tiles.values()].flatMap((t) => Array.from(t.ids.subarray(0, t.n)))
       const before = new Map(ids.map((id) => [id, pose(b, id)]))
@@ -2144,7 +2142,7 @@ console.log('\nscatter')
     const FEATHER = 8
     const ROAD_CLEARANCE = Number(readFileSync(new URL('../src/v2/render/rocks.js', import.meta.url), 'utf8').match(/const ROAD_CLEARANCE = ([\d.]+)/)[1])
     const paths = { nearest: (x, z, kind) => (kind === 'road' && Math.abs(z) <= HW + FEATHER ? { dist: Math.abs(z), halfWidth: HW } : null) }
-    const roaded = new Rocks(new THREE.Scene(), forest.field, forest.water, { ...layers, paths }, texArray, { seed: 7 })
+    const roaded = new Rocks(new THREE.Scene(), forest.field, forest.water, { ...layers, paths }, texArray, { seed: 7, hollows: HOLLOWS })
     roaded.place(0, 0)
     let stones = 0
     let over = 0
@@ -2521,7 +2519,7 @@ console.log('\nscatter')
     // off one field sample: a 35-degree pocket in a wood is a cliff site and
     // the wooded band under the treeline is peak country, and a 30 m tor on
     // either stands out of the trees. So `barrenTop` is let in only where the
-    // forest has nothing: above the treeline's fade, or on a face still steeper
+    // forest has nothing: at the top of the snow zone, or on a face still steeper
     // than CLIFF_SLOPE_DEG all the way across the rock's own width. Everywhere
     // else the roll lands on `sizeByEnv` as before.
     {
@@ -2530,9 +2528,9 @@ console.log('\nscatter')
         `${giantsTop(cliffRocks).toFixed(1)} m against a 15 m wooded top and a 30 m barren one`)
       check(giantsTop(peakRocks) <= 15 + 1e-4, 'but on a wooded peak, 20 m over the snow line, it stops at the wooded top',
         `${giantsTop(peakRocks).toFixed(1)} m`)
-      const bare = build(world(880 + BARREN_ABOVE_SNOW + 50, 0.5, 880, null))
-      check(giantsTop(bare) > 24, 'and past the treeline\'s fade the same slope is barren and reaches it',
-        `${giantsTop(bare).toFixed(1)} m at ${BARREN_ABOVE_SNOW + 50} m over the snow line`)
+      const bare = build(world(330, 0.5, 100, null))
+      check(giantsTop(bare) > 24, 'and past TREELINE.bare the same slope is barren and reaches it',
+        `${giantsTop(bare).toFixed(1)} m at ${(snowZoneAt(330, 230) * 100).toFixed(0)}% of the snow zone`)
       bare.dispose()
       // Twelve-metre steep bands through flat woodland: every band site is a
       // cliff site, and no rock over 15 m can keep its whole footprint in one.
@@ -2546,12 +2544,6 @@ console.log('\nscatter')
       check(giantsTop(pocketed) <= 15 + 1e-4, 'and a steep pocket in a wood is not a cliffside: its giants stop at the wooded top',
         `${giantsTop(pocketed).toFixed(1)} m over ${widths(pocketed, 'giants').length} giants`)
       pocketed.dispose()
-      // The fade is the forest layer's TREELINE.fade, which rocks.js cannot
-      // import without a cycle; read it off the source instead.
-      const treeFade = readFileSync('src/v2/layers/forest.js', 'utf8').match(/TREELINE = \{[^}]*\bfade: (\d+)/)
-      if (!treeFade) throw new Error('layers/forest.js no longer declares TREELINE.fade')
-      check(Number(treeFade[1]) === BARREN_ABOVE_SNOW, 'and "barren" starts where the forest\'s own fade does',
-        `rocks ${BARREN_ABOVE_SNOW} m over the snow line, trees ${treeFade[1]}`)
     }
   }
 
@@ -3324,7 +3316,7 @@ console.log('\nscatter')
   // world has no water -- sails through with used = 0, because zero is less
   // than every bound there is.
   {
-    const worlds = { forest: build(forest), cliff: build(cliff), ridge: build(ridge), river: build(river), bank: build(bank) }
+    const worlds = { forest: build(forest, [...HOLLOWS, { x: 450, z: 1050 }]), cliff: build(cliff), ridge: build(ridge), river: build(river), bank: build(bank) }
     for (const r of Object.values(worlds)) {
       // `place` AND THEN `update`, and the `place` is not belt-and-braces.
       // `update` drains the build queue against a WALL-CLOCK budget split

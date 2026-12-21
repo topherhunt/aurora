@@ -58,7 +58,7 @@ const FORBIDDEN = [
 // again. Each change has to land in three places, and two of them drift silently:
 //
 //   src/v2/config.js         WORLD_SIZE, which the code reads
-//   public/world/height.json meta.world, which the baked asset was rendered at
+//   reference/old-world/height.json meta.world, which the baked asset was rendered at
 //   design/18-v2-world.md    the constants block six parallel agents code against
 //
 // heightmap.js throws when the first two disagree, which is the right behaviour
@@ -84,14 +84,14 @@ function extentAgreement() {
   const worldSize = cfgNum('WORLD_SIZE')
   const maxDepth = cfgNum('MAX_DEPTH')
 
-  const metaPath = join(root, 'public', 'world', 'height.json')
+  const metaPath = join(root, 'reference', 'old-world', 'height.json')
   if (statSync(metaPath, { throwIfNoEntry: false })) {
     const meta = JSON.parse(readFileSync(metaPath, 'utf8'))
     if (meta.world !== worldSize) {
-      out.push(`public/world/height.json was baked at world ${meta.world} m, config.js says ${worldSize} m -- regenerate with scripts/make-heightmap.mjs`)
+      out.push(`reference/old-world/height.json was baked at world ${meta.world} m, config.js says ${worldSize} m -- regenerate with scripts/make-heightmap.mjs`)
     }
   } else {
-    out.push('public/world/height.json is missing -- run scripts/make-heightmap.mjs')
+    out.push('reference/old-world/height.json is missing -- run scripts/make-heightmap.mjs')
   }
 
   // The doc quotes the constants in a fenced js block. Read the same declarations

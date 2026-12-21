@@ -1,8 +1,8 @@
 # Terrain v4: a generated, baked island
 
-Replaces the hand-edited height map that came from Skyrim (`public/world/height.png`) with an island the project generates itself and bakes.
+The game's world: an island the project generates and bakes itself, in place of the hand-edited height map that came from Skyrim (kept in `reference/old-world/`).
 
-**Status: all five layers, the cliffs and peaks, the bake and the viewer at `/terrain-v4` are built. Topher likes the network of roads, villages and castles and the cliffs' look; the cliffs are now tamed to be climbable and the cone doubled, for Topher to judge. The game still runs on its current world.**
+**Status: the game runs on the island, with its places and its decimated terrain tiles. It is not deployed. What is left is a look and a frame-rate trace on the Quest 2.** The viewer at `/terrain-v4` flies round the same island.
 
 ## Requirements
 
@@ -42,9 +42,9 @@ Replaces the hand-edited height map that came from Skyrim (`public/world/height.
 - Town layouts and houses, creatures, trees, foliage, litter, fish, seaweed, yetis and so on.
 - **Trees against the snow:** full density through the first 30% of the snow zone, thinning over the next 40%, nearly absent in the highest 30%.
 
-### Replacing the current world
+### Replacing the old world
 
-Once Topher approves the island it replaces the current world. Saves keep their inventory and move the player to the new spawn point.
+Saves keep their inventory only, and move the player to the new spawn point. She starts on the mainland facing the centre massif, with a boat floating behind her for anyone who wants it. The sea floor stays as it is.
 
 ### The viewer
 
@@ -71,38 +71,27 @@ Once Topher approves the island it replaces the current world. Saves keep their 
 - **5 leafkin entrances**, since no number was given.
 - **Dragon roosts are not part of "Show Graph" until their own tick box is on**, since the request does not list them.
 - **The cliffs take v6.1's shapes in grey rock and snow**, with no red canyon.
-- **The viewer is `/terrain-v4`**, and the game keeps its current world until Topher approves the island.
+- **The viewer is `/terrain-v4`.**
 
 ## Bake size
 
-**Recommendation: a 2 m height map plus decimated tiles down to 16 m, about 16 MB to download in all.** Stopping at 32 m makes it about 9 MB. Today's equivalent is about 4.5 MB.
-
-| Part | Download (gzipped) | In memory |
+| Part | Download | In memory |
 |---|---|---|
-| Height map at 2 m (`height.bin`, baked) | 2.07 MB | 16.8 MB a copy as 32-bit floats; only tiles near the player need to be in the workers |
-| Decimated tiles, 16 m to 2048 m (estimate) | 14 MB | about 18 MB, held once |
-| Places (`plan.json`, baked) | 0.07 MB, 0.03 gzipped | small |
-| Terrain buffers on the GPU | none | about 17 MB, as today |
+| Height map at 2 m (`world-v4/height.bin`) | 2.07 MB | 8.4 MB a copy, centimetres as 16-bit integers; one on the main thread and one in each of the two terrain workers |
+| Sea floor beyond it (`sea.bin`) | 4 KB | small |
+| Places (`plan.json`) | 81 KB | small |
+| Towns, roads, trails, signs laid out on them (`world/plan.json`) | 0.7 MB | small |
+| Decimated tiles, 16 m and up (`world/far-tiles.bin`) | 6.1 MB | the same, held once |
 
-The finest baked tile decides the tiles' size. Each tile keeps removing points until its worst error reaches a tolerance:
+About 9 MB before compression, against the 16 MB agreed. `stages.bin` (1.25 MB) holds the earlier layers and only the viewer loads it.
 
-| Level | Tiles | Worst error today | Download at 10 cm tolerance | At 5 cm |
-|---|---|---|---|---|
-| 64 m and up | | | 2.0 MB | |
-| 32 m | 5,491 | 0.27 m | 4.7 MB | 4.8 MB |
-| **16 m** | 20,756 | 0.11 m | **7.4 MB** | 15.5 MB |
-| 8 m | 80,573 | 0.03 m | 6.0 MB | 14.5 MB |
-
-- **Why not down to 8 m.** Today's even grid is already within 3 cm there, so nothing would look sharper; 8 m tiles would only save triangles, for 6 MB or more. The device would also rebuild tiles every few steps, and the ground that close changes at runtime (town pads, roads, cave clefts), which a baked tile does not know about.
-- **Why 16 m is worth it.** Its 11 cm error is visible 10-20 m away. At a 10 cm tolerance a tile matches that with 242 triangles in place of 512; holding 5 cm costs another 8 MB.
-- **What decimation buys here.** With the same 512 triangles, a decimated tile's typical error is about a third lower than today's even grid, and its worst error is half (32 m tile: 0.14 m against 0.29; 256 m tile: 1.5 m against 3.6). Put the other way, it matches the grid's accuracy with about 55% of the triangles. Pocket gains more because its ground is flat floors beside sheer walls, while this land has bumps everywhere.
-- **Why it is so much smaller than Pocket's.** Aurora already bakes its far ground this way, from 256 m tiles up (`src/v2/terrain/tin.js`). A tile is stored as a recipe, 4 bytes a point, and the device looks the heights up. The same tiles stored as finished meshes in Pocket's format would be about 70 MB before compression. Pocket needs that format because its rock overhangs; this land never does.
-- **The cost** is that the device rebuilds each tile from its recipe in a worker. It does this now for far tiles, but 32 m and 16 m tiles will come up far more often while walking, so this needs a measurement on the Quest before the cutoff is fixed. The cutoff is one number in the bake.
-- **Closest ground,** within about 10 m, stays an even grid computed on the device, as today, with cells down to 0.5 m.
-- **No streaming needed:** at this size the whole file loads at boot. It could be split into regions later.
+- **Everything loads at boot.** The heights are small enough to hold whole, so nothing pages in while moving.
+- **The tiles** are drawn from 16 m across up, each with at most the 640 triangles an even grid would use. How they are made, stored and kept fresh, with their size and error by level: `design/18-v2-world.md` "Terrain tiles are baked". They are smaller than first estimated because a tile stores only which points it uses, about a byte each; the device looks the heights up.
+- **Closest ground** (chunks of 8 m and under) is an even grid computed on the device, already within 3 cm. So are the tiles of 64 m and under that a road, field, or hearth or torch glow touches, and most of the open sea floor.
+- **What it buys:** the skyline between 10 m and 3 km away is wrong by under 2 pixels on average, where an even grid with the same triangles is wrong by 5 to 6.
+- **What it costs:** the terrain worker takes about 1.7 times as long per tile as per grid chunk (0.7-1.5 ms on a Mac). Not yet measured on a Quest 2.
 - The finest bumps are not in the height map. The device computes those 4 m apart and closer from the seed (`src/v3/fine.js`), and the tiles are decimated against the land with them included.
-
-Tile figures are measured on Pocket's macro, seed 1, with Layer 2 approximated and no cliffs, so they need measuring again on the present island. The sea floor is stored in 10 cm steps from 3 m down and 50 cm steps from 20 m down, which is most of what keeps `height.bin` small; heights are centimetres from 200 m, so -127 m to 527 m fit. `stages.bin` (1.25 MB) holds the earlier layers, and only the viewer loads it.
+- The sea floor is stored in 10 cm steps from 3 m down and 50 cm steps from 20 m down, which is most of what keeps `height.bin` small.
 
 ## Findings
 
@@ -166,7 +155,7 @@ Where the ground is steeper than about 50-55°, the baked tiles carry real rock-
 
 ### Detail at a distance
 
-The engine draws ground coarser with distance: at 3 degrees a triangle, a peak 600 m away is in cells of 16 m or more and loses its ridges. The viewer's "fine ground far off" box (on by default, never in the headset) draws cells of 1.2 degrees instead, so the shape can be judged. The decimated tiles are the way to get that detail on a Quest.
+The engine draws ground coarser with distance: at 3 degrees a triangle, a peak 600 m away is in cells of 16 m or more and loses its ridges. The decimated tiles put those triangles on the ridges instead, which brings most of the skyline back at the same count. The viewer's "fine ground far off" box (on by default, never in the headset) draws cells of 1.2 degrees.
 
 ### Where the code is
 
@@ -178,25 +167,27 @@ The engine draws ground coarser with distance: at 3 degrees a triangle, a peak 6
 | Places, roads and paths | `src/v4/places.js` |
 | All of it in order | `src/v4/generate.js` |
 | The bake: `node scripts/bake-terrain-v4.mjs [seed]` | `src/v4/bake.js`, into `public/world-v4/` |
-| The baked island as the engine's height map and layers | `src/v4/window.js`, `src/v4/doc.js` |
+| The baked island as the engine's height map and layers | `src/v4/world.js`, `src/v4/window.js`, `src/v4/doc.js` |
+| Towns, roads, trails, castles and labyrinths laid on the given places | `src/v2/layers/world-plan.js`, baked by `scripts/bake-world-plan.mjs` |
+| The decimated tiles | `src/v2/terrain/tin.js`, baked by `scripts/bake-far-tiles.mjs` |
+| The island opened in node, for gates and probes | `scripts/lib/island.mjs` |
 | The viewer | `terrain-v4.html`, `src/v4/main.js`, `src/v4/graph.js` |
-| The gate | `scripts/check-terrain-v4.mjs` |
+| The gates | `scripts/check-terrain-v4.mjs`, `check-island-life.mjs` (sea floor life), `check-v2-far-tiles.mjs`, `check-world-plan.mjs` |
 
-### Values tied to the old map
+### Moving the game over
 
-- The start position (`SPAWN` in `src/v2/config.js`) is hand-picked for the old map. The island's is in `plan.spawn`, picked by Topher for seed 1 (`PICKED` in `src/v4/generate.js`): a beach on the west coast at -1408.9, -127.8, facing the central massif across a bay, with a boat floating 10 m behind her for anyone who wants to go boating. The game does not place that boat yet; the plan is to seat it through the rowboats' moorings (`Rowboats.moorings`), so it is boarded and synced like any other boat.
-- `TOWN.realZ` in `src/v2/layers/towns.js` keeps towns, roads and castles off a mirrored strip the island will not have.
-- No tree stands below 25 m elevation (`PLACEMENT.minElev` in `src/v2/layers/forest.js`), which would leave the island's lowlands bare if the sea is at 0.
-- Tree thinning is fixed at 70 m and 220 m above the snowline (`TREELINE`, same file), and becomes the 30/40/30 rule. The distant ground's green tint reads the same rule, so they stay matched.
-- The village planner's "above the snow" test uses one base height, not the local snowline.
-- `public/world/summits.json`, which places the summit clouds, needs rebaking.
-- Saved games hold positions in the old world. `migrateSave` in `src/v2/main.js` is where they move to the new start.
+- **The start** is `plan.spawn`, picked by Topher for seed 1 (`PICKED` in `src/v4/generate.js`): a beach on the west coast at -1408.9, -127.8. The boat behind her is one of the rowboats' moorings, so it is boarded and synced like any other.
+- **Trees** follow the 30/40/30 rule from the local snowline (`TREELINE` in `src/v2/layers/forest.js`), and grow down to 1.5 m above the sea.
+- **Saves** from the old world keep the inventory and nothing else (`src/v2/saves.js`).
+- **No bridges:** the island has no rivers and its roads go round the lakes.
+- **`public/world/summits.json`** still lists the old map's summits. Only the cloud wreaths read it, and they are switched off.
+- **The editor** still opens, but its edits last only until the page reloads: Save, Load and Import refuse and say so. The sculptor and the save endpoints reach nothing the game loads.
 
 ## Build order
 
 1. Built: layers 1 and 2, the eased regions, the 2 m height map, and the viewer.
 2. Built: layers 3 and 4.
 3. Built: layer 5 and "Show Graph".
-4. Built, for Topher to judge: cliffs and peaks in the height map, made climbable, on the doubled cone. The rock faces wait on that.
-5. The decimated tiles, with their rebuild cost measured on the Quest 2.
-6. The game itself on the island: trees against the snow, start position, saves, checks, and a frame-rate trace on the Quest 2.
+4. Built: cliffs and peaks in the height map, made climbable, on the doubled cone. The rock faces are proposed, not agreed.
+5. Built: the decimated tiles. Open: their worker cost on the Quest 2.
+6. Built: the game on the island. Open: a look in the headset, and frame-rate traces on the Quest 2 at 3.0 and 2.0 degrees a triangle.

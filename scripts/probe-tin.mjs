@@ -6,15 +6,11 @@
 //   grid   the chunk buildChunkV2 draws: 512 surface triangles over vertices sampled at the band-limited cell
 //   tin    Garland-Heckbert greedy insertion with Delaunay legalisation, built from the truth samples
 //   fit    either mesh with its vertex heights re-solved by least squares (fitHeights), triangles unchanged
-// Truth is field.heightAt at 1/16 of the grid cell, on the overworld's height.png + layers.json under RELIEF_SHIPPED
-// (the generated towns and roads are not laid). Errors are vertical metres over every truth sample; SAG is the most
+// Truth is field.heightAt at 1/16 of the grid cell, on the shipped island
+// (its towns and roads are not laid). Errors are vertical metres over every truth sample; SAG is the most
 // the mesh sits BELOW truth, which is what eats a peak off a skyline.
 
-import { readFile } from 'node:fs/promises'
-import { Heightmap } from '../src/v2/height/heightmap.js'
-import { V2Height, WORLD_SEED } from '../src/v2/height/field.js'
-import { RELIEF_SHIPPED } from '../src/v2/height/relief.js'
-import { Layers } from '../src/v2/layers/layers.js'
+import { openShipped } from './lib/island.mjs'
 import { buildChunkV2 } from '../src/v2/terrain/chunk-mesh-v2.js'
 import { WORLD_SIZE, WORLD_HALF, CHUNK_RES } from '../src/v2/config.js'
 import { Tin, orient } from '../src/v2/terrain/tin.js'
@@ -122,10 +118,7 @@ function tinMeasure(tin, T, fit) {
   return measure(tin.px, tin.py, tin.px.map((x, i) => T[tin.py[i] * N + x]), tin.V, T, fit)
 }
 
-const hm = await Heightmap.read({ path: new URL('../public/world/height.png', import.meta.url), metaPath: new URL('../public/world/height.json', import.meta.url) })
-const field = new V2Height({ heightmap: hm, layers: new Layers(), seed: WORLD_SEED, relief: RELIEF_SHIPPED })
-const layers = Layers.deserialize(JSON.parse(await readFile(new URL('../public/world/layers.json', import.meta.url), 'utf8')))
-field.setLayers(layers)
+const { field, layers, heightmap: hm } = await openShipped()
 
 function pickTiles(size) {
   const n = WORLD_SIZE / size

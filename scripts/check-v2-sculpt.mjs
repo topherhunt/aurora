@@ -5,7 +5,7 @@
 //
 // The brush is the one v2 tool that edits the IMPORT rather than a document, so
 // its failures are not "the lake is in the wrong place" -- they are texels of
-// public/world/height.png that are quietly wrong and that Save then commits over
+// reference/old-world/height.png that are quietly wrong and that Save then commits over
 // the only copy. Four of those failures look identical on screen to a brush that
 // is merely slow, which is why they are asserted here rather than eyeballed:
 //
@@ -654,7 +654,7 @@ function sectionSculptor() {
 // --- section 9: the save path, POST /__height -------------------------------
 //
 // The endpoint in vite.config.js is the only thing between a bug in the browser
-// and public/world/height.png, which is the world. It is checked here by
+// and reference/old-world/height.png, which is the world. It is checked here by
 // CALLING it -- fake req, fake res, temp root -- rather than by grepping the
 // config for a string, because what matters is which bodies it refuses.
 //
@@ -668,13 +668,13 @@ function sectionSculptor() {
 //     gate that overwrites the world it is checking is not one anybody runs.
 
 async function sectionEndpoint() {
-  console.log('\nPOST /__height: the write path to public/world/height.png')
+  console.log('\nPOST /__height: the write path to reference/old-world/height.png')
 
   const repo = join(dirname(fileURLToPath(import.meta.url)), '..')
-  const realPng = join(repo, 'public', 'world', 'height.png')
-  const realMeta = join(repo, 'public', 'world', 'height.json')
+  const realPng = join(repo, 'reference', 'old-world', 'height.png')
+  const realMeta = join(repo, 'reference', 'old-world', 'height.json')
   if (!existsSync(realPng)) {
-    check(false, 'public/world/height.png exists to POST', 'run scripts/make-heightmap.mjs')
+    check(false, 'reference/old-world/height.png exists to POST', 'run scripts/make-heightmap.mjs')
     return
   }
 
@@ -687,9 +687,9 @@ async function sectionEndpoint() {
 
   const root = mkdtempSync(join(tmpdir(), 'aurora-height-'))
   try {
-    mkdirSync(join(root, 'public', 'world'), { recursive: true })
-    copyFileSync(realPng, join(root, 'public', 'world', 'height.png'))
-    copyFileSync(realMeta, join(root, 'public', 'world', 'height.json'))
+    mkdirSync(join(root, 'reference', 'old-world'), { recursive: true })
+    copyFileSync(realPng, join(root, 'reference', 'old-world', 'height.png'))
+    copyFileSync(realMeta, join(root, 'reference', 'old-world', 'height.json'))
 
     let route = null
     let handler = null
@@ -720,17 +720,17 @@ async function sectionEndpoint() {
         req.emit('end')
       })
 
-    const png = readFileSync(join(root, 'public', 'world', 'height.png'))
+    const png = readFileSync(join(root, 'reference', 'old-world', 'height.png'))
     const posted = await call('POST', png)
     const answer = JSON.parse(posted.body)
     check(posted.status === 200 && answer.ok === true, 'a well-formed heightmap is written', `${posted.status} ${posted.body.slice(0, 80)}`)
     check(answer.bytes === png.length, 'and the endpoint reports the bytes it wrote', `${answer.bytes} of ${png.length}`)
-    check(readFileSync(join(root, 'public', 'world', 'height.png')).equals(png), 'byte for byte')
+    check(readFileSync(join(root, 'reference', 'old-world', 'height.png')).equals(png), 'byte for byte')
 
     // The marker is what stops scripts/make-heightmap.mjs re-baking over an
     // afternoon of sculpting, and what tells check-v2-heightmap.mjs to stop
     // asserting that the shipped PNG is the import.
-    const meta = JSON.parse(readFileSync(join(root, 'public', 'world', 'height.json'), 'utf8'))
+    const meta = JSON.parse(readFileSync(join(root, 'reference', 'old-world', 'height.json'), 'utf8'))
     check(meta.sculpted === true, "and height.json is stamped sculpted", 'the re-bake guard and the gate both read this')
     check(meta.size === 1024 && meta.encoding === 'rg16', 'without disturbing the rest of the meta', JSON.stringify({ size: meta.size, encoding: meta.encoding }))
 
@@ -740,7 +740,7 @@ async function sectionEndpoint() {
     const small = await encodePng(8, 8, new Uint8Array(8 * 8 * 3))
     const rejected = await call('POST', Buffer.from(small))
     check(rejected.status === 400 && /8x8/.test(rejected.body), 'a heightmap of the wrong size is refused', rejected.body.slice(0, 90))
-    check(readFileSync(join(root, 'public', 'world', 'height.png')).equals(png), 'and the file on disk is untouched by the attempt')
+    check(readFileSync(join(root, 'reference', 'old-world', 'height.png')).equals(png), 'and the file on disk is untouched by the attempt')
 
     const garbage = await call('POST', Buffer.from('this is not a png'))
     check(garbage.status === 400 && /png:/.test(garbage.body), 'a body that is not a PNG is refused', garbage.body.slice(0, 60))
@@ -804,7 +804,7 @@ async function sectionStaleServer() {
     msg = await saveHeightServer(heightmap).then(() => null, (e) => e.message)
     check(/read-only/.test(msg ?? ''), 'and so does a 200 that says ok:false', msg)
 
-    fake(200, JSON.stringify({ ok: true, path: 'public/world/height.png', bytes: 1317369 }), 'application/json')
+    fake(200, JSON.stringify({ ok: true, path: 'reference/old-world/height.png', bytes: 1317369 }), 'application/json')
     const good = await saveHeightServer(heightmap)
     check(good.bytes === 1317369 && good.path.endsWith('height.png'), 'a genuine save resolves to the endpoint answer', JSON.stringify(good))
   } finally {

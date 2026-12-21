@@ -356,7 +356,7 @@ export class Heightmap {
   /**
    * The field as PNG bytes, in the encoding it was loaded in. The inverse of
    * fromDecoded, and the reason the terrain brush can write its work back to
-   * public/world/height.png rather than living in a browser tab.
+   * reference/old-world/height.png rather than living in a browser tab.
    *
    * rg16 only. A 'gray' import carries 8 bits and re-encoding a sculpted field
    * through it would quietly throw away everything below one source level --

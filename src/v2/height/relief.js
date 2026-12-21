@@ -252,7 +252,7 @@ export const RELIEF_KNOBS = Object.freeze([
     label: 'talus deg',
     hint: 'repose angle the erosion relaxes toward: lower is more scree, higher keeps the cliffs',
     // 55 rather than a real-world repose angle of about 34, because this import
-    // is stretched 3x (world/height.json `exaggeration`) and the angle is
+    // is stretched 3x (reference/old-world/height.json `exaggeration`) and the angle is
     // measured in the stretched metres the field is actually in -- 55 deg here
     // is atan(tan(55)/3) = 25 deg of real hillside. Measured against the shipped
     // field's own texel-to-texel drop distribution (p50 20 deg, p75 30, p90 42,

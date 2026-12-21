@@ -9,7 +9,7 @@
     <!-- The boot's data, asked for before the seconds the code takes to arrive and start; src/v2/early-fetch.js hands each over once. Each URL and init must match its loader's fetch exactly. -->
     <script>
       window.earlyFetches = Object.fromEntries([
-        ['world/height.json'], ['world/height.png'], ['world/plan.json', { cache: 'no-cache' }], ['world/layers.json', { cache: 'no-store' }],
+        ...['world-v4/height.bin', 'world-v4/sea.bin', 'world-v4/plan.json', 'world/plan.json'].map((url) => [url, { cache: 'no-cache' }]),
         ...('%PROD%' === 'true' && !new URLSearchParams(location.search).has('bakecards') ? [['/cards.bin']] : []),
       ].map(([url, init]) => [url, fetch(url, init)]))
     </script>
@@ -30,7 +30,7 @@
     </style>
   </head>
   <body>
-    <div id="boot"><div><div id="boot-line">loading <b>world/height.png</b> ...</div><div id="boot-sub"></div></div></div>
+    <div id="boot"><div><div id="boot-line">loading <b>world-v4</b> ...</div><div id="boot-sub"></div></div></div>
     <div id="v2-panel"></div>
     <script type="module" src="/src/v2/main.js"></script>
   </body>

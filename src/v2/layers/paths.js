@@ -30,6 +30,8 @@ const STRIDE = 8
 
 const DEFAULT_RIVER_DEPTH = 2.0
 export const DEFAULT_ROAD_FEATHER = 8
+/** A polyline with points of its own, for a finished plan: the planners tell a junction by its one point, and a plan read back from JSON has no shared ones. */
+export const unshared = (pts) => pts.map((p) => [...p])
 // Metres past a road's edge its dirt paint reaches (dirtAt), against the feather the height and the detail suppression ramp over (flattenAt). The two were one number, and a verge painted four fifths dirt two metres off the kerb tinted every blade of grass standing on it: the strip the grass grows tallest in read as dead. A trodden margin is about a metre.
 export const ROAD_DIRT_FEATHER = 1
 

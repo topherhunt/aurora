@@ -15,7 +15,7 @@ import { ROCK_TILE_MEAN } from '../../textures.js'
 import { taken, TOLERANCE_M } from '../taken.js'
 import { HEAD_EYE_DECL, HEAD_EYE_GLSL, bindHeadEye } from '../../head-eye.js'
 import { BiomeField } from '../layers/biome.js'
-import { forestKeepAt } from '../layers/forest.js'
+import { TREELINE, snowZoneAt } from '../layers/forest.js'
 
 // ---------------------------------------------------------------------------
 // The stone on the /v2 route: boulders through the wood and across the
@@ -212,7 +212,6 @@ const BEDS = [
     tile: 28,
     // Peak 271 of 712 over the probe flight.
     siteFrac: 0.6,
-    minElev: 0,
     maxSlopeDeg: 48,
     allowSubmerged: true,
     tilt: 0.7,
@@ -345,7 +344,6 @@ const BEDS = [
     tile: 14,
     // Peak 643 of 34522 over the probe flight.
     siteFrac: 0.03,
-    minElev: 0,
     maxSlopeDeg: 46,
     allowSubmerged: false,
     tilt: 0.7,
@@ -464,7 +462,6 @@ const BEDS = [
     tile: 24,
     // Peak 1838 of 3941 over the probe flight.
     siteFrac: 0.7,
-    minElev: 0,
     // A LAKE FLOOR, NOT A DROWNED HILLSIDE. Past about forty degrees the ground
     // under water is the bank going down rather than the bed, and a rounded
     // stone perched that steep reads as placed rather than sunk -- the failure
@@ -525,7 +522,6 @@ const BEDS = [
     // 126 m, then is its card for the remaining 1124 m -- a ~4.9 km2 annulus of
     // eight triangles a rock. Gains least from tightening the ladder:
     // its rocks were always the ones big enough to earn their mesh.
-    minElev: 0,
     maxSlopeDeg: 62,
     // A ten-metre buttress in a lake is a landmark nobody asked for, and a lake
     // bed is not where a cliff face is.
@@ -566,24 +562,22 @@ const BEDS = [
     minGap: 0.7,
   },
   {
-    // THE ENTRANCE BOULDERS (DESIGN.md §30): one boulder per 300 m tile that
-    // holds a wood, lying on its long side like every other big rock in the
-    // wood and the burial pinned so the mouth entrances.js cuts into its
-    // flank is always at the same height. `deep` puts the one candidate at
-    // a rolled point of the tile 50 m into the wood and refuses the tile
-    // without one, so a hollow is always something she has to find. The wood is the forest law's, which runs
-    // 55 m up into what `_envAt` calls peak, so peak ground is claimed too.
+    // THE ENTRANCE BOULDERS (DESIGN.md §30): one boulder on each spot the
+    // island gives a glade (public/world-v4/plan.json `leafkin`), lying on its
+    // long side like every other big rock in the wood and the burial pinned so
+    // the mouth entrances.js cuts into its flank is always at the same height.
+    // At most one spot stands in a tile, and one the bed's own tests refuse
+    // throws. The wood runs 55 m up into what `_envAt` calls peak, so peak
+    // ground is claimed too.
     name: 'hollow',
     hollow: true,
     field: 9,
     density: 1 / (300 * 300),
-    deep: 50,
     lie: true,
     envDensity: { river: 0, forest: 1, cliff: 0, peak: 1 },
     fullRadius: 270,
     radius: 1250,
     tile: 300,
-    minElev: 0,
     maxSlopeDeg: 20,
     allowSubmerged: false,
     tilt: 0.2,
@@ -650,7 +644,6 @@ const BEDS = [
     tile: 60,
     // Peak 6412 of 22432 over the probe flight.
     siteFrac: 0.45,
-    minElev: 0,
     // THE STEEPEST GROUND ANY BED ACCEPTS, and 72 rather than higher because past
     // about seventy the world-Y sink stops reaching into the face at all whatever
     // `sinkNormal` does for it -- the rock slides down the slope instead of into
@@ -735,7 +728,6 @@ const BEDS = [
     tile: 12,
     // Peak 213 of 2425 over the probe flight.
     siteFrac: 0.2,
-    minElev: 0,
     maxSlopeDeg: 42,
     // Both sides of the line -- the shallows take stones as the bank does, and
     // `shoreOnly` is measured as |d| for exactly that.
@@ -801,12 +793,10 @@ const CLIFF_TAN = Math.tan((CLIFF_SLOPE_DEG * Math.PI) / 180)
 // Where a bed's `barrenTop` applies: ground the forest has given up. `cliff`
 // and `peak` are one field sample each, so a 35-degree pocket in a wood is a
 // cliff site and the wooded band under the treeline is peak country, and a rock
-// sized for a bare face stands out of the trees there. Barren is EITHER this
-// far above the snow line -- trees.js's TREELINE.fade, past which the wood is
-// a tenth as dense and stunted by half; check-rocks holds the two equal -- OR
-// a face still past CLIFF_SLOPE_DEG at every point of the rock's own footprint
+// sized for a bare face stands out of the trees there. Barren is EITHER the top
+// of the snow zone, where the wood is nearly gone (TREELINE.bare), OR a face
+// still past CLIFF_SLOPE_DEG at every point of the rock's own footprint
 // (`_barrenAt`).
-export const BARREN_ABOVE_SNOW = 70
 
 // Metres below the snow line at which moss gives out. See Rocks.syncBands.
 const MOSS_DROP = 220
@@ -1101,14 +1091,6 @@ const BUILD_BUDGET_MS = 1.5
 const WALK_BUDGET_MS = 1.0
 const PLACEMENT_CELL = 4.0
 
-// A `deep` bed's forest scan (see the hollow bed): the tile sampled every
-// STEP metres, a cell wood when the forest law keeps at least KEEP of its
-// trees, the site a cell rolled from those INSET metres in from the tile's
-// edge and `deep` from open ground, and the one candidate jittered JITTER
-// metres about it. Neighbours across a tile edge are then at least
-// 2 * (INSET - JITTER) apart. A new `roll` moves every site in the world and
-// keeps which tiles hold one.
-const DEEP = { step: 15, keep: 0.6, inset: 60, jitter: 7, roll: 1 }
 // The clear ring every other bed keeps past an entrance boulder's hull, and the rungs one no mouth fits climbs: DESIGN.md §30 Siting.
 const HOLLOW_CLEAR_M = 2
 const HOLLOW_LADDER = ['sink', 1.25, 1.5, 2]
@@ -1418,7 +1400,7 @@ export function rockCardMaterial(textureArray) {
  * shared meshes.
  */
 class RockBed {
-  constructor(field, water, layers, bank, cfg, { seed, ground, biome = null, bounds = null, keepOut = null }) {
+  constructor(field, water, layers, bank, cfg, { seed, ground, bounds = null, keepOut = null, spots = null }) {
     this.field = field
     this.keepOut = keepOut
     this.water = water
@@ -1428,19 +1410,6 @@ class RockBed {
     this.ground = ground
 
     const tile = cfg.tile
-    // A `deep` bed seats its one candidate at a rolled point of the tile
-    // `deep` metres from open ground; see `_deepSite` and
-    // the hollow bed. A bed without one never asks the biome field.
-    this.deep = cfg.deep ?? 0
-    if (this.deep > 0 && (!biome || typeof biome.coverAt !== 'function')) {
-      throw new Error(`RockBed ${cfg.name}: \`deep\` needs a BiomeField with coverAt`)
-    }
-    if (this.deep > 0 && (Math.round(tile * tile * cfg.density) !== 1 || cfg.lattice || this.deep >= tile / 2)) {
-      throw new Error(`RockBed ${cfg.name}: \`deep\` ${this.deep} m needs one candidate per tile and under half of ${tile} m`)
-    }
-    this.biome = biome
-    this._deepN = this.deep > 0 ? Math.round(tile / DEEP.step) + 1 : 0
-    this._deepDist = this.deep > 0 ? new Float32Array(this._deepN * this._deepN) : null
     // A `stand` bed takes the quarter turn that puts the shape's longest
     // measured axis upright, a `lie` bed the one that puts its middle axis
     // up -- the longest level, the shape on its narrowest side, so the flat
@@ -1907,9 +1876,17 @@ class RockBed {
           `rocks that cover a prop. Widen \`tile\`, shrink the top size, or drop \`blocks\`.`
       )
     }
-    // A hollow bed's: how far the other beds keep off each tile's candidate (crowdsHollow), the candidates by tile, and the mouth test its ladder asks (Rocks.fitHollows).
+    // A hollow bed's: how far the other beds keep off each tile's candidate (crowdsHollow), the spots given it by tile, and the mouth test its ladder asks (Rocks.fitHollows).
     this.clearR = cfg.hollow ? reach + HOLLOW_CLEAR_M : 0
     this._sites = cfg.hollow ? new Map() : null
+    if (cfg.hollow) {
+      if (Math.round(tile * tile * cfg.density) !== 1) throw new Error(`RockBed ${cfg.name}: a hollow bed needs one candidate per tile`)
+      for (const { x, z } of spots) {
+        const k = Math.floor(x / tile) * 0x10000 + Math.floor(z / tile)
+        if (this._sites.has(k)) throw new Error(`RockBed ${cfg.name}: two spots in the ${tile} m tile round (${x}, ${z})`)
+        this._sites.set(k, [x, z])
+      }
+    }
     this.fitter = null
     this._centre = new Float64Array(4)
     // Boulders the ladder settled, by rung, and those it left blind.
@@ -2090,7 +2067,7 @@ class RockBed {
     this.regrows = 0
     this.regrounds = 0
     this.sited = { foot: 0, brow: 0 }
-    this.rejected = { elev: 0, slope: 0, flat: 0, water: 0, env: 0, clump: 0, foot: 0, shore: 0, deep: 0, gap: 0, road: 0, fit: 0, pool: 0 }
+    this.rejected = { slope: 0, flat: 0, water: 0, env: 0, clump: 0, foot: 0, shore: 0, gap: 0, road: 0, fit: 0, pool: 0 }
     this.poolDry = false
     this.placeMs = 0
     this.lastBuildMs = 0
@@ -2308,88 +2285,9 @@ class RockBed {
     return 'forest'
   }
 
-  /**
-   * Where a `deep` bed's one candidate goes in tile (tx, tz), or null when no
-   * point INSET metres in from its edge is `deep` metres from open ground.
-   *
-   * The tile is sampled on a DEEP.step grid; a cell is wood when the forest
-   * law (layers/forest.js, the definition trees.js and the terrain tint share)
-   * keeps at least DEEP.keep of its trees there, and it is not under water, on
-   * a road or on flattened ground. A two-pass chamfer over the grid gives
-   * every cell its distance to the nearest open cell; ground past the tile's
-   * edge is unscanned and counts as wood, so a wood that runs out of the tile
-   * is measured only to the open ground inside it. The site is an inset cell
-   * `deep` in, rolled off the tile and DEEP.roll.
-   */
-  _deepSite(tx, tz) {
-    const n = this._deepN
-    const dist = this._deepDist
-    const tile = this.tile
-    const step = DEEP.step
-    const x0 = tx * tile, z0 = tz * tile
-    const g = this._scatter
-    let open = 0
-    for (let j = 0; j < n; j++) {
-      for (let i = 0; i < n; i++) {
-        const x = x0 + i * step, z = z0 + j * step
-        this.field.scatterAt(x, z, PLACEMENT_CELL, g)
-        const level = this.water.levelAt(x, z)
-        const wet = level !== null && g.h < level + SHORE_RISE
-        // A labyrinth's wood counts as open: a hollow inside one would stop its corridors.
-        const wood = !wet && this.layers.flattenAt(x, z) === 0 && this.biome.labyrinths.woodAt(x, z) === 0 &&
-          forestKeepAt(g.h, g.tan, g.h - this.field.snowLineAt(x, z), this.biome, x, z) >= DEEP.keep
-        dist[j * n + i] = wood ? Infinity : 0
-        if (!wood) open++
-      }
-    }
-    const diag = step * Math.SQRT2
-    if (open > 0) {
-      for (let j = 0; j < n; j++) {
-        for (let i = 0; i < n; i++) {
-          const k = j * n + i
-          if (i > 0) dist[k] = Math.min(dist[k], dist[k - 1] + step)
-          if (j > 0) {
-            dist[k] = Math.min(dist[k], dist[k - n] + step)
-            if (i > 0) dist[k] = Math.min(dist[k], dist[k - n - 1] + diag)
-            if (i < n - 1) dist[k] = Math.min(dist[k], dist[k - n + 1] + diag)
-          }
-        }
-      }
-      for (let j = n - 1; j >= 0; j--) {
-        for (let i = n - 1; i >= 0; i--) {
-          const k = j * n + i
-          if (i < n - 1) dist[k] = Math.min(dist[k], dist[k + 1] + step)
-          if (j < n - 1) {
-            dist[k] = Math.min(dist[k], dist[k + n] + step)
-            if (i < n - 1) dist[k] = Math.min(dist[k], dist[k + n + 1] + diag)
-            if (i > 0) dist[k] = Math.min(dist[k], dist[k + n - 1] + diag)
-          }
-        }
-      }
-    }
-    const lo = Math.ceil(DEEP.inset / step), hi = n - 1 - lo
-    let deep = 0
-    for (let j = lo; j <= hi; j++) for (let i = lo; i <= hi; i++) if (dist[j * n + i] >= this.deep) deep++
-    if (deep === 0) return null
-    // Bed index -2 - roll: clear of the scatter's slots and of the clump field's -1.
-    let pick = Math.floor(mulberry32(tileSeed(tx, tz, this.seed, -2 - DEEP.roll))() * deep)
-    let best = -1
-    for (let j = lo; j <= hi && best < 0; j++) for (let i = lo; i <= hi; i++) if (dist[j * n + i] >= this.deep && pick-- === 0) { best = j * n + i; break }
-    return { x: x0 + (best % n) * step, z: z0 + ((best / n) | 0) * step }
-  }
-
-  /** A hollow bed's candidate in tile (tx, tz) as [x, z], or null: `_deepSite` jittered by pass one's first two draws, ahead of every other test, so a superset of where its boulders stand. Memoized by tile. */
+  /** The spot given a hollow bed in tile (tx, tz) as [x, z], or null. */
   hollowSite(tx, tz) {
-    const k = tx * 0x10000 + tz
-    let s = this._sites.get(k)
-    if (s === undefined) {
-      const rand = mulberry32(tileSeed(tx, tz, this.seed, this.cfg.field))
-      const ux = rand(), uz = rand()
-      const d = this._deepSite(tx, tz)
-      s = d === null ? null : [d.x + (ux * 2 - 1) * DEEP.jitter, d.z + (uz * 2 - 1) * DEEP.jitter]
-      this._sites.set(k, s)
-    }
-    return s
+    return this._sites.get(tx * 0x10000 + tz) ?? null
   }
 
   /** Whether a rock of radius `r` at (x, z) stands within `clearR` of a hollow bed's candidate. */
@@ -2473,11 +2371,11 @@ class RockBed {
 
   /**
    * Whether a rock `width` metres across at a site has nothing but bare ground
-   * under it -- see BARREN_ABOVE_SNOW. The site's own sample is already in, so
+   * under it -- see CLIFF_TAN. The site's own sample is already in, so
    * the face test is the four points half a width out along the axes.
    */
   _barrenAt(x, z, h, snowLine, width) {
-    if (h - snowLine > BARREN_ABOVE_SNOW) return true
+    if (snowZoneAt(h, h - snowLine) > TREELINE.bare) return true
     const r = width / 2
     const g = this._scatter
     return this.field.scatterAt(x + r, z, PLACEMENT_CELL, g).tan > CLIFF_TAN &&
@@ -3189,7 +3087,7 @@ class RockBed {
   }
 
   /**
-   * The tests a candidate's position must pass, every one a pure function of it: the pile field, the landform, the field sample's elevation and slope window, the environment's density against `envRoll`, the shore strip and the water. Returns the `rejected` key it failed on, or null with its h, tan, snow line and environment left in `_ps`. `count` bumps `samples` and `sited`, which `_growTile` alone keeps.
+   * The tests a candidate's position must pass, every one a pure function of it: the pile field, the landform, the field sample's slope window, the environment's density against `envRoll`, the shore strip and the water. Returns the `rejected` key it failed on, or null with its h, tan, snow line and environment left in `_ps`. `count` bumps `samples` and `sited`, which `_growTile` alone keeps.
    */
   _pureSite(x, z, envRoll, tx, tz, count) {
     const cfg = this.cfg
@@ -3206,7 +3104,6 @@ class RockBed {
     if (count) this.samples++
     const g = this.field.scatterAt(x, z, PLACEMENT_CELL, this._scatter)
     const h = g.h, tan = g.tan
-    if (h < cfg.minElev) return 'elev'
     if (tan > this.maxSlopeTan) return 'slope'
     // The floor of the window, which only a cap bed sets. See minSlopeTan.
     if (tan < this.minSlopeTan) return 'flat'
@@ -3289,10 +3186,10 @@ class RockBed {
   }
 
   /**
-   * Every rock of `minSize` or more tile (tx, tz) might stand, as [x, z, reach] triples appended to `out`: pass one's stream and `_pureSite`, at full density, each at its unfitted scale and inside the road's clearance test, the hull's circle about its origin -- skipping the dart, `taken`, the pool and the drawn ground, so it is a superset of what `_growTile` places and the same on every client. For the leafkin (leafkin-ground.js); check-leafkin holds it to containing every rock placed. Not on a `deep` or `fitSlope` bed.
+   * Every rock of `minSize` or more tile (tx, tz) might stand, as [x, z, reach] triples appended to `out`: pass one's stream and `_pureSite`, at full density, each at its unfitted scale and inside the road's clearance test, the hull's circle about its origin -- skipping the dart, `taken`, the pool and the drawn ground, so it is a superset of what `_growTile` places and the same on every client. For the leafkin (leafkin-ground.js); check-leafkin holds it to containing every rock placed. Not on a hollow or `fitSlope` bed.
    */
   pureRocksInto(tx, tz, minSize, out) {
-    if (this.deep > 0 || this.fitSlope || !this.blocks) throw new Error(`RockBed ${this.cfg.name}: no pure superset on a deep, fitted or open bed`)
+    if (this.cfg.hollow || this.fitSlope || !this.blocks) throw new Error(`RockBed ${this.cfg.name}: no pure superset on a hollow, fitted or open bed`)
     if (tileOutOfBounds(this.bounds, tx, tz, this.tile)) return out
     const tile = this.tile
     const rand = mulberry32(tileSeed(tx, tz, this.seed, this.cfg.field))
@@ -3393,8 +3290,7 @@ class RockBed {
       // candidate sits anywhere inside its own square of the tile's grid, which
       // keeps the positions irregular while bounding the gap between them at one
       // cell. See `lattice` for why a wall wants that and a hillside does not.
-      // A `deep` bed's one candidate is jittered about the point its forest
-      // scan picks instead, below.
+      // A hollow bed's one candidate stands on the spot given it instead, below.
       const ux = rand()
       const uz = rand()
       let x = this.lattice ? tx * tile + ((k % gN) + ux) * cell : (tx + ux) * tile
@@ -3435,16 +3331,11 @@ class RockBed {
 
       if (rankU > uNew || rankU <= uOld) continue
 
-      // The scan is paid once per tile: a `deep` bed has one candidate and a
-      // rank window admits it exactly once.
-      if (this.deep > 0) {
-        const site = this._deepSite(tx, tz)
-        if (site === null) {
-          this.rejected.deep++
-          continue
-        }
-        x = site.x + (ux * 2 - 1) * DEEP.jitter
-        z = site.z + (uz * 2 - 1) * DEEP.jitter
+      if (cfg.hollow) {
+        const spot = this.hollowSite(tx, tz)
+        if (spot === null) continue
+        x = spot[0]
+        z = spot[1]
       }
 
       c.x[m] = x
@@ -3530,6 +3421,7 @@ class RockBed {
       } else {
         const why = this._pureSite(x, z, envRoll, tx, tz, true)
         if (why !== null) {
+          if (cfg.hollow) throw new Error(`RockBed ${cfg.name}: the spot (${x}, ${z}) is refused: ${why}`)
           this.rejected[why]++
           continue
         }
@@ -3543,6 +3435,7 @@ class RockBed {
 
       // OFF THE ROAD, footprint and all -- see ROAD_CLEARANCE. Here, once the span is known, and before the fit ladder, which only ever shrinks it (HOLLOW_LADDER grows it, and asks again).
       if (this._offRoadFails(x, z, span)) {
+        if (cfg.hollow) throw new Error(`RockBed ${cfg.name}: the spot (${x}, ${z}) is refused: road`)
         this.rejected.road++
         continue
       }
@@ -4678,11 +4571,12 @@ export class Rocks {
    *                      the same position.
    * @param textureArray  The shared prop atlas from buildTextureArray().
    * @param opts.ground   TerrainV2, or null for headless probes. See Trees.
+   * @param opts.hollows  `{ x, z }` for each entrance boulder, or null in a room, which has no hollow bed and no biome field.
    * @param opts.bank     buildRockBank()'s answer when the caller built it already (a room's shell shares it); built here otherwise.
    * @param opts.keepOut  (x, z, r) => whether a rock of radius r there would stand in something (the towns' buildings), or null.
    * @param opts.fixed    room on every tier for the placed stones `stones()` hands out (boulders.js, entrances.js, roosts.js); see FIXED_STONES.
    */
-  constructor(scene, field, water, layers, textureArray, { seed = 1, ground = null, hollows = true, bank = null, bounds = null, keepOut = null, fixed = FIXED_STONES } = {}) {
+  constructor(scene, field, water, layers, textureArray, { seed = 1, ground = null, hollows = [], bank = null, bounds = null, keepOut = null, fixed = FIXED_STONES } = {}) {
     if (!field || typeof field.scatterAt !== 'function') throw new Error('Rocks: needs a V2Height with scatterAt')
     if (!water || typeof water.levelAt !== 'function' || typeof water.shoreDistAt !== 'function') {
       throw new Error('Rocks: needs WaterSurfaces with levelAt and shoreDistAt')
@@ -4727,22 +4621,22 @@ export class Rocks {
     this.cardMaterial = rockCardMaterial(textureArray)
 
     // A room (DESIGN.md §30) has no hollow bed: no village inside a village.
-    const beds = hollows ? BEDS : BEDS.filter((cfg) => !cfg.hollow)
-    // The world's own biome field, for the hollow bed's cover and the labyrinths. A room has neither: its forest is its own (main.js villageBiome).
-    const biome = hollows ? new BiomeField({ seed, ground: field }) : null
+    const beds = hollows !== null ? BEDS : BEDS.filter((cfg) => !cfg.hollow)
+    // The world's own biome field, for the labyrinths and the castles. A room has neither: its forest is its own (main.js villageBiome).
+    const biome = hollows !== null ? new BiomeField({ seed, ground: field }) : null
     // Every other bed keeps clear of the entrance boulders' ground: see HOLLOW_CLEAR_M.
     let hollow = null
     const clear = (x, z, r) => (keepOut !== null && keepOut(x, z, r)) || hollow.crowdsHollow(x, z, r)
     // And every blocking bed keeps off a labyrinth's ground, where a stone could stop a corridor.
     const labyrinths = biome === null ? null : biome.labyrinths
     const guard = (cfg) => {
-      const own = hollows && !cfg.hollow ? clear : keepOut
+      const own = hollows !== null && !cfg.hollow ? clear : keepOut
       if (labyrinths === null || !cfg.blocks) return own
       return (x, z, r) => labyrinths.reaches(x, z, r) || biome.castleAt(x, z, r) || (own !== null && own(x, z, r))
     }
     this.field = field
-    this.beds = beds.map(cfg => new RockBed(field, water, layers, bank, cfg, { seed, ground, biome, bounds, keepOut: guard(cfg) }))
-    hollow = hollows ? this.beds.find((b) => b.cfg.hollow) : null
+    this.beds = beds.map(cfg => new RockBed(field, water, layers, bank, cfg, { seed, ground, bounds, keepOut: guard(cfg), spots: hollows }))
+    hollow = hollows !== null ? this.beds.find((b) => b.cfg.hollow) : null
     this._hollowCol = new Float64Array(SPAN_STRIDE)
 
     // ONE MESH PER TIER FOR THE WHOLE LAYER, capped at the sum of what every bed
@@ -5206,7 +5100,7 @@ export class Rocks {
 
   /** The beds with a pure superset (RockBed.pureRocksInto): every one that blocks, less the entrance boulders (hollowOver) and the fitted caps, which a leafkin walks over. */
   pureBeds() {
-    return this.beds.filter((b) => b.blocks && !b.fitSlope && !b.cfg.hollow && !(b.deep > 0))
+    return this.beds.filter((b) => b.blocks && !b.fitSlope && !b.cfg.hollow)
   }
 
   /** Whether the vertical line through (x, z) passes through a resident entrance boulder, which is placed on the field alone (hollowRayAt) and resident 1250 m out. */

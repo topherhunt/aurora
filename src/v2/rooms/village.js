@@ -202,6 +202,8 @@ export function rollVillage(seed, house, attempt = 0) {
   for (let i = n - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [huts[i], huts[j]] = [huts[j], huts[i]] }
   const great = Math.floor(rng() * n)
   huts[great] = between(GREAT_HUT.height)
+  // A ring of four rolls huts up to 8.5 m, and none stands over the great house.
+  for (let i = 0; i < n; i++) huts[i] = Math.min(huts[i], huts[great])
   // The extra arc each house after the great one stands off its neighbour, and the plots that go in the gaps wide enough to take one.
   const spread = huts.map((_, i) => (i > 0 && rng() < RING_GAP.share ? between(RING_GAP.arc) : 0))
   const gardens = []

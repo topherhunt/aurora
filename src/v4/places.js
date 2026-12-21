@@ -247,8 +247,8 @@ function fitCastle(h, site, layers, rnd) {
 /** The roads between the towns and a footpath from every other place to the nearest road. Points are [x, y, z] flat, about 8 m apart, y the ground's height smoothed along the way. */
 function layWays(h, wet, level, rock, { towns, castles, caves, labyrinths, leafkin }) {
   const grid = routing(h, wet, level, rock), used = new Uint8Array(M * M), roads = [], paths = []
-  // Nothing walks through a castle or a labyrinth.
-  for (const s of [...castles, ...labyrinths]) for (let c = 0; c < M * M; c++) if (Math.hypot(gx(c) - s.x, gz(c) - s.z) < 30) grid.blocked[c] = 1
+  // Nothing walks through a castle, a labyrinth or a leafkin's boulder.
+  for (const [list, r] of [[castles, 30], [labyrinths, 30], [leafkin, 22]]) for (const s of list) for (let c = 0; c < M * M; c++) if (Math.hypot(gx(c) - s.x, gz(c) - s.z) < r) grid.blocked[c] = 1
   const trace = (came, c) => { const out = [c]; while (came[c] >= 0) { c = came[c]; out.push(c) } return out }
   // Smoothed, but a point stays on its cell wherever leaving it would cut a switchback into a steep climb.
   const line = (cells) => {
@@ -301,14 +301,14 @@ function layWays(h, wet, level, rock, { towns, castles, caves, labyrinths, leafk
   }
   const joined = D[0].every((v) => v < Infinity)
   // Footpaths, the nearest place first, so later ones join earlier ones.
-  const want = [...castles.map((s) => ({ s, at: s.gate })), ...caves.map((s) => ({ s, at: [s.x + s.nx * 8, s.z + s.nz * 8], from: [s.x, s.z] })), ...labyrinths.map((s) => ({ s, at: null })), ...leafkin.map((s) => ({ s, at: [s.x, s.z] }))]
+  const want = [...castles.map((s) => ({ s, at: s.gate })), ...caves.map((s) => ({ s, at: [s.x + s.nx * 8, s.z + s.nz * 8], from: [s.x, s.z] })), ...labyrinths.map((s) => ({ s, rim: 37 })), ...leafkin.map((s) => ({ s, rim: 28, from: [s.x, s.z] }))]
   const unreached = []
   while (want.length > 0) {
     const { g, came } = flood(grid, [...used.keys()].filter((c) => used[c]), PATH, {})
     let best = -1, top = Infinity, cell = -1
     want.forEach((w, i) => {
-      // A labyrinth takes its path on whichever side is nearest; its maze turns its gate to it.
-      const c = w.at === null ? rim(w.s, g) : open(...w.at)
+      // A labyrinth or a leafkin takes its path on whichever side is nearest; a maze turns its gate to it.
+      const c = w.rim === undefined ? open(...w.at) : rim(w, g)
       if (c >= 0 && g[c] < top) { top = g[c]; best = i; cell = c }
     })
     if (best < 0) { unreached.push(...want.map((w) => w.s.id)); break }
@@ -317,9 +317,9 @@ function layWays(h, wet, level, rock, { towns, castles, caves, labyrinths, leafk
     paths.push({ id: `trail${paths.length}`, a: w.s.id, pts: raised([start, ...line(cells)]) })
     for (const c of cells) used[c] = 1
   }
-  function rim(s, g) {
+  function rim({ s, rim: r }, g) {
     let best = -1
-    for (let a = 0; a < 24; a++) { const c = cellOf(s.x + Math.cos(a * 0.2618) * 37, s.z + Math.sin(a * 0.2618) * 37); if (g[c] < (best < 0 ? Infinity : g[best])) best = c }
+    for (let a = 0; a < 24; a++) { const c = cellOf(s.x + Math.cos(a * 0.2618) * r, s.z + Math.sin(a * 0.2618) * r); if (g[c] < (best < 0 ? Infinity : g[best])) best = c }
     return best
   }
   return { roads, paths, joined, unreached }

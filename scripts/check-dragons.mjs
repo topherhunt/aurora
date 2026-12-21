@@ -9,9 +9,8 @@
 // facing +X -- because the world loads it by name and builds every puppet from
 // it. Then the roost: the fortress bank (a squashed plate, a ring of stones on
 // it, pebbles and logs inside, every tier its own LOD) and the scatter, which
-// seats one roost per tile within SEAT_REACH of its highest summit near the
-// snow line, none beside a higher one, the same twice, and turns one away from
-// water and roads. Then the dragons,
+// seats one roost within SEAT_REACH of each spot it is given, the same twice,
+// and refuses a spot in water, on a road, or beside another. Then the dragons,
 // a stand-in slab whose `fly` swings its wings out, over a stand-in roost and
 // herd: one dragon's score, flight, meal, explore, lure, aggro and drawing on
 // the male alone (Solo), then the pair -- the guard resting on its half of the
@@ -34,7 +33,7 @@ import {
 import { FELL, SINGE, SWORD } from '../src/v2/singe.js'
 import { CATCH_UP_TICKS, CHAPTER_S, TICK_S, chapterOf, tickAfter, tickOf } from '../src/sim/score.js'
 import {
-  Roosts, TILE, SPACING, SEAT_REACH, MAX_TILT, WIDTH, FLOOR_R, LODS, FAR_AT, RADIUS_M, SCREE, WALL_RISE, CELL, GRID_N, NEST_FERNS, REACH, STONE_POOL, CARD, layFortress, fortressGrid, cardFortress, gridCell,
+  Roosts, SEAT_REACH, MAX_TILT, WIDTH, FLOOR_R, LODS, FAR_AT, RADIUS_M, SCREE, WALL_RISE, CELL, GRID_N, NEST_FERNS, REACH, STONE_POOL, CARD, layFortress, fortressGrid, cardFortress, gridCell,
   EGG_GLB, EGG_HEIGHT, EGG_TINTS, EGG_LIE, EGG_SINK, EGG_ROUGHNESS, eggBankFrom,
 } from '../src/v2/render/roosts.js'
 import { buildRockBank } from '../src/props/rock-bank.js'
@@ -264,35 +263,35 @@ const DRY = { isSubmerged: () => false }
 const WET = { isSubmerged: () => true }
 const LAYERS = { paths: { nearest: () => null } }
 const ROADS = { paths: { nearest: () => ({ dist: 0, halfWidth: 3 }) } }
-const flatField = (h, tan = 0) => ({ heightAt: () => h, heightAndSlopeAt: () => ({ h, tan }), snowLineAt: () => Infinity })
+const flatField = (h, tan = 0) => ({ heightAt: () => h, heightAndSlopeAt: () => ({ h, tan }) })
 // A planar hillside rising gx per metre along +X and gz along +Z.
-const hillField = (h0, gx, gz) => ({ heightAt: (x, z) => h0 + gx * x + gz * z, heightAndSlopeAt: (x, z) => ({ h: h0 + gx * x + gz * z, tan: Math.hypot(gx, gz) }), snowLineAt: () => Infinity })
+const hillField = (h0, gx, gz) => ({ heightAt: (x, z) => h0 + gx * x + gz * z, heightAndSlopeAt: (x, z) => ({ h: h0 + gx * x + gz * z, tan: Math.hypot(gx, gz) }) })
 const GROUND = 12
-// Round peaks [x, z, top] on a 50 m plain under a snow line at SNOW: A, C and E are roosts; B is within SPACING of the higher A, and D stands more than BELOW_SNOW under the snow.
-const PEAKS = { A: [300, 300, 900], B: [800, 300, 850], C: [300, 2400, 800], D: [2400, 2400, 250], E: [2400, 300, 700] }
-const SNOW = 500
-const peakField = (snow = SNOW) => {
+// Round peaks [x, z, top] on a 50 m plain, a roost's spot on each.
+const PEAKS = { A: [300, 300, 900], C: [300, 2400, 800], E: [2400, 300, 700] }
+const SPOTS = Object.values(PEAKS).map(([x, z]) => ({ x, z }))
+const peakField = () => {
   const heightAt = (x, z) => {
     let h = 50
     for (const [px, pz, top] of Object.values(PEAKS)) h += (top - 50) * Math.exp(-((x - px) ** 2 + (z - pz) ** 2) / (2 * 120 * 120))
     return h
   }
-  return { heightAt, heightAndSlopeAt: (x, z) => ({ h: heightAt(x, z), tan: Math.hypot(heightAt(x + 0.5, z) - heightAt(x - 0.5, z), heightAt(x, z + 0.5) - heightAt(x, z - 0.5)) }), snowLineAt: () => snow }
+  return { heightAt, heightAndSlopeAt: (x, z) => ({ h: heightAt(x, z), tan: Math.hypot(heightAt(x + 0.5, z) - heightAt(x - 0.5, z), heightAt(x, z + 0.5) - heightAt(x, z - 0.5)) }) }
 }
 // Every peak is inside this from MID.
 const MID = [1350, 1350]
 const ROOST_R = 1600
-const roostsOn = ({ field = peakField(), water = DRY, layers = LAYERS, seed = 5, egg = null, radius = ROOST_R, at = MID, Kind = Roosts, ground = null } = {}) => {
-  const r = new Kind(new THREE.Scene(), field, water, layers, { seed, rocks: ROCKS, deadwood: DEADWOOD, cards: new LitterCards(128), egg, radius, textures: TEXTURES, patch: PATCH, ground })
+const roostsOn = ({ field = peakField(), water = DRY, layers = LAYERS, seed = 5, egg = null, radius = ROOST_R, at = MID, Kind = Roosts, ground = null, spots = SPOTS } = {}) => {
+  const r = new Kind(new THREE.Scene(), field, water, layers, { spots, seed, rocks: ROCKS, deadwood: DEADWOOD, cards: new LitterCards(128), egg, radius, textures: TEXTURES, patch: PATCH, ground })
   r.place(...at)
   return r
 }
 const peakOf = (s) => Object.keys(PEAKS).reduce((a, n) => (Math.hypot(s.x - PEAKS[n][0], s.z - PEAKS[n][1]) < Math.hypot(s.x - PEAKS[a][0], s.z - PEAKS[a][1]) ? n : a))
 // The same land with every floor tilted to (0.1, -0.12): what the egg is laid on is the site's plane, whatever made it.
 class Tilted extends Roosts {
-  _roll(key, tx, tz) {
-    const out = super._roll(key, tx, tz)
-    if (out.site) Object.assign(out.site, { gx: 0.1, gz: -0.12 })
+  _roll(key) {
+    const out = super._roll(key)
+    Object.assign(out.site, { gx: 0.1, gz: -0.12 })
     return out
   }
 }
@@ -301,13 +300,13 @@ class Tilted extends Roosts {
   patched.length = 0
   const r = roostsOn({ field })
   const sites = r.sites()
-  check(sites.map(peakOf).sort().join('') === 'ACE', 'a roost on every summit within BELOW_SNOW of the snow line and highest within SPACING: A, C and E, not B beside the higher A, nor D low under the snow', sites.map(peakOf).join(''))
+  check(sites.map(peakOf).sort().join('') === 'ACE', 'a roost on every spot given', sites.map(peakOf).join(''))
   const off = sites.map((s) => Math.hypot(s.x - PEAKS[peakOf(s)][0], s.z - PEAKS[peakOf(s)][1]))
-  check(off.every((d) => d <= SEAT_REACH), `each seated within SEAT_REACH ${SEAT_REACH} m of its summit`, off.map(fmt).join(' '))
+  check(off.every((d) => d <= SEAT_REACH), `each seated within SEAT_REACH ${SEAT_REACH} m of its spot`, off.map(fmt).join(' '))
   check(sites.every((s) => s.y === field.heightAt(s.x, s.z) && Math.hypot(s.gx, s.gz) <= MAX_TILT + 1e-12), 'its floor on the ground at its centre, tilted no more than MAX_TILT')
-  check(sites.every((s) => Number.isFinite(s.key) && s.r === FLOOR_R && r.tiles.has(s.key) && r.tiles.get(s.key).site === s) && new Set(sites.map((s) => s.key)).size === sites.length, `every site keyed by its territory, one to a territory, its floor's clear radius FLOOR_R`)
+  check(sites.every((s) => Number.isFinite(s.key) && s.r === FLOOR_R && r.tiles.has(s.key) && r.tiles.get(s.key).site === s) && new Set(sites.map((s) => s.key)).size === sites.length, `every site keyed by its spot, its floor's clear radius FLOOR_R`)
   const pose = (q) => q.sites().map(({ x, y, z, gx, gz }) => [x, y, z, gx, gz].join())
-  check(JSON.stringify(sites) === JSON.stringify(roostsOn({ field }).sites()) && JSON.stringify(pose(r)) === JSON.stringify(pose(roostsOn({ field, seed: 9 }))), 'the same seed lays the same roosts twice, and another seed lays them on the same seats: the summits are the land\'s')
+  check(JSON.stringify(sites) === JSON.stringify(roostsOn({ field }).sites()) && JSON.stringify(pose(r)) === JSON.stringify(pose(roostsOn({ field, seed: 9 }))), 'the same seed lays the same roosts twice, and another seed lays them on the same seats')
   check(r.place(...MID) === sites.length && pose(r).join() === sites.map(({ x, y, z, gx, gz }) => [x, y, z, gx, gz].join()).join(), 'a relief edit under the same camera lays the same set again')
   // What each view draws: the stones in the rocks' meshes, the logs in the dead wood's, the cards in the pool.
   const shownIn = (view, ids) => Array.from(ids).filter((id) => view.getVisibleAt(id))
@@ -321,7 +320,7 @@ class Tilted extends Roosts {
   check(tiles.every((t) => { const e = cardAt(t); return Math.abs(e[12] - t.site.x) < 1e-3 && Math.abs(e[13] - (t.site.y + F.bottom)) < 1e-3 && Math.abs(e[14] - t.site.z) < 1e-3 && Math.abs(e[0] - 2 * F.half) < 1e-4 && Math.abs(e[5] - (F.top - F.bottom)) < 1e-4 }), 'each card stands on its floor\'s centre, the photograph\'s frame across and tall')
   const greens = tiles.flatMap((t) => t.stones.map((s) => s.color[1]))
   check(greens.every((g) => g > TINT[1] * 0.8 && g < TINT[1] * 1.15) && tiles.every((t) => r.cardView.getColorAt(t.card, c).g === Math.fround(TINT[1])) && [...tintedFor].join() === 'peak', 'each stone tinted round the rocks\' stone on a peak, and each card that stone')
-  check(r.radius === ROOST_R && RADIUS_M >= SPACING, `the radius is the one asked for; the world's ${RADIUS_M} m is past SPACING, so a neighbour's roost is always resident`)
+  check(r.radius === ROOST_R && RADIUS_M > FAR_AT, `the radius is the one asked for; the world's ${RADIUS_M} m is past FAR_AT, so a roost comes in as its card`)
 
   // Inside FAR_AT the fortress, on the rocks' ladder at its size: on top at its floor, lower further off.
   const a = sites.find((s) => peakOf(s) === 'A')
@@ -375,16 +374,15 @@ class Tilted extends Roosts {
   check(ja.tier === 0 && jumpTo(je, ja) && jumpTo(ja, je), 'jumped from one roost into another and back, the stones are the one she stands in and the other is its card')
   j.dispose()
 
-  // Past the radius: siteAt answers what the wide world laid, and null where it laid none.
+  // Past the radius: siteAt answers what the wide world laid.
   const narrow = roostsOn({ field, radius: 400, at: [a.x, a.z] })
-  const tileOf = (p) => [Math.floor(p[0] / TILE), Math.floor(p[1] / TILE)]
   const far = sites.find((s) => peakOf(s) === 'C')
-  check(narrow.sites().length === 1 && JSON.stringify(narrow.siteAt(far.tx, far.tz)) === JSON.stringify(far) && narrow.siteAt(...tileOf(PEAKS.B)) === null && narrow.siteAt(...tileOf(PEAKS.D)) === null, 'siteAt past the radius is the site the wide world laid, and null for B and D')
+  check(narrow.sites().length === 1 && JSON.stringify(narrow.siteAt(far.key)) === JSON.stringify(far) && JSON.stringify(narrow.all().map(peakOf)) === '["A","C","E"]', 'siteAt past the radius is the site the wide world laid, and all() is every roost, resident or not')
   const wide = roostsOn({ field })
   const box = [far.x - 4, far.z - 9, far.x + 9, far.z + 2]
   const nested = narrow.fernsIn(...box, [])
   check(nested.length > 20 && JSON.stringify(nested) === JSON.stringify(wide.fernsIn(...box, [])) && nested.every((p) => p.x >= box[0] && p.x < box[2] && p.z >= box[1] && p.z < box[3]), 'fernsIn past the radius are the ferns the resident roost holds, cut to the box', `${nested.length}`)
-  check(narrow.fernsBound(83) === NEST_FERNS.tries && narrow.fernsBound(SPACING) > NEST_FERNS.tries, 'a fern bed\'s disc holds one nest\'s ferns at most')
+  check(narrow.fernsBound(83) === NEST_FERNS.tries && narrow.fernsBound(1500) > NEST_FERNS.tries, 'a fern bed\'s disc holds one nest\'s ferns at most')
   check(narrow.occupiesAt(far.x, far.z, 0) && narrow.occupiesAt(far.x + REACH - 0.5, far.z, 0) && narrow.occupiesAt(far.x + REACH + 0.5, far.z, 1) && !narrow.occupiesAt(far.x + REACH + 1.5, far.z, 1), 'a trunk keeps out of the roost past the radius, out to its wall\'s reach and pad')
   wide.dispose()
   narrow.dispose()
@@ -403,13 +401,11 @@ class Tilted extends Roosts {
   check(w.blockTopAt(s.x + WIDTH, s.z) === -Infinity && w.columnAt(s.x + WIDTH, s.z, 0, spans) === 0, 'and a fortress-width off it, no stone at all')
   w.dispose()
 
-  const snowless = roostsOn({ field: peakField(2000) })
-  const wet = roostsOn({ water: WET })
-  const road = roostsOn({ layers: ROADS })
-  check(snowless.stats.placed === 0, 'with the snow line far over every peak there are none')
-  check(wet.stats.placed === 0 && wet.stats.rejected.water === 3, 'none drowned, counted against the water', JSON.stringify(wet.stats.rejected))
-  check(road.stats.placed === 0 && road.stats.rejected.path === 3, 'nor on a road, counted against the path', JSON.stringify(road.stats.rejected))
-  for (const q of [snowless, wet, road]) q.dispose()
+  const refusal = (opts) => { try { roostsOn(opts); return 'none' } catch (e) { return e.message } }
+  check(/under water/.test(refusal({ water: WET })), 'a spot whose seat is drowned is refused by name', refusal({ water: WET }))
+  check(/on a road/.test(refusal({ layers: ROADS })), 'and one whose seat is on a road', refusal({ layers: ROADS }))
+  const close = [SPOTS[0], { x: SPOTS[0].x + 2 * FAR_AT, z: SPOTS[0].z }]
+  check(/within two FAR_ATs/.test(refusal({ spots: close })), 'and two spots so near that both fortresses would want the one set of stones', refusal({ spots: close }))
 }
 
 // --- the egg in the nest ----------------------------------------------------------------
@@ -442,7 +438,7 @@ const pickOf = (w, h, d) => {
     check(!shader.fragmentShader.includes('reflectedLight.directSpecular *='), 'with the sun\'s whole lobe on the shell, not the creatures\' halved glint')
   }
   check(JSON.stringify(r.sites()) === JSON.stringify(bare.sites()) && r.stats.placed === bare.stats.placed, 'the eggs move no roost: the same seed lays the same sites with them or without', `${r.stats.placed} sites`)
-  check(r.stats.pool === r.batch._max && r.stats.pool > r.stats.placed && bare.stats.pool === 0, 'and the pool holds an egg for every resident roost, plus the fades; with no bank there is none', `pool ${r.stats.pool} over ${r.stats.placed} roosts`)
+  check(r.stats.pool === r.batch._max && r.stats.pool === r.maxRoosts && bare.stats.pool === 0, 'and the pool holds an egg for every roost there is; with no bank there is none', `pool ${r.stats.pool} over ${r.stats.placed} roosts`)
   bare.dispose()
   r.dispose()
 
@@ -577,7 +573,7 @@ console.log('\nroost egg taken')
   check(bare.dress({ kind: 'egg' }) === null && bare.pickAt(PEAKS.A[0], PEAKS.A[2], PEAKS.A[1], 1000, 2) === null, 'a world with no eggs dresses none and offers none')
   bare.dispose()
   const again = grow(at.x, at.z)
-  const same = [...again.tiles.values()].find((t) => t.tx === tile.tx && t.tz === tile.tz)
+  const same = [...again.tiles.values()].find((t) => t.site.key === tile.site.key)
   check(same.n === 0 && again.stats.eggs === eggsWere - 1 && again.stats.placed === placedWere, 'grown again the nest lays no other egg and the rest are as they were', `${again.stats.eggs} eggs`)
   again.dispose()
   taken.clear()
@@ -674,7 +670,7 @@ function makeHerd(stags) {
   }
 }
 const stag = (x, z, y = GROUND, key = 'st:0,0:0') => ({ key, spawn: {}, x, y, z, k: 0.5, killed: [], size: 2, lod: 0, seized: 0, carried: 0, lain: null, lainFrames: 0, shown: null, shownFrames: 0, drops: [], at: new THREE.Vector3(), up: new THREE.Vector3() })
-const roostOf = (sites) => ({ sites: (into = []) => { into.push(...sites); return into }, siteAt: (tx, tz) => sites.find((s) => s.tx === tx && s.tz === tz) ?? null })
+const roostOf = (sites) => ({ sites: (into = []) => { into.push(...sites); return into }, all: () => sites, siteAt: (key) => sites.find((s) => s.key === key) ?? null })
 const dry = { isSubmerged: () => false }
 // Its bites are logged on it: `hurt` her [n, why], `frights` a strider's [key, x, z].
 /** Dragons whose guards are never born: the gates of one dragon's own score, flight, meal and bite fly the male alone, and the pair is gated on its own. */
@@ -730,7 +726,7 @@ console.log('\ndragons')
 }
 
 // --- the score: a chapter of phrases, closed-form, chained, home at both ends, the same everywhere ---
-const homeSite = (key) => ({ key, tx: key, tz: 0, x: 0, y: GROUND, z: 0, r: FLOOR_R, gx: 0, gz: 0 })
+const homeSite = (key) => ({ key, x: 0, y: GROUND, z: 0, r: FLOOR_R, gx: 0, gz: 0 })
 /** A plan of nothing but rests on the nest, `durs` seconds each, for the gates that want the dragon kept home. */
 const restPlan = (d) => (key) => {
   const dr = d.byKey.get(key)
@@ -740,7 +736,7 @@ const pose = (dr) => ({ x: dr.x, y: dr.y, z: dr.z, heading: dr.heading, pitch: d
 const samePose = (a, b) => a.x === b.x && a.y === b.y && a.z === b.z && a.heading === b.heading && a.pitch === b.pitch && a.roll === b.roll && a.speed === b.speed
 {
   const flat = flatField(GROUND)
-  const site = homeSite(1234)
+  const site = homeSite(21)
   const d = dragonsOn(flat, [site], makeHerd([]))
   const t0 = chapterOf(1000, keyOf(site)).start
   d.update(HER.x, HER.y, HER.z, t0)
@@ -781,7 +777,7 @@ const samePose = (a, b) => a.x === b.x && a.y === b.y && a.z === b.z && a.headin
 // --- a chapter flown on the room's clock: rests, legs, landings, no tick faster than its rates, no snap the eye reads ---
 {
   const flat = flatField(GROUND)
-  const site = homeSite(1234)
+  const site = homeSite(49)
   const d = dragonsOn(flat, [site], makeHerd([]))
   const t0 = chapterOf(1000, keyOf(site)).start
   d.update(HER.x, HER.y, HER.z, t0)
@@ -878,7 +874,7 @@ const samePose = (a, b) => a.x === b.x && a.y === b.y && a.z === b.z && a.headin
 // --- determinism: two clients on different frame times agree to the bit at every tick, and a late joiner catches up to the same ---
 {
   const flat = flatField(GROUND)
-  const site = homeSite(1234)
+  const site = homeSite(21)
   const t0 = chapterOf(1000, keyOf(site)).start
   const A = dragonsOn(flat, [site], makeHerd([]))
   const B = dragonsOn(flat, [site], makeHerd([]))
@@ -956,7 +952,7 @@ const samePose = (a, b) => a.x === b.x && a.y === b.y && a.z === b.z && a.headin
 // --- the hunt: a hungry flight takes a stag off the wildlife's own score, the strike one closed-form fact both layers and every client agree on ---
 {
   const flat = flatField(GROUND)
-  const site = { ...homeSite(1234), tx: 0, tz: 0 }
+  const site = homeSite(21)
   const herdOf = () => makeHerd([stag(120, 60, GROUND, 'st:3,1:0'), stag(-90, 40, GROUND, 'st:-3,1:1'), stag(600, 0, GROUND, 'st:18,0:0')])
   const herd = herdOf()
   const d = dragonsOn(flat, [site], herd)
@@ -1024,7 +1020,7 @@ const samePose = (a, b) => a.x === b.x && a.y === b.y && a.z === b.z && a.headin
 // --- the meal: a kill on the nest is laid at one spot, walked round and eaten, and a fed dragon potters ---
 {
   const flat = flatField(GROUND)
-  const site = homeSite(1234)
+  const site = homeSite(21)
   const stags = [stag(120, 60)]
   const d = dragonsOn(flat, [site], makeHerd(stags))
   d.plan = restPlan(d)
@@ -1163,7 +1159,7 @@ const samePose = (a, b) => a.x === b.x && a.y === b.y && a.z === b.z && a.headin
 {
   const gx = 0.25, gz = -0.15
   const hill = hillField(GROUND, gx, gz)
-  const site = { key: 31, tx: 31, tz: 0, x: 40, y: hill.heightAt(40, -20) - 0.06 * 4, z: -20, r: 4, gx, gz }
+  const site = { key: 31, x: 40, y: hill.heightAt(40, -20) - 0.06 * 4, z: -20, r: 4, gx, gz }
   const stags = [stag(500, 500)]
   const d = dragonsOn(hill, [site], makeHerd(stags))
   const t0 = chapterOf(1000, keyOf(site)).start
@@ -1180,7 +1176,7 @@ const samePose = (a, b) => a.x === b.x && a.y === b.y && a.z === b.z && a.headin
   const normal = new THREE.Vector3(-gx, 1, -gz).normalize()
   check(c.lain === true && Math.abs(Math.hypot(c.x - nest.x, c.z - nest.z) - EAT_REACH * dr.k) < 1e-9 && Math.abs(c.y - (site.y + gx * u + gz * v)) < 1e-9, 'a kill on this nest lies beside the dragon ON the tilted floor plane, at that plane\'s own height there, not at the centre\'s', `at (${fmt(u)}, ${fmt(v)}) off centre, y ${fmt(c.y)} for a floor of ${fmt(site.y + gx * u + gz * v)}`)
   check(c.up.distanceTo(normal) < 1e-9, 'and lies tilted with the floor, its up the nest plane\'s normal', `up (${fmt(c.up.x)}, ${fmt(c.up.y)}, ${fmt(c.up.z)})`)
-  check((() => { try { dragonsOn(hill, [{ key: 32, tx: 32, tz: 0, x: 0, y: GROUND, z: 0, r: 4 }], makeHerd([])).update(0, 0, 0, t0); return false } catch (e) { return /floor plane/.test(e.message) } })(), 'a site with no floor plane is refused by name, not stood on at NaN')
+  check((() => { try { dragonsOn(hill, [{ key: 32, x: 0, y: GROUND, z: 0, r: 4 }], makeHerd([])).update(0, 0, 0, t0); return false } catch (e) { return /floor plane/.test(e.message) } })(), 'a site with no floor plane is refused by name, not stood on at NaN')
   check((() => { try { d.update(0, 0, 0, NaN); return false } catch (e) { return /world time/.test(e.message) } })(), 'and a frame with no world time is refused: nothing about a dragon is timed from anything else')
   d.dispose()
 }
@@ -1818,7 +1814,7 @@ const samePose = (a, b) => a.x === b.x && a.y === b.y && a.z === b.z && a.headin
 // --- a roost that goes, too many roosts, and too many in mesh range: every roost a pair -------------------
 {
   const flat = flatField(GROUND)
-  const sites = [{ key: 1, tx: 1, tz: 0, x: 0, y: GROUND, z: 0, r: 4, gx: 0, gz: 0 }]
+  const sites = [{ key: 1, x: 0, y: GROUND, z: 0, r: 4, gx: 0, gz: 0 }]
   const roosts = roostOf(sites)
   const d = new Dragons(new THREE.Scene(), flat, { seed: 2, roosts, wildlife: makeHerd([]), water: dry, harm: () => {}, fright: () => {}, cards: new LitterCards(4096), asset: makeAsset() })
   let now = chapterOf(1000, keyOf(sites[0])).start
@@ -1832,7 +1828,7 @@ const samePose = (a, b) => a.x === b.x && a.y === b.y && a.z === b.z && a.headin
   for (let i = 0; i < 60 * 3; i++) step()
   check(d.fading.length === 0 && d.freePuppets.length === PUPPETS, 'and the puppet is back in the pool once the dissolve is done')
 
-  for (let k = 0; k < MAX / 2 + 1; k++) sites.push({ key: 100 + k, tx: 100 + k, tz: 0, x: k * 8, y: GROUND, z: 0, r: 4, gx: 0, gz: 0 })
+  for (let k = 0; k < MAX / 2 + 1; k++) sites.push({ key: 100 + k, x: k * 8, y: GROUND, z: 0, r: 4, gx: 0, gz: 0 })
   step()
   check(d.byKey.size === MAX && d.stats.overflow === 2 && d.free.length === 0, `${MAX / 2 + 1} roosts in range is one more pair than there are slots: ${MAX} fly and the overflow is counted`)
   check(d.stats.puppets === PUPPETS && d.stats.starved > 0 && Array.from(d.byKey.values()).filter((x) => x.puppet).length === PUPPETS, `all of them at her feet, ${PUPPETS} wear puppets and the rest are counted starved rather than drawn wrong`, `starved ${d.stats.starved}`)

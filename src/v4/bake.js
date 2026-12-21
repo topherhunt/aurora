@@ -1,6 +1,6 @@
 // The baked island on disk (public/world-v4/) and back: height.bin, the 2 m window; sea.bin, the 8 m sea floor round it; plan.json, everything placed; stages.bin, the earlier layers' heights, which only the viewer loads.
 import { N } from './grid.js'
-import { BASE_N, STAGES } from './generate.js'
+import { BASE_N, STAGES } from './base.js'
 import { decodeGrid, encodeGrid, toCm, toMetres } from './codec.js'
 
 export const BAKE_DIR = 'world-v4'

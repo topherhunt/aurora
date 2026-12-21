@@ -28,8 +28,8 @@ const check = (ok, label, detail = '') => {
 
 const summits = JSON.parse(readFileSync(new URL('../public/world/summits.json', import.meta.url), 'utf8'))
 const hm = await Heightmap.read({
-  path: new URL('../public/world/height.png', import.meta.url),
-  metaPath: new URL('../public/world/height.json', import.meta.url),
+  path: new URL('../reference/old-world/height.png', import.meta.url),
+  metaPath: new URL('../reference/old-world/height.json', import.meta.url),
 })
 const field = new V2Height({ heightmap: hm, layers: new Layers(), seed: WORLD_SEED, relief: RELIEF_SHIPPED })
 

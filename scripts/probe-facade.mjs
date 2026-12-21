@@ -38,8 +38,8 @@ const layers = { flattenAt: () => 0, dirtAt: () => 0, shoreAt: () => 0, snow: { 
 const texArray = buildTextureArray()
 
 const hm = await Heightmap.read({
-  path: new URL('../public/world/height.png', import.meta.url),
-  metaPath: new URL('../public/world/height.json', import.meta.url),
+  path: new URL('../reference/old-world/height.png', import.meta.url),
+  metaPath: new URL('../reference/old-world/height.json', import.meta.url),
 })
 const field = new V2Height({ heightmap: hm, layers: new Layers(), seed: WORLD_SEED })
 const dryWater = { levelAt: () => null, isSubmerged: () => false, shoreDistAt: (x, z, reach) => reach }

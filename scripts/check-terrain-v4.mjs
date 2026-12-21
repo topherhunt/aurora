@@ -2,7 +2,8 @@
 //
 //   node scripts/check-terrain-v4.mjs
 import { readFileSync } from 'node:fs'
-import { generate, BASE_N } from '../src/v4/generate.js'
+import { generate } from '../src/v4/generate.js'
+import { BASE_N } from '../src/v4/base.js'
 import { BAKE_DIR, loadIsland, loadStages } from '../src/v4/bake.js'
 import { toCm } from '../src/v4/codec.js'
 import { docOf } from '../src/v4/doc.js'
@@ -10,15 +11,12 @@ import { COUNT } from '../src/v4/places.js'
 import { SNOW, snowLine } from '../src/v4/waters.js'
 import { VALLEY } from '../src/v4/shape.js'
 import { N, CELL, HALF, blur, cellAt, quantile, sample, slopeAt, xOf, zOf } from '../src/v4/grid.js'
-import { baseRaw, fineOf, windowTile } from '../src/v4/window.js'
-import { Heightmap } from '../src/v2/height/heightmap.js'
-import { V2Height } from '../src/v2/height/field.js'
-import { RELIEF_DEFAULTS } from '../src/v2/height/relief.js'
+import { islandHeight, openIsland } from '../src/v4/world.js'
 import { Layers } from '../src/v2/layers/layers.js'
+import { TREELINE } from '../src/v2/layers/forest.js'
+import { DRAFT, KEEL_CLEAR, LENGTH } from '../src/v2/render/rowboats.js'
 import { lakeLevelOf } from '../src/v2/layers/water-bodies.js'
 import { inRing } from '../src/sim/rings.js'
-import { FineJitter } from '../src/v3/fine.js'
-import { TileStore, tilesWithin } from '../src/v3/tiles.js'
 
 let failures = 0
 function check(ok, what) {
@@ -104,6 +102,7 @@ export async function run() {
   for (let k = 0; k < N * N; k += 5) if (h[k] > 0 && !g.wet[k]) { const l = snowLine(plan.snow, xOf(k), zOf(k)); ground++; low = Math.min(low, l); high = Math.max(high, l); if (h[k] > l) white++ }
   const { base, top: peak } = plan.snow, floor = base * (1 - SNOW.down), roof = base + SNOW.up * (peak - base)
   check(low > floor - 1 && low < floor + 3 && high < roof + 1 && high > roof - 3 && Math.abs(white / ground - SNOW.share) < 0.01, `the snowline runs from ${low.toFixed(0)} to ${high.toFixed(0)} m about ${base.toFixed(0)}, over ${((100 * white) / ground).toFixed(1)}% of the land`)
+  check(Math.abs(TREELINE.peak - peak) < 1, `the treeline is measured to the island's peak, ${peak.toFixed(0)} m`)
 
   console.log('places')
   for (const kind of Object.keys(COUNT)) if (kind !== 'snowy') check(plan[kind].length === COUNT[kind], `${plan[kind].length} ${kind}, the closest two ${nearest(plan[kind]).toFixed(0)} m apart`)
@@ -130,8 +129,7 @@ export async function run() {
   check(Math.max(...steep) < 0.4, `the steepest road climbs ${(100 * Math.max(...steep)).toFixed(0)}%, half of them under ${(100 * quantile(steep, 0.5)).toFixed(0)}%`)
   const { spawn } = plan, { boat } = spawn
   check(h[cellAt(spawn.x, spawn.z)] > 0.2 && slopeAt(h, cellAt(spawn.x, spawn.z), 3) < 0.35, `new players start at ${spawn.x}, ${spawn.z} on dry, gentle ground`)
-  const behind = (boat.x - spawn.x) * Math.sin(spawn.yaw) + (boat.z - spawn.z) * Math.cos(spawn.yaw), keel = [-1.9, 0, 1.9].map((d) => sample(h, boat.x + d * Math.sin(boat.yaw), boat.z + d * Math.cos(boat.yaw)))
-  check(behind > 5 && behind < 40 && Math.max(...keel) < -1, `her boat floats ${behind.toFixed(0)} m behind her over ${(-Math.max(...keel)).toFixed(1)} m of water at least`)
+  const behind = (boat.x - spawn.x) * Math.sin(spawn.yaw) + (boat.z - spawn.z) * Math.cos(spawn.yaw)
 
   console.log('in the engine')
   let worst = 0, flipped = 0, seen = 0
@@ -147,14 +145,14 @@ export async function run() {
   for (let k = 0; k < N * N; k++) if (g.wet[k]) wet.push(k)
   const held = plan.lakes.filter((l) => { const k = wet.find((c) => inRing(l.ring[0], xOf(c), zOf(c))); return k !== undefined && level(xOf(k), zOf(k)) === l.y && h[k] < l.y })
   check(held.length === plan.lakes.length, `${held.length} of ${plan.lakes.length} lakes stand at their own level, over their bowls`)
-  const raw = baseRaw({ h, sea }), map = Heightmap.fromRaw(raw), store = new TileStore({ cell: CELL })
-  for (const key of tilesWithin(0, 0, 400)) store.put(key, windowTile(h, key))
-  map.attachTiles(store)
-  check(raw.width === BASE_N, `the resident grid is ${BASE_N} texels, ${(raw.data.byteLength / 1e6).toFixed(1)} MB, up to ${raw.meta.maxY.toFixed(0)} m`)
+  const island = openIsland({ plan, h, sea }), map = island.heightmap
+  check(map.width === BASE_N, `the 8 m grid is ${BASE_N} texels and the 2 m window over it ${(island.window.byteLength / 1e6).toFixed(1)} MB, on each of three threads`)
   let off = 0
-  for (let k = 0; k < 400; k++) { const x = -300 + (k % 20) * 30, z = -300 + Math.floor(k / 20) * 30; off = Math.max(off, Math.abs(map.sample(x, z) - sample(h, x, z))) }
-  check(off < 0.01, `and near the eye it reads the 2 m heights, ${(off * 100).toFixed(2)} cm off at most`)
-  const field = new V2Height({ heightmap: map, layers: Layers.deserialize(docOf(plan, { ways: false, lakes: false })), seed: plan.seed, relief: RELIEF_DEFAULTS, detail: new FineJitter(fineOf(plan)) })
+  for (let k = 0; k < 400; k++) { const x = -1900 + (k % 20) * 199.3, z = -1900 + Math.floor(k / 20) * 199.3; off = Math.max(off, Math.abs(map.sample(x, z) - sample(h, x, z))) }
+  check(off < 0.01, `everywhere it reads the 2 m heights, ${(off * 100).toFixed(2)} cm off at most`)
+  const field = islandHeight(island, Layers.deserialize(docOf(plan, { ways: false, lakes: false })))
+  const keel = Math.max(...[-1, 0, 1].map((d) => field.heightAt(boat.x + (d * LENGTH[1] / 2) * Math.sin(boat.yaw), boat.z + (d * LENGTH[1] / 2) * Math.cos(boat.yaw))))
+  check(behind > 5 && behind < 40 && -keel > DRAFT * LENGTH[1] + KEEL_CLEAR, `her boat floats ${behind.toFixed(0)} m behind her over ${(-keel).toFixed(1)} m of water at least`)
   let rough = 0
   for (let k = 0; k < 400; k++) { const x = -300 + (k % 20) * 30, z = -300 + Math.floor(k / 20) * 30; rough = Math.max(rough, Math.abs(field.heightAt(x, z) - sample(h, x, z))) }
   check(rough > 0.05 && rough < 2.5, `with the finest bumps, computed on the device, adding up to ${rough.toFixed(2)} m`)

@@ -190,7 +190,7 @@ export class Sculptor {
   }
 
   /**
-   * Write the sculpted field to public/world/height.png through the dev server.
+   * Write the sculpted field to reference/old-world/height.png through the dev server.
    * Resolves to the endpoint's {path, bytes}. `dirty` only clears on success --
    * a failed save must not look like a saved world.
    */

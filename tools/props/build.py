@@ -487,12 +487,10 @@ def ensure_corner_col(me):
     """Return a CORNER-domain BYTE_COLOR layer named "Col", converting in place.
 
     Everything downstream indexes this layer by LOOP index, so the domain is not
-    a detail. `boulder_scan` is a photogrammetry PLY that arrives carrying its
-    own POINT-domain FLOAT_COLOR layer already called "Col" -- one entry per
-    vertex, not per corner -- and writing loop indices into it raised
-    "index 224284 out of range, size 224284" a third of the way through the
-    library. Converting rather than replacing keeps the scan's real colours,
-    which are a far better boulder than the flat grey it would otherwise get."""
+    a detail. A photogrammetry PLY arrives carrying its own POINT-domain
+    FLOAT_COLOR layer already called "Col" -- one entry per vertex, not per
+    corner -- and writing loop indices into that is out of range. Converting
+    rather than replacing keeps the scan's real colours."""
     existing = me.color_attributes.get("Col")
     if existing is not None and existing.domain == "CORNER" and existing.data_type == "BYTE_COLOR":
         return existing
@@ -536,10 +534,9 @@ def material_colors_to_vertex(obj, override=None):
     POINT so a hard colour boundary (trunk against foliage) stays hard; a
     per-point layer averages across it and gives every trunk a green halo.
 
-    `override` is the manifest's `base_color`, for the two sources that arrive
-    with no material at all (`boulder_scan`, `bush_simple`). Without it they
-    would take the 0.7 grey fallback below, and a mid-grey boulder in a green
-    field reads as untextured rather than as rock."""
+    `override` is the manifest's `base_color`, for a source that arrives with no
+    material at all (`bush_simple`). Without it that would take the 0.7 grey
+    fallback below, which reads as untextured."""
     me = obj.data
     layer = ensure_corner_col(me)
 
@@ -780,8 +777,8 @@ def decimate_to(obj, target_tris, mode="collapse"):
     # the next round can barely touch, and the whole thing plateaus long before
     # the real floor. Measured on `wild_grass`, cleaning between rounds is the
     # difference between stopping at 253 triangles and reaching the 16 asked for.
-    # `boulder_mossy` and `horsetail` had been recorded as boundary stalls on
-    # that evidence, and were not stalled at all.
+    # `horsetail` had been recorded as a boundary stall on that evidence, and was
+    # not stalled at all.
     #
     # `validate` on the same line of reasoning: collapse leaves degenerate faces
     # at aggressive ratios, and left alone they reach the runtime as zero-area

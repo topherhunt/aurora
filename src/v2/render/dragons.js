@@ -123,12 +123,11 @@ import { stepLodFade, Puppet, loadSkinnedAsset, makePuppetMaterials, makeSettled
 import { makePuppet, puppetMode, solverStub, tintRange } from './baked-puppet.js'
 import { TailLag } from './tail-lag.js'
 import { FELL, SINGE, recut, redAt, reddened, touches } from '../singe.js'
-import { TILE as ROOST_TILE } from './roosts.js'
 import { shapeAt } from '../walk.js'
 
-/** The room's key for a dragon of a roost: its tile, which is where the roost is a pure function of, and `:g` for the guard (creature-net.js routes the `dr` prefix here). */
-export const keyOf = (site, guard = false) => `dr:${site.tx},${site.tz}${guard ? ':g' : ''}`
-const KEY_RE = /^dr:(-?\d+),(-?\d+)(:g)?$/
+/** The room's key for a dragon of a roost: its roost's spot and `:g` for the guard (creature-net.js routes the `dr` prefix here). */
+export const keyOf = (site, guard = false) => `dr:${site.key}${guard ? ':g' : ''}`
+const KEY_RE = /^dr:(\d+)(:g)?$/
 
 export const CLIPS = ['idle', 'alert', 'walk', 'run', 'sit', 'lie', 'fly', 'eat', 'flinch']
 const ONE_SHOT = new Set(['sit', 'lie', 'flinch'])
@@ -137,8 +136,8 @@ const STANDING = { f: 0.8, s: 0, half: 0.55, r: 0.42, cross: false }
 // The two pictures of a far dragon; a slot's pool ids are 2 * slot + the view's index here.
 export const DRAGON_VIEWS = ['side', 'top']
 
-// Dragons at once, and puppets. A roost is one to a summit's territory, so the
-// sites resident round her number a handful, two dragons each; the puppets are
+// Dragons at once, and puppets. The roosts
+// resident round her number a handful, two dragons each; the puppets are
 // for the ones in MESH range, which is a pair or two.
 export const MAX = 24
 export const PUPPETS = 6
@@ -406,7 +405,7 @@ export class Dragons {
   /**
    * @param field     V2Height: heightAt, the ground the flight keeps clear of
    * @param ground    what they stand and land on, stone included (walk.js's WalkSurface): heightAt; the field when omitted
-   * @param roosts    Roosts: sites(), siteAt(tx, tz)
+   * @param roosts    Roosts: sites(), siteAt(key), all()
    * @param wildlife  Wildlife: roster, spawnAt, poseAt, kill, carry, drop; its `hunter` is set here (strikeOn)
    * @param cards     LitterCards: the shared pool the card rung draws in
    * @param labyrinths layers/labyrinths.js Labyrinths (labyrinthAt, reaches, aimOf), or null in a world without: a dragon on foot keeps to their paths
@@ -414,7 +413,7 @@ export class Dragons {
   constructor(scene, field, { seed = 1, ground = field, roosts, wildlife, water, harm, fright, cards, labyrinths = null, asset = null } = {}) {
     if (!field || typeof field.heightAt !== 'function' || typeof field.heightAndSlopeAt !== 'function') throw new Error('Dragons needs a height field with heightAt and heightAndSlopeAt')
     if (!ground || typeof ground.heightAt !== 'function') throw new Error('Dragons needs a ground with heightAt')
-    if (!roosts || typeof roosts.sites !== 'function' || typeof roosts.siteAt !== 'function') throw new Error('Dragons needs the Roosts, for sites and siteAt')
+    if (!roosts || typeof roosts.sites !== 'function' || typeof roosts.siteAt !== 'function' || typeof roosts.all !== 'function') throw new Error('Dragons needs the Roosts, for sites, siteAt and all')
     if (!wildlife || ['roster', 'spawnAt', 'poseAt', 'kill', 'carry', 'drop'].some((f) => typeof wildlife[f] !== 'function')) {
       throw new Error('Dragons needs the Wildlife, for roster, spawnAt, poseAt, kill, carry and drop')
     }
@@ -611,15 +610,14 @@ export class Dragons {
     return { site: nest, scale, home, phase: rand() * Math.PI * 2 }
   }
 
-  /** The site, home and side of the dragon keyed `key`, born or not: the live dragon's, else the roost's tile asked of the Roosts, which answers past the resident radius. */
+  /** The site, home and side of the dragon keyed `key`, born or not: the live dragon's, else its roost's asked of the Roosts, which answers past the resident radius. */
   _whoOf(key) {
     const d = this.byKey.get(key)
     if (d) return { site: d.site, home: d.home, guard: d.guard }
     const m = KEY_RE.exec(key)
     if (!m) throw new Error(`Dragons: no dragon is keyed ${key}`)
-    const site = this.roosts.siteAt(Number(m[1]), Number(m[2]))
-    if (!site) throw new Error(`Dragons: no roost on tile ${m[1]},${m[2]} for ${key}`)
-    const guard = m[3] !== undefined
+    const site = this.roosts.siteAt(Number(m[1]))
+    const guard = m[2] !== undefined
     const born = this._born(site, guard)
     return { site: born.site, home: born.home, guard }
   }
@@ -935,22 +933,19 @@ export class Dragons {
     const home = this.wildlife.spawnAt(key)
     const chapterS = this.score.chapterS
     let strike = null
-    for (let tx = Math.floor((home.x - HUNT_M) / ROOST_TILE); tx <= Math.floor((home.x + HUNT_M) / ROOST_TILE); tx++) {
-      for (let tz = Math.floor((home.z - HUNT_M) / ROOST_TILE); tz <= Math.floor((home.z + HUNT_M) / ROOST_TILE); tz++) {
-        const site = this.roosts.siteAt(tx, tz)
-        if (!site || (home.x - site.x) ** 2 + (home.z - site.z) ** 2 > HUNT_M * HUNT_M) continue
-        const dkey = keyOf(site)
-        if (this.dead(dkey)) continue
-        for (let t = t0; t < t1;) {
-          const ch = this.score.chapter(dkey, t)
-          for (let i = 0; i < ch.phrases.length; i++) {
-            const ph = ch.phrases[i]
-            if (ph.kind !== 'stoop' || ph.prey !== key) continue
-            const { struck } = ch.phrases[i + 1].kill
-            if (struck >= t0 && struck < t1 && (strike === null || struck < strike)) strike = struck
-          }
-          t = ch.start + chapterS
+    for (const site of this.roosts.all()) {
+      if ((home.x - site.x) ** 2 + (home.z - site.z) ** 2 > HUNT_M * HUNT_M) continue
+      const dkey = keyOf(site)
+      if (this.dead(dkey)) continue
+      for (let t = t0; t < t1;) {
+        const ch = this.score.chapter(dkey, t)
+        for (let i = 0; i < ch.phrases.length; i++) {
+          const ph = ch.phrases[i]
+          if (ph.kind !== 'stoop' || ph.prey !== key) continue
+          const { struck } = ch.phrases[i + 1].kill
+          if (struck >= t0 && struck < t1 && (strike === null || struck < strike)) strike = struck
         }
+        t = ch.start + chapterS
       }
     }
     return strike

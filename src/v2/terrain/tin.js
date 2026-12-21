@@ -1,83 +1,134 @@
-// The far terrain's triangulated tiles (design/18 "Far tiles are baked"): a greedy TIN (Garland-Heckbert insertion with Delaunay legalisation) on the integer FAR_N x FAR_N lattice of a quadtree node, baked by scripts/bake-far-tiles.mjs as its insertion sequence and replayed by the mesher. Topology depends on lattice coordinates alone, never on heights, so a replay reproduces the bake's triangles exactly and the heights can be sampled live.
+// The baked terrain tiles (design/18 "Terrain tiles are baked"): a greedy TIN (Garland-Heckbert insertion with Delaunay legalisation) on an integer lattice over a quadtree node, baked by scripts/bake-far-tiles.mjs as the set of lattice points it chose and triangulated again by the mesher. The triangulation is a function of the point set alone (cocircular points included, see _legalize), never of heights or of insertion order, so the heights can be sampled live.
 
 import { CHUNK_RES, CHUNK_VERTS, CHUNK_INDICES, WORLD_SIZE, WORLD_HALF } from '../config.js'
 import { RELIEF_KNOBS } from '../height/relief.js'
 import { cyrb53, cyrb53Words } from '../hash.js'
 import { nodeKey } from './quadtree-v2.js'
 
-// Nodes this size and up are drawn from a baked tile when one is fresh: depth FAR_DEPTH and shallower, 160 m out and beyond at the XR split.
-export const FAR_MIN_SIZE = 256
+// The smallest node drawn from a baked tile; the two levels under it, at her feet, are always grid.
+export const FAR_MIN_SIZE = 16
 export const FAR_DEPTH = Math.log2(WORLD_SIZE / FAR_MIN_SIZE)
-// The lattice a tile is triangulated on, FAR_SUB points per grid cell, so a 256 m tile places vertices to the metre.
-export const FAR_SUB = 16
-export const FAR_N = CHUNK_RES * FAR_SUB + 1
+// Down to depth FAR_WIDE (256 m) the tiles cover the world; below it only the middle FINE_HALF metres each way, the island's window (v4/grid.js HALF).
+export const FAR_WIDE = 5
+export const FINE_HALF = 2048
+// A tile's lattice: points FAR_PITCH metres apart, or FAR_N to a side where that is coarser.
+export const FAR_PITCH = 0.5
+export const FAR_N = 257
+export const latticeOf = (size) => Math.min(FAR_N, size / FAR_PITCH + 1)
 // Every FAR_SEED_EVERY grid cells a vertex is placed before the greedy pass, so flat ground keeps some vertices to carry the per-vertex colour.
 export const FAR_SEED_EVERY = 4
 // Greedy insertion stops below this vertical error, metres.
 export const FAR_EPS = 0.05
 
 // Bumped when a change here or in the bake moves what a file decodes to.
-const FAR_FORMAT = 1
+const FAR_FORMAT = 2
 const MAGIC = 0x4e495446 // 'FTIN'
 
 /** What a far-tiles file was baked against: the document the terrain workers mesh, the relief, the heightmap's metres and this module's knobs. */
 export function farTilesKey(doc, relief, { data, meta }) {
   const heights = cyrb53Words(new Uint32Array(data.buffer, data.byteOffset, data.length))
-  return cyrb53(JSON.stringify([cyrb53(JSON.stringify(doc)), RELIEF_KNOBS.map((k) => relief[k.key]), heights, meta, FAR_FORMAT, FAR_SUB, FAR_SEED_EVERY, FAR_EPS]))
+  return cyrb53(JSON.stringify([cyrb53(JSON.stringify(doc)), RELIEF_KNOBS.map((k) => relief[k.key]), heights, meta, FAR_FORMAT, FAR_MIN_SIZE, FAR_PITCH, FAR_N, FAR_SEED_EVERY, FAR_EPS]))
+}
+
+// The square of nodes a file holds at `depth`: `n` to a side from index `lo`, the first of them at `at` in farNodes() order.
+const LEVELS = []
+for (let depth = 0, at = 0; depth <= FAR_DEPTH; depth++) {
+  const size = WORLD_SIZE / (1 << depth)
+  const half = depth <= FAR_WIDE ? WORLD_HALF : FINE_HALF
+  const n = (2 * half) / size
+  LEVELS.push({ size, n, lo: (WORLD_HALF - half) / size, at })
+  at += n * n
 }
 
 /** Every node a file holds, shallowest first, row-major in each depth. */
 export function* farNodes() {
-  for (let depth = 0; depth <= FAR_DEPTH; depth++) {
-    const n = 1 << depth
-    const size = WORLD_SIZE / n
-    for (let iz = 0; iz < n; iz++) for (let ix = 0; ix < n; ix++) yield { key: nodeKey(depth, ix, iz), depth, ix, iz, size, x: -WORLD_HALF + ix * size, z: -WORLD_HALF + iz * size }
+  for (const [depth, { size, n, lo }] of LEVELS.entries()) {
+    for (let iz = lo; iz < lo + n; iz++) for (let ix = lo; ix < lo + n; ix++) yield { key: nodeKey(depth, ix, iz), depth, ix, iz, size, x: -WORLD_HALF + ix * size, z: -WORLD_HALF + iz * size }
   }
 }
 
-/** The file: magic, format, key length and ASCII key padded to a word, tile count, per-tile insert counts, then the inserts, all u32 little-endian. `tiles` is each farNodes() node's inserts, in that order. */
+/** The file: magic, format, key length and ASCII key padded to a word, tile count, all u32; per-tile byte lengths, u16, padded to a word; then the tiles, all little-endian. `tiles` is each farNodes() node's packed points (packPoints), in that order, empty for a node left to the grid. */
 export function packFarTiles(key, tiles) {
   const kw = Math.ceil(key.length / 4)
-  const total = tiles.reduce((n, t) => n + t.length, 0)
-  const out = new Uint32Array(4 + kw + tiles.length + total)
-  out[0] = MAGIC
-  out[1] = FAR_FORMAT
-  out[2] = key.length
-  const kb = new Uint8Array(out.buffer, 12, kw * 4)
-  for (let i = 0; i < key.length; i++) kb[i] = key.charCodeAt(i)
-  out[3 + kw] = tiles.length
-  let at = 4 + kw + tiles.length
+  const body = 16 + kw * 4 + Math.ceil(tiles.length / 2) * 4
+  const out = new Uint8Array(body + tiles.reduce((n, t) => n + t.length, 0))
+  const head = new Uint32Array(out.buffer, 0, 4 + kw)
+  head[0] = MAGIC
+  head[1] = FAR_FORMAT
+  head[2] = key.length
+  for (let i = 0; i < key.length; i++) out[12 + i] = key.charCodeAt(i)
+  head[3 + kw] = tiles.length
+  const lengths = new Uint16Array(out.buffer, 16 + kw * 4, tiles.length)
+  let at = body
   tiles.forEach((t, i) => {
-    out[4 + kw + i] = t.length
+    if (t.length > 0xffff) throw new Error(`far tiles: a tile of ${t.length} bytes`)
+    lengths[i] = t.length
     out.set(t, at)
     at += t.length
   })
   return out
 }
 
-/** `{ key, tiles }`, tiles a Map from node key to inserts, or a throw naming what is wrong with the bytes. */
+/** The file read, or a throw naming what is wrong with the bytes. */
 export function unpackFarTiles(buffer) {
-  const u = new Uint32Array(buffer)
+  const u = new Uint32Array(buffer, 0, Math.min(3, buffer.byteLength >> 2))
   if (u[0] !== MAGIC) throw new Error('far tiles: not a far-tiles file')
   if (u[1] !== FAR_FORMAT) throw new Error(`far tiles: format ${u[1]}, this build reads ${FAR_FORMAT}`)
   const kw = Math.ceil(u[2] / 4)
   const key = String.fromCharCode(...new Uint8Array(buffer, 12, u[2]))
-  const nodes = [...farNodes()]
-  if (u[3 + kw] !== nodes.length) throw new Error(`far tiles: ${u[3 + kw]} tiles, depth ${FAR_DEPTH} wants ${nodes.length}`)
-  const tiles = new Map()
-  let at = 4 + kw + nodes.length
-  nodes.forEach((n, i) => {
-    const count = u[4 + kw + i]
-    tiles.set(n.key, u.subarray(at, at + count))
-    at += count
-  })
-  if (at !== u.length) throw new Error(`far tiles: ${u.length - at} words past the last tile`)
-  return { key, tiles }
+  const top = LEVELS.at(-1)
+  const count = top.at + top.n * top.n
+  const held = new Uint32Array(buffer, 12 + kw * 4, 1)[0]
+  if (held !== count) throw new Error(`far tiles: ${held} tiles, this build wants ${count}`)
+  const lengths = new Uint16Array(buffer, 16 + kw * 4, count)
+  const starts = new Uint32Array(count + 1)
+  starts[0] = 16 + kw * 4 + Math.ceil(count / 2) * 4
+  for (let i = 0; i < count; i++) starts[i + 1] = starts[i] + lengths[i]
+  if (starts[count] !== buffer.byteLength) throw new Error(`far tiles: ${buffer.byteLength} bytes, its tiles end at ${starts[count]}`)
+  return new FarTiles(key, new Uint8Array(buffer), starts)
 }
 
-// One insertion: lattice u, v (9 bits each) and the triangle it split (10 bits).
-export const packInsert = (u, v, t) => u | (v << 9) | (t << 18)
-if (FAR_N > 512 || CHUNK_INDICES / 3 > 1024) throw new Error('tin.js: packInsert holds a 512-point lattice and 1024 triangles')
+class FarTiles {
+  constructor(key, bytes, starts) {
+    this.key = key
+    this.bytes = bytes
+    this.starts = starts
+  }
+
+  /** A copy of the node's packed points, or null where the grid draws it. */
+  tileOf({ depth, ix, iz }) {
+    if (depth > FAR_DEPTH) return null
+    const { n, lo, at } = LEVELS[depth]
+    const i = ix - lo, j = iz - lo
+    if (i < 0 || j < 0 || i >= n || j >= n) return null
+    const k = at + j * n + i
+    return this.starts[k] === this.starts[k + 1] ? null : this.bytes.slice(this.starts[k], this.starts[k + 1])
+  }
+}
+
+/** Lattice points as `y * n + x`, ascending: each the gap from the one before, less one, a byte of 255 adding 255 and carrying on. The corners are implied. */
+export function packPoints(points) {
+  const out = []
+  let prev = -1
+  for (const p of points) {
+    let gap = p - prev - 1
+    if (gap < 0) throw new Error('packPoints: points out of order')
+    for (; gap >= 255; gap -= 255) out.push(255)
+    out.push(gap)
+    prev = p
+  }
+  return Uint8Array.from(out)
+}
+
+export function unpackPoints(bytes) {
+  const out = []
+  let at = -1
+  for (const b of bytes) {
+    at += b
+    if (b < 255) out.push(++at)
+  }
+  return out
+}
 
 export const orient = (ax, ay, bx, by, cx, cy) => (bx - ax) * (cy - ay) - (by - ay) * (cx - ax)
 const nxt = (e) => (e % 3 === 2 ? e - 2 : e + 1)
@@ -120,14 +171,17 @@ export class Tin {
   /** Insert lattice point (x, y) into triangle t, which must contain it. */
   insertAt(t, x, y) { this._insert(t, this._vert(x, y)) }
 
-  /** A triangle containing (x, y), by brute force: for the bake's seed lattice only. */
-  locate(x, y) {
-    const { V, px, py } = this
-    for (let t = 0; t < this.tris; t++) {
-      const a = V[3 * t], b = V[3 * t + 1], c = V[3 * t + 2]
-      if (orient(px[a], py[a], px[b], py[b], x, y) >= 0 && orient(px[b], py[b], px[c], py[c], x, y) >= 0 && orient(px[c], py[c], px[a], py[a], x, y) >= 0) return t
+  /** A triangle containing (x, y), walking from triangle t; a Delaunay triangulation has no walk that circles. */
+  locate(t, x, y) {
+    const { V, H, px, py } = this
+    for (;;) {
+      let e = 3 * t
+      const end = e + 3
+      while (e < end && orient(px[V[e]], py[V[e]], px[V[nxt(e)]], py[V[nxt(e)]], x, y) >= 0) e++
+      if (e === end) return t
+      if (H[e] < 0) throw new Error(`Tin.locate: ${x},${y} is outside the lattice`)
+      t = (H[e] / 3) | 0
     }
-    throw new Error(`Tin.locate: ${x},${y} is outside the lattice`)
   }
 
   maxError() {
@@ -152,6 +206,8 @@ export class Tin {
     this.cx.push(-1); this.cy.push(-1); this.ce.push(0)
     return t
   }
+
+  _row(v) { return this.py[v] * this.n + this.px[v] }
 
   _set(t, a, b, c) { this.V[3 * t] = a; this.V[3 * t + 1] = b; this.V[3 * t + 2] = c }
 
@@ -208,7 +264,7 @@ export class Tin {
     if (this.T !== null) for (const tt of new Set(touched)) this._scan(tt)
   }
 
-  // Delaunator's flip loop: `a` is the edge opposite the new point, which sits at V[prv(a)].
+  // Delaunator's flip loop: `a` is the edge opposite the new point, which sits at V[prv(a)]. Four points on one circle, which a lattice is full of, take the diagonal through the first of them in row order: a symbolic perturbation, which makes the triangulation unique.
   _legalize(start, touched) {
     const { V, H, px, py } = this
     const stack = [start]
@@ -218,7 +274,8 @@ export class Tin {
       if (b < 0) continue
       const ar = prv(a), al = nxt(a), bl = prv(b), br = nxt(b)
       const p0 = V[ar], pr = V[a], pl = V[al], p1 = V[bl]
-      if (!(inCircle(px[p0], py[p0], px[pr], py[pr], px[pl], py[pl], px[p1], py[p1]) > 0)) continue
+      const d = inCircle(px[p0], py[p0], px[pr], py[pr], px[pl], py[pl], px[p1], py[p1])
+      if (d < 0 || (d === 0 && Math.min(this._row(p0), this._row(p1)) > Math.min(this._row(pr), this._row(pl)))) continue
       V[a] = p1
       V[b] = p0
       const hbl = H[bl], har = H[ar]
@@ -292,26 +349,25 @@ export class Tin {
   }
 }
 
-const onRim = (x, y) => x === 0 || y === 0 || x === FAR_N - 1 || y === FAR_N - 1
-
 /**
- * One tile's insertion sequence from its FAR_N x FAR_N heights: the seed lattice, then the greedy pass until the error is under FAR_EPS or one more vertex would overflow the mesher's slot. A surface of V vertices, B on the rim, is 2V - B - 2 triangles; its skirts add B + 4 vertices and 2B triangles.
+ * One tile's packed points from its n x n heights: the seed lattice, then the greedy pass until the error is under FAR_EPS or one more vertex would overflow the mesher's slot. A surface of V vertices, B on the rim, is 2V - B - 2 triangles; its skirts add B + 4 vertices and 2B triangles.
  */
-export function bakeTile(T) {
-  const m = FAR_N - 1
-  const tin = new Tin(T, FAR_N)
-  const out = []
+export function bakeTile(T, n) {
+  const m = n - 1
+  const tin = new Tin(T, n)
+  const onRim = (x, y) => x === 0 || y === 0 || x === m || y === m
+  const points = []
   let V = 4
   let B = 4
   const add = (t, x, y) => {
-    out.push(packInsert(x, y, t))
+    points.push(y * n + x)
     tin.insertAt(t, x, y)
     V++
     if (onRim(x, y)) B++
   }
-  const s = FAR_SEED_EVERY * FAR_SUB
+  const s = (m * FAR_SEED_EVERY) / CHUNK_RES
   for (let y = 0; y <= m; y += s) {
-    for (let x = 0; x <= m; x += s) if (!((x === 0 || x === m) && (y === 0 || y === m))) add(tin.locate(x, y), x, y)
+    for (let x = 0; x <= m; x += s) if (!((x === 0 || x === m) && (y === 0 || y === m))) add(tin.locate(0, x, y), x, y)
   }
   for (;;) {
     const top = tin._top()
@@ -322,29 +378,35 @@ export function bakeTile(T) {
     if (V + 1 + b + 4 > CHUNK_VERTS || 2 * (V + 1) + b - 2 > CHUNK_INDICES / 3) break
     add(top.t, x, y)
   }
-  return { inserts: Uint32Array.from(out), maxError: tin.maxError(), tin }
+  return { points: packPoints(points.sort((a, b) => a - b)), maxError: tin.maxError(), tin }
 }
 
-/** The triangulation a baked sequence describes, with no heights. */
-export function replayTile(inserts) {
-  const tin = new Tin(null, FAR_N)
-  for (const w of inserts) tin.insertAt(w >>> 18, w & 511, (w >>> 9) & 511)
+/** The triangulation a packed point set describes, with no heights. */
+export function replayTile(bytes, n) {
+  const tin = new Tin(null, n)
+  let t = 0
+  for (const p of unpackPoints(bytes)) {
+    const x = p % n
+    const y = (p / n) | 0
+    t = tin.locate(t, x, y)
+    tin.insertAt(t, x, y)
+  }
   return tin
 }
 
 /**
- * Height lookup on a drawn TIN chunk, for TerrainV2.groundAt: vertices in chunk-local metres, the first `triCount` triangles of `idx`, bucketed on a CHUNK_RES grid by bounding box.
+ * Height lookup on a drawn TIN chunk, for TerrainV2.groundAt: vertices in chunk-local metres and the triangles of `idx`, bucketed on a CHUNK_RES grid by bounding box. `of` does the bucketing, in the worker; the constructor takes the arrays it made.
  */
 export class TinSurface {
-  constructor(xs, zs, hs, idx, triCount, size) {
+  constructor({ xs, zs, hs, idx, start, tris, size }) {
+    Object.assign(this, { xs, zs, hs, idx, start, tris, size })
+    this.inv = CHUNK_RES / size
+  }
+
+  static of(xs, zs, hs, idx, size) {
     const R = CHUNK_RES
-    this.xs = xs
-    this.zs = zs
-    this.hs = hs
-    this.idx = idx
-    this.size = size
-    this.inv = R / size
-    const cellOf = (v) => Math.min(R - 1, Math.max(0, Math.floor(v * this.inv)))
+    const triCount = idx.length / 3
+    const cellOf = (v) => Math.min(R - 1, Math.max(0, Math.floor((v * R) / size)))
     const start = new Uint32Array(R * R + 1)
     const each = (fn) => {
       for (let t = 0; t < triCount; t++) {
@@ -359,8 +421,7 @@ export class TinSurface {
     const fill = start.slice(0, R * R)
     const tris = new Uint16Array(start[R * R])
     each((cell, t) => (tris[fill[cell]++] = t))
-    this.start = start
-    this.tris = tris
+    return new TinSurface({ xs, zs, hs, idx, start, tris, size })
   }
 
   at(x, z) {

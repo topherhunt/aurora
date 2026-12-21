@@ -461,6 +461,7 @@ const RIVER_X = 0, RIVER_HALF = 3
 const LAKE = { x: 100, z: 0, r: 30, plane: 40, y: GROUND - 1, bed: GROUND - 3 }
 const inLake = (x, z) => Math.hypot(x - LAKE.x, z - LAKE.z) < LAKE.r
 const COLD_Z = 200
+const COLD_ABOVE = 480 // a little past half way from the snowline to the treeline's peak
 const ROCK = { x: 30, z: 30, r: 1.5, top: 11.2 }
 const FOREST = { x0: -60, x1: -20 }
 const inRock = (x, z) => Math.hypot(x - ROCK.x, z - ROCK.z) < ROCK.r
@@ -473,7 +474,7 @@ const field = {
     out.tan = Math.abs(x - 60) < 4 ? 3 : 0
     return out
   },
-  snowLineAt: (x, z) => (z > COLD_Z ? GROUND - 50 : GROUND + 500),
+  snowLineAt: (x, z) => (z > COLD_Z ? GROUND - COLD_ABOVE : GROUND + 500),
 }
 const water = {
   riverShoreDistAt: (x, z, reach) => clampReach(Math.abs(x - RIVER_X) - RIVER_HALF, reach),
@@ -494,9 +495,9 @@ const biome = { coverAt: (x) => (x > FOREST.x0 && x < FOREST.x1 ? 1 : 0) }
   sense.sample(-80, GROUND + 1.6, 0, s)
   check(s.forest < 0.05, 'in the meadow the forest reads near 0', s.forest.toFixed(3))
   sense.sample(0, GROUND + 1.6, COLD_Z + 50, s)
-  check(s.aboveSnow === 50 && s.forest < 0.05, 'past the cold line she is 50 m above the snow in a thinned meadow', `${s.aboveSnow} forest ${s.forest.toFixed(3)}`)
+  check(s.aboveSnow === COLD_ABOVE && s.forest < 0.05, 'past the cold line she is above the snow in a meadow', `${s.aboveSnow} forest ${s.forest.toFixed(3)}`)
   sense.sample(-40, GROUND + 1.6, COLD_Z + 50, s)
-  check(s.forest > 0.2 && s.forest < 0.5, 'wood 50 m above the snow is thinned below the leaves threshold', s.forest.toFixed(3))
+  check(s.forest > 0.2 && s.forest < 0.5, 'wood well above the snowline is thinned below the leaves threshold', s.forest.toFixed(3))
   sense.sample(55, GROUND + 1.6, 0, s)
   check(s.cliff >= 3, 'the cliff face 5 m off is seen on the ring', s.cliff.toFixed(2))
   sense.sample(ROCK.x, ROCK.top + 1.6, ROCK.z, s)

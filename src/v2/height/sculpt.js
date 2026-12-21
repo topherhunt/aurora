@@ -5,7 +5,7 @@ import { WORLD_HALF } from '../config.js'
 // The terrain brush. §18's content layers are PARAMETRIC -- a lake is six
 // numbers, a river is a spline -- and this one is not: it writes texels into the
 // imported coarse field itself, and Save writes that field back to
-// public/world/height.png.
+// reference/old-world/height.png.
 //
 // THAT IS A DELIBERATE EXCEPTION TO THE TWO-REPRESENTATION RULE, and it is worth
 // stating why rather than discovering it later. Every other layer is stored

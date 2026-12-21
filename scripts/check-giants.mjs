@@ -10,7 +10,7 @@
 // live, and a peer that hears them has the giant doing the same.
 
 import * as THREE from 'three'
-import { Labyrinths, POST_HEIGHT } from '../src/v2/layers/labyrinths.js'
+import { Labyrinths, POST_HEIGHT, layLabyrinth } from '../src/v2/layers/labyrinths.js'
 import { Giants, roundOf, roundAt, ROUND_SPEED, STOMP_SPEED, HEIGHT_M, SIZES, REACH_M, BLOW, MUSHROOM, NONE, NOTICE_M, FORGET_M, ABOVE_M, ANCHOR_S, NOTICE_HALF, SCARE_M, COWER_S, FLEE_S, STARTLE_S, DREAD_M, SCREAM_EVERY_S, MUNCH_S, PICK_S, FED_S, PATIENCE_S, reachOf, standOf } from '../src/v2/render/giants.js'
 import { CRITTER_GLB } from '../src/v2/render/critters.js'
 import { LOD_TIERS } from '../src/v2/render/snowmen.js'
@@ -27,11 +27,10 @@ const check = (ok, label, detail = '') => {
 
 const ground = {
   scatterAt: (x, z, cell, out) => { out.h = 0; out.tan = 0; return out },
-  layers: { lakes: { levelAt: () => null }, paths: { riverLevelAt: () => null, nearest: () => null }, labyrinthSites: null },
+  layers: { lakes: { levelAt: () => null }, paths: { riverLevelAt: () => null, nearest: () => null }, labyrinthSites: [layLabyrinth({ k: 0, cx: 0, cz: 0, toX: 0, toZ: 1, seed: 11 })] },
 }
 const labyrinths = new Labyrinths({ seed: 11, ground })
-let site = null
-for (let r = 0; site === null && r < 8; r++) site = labyrinths.siteOf(r, 0)
+const site = labyrinths.siteAt(0, 0)
 const m = labyrinths.mazeOf(site)
 const total = m.cells.length
 const walk = { heightAt: () => 0, normalAt: (x, z, e, out) => { out.x = 0; out.y = 1; out.z = 0; return out } }

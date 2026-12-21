@@ -6,11 +6,11 @@ The forest's cover is `BiomeField.coverAt` (src/v2/layers/biome.js): value noise
 
 The noise's coarsest cell is 90 m. Over it, at most one glade per 110 m square at odds 0.6, 20-60 m across where the trees have thinned to a tenth, its edge wobbled and seated wholly inside its square so `coverAt` asks one hash for it.
 
-Surveyed on the shipped world's central 4 km at cover under 0.15: 1078 clearings, mean 40 m and median 35 m across, 732 of them 20-60 m. Meadow is 12% of the ground; the labyrinths' wood takes under a point of it.
+Clearings are common in the woods, surveyed on the old map's central 4 km at cover under 0.15: 1078 clearings, mean 40 m and median 35 m across, 732 of them 20-60 m. Meadow is 12% of the ground; the labyrinths' wood takes under a point of it.
 
 ## The labyrinth
 
-`Labyrinths` (src/v2/layers/labyrinths.js) is three-free and memoized per region. Each 620 m region holds one at odds 0.9: an outer radius rolled from 16.2 to 25.5 m, rings of cells 2.325 m deep round a 2.25 m open middle (5.4 m in a tower labyrinth, below). A corridor clears about 2 m between post faces, leaving the 0.3 m walker a band well over a metre wide for her centre. Ring 0 has at least 6 sectors; a ring doubles its sectors where its cells would be wider than 2.54 m along their inner wall, so cells stay roughly square as the rings grow.
+`Labyrinths` (src/v2/layers/labyrinths.js) is three-free and memoized per labyrinth. Each has an outer radius rolled from 16.2 to 25.5 m, rings of cells 2.325 m deep round a 2.25 m open middle (5.4 m in a tower labyrinth, below). A corridor clears about 2 m between post faces, leaving the 0.3 m walker a band well over a metre wide for her centre. Ring 0 has at least 6 sectors; a ring doubles its sectors where its cells would be wider than 2.54 m along their inner wall, so cells stay roughly square as the rings grow.
 
 Carved as a depth-first backtracker over the cells (long winding corridors), then one door from ring 0 into the middle, then the one entrance: the outer cell farthest from that door along the carve, so the middle is the far end of the walk. 4% of interior walls are knocked out afterwards for loops.
 
@@ -20,18 +20,11 @@ Carved as a depth-first backtracker over the cells (long winding corridors), the
 
 ### Siting
 
-`siteOf` tries 48 centres in the region and keeps the first whose disc, sampled on 5 m rings, passes `_fits`:
-
-- inside the world with the wood margin;
-- `scatterAt` slope under 24 degrees at the rock beds' 4 m cell;
-- at least the beds' shore rise (1.6 m) over any lake or river level;
-- 6 m clear of any road's edge, cave trails included.
-
-**Sited once, by the world plan.** `planWorld` (layers/world-plan.js) sites them after the cave trails and before their own, which would move them, and `applyWorldPlan` sets the footprints on `layers.labyrinthSites`. They ride the worker's document (doc.js `labyrinths`) and never a saved one. Where that is null (a check's bare layers) `siteOf` sites live off the ground as first asked; a sculpt never moves one. The shipped world holds 137.
+The island comes with its 20 labyrinths' middles (`public/world-v4/plan.json` `labyrinths`, placed by `src/v4/places.js`), at least 274 m apart, on ground eased gentle under them with its bumps kept. `planWorld` (layers/world-plan.js) gives each its footprint with `layLabyrinth`, rolled off the seed, its gate turned toward its path, and `applyWorldPlan` sets them on `layers.labyrinthSites`. They ride the worker's document (doc.js `labyrinths`) and never a saved one.
 
 ### The trail
 
-Each gate gets a trail to the roads, as a cave mouth does (trails.js, design/39-caves.md §2): records `lane<k>`, pinned from the point between the torches straight out 10 m, then down the roads' cost field. That field refuses every grid cell within half a cell of any labyrinth's reach, so no trail crosses one. 114 of the 137 have one; the rest sit in the mirrored strip past the real map, open onto a lake, or stand where no road can reach. The plan's `labyrinthPlan` is `{ sites, records, trails, failed }`.
+Each gate has a trail to the roads, as a cave mouth does (trails.js, §35): records `lane<k>`, pinned from the point between the torches straight out 10 m, then along the island's own path. The plan's `labyrinthPlan` is `{ sites, records, trails }`.
 
 ## The walls
 

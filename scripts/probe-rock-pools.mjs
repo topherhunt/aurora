@@ -16,8 +16,7 @@
 // that would size the pool to that peak with 50% headroom. A bed that ran dry
 // during the flight is named: its `siteFrac` is too low for this world.
 //
-// The world is the shipped one -- public/world/height.png, layers.json and
-// RELIEF_SHIPPED -- built the way src/v2/main.js builds it, minus the renderer.
+// The world is the shipped island (lib/island.mjs), flown over its window.
 // The water surfaces need a Water for its material and group; a bare
 // ShaderMaterial and Group stand in, since nothing here draws.
 
@@ -27,33 +26,25 @@ import { Rocks } from '../src/v2/render/rocks.js'
 import { WaterSurfaces } from '../src/v2/render/water-surfaces.js'
 import { buildTextureArray } from '../src/textures.js'
 import { setPropClock } from '../src/material.js'
-import { Heightmap } from '../src/v2/height/heightmap.js'
-import { V2Height } from '../src/v2/height/field.js'
-import { RELIEF_SHIPPED } from '../src/v2/height/relief.js'
-import { Layers } from '../src/v2/layers/layers.js'
-import { SEED, WORLD_HALF } from '../src/v2/config.js'
-import { readFileSync } from 'node:fs'
+import { planShipped } from './lib/island.mjs'
+import { townsOccupyAt } from '../src/v2/layers/towns.js'
+import { HALF } from '../src/v4/grid.js'
+import { SEED } from '../src/v2/config.js'
 
 const STRIDE = Number(process.argv[2] ?? 50)
 const ROW = Number(process.argv[3] ?? 100)
 const HEADROOM = 1.5
 const MARGIN = 100
 
-const hm = await Heightmap.read({
-  path: new URL('../public/world/height.png', import.meta.url),
-  metaPath: new URL('../public/world/height.json', import.meta.url),
-})
-const height = new V2Height({ heightmap: hm, layers: new Layers(), seed: SEED, relief: RELIEF_SHIPPED })
-const layers = Layers.deserialize(JSON.parse(readFileSync(new URL('../public/world/layers.json', import.meta.url), 'utf8')))
-height.setLayers(layers)
+const { plan, layers, field: height, world } = await planShipped()
 const water = new WaterSurfaces({ water: { material: new THREE.ShaderMaterial(), group: new THREE.Group() }, layers, field: height })
 water.rebuild()
 
-const rocks = new Rocks(new THREE.Scene(), height, water, layers, buildTextureArray(), { seed: SEED })
+const rocks = new Rocks(new THREE.Scene(), height, water, layers, buildTextureArray(), { seed: SEED, hollows: plan.leafkin, keepOut: (x, z, r) => townsOccupyAt(world.townPlan.towns, x, z, r) })
 
 const peak = rocks.beds.map(() => ({ used: 0, x: 0, z: 0 }))
-const lo = -WORLD_HALF + MARGIN
-const hi = WORLD_HALF - MARGIN
+const lo = -HALF + MARGIN
+const hi = HALF - MARGIN
 let steps = 0
 let clock = 0
 const t0 = performance.now()

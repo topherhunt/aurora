@@ -297,7 +297,7 @@ function sectionRestore() {
 
   // The document has to survive doc.js's own validator, not just a round trip
   // through code that wrote it: this is the form that gets committed as
-  // world/layers.json and read back by a boot that never saw this process.
+  // reference/old-world/layers.json and read back by a boot that never saw this process.
   let reloaded = null
   try {
     reloaded = Layers.deserialize(JSON.parse(snapshot))

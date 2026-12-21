@@ -1,15 +1,11 @@
 import THREE from './three-instance.js'
 import { VRButton } from 'three/addons/webxr/VRButton.js'
 
-import { HEIGHTMAP_URL, HEIGHTMAP_META_URL, SEED } from './v2/config.js'
-import { Heightmap } from './v2/height/heightmap.js'
-import { V2Height } from './v2/height/field.js'
-import { RELIEF_DEFAULTS } from './v2/height/relief.js'
+import { fetchIsland } from './v4/fetch-island.js'
+import { ISLAND_RELIEF, islandHeight } from './v4/world.js'
 import { Layers } from './v2/layers/layers.js'
-import { snowDefaults } from './v2/layers/doc.js'
 import { TerrainV2 } from './v2/terrain/terrain-v2.js'
 import { WaterSurfaces } from './v2/render/water-surfaces.js'
-import * as persist from './v2/edit/persist.js'
 import { buildTextureArray } from './textures.js'
 import { TerrainTint } from './terrain/terrain-tint.js'
 import { BLADE_DEFAULTS, bladeTipMul, buildBladeClump, createBladeMaterial } from './props/grass-blades.js'
@@ -346,23 +342,17 @@ function rescatterIfMoved() {
 // --- boot -------------------------------------------------------------------
 
 async function bootWorld() {
-  bootSay(`loading <b>${HEIGHTMAP_URL}</b> &hellip;`)
-  const heightmap = await Heightmap.load({ url: HEIGHTMAP_URL, metaUrl: HEIGHTMAP_META_URL })
-
-  height = new V2Height({ heightmap, layers: new Layers(), seed: SEED, relief: RELIEF_DEFAULTS })
+  bootSay('loading <b>world-v4</b> &hellip;')
+  const island = await fetchIsland()
+  layers = Layers.deserialize(island.doc)
+  height = islandHeight(island, layers)
   const bands = height.bands
-
-  bootSay('loading <b>world/layers.json</b> &hellip;')
-  const snow = snowDefaults(bands)
-  const { doc, from } = await persist.loadInitial(snow)
-  layers = Layers.deserialize(doc)
-  height.setLayers(layers)
-  console.log(`[gen-grass] world from ${from}, relief ${bands.min.toFixed(1)}..${bands.max.toFixed(1)} m, snow ${snow.base.toFixed(0)} m`)
+  console.log(`[gen-grass] relief ${bands.min.toFixed(1)}..${bands.max.toFixed(1)} m, snow ${layers.snow.base.toFixed(0)} m`)
 
   bootSay('meshing &hellip;')
   const atlas = buildTextureArray()
   terrain = new TerrainV2(scene, {
-    heightmapRaw: heightmap.toRaw(), doc: layers.serialize(), relief: RELIEF_DEFAULTS, workers: 2, atlas,
+    heightmapRaw: island.heightmap.toRaw(), window: island.window, fine: island.fine, doc: layers.serialize(), relief: ISLAND_RELIEF, workers: 2, atlas,
   })
   lighting.patch(terrain.material, {
     mode: 'fragment', cacheKey: 'v2-terrain-shadow-stone', worldPosVarying: 'vWorldPos',

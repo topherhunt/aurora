@@ -1,12 +1,12 @@
 # §32 -- Towns
 
-The overworld has human towns: 8 to 25 of §19's buildings round a dirt clearing in a gently sloping valley, each door on a path, and a road running out to the edge of town toward each neighbour the road web will join it to. A campfire and stools sit in the clearing, and townsfolk walk the ways between them. Towns are generated at boot from the heightmap, the layers and SEED, so every client plans the same ones and nothing is saved.
+The overworld has human towns: 8 to 25 of §19's buildings round a dirt clearing on gentle ground, each door on a path, and the road web's roads running in to the clearing. A campfire and stools sit in the clearing, and townsfolk walk the ways between them. Each town is laid out at build time on the site the island gives it, from the ground, the layers and SEED (`world/plan.json`, `scripts/bake-world-plan.mjs`), so every client has the same ones and nothing is saved.
 
 ## The files
 
 | piece | where |
 |---|---|
-| siting and layout (three-free) | `src/v2/layers/towns.js` `planTowns`, `TOWN` |
+| layout (three-free) | `src/v2/layers/towns.js` `planTowns`, `TOWN` |
 | drawing, walk colliders, tree exclusion | `src/v2/render/towns.js` `Towns`, `TOWN_BANDS` |
 | generated roads in the document | `doc.js` `GENERATED_ID`, `serialize({ authored })`; `layers.js` `addGenerated` |
 | boot | `main.js`, straight after `height.setLayers(layers)` (overworld only) |
@@ -21,12 +21,12 @@ The overworld has human towns: 8 to 25 of §19's buildings round a dirt clearing
 
 ## Siting
 
-A 40 m grid scan keeps points that are dry, under a 0.2 slope underfoot, 150 m from the spawn, even (rise under 12 m across a 50 m disc), and with a 45 m disc clear of water, rivers and authored roads. The score adds water within 220 m (1.5x, tapering with distance), a cliff within 180 m (slope ramping 1.2 to 2.4), half the valley depth against the 400 m ring, and subtracts unevenness. Selection takes each 1 km tile's best, keeping one above the snow line with chance 0.35, then fills from the best remaining sites below the snow up to 64. All towns stay at least 512 m apart. A layout with fewer than 8 buildings is dropped. The shipped map gets 62 towns: 2 above the snow, 14 by water, 45 under a cliff. Water caps the count, because only about 13% of flat sites have it within 220 m.
+The 15 sites come with the island (`public/world-v4/plan.json` `towns`, placed by `src/v4/places.js` on the way `_TERRAIN_V4_PROGRESS.md` describes): a third of them in the snow, at least 386 m apart, on ground eased gentle for them. `planTowns` lays out the town each one gets, rolling up to `TOWN.rolls` layouts and keeping the first with 8 buildings or more and both a smithy and a farm; if none of the first `TOWN.picks` with enough buildings has both, the first with the most of the two stands. A site where no roll fits 8 buildings throws. The island's towns have 9 to 16 buildings.
 
 ## Layout
 
 - **Clearing** r = 5 m: two ring roads, 3 m wide at 1.5 and 4 m, just room for the hearth and a walk round it.
-- **Roads**, 2 m wide, one along each bearing at least 60° apart that the town's links leave on (`town-links.js` `townBearings`): before any town is laid out, a 16 m A* (lakes walls, rivers +150 m, steeper than 0.28 refused) runs from each site to each neighbour §35 will pair it with, and reads where the route stands 100 m out. A route walking past 2x the straight distance gives no bearing unless the town would get none; a town with no route aims at its nearest other town. The shipped map gets 13 towns with 1 road, 34 with 2 and 15 with 3. Roads grow in 6 m steps, meandering on two sine waves (40-180 m wavelengths, up to 8 m off line). A road stops at water, at a grade over 22% or near an authored road. A road that stalls tries swinging ±20/40/60°. At the end each road is trimmed to just past the outermost building, ready to be joined into a network between towns.
+- **Roads**, 2 m wide, are the island's own (`roads.js` `townArms`): every road that ends at the town, from its centre out to `TOWN.road.reach` (170 m), and any that fork off one. Most of the island's towns have one road in, the rest two or three. The town builds along them and keeps each to `road.past` (12 m) beyond its outermost building; from there on it is the web's (§35).
 - **Buildings** are placed in prestige order: inns, then longhouses, cottages and huts. Walls and roofs are picked by prestige, so slate and pantile sit near the centre and thatch at the edge. The prestige is kept as `b.wealth` and sets the interior's wealth (§40). Each building takes the best of 90 random tries, preferring the nearest radius. Its yaw faces the nearest point on the network (the clearing's edge, a road, or an earlier path). The gap between boxes grows with radius, so the centre is dense and the edge is loose. A try is rejected on overlap, a road or path through it, a door path over 30 m or crossing another building, wet ground, a footprint that rises more than 2 m, or a door so far below the floor that it needs more than 4 steps.
 - **Paths**, 0.8 m wide and at most 24 m, wind (two sine waves of 8-36 m wavelength, pinned at both ends) from 0.3 m in front of the door's face to the nearest network point, which is often an earlier house's path rather than the clearing. A try's rank adds 1.5 per metre of path to its radius, so a door beside an existing path beats one nearer the centre, and the ways branch instead of spoking out from the hub.
 

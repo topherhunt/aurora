@@ -1,0 +1,45 @@
+// An older build's saved game brought up to this one (src/v2/saves.js): a save of the old world keeps what she carries and wakes her at the island's start.
+import { readFileSync } from 'node:fs'
+import { SMALL } from '../src/v2/items.js'
+import { LANTERN, UNCUT } from '../src/v2/render/pumpkins.js'
+import { SAVE_WORLD, migrateSave } from '../src/v2/saves.js'
+import { CHEST_SLOTS } from '../src/v2/ui/chest-panel.js'
+import { MAX_HP } from '../src/v2/vitals.js'
+
+let failures = 0
+const check = (ok, what) => { console.log(`  ${ok ? 'ok  ' : 'FAIL'} ${what}`); if (!ok) failures++ }
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
+
+const { spawn } = JSON.parse(readFileSync(new URL('../public/world-v4/plan.json', import.meta.url), 'utf8'))
+const flint = { kind: 'flint', n: 1 }, sword = { kind: 'sword', n: 1 }, fern = { kind: 'fern', n: 1 }
+const old = {
+  x: 912, y: 84, z: -2520, rigYaw: 1, camYaw: 0.2, camPitch: 0.1, room: 'leafkin', door: { key: 'hollow:1:2', x: 1, y: 2, z: 3 },
+  house: { town: 4, at: [0, 0, 0] }, castle: { site: '3,-2', at: [0, 0, 0] }, cave: { sys: 7, door: 0, at: [0, 0, 0] },
+  backpack: [flint, null, fern, { kind: LANTERN }, ...new Array(8).fill(null)], held: { right: sword, left: fern }, purse: { coin: 37 },
+  chest: [sword, ...new Array(CHEST_SLOTS - 1).fill(null)], flares: [['f1', 0, 0, 0]], flint: true, hp: 12, hour: 3, size: 2,
+  loot: [['r1', [0]]], lasting: [['t', 1]], lanterns: { overworld: [['l', {}, [0, 0, 0, 0, 0, 0, 1]]] }, pets: { overworld: [1] }, chalk: { a: 1 }, drumsStilled: ['3,4'], trust: {}, talk: { topics: ['x'] },
+}
+const now = migrateSave(structuredClone(old), spawn)
+
+console.log('a save of the old world')
+check(now.world === SAVE_WORLD && now.x === spawn.x && now.z === spawn.z && now.rigYaw === spawn.yaw && now.room === 'overworld', `wakes her at the island's start, ${spawn.x}, ${spawn.z}`)
+check([now.house, now.castle, now.cave, now.door].every((v) => v === null), 'indoors nowhere')
+check(same(now.backpack.slice(0, 4), [flint, null, null, { kind: LANTERN, carve: UNCUT }]) && now.backpack.length === 12, 'with her backpack')
+check(same(now.held, { right: sword }), 'and what her hands held')
+check(now.purse.coin === 37 && SMALL.every((k) => Number.isInteger(now.purse[k])), 'and her purse, every small kind counted')
+check(same(now.chest, old.chest), 'and her chest')
+check(now.hp === MAX_HP, 'at full health')
+check([now.loot, now.lasting, now.flares].every((v) => v.length === 0) && same(now.lanterns, {}) && !['pets', 'chalk', 'drumsStilled', 'trust', 'talk', 'size', 'hour'].some((k) => k in now), 'and nothing of the places she had been')
+
+console.log('older saves still')
+const eight = migrateSave({ ...structuredClone(old), purse: undefined, backpack: old.backpack.slice(0, 8), chest: undefined, flares: undefined }, spawn)
+check(eight.backpack.length === 12 && eight.purse.coin === 0 && eight.chest.length === CHEST_SLOTS && eight.flares === undefined, 'one from before the purse gains it, its four slots, a chest and the flare gun')
+let threw = false
+try { migrateSave({ ...structuredClone(old), purse: undefined }, spawn) } catch { threw = true }
+check(threw, 'one with no purse and twelve slots throws')
+
+console.log('a save of the island')
+const here = { ...now, x: 10, z: 20, hp: 5, loot: [['r1', [0]]], room: 'leafkin' }
+check(same(migrateSave(structuredClone(here), null), { ...here }), 'comes back as it was')
+
+if (failures) throw new Error(`check-saves: ${failures} failure${failures === 1 ? '' : 's'}`)

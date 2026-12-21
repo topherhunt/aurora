@@ -2,7 +2,7 @@ import THREE from '../../three-instance.js'
 
 import { createGenPropMaterial, ladderBounds, ladderGeometries, ladderTris, propCull } from './gen-props.js'
 import { mulberry32 } from '../../sim/mathx.js'
-import { loadCritterGlb, tileKey, tileSeed } from './critters.js'
+import { loadCritterGlb, tileSeed } from './critters.js'
 import { PropArena } from './prop-arena.js'
 import { RimFade } from './rim.js'
 import { taken, TOLERANCE_M } from '../taken.js'
@@ -12,13 +12,10 @@ import { TEX_SIZE } from '../../textures.js'
 
 // ---------------------------------------------------------------------------
 // THE DRAGON ROOST (design/27-creature-pipeline.md): a fortress on a summit,
-// one to a territory, home to a pair of dragons (dragons.js).
+// home to a pair of dragons (dragons.js).
 //
-// PLACEMENT IS A PURE FUNCTION OF POSITION. Each TILE-square territory offers
-// its highest summit -- a coarse scan, then a climb on the exact field -- if
-// that is no more than BELOW_SNOW under the snow line; a summit stands only
-// if no neighbour's within SPACING is higher, so roosts keep their distance.
-// The fortress is then seated on the flattest ground within SEAT_REACH of it.
+// THE ISLAND PLACES THEM (public/world-v4/plan.json `roosts`); each fortress is
+// seated on the flattest high ground within SEAT_REACH of its spot.
 //
 // THE FORTRESS IS THE ROCKS' OWN BOULDER, set into the ground: a closed WALL
 // of house-sized stones, then SCREE heaped inside it, smaller towards a clear
@@ -26,7 +23,7 @@ import { TEX_SIZE } from '../../textures.js'
 // ground and keeps its own walk grid (columnAt), which is what keeps her and
 // the dragons out of the stone.
 //
-// IT COSTS NO DRAW CALL OF ITS OWN. Inside FAR_AT, which sites' spacing lets
+// IT COSTS NO DRAW CALL OF ITS OWN. Inside FAR_AT, which the spots' spacing lets
 // one roost at a time be, its stones are instances in the rocks' meshes
 // (Rocks.stones) and its logs in the deadwood's (Deadwood.placedLogs). Past it every
 // roost is one spun card in the shared pool (litter-cards.js), all of them the
@@ -38,15 +35,7 @@ import { TEX_SIZE } from '../../textures.js'
 // the props' range for its size.
 // ---------------------------------------------------------------------------
 
-// One roost a territory at most, and no two summits nearer than SPACING.
-export const TILE = 704
-export const SPACING = TILE
-// The territory scan's cell, and the climb's steps on the exact field after it.
-const SCAN = 32
-const CLIMB = [16, 8, 4, 2, 1]
-// How far under the snow line a summit may stand and still be a roost.
-export const BELOW_SNOW = 150
-// The seat: searched on a SEAT_STEP grid within SEAT_REACH of the summit, scored by height less SEAT_ROUGH times the fall to its lowest rim sample.
+// The seat: searched on a SEAT_STEP grid within SEAT_REACH of the spot given, scored by height less SEAT_ROUGH times the fall to its lowest rim sample.
 export const SEAT_REACH = 64
 const SEAT_ROUGH = 4
 const SEAT_STEP = 8
@@ -54,7 +43,6 @@ const SEAT_R = 8
 // The steepest the floor's plane tilts to.
 export const MAX_TILT = Math.tan((10 * Math.PI) / 180)
 const PATH_CLEARANCE = 3
-const NEIGHBOURS = [1, 0, -1, 0, 0, 1, 0, -1, 1, 1, 1, -1, -1, 1, -1, -1]
 const RIM8 = Array.from({ length: 16 }, (_, i) => {
   const a = ((i >> 1) / 8) * Math.PI * 2
   return i & 1 ? Math.sin(a) : Math.cos(a)
@@ -115,9 +103,8 @@ const GRID_HALF = (CELL * GRID_N) / 2
 export const RADIUS_M = 1200
 const EVICT_PAD = 160
 const RESEAT_M = 64
-// Territories' summits and rolls kept for the ones asked of past the radius, the oldest forgotten first.
-const SUMMIT_CAP = 2048
-const ROLLED_CAP = 256
+// The square a roost's growth is queued as (build-budget.js).
+const JOB = 64
 
 const SEED_SALT = 0xd7a6
 
@@ -438,9 +425,10 @@ export async function loadEggBank() {
 
 export class Roosts {
   /**
-   * @param field   V2Height: heightAt, snowLineAt
+   * @param field   V2Height: heightAt
    * @param water   WaterSurfaces: isSubmerged
    * @param layers  Layers: paths
+   * @param opts.spots     where the roosts stand, `{ x, z }` each
    * @param opts.rocks     Rocks: boulder(), tintAt() and stones(), whose stone the fortress is and whose meshes draw it
    * @param opts.deadwood  Deadwood: placedLogs(), whose fallen log the nest's are
    * @param opts.cards     LitterCards, the pool the far card is drawn in
@@ -449,10 +437,9 @@ export class Roosts {
    * @param opts.patch     (material, cacheKey) => material, the lighting patch
    * @param opts.ground    TerrainV2, whose DRAWN surface a far roost sits on (see Trees._groundFor), or null for the field's
    */
-  constructor(scene, field, water, layers, { seed = 1, radius = null, rocks, deadwood, cards, egg = null, textures, patch, ground = null } = {}) {
-    if (!field || typeof field.heightAt !== 'function' || typeof field.snowLineAt !== 'function') {
-      throw new Error('Roosts: needs a V2Height with heightAt and snowLineAt')
-    }
+  constructor(scene, field, water, layers, { spots, seed = 1, radius = null, rocks, deadwood, cards, egg = null, textures, patch, ground = null } = {}) {
+    if (!field || typeof field.heightAt !== 'function') throw new Error('Roosts: needs a V2Height with heightAt')
+    if (!Array.isArray(spots)) throw new Error('Roosts: needs `spots`, the list of where they stand')
     if (!water || typeof water.isSubmerged !== 'function') throw new Error('Roosts: needs WaterSurfaces with isSubmerged')
     if (!layers || !layers.paths || typeof layers.paths.nearest !== 'function') throw new Error('Roosts: needs Layers with a PathSet')
     if (!rocks || typeof rocks.boulder !== 'function' || typeof rocks.tintAt !== 'function' || typeof rocks.stones !== 'function') throw new Error('Roosts: needs the Rocks, for boulder(), tintAt() and stones()')
@@ -472,9 +459,11 @@ export class Roosts {
     this.seed = (seed | 0) ^ SEED_SALT
     this.radius = radius ?? RADIUS_M
     this.evictSq = (this.radius + EVICT_PAD) ** 2
-    // One site a territory, so the territories the eviction disc touches bound the residents.
-    const across = Math.ceil((2 * (this.radius + EVICT_PAD)) / TILE) + 1
-    this.maxRoosts = across * across
+    this.spots = spots
+    // Metres between two seats at the least: over two FAR_ATs, or two fortresses would want the near roost's one set of stones.
+    this.apart = spots.reduce((least, a, i) => spots.slice(i + 1).reduce((d, b) => Math.min(d, Math.hypot(a.x - b.x, a.z - b.z) - 2 * SEAT_REACH), least), Infinity)
+    if (this.apart <= 2 * FAR_AT) throw new Error(`Roosts: two of the given spots seat fortresses ${this.apart.toFixed(0)} m apart, within two FAR_ATs`)
+    this.maxRoosts = spots.length
     this.egg = egg
     this.maxInstances = egg ? this.maxRoosts : 0
 
@@ -492,7 +481,7 @@ export class Roosts {
     this.logs = deadwood.placedLogs(LOGS.n, 'v2-roost-logs')
     if (this.logs.ids.length < LODS) throw new Error(`Roosts: the deadwood's log has ${this.logs.ids.length} mesh tiers, and the fortress steps ${LODS}`)
     this.logIds = Int32Array.from({ length: LOGS.n }, () => this.logs.arena.addInstance(this.logs.ids[0]))
-    // The resident roost inside FAR_AT, or null: SPACING less two seats' reach is more than two FAR_ATs, so there is never a second.
+    // The resident roost inside FAR_AT, or null; `apart` keeps it to one.
     this.near = null
 
     // Every other roost's card: one picture, photographed by bakeCard and blank until then.
@@ -532,11 +521,10 @@ export class Roosts {
       this.group.add(this.batch)
     }
 
-    // tileKey -> { tx, tz, site, stones, logs, tris, tier, card, grid, ferns, ids, n, gver, dy }: `tier` its fortress tier while it is the near roost and -1 while it is its `card`; `ids[0]` its egg while `n` is 1.
+    // A spot's index -> { site, stones, logs, tris, tier, card, grid, ferns, ids, n, gver, dy }: `tier` its fortress tier while it is the near roost and -1 while it is its `card`; `ids[0]` its egg while `n` is 1.
     this.tiles = new Map()
-    // tileKey -> the territory's summit or null, and its roll, for the ones asked of past the radius.
-    this.summits = new Map()
-    this.rolled = new Map()
+    // Each spot's roll, on first ask.
+    this.rolls = new Array(spots.length).fill(null)
     this.camX = null
     this.camZ = null
 
@@ -554,7 +542,6 @@ export class Roosts {
 
     this.eggs = 0
     this.tris = 0
-    this.rejected = { water: 0, path: 0 }
     // The roosts come in on a BuildScheduler once schedule() is called (a fortress is one long build): its jobs and their keys. Null grows them in _reseat.
     this.queue = null
     this.queued = new Set()
@@ -571,9 +558,7 @@ export class Roosts {
       this._release(tile)
       this.tiles.delete(key)
     }
-    this.summits.clear()
-    this.rolled.clear()
-    this.rejected.water = this.rejected.path = 0
+    this.rolls.fill(null)
     this.camX = null
     if (this.queue !== null) { this.queue.length = 0; this.queued.clear() }
     this._reseat(cx, cz, true)
@@ -582,7 +567,7 @@ export class Roosts {
   }
 
   /**
-   * Every roost resident, for dragons.js: `{ key, tx, tz, x, y, z, r, gx, gz }`,
+   * Every roost resident, for dragons.js: `{ key, x, y, z, r, gx, gz }`, `key` its spot's index,
    * `y` the ground at the fortress's centre, `r` the floor's clear radius and
    * (gx, gz) its plane's slope, metres of rise per metre along +X and +Z, so
    * the floor at (x + u, z + v) is `y + gx * u + gz * v`.
@@ -737,15 +722,12 @@ export class Roosts {
       }
     }
     const r = this.radius
-    for (let tz = Math.floor((cz - r) / TILE); tz <= Math.floor((cz + r) / TILE); tz++) {
-      for (let tx = Math.floor((cx - r) / TILE); tx <= Math.floor((cx + r) / TILE); tx++) {
-        const key = tileKey(tx, tz)
-        if (this.tiles.has(key)) continue
-        const site = this.siteAt(tx, tz)
-        if (!site || (site.x - cx) ** 2 + (site.z - cz) ** 2 > r * r) continue
-        if (q === null || atOnce) this._growTile(key, tx, tz)
-        else if (!this.queued.has(key)) { this.queued.add(key); q.push({ tx, tz, key, x: site.x, z: site.z }) }
-      }
+    for (let key = 0; key < this.spots.length; key++) {
+      if (this.tiles.has(key)) continue
+      const site = this.siteAt(key)
+      if ((site.x - cx) ** 2 + (site.z - cz) ** 2 > r * r) continue
+      if (q === null || atOnce) this._growTile(key)
+      else if (!this.queued.has(key)) { this.queued.add(key); q.push({ tx: Math.floor(site.x / JOB), tz: Math.floor(site.z / JOB), key, x: site.x, z: site.z }) }
     }
   }
 
@@ -754,82 +736,32 @@ export class Roosts {
     this.queue = []
     scheduler.add(this, (job) => {
       this.queued.delete(job.key)
-      if (!this.tiles.has(job.key)) this._growTile(job.key, job.tx, job.tz)
-    }, { ...opts, tile: TILE })
+      if (!this.tiles.has(job.key)) this._growTile(job.key)
+    }, { ...opts, tile: JOB })
   }
 
-  /**
-   * The roost of territory (tx, tz), resident or not, or null where it has
-   * none. A pure function of the territory and its neighbours, which is what
-   * lets dragons.js plan a dragon whose nest is past the radius.
-   */
-  siteAt(tx, tz) {
-    const key = tileKey(tx, tz)
-    const tile = this.tiles.get(key)
-    if (tile) return tile.site
-    return this._rollOf(key, tx, tz).site
+  /** The roost on spot `key`, resident or not: what lets dragons.js plan a dragon whose nest is past the radius. */
+  siteAt(key) {
+    return this._rollOf(key).site
   }
 
-  _rollOf(key, tx, tz) {
-    let roll = this.rolled.get(key)
-    if (!roll) {
-      roll = this._roll(key, tx, tz)
-      if (this.rolled.size >= ROLLED_CAP) this.rolled.delete(this.rolled.keys().next().value)
-      this.rolled.set(key, roll)
-    }
-    return roll
+  /** Every roost there is, resident or not. */
+  all() {
+    return this.spots.map((_, key) => this.siteAt(key))
   }
 
-  /** The territory's highest point, climbed to on the exact field, or null where it climbs out of the territory or stands too far under the snow. */
-  _summit(tx, tz) {
-    const key = tileKey(tx, tz)
-    if (this.summits.has(key)) return this.summits.get(key)
-    const f = this.field
-    const x0 = tx * TILE, z0 = tz * TILE
-    let x = 0, z = 0, y = -Infinity
-    for (let j = 0; j < TILE / SCAN; j++) {
-      for (let i = 0; i < TILE / SCAN; i++) {
-        const sx = x0 + (i + 0.5) * SCAN, sz = z0 + (j + 0.5) * SCAN
-        const v = f.heightAt(sx, sz, SCAN)
-        if (v > y) { y = v; x = sx; z = sz }
-      }
-    }
-    y = f.heightAt(x, z)
-    for (const step of CLIMB) {
-      for (let moved = true; moved;) {
-        moved = false
-        for (let k = 0; k < 8; k++) {
-          const nx = x + step * NEIGHBOURS[k * 2], nz = z + step * NEIGHBOURS[k * 2 + 1]
-          const v = f.heightAt(nx, nz)
-          if (v > y) { y = v; x = nx; z = nz; moved = true }
-        }
-      }
-    }
-    const inside = Math.floor(x / TILE) === tx && Math.floor(z / TILE) === tz
-    const out = inside && y >= f.snowLineAt(x, z) - BELOW_SNOW ? { key, x, y, z } : null
-    if (this.summits.size >= SUMMIT_CAP) this.summits.delete(this.summits.keys().next().value)
-    this.summits.set(key, out)
-    return out
+  _rollOf(key) {
+    if (!(key >= 0 && key < this.spots.length)) throw new Error(`Roosts: no roost ${key} of ${this.spots.length}`)
+    return (this.rolls[key] ??= this._roll(key))
   }
 
-  /** The territory's roll: its summit if no neighbour's within SPACING outranks it, seated, with the fortress's seed and the egg's whole description drawn whether or not it stands. */
-  _roll(key, tx, tz) {
-    const rand = mulberry32(tileSeed(tx, tz, this.seed))
+  /** The roll of spot `key`: seated, with the fortress's seed and the egg's whole description. */
+  _roll(key) {
+    const rand = mulberry32(tileSeed(key, 0, this.seed))
     const fortress = (rand() * 0x100000000) >>> 0
     const egg = { tint: EGG_TINTS[(rand() * EGG_TINTS.length) | 0][1], height: between(rand, EGG_HEIGHT), yaw: rand() * Math.PI * 2, lie: between(rand, EGG_LIE), bearing: rand() * Math.PI * 2 }
-    const out = { site: null, fortress, egg }
-    const top = this._summit(tx, tz)
-    if (!top) return out
-    for (let dz = -1; dz <= 1; dz++) {
-      for (let dx = -1; dx <= 1; dx++) {
-        if (!dx && !dz) continue
-        const o = this._summit(tx + dx, tz + dz)
-        if (!o || (o.x - top.x) ** 2 + (o.z - top.z) ** 2 >= SPACING * SPACING) continue
-        if (o.y > top.y || (o.y === top.y && o.key < top.key)) return out
-      }
-    }
+    const top = this.spots[key]
     const f = this.field
-    // The seat: the flattest high ground near the summit.
     let x = top.x, z = top.z, best = -Infinity
     for (let v = -SEAT_REACH; v <= SEAT_REACH; v += SEAT_STEP) {
       for (let u = -SEAT_REACH; u <= SEAT_REACH; u += SEAT_STEP) {
@@ -843,24 +775,22 @@ export class Roosts {
       }
     }
     const yc = f.heightAt(x, z)
-    if (this.water.isSubmerged(x, z, yc)) { this.rejected.water++; return out }
+    if (this.water.isSubmerged(x, z, yc)) throw new Error(`Roosts: the spot at (${top.x}, ${top.z}) seats its fortress under water`)
     for (const kind of ['road', 'river']) {
       const near = this.paths.nearest(x, z, kind)
-      if (near && near.dist < near.halfWidth + WIDTH / 2 + PATH_CLEARANCE) { this.rejected.path++; return out }
+      if (near && near.dist < near.halfWidth + WIDTH / 2 + PATH_CLEARANCE) throw new Error(`Roosts: the spot at (${top.x}, ${top.z}) seats its fortress on a ${kind}`)
     }
     // The floor's plane: through the ground at the centre, tilted to the ground across the floor, no steeper than MAX_TILT.
     let gx = (f.heightAt(x + FLOOR_R, z) - f.heightAt(x - FLOOR_R, z)) / (2 * FLOOR_R)
     let gz = (f.heightAt(x, z + FLOOR_R) - f.heightAt(x, z - FLOOR_R)) / (2 * FLOOR_R)
     const g = Math.hypot(gx, gz)
     if (g > MAX_TILT) { gx *= MAX_TILT / g; gz *= MAX_TILT / g }
-    out.site = { key, tx, tz, x, y: yc, z, r: FLOOR_R, gx, gz }
-    return out
+    return { site: { key, x, y: yc, z, r: FLOOR_R, gx, gz }, fortress, egg }
   }
 
-  /** Grow the territory's roost: its fortress laid on its own ground, tinted the peak's stone, on its card, with its egg unless one was taken. */
-  _growTile(key, tx, tz) {
-    const roll = this._rollOf(key, tx, tz)
-    this.rolled.delete(key)
+  /** Grow spot `key`'s roost: its fortress laid on its own ground, tinted the peak's stone, on its card, with its egg unless one was taken. */
+  _growTile(key) {
+    const roll = this._rollOf(key)
     const site = roll.site
     const { x, y, z, gx, gz } = site
     const f = this.field
@@ -871,7 +801,7 @@ export class Roosts {
     if (this.cardFreeCount === 0) throw new Error(`Roosts: card pool exhausted at ${this.maxRoosts} (${this.tiles.size} roosts resident)`)
     const card = this.cardFree[--this.cardFreeCount]
     const tris = Array.from({ length: LODS }, (_, tier) => stones.reduce((sum, st) => sum + (st.tiers[tier] < 0 ? 0 : this.stoneTris[st.tiers[tier]]), logs.length * this.logs.tris[tier]))
-    const tile = { tx, tz, site, stones, logs, tris, tier: -1, card, grid: fortressGrid(this.shape, stones, groundAt), ferns, ids: new Int32Array(1), n: 0, gver: -1, dy: 0 }
+    const tile = { site, stones, logs, tris, tier: -1, card, grid: fortressGrid(this.shape, stones, groundAt), ferns, ids: new Int32Array(1), n: 0, gver: -1, dy: 0 }
     this.tiles.set(key, tile)
     this._poseCard(tile)
     this.cardView.setColorAt(card, this._c)
@@ -923,11 +853,9 @@ export class Roosts {
   /** Whether a trunk at (x, z) wider than `pad` stands in a roost. */
   occupiesAt(x, z, pad) {
     const r = REACH + pad
-    for (let tz = Math.floor((z - r) / TILE); tz <= Math.floor((z + r) / TILE); tz++) {
-      for (let tx = Math.floor((x - r) / TILE); tx <= Math.floor((x + r) / TILE); tx++) {
-        const site = this.siteAt(tx, tz)
-        if (site && (x - site.x) ** 2 + (z - site.z) ** 2 < r * r) return true
-      }
+    for (let k = 0; k < this.spots.length; k++) {
+      const site = this.siteAt(k)
+      if ((x - site.x) ** 2 + (z - site.z) ** 2 < r * r) return true
     }
     return false
   }
@@ -935,29 +863,27 @@ export class Roosts {
   /** Appends `{ x, y, z, scale }` for every nest fern in [x0, x1) x [z0, z1), off a non-resident roost's own layout. */
   fernsIn(x0, z0, x1, z1, out) {
     const r = NEST_FERNS.out
-    for (let tz = Math.floor((z0 - r) / TILE); tz <= Math.floor((z1 + r) / TILE); tz++) {
-      for (let tx = Math.floor((x0 - r) / TILE); tx <= Math.floor((x1 + r) / TILE); tx++) {
-        const site = this.siteAt(tx, tz)
-        if (!site || site.x + r < x0 || site.x - r >= x1 || site.z + r < z0 || site.z - r >= z1) continue
-        const tile = this.tiles.get(site.key)
-        let spots = tile ? tile.ferns : null
-        if (!spots) {
-          const roll = this._rollOf(site.key, tx, tz)
-          if (!roll.ferns) roll.ferns = layFortress(this.shape, roll.fortress, (u, v) => this.field.heightAt(site.x + u, site.z + v) - site.y, [1, 1, 1]).ferns
-          spots = roll.ferns
-        }
-        for (const f of spots) {
-          const x = site.x + f.u, z = site.z + f.v
-          if (x >= x0 && x < x1 && z >= z0 && z < z1) out.push({ x, y: site.y + f.y, z, scale: f.scale })
-        }
+    for (let k = 0; k < this.spots.length; k++) {
+      const site = this.siteAt(k)
+      if (site.x + r < x0 || site.x - r >= x1 || site.z + r < z0 || site.z - r >= z1) continue
+      const tile = this.tiles.get(k)
+      let spots = tile ? tile.ferns : null
+      if (!spots) {
+        const roll = this._rollOf(k)
+        if (!roll.ferns) roll.ferns = layFortress(this.shape, roll.fortress, (u, v) => this.field.heightAt(site.x + u, site.z + v) - site.y, [1, 1, 1]).ferns
+        spots = roll.ferns
+      }
+      for (const f of spots) {
+        const x = site.x + f.u, z = site.z + f.v
+        if (x >= x0 && x < x1 && z >= z0 && z < z1) out.push({ x, y: site.y + f.y, z, scale: f.scale })
       }
     }
     return out
   }
 
-  /** The most nest ferns a disc of `radius` can hold: sites stand at least SPACING less two seats' reach apart. */
+  /** The most nest ferns a disc of `radius` can hold. */
   fernsBound(radius) {
-    return (Math.floor((2 * radius) / (SPACING - 2 * SEAT_REACH)) + 1) ** 2 * NEST_FERNS.tries
+    return (Math.floor((2 * radius) / this.apart) + 1) ** 2 * NEST_FERNS.tries
   }
 
   // -- stone to the walker (walk.js addStone) ---------------------------------
@@ -1087,7 +1013,6 @@ export class Roosts {
       radius: this.radius,
       buildMs: this.buildMs,
       placeMs: this.placeMs,
-      rejected: this.rejected,
     }
   }
 

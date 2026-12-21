@@ -4,22 +4,13 @@
 
 import { readFileSync } from 'node:fs'
 import { SEED } from '../src/v2/config.js'
-import { Heightmap } from '../src/v2/height/heightmap.js'
-import { V2Height } from '../src/v2/height/field.js'
-import { RELIEF_SHIPPED } from '../src/v2/height/relief.js'
-import { Layers } from '../src/v2/layers/layers.js'
-import { planTowns } from '../src/v2/layers/towns.js'
+import { planShipped } from './lib/island.mjs'
 import { TalkWorld } from '../src/v2/talk/world.js'
 import { HUMAN } from '../tools/voice/atoms.js'
 import { walkTalks } from './lib/talk-walk.mjs'
 
 const arg = (k, d) => { const i = process.argv.indexOf(k); return i < 0 ? d : Number(process.argv[i + 1]) }
-const root = new URL('../public/world/', import.meta.url)
-const hm = await Heightmap.read({ path: new URL('height.png', root), metaPath: new URL('height.json', root) })
-const layers = Layers.deserialize(JSON.parse(readFileSync(new URL('layers.json', root), 'utf8')))
-const field = new V2Height({ heightmap: hm, layers: new Layers(), seed: SEED, relief: RELIEF_SHIPPED })
-field.setLayers(layers)
-const { towns } = planTowns({ ground: (x, z) => hm.sample(x, z), surface: (x, z) => field.heightAt(x, z), layers, seed: SEED, keepClear: [{ x: -320, z: 1367, r: 0 }] })
+const { world: { townPlan: { towns } } } = await planShipped({ apply: false })
 const world = new TalkWorld(SEED, towns)
 const table = JSON.parse(readFileSync(new URL('../public/sounds/voice/moments.json', import.meta.url), 'utf8')).human
 const text = new Map(HUMAN.map((u) => [u.id, u.text]))

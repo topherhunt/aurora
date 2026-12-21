@@ -1,20 +1,21 @@
 // Palisade labyrinths (DESIGN.md §41): round mazes in the wood, walled by curved runs of sharpened posts.
 //
-// Three-free and pure: a labyrinth is a function of the world seed, its region cell and the ground, generated on first
-// ask and memoized. Its walls are polylines sampled off a warped polar maze; render/palisades.js stands posts along them
+// Three-free and pure: a labyrinth is a function of the world seed, its number and the ground, generated on first ask
+// and memoized. Its walls are polylines sampled off a warped polar maze; render/palisades.js stands posts along them
 // near the eye and is the walker's stone along the same lines whether or not the posts are placed.
 //
-// THE WORLD PLAN SITES THEM (layers.labyrinthSites): every holder (main thread, terrain worker) reads the same footprints,
-// or the wood and the walls part company. Without one, each sites off the ground as first asked.
+// THE WORLD PLAN PLACES THEM (layers.labyrinthSites, rolled by layLabyrinth): every holder (main thread, terrain worker)
+// reads the same footprints, or the wood and the walls part company.
 
 import { mulberry32, smoothstep } from '../../sim/mathx.js'
 import { WORLD_HALF } from '../config.js'
 import { PLANK, SCAFFOLD, bayPoint, ladderSpots, levelY, placeOf, postsAt, routeOf, scaffoldOf } from './scaffold.js'
 
 export const LABYRINTH = {
-  // Metres per region cell; a cell holds one labyrinth at odds `chance`.
-  region: 620,
-  chance: 0.9,
+  // Metres between two labyrinths' centres, at least.
+  apart: 220,
+  // Metres round her that a search for the labyrinths near her covers.
+  seek: 620,
   // The outer wall's radius before the warp, rolled per labyrinth, and the metres between ring walls.
   radius: [16.2, 25.5],
   pitch: 2.325,
@@ -32,9 +33,6 @@ export const LABYRINTH = {
   // Metres of full forest the biome holds past the outline, then the metres it eases back to the field's own cover over.
   wood: 10,
   fray: 25,
-  // Positions tried per region for one whose disc is all gentle, dry, road-free ground.
-  tries: 48,
-  maxSlopeDeg: 24,
   // Metres clear of trees, dead wood, rocks and creatures past the outline, and round the entrance's mouth.
   keep: 1.5,
   mouth: 3,
@@ -68,12 +66,10 @@ const SAMPLE = 0.4
 // The wall hash's cell, and how far past a segment it is filed: wallAt's pad plus POST_R must stay under it.
 const HASH = 2
 const HASH_PAD = 0.6
-// The siting samples' spacing over the disc, and rocks.js PLACEMENT_CELL / SHORE_RISE so the siting reads the ground as the beds do.
-const SITE_STEP = 5
-const SLOPE_CELL = 4.0
-const SHORE_RISE = 1.6
-const ROAD_CLEAR = 6
-const MAX_TAN = Math.tan((LABYRINTH.maxSlopeDeg * Math.PI) / 180)
+// siteAt's squares, and how far from a labyrinth's centre a square's middle still finds it: siteAt is right wherever two labyrinths `apart` could both be asked for.
+const CELL = 32
+const CELLS = (2 * WORLD_HALF) / CELL
+const NEAR_M = 160
 const TAU = Math.PI * 2
 // props/palisade.js POST.height, which render/palisades.js asserts: a tower post's height share is its own over this.
 export const POST_HEIGHT = 4
@@ -89,7 +85,8 @@ const SCAFFOLD_NODE = 0.8
 // entranceOf: metres past the torches' line along the way out.
 const ENTRANCE_OUT = 1
 
-function regionHash(rx, rz, seed) {
+// A labyrinth's rolls, off its key.
+function siteHash(rx, rz, seed) {
   let h = Math.imul(rx | 0, 0x2c1b3c6d) ^ Math.imul(rz | 0, 0x297a2d39) ^ Math.imul(seed | 0, 0x68e31da4) ^ 0x50414c49
   h = Math.imul(h ^ (h >>> 16), 0x85ebca6b)
   h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35)
@@ -155,6 +152,23 @@ function ringsOf(R, tower) {
   return { tower, centre, rings, rOuter, reach: rOuter * (1 + SWELL_MAX) + TORCH_OUT + 0.5 }
 }
 
+/**
+ * The labyrinth keyed `k` centred at (cx, cz), its shape off the seed: `{ rx: k, rz: 0, cx, cz, tower, centre, rings, rOuter, reach, p3, p5, phase, a0 }`,
+ * turned (a0) so the gate looks toward (toX, toZ), where its path leaves.
+ */
+export function layLabyrinth({ k, cx, cz, toX, toZ, seed }) {
+  const rand = mulberry32(siteHash(k, 0, seed))
+  const tower = (siteHash(k, 0, seed ^ 0x7e0a11e5) >>> 8) / 0x1000000 < LABYRINTH.tower
+  const s = { rx: k, rz: 0, cx, cz, ...ringsOf(LABYRINTH.radius[0] + rand() * (LABYRINTH.radius[1] - LABYRINTH.radius[0]), tower), p3: rand() * TAU, p5: rand() * TAU, phase: rand() * TAU, a0: 0 }
+  // The carve does not read a0, so the gate only swings with it; the warp bends the swing a little, which the second and third turns take up.
+  const want = Math.atan2(toZ - cz, toX - cx)
+  for (let turn = 0; turn < 4; turn++) {
+    const [mx, mz] = new Labyrinths({ seed, ground: { layers: null } }).mazeOf(s).mouth
+    s.a0 = (((s.a0 + want - Math.atan2(mz - cz, mx - cx)) % TAU) + TAU) % TAU
+  }
+  return s
+}
+
 let live = null
 const need = () => {
   if (live === null) throw new Error('labyrinths: no Labyrinths has been built')
@@ -168,97 +182,54 @@ export const entranceOf = (site) => need().entranceOf(site)
 export const timeLimit = (site) => need().timeLimit(site)
 
 export class Labyrinths {
-  /** `ground` is the world's V2Height; its `scatterAt` and `layers` are read. */
+  /** `ground` is the world's V2Height; its `layers` are read. */
   constructor({ seed, ground }) {
     if (typeof seed !== 'number' || !Number.isFinite(seed)) throw new Error(`Labyrinths: seed must be a finite number, got ${seed}`)
-    if (typeof ground?.scatterAt !== 'function') throw new Error('Labyrinths: ground must be the height field (scatterAt), which the labyrinths are sited on')
+    if (ground.layers === undefined) throw new Error('Labyrinths: ground must be the height field, whose layers hold the labyrinths')
     this.seed = seed
     this.ground = ground
-    this._g = { h: 0, tan: 0 }
-    this._sites = new Map()
-    this._baked = null
+    this._list = null
+    this._near = new Uint8Array(CELLS * CELLS)
     this._mazes = new Map()
     live = this
   }
 
-  /**
-   * Region (rx, rz)'s labyrinth footprint, or null: `{ rx, rz, cx, cz, tower, centre, rings, rOuter, reach, p3, p5, phase, a0 }`. The
-   * first of `tries` centres whose disc is in the world and on gentle, dry, road-free ground. No maze is built, so the
-   * biome can ask it per vertex. Read off `layers.labyrinthSites` where the world plan has set them (sited before their
-   * trails, which would move them), else sited here.
-   */
-  siteOf(rx, rz) {
-    const key = rx * 0x10000 + rz
-    const baked = this.ground.layers.labyrinthSites
-    if (baked !== null) {
-      if (this._baked !== baked) {
-        this._baked = baked
-        this._sites = new Map(baked.map((b) => [b.rx * 0x10000 + b.rz, b]))
-      }
-      return this._sites.get(key) ?? null
-    }
-    let s = this._sites.get(key)
-    if (s !== undefined) return s
-    const rand = mulberry32(regionHash(rx, rz, this.seed))
-    s = null
-    if (rand() < LABYRINTH.chance) {
-      const tower = (regionHash(rx, rz, this.seed ^ 0x7e0a11e5) >>> 8) / 0x1000000 < LABYRINTH.tower
-      const { centre, rings, rOuter, reach } = ringsOf(LABYRINTH.radius[0] + rand() * (LABYRINTH.radius[1] - LABYRINTH.radius[0]), tower)
-      const shape = { p3: rand() * TAU, p5: rand() * TAU, phase: rand() * TAU, a0: rand() * TAU }
-      const margin = reach + LABYRINTH.wood + LABYRINTH.fray
-      const room = LABYRINTH.region - 2 * margin
-      for (let t = 0; t < LABYRINTH.tries && s === null; t++) {
-        const cx = rx * LABYRINTH.region + margin + rand() * room
-        const cz = rz * LABYRINTH.region + margin + rand() * room
-        if (this._fits(cx, cz, reach)) s = { rx, rz, cx, cz, tower, centre, rings, rOuter, reach, ...shape }
-      }
-    }
-    this._sites.set(key, s)
-    return s
-  }
-
-  /** A labyrinth of the middle radius at the origin, under a region key no world reaches: the model render/palisades.js photographs for every labyrinth's far card. */
+  /** A labyrinth of the middle radius at the origin, under a number no world reaches: the model render/palisades.js photographs for every labyrinth's far card. */
   typicalSite() {
     return { rx: TYPICAL, rz: TYPICAL, cx: 0, cz: 0, ...ringsOf((LABYRINTH.radius[0] + LABYRINTH.radius[1]) / 2, false), p3: 1, p5: 2, phase: 0.5, a0: 0 }
   }
 
-  /** Whether a disc `reach` across at (cx, cz) is inside the world with its wood, and every sample of it gentle, a shore rise over any water and clear of roads. */
-  _fits(cx, cz, reach) {
-    const margin = reach + LABYRINTH.wood + LABYRINTH.fray
-    if (cx - margin < -WORLD_HALF || cz - margin < -WORLD_HALF || cx + margin > WORLD_HALF || cz + margin > WORLD_HALF) return false
-    const { lakes, paths } = this.ground.layers
-    for (let r = 0; r <= reach; r += SITE_STEP) {
-      const n = Math.max(1, Math.ceil((TAU * r) / SITE_STEP))
-      for (let i = 0; i < n; i++) {
-        const x = cx + r * Math.cos((i * TAU) / n), z = cz + r * Math.sin((i * TAU) / n)
-        const g = this.ground.scatterAt(x, z, SLOPE_CELL, this._g)
-        if (g.tan > MAX_TAN) return false
-        const lake = lakes.levelAt(x, z), river = paths.riverLevelAt(x, z)
-        const level = lake === null ? river : river === null ? lake : Math.max(lake, river)
-        if (level !== null && g.h < level + SHORE_RISE) return false
-        const road = paths.nearest(x, z, 'road')
-        if (road !== null && road.dist < road.halfWidth + ROAD_CLEAR) return false
+  /** The footprints as `list`, and `near`, each CELL square's nearest one within NEAR_M as its index + 1, rebuilt when the layers take a new plan. */
+  _placed() {
+    const { labyrinthSites } = this.ground.layers
+    if (this._list === labyrinthSites) return this._list
+    this._list = labyrinthSites
+    this._near.fill(0)
+    const best = new Float32Array(CELLS * CELLS).fill(NEAR_M)
+    labyrinthSites.forEach((s, k) => {
+      const i0 = Math.max(0, Math.floor((s.cx - NEAR_M + WORLD_HALF) / CELL)), i1 = Math.min(CELLS - 1, Math.floor((s.cx + NEAR_M + WORLD_HALF) / CELL))
+      const j0 = Math.max(0, Math.floor((s.cz - NEAR_M + WORLD_HALF) / CELL)), j1 = Math.min(CELLS - 1, Math.floor((s.cz + NEAR_M + WORLD_HALF) / CELL))
+      for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+        const d = Math.hypot((i + 0.5) * CELL - WORLD_HALF - s.cx, (j + 0.5) * CELL - WORLD_HALF - s.cz)
+        if (d < best[j * CELLS + i]) { best[j * CELLS + i] = d; this._near[j * CELLS + i] = k + 1 }
       }
-    }
-    return true
+    })
+    return this._list
   }
 
-  /** The footprint whose region holds (x, z), or null. */
+  /** The footprint nearest (x, z), or null with none within about NEAR_M; a biome asks it per vertex. */
   siteAt(x, z) {
-    return this.siteOf(Math.floor(x / LABYRINTH.region), Math.floor(z / LABYRINTH.region))
+    const list = this._placed()
+    const i = Math.floor((x + WORLD_HALF) / CELL), j = Math.floor((z + WORLD_HALF) / CELL)
+    if (i < 0 || j < 0 || i >= CELLS || j >= CELLS) return null
+    const k = this._near[j * CELLS + i]
+    return k === 0 ? null : list[k - 1]
   }
 
   /** Every footprint whose reach meets the box. */
   sitesIn(x0, z0, x1, z1, out = []) {
     out.length = 0
-    const r0 = Math.floor(x0 / LABYRINTH.region), r1 = Math.floor(x1 / LABYRINTH.region)
-    const q0 = Math.floor(z0 / LABYRINTH.region), q1 = Math.floor(z1 / LABYRINTH.region)
-    for (let rz = q0; rz <= q1; rz++) {
-      for (let rx = r0; rx <= r1; rx++) {
-        const s = this.siteOf(rx, rz)
-        if (s !== null && s.cx + s.reach > x0 && s.cx - s.reach < x1 && s.cz + s.reach > z0 && s.cz - s.reach < z1) out.push(s)
-      }
-    }
+    for (const s of this._placed()) if (s.cx + s.reach > x0 && s.cx - s.reach < x1 && s.cz + s.reach > z0 && s.cz - s.reach < z1) out.push(s)
     return out
   }
 
@@ -270,7 +241,7 @@ export class Labyrinths {
     return d <= LABYRINTH.wood ? 1 : smoothstep(LABYRINTH.wood + LABYRINTH.fray, LABYRINTH.wood, d)
   }
 
-  /** Whether a disc `r` across at (x, z) reaches a labyrinth's ground; the region margin keeps a neighbour's out of reach of any rock-sized r. */
+  /** Whether a disc `r` across at (x, z) reaches a labyrinth's ground; LABYRINTH.apart keeps a neighbour's out of reach of any rock-sized r. */
   reaches(x, z, r) {
     const s = this.siteAt(x, z)
     return s !== null && Math.hypot(x - s.cx, z - s.cz) < s.reach + r
@@ -285,7 +256,7 @@ export class Labyrinths {
     return d < s.rOuter * (1 + swell(s, Math.atan2(z - s.cz, x - s.cx))) + pad
   }
 
-  /** Whether (x, z) is within `reach` of the outline of the labyrinth there: then `out.s` is its site, `out.near` 0 at `reach` outside rising to 1 at the middle's edge, and `out.middle` whether it is in the middle. The region margin keeps a neighbour's past any reach under LABYRINTH.wood + fray. */
+  /** Whether (x, z) is within `reach` of the outline of the labyrinth there: then `out.s` is its site, `out.near` 0 at `reach` outside rising to 1 at the middle's edge, and `out.middle` whether it is in the middle. LABYRINTH.apart keeps a neighbour's past any reach under LABYRINTH.wood + fray. */
   nearness(x, z, reach, out) {
     const s = this.siteAt(x, z)
     if (s === null) return false
@@ -369,7 +340,7 @@ export class Labyrinths {
     const key = s.rx * 0x10000 + s.rz
     let m = this._mazes.get(key)
     if (m !== undefined) return m
-    const rand = mulberry32(regionHash(s.rx, s.rz, this.seed ^ 0x5bd1e995))
+    const rand = mulberry32(siteHash(s.rx, s.rz, this.seed ^ 0x5bd1e995))
     const { rings } = s
     const P = LABYRINTH.pitch, C = s.centre
     const bound = (k) => C + k * P
@@ -587,7 +558,7 @@ export class Labyrinths {
       towers.push(best)
     }
     const [ax, az] = unit(cells[door][0] - s.cx, cells[door][1] - s.cz)
-    const scaffold = s.tower ? scaffoldOf({ cx: s.cx, cz: s.cz, ux: ax, uz: az }, regionHash(s.rx, s.rz, this.seed ^ 0x5ca4401d)) : null
+    const scaffold = s.tower ? scaffoldOf({ cx: s.cx, cz: s.cz, ux: ax, uz: az }, siteHash(s.rx, s.rz, this.seed ^ 0x5ca4401d)) : null
     const [altarX, altarZ] = scaffold ? bayPoint(scaffold, scaffold.altar.i, scaffold.altar.j, 0, 0, [0, 0]) : [s.cx, s.cz]
     const altar = { x: altarX, z: altarZ, ux: ax, uz: az }
     const behind = scaffold ? (SCAFFOLD.bay * SCAFFOLD.bays) / 2 + 0.6 : BEACON.behind
@@ -617,7 +588,7 @@ export class Labyrinths {
   carrotsOf(s) {
     const m = this.mazeOf(s)
     if (m._carrots !== null) return m._carrots
-    const rand = mulberry32(regionHash(s.rx, s.rz, this.seed ^ 0x43415252))
+    const rand = mulberry32(siteHash(s.rx, s.rz, this.seed ^ 0x43415252))
     const out = []
     const towers = new Map(m.towers.map((t) => [t.cell, t]))
     for (let id = 0; id < m.cells.length; id++) {
@@ -648,7 +619,7 @@ export class Labyrinths {
   postsOf(s) {
     const m = this.mazeOf(s)
     if (m._posts !== null) return m._posts
-    const rand = mulberry32(regionHash(s.rx, s.rz, this.seed ^ 0x2f5a1c37))
+    const rand = mulberry32(siteHash(s.rx, s.rz, this.seed ^ 0x2f5a1c37))
     const R = POST_R * POST_FACE
     const girthOf = () => POST_GIRTH[0] + rand() * (POST_GIRTH[1] - POST_GIRTH[0])
     const crackOf = () => (rand() < CRACK.open ? CRACK.width[0] + rand() * (CRACK.width[1] - CRACK.width[0]) : -CRACK.snug * rand())

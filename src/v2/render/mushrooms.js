@@ -132,13 +132,13 @@ const ANCHOR_CAP = 64
 // Where a mushroom may stand. Every one of these is a rejection, never a retry.
 //
 // These are the fern's rules with two changes, and both are size. `minElev` is
-// the fern's, unchanged: the same damp-but-not-drowned band. `maxSlopeDeg` is
+// the fern's, unchanged: off the beach. `maxSlopeDeg` is
 // looser, because the thing being asked is different -- a fern at 40 degrees
 // looks like it is falling off the hill, and a 9 cm mushroom at 40 degrees is
 // just a mushroom on a slope. And `freeboard` is smaller because a mushroom on
 // a stream bank genuinely does grow closer to the water than a fern does.
 const PLACEMENT = {
-  minElev: 22,
+  minElev: 1,
   snowMargin: 3,
   maxSlopeDeg: 42,
   freeboard: 0.2,

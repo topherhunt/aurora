@@ -26,8 +26,8 @@ const GRID = 11 // samples across the footprint, 80 m apart
 const CELL = 32 // m, the scan grid; the maximum is then refined at the exact field
 
 const hm = await Heightmap.read({
-  path: new URL('../public/world/height.png', import.meta.url),
-  metaPath: new URL('../public/world/height.json', import.meta.url),
+  path: new URL('../reference/old-world/height.png', import.meta.url),
+  metaPath: new URL('../reference/old-world/height.json', import.meta.url),
 })
 const field = new V2Height({ heightmap: hm, layers: new Layers(), seed: WORLD_SEED, relief: RELIEF_SHIPPED })
 const h = (x, z) => field.heightAt(x, z, 0)

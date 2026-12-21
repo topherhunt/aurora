@@ -167,24 +167,6 @@ const DOWNLOADS = [
     height_m: 12.0,
   },
   {
-    id: 'boulder_mossy',
-    src: `${HIGH}/boulder-rock-3d-model-free/source/Meshy_AI_Layered_Mossy_Boulder_0616172204_texture.glb`,
-    class: 'medium',
-    height_m: 1.9,
-  },
-  {
-    // 447k tris, no UVs and no materials at all -- a raw photogrammetry PLY.
-    // Forced onto the vertex-colour path with a declared granite tint, because
-    // there is nothing to unwrap and a 128x128 bake of an unwrapped 447k-tri
-    // scan would be mud.
-    id: 'boulder_scan',
-    src: `${HIGH}/boulder/source/nested/boulder.ply`,
-    class: 'medium',
-    height_m: 2.4,
-    force_vertex_color: true,
-    base_color: [0.34, 0.32, 0.3, 1.0],
-  },
-  {
     id: 'tree_autumn_broadleaf',
     src: `${HIGH}/autumn-tree/TR_01_autumn.fbx`,
     class: 'large',

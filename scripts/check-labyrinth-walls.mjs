@@ -1,6 +1,6 @@
 // No invisible walls in the palisade labyrinths (render/palisades.js, layers/labyrinths.js; design/41-palisade-labyrinths.md), on the shipped world.
 //
-//   node scripts/check-labyrinth-walls.mjs [every=3]
+//   node scripts/check-labyrinth-walls.mjs [every=1]
 //
 // The drawn solids of a labyrinth are read off the data Palisades instances: poseSitePosts' posts (axis and girth), poseFixtures'
 // poles, plinths and decks (their geometry's faces), and the nets' panels (netPanels), which check-labyrinths holds the drawn ropes to. The walker is WalkSurface over Palisades' columnAt.
@@ -12,13 +12,8 @@
 // Also that no column holds more spans than the walker reads (a truncated column blocks every height).
 
 import * as THREE from 'three'
-import { readFileSync } from 'node:fs'
 
-import { WaterSurfaces } from '../src/v2/render/water-surfaces.js'
-import { Heightmap } from '../src/v2/height/heightmap.js'
-import { V2Height } from '../src/v2/height/field.js'
-import { RELIEF_SHIPPED } from '../src/v2/height/relief.js'
-import { Layers } from '../src/v2/layers/layers.js'
+import { planShipped } from './lib/island.mjs'
 import { BiomeField } from '../src/v2/layers/biome.js'
 import { ALTAR, BEACON, CRACK, POST_R, POST_STRIDE, TOWER, entranceOf } from '../src/v2/layers/labyrinths.js'
 import { SCAFFOLD, levelY } from '../src/v2/layers/scaffold.js'
@@ -28,7 +23,7 @@ import { POST, TORCH_POLE } from '../src/props/palisade.js'
 import { WalkSurface } from '../src/v2/walk.js'
 import { SEED, WORLD_HALF } from '../src/v2/config.js'
 
-const EVERY = Number(process.argv[2] ?? 3)
+const EVERY = Number(process.argv[2] ?? 1)
 // Metres a collision radius may fall short of a drawn surface's distance: a mesh's roughness and a polyline's bend.
 const TOL = 0.04
 // A step's stride and the plan grid of a free column, and the finer grid over a scaffold.
@@ -59,11 +54,7 @@ const note = (kind, s, x, z, detail) => {
   if (rows.shown.length < 6) rows.shown.push(`at (${x.toFixed(4)}, ${z.toFixed(4)}) in (${s.cx.toFixed(0)}, ${s.cz.toFixed(0)}): ${detail}`)
 }
 
-const hm = await Heightmap.read({ path: new URL('../public/world/height.png', import.meta.url), metaPath: new URL('../public/world/height.json', import.meta.url) })
-const field = new V2Height({ heightmap: hm, layers: new Layers(), seed: SEED, relief: RELIEF_SHIPPED })
-const layers = Layers.deserialize(JSON.parse(readFileSync(new URL('../public/world/layers.json', import.meta.url), 'utf8')))
-field.setLayers(layers)
-new WaterSurfaces({ water: { material: new THREE.ShaderMaterial(), group: new THREE.Group() }, layers, field }).rebuild()
+const { field } = await planShipped()
 const labyrinths = new BiomeField({ seed: SEED, ground: field }).labyrinths
 const sites = labyrinths.sitesIn(-WORLD_HALF, -WORLD_HALF, WORLD_HALF, WORLD_HALF).slice()
 const ground = (x, z) => field.heightAt(x, z)

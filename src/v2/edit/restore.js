@@ -68,7 +68,7 @@ export function restoreLayers(layers, json) {
  * comment saying they are PROVISIONAL: they came from v1's -0.82..319.49 m
  * procedural field, and v2's coarse shape is now an imported 8-bit JPEG that
  * carries no metres at all, whose vertical range is decided at bake time and
- * written into world/height.json. A default here would be a snow line pinned to
+ * written into reference/old-world/height.json. A default here would be a snow line pinned to
  * a world that no longer exists -- either under every summit or over all of them
  * -- and it would look like a working default rather than a stale one. So the
  * caller reads the loaded heightmap's own min/max and says. A conventional

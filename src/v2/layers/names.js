@@ -36,7 +36,7 @@ function features(t, ground, layers, seaLevels) {
   if (ring(NEAR.water, (x, z) => { const l = lakeWet(x, z); return l !== null && seaLevels.includes(l) })) out.push('sea')
   if (ring(NEAR.water, (x, z) => { const l = lakeWet(x, z); return l !== null && !seaLevels.includes(l) })) out.push('lake')
   if (ring(NEAR.water, (x, z) => layers.paths.riverLevelAt(x, z) !== null)) out.push('river')
-  if (t.y > layers.snow.base) out.push('snow')
+  if (t.y > layers.snowLineAt(t.x, t.z)) out.push('snow')
   const slope = (x, z) => Math.hypot(ground(x + 4, z) - ground(x - 4, z), ground(x, z + 4) - ground(x, z - 4)) / 8
   if (ring(NEAR.cliff, (x, z) => slope(x, z) > NEAR.cliffSlope)) out.push('cliff')
   let rim = 0

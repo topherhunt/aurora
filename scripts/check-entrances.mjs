@@ -8,8 +8,7 @@
 // it, the hole proud of that stone and inside the arch, the arch upright
 // with its passage on the face's normal, every site the same on a second boot
 // to the bit, and a site's record kept across the layer losing and regrowing
-// it. The world is check-rocks' flat forest: the real biome field over flat
-// ground, so the hollow bed grows where the wood is deep and nowhere else.
+// it. The world is flat ground with a spot for a boulder in every 300 m tile.
 
 import { LitterCards } from '../src/v2/render/litter-cards.js'
 import * as THREE from 'three'
@@ -40,15 +39,16 @@ const field = {
   heightAndSlopeAt: () => ({ h: GROUND, tan: 0 }),
   snowLineAt: () => 9999,
   bands: { altLo: 0, altSpan: 900 },
-  layers: { lakes: { levelAt: () => null }, paths: { riverLevelAt: () => null, nearest: () => null }, labyrinthSites: null, castles: { occupiesAt: () => false } },
+  layers: { lakes: { levelAt: () => null }, paths: { riverLevelAt: () => null, nearest: () => null }, labyrinthSites: [], castles: { occupiesAt: () => false } },
 }
 const water = { levelAt: () => null, isSubmerged: () => false, shoreDistAt: (x, z, reach) => reach }
 const layers = { flattenAt: () => 0, dirtAt: () => 0, shoreAt: () => 0, snow: { base: 780, band: 90 }, fields: { occupiesAt: () => false } }
 const texArray = buildTextureArray()
+const HOLLOWS = Array.from({ length: 100 }, (_, i) => ({ x: ((i % 10) - 5) * 300 + 150, z: (Math.floor(i / 10) - 5) * 300 + 150 }))
 
 /** A world grown about (cx, cz): the rocks, the trees the screens' pines are planted in (never placed, so no wood of their own), and the entrances. */
 const boot = (cx, cz, { seed = 7, radius = null } = {}) => {
-  const rocks = new Rocks(new THREE.Scene(), field, water, layers, texArray, { seed })
+  const rocks = new Rocks(new THREE.Scene(), field, water, layers, texArray, { seed, hollows: HOLLOWS })
   rocks.place(cx, cz)
   const scene = new THREE.Scene()
   const trees = new Trees(new THREE.Scene(), field, water, texArray, { cards: new LitterCards(12288), seed, plantRoom: SCREEN_POOL })
@@ -61,11 +61,10 @@ const out = { x: 0, y: 0, z: 0, nx: 0, ny: 0, nz: 0, ox: 0, oz: 0, size: 0 }
 
 // --- the sites --------------------------------------------------------------
 //
-// The rocks hold the spacing (check-rocks pins 100 m by the hollow bed's
-// construction); what is new here is that a hollow the rocks grow is a mouth
-// the layer seats, and where it puts it. Boots 600 m apart over a 2.7 km
-// square, each reaching 450, gather every hollow the wood grows in it
-// without asking a 48-mouth pool for more than a 300 m tiling can hold.
+// Every boulder the rocks set at a spot is a mouth the layer seats, and here is
+// where it puts it. Boots 600 m apart over a 2.7 km square, each reaching 450,
+// gather them all without asking a 48-mouth pool for more than a 300 m tiling
+// can hold.
 console.log('\nthe sites')
 const all = new Map()
 let blind = 0
@@ -81,13 +80,8 @@ for (const cz of [-900, -300, 300, 900]) {
 }
 check(probed, 'every hollow the rocks grew about a boot was probed', `${all.size} mouths, ${blind} blind`)
 const sites = [...all.values()]
-check(sites.length >= 20, 'the square holds a village most tiles', `${sites.length} sites, ${blind} blind`)
+check(sites.length >= 64, 'the square holds a mouth in every tile', `${sites.length} sites, ${blind} blind`)
 check(blind === 0, 'and no hollow was refused a mouth on flat ground', `${blind} blind`)
-let closest = Infinity
-for (let i = 0; i < sites.length; i++) {
-  for (let j = i + 1; j < sites.length; j++) closest = Math.min(closest, Math.hypot(sites[i].x - sites[j].x, sites[i].z - sites[j].z))
-}
-check(closest >= 100, 'no two mouths within 100 m', `closest ${closest.toFixed(0)} m`)
 
 // --- the hole is inside the ring ----------------------------------------------
 //
@@ -349,7 +343,7 @@ console.log('\nthe face')
 console.log('\nthe screens\' stones grow what a boulder does')
 {
   const site0 = boot(-900, -900, { radius: 450 }).e.sites()[0]
-  const rocks = new Rocks(new THREE.Scene(), field, water, layers, texArray, { seed: 7 })
+  const rocks = new Rocks(new THREE.Scene(), field, water, layers, texArray, { seed: 7, hollows: HOLLOWS })
   rocks.place(site0.x, site0.z)
   const trees = new Trees(new THREE.Scene(), field, water, texArray, { cards: new LitterCards(12288), seed: 7, rocks, plantRoom: SCREEN_POOL })
   trees.place(site0.x, site0.z)

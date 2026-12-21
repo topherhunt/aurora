@@ -108,8 +108,8 @@ const SOLE_SHARE = 0.55
 const SOLE_CELL = 0.02
 const PAD_SHARE = 1.08
 // A tile seats its own roll and up to this many boats moored in it after a
-// row; the pool grows by MAX_MOORED for the moored ones since a mooring can
-// stand in any tile.
+// row; the pool grows by MAX_MOORED, and by the boats given moored, since a
+// mooring can stand in any tile.
 const TILE_SEATS = 4
 const MAX_MOORED = 8
 
@@ -444,7 +444,7 @@ export class Rowboats {
    * @param bank     rowboatsBankFrom's answer. Required.
    * @param cards    LitterCards, the shared quad the far tier is drawn by. Required.
    */
-  constructor(scene, field, water, { seed = 1, radius = null, bank = null, none = false, bounds = null, cards = null } = {}) {
+  constructor(scene, field, water, { seed = 1, radius = null, bank = null, none = false, bounds = null, cards = null, moored = [] } = {}) {
     if (!bank || !Array.isArray(bank.tiers) || !bank.bounds || !bank.card) throw new Error('Rowboats: needs the bank from loadRowboatsBank (or rowboatsBankFrom)')
     if (!cards || typeof cards.claim !== 'function') throw new Error('Rowboats: needs the LitterCards its far tier is drawn by')
     if (!field || typeof field.heightAndSlopeAt !== 'function' || typeof field.heightAt !== 'function') {
@@ -476,7 +476,8 @@ export class Rowboats {
         if (dcx * dcx + dcz * dcz <= this.evictSq) bound++
       }
     }
-    this.maxInstances = bound + MAX_MOORED + FADE_MAX_INFLIGHT
+    this.maxTaken = MAX_MOORED + moored.length
+    this.maxInstances = bound + this.maxTaken + FADE_MAX_INFLIGHT
 
     const t0 = performance.now()
     this.bank = bank
@@ -530,8 +531,8 @@ export class Rowboats {
     // tintV, id, live }: `origin` the key of the tile whose roll it is, `id`
     // its instance here or -1 while live or not resident.
     this.tiles = new Map()
-    // origin key -> record, for every boat that has ever been live: its tile
-    // no longer seats its roll, and the record is seated by the tile it lies
+    // origin key -> record, for every boat that has ever been live or was given
+    // moored: its tile no longer seats its roll, and the record is seated by the tile it lies
     // in through `moorings` (position tile key -> records) when not live.
     this.taken = new Map()
     this.moorings = new Map()
@@ -539,6 +540,7 @@ export class Rowboats {
     this.seated = new Map()
     this.camTileX = null
     this.camTileZ = null
+    for (const at of moored) this._moorGiven(at)
 
     this._m = new THREE.Matrix4()
     this._p = new THREE.Vector3()
@@ -793,18 +795,32 @@ export class Rowboats {
   /** Take a live boat back where boats.js left it, and draw it there if the tile is resident. */
   moor(boat, x, y, z, yaw) {
     if (!boat.live) throw new Error('Rowboats: moor on a boat that is not live')
-    if (this.taken.size > MAX_MOORED) throw new Error(`Rowboats: ${this.taken.size} boats taken; MAX_MOORED is ${MAX_MOORED}`)
+    if (this.taken.size > this.maxTaken) throw new Error(`Rowboats: ${this.taken.size} boats taken; at most ${this.maxTaken} may be`)
     boat.x = x
     boat.y = y
     boat.z = z
     boat.yaw = yaw
     boat.live = false
-    const pk = this._posKey(x, z)
-    let moored = this.moorings.get(pk)
-    if (!moored) this.moorings.set(pk, (moored = []))
-    moored.push(boat)
-    const tile = this.tiles.get(pk)
+    this._moorAt(boat)
+    const tile = this.tiles.get(this._posKey(x, z))
     if (tile) this._seat(tile, boat)
+  }
+
+  _moorAt(boat) {
+    const pk = this._posKey(boat.x, boat.z), moored = this.moorings.get(pk)
+    if (moored) moored.push(boat)
+    else this.moorings.set(pk, [boat])
+  }
+
+  /** A boat the world plan moors at `{ x, z, yaw }`, its bow the way a camera of that yaw looks: its tile's own, in place of the roll, so every client and the relay know it by the tile's key. */
+  _moorGiven({ x, z, yaw }) {
+    const level = this.water.lakeLevelAt(x, z), length = LENGTH[1], origin = this._posKey(x, z)
+    const along = yaw + (this.bank.hull.bow > 0 ? Math.PI : 0)
+    if (level === null || this.depthAt(x, z, along, length / 2) < DRAFT * length + KEEL_CLEAR) throw new Error(`Rowboats: no water to moor a boat in at ${x}, ${z}`)
+    if (this.taken.has(origin)) throw new Error(`Rowboats: two boats given moored in one tile, at ${x}, ${z}`)
+    const boat = { origin, x, y: level - DRAFT * length, z, yaw: along, length, tintV: 0.5, id: -1, live: false }
+    this.taken.set(origin, boat)
+    this._moorAt(boat)
   }
 
   _posKey(x, z) {

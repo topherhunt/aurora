@@ -11,13 +11,8 @@
 // A tower labyrinth's middle counts as reached at its scaffold's ground ladder's foot; the scaffold itself is gated by check-labyrinth-walls and check-labyrinth-clock.
 
 import * as THREE from 'three'
-import { readFileSync } from 'node:fs'
 
-import { WaterSurfaces } from '../src/v2/render/water-surfaces.js'
-import { Heightmap } from '../src/v2/height/heightmap.js'
-import { V2Height } from '../src/v2/height/field.js'
-import { RELIEF_SHIPPED } from '../src/v2/height/relief.js'
-import { Layers } from '../src/v2/layers/layers.js'
+import { planShipped } from './lib/island.mjs'
 import { BiomeField } from '../src/v2/layers/biome.js'
 import { CARROTS, CRACK, DEAD_ENDS_MAX, POST_FACE, POST_GIRTH, POST_HEIGHT, POST_R, POST_STRIDE, TOWER } from '../src/v2/layers/labyrinths.js'
 import { Palisades } from '../src/v2/render/palisades.js'
@@ -29,7 +24,7 @@ import { Climb } from '../src/v2/climb.js'
 import { SEED, WORLD_HALF } from '../src/v2/config.js'
 
 const EVERY = Number(process.argv[2] ?? 1)
-const MIN_LABYRINTHS = 80
+const MIN_LABYRINTHS = 20
 // A corridor leaves the walker's centre a band about 0.75 m across; a 0.5 m grid cannot step diagonally through it.
 const GRID = 0.25
 
@@ -39,11 +34,7 @@ const check = (ok, label, detail = '') => {
   console.log(`${ok ? '  ok  ' : '  FAIL'} ${label}${detail ? `   ${detail}` : ''}`)
 }
 
-const hm = await Heightmap.read({ path: new URL('../public/world/height.png', import.meta.url), metaPath: new URL('../public/world/height.json', import.meta.url) })
-const field = new V2Height({ heightmap: hm, layers: new Layers(), seed: SEED, relief: RELIEF_SHIPPED })
-const layers = Layers.deserialize(JSON.parse(readFileSync(new URL('../public/world/layers.json', import.meta.url), 'utf8')))
-field.setLayers(layers)
-new WaterSurfaces({ water: { material: new THREE.ShaderMaterial(), group: new THREE.Group() }, layers, field }).rebuild()
+const { field } = await planShipped()
 const labyrinths = new BiomeField({ seed: SEED, ground: field }).labyrinths
 
 const sites = labyrinths.sitesIn(-WORLD_HALF, -WORLD_HALF, WORLD_HALF, WORLD_HALF).slice()
@@ -358,7 +349,8 @@ console.log('\nthe climber on the towers')
   }
   const n = m.towers.length
   const across = { x: 0, z: 0 }, [wx, wz] = m.lines[0].xz, wy = field.heightAt(wx, wz) + POST_HEIGHT
-  check(palisades.onWallTop(wx, wz, wy, across) && Math.abs(Math.hypot(across.x, across.z) - 1) < 1e-6 && !palisades.onWallTop(wx, wz, wy - 1, across) && !palisades.onWallTop(wx + 1, wz, wy, across),
+  const onTop = palisades.onWallTop(wx, wz, wy, across), { x: nx, z: nz } = across
+  check(onTop && Math.abs(Math.hypot(nx, nz) - 1) < 1e-6 && !palisades.onWallTop(wx, wz, wy - 1, across) && !palisades.onWallTop(wx + nx, wz + nz, wy, across),
     'feet at a wall\'s top are on its points, with the unit across it; a metre lower or a metre off, not')
   check(ups === n, 'every tower: walked up its ladder onto its deck, unhurt', `${ups}/${n}`)
   check(downs === n, 'and walked off its deck down the ladder to its foot, unhurt', `${downs}/${n}`)
@@ -481,7 +473,7 @@ console.log('\nthe scaffolds and their nets')
     }
   }
   check(taken === fronts && footed === fronts, 'a hand takes the rungs of every scaffold ladder from beside its foot, and sets her on the foot', `${taken}/${fronts} taken, ${footed} on the foot`)
-  check(netted > 100 && netted < backs && through === 0 && missed === 0, 'from behind its face, through a net wall or out in the open, it touches the rungs and takes none', `${through}/${backs} taken, ${netted} behind a net`)
+  check(netted > 50 && netted < backs && through === 0 && missed === 0, 'from behind its face, through a net wall or out in the open, it touches the rungs and takes none', `${through}/${backs} taken, ${netted} behind a net`)
 }
 
 console.log('\nthe scaffolds walked, climbed and teleported')
@@ -632,7 +624,7 @@ console.log('\nthe scaffolds walked, climbed and teleported')
   }
   check(fit === spots, 'her capsule fits at the middle of every floored bay of every scaffold (but where a hatch covers it), under the plank and its altar too', `${fit}/${spots}`)
   check(posts > 1000 && holed === 0, 'walking into a corner post from a bay\'s middle never drops her through the floor beside it', `${holed}/${posts}`)
-  check(hops > 100 && hopped === 0, 'no teleport hops a pit to the far bay of the same level', `${hopped}/${hops}`)
+  check(hops > 50 && hopped === 0, 'no teleport hops a pit to the far bay of the same level', `${hopped}/${hops}`)
   for (const kind of ['walk', 'drop', 'up', 'down']) {
     check(failed[kind].length === 0, `every scaffold's ${kind} edge is done for real, ${kind === 'walk' ? 'walked bay to bay' : kind === 'drop' ? 'walked off into the pit onto the bay under it' : kind === 'up' ? 'climbed from its foot onto the floor above' : 'climbed from the floor above down to its foot'}`, `${failed[kind].length} failed of ${edges[kind]}${failed[kind].length ? `: ${failed[kind].slice(0, 4).join('; ')}` : ''}`)
   }

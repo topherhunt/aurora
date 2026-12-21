@@ -14,29 +14,33 @@ import { smoothstep } from '../../sim/mathx.js'
 // a lake bed's tint is under the lake.
 // ---------------------------------------------------------------------------
 
-// Where a tree can stand at all, lifted from v1's `tree` kind so the two
-// routes agree. `sink` is how it stands once there (trees.js alone reads it).
+// Where a tree can stand at all. `minElev` keeps trunks off the beaches; `sink`
+// is how it stands once there (trees.js alone reads it).
 export const PLACEMENT = {
-  minElev: 25,
+  minElev: 1.5,
   maxSlopeDeg: 32,
   sink: 0.15, // metres of trunk buried, so a tree on a slope does not float
 }
 const MAX_SLOPE_TAN = Math.tan((PLACEMENT.maxSlopeDeg * Math.PI) / 180)
 
-// The treeline, as a gradient rather than a contour. All metres are ABOVE the
-// local snow line -- a real treeline sits well above where the snow starts.
-// Below the snow line nothing here applies. Over the first `fade` metres above
-// it a candidate's keep-probability eases from 1 down to `floor` and its height
-// multiplier from 1 down to `stunt`, so the wood thins into scattered, stunted
-// trees rather than stopping at a line; from `fade` to `top` the floor itself
-// eases to nothing, and past `top` a summit is bare. 70 m is about where the
-// old hard cut stood (67 m), so the forest reaches the same height it did and
-// then keeps going, thinner.
+// The treeline, as a gradient over the SNOW ZONE: 0 at the local snow line, 1
+// at `peak`, the height of the world's highest summit (check-terrain-v4 holds it
+// to the baked plan's). The wood stands at full density up to `full` of the
+// zone, thins and shrinks to `floor` and `stunt` at `bare`, and from there eases
+// to nothing at the peak.
 export const TREELINE = {
-  fade: 70,
-  floor: 0.1,
+  peak: 367,
+  full: 0.3,
+  bare: 0.7,
+  floor: 0.05,
   stunt: 0.5,
-  top: 220,
+}
+
+/** How far up the snow zone height `h` stands, `above` metres over the local snow line: 0 at or below the line, 1 at the peak and past it. */
+export function snowZoneAt(h, above) {
+  if (above <= 0) return 0
+  const depth = TREELINE.peak - (h - above)
+  return above >= depth ? 1 : above / depth
 }
 
 // How the biome field (biome.js) reads onto the forest. `ramp` is the band of
@@ -61,7 +65,7 @@ export const BIOME = {
 export function forestKeepAt(h, tan, above, biome, x, z) {
   if (h < PLACEMENT.minElev) return 0
   if (tan > MAX_SLOPE_TAN) return 0
-  let keep = treelineKeep(above)
+  let keep = treelineKeep(h, above)
   if (keep === 0) return 0
   if (biome) {
     const cover = smoothstep(BIOME.ramp[0], BIOME.ramp[1], biome.coverAt(x, z))
@@ -70,32 +74,15 @@ export function forestKeepAt(h, tan, above, biome, x, z) {
   return keep
 }
 
-/** The treeline's share of `forestKeepAt`: 1 below the snow line, easing to 0 at TREELINE.top. */
-function treelineKeep(above) {
-  if (above > TREELINE.top) return 0
-  const snowT = smoothstep(0, TREELINE.fade, above)
-  return (1 + (TREELINE.floor - 1) * snowT) * (1 - smoothstep(TREELINE.fade, TREELINE.top, above))
+/** The treeline's share of `forestKeepAt`: 1 up to TREELINE.full of the snow zone, 0 at the peak. */
+export function treelineKeep(h, above) {
+  const zone = snowZoneAt(h, above)
+  return (1 + (TREELINE.floor - 1) * smoothstep(TREELINE.full, TREELINE.bare, zone)) * (1 - smoothstep(TREELINE.bare, 1, zone))
 }
 
-/**
- * Metres above the local snow line where the treeline has halved the forest.
- * The biome factor does not depend on height, so this holds everywhere. Solved
- * by bisection because the curve is falling but has no closed-form inverse.
- */
-export const TREELINE_HALF = (() => {
-  let lo = 0
-  let hi = TREELINE.top
-  for (let i = 0; i < 50; i++) {
-    const mid = (lo + hi) / 2
-    if (treelineKeep(mid) > 0.5) lo = mid
-    else hi = mid
-  }
-  return (lo + hi) / 2
-})()
-
 /** The height multiplier that goes with `forestKeepAt`, over the same two gradients. */
-export function forestScaleAt(above, biome, x, z) {
-  let scale = 1 + (TREELINE.stunt - 1) * smoothstep(0, TREELINE.fade, above)
+export function forestScaleAt(h, above, biome, x, z) {
+  let scale = 1 + (TREELINE.stunt - 1) * smoothstep(TREELINE.full, TREELINE.bare, snowZoneAt(h, above))
   if (biome) {
     const cover = smoothstep(BIOME.ramp[0], BIOME.ramp[1], biome.coverAt(x, z))
     scale *= BIOME.scale[0] + (BIOME.scale[1] - BIOME.scale[0]) * cover

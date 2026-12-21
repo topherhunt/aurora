@@ -15,7 +15,7 @@ import { CARROT_TUNING, Carrots, carrotsBankFrom } from '../src/v2/render/carrot
 import { propCull } from '../src/v2/render/gen-props.js'
 import { LitterCards } from '../src/v2/render/litter-cards.js'
 import { taken } from '../src/v2/taken.js'
-import { Labyrinths } from '../src/v2/layers/labyrinths.js'
+import { Labyrinths, layLabyrinth } from '../src/v2/layers/labyrinths.js'
 import { GEN_PROPS_DIR, readShippedAsset } from './lib/gen-prop-node.mjs'
 
 const T = CARROT_TUNING
@@ -175,10 +175,10 @@ console.log('carrots: the labyrinth')
   // DESIGN.md §41: a bed over a labyrinth grows every dead end's carrots, on ground too steep for a wild clump.
   const ground = {
     scatterAt: (x, z, cell, out) => { out.h = 0; out.tan = 0; return out },
-    layers: { lakes: { levelAt: () => null }, paths: { riverLevelAt: () => null, nearest: () => null }, labyrinthSites: null },
+    layers: { lakes: { levelAt: () => null }, paths: { riverLevelAt: () => null, nearest: () => null }, labyrinthSites: [layLabyrinth({ k: 0, cx: 0, cz: 0, toX: 0, toZ: 1, seed: 11 })] },
   }
   const labyrinths = new Labyrinths({ seed: 11, ground })
-  const s = labyrinths.siteOf(0, 0)
+  const s = labyrinths.siteAt(0, 0)
   const steep = { ...flatField(100), heightAndSlopeAt: () => ({ h: 100, tan: 5 }) }
   taken.clear()
   const c = new Carrots(new THREE.Scene(), steep, DRY, LAYERS, NO_ROCKS, { seed: 5, bank: bank(), labyrinths, cards: new LitterCards(4096) })

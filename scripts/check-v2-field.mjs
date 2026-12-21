@@ -70,8 +70,8 @@ import { GATE_LIGHT } from '../src/v2/render/palisades.js'
 import { WORLD_SIZE, WORLD_HALF, CHUNK_RES, CHUNK_VERTS, CHUNK_INDICES, MAX_DEPTH } from '../src/v2/config.js'
 import { clamp01, smoothstep } from '../src/sim/mathx.js'
 
-const PNG_PATH = new URL('../public/world/height.png', import.meta.url)
-const JSON_PATH = new URL('../public/world/height.json', import.meta.url)
+const PNG_PATH = new URL('../reference/old-world/height.png', import.meta.url)
+const JSON_PATH = new URL('../reference/old-world/height.json', import.meta.url)
 const PLAYER_PATH = new URL('../src/player.js', import.meta.url)
 const MESH_PATH = new URL('../src/v2/terrain/chunk-mesh-v2.js', import.meta.url)
 const RIDGE_PATH = new URL('../src/v2/height/ridge.js', import.meta.url)
