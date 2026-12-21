@@ -3,7 +3,6 @@ import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renam
 import { createHash } from 'node:crypto'
 import { execFile } from 'node:child_process'
 import { defineConfig, loadEnv } from 'vite'
-import { decodePng } from './src/v2/height/png.js'
 import basicSsl from '@vitejs/plugin-basic-ssl'
 import { generateImage, IMAGE_MODELS, requireImageModel } from './tools/characters/openrouter.mjs'
 import { buildViewPrompt } from './tools/characters/sheet-prompt.mjs'
@@ -147,67 +146,6 @@ function propOriginals() {
   }
 }
 
-
-// --- the v2 world document, written back to disk (dev only) -----------------
-//
-// The §18 editor authors content layers -- snow line points, lakes, rivers,
-// roads -- and they are worth nothing if they live only in the browser. They
-// autosave to localStorage, which survives a reload but not a machine, is
-// invisible to git, and cannot be diffed when a river moves.
-//
-// The document is kilobytes of JSON by construction (§18's two-representation
-// rule: stored parametric, runtime baked), so the cheapest possible thing is
-// also the right one -- POST it and write the file. `apply: 'serve'` because a
-// deployed build has no filesystem to write to and the panel falls back to its
-// Export button there.
-//
-// The path is fixed rather than taken from the request. Any web page open in
-// the browser can POST to localhost, so an endpoint that writes to a
-// caller-supplied path is an arbitrary file write for any site you visit.
-function worldDoc() {
-  return {
-    name: 'aurora:world-doc',
-    apply: 'serve',
-    configureServer(server) {
-      const file = resolve(server.config.root, 'reference/old-world/layers.json')
-      server.middlewares.use('/__world', (req, res) => {
-        res.setHeader('content-type', 'application/json')
-        if (req.method !== 'POST') {
-          res.statusCode = 405
-          res.end(JSON.stringify({ error: 'POST only' }))
-          return
-        }
-        const chunks = []
-        let bytes = 0
-        req.on('data', (c) => {
-          bytes += c.length
-          // A world document that is megabytes long means the two-representation
-          // rule has been broken somewhere upstream -- something is storing baked
-          // data instead of parameters. Refusing it here is how that gets noticed.
-          if (bytes > 4 << 20) req.destroy(new Error('world document over 4 MB'))
-          chunks.push(c)
-        })
-        req.on('error', (e) => {
-          res.statusCode = 413
-          res.end(JSON.stringify({ error: String(e?.message ?? e) }))
-        })
-        req.on('end', () => {
-          try {
-            const text = Buffer.concat(chunks).toString('utf8')
-            JSON.parse(text) // parse before writing, so a bad body cannot truncate a good file
-            mkdirSync(dirname(file), { recursive: true })
-            writeFileSync(file, text)
-            res.end(JSON.stringify({ ok: true, path: relative(server.config.root, file), bytes: text.length }))
-          } catch (e) {
-            res.statusCode = 400
-            res.end(JSON.stringify({ error: String(e?.stack ?? e) }))
-          }
-        })
-      })
-    },
-  }
-}
-
 // --- files baked from the overworld: its towns and roads (src/v2/layers/world-plan.js), its far terrain tiles (src/v2/terrain/tin.js) ---
 //
 // The dev server answers world/<file> and `npm run build` emits it, both from tmp/<name>/<key><ext>. The key is a SHA-256 over the CONTENT of every input: the baked island (public/world-v4), every file in the bake script's import closure, and the Node version. A bake runs (in a child process, so the code is read fresh) only when no file has that key. It is written under a temporary name and renamed, so an interrupted bake never leaves a file that looks finished. Every other file in tmp/<name>/ is deleted once the current one is in hand.
@@ -309,8 +247,8 @@ function worldBake(name, script, file, contentType) {
 // reads it back from any shell, which is what makes a warning seen once in
 // the headset reviewable from the desk afterwards.
 //
-// Fixed path, `apply: 'serve'`, and a body cap, on /__world's argument: any
-// page in the browser can reach it. The file is capped too -- a warning firing every frame
+// Fixed path, `apply: 'serve'`, and a body cap, because any page open in the
+// browser can reach it. The file is capped too -- a warning firing every frame
 // is exactly the case this exists for, and it must not fill the disk while it
 // is being caught: past LOG_CAP bytes the older half is dropped, and the
 // client side rate-limits itself as well (see log-ship.js).
@@ -386,6 +324,41 @@ function clientLog() {
   }
 }
 
+// --- comments on the dialogue mock-up (dev only) ---
+//
+// /talk-lab holds its comments in the browser and POSTs the whole list here after each change, so they can be read from _notes/dialogue-comments.json. A GET answers what the file holds.
+function dialogueComments() {
+  return {
+    name: 'aurora:dialogue-comments',
+    apply: 'serve',
+    configureServer(server) {
+      const file = resolve(server.config.root, '_notes/dialogue-comments.json')
+      server.middlewares.use('/__dialogue-comments', (req, res) => {
+        res.setHeader('content-type', 'application/json')
+        const fail = (code, e) => { res.statusCode = code; res.end(JSON.stringify({ error: String(e?.message ?? e) })) }
+        if (req.method === 'GET') return res.end(existsSync(file) ? readFileSync(file, 'utf8') : '[]')
+        if (req.method !== 'POST') return fail(405, 'GET, or POST the whole list')
+        const chunks = []
+        let bytes = 0
+        req.on('data', (c) => {
+          bytes += c.length
+          if (bytes > 256 << 10) req.destroy(new Error('comments over 256 KB'))
+          chunks.push(c)
+        })
+        req.on('error', (e) => fail(413, e))
+        req.on('end', () => {
+          try {
+            const list = JSON.parse(Buffer.concat(chunks).toString('utf8'))
+            if (!Array.isArray(list)) throw new Error('body must be an array of comments')
+            writeFileSync(file, JSON.stringify(list, null, 2) + '\n')
+            res.end(JSON.stringify({ ok: true, comments: list.length }))
+          } catch (e) { fail(400, e) }
+        })
+      })
+    },
+  }
+}
+
 // --- perf traces from the headset (dev only) --------------------------------
 //
 // src/v2/perf-trace.js POSTs one JSON run here; it is written to
@@ -441,85 +414,6 @@ function perfTraces() {
   }
 }
 
-// --- the v2 heightmap, written back to disk (dev only) ----------------------
-//
-// The terrain brush (src/v2/height/sculpt.js) is the one editor tool that
-// changes the IMPORT rather than the document, so Save has a second half: the
-// sculpted texels go back to reference/old-world/height.png, the file
-// scripts/make-heightmap.mjs baked and every boot loads.
-//
-// THIS ENDPOINT OVERWRITES A COMMITTED ASSET, which is a heavier act than
-// /__world's, so it verifies rather than trusts. The body is decoded with the
-// same decoder the browser loads the world through, and the result must match
-// reference/old-world/height.json's own `size` and be RGB8 -- the rg16 encoding. A truncated
-// upload, a half-written stream, or a browser that quietly handed back a
-// re-encoded canvas image all fail here, at the cost of one inflate, rather than
-// on the next boot with the world already flattened.
-//
-// It changes ONE field of height.json: `sculpted`. Everything else there still
-// describes this file correctly -- the metres are recovered through minY/maxY
-// and the brush clamps to exactly that range (see sculpt.js) -- but the PNG is
-// no longer only what the bake produced, and make-heightmap.mjs refuses to
-// overwrite it without --force on the strength of that one flag. Without it, a
-// re-bake would replace an afternoon of sculpting with the JPEG and say nothing.
-//
-// Same fixed path and `apply: 'serve'` as /__world, and for the same reason: a
-// caller-supplied path here would be an arbitrary file write for any site you
-// visit.
-function worldHeight() {
-  return {
-    name: 'aurora:world-height',
-    apply: 'serve',
-    configureServer(server) {
-      const file = resolve(server.config.root, 'reference/old-world/height.png')
-      const metaFile = resolve(server.config.root, 'reference/old-world/height.json')
-      server.middlewares.use('/__height', (req, res) => {
-        res.setHeader('content-type', 'application/json')
-        if (req.method !== 'POST') {
-          res.statusCode = 405
-          res.end(JSON.stringify({ error: 'POST only' }))
-          return
-        }
-        const chunks = []
-        let bytes = 0
-        req.on('data', (c) => {
-          bytes += c.length
-          // 1024^2 RGB8 is 3 MB raw and deflates to about 1.3 MB. 8 MB is room
-          // for a much larger import without being room for a mistake.
-          if (bytes > 8 << 20) req.destroy(new Error('heightmap over 8 MB'))
-          chunks.push(c)
-        })
-        req.on('error', (e) => {
-          res.statusCode = 413
-          res.end(JSON.stringify({ error: String(e?.message ?? e) }))
-        })
-        req.on('end', async () => {
-          try {
-            const buf = Buffer.concat(chunks)
-            const png = await decodePng(new Uint8Array(buf))
-            const meta = JSON.parse(readFileSync(metaFile, 'utf8'))
-            if (png.width !== meta.size || png.height !== meta.size) {
-              throw new Error(`heightmap is ${png.width}x${png.height}, but reference/old-world/height.json says ${meta.size}x${meta.size}`)
-            }
-            if (png.channels !== 3 || png.depth !== 8) {
-              throw new Error(`heightmap is ${png.channels}x${png.depth}-bit, but the rg16 encoding is RGB8`)
-            }
-            writeFileSync(file, buf)
-            if (meta.sculpted !== true) {
-              meta.sculpted = true
-              writeFileSync(metaFile, JSON.stringify(meta, null, 2) + '\n')
-            }
-            res.end(JSON.stringify({ ok: true, path: relative(server.config.root, file), bytes: buf.length }))
-          } catch (e) {
-            res.statusCode = 400
-            res.end(JSON.stringify({ error: String(e?.stack ?? e) }))
-          }
-        })
-      })
-    },
-  }
-}
-
 // --- character tuning benches: save tuned params back to disk (dev only) ----
 //
 // gen-anim.html tunes tools/characters/animations.mjs's per-clip parameters
@@ -529,10 +423,9 @@ function worldHeight() {
 // gen-character.html adjusts one character's bone offsets and writes a
 // rig-override.json next to that character's own GLBs.
 //
-// The rig-override route takes an `id` from the request, unlike /__world and
-// /__height's fixed paths, so it validates against an existing character
-// directory first -- an unchecked id would be an arbitrary file write to
-// any site you visit, same risk /__world's fixed path was written to avoid.
+// The rig-override route takes an `id` from the request, so it validates
+// against an existing character directory first -- an unchecked id would be an
+// arbitrary file write for any site you visit.
 function charactersSave() {
   const readBody = (req, maxBytes) => new Promise((resolve, reject) => {
     const chunks = []
@@ -1716,7 +1609,7 @@ const useHttps = process.env.AURORA_HTTP !== '1'
 // catalogue of what each one answers is DESIGN.md §17.
 export default defineConfig({
   base: './',
-  plugins: [...(useHttps ? [basicSsl()] : []), propOriginals(), worldDoc(), worldBake('world-plan', 'scripts/bake-world-plan.mjs', 'plan.json', 'application/json'), worldBake('far-tiles', 'scripts/bake-far-tiles.mjs', 'far-tiles.bin', 'application/octet-stream'), clientLog(), perfTraces(), worldHeight(), charactersSave(), sheetGen(), fishGen(), creatureGen(), treeGen(), propGen(), modelsPlugin(), bareRoutes(), unknownRouteGuard(), appBanner()],
+  plugins: [...(useHttps ? [basicSsl()] : []), propOriginals(), worldBake('world-plan', 'scripts/bake-world-plan.mjs', 'plan.json', 'application/json'), worldBake('far-tiles', 'scripts/bake-far-tiles.mjs', 'far-tiles.bin', 'application/octet-stream'), clientLog(), dialogueComments(), perfTraces(), charactersSave(), sheetGen(), fishGen(), creatureGen(), treeGen(), propGen(), modelsPlugin(), bareRoutes(), unknownRouteGuard(), appBanner()],
   // HMR IS OFF ON PURPOSE, and the refresh is yours: Cmd-R.
   //
   // None of these pages accepts a hot update -- there is no `import.meta.hot`

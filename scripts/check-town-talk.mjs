@@ -9,8 +9,7 @@ import { planBuilding } from '../src/buildings/plan.js'
 import { rollTownInterior } from '../src/v2/rooms/town-interior.js'
 import { TownResidents } from '../src/v2/render/town-residents.js'
 import { TOWNSFOLK, Townsfolk } from '../src/v2/render/townsfolk.js'
-import { houseUniforms } from '../src/v2/render/interior.js'
-import { TORCHES } from '../src/lighting.js'
+import { makeSettledMaterial } from '../src/v2/render/puppet.js'
 import { setPuppetMode } from '../src/v2/render/baked-puppet.js'
 import { readGlb } from '../tools/creatures/apply-rig-edit.mjs'
 
@@ -54,19 +53,19 @@ function makeBody() {
 }
 const body = makeBody()
 const bodies = TOWNSFOLK.bodies.map((_, i) => ({ ...body, pool: i % TOWNSFOLK.meshes.length }))
-const view = { uniforms: houseUniforms({ value: Array.from({ length: TORCHES }, () => new THREE.Vector4()) }) }
+const pools = TOWNSFOLK.meshes.map((id) => ({ id, plain: makeSettledMaterial(`townsfolk-${id}`) })), patch = () => {}, tint = () => {}
 const COME = 1.4
 
 const tally = { houses: 0, talk: 0, came: 0, faced: 0, freed: 0 }
 const misses = []
 for (let s = 1; s <= 12; s++) {
   const room = rollTownInterior({ seed: 4242, index: s, plan: planBuilding({ seed: s * 7919, kind: 'cottage' }), wealth: 0.5 })
-  const res = new TownResidents(new THREE.Scene(), room, { bodies, who: [{ id: 1, body: 0, size: 1.7, pace: 1 }], town: 0, fed: () => null, seed: 4242, ox: 0, oy: 0, oz: 0 })
+  const res = new TownResidents(new THREE.Scene(), room, { bodies, pools, patch, who: [{ id: 1, body: 0, size: 1.7, pace: 1 }], town: 0, fed: () => null, seed: 4242, ox: 0, oy: 0, oz: 0 })
   const r = res.all[0]
   const clips = new Set()
   // Her stood at the door, inside it.
   let feet = { x: room.doorIn.x, y: 0, z: room.doorIn.z }
-  const run = (sec) => { for (let i = 0; i < sec * 60; i++) { res.update(1 / 60, view, feet); clips.add(r.clip) } }
+  const run = (sec) => { for (let i = 0; i < sec * 60; i++) { res.update(1 / 60, tint, feet); clips.add(r.clip) } }
   let waited = 0
   run(0.1)
   while (!(r.level === 0 && res.free(r)) && waited < 240) { run(1); waited++ }
@@ -99,12 +98,12 @@ check(tally.houses >= 10 && all('freed'), 'released, it goes about its house aga
   const T = Object.create(Townsfolk.prototype)
   Object.assign(T, { now: 0, fed: new Map(), ate: [], outbox: [], shown: [], offer: { lure: null, c: null, t: 0 }, inside: null, feet: null, feed: (l) => l.rec })
   const room = rollTownInterior({ seed: 4242, index: 3, plan: planBuilding({ seed: 3 * 7919, kind: 'cottage' }), wealth: 0.5 })
-  const res = new TownResidents(new THREE.Scene(), room, { bodies, who: [{ id: 1, body: 0, size: 1.7, pace: 1 }], town: 0, fed: (key, into) => T.fedNow(key, into), seed: 4242, ox: 0, oy: 0, oz: 0 })
+  const res = new TownResidents(new THREE.Scene(), room, { bodies, pools, patch, who: [{ id: 1, body: 0, size: 1.7, pace: 1 }], town: 0, fed: (key, into) => T.fedNow(key, into), seed: 4242, ox: 0, oy: 0, oz: 0 })
   T.inside = res
   const r = res.all[0]
   const feet = T.feet = { x: room.doorIn.x, y: 0, z: room.doorIn.z }
   const dt = 1 / 30
-  const run = (sec, each = () => {}, lures = []) => { for (let i = 0; i < sec / dt; i++) { T.now += dt; T._offer(lures, dt); res.update(dt, view, feet); each() } }
+  const run = (sec, each = () => {}, lures = []) => { for (let i = 0; i < sec / dt; i++) { T.now += dt; T._offer(lures, dt); res.update(dt, tint, feet); each() } }
   run(0.1)
   for (let w = 0; w < 240 && !(r.level === 0 && res.free(r)); w++) run(1)
   const mouth = (rec) => ({ by: null, kind: rec.kind, rec, x: r.pose.x, y: r.pose.y + r.size * r.grow * M.mouthUp, z: r.pose.z })

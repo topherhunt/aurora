@@ -14,7 +14,7 @@ WebRTC is not needed. A relay costs maybe 30-60ms over a datachannel and saves b
 
 **Decided: VPS**, one box serving both static and the socket, Caddy for automatic TLS plus a reverse proxy to Node.
 
-The websocket was the prompt but is *not* the real reason -- an https page can open `wss://` to any TLS host on any domain, since WebSockets do not do CORS preflight. The real reason is `src/v2/terrain/terrain-v2.js:393`, which documents SharedArrayBuffer as blocked on COOP/COEP cross-origin-isolation headers. Pages cannot set response headers at all, so that heightmap copy-per-worker can never be retired there. Supporting reasons: one deploy target, tunable cache headers and Brotli on the assets, no build artifacts in git, and a server for persisting world edits (today the editor only saves through the vite dev-server middleware at `vite.config.js:142`, so world editing is localhost-only).
+The websocket was the prompt but is *not* the real reason -- an https page can open `wss://` to any TLS host on any domain, since WebSockets do not do CORS preflight. The real reason is `src/v2/terrain/terrain-v2.js:393`, which documents SharedArrayBuffer as blocked on COOP/COEP cross-origin-isolation headers. Pages cannot set response headers at all, so that heightmap copy-per-worker can never be retired there. Supporting reasons: one deploy target, tunable cache headers and Brotli on the assets, and no build artifacts in git.
 
 Size is not a factor either way: `dist/` is 11 MB across 165 files, nothing over 2 MB.
 

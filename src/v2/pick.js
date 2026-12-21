@@ -1,21 +1,15 @@
-import THREE from '../../three-instance.js'
+import THREE from '../three-instance.js'
 
-import { WORLD_SIZE } from '../config.js'
+import { WORLD_SIZE } from './config.js'
 
 // ---------------------------------------------------------------------------
-// Analytic terrain picking for the v2 editor.
+// Analytic terrain picking: what the cursor or a teleport ray points at.
 //
-// EVERY click that places or moves something raymarches the HEIGHT FIELD, never
-// the rendered mesh, and that is the load-bearing decision in this file. The
-// terrain under the cursor is a pooled BatchedMesh holding the CURRENT LOD
-// selection: at 200 m the chunk there may be a depth-8 stand-in with 64 m cells,
-// and at 2 km it may not be resident at all because the streamer has not got to
-// it yet. A raycast against that geometry answers a question about the stand-in,
-// so a river control point dropped at 2 km would land tens of metres from the
-// ground the player can see -- and it would MOVE as she walked toward it and the
-// LOD refined. `V2Height.heightAt(x, z, 0)` is the exact field everywhere at any
-// range and is LOD-independent by construction, so it is the only surface an
-// editor may pick against.
+// Every pick raymarches the HEIGHT FIELD, never the rendered mesh. The terrain
+// under the cursor is a pooled BatchedMesh holding the CURRENT LOD selection: at
+// 200 m the chunk there may be a stand-in with 64 m cells, and at 2 km it may
+// not be resident at all. `V2Height.heightAt(x, z, 0)` is the exact field at any
+// range, so a pick does not move as she walks toward it and the LOD refines.
 //
 // THE STEP SCHEDULE, and why these numbers:
 //
@@ -27,7 +21,7 @@ import { WORLD_SIZE } from '../config.js'
 // wavelength (§18 LAMBDA_MIN), so the narrowest real feature in the field is
 // ~25 cm across. A 5 cm step samples that five times, which is enough that the
 // ray cannot straddle a bump and miss it. A 1 m step would step clean over the
-// very ground the "down to 10 cm" claim is about -- check-v2-edit.mjs asserts
+// very ground the "down to 10 cm" claim is about -- check-v2-pick.mjs asserts
 // exactly that, in both directions, on a 30 cm bump at 3.5 m.
 //
 // The 1%-of-range growth is the same angular argument the LOD split rule uses:
@@ -61,9 +55,8 @@ import { WORLD_SIZE } from '../config.js'
 // thinner than that and report the hillside behind it instead. The gate measures
 // this rather than hiding it, over a field with a 6 m ripple on a 23 m
 // wavelength: inside 50 m the worst missed crossing is EXACTLY zero, from 50 m
-// to 500 m it is 0.28 m, and beyond 500 m it is 5.6 m. So placement is a WALK-UP
-// activity -- author near what you are authoring -- and `growth` is the lever if
-// that ever bites, at a directly proportional cost in heightAt calls.
+// to 500 m it is 0.28 m, and beyond 500 m it is 5.6 m. `growth` is
+// the lever if that ever bites, at a proportional cost in heightAt calls.
 // ---------------------------------------------------------------------------
 
 const DEFAULTS = {

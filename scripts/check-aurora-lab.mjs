@@ -1182,7 +1182,7 @@ console.log('\n--- the page is wired -----------------------------------------')
 // build inputs (DESIGN.md §17) -- so the failure this guards is no longer a
 // forgotten config line but a broken derivation, which would silently drop
 // every bench from the build at once. Asked by resolving the config rather
-// than by grepping it, for the reason section 9 of check-v2-sculpt.mjs gives.
+// than by grepping it: the list is computed, so its text names no page.
 //
 // `__dirname` is vite's injection, so a plain node import needs it defined
 // first; if that ever stops being enough this fails loudly rather than skips.

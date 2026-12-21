@@ -86,7 +86,7 @@ export function poolBound(tile, span, evictSq, headroom, perTileAt) {
 
 // How far the eye stands above the highest ground within `reach` of it, floored to LIFT_STEP. A ground bed adds its square to every horizontal tile distance, so from the air it holds only tiles whose ground is within its radius in 3D, and none at all above it. The rim already hides by 3D distance, so this drops only instances nothing would draw. The highest ground, not the ground underfoot: a ridge beside a valley is nearer than the valley floor.
 //
-// The max is memoised per LIFT_CELL cell, from heightAt on a LIFT_SAMPLE grid plus LIFT_PAD, and shared by every bed on the same field; the highest over the cells a reach last covered is kept beside it, since a bed asks every frame and its cells change only at a cell edge. Both are dropped whenever the surface can have moved: a new `ground` (relief, erosion, a sculpt stroke), a new layers document or a layers edit, or setFlat.
+// The max is memoised per LIFT_CELL cell, from heightAt on a LIFT_SAMPLE grid plus LIFT_PAD, and shared by every bed on the same field; the highest over the cells a reach last covered is kept beside it, since a bed asks every frame and its cells change only at a cell edge. Both are dropped whenever the surface can have moved: a new `ground` (relief, erosion), a new layers document or a layers edit, or setFlat.
 export const LIFT_STEP = 2
 const LIFT_CELL = 64
 const LIFT_SAMPLE = 8

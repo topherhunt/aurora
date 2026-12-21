@@ -32,6 +32,15 @@ function lightAt(g, lights, p, n) {
   return [LIGHT.amb, sum, 0]
 }
 
+/** Its lights: sconce flames `records` hold and one down the stairwell. */
+const lightsOf = (g, records) => propFlames(records).reduce((a, v, i, all) => (i % 5 ? a : [...a, all.slice(i, i + 3)]), []).concat([[g.foot.x, -1.5, g.foot.z]])
+
+/** The dungeon's light on a body at raw interior point p, as light.js's `body`. */
+export function dungeonLight(lay) {
+  const g = dungeonPlan(lay), lights = lightsOf(g, dungeonProps(lay))
+  return (p) => lightAt(g, lights, p, [0, 0, 0])
+}
+
 /** The dungeon's mesh arrays, its water's (null when it has none) and its locked door's. */
 export function dungeonGeometry(lay) {
   const g = dungeonPlan(lay), { x0, z0, W, D, lo, hi, water, roof } = g, F = DUNGEON.floor
@@ -84,8 +93,8 @@ export function dungeonGeometry(lay) {
     moved.push({ o, spans: m.bufs.map((b, s) => [before[s], b.p.length]) })
   }
 
-  // Bake: sconce flames and a light down the stairwell. A prop takes the light over the floor at its origin.
-  const lights = propFlames(records).reduce((a, v, i, all) => (i % 5 ? a : [...a, all.slice(i, i + 3)]), []).concat([[g.foot.x, -1.5, g.foot.z]])
+  // Bake. A prop takes the light over the floor at its origin.
+  const lights = lightsOf(g, records)
   const propLight = m.bufs.map((b) => new Array(b.p.length / 3).fill(null))
   for (const { o, spans } of moved) {
     const L = lightAt(g, lights, [o.x, o.y, o.z], [0, 1, 0])

@@ -1,5 +1,7 @@
 # Conversation and quests: the vision
 
+**This describes the system in the game today. It is being replaced: `design/51-dialogue.md` is the new design, and wins wherever the two disagree.**
+
 A conversation system where every villager and leafkin is a person with a name, a temperament and a stake in the world, and where quests give you reasons to seek them out, question them, doubt them and win them over. Code lives in `src/v2/talk/` (engine, three-free) and is gated by `scripts/check-talk.mjs`.
 
 ## The founding rule

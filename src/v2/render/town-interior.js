@@ -3,7 +3,7 @@ import THREE from '../../three-instance.js'
 import { mulberry32 } from '../../sim/mathx.js'
 import { hash32 } from '../../sim/score.js'
 import { Flames, CAMPFIRE, FLAME_ASPECT } from './fire.js'
-import { Mesher, kit, frame, put, turn, tip, rgb, FLAT, WOOD_M, VERT, FRAG, speckleTexture, buildFlames, slab, bookAt, candleOn, sackAt, binding, shiny, SHINE, CLAY, CREAM, WAX, IRON, PEWTER, CORD, WICKER, BURLAP, MUTED, add, sub, norm, cross, LEVELS, DARK_FILL, glaze, houseUniforms, skyThroughGlass } from './interior.js'
+import { Mesher, kit, frame, put, turn, tip, rgb, FLAT, WOOD_M, VERT, FRAG, speckleTexture, buildFlames, slab, bookAt, candleOn, sackAt, binding, shiny, SHINE, CLAY, CREAM, WAX, IRON, PEWTER, CORD, WICKER, BURLAP, MUTED, add, sub, norm, cross, LEVELS, BODY_TINT, DARK_FILL, glaze, houseUniforms, skyThroughGlass } from './interior.js'
 import { bedMesh, hewn, woodUV } from './house-mesher.js'
 import { CELLAR, S, DOOR, DOORWAY, PART, SLAB, footprint, grow, lines, minus, pt, rect, townCeilingAt, townRoomAt, within } from '../rooms/town-interior.js'
 
@@ -1082,6 +1082,9 @@ export function townLight(room) {
   }
 }
 
+// A body's light over the walls' own where it stands: a person as dim as the boards behind them is lost against them.
+const BODY_GAIN = 1.35
+
 /**
  * The meshes for town house `room`, set at (ox, oy, oz), lit too by the torches in `uTorch` (lighting.uniforms'). `tex` is loadInteriorTextures()'s. `update(t, dayness, eye)` flickers the candles and the hearth and brings the windows up with the day.
  */
@@ -1092,6 +1095,7 @@ export class TownInteriorView {
     this.group = new THREE.Group()
     this.group.position.set(ox, oy, oz)
     this.uniforms = houseUniforms(uTorch)
+    this.bakeAt = townLight(room)
     const rng = mulberry32(hash32(room.seed, room.index, 0x70e1))
     const K = kit(rng)
     const M = Object.fromEntries(MESHES.map((id) => [id, new Mesher()]))
@@ -1147,6 +1151,13 @@ export class TownInteriorView {
     skyThroughGlass(dayness, this.uniforms.uSky.value)
     if (this.flames) this.flames.update(t, f, eye)
     this.fire.update(t, [f, f, f], eye)
+  }
+
+  /** Sets colour `out` to the light on a body at (x, y, z) in the world (RoomLight), less the held torches'. */
+  lightAt(x, y, z, out) {
+    const o = this.group.position, u = this.uniforms, sky = u.uSky.value, L = this.bakeAt(x - o.x, y - o.y, z - o.z)
+    const k = u.uAmb.value * L[0] + u.uCandle.value * u.uFlicker.value * L[1], w = u.uWin.value * L[2]
+    return out.setRGB(k + w * sky.r, k + w * sky.g, k + w * sky.b).multiply(BODY_TINT).multiplyScalar(BODY_GAIN)
   }
 
   dispose() {

@@ -34,11 +34,30 @@ npm start
 
 `npm start` serves plain HTTP on `localhost:6283`; `npm run dev` serves the same thing with a self-signed certificate. Neither is reachable from other machines on the network.
 
-- **Desktop:** `npm start`, then open `http://localhost:6283/`. Move with WASD or the arrow keys, `T` teleports, `G` grabs, `E` drops. Space and Shift fly up and down for surveying the map; click plants a measuring beam.
+- **Desktop:** `npm start`, then open `http://localhost:6283/`. Click to capture the mouse and look around (Escape frees it); a click then uses whatever is under the crosshair or in her hand. Every key is listed under "Desktop keys" below.
 - **Quest:** deploy, then open the deployed page in Quest Browser and press Enter VR.
 - **Quest, over USB (no cert warning):** enable developer mode, run `adb reverse tcp:6283 tcp:6283`, and open `http://localhost:6283` on the headset.
 
-`/` is the world, and `/?editor` is the same world with the authoring panel over it.
+### Desktop keys
+
+| Key | What it does |
+| --- | --- |
+| `W` `A` `S` `D` | Move; while flying, level over the ground wherever the camera points. The same places on a Dvorak keyboard work too |
+| Up / Down | Move forward / back |
+| Left / Right | Turn |
+| Space | Double tap to start flying; hold to rise while flying |
+| Shift | Sink while flying |
+| `T` | Teleport to where she looks |
+| `U` | Get unstuck |
+| `G` / `E` / `V` | Grab / drop / stow in the backpack |
+| `Q` | Change the flare's colour |
+| `C` | Hail the nearest person |
+| Tab | Open or close the menu |
+| `N` | Skip time ahead |
+| `P` / `M` | Next aurora pattern / next grass style |
+| `[` / `]` | Coarser / finer terrain |
+
+The keys are `KEY_ACTIONS` and `CODE_ACTIONS` in `src/v2/main.js`; a new one is added to this table in the same change.
 
 ### Everyday commands
 

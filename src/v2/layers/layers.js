@@ -1,5 +1,5 @@
 // ---------------------------------------------------------------------------
-// Layers: the one object the height field, the mesher and the editor all hold (DESIGN.md §18).
+// Layers: the one object the height field, the mesher and the game all hold (DESIGN.md §18).
 //
 // Three-free.
 //
@@ -20,11 +20,7 @@ import { CastleSites } from './castles.js'
 import { clamp01 } from '../../sim/mathx.js'
 import { WORLD_HALF } from '../config.js'
 
-// The rect that means EVERYTHING: a document swap, a change to the global snow base, anything whose effect is not bounded by a box smaller than the world.
-//
-// Stated as a real rect and never as null, because null is read in opposite directions at the two ends of this channel. TerrainV2.setLayers takes null as "the whole document was replaced, rebuild every chunk"; Editor._flushDirty does `if (rect) this.onDirty(rect)` and drops it as "nothing to do". A full-world rect is unambiguous to both: the streamer intersects it with every chunk box and gets every chunk, and the editor sees a truthy rect and forwards it. So on this side of the boundary null has exactly one meaning -- nothing changed -- and _commit throws rather than let the other one through.
-//
-// A fresh object rather than a frozen singleton, because the value is handed to code that may keep it, and two callers sharing one rect is a bug waiting for the first one that clips it in place.
+// The rect that means EVERYTHING: a change to the global snow base, anything whose effect is not bounded by a box smaller than the world. A real rect and never null: on this side null has one meaning, nothing changed, and _commit throws rather than let another through. A fresh object each time, because the value is handed to code that may keep it.
 function wholeWorld() {
   return { minX: -WORLD_HALF, minZ: -WORLD_HALF, maxX: WORLD_HALF, maxZ: WORLD_HALF }
 }
@@ -105,7 +101,7 @@ export class Layers {
   //
   // The one place the rate is genuinely poor is the far field, where a leaf is a kilometre across and three roads crossing the world cross nearly all of them. That is not the early-out failing; those chunks really do contain a road. It is worth knowing because it means the win is concentrated where the chunks are small, which is where they are also numerous.
   //
-  // Snow points count as authored elements even though they change no geometry: they change the vertex COLOURS the mesher bakes, so a chunk under a snow point still has to be remade when that point moves.
+  // Snow points count as authored elements even though they change no geometry: they change the vertex COLOURS the mesher bakes, so a chunk under a snow point has to be meshed with it.
   overlaps(minX, minZ, maxX, maxZ) {
     return (
       this.paths.overlaps(minX, minZ, maxX, maxZ) ||
@@ -146,7 +142,7 @@ export class Layers {
     return d
   }
 
-  // Whole-document invalidation: what a caller that has swapped the document out from under a live streamer should call, and what setSnowBase uses.
+  // What setSnowBase uses.
   markAllDirty() {
     return this._commit(wholeWorld())
   }
@@ -171,13 +167,6 @@ export class Layers {
     return this._commit({ minX: rect.minX - pad, minZ: rect.minZ - pad, maxX: rect.maxX + pad, maxZ: rect.maxZ + pad })
   }
 
-  // The terrain under `rect` was sculpted. Rivers route over the terrain and solve their level from it, so any river that can see the rect re-bakes; the union of where it was and where it now is comes back as the region to remesh, or null when no river reaches the rect. Called by the sculptor after every flush and by the worker after every height patch, each against its own copy of the field.
-  terrainChanged(rect) {
-    const d = this.paths.terrainChanged(rect)
-    if (d === null) return null
-    return this._commit(d)
-  }
-
   // A lake edit re-pins any river that starts or ends in the lake's old or new footprint.
   _commitLake() {
     const rect = this.lakes.takeDirty()
@@ -187,7 +176,7 @@ export class Layers {
 
   // --- mutation pass-throughs ----------------------------------------------
   //
-  // Thin on purpose. The editor holds ONE object and never has to know which sub-layer owns a given handle, and every edit goes through exactly one place that bumps the epoch and records the rect.
+  // Thin on purpose: every edit goes through exactly one place that bumps the epoch and records the rect.
 
   addSnowPoint(x, z, delta, radius) {
     const i = this.snow.addPoint(x, z, delta, radius)
@@ -195,24 +184,9 @@ export class Layers {
     return i
   }
 
-  moveSnowPoint(i, x, z) {
-    this.snow.movePoint(i, x, z)
-    return this._commitSnow()
-  }
-
-  setSnowPoint(i, patch) {
-    this.snow.setPoint(i, patch)
-    return this._commitSnow()
-  }
-
-  removeSnowPoint(i) {
-    this.snow.removePoint(i)
-    return this._commitSnow()
-  }
-
   setSnowBase(base) {
     if (typeof base !== 'number' || !Number.isFinite(base)) throw new Error(`Layers.setSnowBase: base must be a finite number, got ${base}`)
-    // Setting the base to the base it already has is a no-op, and a no-op must not invalidate the world. This is the case the drag handlers actually produce: a slider that fires on every pointer move sends the same value dozens of times between real changes.
+    // Setting the base to the base it already has is a no-op, and a no-op must not invalidate the world.
     if (base === this.snow.base) return null
     this.snow.base = base
     // No rebake: base is added on top of the baked delta grid, so moving it changes every query without touching a texel. Every chunk in the world is stale, though, which is exactly what wholeWorld() is for.
@@ -226,16 +200,6 @@ export class Layers {
     this.ids.observe(lake.id)
     this._commitLake()
     return lake
-  }
-
-  updateLake(id, patch) {
-    this.lakes.update(id, patch)
-    return this._commitLake()
-  }
-
-  removeLake(id) {
-    this.lakes.remove(id)
-    return this._commitLake()
   }
 
   addPath(record) {

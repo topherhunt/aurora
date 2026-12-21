@@ -19,9 +19,8 @@ import { mulberry32 } from '../../sim/mathx.js'
 import { hash32 } from '../../sim/score.js'
 import { CARRIERS } from '../hands.js'
 import { CARRY_SPAN } from './leafkin.js'
-import { makePuppetMaterials, makeSettledMaterial } from './puppet.js'
+import { makePuppetMaterials } from './puppet.js'
 import { makePuppet } from './baked-puppet.js'
-import { DARK_FILL, HELD_TORCH } from './interior.js'
 import { BECKONS, CALM_S, COURT_STOP_M, FUSS_S, LURE_M, OFFER_M, OFFER_UP, PACE, REPLAN_M, SIT, SIT_CUT, SIZE_M, SIZE_VAR, TALKS, gripAt, pickIndoors } from './villagers.js'
 
 // The house's own leafkin, beyond its villagers indoors: up to this many, trusted under ids from HOMEBODY_ID (trust.js keeps ids under 256).
@@ -51,27 +50,6 @@ const CHEST = 0.5
 const TURN_RATE = 5
 const NEAR_M = 0.05
 const FADE_S = 0.25
-// What lights them, against the room's own light terms (render/interior.js): ambient, candle, window.
-const LIGHT = { amb: 0.75, candle: 0.3, win: 0.35, tint: new THREE.Color(1.0, 0.86, 0.7) }
-
-/** Sets `out` (a vec3 uniform's value) to a resident's light in a house of uniforms `u`: the night's fill and the candles, and the daylit fill and the windows in the colour of the light through the glass. */
-export function residentLight(u, out) {
-  const k = LIGHT.amb * u.uAmb.value * DARK_FILL + LIGHT.candle * u.uCandle.value * u.uFlicker.value
-  const w = LIGHT.amb * u.uAmb.value * (1 - DARK_FILL) + LIGHT.win * u.uWin.value, sky = u.uSky.value
-  return out.set(LIGHT.tint.r * (k + w * sky.r), LIGHT.tint.g * (k + w * sky.g), LIGHT.tint.b * (k + w * sky.b))
-}
-
-// A body lit by the bake where it stands is the walls' own sum times this, which keeps the townsfolk on average as bright as residentLight's.
-const BODY_GAIN = 1.35
-/** Sets colour `out` to a body's light in a house of uniforms `u` from the bake `L` at its chest (town-interior.js townLight) and the held torches' light there (heldTorchAt). */
-export function residentLightAt(u, L, torch, out) {
-  const k = u.uAmb.value * L[0] + u.uCandle.value * u.uFlicker.value * L[1], w = u.uWin.value * L[2], sky = u.uSky.value, T = HELD_TORCH.color
-  return out.setRGB(
-    BODY_GAIN * LIGHT.tint.r * (k + w * sky.r + torch * T[0]),
-    BODY_GAIN * LIGHT.tint.g * (k + w * sky.g + torch * T[1]),
-    BODY_GAIN * LIGHT.tint.b * (k + w * sky.b + torch * T[2]))
-}
-
 const between = (rand, [lo, hi]) => lo + (hi - lo) * rand()
 const UP = new THREE.Vector3(0, 1, 0)
 const _pos = new THREE.Vector3()
@@ -79,28 +57,16 @@ const _quat = new THREE.Quaternion()
 const _scl = new THREE.Vector3()
 const _grip = new THREE.Vector3()
 
-/** A puppet material lit by `light` (a vec3 uniform) instead of the world's sun: the room's candles and windows reach no further than its own shell. */
-export function roomLit(m, light) {
-  const prev = m.onBeforeCompile
-  m.onBeforeCompile = (shader, renderer) => {
-    prev.call(m, shader, renderer)
-    shader.uniforms.uResLight = light
-    shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform vec3 uResLight;')
-      .replace('#include <opaque_fragment>', 'outgoingLight = diffuseColor.rgb * uResLight * ( 0.65 + 0.35 * max( normal.z, 0.0 ) );\n#include <opaque_fragment>')
-  }
-  return m
-}
-
 export class Residents {
   /**
    * @param room     rollInterior's room, set down at (ox, oy, oz)
    * @param asset    the villagers' loaded leafkin (Villagers.asset), its `sitY` the seated underside
+   * @param plain    the villagers' settled material, whose pool they are drawn in; `patch(material)` lights a fade pair as it is lit
    * @param who      the villagers indoors, `[{ id, size, pace, feast }]`; the homebodies are rolled here
    * @param seed     the village's seed
    * @param hands    hands.js, and the mushrooms layer its feasts hold, both or neither
    */
-  constructor(scene, room, { asset, sitY, who, seed, ox, oy, oz, hands = null, mushrooms = null, hour = () => 12 }) {
+  constructor(scene, room, { asset, plain, patch, sitY, who, seed, ox, oy, oz, hands = null, mushrooms = null, hour = () => 12 }) {
     if (!asset || !(sitY > 0)) throw new Error('Residents: need the villagers\' loaded asset and its seated height')
     if ((hands === null) !== (mushrooms === null)) throw new Error('Residents: hands and mushrooms come together')
     this.hands = hands
@@ -114,10 +80,9 @@ export class Residents {
     this.group = new THREE.Group()
     this.group.position.set(ox, oy, oz)
     scene.add(this.group)
-    this.light = { value: new THREE.Vector3(1, 1, 1) }
-    this.plain = roomLit(makeSettledMaterial('residents'), this.light)
-    this.plain.map = asset.map
-    this.materials = [this.plain]
+    this.plain = plain
+    this.patch = patch
+    this.fades = []
     this.rand = mulberry32(hash32(seed, room.index, 0x1d2))
     this.calls = []
     // Who has taken her mushroom since befriended() last drained them, by trust id.
@@ -144,9 +109,9 @@ export class Residents {
   }
 
   _add(id, size, pace, atDoor, feast = false) {
-    const mats = makePuppetMaterials('residents', this.plain)
-    for (const m of [mats.in, mats.out]) roomLit(m, this.light).map = this.asset.map
-    this.materials.push(mats.in, mats.out)
+    const mats = makePuppetMaterials('villagers', this.plain)
+    for (const m of [mats.in, mats.out]) { m.map = this.asset.map; this.patch(m) }
+    this.fades.push(mats.in, mats.out)
     const puppet = makePuppet(this.asset, mats, { clipFade: FADE_S })
     puppet.mixer.timeScale = pace
     this.group.add(puppet.group)
@@ -498,9 +463,10 @@ export class Residents {
     return into
   }
 
-  update(dt, view, feet, lures, trusts) {
+  /** `tint(x, y, z, out)` a body's in the room's light (RoomLight.tint). */
+  update(dt, tint, feet, lures, trusts) {
+    this.tint = tint
     this._her(dt, feet, lures, trusts)
-    residentLight(view.uniforms, this.light.value)
     for (const r of this.all.slice()) {
       this._step(r, dt)
       if (r.state === 'gone' || r.state === 'cower' || r.state === 'court' || r.state === 'her' || r.phase === 'sleep' || r.phase === 'lie' || r.phase === 'rise') continue
@@ -629,6 +595,7 @@ export class Residents {
     p.group.matrixWorldNeedsUpdate = true
     const o = this.group.position
     r.pose.x = o.x + x; r.pose.y = o.y + y; r.pose.z = o.z + z
+    if (p.baked) this.tint(r.pose.x, r.pose.y + r.size * CHEST, r.pose.z, p.tint)
     if (this.hands) this._carry(r)
   }
 
@@ -651,6 +618,6 @@ export class Residents {
   dispose() {
     for (const r of this.all) { r.carrier?.release(); r.puppet.release(); r.puppet.skeleton.dispose() }
     this.group.removeFromParent()
-    for (const m of this.materials) m.dispose()
+    for (const m of this.fades) m.dispose()
   }
 }

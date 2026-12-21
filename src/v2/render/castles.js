@@ -14,7 +14,8 @@ import { TEX_SIZE } from '../../textures.js'
 import { PropArena } from './prop-arena.js'
 import { HELD_TORCH, HELD_TORCH_GLSL, skyThroughGlass } from './interior.js'
 import { leadedTexture } from './town-interior.js'
-import { GLASS } from '../castles/light.js'
+import { GLASS, interiorLight } from '../castles/light.js'
+import { dungeonLight } from '../castles/dungeon-mesh.js'
 import { TORCHES } from '../../lighting.js'
 import { WorldProbe, WORLD_PROBE } from '../../world-probe.js'
 import { WATER, RIPPLE_GLSL } from '../../water.js'
@@ -39,7 +40,7 @@ const ROPE = { r: 0.017, sides: 7, coil: 0.22, rings: 6, back: 2.2, lift: 0.45, 
 // How square to the rope she must walk at it, as the cosine of her step on its way out.
 const ROPE_INTO = 0.6
 // The interior's light (castles/light.js channels): fill, firelight and the window light the hour gives, as colours.
-export const INNER_LIGHT = { fill: [0.75, 0.85, 1], fire: [1, 0.72, 0.45], win: 0.9 }
+const INNER_LIGHT = { fill: [0.75, 0.85, 1], fire: [1, 0.72, 0.45], win: 0.9 }
 // How far from her eye (m) the dungeon's water must be for its probe to capture.
 const MIRROR_REACH = 30
 
@@ -635,6 +636,8 @@ export class Castles {
     mesh.frustumCulled = false
     this.scene.add(mesh)
     this.inside = c
+    c.lay = castleLayout(site.seed)
+    c.lightOn = { rooms: interiorLight(c.lay).body, dungeon: dungeonLight(c.lay) }
     c.innerMesh = mesh
     c.solids.it.unlocked = false
     c.doorMesh = new THREE.Mesh(toGeometry(c.door), this.innerMaterial)
@@ -661,6 +664,15 @@ export class Castles {
     return c.innerStone
   }
 
+  /** Sets colour `out` to the light on a body at (x, y, z) in the world in the castle she is in (RoomLight), as the stone there is lit, less the held torches'. */
+  lightAt(x, y, z, out) {
+    const { site, lightOn } = this.inside, u = this.innerUniforms
+    const [lx, lz] = toLocal(site, x, z), ly = y - site.y - CASTLE_RISE
+    const [f, t, w] = (ly < 0 ? lightOn.dungeon : lightOn.rooms)([lx, ly, lz])
+    const fire = t * u.uFlicker.value, win = w * u.uWin.value, F = u.uFill.value, T = u.uFire.value, S = u.uSky.value
+    return out.setRGB(F.r * f + T.r * fire + S.r * win, F.g * f + T.g * fire + S.g * win, F.b * f + T.b * fire + S.b * win)
+  }
+
   closeInterior() {
     const c = this.inside
     if (c === null) return
@@ -670,7 +682,7 @@ export class Castles {
     if (c.innerFlames !== null) { c.innerFlames.group.removeFromParent(); c.innerFlames.dispose() }
     if (c.waterMesh !== null) { c.waterMesh.geometry.dispose(); c.probe.dispose() }
     c.wardSet.dispose()
-    c.innerMesh = c.innerStone = c.innerFlames = c.doorMesh = c.waterMesh = c.probe = c.wardSet = null
+    c.lay = c.lightOn = c.innerMesh = c.innerStone = c.innerFlames = c.doorMesh = c.waterMesh = c.probe = c.wardSet = null
     this.inside = null
     this._zone = null
   }

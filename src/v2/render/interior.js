@@ -38,16 +38,10 @@ export const houseUniforms = (uTorch) => {
   return { uAmb: { value: LEVELS.amb }, uCandle: { value: LEVELS.candle }, uWin: { value: LEVELS.win }, uSky: { value: new THREE.Color(1, 1, 1) }, uFlicker: { value: 1 }, uTorch }
 }
 
-/** The held torches' light at room point `p` of normal `n` (zero for a body, lit alike from every side), `torches` the uTorch value and `o` the room's anchor; as heldTorch in FRAG. */
-export function heldTorchAt(torches, o, px, py, pz, nx, ny, nz) {
-  let sum = 0
-  for (const t of torches) {
-    if (t.w <= 0) continue
-    const dx = t.x - o.x - px, dy = t.y - o.y - py, dz = t.z - o.z - pz, d = Math.max(Math.hypot(dx, dy, dz), 1e-3)
-    sum += t.w * Math.exp(-d / HELD_TORCH.reach) * (0.35 + 0.65 * Math.max(0, (nx * dx + ny * dy + nz * dz) / d))
-  }
-  return HELD_TORCH.cap * (1 - Math.exp((-HELD_TORCH.gain * sum) / HELD_TORCH.cap))
-}
+// The light on a body in a leafkin house, the same all over it, against the walls' own terms: ambient, candle, window.
+const BODY = { amb: 0.75, candle: 0.3, win: 0.35 }
+// Its colour in any house.
+export const BODY_TINT = new THREE.Color(1.0, 0.86, 0.7)
 
 /** Sets colour `out` to the light through a window at `dayness`. */
 export function skyThroughGlass(dayness, out) {
@@ -69,7 +63,7 @@ export function loadInteriorTextures() {
   return texReady
 }
 
-/** heldTorchAt's, in world metres, as GLSL heldTorch(p, n); the shader declares uTorch. */
+/** The held torches' light at world point p of normal n; the shader declares uTorch. */
 export const HELD_TORCH_GLSL = /* glsl */ `
 float heldTorch(vec3 p, vec3 n) {
   float sum = 0.0;
@@ -268,6 +262,13 @@ export class InteriorView {
     skyThroughGlass(dayness, this.uniforms.uSky.value)
     this.uTime.value = t
     this.flames.update(t, f, eye)
+  }
+
+  /** Sets colour `out` to the light on a body anywhere in it (RoomLight): the night's fill and the candles, and the daylit fill and the windows in the colour of the light through the glass. */
+  lightAt(x, y, z, out) {
+    const u = this.uniforms, amb = BODY.amb * u.uAmb.value, sky = u.uSky.value
+    const k = amb * DARK_FILL + BODY.candle * u.uCandle.value * u.uFlicker.value, w = amb * (1 - DARK_FILL) + BODY.win * u.uWin.value
+    return out.setRGB(k + w * sky.r, k + w * sky.g, k + w * sky.b).multiply(BODY_TINT)
   }
 
   dispose() {

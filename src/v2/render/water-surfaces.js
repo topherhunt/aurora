@@ -55,7 +55,7 @@ export class WaterSurfaces {
     this.group.name = 'v2-water-surfaces'
     water.group.add(this.group)
 
-    // id -> the body's own Mesh, kept OFF the scene: its geometry is the source `merged` is concatenated from, and the handle rebuildOne, updateLod and riverLiftAt work through. Dragging a lake gizmo at 60 Hz must not touch the rivers.
+    // id -> the body's own Mesh, kept OFF the scene: its geometry is the source `merged` is concatenated from, and the handle updateLod and riverLiftAt work through.
     this.meshes = new Map()
     // The one mesh in the scene, every body's vertices end to end: one draw call for all the water. Null until the first rebuild.
     this.merged = null
@@ -69,10 +69,6 @@ export class WaterSurfaces {
     // The widest authored river half-width in the index, and the widest drawn one: how far from a point a segment can still answer for it.
     this.maxHalfWidth = 0
     this.maxDrawnHalfWidth = 0
-
-    // The editor's per-object hide, as a predicate. Default: everything is
-    // drawn, so nothing outside the editor has to know this exists.
-    this.isVisible = () => true
 
     this.triangles = 0
     this.epoch = -1
@@ -120,23 +116,7 @@ export class WaterSurfaces {
   }
 
   /**
-   * `fn(kind, id, null)` in the editor's vocabulary -- kind 'lake' or 'river' here -- returning false for a body that should not be drawn.
-   *
-   * HIDING IS `mesh.visible`, NOT A SKIPPED BUILD, and the difference is the whole reason this is three lines instead of one condition inside rebuild(). This class is not only a renderer: `levelAt` answers what is wet, and the prop scatter, the spawn search and the player all ask it. Hiding a lake by not building it would take it out of `lakeBoxes` too, and the author would get a lake they cannot see that the player also cannot swim in -- which is not hiding, it is deleting with the record left behind. The terrain carve is likewise untouched: hide a lake and its basin stays, which is correct, because the ground under a lake is a baked fact of the document and this button is about the overlay.
-   */
-  setVisibility(fn) {
-    if (typeof fn !== 'function') throw new Error('WaterSurfaces.setVisibility needs a (kind, id, index) => boolean')
-    this.isVisible = fn
-    this.applyVisibility()
-  }
-
-  applyVisibility() {
-    for (const [id, mesh] of this.meshes) mesh.visible = this.isVisible(mesh.userData.kind, id, null) !== false
-    if (this.merged !== null) this.composeIndex()
-  }
-
-  /**
-   * Concatenate every body's vertices into the one drawn mesh. A lake has no river attributes and a river no `aLake`, so each gets zeros for the other's: the material's defaults, written out. Vertex buffers are static; the index (visibility, river LOD) and `aRung` are rewritten by composeIndex / composeRung. Bodies keep their own geometry as the source, so this costs one pass over the buffers per rebuild, never per frame.
+   * Concatenate every body's vertices into the one drawn mesh. A lake has no river attributes and a river no `aLake`, so each gets zeros for the other's: the material's defaults, written out. Vertex buffers are static; the index (river LOD) and `aRung` are rewritten by composeIndex / composeRung. Bodies keep their own geometry as the source, so this costs one pass over the buffers per rebuild, never per frame.
    */
   compose() {
     const R = RAISE_RUNGS.length
@@ -192,16 +172,15 @@ export class WaterSurfaces {
     this.merged = mesh
     this.group.add(mesh)
     this.composeRung()
-    this.applyVisibility()
+    this.composeIndex()
   }
 
-  /** The merged index: each visible body's drawn indices, offset to its place in the merged vertex buffers. */
+  /** The merged index: each body's drawn indices, offset to its place in the merged vertex buffers. */
   composeIndex() {
     const geo = this.merged.geometry
     const out = geo.index.array
     let n = 0
     for (const mesh of this.meshes.values()) {
-      if (!mesh.visible) continue
       const g = mesh.geometry
       const count = g.drawRange.count === Infinity ? g.index.count : g.drawRange.count
       const src = g.index.array
@@ -219,36 +198,6 @@ export class WaterSurfaces {
       if (mesh.userData.kind === 'river') out.array.set(mesh.geometry.attributes.aRung.array, mesh.userData.base)
     }
     out.needsUpdate = true
-  }
-
-  /**
-   * One body, by id. This is the gizmo-drag path, so it is the one that has to be cheap and the one that has to not leak: the old geometry is disposed before the new one is built, because a rebuild per mousemove that leaks a BufferGeometry each time fills a GPU in about a minute of editing.
-   *
-   * The lookup index is rebuilt whole even for a single river, and deliberately: it is rebuilt from the cached sample arrays rather than from the splines, so it costs one pass over a few thousand floats, which is far below the cost of the geometry upload it accompanies. Incremental bucket surgery would be more code and more ways to leave a stale segment behind.
-   */
-  rebuildOne(id) {
-    const old = this.meshes.get(id)
-    if (old) {
-      old.geometry.dispose()
-      this.meshes.delete(id)
-      this.triangles -= old.userData.triangles
-    }
-    this.riverSamples.delete(id)
-    this.shores.delete(id)
-
-    const lake = this.layers.lakes.lakes.get(id)
-    if (lake) {
-      this.buildLake(lake)
-      this.reindex()
-      this.compose()
-      return
-    }
-    const path = this.layers.paths.paths.get(id)
-    if (!path) throw new Error(`WaterSurfaces.rebuildOne: no lake or path with id ${id}`)
-    if (path.kind !== 'river') throw new Error(`WaterSurfaces.rebuildOne: path ${id} is a ${path.kind}, which draws no surface of its own`)
-    this.buildRiver(path)
-    this.reindex()
-    this.compose()
   }
 
   buildLake(lake) {
@@ -279,7 +228,7 @@ export class WaterSurfaces {
   /**
    * Every path record, with its flatten guaranteed fresh.
    *
-   * PathSet bakes lazily -- a record whose control points were just dragged carries `samples === null` until something asks the index a question -- and `segmentCount` is the public getter that asks. One pass for the whole set regardless of how many records were dirtied, which is why it is here rather than per record.
+   * PathSet bakes lazily -- a record just added carries `samples === null` until something asks the index a question -- and `segmentCount` is the public getter that asks. One pass for the whole set regardless of how many records were dirtied, which is why it is here rather than per record.
    */
   pathRecords() {
     void this.layers.paths.segmentCount

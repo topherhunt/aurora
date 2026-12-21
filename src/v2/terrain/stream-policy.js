@@ -45,10 +45,7 @@ export function nodeBoxFromKey(key) {
   return nodeBox(depth, ix, iz)
 }
 
-// The cell size a chunk at this depth resolves, in metres. This is the number the
-// panel puts front and centre -- how fine the ground underfoot actually is -- so
-// it is derived here from WORLD_SIZE and CHUNK_RES rather than written down
-// anywhere as a literal. At MAX_DEPTH 10 it is 8192 / 2^10 / 16 = 50 cm.
+// The cell size a chunk at this depth resolves, in metres.
 export function cellSize(depth) {
   if (!Number.isInteger(depth) || depth < 0 || depth > MAX_DEPTH) {
     throw new Error(`cellSize: depth ${depth} is outside 0..${MAX_DEPTH}`)
@@ -58,36 +55,22 @@ export function cellSize(depth) {
 
 
 // ---------------------------------------------------------------------------
-// PARTIAL INVALIDATION. The new logic in v2 and the one with no v1 counterpart.
-//
-// v1's retune() rebuilds the entire world because a tuning constant moves the
-// entire world. A v2 edit does not: dragging one river control point changes the
-// field inside a few hundred metres and leaves the rest of the 8 km box alone.
-// Re-meshing everything would cost most of the pool per mousemove-debounce, so
-// the whole world would dissolve to the pinned base layer and crawl back for the
-// duration of a drag, which is the opposite of the interactive editing the route
-// exists for.
-//
-// So the test is per-chunk and geometric: a resident chunk is invalidated if and
-// only if its node box intersects the edit's dirty rect.
+// PARTIAL INVALIDATION. A change over a rect invalidates a resident chunk if and
+// only if its node box intersects that rect; re-meshing everything would dissolve
+// the world to the pinned base layer and crawl back.
 //
 // OVERLAP IS INCLUSIVE AT THE EDGES, and that is load-bearing rather than
 // arbitrary. Chunks share their boundary vertex rows: the east column of one
 // chunk and the west column of its neighbour are the same world positions
 // evaluated twice. A chunk whose maxX exactly equals the rect's minX therefore
-// has a whole column of vertices sitting on ground the edit changed. Excluding it
+// has a whole column of vertices sitting on ground that changed. Excluding it
 // leaves those two columns disagreeing by the height of the carve, which is a
 // crack straight through to the fog one vertex wide -- the same class of failure
 // as a missing chunk, in a shape that is much harder to recognise. Half-open
 // intervals are right for pixel grids and wrong for shared-vertex meshes.
 //
-// COST. This is a linear scan of the resident set, not a spatial query. The
-// resident set is bounded by SLOT_COUNT (1024) and an edit arrives at most every
-// 120 ms (the editor's debounce), so the worst case is ~1024 unpackKey calls plus
-// four comparisons each, which is tens of microseconds. A quadtree descent over
-// the rect would be asymptotically better and measurably slower at this n, and it
-// would need its own correctness argument. Revisit if SLOT_COUNT ever grows by an
-// order of magnitude.
+// COST. A linear scan of the resident set, which SLOT_COUNT bounds at about a
+// thousand: tens of microseconds, and no quadtree descent to prove correct.
 // ---------------------------------------------------------------------------
 
 export function boxesOverlap(a, b) {
@@ -108,11 +91,9 @@ export function validRect(rect) {
 }
 
 /**
- * Which of `keys` an edit over `rect` invalidates.
+ * Which of `keys` a change over `rect` invalidates.
  *
- * `rect === null` means "everything changed" -- the whole document was replaced,
- * or a layer reported a dirty region it could not bound. That is v1's retune()
- * case and it returns every key, so the caller's full-reset path and its partial
+ * `rect === null` means "everything changed" and returns every key, so the caller's full-reset path and its partial
  * path are the same code with a different key list.
  */
 export function invalidatedKeys(keys, rect) {
@@ -139,19 +120,14 @@ export function invalidatedKeys(keys, rect) {
 // right for v1 because a retune invalidates the entire world: after the bump
 // there is no key for which an old reply is still correct.
 //
-// That rule is WRONG for v2, and not marginally. A chunk built under epoch 3 that
-// was outside epoch 4's dirty rect is still a bit-exact answer, because the only
-// thing that changed between doc 3 and doc 4 is inside a rect its box does not
-// touch. Dropping it costs a needless re-mesh. Worse, it compounds: the editor
-// debounces at 120 ms, so a two-second drag bumps the epoch ~16 times, and a
-// global equality gate would discard essentially every reply in flight at each
-// bump -- including all the far-field streaming the drag never touched. The
-// streamer would re-request the same chunks over and over and converge on nothing
-// for as long as the mouse is down. That is a stall, produced by the gate, in the
-// one interaction the editor is built around.
+// That rule is WRONG for v2. A chunk built under epoch 3 that was outside epoch
+// 4's dirty rect is still a bit-exact answer, because the only thing that changed
+// is inside a rect its box does not touch. Dropping it costs a needless re-mesh,
+// and with changes arriving faster than the queue drains, a global equality gate
+// would discard every reply in flight at each bump and never converge.
 //
 // THE RULE v2 USES: a reply is accepted if and only if the epoch it was built
-// under is at least as new as the last edit that invalidated ITS OWN KEY.
+// under is at least as new as the last change that invalidated ITS OWN KEY.
 //
 //     accept(key, replyEpoch)  iff  replyEpoch >= floor(key)
 //     floor(key) = max(globalFloor, perKey.get(key) ?? 0)
@@ -166,7 +142,7 @@ export function invalidatedKeys(keys, rect) {
 //      out at an epoch strictly BELOW the bump, so it is below that key's floor
 //      and it is dropped. This is the case v1's rule exists for and it must keep
 //      working.
-//   2. A reply in flight for a chunk the edit did not touch. Its key has no
+//   2. A reply in flight for a chunk the change did not touch. Its key has no
 //      perKey floor and globalFloor did not move, so it is kept. This is the case
 //      v1's rule gets wrong.
 //   3. A chunk invalidated and then re-requested, with both replies outstanding.
@@ -178,20 +154,18 @@ export function invalidatedKeys(keys, rect) {
 // WHY THE ECHOED EPOCH IS TRUSTWORTHY. The worker protocol is fixed and carries
 // no doc version on a reply beyond the epoch the REQUEST was stamped with, so
 // this rule leans on postMessage ordering: messages to one worker are delivered
-// in the order they were posted, so a chunk request posted after a `layers`
-// message cannot be meshed against the older doc. The request's epoch is
-// therefore a lower bound on the doc version the reply was built from. If a
-// worker were ever changed to buffer chunk requests across a `layers` message,
-// the echoed epoch would UNDERSTATE the doc used, and the failure mode of that is
+// in the order they were posted, so a chunk request posted after a `relief`
+// message cannot be meshed against the older field. The request's epoch is
+// therefore a lower bound on the field version the reply was built from. If a
+// worker were ever changed to buffer chunk requests across a `relief` message,
+// the echoed epoch would UNDERSTATE the field used, and the failure mode of that is
 // dropping a reply that was actually fine -- a wasted re-mesh, never a stale
-// patch. The dangerous direction, an epoch that overstates the doc, is not
+// patch. The dangerous direction, an epoch that overstates the field, is not
 // reachable without reordering.
 //
-// PRUNING. `perKey` grows one entry per invalidated key per edit. Every entry is
+// PRUNING. `perKey` grows one entry per invalidated key per change. Every entry is
 // dead once nothing older than it is in flight, so terrain-v2.js clears the map
-// whenever inFlight reaches zero, which is the cheapest correct condition there
-// is. A drag that never lets the queue drain holds at most a few thousand
-// number-to-number entries in the meantime.
+// whenever inFlight reaches zero, which is the cheapest correct condition there is.
 // ---------------------------------------------------------------------------
 
 export function makeFloors() {

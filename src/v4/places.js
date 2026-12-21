@@ -9,7 +9,7 @@ import { eachTexel } from './shape.js'
 import { N, CELL, HALF, blur, sample, slopeAt, cellAt, xOf, zOf } from './grid.js'
 import { snowLine } from './waters.js'
 
-export const COUNT = { towns: 15, snowy: 0.35, castles: 8, roosts: 8, caves: 20, labyrinths: 20, leafkin: 5 }
+export const COUNT = { towns: 15, snowy: 0.35, castles: 8, roosts: 8, caves: 20, labyrinths: 20, leafkin: 20 }
 // A site's `r` is the ground it keeps to itself; any two sites stand their radii and GAP apart, and two of a kind at least `apart`.
 export const SITE = {
   town: { r: 62, apart: 260, flat: 50, range: 18, slope: 0.28 },
@@ -17,7 +17,7 @@ export const SITE = {
   roost: { r: 40, apart: 450, rise: 12, ring: 120 },
   cave: { r: 24, apart: 200, slope: [0.38, 0.8] },
   labyrinth: { r: 32, apart: 220, slope: 0.36 },
-  leafkin: { r: 30, apart: 400, slope: 0.3 },
+  leafkin: { r: 30, apart: 200, slope: 0.3 },
 }
 const GAP = 30
 // The ground under a town, a castle and a labyrinth: region radius and fade as eachTexel, `broad` the blur that parts shape from bumps, `pull` of the way to the target, `level` of that target flat and the rest the hill's own smooth tilt.

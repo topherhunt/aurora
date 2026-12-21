@@ -1,24 +1,19 @@
 // A castle's household and garrison (design/44-castles.md §Garrison), local to this client and set by the clock: inside, the lord
 // and his steward in the throne hall, a cook and the kitchen maid who talks of the dungeon, servants at their chores and a guard;
 // outside, guards pacing the wall walks, two at the gate, one at the well, the old guard keeping the summit, and two travellers on
-// the trail to the roads. Each is a townsfolk trade drawn in the townsfolk's mesh pools (townsfolk.js), wearing its trade's skin:
-// outside on their very materials, so in their batches; inside on one castle-lit material a mesh, each body's light its tint, as a
-// town house's residents are lit. Facing +X under its yaw as the ghost does. She talks with them as with townsfolk (talk/castle.js).
+// the trail to the roads. Each is a townsfolk trade drawn in the townsfolk's mesh pools (townsfolk.js), wearing its trade's skin,
+// so in their batches; inside, each body's tint is the room's light where it stands (room-light.js). Facing +X under its yaw as the ghost does. She talks with them as with townsfolk (talk/castle.js).
 
 import THREE from '../../three-instance.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { CASTLE, castleLayout } from '../castles/layout.js'
 import { courtProps, keyChamber, roomPlan, roomProps } from '../castles/furnish.js'
-import { interiorLight } from '../castles/light.js'
 import { toLocal, toWorld } from '../layers/castles.js'
 import { hash32 } from '../../sim/score.js'
 import { LOD_RUNGS, critterTier } from './critters.js'
-import { NO_GLOW } from './people.js'
-import { makePuppetMaterials, makeSettledMaterial } from './puppet.js'
-import { makePuppet, setSkins } from './baked-puppet.js'
-import { roomLit } from './residents.js'
+import { makePuppetMaterials } from './puppet.js'
+import { makePuppet } from './baked-puppet.js'
 import { TRADES } from '../layers/trades.js'
-import { INNER_LIGHT } from './castles.js'
 import { Flames, TORCH, flicker } from './fire.js'
 import { bodyVoice, VOICE } from '../talk/mind.js'
 import { castleName, castleTemper, wardTier } from '../talk/castle.js'
@@ -253,20 +248,20 @@ export function outsideCast(lay, site, trail) {
 
 const _v = new THREE.Vector3()
 const _m = new THREE.Matrix4()
+// Where up a body (m) the room's light on it is read.
+const CHEST = 1.1
 
 export class CastleFolk {
   /** `castles` render/castles.js Castles; `people()` the Townsfolk whose pools they are drawn in; `ground(x, z)` the overworld's ground or stone top; `patch(material, cacheKey)` the
-   * lighting's vertex patch; `trails` the keep trails' road records (the world plan's castlePlan, `{ id, pts }`); `wards(site)` castle `site`'s `{ open, total }` wards;
+   * lighting's vertex patch; `tint(x, y, z, out)` a body's in the room's light (RoomLight.tint); `trails` the keep trails' road records (the world plan's castlePlan, `{ id, pts }`); `wards(site)` castle `site`'s `{ open, total }` wards;
    * `gifts` `{ open(site), taken(site, bit) }`: whether every ward in `site` is open, and whether gift `bit` there is already hers. */
-  constructor(scene, { castles, people, ground, patch, trails, wards, gifts }) {
+  constructor(scene, { castles, people, ground, patch, tint, trails, wards, gifts }) {
     this.scene = scene
     this.castles = castles
     this.people = people
-    // Inside, a mesh's one material (built with the first inside cast), lit by `light` and each body's tint.
-    this.light = { value: new THREE.Vector3(1, 1, 1) }
-    this.insidePlain = null
     this.ground = ground
     this.patch = patch
+    this.tint = tint
     this.trails = trails
     this.wards = wards
     this.giftsOf = gifts
@@ -301,8 +296,8 @@ export class CastleFolk {
     return folk.lazy.need().then(() => folk)
   }
 
-  /** Into `group`, a cast of `specs` for site `site`, each drawn as its pool loads: inside (`lit(spec)` its light, a Color) on the castle-lit materials, else on the townsfolk's. */
-  _cast(site, lay, specs, group, lit) {
+  /** Into `group`, a cast of `specs` for site `site`, each drawn as its pool loads. */
+  _cast(site, lay, specs, group) {
     this._clear(group)
     const cast = { site, lay, group, people: [] }, rooms = lay.nodes.filter((n) => n.kind === 'room' && !n.unused).length
     specs.forEach((spec, i) => {
@@ -321,18 +316,11 @@ export class CastleFolk {
         if (at < 0) throw new Error(`CastleFolk: ${spec.body} is no townsfolk trade`)
         const b = folk.bodies[at], mesh = folk.pools[b.pool].id
         for (const name of ['idle', 'walk', spec.clip]) if (!(b.durations[name] > 0)) throw new Error(`CastleFolk: ${mesh} has no ${name} clip`)
-        const plain = lit === null ? folk.pools[b.pool].plain : this._insidePlain(folk.bodies)[b.pool]
-        // Its fade pair, lit as `plain` is.
-        p.mats = makePuppetMaterials(lit === null ? `townsfolk-${mesh}` : `castle-folk-inside-${mesh}`, plain)
-        for (const m of [p.mats.in, p.mats.out]) {
-          m.map = b.asset.map
-          if (lit === null) this.patch(m, 'v2-townsfolk')
-          else roomLit(m, this.light)
-        }
+        // Its fade pair, lit as the pool's material is.
+        p.mats = makePuppetMaterials(`townsfolk-${mesh}`, folk.pools[b.pool].plain)
+        for (const m of [p.mats.in, p.mats.out]) { m.map = b.asset.map; this.patch(m, 'v2-townsfolk') }
         const puppet = makePuppet(b.asset, p.mats, { clipFade: 0.25 })
         puppet.skin = b.skin
-        // A skinned body (?puppets=skinned) has no tint: inside it shows unlit.
-        if (lit !== null && puppet.baked) puppet.tint.copy(lit(spec))
         const k = size / b.height
         puppet.group.matrix.makeScale(k, k * b.squash, k)
         puppet.group.matrixWorldNeedsUpdate = true
@@ -358,17 +346,6 @@ export class CastleFolk {
     group.position.set(site.x, 0, site.z)
     group.rotation.y = site.yaw
     return cast
-  }
-
-  /** A mesh's castle-lit material, one for every inside cast: `bodies` the townsfolk's, each mesh's asset and skins on its first. */
-  _insidePlain(bodies) {
-    this.insidePlain ??= this.people().pools.map((pool, i) => {
-      const b = bodies.find((x) => x.pool === i), m = roomLit(makeSettledMaterial(`castle-folk-inside-${pool.id}`), this.light)
-      m.map = b.asset.map
-      setSkins(m, b.skins, NO_GLOW)
-      return m
-    })
-    return this.insidePlain
   }
 
   _play(p, clip) {
@@ -502,11 +479,8 @@ export class CastleFolk {
     this.night = night
     if (site !== null) {
       if (this.inside === null || this.inside.site !== site) {
-        const lay = castleLayout(site.seed), light = interiorLight(lay), L = INNER_LIGHT
-        this.inside = this._cast(site, lay, insideCast(lay), this.inner, (spec) => {
-          const [f, t, w] = light.at([spec.x, spec.y + 1.1, spec.z], null)
-          return new THREE.Color(L.fill[0] * f + L.fire[0] * t + L.win * w, L.fill[1] * f + L.fire[1] * t + L.win * w, L.fill[2] * f + L.fire[2] * t + L.win * w)
-        })
+        const lay = this.castles.inside.lay
+        this.inside = this._cast(site, lay, insideCast(lay), this.inner)
       }
       this.inner.position.y = oy
       this.inner.visible = true
@@ -521,7 +495,7 @@ export class CastleFolk {
     if (this.outside === null || this.outside.site !== s) {
       const lay = castleLayout(s.seed), specs = outsideCast(lay, s, this._trail(s))
       for (const spec of specs) if (spec.trail === undefined && spec.y === undefined) spec.y = this.ground(...toWorld(s, spec.x, spec.z)) - s.y
-      this.outside = this._cast(s, lay, specs, this.outer, null)
+      this.outside = this._cast(s, lay, specs, this.outer)
     }
     this.outer.position.y = s.y
     this.outer.visible = true
@@ -579,6 +553,7 @@ export class CastleFolk {
       p.lod = critterTier(p.size, Math.hypot(_v.x - this.her.x, _v.y - this.her.y, _v.z - this.her.z), p.lod, LOD_RUNGS)
       p.puppet.show(p.lod < LOD_RUNGS ? p.lod : -1)
       p.puppet.step(dt)
+      if (cast === this.inside && p.puppet.baked) this.tint(p.pose.x, p.pose.y + CHEST, p.pose.z, p.puppet.tint)
     }
   }
 
@@ -695,7 +670,6 @@ export class CastleFolk {
 
   dispose() {
     for (const g of [this.inner, this.outer]) { this._clear(g); g.removeFromParent() }
-    if (this.insidePlain !== null) for (const m of this.insidePlain) m.dispose()
     this.flames.group.removeFromParent()
     this.flames.dispose()
     this.torchGeometry.dispose()

@@ -13,7 +13,7 @@
 //
 // The two halves do different jobs and neither is optional. W/S is the normalised Shepard term: at an authored point its singular weight swamps every other term, so the value there IS that point's delta, and between clustered points it blends them smoothly. A is the mask: it reaches 1 only at a point and falls to 0 at every radius, so outside all influence the result is EXACTLY zero -- not nearly zero -- and the line rejoins the global default with no seam and no ring.
 //
-// None of that runs per vertex. It runs GRID_RES^2 times at bake, and on an edit only inside the dirty rect, and the per-vertex path reads a bicubic tap out of the baked grid. That is the whole performance story: the cost of a query is four float multiplies and sixteen array reads whether there are three authored points or three thousand, and check-v2-layers.mjs measures the ratio rather than asserting it.
+// None of that runs per vertex. It runs GRID_RES^2 times at bake, for an added point only inside its box, and the per-vertex path reads a bicubic tap out of the baked grid. That is the whole performance story: the cost of a query is four float multiplies and sixteen array reads whether there are three authored points or three thousand, and check-v2-layers.mjs measures the ratio rather than asserting it.
 // ---------------------------------------------------------------------------
 
 import { WORLD_SIZE, WORLD_HALF } from '../config.js'
@@ -49,7 +49,6 @@ export class SnowField {
     this.base = base
     this.band = band
 
-    // Index-stable storage: removePoint leaves a hole rather than compacting, because the editor holds indices as selection handles and a splice would silently repoint every selection above the removed one.
     this.points = []
     this.grid = new UniformGrid(POINT_CELL)
     this.delta = new Float32Array(GRID_RES * GRID_RES)
@@ -68,14 +67,12 @@ export class SnowField {
   }
 
   get count() {
-    let n = 0
-    for (let i = 0; i < this.points.length; i++) if (this.points[i] !== null) n++
-    return n
+    return this.points.length
   }
 
   // --- mutation -------------------------------------------------------------
   //
-  // Every mutation reports the union of the point's OLD and NEW influence boxes. That rect is the entire reason dragging a snow point is interactive: rebaking it costs the texels the drag actually changed, and a full 1024^2 rebake per mousemove does not fit in a frame.
+  // An added point reports its influence box, so only those texels rebake.
 
   _box(p) {
     return { minX: p.x - p.radius, minZ: p.z - p.radius, maxX: p.x + p.radius, maxZ: p.z + p.radius }
@@ -84,12 +81,6 @@ export class SnowField {
   _mark(rect) {
     this._dirty = unionRect(this._dirty, rect)
     return rect
-  }
-
-  _at(i) {
-    const p = this.points[i]
-    if (p === undefined || p === null) throw new Error(`SnowField: no point at index ${i}`)
-    return p
   }
 
   // There is no minimum radius and no clamp: any radius > 0 is accepted and evalExact honours it exactly. Note though that the RUNTIME path reads the baked grid, which is TEXEL metres per sample, so a point with a radius under about two texels lands between samples and moves the on-screen snow line by less than the author asked for. That is a resolution limit of the bake, not something to hide by silently rounding the number the author typed up to the grid.
@@ -106,42 +97,6 @@ export class SnowField {
     return i
   }
 
-  movePoint(i, x, z) {
-    if (typeof x !== 'number' || !Number.isFinite(x) || typeof z !== 'number' || !Number.isFinite(z)) {
-      throw new Error(`SnowField.movePoint(${i}): x and z must be finite numbers, got ${x}, ${z}`)
-    }
-    const p = this._at(i)
-    const rect = unionRect(this._box(p), { minX: x - p.radius, minZ: z - p.radius, maxX: x + p.radius, maxZ: z + p.radius })
-    p.x = x
-    p.z = z
-    this._indexDirty = true
-    return this._mark(rect)
-  }
-
-  setPoint(i, patch) {
-    const p = this._at(i)
-    const before = this._box(p)
-    if (patch === null || typeof patch !== 'object') throw new Error(`SnowField.setPoint(${i}): patch must be an object`)
-    if ('delta' in patch) {
-      if (typeof patch.delta !== 'number' || !Number.isFinite(patch.delta)) throw new Error(`SnowField.setPoint(${i}): delta must be a finite number, got ${patch.delta}`)
-      p.delta = patch.delta
-    }
-    if ('radius' in patch) {
-      if (typeof patch.radius !== 'number' || !Number.isFinite(patch.radius) || patch.radius <= 0) throw new Error(`SnowField.setPoint(${i}): radius must be a finite number > 0, got ${patch.radius}`)
-      p.radius = patch.radius
-    }
-    this._indexDirty = true
-    return this._mark(unionRect(before, this._box(p)))
-  }
-
-  removePoint(i) {
-    const p = this._at(i)
-    const rect = this._box(p)
-    this.points[i] = null
-    this._indexDirty = true
-    return this._mark(rect)
-  }
-
   takeDirty() {
     const d = this._dirty
     this._dirty = null
@@ -155,7 +110,6 @@ export class SnowField {
     this.grid.clear()
     for (let i = 0; i < this.points.length; i++) {
       const p = this.points[i]
-      if (p === null) continue
       this.grid.insert(i, p.x - p.radius, p.z - p.radius, p.x + p.radius, p.z + p.radius)
     }
     this._indexDirty = false
@@ -293,12 +247,6 @@ export class SnowField {
   }
 
   toJSON() {
-    const pts = []
-    for (let i = 0; i < this.points.length; i++) {
-      const p = this.points[i]
-      if (p === null) continue
-      pts.push([p.x, p.z, p.delta, p.radius])
-    }
-    return { base: this.base, band: this.band, points: pts }
+    return { base: this.base, band: this.band, points: this.points.map((p) => [p.x, p.z, p.delta, p.radius]) }
   }
 }

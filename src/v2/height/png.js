@@ -202,8 +202,7 @@ export async function decodePng(bytes) {
 
 // --- encode ------------------------------------------------------------------
 //
-// The other direction, and it exists because the terrain brush writes texels
-// back to reference/old-world/height.png. Same constraint as the decoder: three-free,
+// The other direction, for make-heightmap.mjs and Heightmap.toPng. Same constraint as the decoder: three-free,
 // node and browser off one code path, no npm encoder.
 //
 // RGB8 non-interlaced only, which is the rg16 encoding scripts/make-heightmap.mjs
@@ -222,9 +221,8 @@ async function deflate(bytes) {
   if (typeof CompressionStream === 'undefined') {
     throw new Error('png: no deflate available -- not node, and this browser has no CompressionStream')
   }
-  // The browser gives no level control, so a PNG saved from the editor is a few
-  // percent larger than one from make-heightmap.mjs. It decodes identically;
-  // only the byte count differs.
+  // The browser gives no level control, so its files are a few percent larger.
+  // They decode identically.
   const stream = new Response(bytes).body.pipeThrough(new CompressionStream('deflate'))
   return new Uint8Array(await new Response(stream).arrayBuffer())
 }

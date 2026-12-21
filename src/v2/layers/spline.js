@@ -10,7 +10,7 @@
 
 const ALPHA = 0.5
 
-// Coincident control points are legal input from a click-to-place editor (double-click, or a drag that ends where it started) and would put a zero in every knot denominator. Floor the spacing instead: the curve through a doubled point is then a very tight but finite turn, which is what the author sees on screen.
+// Coincident control points are legal input and would put a zero in every knot denominator. Floor the spacing instead: the curve through a doubled point is then a very tight but finite turn.
 const MIN_KNOT = 1e-6
 
 export class Spline {

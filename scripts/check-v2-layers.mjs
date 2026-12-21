@@ -6,14 +6,13 @@
 //
 //   the snow line passes THROUGH its authored points -- the singular kernel is what makes that true, and a kernel that is merely peaked instead of singular looks identical on screen while quietly ignoring what the author typed;
 //   it returns to the global base outside every radius -- the partition-of-unity mask, without which a point's influence never quite ends and the whole world's snow line drifts;
-//   a dirty-rect rebake is bit-identical to a full one -- the thing that makes dragging a point interactive, and the thing that fails silently by leaving a stale patch;
+//   a dirty-rect rebake is bit-identical to a full one -- the thing that fails silently by leaving a stale patch;
 //   the baked bicubic tap is O(1) in the point count -- measured, because it is the performance claim the design rests on;
 //   the spline is centripetal and not uniform -- the fixture here is an S-bend that uniform Catmull-Rom demonstrably self-intersects on, so the check is measuring the thing it claims;
 //   the carve profiles hit their stated numbers -- a river's water sits FREEBOARD under the lowest bank tap, its bed `depth` under that, the carve ends at BANK half-widths, a road surface is on the spline;
 //   a river's level never rises in the flow direction and a mouth placed on another river or a lake meets that water's surface -- the promises that make a tributary one body of water and not two ribbons;
-//   a selection handle survives the removal of another point -- the same rule in both point-holding layers, because the failure is silent: the highlight stays put while the drag edits a different point;
 //   water is water -- waterLevelAt answers for rivers as well as lakes, or every riverbed in the world reads as dry land to whatever asks;
-//   null on the dirty-rect channel means "nothing changed" and never "everything" -- the two consumers read it in opposite directions, so the producer only ever emits the unambiguous one;
+//   null on the dirty-rect channel means "nothing changed" and never "everything";
 //   and >95% of chunks early out of the whole system -- which is what "compact and performance-efficient" reduces to.
 //
 //   node scripts/check-v2-layers.mjs
@@ -190,9 +189,11 @@ export async function run() {
     const bakeMs = performance.now() - t0
     console.log(`        full bake: ${GRID_RES}x${GRID_RES} texels at ${TEXEL} m in ${bakeMs.toFixed(0)} ms`)
 
-    // Dirty-rect rebake vs full rebake, after moving a point. The rect is the union of the point's old and new influence boxes, and outside it the moved point contributes nothing in either configuration -- so bit-identity has to hold over the WHOLE grid, not merely over the rebaked window.
+    // Dirty-rect rebake vs full rebake, after adding a point. Outside its influence box it contributes nothing, so bit-identity has to hold over the WHOLE grid, not merely over the rebaked window.
     const before = field.delta.slice()
-    const rect = field.movePoint(3, field.points[3].x + 0.09 * W, field.points[3].z - 0.06 * W)
+    field.takeDirty()
+    field.addPoint(0.3 * W, -0.2 * W, 40, 0.1 * W)
+    const rect = field.takeDirty()
     field.bakeRect(rect.minX, rect.minZ, rect.maxX, rect.maxZ)
     const partial = field.delta.slice()
 
@@ -793,77 +794,17 @@ export async function run() {
 
   console.log('\npaths: mutation reports a dirty rect')
   {
-    const paths = new PathSet([{ id: 'r1', kind: 'river', depth: 2, pts: [[0, 0, 20], [200, 0, 20], [400, 0, 20]] }])
+    const paths = new PathSet([{ id: 'r1', kind: 'river', depth: 2, pts: [[1000, 0, 20], [1400, 0, 20]] }])
     paths.setTerrain(terrainOf(FLAT_100))
-    const before = paths.carveRivers(200, 300, 100)
-    paths.movePoint('r1', 1, 200, null, 300)
-    const rect = paths.takeDirty()
-    const after = paths.carveRivers(200, 300, 100)
-    check(before === 100 && after < 100, 'moving a control point actually moves the channel', `${before} -> ${after.toFixed(2)}`)
-    check(
-      rect.minX <= 0 && rect.maxX >= 400 && rect.minZ <= 0 && rect.maxZ >= 300,
-      'the dirty rect covers both where the path was and where it now is',
-      `[${rect.minX.toFixed(0)},${rect.minZ.toFixed(0)}]..[${rect.maxX.toFixed(0)},${rect.maxZ.toFixed(0)}]`
-    )
-  }
-
-  console.log('\nhandles survive the removal of another point')
-  {
-    // The failure this guards is silent and destructive: the editor holds an index as a selection handle, a point below it is deleted, and from then on every drag of that "selection" edits a different point while the highlight stays where it was. Both point-holding layers have to answer this the same way -- see livePoints() in paths.js.
-    const paths = new PathSet([
-      { id: 'r1', kind: 'river', depth: 2, pts: [[0, 0, 20], [100, 0], [200, 0], [300, 0, 20]] },
-    ])
-    paths.setTerrain(terrainOf(FLAT_100))
-    const was = paths.pointAt('r1', 3)
-    paths.removePoint('r1', 1)
-    // Caught rather than allowed to propagate: a layer that compacts makes handle 3 out of range and throws, and a thrown error here would abort the run and hide every check below it behind a stack trace.
-    let now = null
-    try {
-      now = paths.pointAt('r1', 3)
-    } catch (e) {
-      now = [NaN, NaN, NaN]
-    }
-    check(
-      now[0] === was[0] && now[1] === was[1],
-      'a path handle held on a LATER point still refers to the same world position after a removal',
-      `handle 3 was [${was[0]},${was[1]}], is [${now[0]},${now[1]}]`
-    )
-    check(paths.pointsOf('r1').length === 3, 'and the curve itself is down to three points', `${paths.pointsOf('r1').length}`)
-    check(paths.handlesOf('r1').join(',') === '0,2,3', 'handlesOf skips the tombstone rather than renumbering', paths.handlesOf('r1').join(','))
-    let threw = ''
-    try {
-      paths.movePoint('r1', 1, 0, null, 0)
-    } catch (e) {
-      threw = e.message
-    }
-    check(/tombstone/.test(threw), 'and addressing the removed handle throws instead of editing a neighbour', threw)
-    check(paths.toJSON('river')[0].pts.length === 3, 'the stored form is compacted -- tombstones are a session device, not a file format', `${paths.toJSON('river')[0].pts.length} pts`)
-
-    // A river's width lives on whichever nodes the author set it on; the last one cannot be cleared, and deleting it hands the width to a neighbour rather than leaving a river with no width.
-    threw = ''
-    try {
-      paths.setWidth('r1', 3, null)
-      paths.setWidth('r1', 0, null)
-    } catch (e) {
-      threw = e.message
-    }
-    check(/only width/.test(threw) && paths.pointAt('r1', 0)[2] === 20, "clearing the river's last width throws and leaves it set", threw)
-    paths.removePoint('r1', 0)
-    check(paths.pointAt('r1', 2)[2] === 20, 'deleting the node carrying the only width hands it to the next live node', `handle 2 width ${paths.pointAt('r1', 2)[2]}`)
-    threw = ''
-    try {
-      paths.movePoint('r1', 2, 200, 5, 0)
-    } catch (e) {
-      threw = e.message
-    }
-    check(/no y/.test(threw), 'a river node refuses a y: its level is solved, not authored', threw)
-
-    // The same promise on the other side, where it was already true.
-    const field = new SnowField(SNOW_FIXTURE)
-    field.addPoint(0, 0, 10, 300)
-    const keep = field.addPoint(400, 0, 20, 300)
-    field.removePoint(0)
-    check(field.points[keep].x === 400, 'a snow handle held on a later point survives a removal too', `#${keep} still at x=${field.points[keep].x}`)
+    const covers = (r) => r !== null && r.minX <= 0 && r.maxX >= 400 && r.minZ <= 0 && r.maxZ >= 300
+    const say = (r) => (r === null ? 'null' : `[${r.minX.toFixed(0)},${r.minZ.toFixed(0)}]..[${r.maxX.toFixed(0)},${r.maxZ.toFixed(0)}]`)
+    paths.takeDirty()
+    paths.addPath({ id: 'r2', kind: 'river', depth: 2, pts: [[0, 0, 20], [200, 300, 20], [400, 0, 20]] })
+    const added = paths.takeDirty()
+    check(paths.carveRivers(200, 300, 100) < 100 && covers(added), 'adding a river cuts its channel and reports its box', say(added))
+    paths.removePath('r2')
+    const removed = paths.takeDirty()
+    check(paths.carveRivers(200, 300, 100) === 100 && covers(removed), 'removing it fills the channel and reports the same box', say(removed))
   }
 
   // --- lakes ------------------------------------------------------------------
@@ -925,7 +866,7 @@ export async function run() {
     }, 'rivers[0].id')
     bad((d) => { d.v = 2 }, 'v')
 
-    // Round trip: a document that goes through Layers and back out must be the same document, or the editor's save button silently loses whatever serialize forgot. Layers has no terrain of its own; the river is stored, not baked, until one is attached, and serialize never needs the bake.
+    // Round trip: a document that goes through Layers and back out must be the same document, or a worker is handed a world missing whatever serialize forgot. Layers has no terrain of its own; the river is stored, not baked, until one is attached, and serialize never needs the bake.
     const world = new Layers(defaultDoc())
     world.paths.setTerrain(terrainOf(FLAT_100))
     world.addSnowPoint(1200, -800, 35, 600)
@@ -943,7 +884,7 @@ export async function run() {
     check(Array.isArray(json.snow.points[0]) && typeof json.snow.points[0][0] === 'number', 'snow points serialise as arrays of numbers')
     check(json.rivers[0].pts[0].length === 3 && json.rivers[0].pts[1].length === 2, 'river nodes serialise as [x, z, width] with a width and [x, z] without', JSON.stringify(json.rivers[0].pts))
 
-    // Ids never come back: deleting r1 and adding a river must not produce a second r1, or two objects share an undo history.
+    // Ids never come back: deleting r1 and adding a river must not produce a second r1.
     world.removePath('r1')
     const river2 = world.addPath({ kind: 'river', depth: 2, pts: [[0, 0, 20], [100, 0, 20]] })
     check(river2.id === 'r2', 'a freed id is never reissued', `${river2.id}`)
@@ -967,7 +908,7 @@ export async function run() {
     check(Math.abs(world.snowLineAt(0, 0) - base - 40) < 0.5, 'the facade sees the snow edit through the baked grid', `base + ${(world.snowLineAt(0, 0) - base).toFixed(2)} m`)
     check(world.snowLineAt(0.9 * W, 0.9 * W) === base, 'and the far side of the world is still exactly at the base', `${world.snowLineAt(0.9 * W, 0.9 * W)} vs ${base}`)
 
-    // What null MEANS on this channel. TerrainV2.setLayers reads a null rect as "the document was replaced, rebuild every chunk"; Editor._flushDirty reads it as "nothing to do" and drops it. Both readings cannot be right, so the producer never emits null for anything but "nothing changed" and says "everything" with a full-world rect that both consumers read the same way.
+    // null on this channel means nothing changed; "everything" is a full-world rect.
     const e1 = world.epoch
     const noop = world.setSnowBase(world.snow.base)
     check(noop === null && world.epoch === e1, 'a no-op edit changes nothing, bumps no epoch and asks for no rebuild', `epoch ${e1} -> ${world.epoch}`)
@@ -1024,11 +965,6 @@ export async function run() {
     }
     check(world.waterLevelAt(600, 0) === 98, 'waterLevelAt reports the lake surface')
 
-    // Sculpting the ground under a river re-solves it through the facade, and the region it hands back is what the streamer remeshes. Ground nowhere near a river reports nothing.
-    check(world.terrainChanged({ minX: 2000, minZ: 2000, maxX: 2100, maxZ: 2100 }) === null, 'a terrain edit that no river can see asks for no rebuild')
-    const e2 = world.epoch
-    const moved = world.terrainChanged({ minX: -50, minZ: -50, maxX: 50, maxZ: 50 })
-    check(moved !== null && moved.minX <= -300 && moved.maxX >= 300 && world.epoch === e2 + 1, 'a terrain edit under a river re-bakes it and reports its whole box', moved === null ? 'null' : `[${moved.minX.toFixed(0)},${moved.minZ.toFixed(0)}]..[${moved.maxX.toFixed(0)},${moved.maxZ.toFixed(0)}]`)
   }
 
   console.log('\nwater level: rivers are water too')

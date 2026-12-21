@@ -69,7 +69,7 @@ export function castleWindows(lay) {
 }
 
 /** The rooms' light: `at(p, n)` [fill, torch, window] at raw interior point p on a face of unit normal n (null: lit from all round),
- * and `split(p, n)` the cell a face centred there is cut into to carry it: 0 for a face no room sees, or one under a ceiling. */
+ * `body(p)` the same for a body at p, not remembered, and `split(p, n)` the cell a face centred there is cut into to carry it: 0 for a face no room sees, or one under a ceiling. */
 export function interiorLight(lay) {
   const { chambers } = roomPlan(lay), wins = castleWindows(lay), T = BAKE.torch, Wn = BAKE.win
   const flames = propFlames(roomProps(lay))
@@ -168,5 +168,5 @@ export function interiorLight(lay) {
     if (!q || (n[1] > 0.5 && p[1] > q.c.k * SH + SH - 0.35)) return 0
     return n[1] < -0.5 ? BAKE.cell * 2 : BAKE.cell
   }
-  return { at, split }
+  return { at, body: (p) => bake(p, null), split }
 }

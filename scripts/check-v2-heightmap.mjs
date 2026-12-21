@@ -300,10 +300,8 @@ export async function run() {
   const hm = await Heightmap.read({ path: PNG_PATH, metaPath: JSON_PATH })
 
   // A SCULPTED WORLD IS NOT THE SOURCE IMAGE ANY MORE, and most of this section
-  // asserts that it is. The v2 terrain brush writes texels straight into
-  // height.png and the /__height endpoint stamps `sculpted` into the meta, so
-  // once one stroke is saved every comparison against a fresh bake is measuring
-  // the sculpt rather than the importer.
+  // asserts that it is. `sculpted` in the meta says texels were edited by hand, so
+  // every comparison against a fresh bake measures the sculpt, not the importer.
   //
   // Those comparisons become MEASUREMENTS -- still computed, still printed, and
   // now readable as "how far has this world been moved from its import" --

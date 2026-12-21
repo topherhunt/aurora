@@ -43,8 +43,7 @@
 // where it is not. Both directions of the transform live in this file because
 // they belong to the WIDGET, not to the aurora.
 //
-// A MISSING STAT PRINTS `??`, NOT `0`, in the warn colour. Same rule as
-// src/v2/ui/panel.js: a plausible zero reads as a measurement, and "0 draw
+// A MISSING STAT PRINTS `??`, NOT `0`, in the warn colour: a plausible zero reads as a measurement, and "0 draw
 // calls" is a sentence about the renderer, not about the wiring. The key list
 // is never hardcoded -- setStats iterates whatever it is handed -- so a new
 // stat costs the host one property and this file nothing.

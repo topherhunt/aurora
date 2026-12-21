@@ -4,7 +4,7 @@
 // Three-free and node-runnable, like everything under src/v2/height/.
 //
 // WHY THIS FILE EXISTS AS A FILE. The composed height field is evaluated in
-// THREE places at once: the main thread (player collision, editor raycast, prop
+// THREE places at once: the main thread (player collision, picking, prop
 // scatter) and each terrain worker (the mesher). They do not share memory. If a
 // knob reaches one and not the others, nothing throws -- the ground she is drawn
 // standing on and the ground she collides with become two different surfaces and
@@ -24,21 +24,18 @@
 // knob in the same sense: one is the repose angle the erosion pass relaxes
 // toward, the other the fraction the jagged stack's lattice may deviate by, and
 // each is meaningless and never read while its parent is 0. Both carry `needs`
-// so the HUD can grey them out and the gate can skip them in the all-off
+// so the gate can skip them in the all-off
 // assertion.
 // ---------------------------------------------------------------------------
 
 /**
- * The knob table. The HUD builds itself from this, the validator clamps from
- * this, and the gate iterates it -- so adding a knob is one entry here and a
- * branch in the field, and it cannot be added to the panel and forgotten in the
- * transport.
+ * The knob table. The validator clamps from this and the gate iterates it, so
+ * adding a knob is one entry here and a branch in the field.
  *
  *   off   the value that means "this term does nothing"
- *   on    what the HUD's toggle button sets when you switch it on. Chosen to be
- *         clearly visible rather than tasteful: this is an ablation tool, and a
- *         knob whose ON state you have to squint at teaches nothing.
- *   step  one scrub tick in the HUD (see Panel._attachScrub)
+ *   on    the value a gate or an A/B switches it on at, chosen to be clearly
+ *         visible rather than tasteful
+ *   step  the finest change worth making
  */
 export const RELIEF_KNOBS = Object.freeze([
   {
@@ -306,8 +303,8 @@ export const RELIEF_DEFAULTS = Object.freeze(Object.fromEntries(RELIEF_KNOBS.map
 export const RELIEF_SHIPPED = Object.freeze({ ...RELIEF_DEFAULTS, jagged: 1, bump: 0.25 })
 
 /**
- * Validate and clamp a relief object from anywhere -- the HUD, localStorage, a
- * postMessage. Returns a fresh frozen object with EVERY key present.
+ * Validate and clamp a relief object from anywhere, a
+ * postMessage included. Returns a fresh frozen object with EVERY key present.
  *
  * Unknown keys THROW rather than being dropped. A relief that arrived over
  * postMessage with a misspelled key would otherwise be a knob that silently does
@@ -339,7 +336,7 @@ export function reliefIsOff(relief) {
   return RELIEF_KNOBS.every((k) => k.needs !== undefined || relief[k.key] === k.off)
 }
 
-/** Value equality over the knob set, so a HUD tick that changes nothing does not remesh the world. */
+/** Value equality over the knob set, so setting what is already set does not remesh the world. */
 export function sameRelief(a, b) {
   return RELIEF_KNOBS.every((k) => a[k.key] === b[k.key])
 }

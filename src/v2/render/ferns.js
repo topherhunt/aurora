@@ -624,7 +624,7 @@ export class Ferns {
     // drawing as a card. Meaningless unless tierAt is a mesh ring.
     this.slotAt = new Int32Array(this.maxInstances).fill(-1)
     // Every fern in the bed IS variant 0, because there is one variant. The
-    // array is still here because edit/pick.js's readout reads a variant index
+    // array is still here because pick.js's readout reads a variant index
     // per instance through `idKey` and throws if the system has none -- and
     // zero is the true answer, not a placeholder for one.
     this.variantAt = new Uint8Array(this.maxInstances)

@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Aurora -- talking to people</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="/src/models.css" />
+    <link rel="stylesheet" href="/src/talk-lab.css" />
+  </head>
+  <body>
+    <div class="bar">
+      <span class="crumb">Talking to people</span>
+      <button class="qa-again" title="The same scene from the top, in other words">Same again</button>
+      <button class="qa-curtain" title="Why each line was said, what each reply will do, and what they think of you">Behind the curtain</button>
+      <span class="dim grow qa-status"></span>
+      <button class="qa-comments-open">Comments <span class="qa-comment-count">0</span></button>
+    </div>
+    <div class="lab">
+      <aside>
+        <div class="scenarios qa-scenarios"></div>
+        <details class="pickers qa-pickers"><summary>Change the scene</summary><div class="fields qa-fields"></div></details>
+      </aside>
+      <main>
+        <div class="where qa-where"></div>
+        <div class="log qa-log"></div>
+        <div class="choices qa-choices"></div>
+        <div class="after qa-after"></div>
+        <div class="curtain qa-curtain-panel" hidden></div>
+      </main>
+    </div>
+    <dialog class="qa-comments">
+      <div class="row"><b>Comments</b><span class="grow"></span><button class="qa-copy">Copy all</button><button class="qa-comments-close">Close</button></div>
+      <div class="qa-comments-list"></div>
+    </dialog>
+    <script type="module" src="/src/talk-lab.js"></script>
+  </body>
+</html>

@@ -3,7 +3,7 @@
 //
 // Three-free.
 //
-// A river node is an XZ the author wants the water to pass through; how it gets from one node to the next is decided here, by an A* over the coarse heightmap's texels. The cost prefers descending, hates climbing and leans toward low ground, which is what makes a two-node river placed from a mountain valley to a trunk river find the valley floor instead of cutting straight across the ridge between them. The route follows the terrain, so sculpting the terrain under it moves it -- see invalidateRoutes.
+// A river node is an XZ the author wants the water to pass through; how it gets from one node to the next is decided here, by an A* over the coarse heightmap's texels. The cost prefers descending, hates climbing and leans toward low ground, which is what makes a two-node river placed from a mountain valley to a trunk river find the valley floor instead of cutting straight across the ridge between them.
 //
 // The output is an XZ polyline at ROUTE_SPACING that starts and ends exactly on the nodes; PathSet threads a centripetal Catmull-Rom through it and solves the water level along the result (paths.js). Only the COARSE field steers the route: the fractal detail is metres wide and the channel is carved through it anyway.
 // ---------------------------------------------------------------------------
@@ -28,7 +28,7 @@ const PAD_MAX = 1200
 
 const SQRT2 = Math.SQRT2
 
-// Routes are cached per coarse field buffer, keyed by the leg's endpoints, and dropped when a sculpt touches their search box. Keyed on the Float32Array rather than on the Heightmap: V2Height wraps one buffer in several Heightmap objects (view(), the crease reattach) and every one of them is the same terrain, while an eroded rebuild is a new buffer and genuinely new terrain. A WeakMap so a dropped buffer takes its routes with it.
+// Routes are cached per coarse field buffer, keyed by the leg's endpoints. Keyed on the Float32Array rather than on the Heightmap: V2Height wraps one buffer in several Heightmap objects (view(), the crease reattach) and every one of them is the same terrain, while an eroded rebuild is a new buffer and genuinely new terrain. A WeakMap so a dropped buffer takes its routes with it.
 const CACHE = new WeakMap()
 
 function legKey(ax, az, bx, bz) {
@@ -42,17 +42,6 @@ function cacheFor(field) {
     CACHE.set(field, m)
   }
   return m
-}
-
-// Drop every cached route whose search box overlaps a rect of the world that just changed. Called from PathSet.terrainChanged on the main thread and in every worker, each against its own copy of the field.
-export function invalidateRoutes(field, rect) {
-  const m = CACHE.get(field)
-  if (m === undefined) return
-  for (const [k, entry] of m) {
-    const b = entry.box
-    if (b.maxX < rect.minX || b.minX > rect.maxX || b.maxZ < rect.minZ || b.minZ > rect.maxZ) continue
-    m.delete(k)
-  }
 }
 
 // Binary min-heap over (f, index) pairs, kept in two parallel typed arrays. The search touches tens of thousands of cells on a long leg and an array-of-objects heap allocates once per push.
@@ -110,7 +99,7 @@ export class Heap {
 /**
  * Route one leg from (ax, az) to (bx, bz) over `coarse` -- any object with `field`, `width`, `height` and `texelSize` registered as Heightmap is (texel 0 on the -X/-Z world corner).
  *
- * Returns { pts: Float64Array of (x, z) pairs from A to B inclusive, box: the search rect }. `pts` always has at least the two endpoints.
+ * Returns a Float64Array of (x, z) pairs from A to B inclusive, always at least the two endpoints.
  */
 export function routeLeg(coarse, ax, az, bx, bz) {
   for (const [name, v] of [['ax', ax], ['az', az], ['bx', bx], ['bz', bz]]) {
@@ -271,7 +260,6 @@ export function routeLeg(coarse, ax, az, bx, bz) {
     pts = Float64Array.from(out)
   }
 
-  const entry = { pts, box }
-  cache.set(key, entry)
-  return entry
+  cache.set(key, pts)
+  return pts
 }

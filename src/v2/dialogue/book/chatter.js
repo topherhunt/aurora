@@ -1,0 +1,74 @@
+// People talking to each other. A scene is one subject: `open` (the first speaker), an `answer` by the other's temper, a `more` from the first, and a `last` word. Any opening goes with any answer and any detail
+// of the same subject, so write each to stand after all of them. {a} and {b} are the two; {x} the neighbour a scene is about; {traveller} is you. `notWith` are roles a subject can't be raised by or to.
+
+export const SUBJECTS = {
+  you: {
+    title: 'You, and what you did', needs: 'gossip', cues: [],
+    real: { file: 'src/v2/dialogue/chatter.js', what: 'something you really said to somebody here' },
+    open: ["You know that traveller? The one who {did}?", "Did you hear about the traveller? They {did}.", "So there's this traveller, and they {did}."],
+    answer: {
+      bad: { proud: ["And nobody said anything? I would have. In full sentences."], gruff: ["Did they. Hm. Tell them to come and say it to me."], shy: ["That's horrible. I'm going to stay indoors until they've gone."], boastful: ["They'd not try that with me. I'd have had an answer ready. I've several."], kind: ["Oh, no. Perhaps they were tired? People say things when they're tired."], jolly: ["They never! To {me}? Oh, that's terrible. Tell me again."] },
+      good: { proud: ["Did they, now. I'd begun to think we only got the other sort."], gruff: ["Hm. Good for them."], shy: ["Oh. That's nice. Maybe I could talk to them. Maybe."], boastful: ["They remind me of me. When I was younger, and slightly less good."], kind: ["There, you see? There are still decent people on the road."], jolly: ["Well! Somebody buy that person a drink! Not me. Somebody."] },
+    },
+    more: {
+      bad: ["{me} is still going on about it. I would be, too.", "{me} says one more word like that, and it's no good coming round with a sad face.", "I saw {me} after. You don't want to see {me} after."],
+      good: ["{me} has told everyone. Twice, in my case.", "{me} was smiling. I had to look again to be sure.", "{me} says they can come back any time they like."],
+    },
+    last: { bad: ["If they want to put it right, they'd better go and say so.", "Well, they've had their one. We'll see."], good: ["I'll say good day to them, if I see them.", "Let's hope it lasts."] },
+  },
+  tree: {
+    title: 'The Yule tree', real: { file: 'src/v2/talk/yule.js', what: 'the tree as it stands today' }, byWorld: (w) => w.tree,
+    open: {
+      none: ["Another day, and no Yule tree.", "I keep walking round the place where the tree should be."],
+      bare: ["Well, we have a tree. We have a stick with needles on, anyway.", "Have you looked at the tree? There's nothing on it."],
+      grand: ["I went to look at the tree again last night.", "Have you seen the tree with the candles lit?"],
+    },
+    answer: {
+      none: { proud: ["We should have settled it weeks ago. I said so. I have it written down."], gruff: ["Someone needs to go and cut one."], shy: ["I miss it. It's strange. You wouldn't think you could miss a tree."], boastful: ["I'd carry one down on my shoulder. It's only my shoulder that's stopping me."], kind: ["I'd so hoped we'd have one this year."], jolly: ["We could all stand in a heap and hold candles!"] },
+      bare: { proud: ["It lets us down. I can see it from my own door."], gruff: ["It's a tree. It's got what trees have."], shy: ["I think it's lovely anyway. A bit cold."], boastful: ["If I had a gem to spare, I'd hang it at the very top. I've the reach."], kind: ["Give people time. Everyone will bring something."], jolly: ["I hung my hat on it! Then I needed my hat."] },
+      grand: { proud: ["I'll admit it. It's very well done."], gruff: ["Good tree."], shy: ["I cried a little. Don't tell anyone."], boastful: ["They'll be able to see it from {next}. They'll think we're on fire."], kind: ["Everyone's faces, all lit up. That's the part I like."], jolly: ["I sang to it! It didn't leave! That's better than I get at the inn!"] },
+    },
+    more: {
+      none: ["It takes a sleigh to bring it home, and the yetis build those. You need a gem before one will so much as look at you.", "It takes three people to stand it up. Three! We couldn't get three people to agree on soup."],
+      bare: ["The leafkin make baubles. For a gem, mind. Nobody here can make one that doesn't fall apart.", "Candles would do it. Beeswax. But you'd have to get the bees out first, and that takes a torch."],
+      grand: ["Somebody hung a gem on it, and nobody's stolen it. That's Yule for you.", "And it hasn't burned down. I had a bet on that, and I'm glad I lost."],
+    },
+    last: { none: ["Somebody will do it.", "Let's hope somebody braver than us comes through town."], bare: ["I'll see what I've got at home.", "Somebody ought to start. Then everyone will."], grand: ["Best Yule we've had.", "I'm going past again tonight. See you there."] },
+  },
+  missing: {
+    title: 'The missing child', when: (w) => w.missing, notWith: ['parent'], real: { file: 'src/v2/talk/quests.js', what: 'the child who is really gone, and where he was going' },
+    open: ["{child} still isn't home.", "Have you heard? {parent}'s boy didn't come back."],
+    answer: { proud: ["I've been out to look. I called until I had no voice. Nothing."], gruff: ["I know. I went as far as the cliff. It's dark in there."], shy: ["I keep thinking I hear him. Then it's only the wind."], boastful: ["I said I'd find him. I say a lot of things. I want this one to be true."], kind: ["Oh, that poor boy. And poor {parent}. Has anyone sat with him?"], jolly: ["Don't. I can't make it funny. I've tried, and I can't."] },
+    more: ["He was going to the cave, {cave.dir} of here. He told {parent} he'd find a gem for Yule.", "He went off {cave.dir}, toward the cave, with that stick of his."],
+    last: ["Somebody has to go in there with a light.", "If anyone goes, they should take chalk. It forks."],
+  },
+  dragon: {
+    title: 'The dragon that came down', when: (w) => w.dragon, real: { file: 'src/v2/render/dragons.js', what: 'a dragon that really came down near town' },
+    open: ["I'm still finding ash in my hair.", "Did you see where it landed? The dragon?"],
+    answer: { proud: ["I saw it from indoors. It looked quite as large from there."], gruff: ["Saw it. Shut the door. It went away."], shy: ["I was under the bed. I might go back there."], boastful: ["I looked it right in the eye. Then I looked it in the other eye, from further off."], kind: ["Is everyone all right? I've been round to every door."], jolly: ["I've never seen {x} run like that! I was behind {x.him}! I was behind everyone!"] },
+    more: ["They nest in twos. So if that was one, there's one still up there on the egg.", "{smith} says a sword would do it. I notice {smith.he} was indoors, with all the swords."],
+    last: ["If it comes back, I'm running first.", "Keep your boots by the door, that's all I say."],
+  },
+  fox: {
+    title: "The farmer's fox", notWith: ['farmer'], real: { file: 'src/v2/render/wildlife.js', what: 'red foxes take fish from your hand', build: 'one marked fox that comes to the farm fence each evening' },
+    open: ["{farmer} is feeding that fox again.", "I said good evening to a fox last night. {farmer}'s one. It seemed rude not to."],
+    answer: { proud: ["He sat straighter than anyone at the inn. I noticed that."], gruff: ["It's a good fox."], shy: ["He let me sit next to him. I didn't breathe the whole time."], boastful: ["He bowed to me. They can tell."], kind: ["I'm glad she has him. And I'm glad he has her."], jolly: ["He's the only one in {town} who says grace!"] },
+    more: ["She holds the fish out, and he waits until she nods. He waits! I've sat at table with worse.", "Anyone can do it, she says. Hold out a fish, keep still, and don't grab."],
+    last: ["I'd like a fox.", "He'll be running for jarl next."],
+  },
+  neighbour: {
+    title: 'A neighbour', neighbour: true, real: { file: 'src/v2/dialogue/book/topics.js', what: "how that person really takes things, by their temperament" },
+    // The opening and the detail are by {x}'s temper, so what is overheard is true and useful.
+    open: {
+      proud: ["Somebody told {x} {x.his} work was 'nice'. Just 'nice'.", "I made a joke about {x}'s work today. A small one."], gruff: ["I told {x} {x.he} was looking well. You'd have thought I'd stolen something.", "I said good morning to {x}. {x.He} said 'What for?'"],
+      shy: ["I raised my voice near {x}. I wasn't even cross.", "Somebody teased {x} yesterday. I had to go and knock on the door."], boastful: ["{x} told me a story last night. I said 'that never happened'.", "Somebody told a better story than {x}'s. While {x.he} was in the room."],
+      kind: ["Somebody told {x} that other people's troubles weren't {x.his} business.", "I told {x} I was fine. {x.He} knew I wasn't."], jolly: ["Somebody explained {x}'s joke. Out loud. To everyone.", "Somebody told {x} to be serious for once."],
+    },
+    answer: { proud: ["Well, that was foolish."], gruff: ["Your own fault."], shy: ["Oh no. Oh, I couldn't have watched."], boastful: ["I'd have handled it better. But go on."], kind: ["Oh dear. How did {x} take it?"], jolly: ["You're alive, though! That's something!"] },
+    more: {
+      proud: ["You have to be exact with {x}. Ask how it's done. Then you get a whole afternoon, and you learn something."], gruff: ["You just say what you want, with {x}. Nothing on top. Then {x.he}'s the best there is."], shy: ["You have to wait, with {x}. Don't push. It's worth it when {x.he} does talk."],
+      boastful: ["All you say to {x} is 'and then what happened?' I don't know why I ever say anything else."], kind: ["Just tell {x} the truth. {x.He}'d rather have that than a present."], jolly: ["You have to join in, with {x}. It costs you nothing."],
+    },
+    last: ["I'll remember that.", "You'd think we'd have learned by now."],
+  },
+}

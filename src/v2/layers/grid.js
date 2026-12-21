@@ -27,7 +27,7 @@ export class UniformGrid {
     this._boxOf = new Map()
     this._boxes = []
 
-    // Stamp-based de-duplication for queryBox. A Set allocated per call would be the single largest allocator in the editor's picking path; a Map of id -> stamp is allocated once and reused forever.
+    // Stamp-based de-duplication for queryBox. A Set allocated per call would be the single largest allocator on that path; a Map of id -> stamp is allocated once and reused forever.
     this._seen = new Map()
     this._stamp = 0
   }

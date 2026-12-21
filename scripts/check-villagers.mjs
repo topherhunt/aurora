@@ -43,8 +43,7 @@ import { CARRIERS, CARRY_MAX } from '../src/v2/hands.js'
 import { rollInterior } from '../src/v2/rooms/interior.js'
 import { COWER_WHIMPER_S, PICK, Residents } from '../src/v2/render/residents.js'
 import { mulberry32 } from '../src/sim/mathx.js'
-import { houseUniforms } from '../src/v2/render/interior.js'
-import { TORCHES } from '../src/lighting.js'
+import { makeSettledMaterial } from '../src/v2/render/puppet.js'
 import { PEER, STARTLE_S } from '../src/v2/render/leafkin.js'
 import { readGlb } from '../tools/creatures/apply-rig-edit.mjs'
 import { GEN_PROPS_DIR, readShippedAsset } from './lib/gen-prop-node.mjs'
@@ -1013,17 +1012,16 @@ console.log('\nat home')
 {
   const room = rollInterior({ seed: spec.seed, index: 0, height: 5 })
   const sitY = make().sitY
-  const view = { uniforms: houseUniforms({ value: Array.from({ length: TORCHES }, () => new THREE.Vector4()) }) }
   const at = (trusts) => {
     const hands = fakeHands()
     // No carrier free, so a feast never asks the stand-in for the fist it lacks.
     hands.carriers = CARRIERS
-    const res = new Residents(new THREE.Scene(), room, { asset: makeAsset(), sitY, who: [{ id: 3, size: 1, pace: 1, feast: false }], seed: spec.seed, ox: 0, oy: 0, oz: 0, hands, mushrooms: { record: () => ({ kind: 'mushroom' }) } })
+    const res = new Residents(new THREE.Scene(), room, { asset: makeAsset(), plain: makeSettledMaterial('villagers'), patch: () => {}, sitY, who: [{ id: 3, size: 1, pace: 1, feast: false }], seed: spec.seed, ox: 0, oy: 0, oz: 0, hands, mushrooms: { record: () => ({ kind: 'mushroom' }) } })
     return { res, hands, trusts, feet: { x: 400, y: 0, z: 400 }, lures: [], heard: [], whimpers: [], t: 0, clips: new Set() }
   }
   const run = (h, s) => {
     for (let i = 0; i < s * 60; i++) {
-      h.res.update(1 / 60, view, h.feet, h.lures, h.trusts)
+      h.res.update(1 / 60, () => {}, h.feet, h.lures, h.trusts)
       h.t += 1 / 60
       for (const v of h.res.voices([])) { h.heard.push(v.sound); if (v.sound === 'leafkinWhimper') h.whimpers.push(h.t) }
       for (const r of h.res.all) h.clips.add(r.clip)
@@ -1045,7 +1043,7 @@ console.log('\nat home')
     const out = fond.res.all.find((o) => o.id === 3), states = []
     for (let i = 0; i < 60 * 60 && fond.res.all.includes(out); i++) {
       fond.res.sync(new Map())
-      fond.res.update(1 / 60, view, fond.feet, fond.lures, fond.trusts)
+      fond.res.update(1 / 60, () => {}, fond.feet, fond.lures, fond.trusts)
       if (states.at(-1) !== out.state) states.push(out.state)
     }
     fond.res.sync(new Map([[3, { size: 1, pace: 1, feast: false }]]))
@@ -1105,14 +1103,13 @@ checkChide()
 // --- talk at home (conversations.js through Residents' talkers/hold/approach/release) ---
 {
   const room = rollInterior({ seed: spec.seed, index: 0, height: 5 })
-  const view = { uniforms: houseUniforms({ value: Array.from({ length: TORCHES }, () => new THREE.Vector4()) }) }
   const hands = fakeHands()
   hands.carriers = CARRIERS
-  const res = new Residents(new THREE.Scene(), room, { asset: makeAsset(), sitY: make().sitY, who: [{ id: 3, size: 1, pace: 1, feast: false }], seed: spec.seed, ox: 0, oy: 0, oz: 0, hands, mushrooms: { record: () => ({ kind: 'mushroom' }) } })
+  const res = new Residents(new THREE.Scene(), room, { asset: makeAsset(), plain: makeSettledMaterial('villagers'), patch: () => {}, sitY: make().sitY, who: [{ id: 3, size: 1, pace: 1, feast: false }], seed: spec.seed, ox: 0, oy: 0, oz: 0, hands, mushrooms: { record: () => ({ kind: 'mushroom' }) } })
   const trusts = () => true
   let feet = { x: 400, y: 0, z: 400 }
   const clips = new Set()
-  const run = (s) => { for (let i = 0; i < s * 60; i++) { res.update(1 / 60, view, feet, [], trusts); res.voices([]); for (const o of res.all) clips.add(o.clip) } }
+  const run = (s) => { for (let i = 0; i < s * 60; i++) { res.update(1 / 60, () => {}, feet, [], trusts); res.voices([]); for (const o of res.all) clips.add(o.clip) } }
   run(1)
   const r = res.all.find((o) => o.id === 3)
   const across = Math.atan2(-r.x, -r.z), R = room.R - 0.4

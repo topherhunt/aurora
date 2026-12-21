@@ -1,7 +1,6 @@
 import { Heightmap } from '../height/heightmap.js'
 import { V2Height } from '../height/field.js'
 import { Layers } from '../layers/layers.js'
-import { rectToWorld } from '../height/sculpt.js'
 import { buildChunkV2 } from './chunk-mesh-v2.js'
 import { BiomeField } from '../layers/biome.js'
 import { GroundTint } from '../layers/ground.js'
@@ -21,38 +20,35 @@ import { WindowHeights } from '../../v4/window.js'
 // THE PROTOCOL. Fixed by the renderer side; terrain-v2.js codes against it too.
 //
 //   main -> worker   { type: 'init',   heightmap: { width, height, data, meta }, doc, relief, fine, tiles, window, epoch }
-//                    { type: 'layers', doc, epoch }
 //                    { type: 'relief', relief, epoch }
-//                    { type: 'height', rect, data, epoch }
 //                    { type: 'tile',   key, data, epoch }
 //                    { type: 'untile', key }
 //                    { type: 'chunk',  key, epoch, ox, oz, size, res, cam, tin }   tin: a baked tile's packed points, or null
 //   worker -> main   { type: 'ready' }
-//                    { type: 'layered',  epoch, bakeMs }
 //                    { type: 'relieved', epoch, ms }
 //                    { type: 'chunk',    key, epoch, positions, normals, colors, indices, minY, maxY, skirtDepth, tin, ms }
 //
-// `height`, `tile` and `untile` have no reply. Messages from one port arrive in
-// order, so a chunk request posted after a patch, or after a tile, is meshed against
+// `tile` and `untile` have no reply. Messages from one port arrive in
+// order, so a chunk request posted after a tile is meshed against
 // the field as it then stands by construction, and there is nothing for the main
 // thread to wait on.
 //
 // WHY `relief` IS ON THE WIRE AT ALL, when the seed deliberately is not (see
 // onInit, and WORLD_SEED in height/field.js). The seed can be a shared module
-// constant because it never changes; the relief knobs are live and authored, so
+// constant because it never changes; the relief knobs are per world and can move, so
 // there is nothing for both sides to default to. The composed field is evaluated
 // in THREE places that do not share memory -- the main thread does player
-// collision, the editor raycast and the prop scatter, and each worker meshes --
+// collision, picking and the prop scatter, and each worker meshes --
 // so a relief that reaches the mesher and not the main thread makes the ground
 // she is DRAWN standing on and the ground she COLLIDES with two different
 // surfaces, and she hovers or sinks with nothing thrown anywhere. That is why it
-// travels on the same footing as the layers document, through the same epoch,
-// rather than being read out of a global on whichever thread happens to look.
+// travels through the epoch rather than being read out of a global on whichever
+// thread happens to look.
 //
-// `epoch` is the whole concurrency story. A chunk is meshed against whichever
-// document the worker holds, and the reply carries the epoch it was built from,
-// so terrain-v2.js can drop a mesh that arrived after the author moved the river
-// it was cut around. The worker never reorders and never queues: it answers in
+// `epoch` is the whole concurrency story. A chunk is meshed against whatever
+// ground the worker holds, and the reply carries the epoch it was built from, so
+// terrain-v2.js can drop a mesh that arrived after a tile or the relief changed
+// under it. The worker never reorders and never queues: it answers in
 // arrival order and lets the epoch sort out what is stale.
 // ---------------------------------------------------------------------------
 
@@ -96,7 +92,7 @@ function onInit(msg) {
   // cannot drift apart. See WORLD_SEED in height/field.js.
   //
   // `relief` is the mirror case and takes the opposite route for the same
-  // reason. It is authored and it moves, so there is no constant either side
+  // reason. It differs by world and it can move, so there is no constant either side
   // could default to, and the only way this field and the main thread's stay the
   // same surface is for the value to arrive here from the one place that owns
   // it. Passed straight through rather than defaulted: normalizeRelief throws on
@@ -121,12 +117,9 @@ function onInit(msg) {
 // Layers.deserialize does NOT bake the snow grid -- SnowField bakes lazily, on
 // the first deltaAt. Left alone that puts a full GRID_RES^2 bake inside whichever
 // chunk happens to ask first, which is both a mystery spike in the per-chunk
-// timings and a stall on the wrong side of the ready message. Bake it here, where
-// it can be measured and reported.
+// timings and a stall on the wrong side of the ready message.
 function bakeSnow() {
-  const t0 = performance.now()
   layers.snow.bake()
-  return performance.now() - t0
 }
 
 self.onmessage = (e) => {
@@ -137,28 +130,9 @@ self.onmessage = (e) => {
     return
   }
 
-  if (msg.type === 'layers') {
-    if (!field) throw new Error('v2 terrain worker got a layers message before init')
-    // A FRESH deserialize rather than a mutation. The document is the authored
-    // truth and the baked structures are derived from it; rebuilding from the
-    // document is the only way to be sure a deleted element left nothing behind
-    // in a spatial index. §18's two-representation rule, enforced by throwing the
-    // old object away.
-    const t0 = performance.now()
-    layers = Layers.deserialize(msg.doc)
-    bakeSnow()
-    // setLayers, not `field.layers =`: the fast-path cache is keyed on the
-    // epoch and a fresh document restarts at 0. See V2Height.setLayers.
-    field.setLayers(layers)
-    const bakeMs = performance.now() - t0
-    self.postMessage({ type: 'layered', epoch: msg.epoch, bakeMs })
-    return
-  }
-
   if (msg.type === 'relief') {
     if (!field) throw new Error('v2 terrain worker got a relief message before init')
-    // Unlike 'layers' there is nothing to deserialize and nothing to rebake here:
-    // the knobs are a plain validated object and V2Height.setRelief does the
+    // Nothing to deserialize and nothing to rebake here: the knobs are a plain validated object and V2Height.setRelief does the
     // whole rebuild internally, in the same order the constructor used, so a knob
     // cannot behave differently depending on whether it was on at boot.
     //
@@ -168,7 +142,7 @@ self.onmessage = (e) => {
     // -- and it blocks this worker, so every chunk request queued behind it waits
     // it out. The main thread is doing the identical rebuild on its own copy of
     // the field at the same time, so the wall-clock is one rebuild rather than
-    // three, and `ms` is what lets the panel say that out loud rather than
+    // three, and `ms` is what lets a caller say that out loud rather than
     // leaving a quarter-second of stalled streaming looking like a hang.
     const t0 = performance.now()
     field.setRelief(msg.relief)
@@ -181,51 +155,6 @@ self.onmessage = (e) => {
     return
   }
 
-  if (msg.type === 'height') {
-    if (!field) throw new Error('v2 terrain worker got a height patch before init')
-    // The one edit that writes the IMPORT rather than the document, so unlike
-    // 'layers' there is nothing to deserialize and nothing to rebuild: the texels
-    // are the truth and Heightmap.patch stamps them in place.
-    //
-    // TWO DERIVED THINGS ARE DELIBERATELY NOT REFRESHED HERE.
-    //
-    // field.bands is the altitude ramp, a set of percentiles over all 1024^2
-    // texels. A stroke moves a few hundred of them, which cannot move a
-    // percentile -- and clearing it would recompute the histogram inside whichever
-    // chunk asked first, mid-drag, then paint the freshly meshed chunks off a
-    // ramp their unmeshed neighbours are not using. A seam that follows the brush
-    // is a worse lie than a ramp that is a stroke out of date.
-    //
-    // The relief knobs do not change that. `_bands = null` lives in V2Height's
-    // relief rebuild, where erosion has just moved every texel the histogram was
-    // built from, and NOT in coarsePatched -- which is the call the erosion knob
-    // obliges below, and which a stroke reaches on every brush tick. So a sculpt
-    // still leaves the ramp a stroke out of date on purpose, and a relief change
-    // still refits it, which is what each of them wants. If the brush ever starts
-    // trailing a colour edge again, that separation is the first thing to check.
-    //
-    // field.calibration.rough is the detail amplitude, fitted to the IMPORT'S
-    // structure function at 2 and 4 texel lags across the whole world. It
-    // describes the spectrum of the source image, not the ground under the
-    // cursor. Both refresh on the next load, which is also when the sculpt
-    // becomes part of the import rather than an edit on top of it.
-    field.heightmap.patch(msg.rect, msg.data)
-    // The import is not what the world is sampled from once `erode` is up --
-    // `field.ground` is a relaxed COPY of it, and a stroke that updated the
-    // import and not the copy is a brush that draws nothing here while the main
-    // thread's field, which got the same patch, moves under her. She would then
-    // be colliding with ground this worker never meshed. coarsePatched re-relaxes
-    // the same rect the patch just wrote plus the halo material can travel
-    // across, so it costs the rect rather than the field.
-    field.coarsePatched(msg.rect)
-    // Rivers route over the ground that just moved. The main thread re-baked its
-    // own copy before posting this patch; this is the same re-bake against this
-    // worker's copy, so the chunk requests queued behind the patch mesh the
-    // re-routed river and not the old one.
-    layers.terrainChanged(rectToWorld(field.heightmap, msg.rect))
-    return
-  }
-
   if (msg.type === 'tile' || msg.type === 'untile') {
     if (!field) throw new Error(`v2 terrain worker got a ${msg.type} message before init`)
     if (tiles === null) throw new Error(`v2 terrain worker got a ${msg.type} message but was inited without a tiles descriptor`)
@@ -235,8 +164,7 @@ self.onmessage = (e) => {
     // heightmap rather than off the mesher. field.bands is deliberately left alone:
     // it is a set of percentiles over the whole world, and the resident set moving
     // must not move the altitude ramp, or the world would recolour as the player
-    // walked. Same argument as the 'height' patch above, for a stronger reason --
-    // this one fires every few seconds.
+    // walked.
     if (msg.type === 'tile') tiles.put(msg.key, msg.data)
     else tiles.drop(msg.key)
     return

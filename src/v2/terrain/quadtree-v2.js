@@ -16,19 +16,17 @@ import { WORLD_SIZE, WORLD_HALF, CHUNK_RES, MAX_DEPTH, SLOT_COUNT, PINNED_CHUNKS
 //
 //   1. The box is 8192 m rather than v1's 16384 m at the same MAX_DEPTH 10, so the leaf node is 8 m rather than v1's 16 m and the finest cell is 50 cm rather than 1 m. One level of resolution, and it comes from the halved world rather than from a deeper cap. The cap was 13 once and 11 for a day, and §18 and config.js record why it is back at 10 both times: the split rule floors range at a node's own half-size, so a deeper cap is a staircase of 640-triangle chunks dragged under the camera forever, and what the deepest level BUYS is 6 mm of residual against the exact field. WORLD_SIZE and MAX_DEPTH are imported, never re-declared: they moved five times while this file was being written (16384/14, then 4096/12, then 8192/13, then 8192/10, out to 8192/11 and back) and every number below was re-measured each time. That is the whole argument for importing them, and for the gate deriving its own probe positions from WORLD_HALF rather than writing metres down.
 //   2. Integer node keys rather than `${depth}|${ix}|${iz}` strings. See nodeKey.
-//   3. A finer default triDeg, because v2's primary surface is a desktop editor rather than the Quest 2 that Constraint 1 actually targets. See LOD.triDeg -- the default is the exception, not the setting.
+//   3. A finer default triDeg. See LOD.triDeg.
 // ---------------------------------------------------------------------------
 
 
 // ---------------------------------------------------------------------------
 // THE KNOB. The largest a triangle is ever allowed to look, in degrees.
 //
-// Mutable so the panel and the [ ] keys can move it live; selection reads it every frame, so a change lands on the next one with no regeneration.
+// Mutable so the [ ] keys can move it live; selection reads it every frame, so a change lands on the next one with no regeneration.
 // ---------------------------------------------------------------------------
 export const LOD = {
-  // 3.0, where v1 ships 5.72. That gap is a DEVICE decision, not a change of mind about the rule, AND 3.0 IS THE EXCEPTION RATHER THAN THE SETTING. DESIGN.md Constraint 1 is explicit that Quest 2 is the only device this project plans for and that there is deliberately no second column, so the headset path is the real one and this default describes the desktop /v2 EDITING route only. Whatever ships to XR takes 4.0 or coarser -- see the budget rows below, where 3.0 is at 69% of terrain's share and 4.0 at 52%. If one number ever has to serve both routes it is 4.0, and this line is where that change belongs.
-  //
-  // v1's 5.72 is a Quest 2 number chosen by eye with the [ ] keys and then measured, and it is still the right SHAPE of number for a headset. The reason the editor does not simply inherit it: the entire point of a 50 cm cell is being able to SEE that detail while dragging a spline point through it, and at 5.72 the ground is held at 6 degrees per triangle, which hides the thing the depth exists to show. So the editor gets a finer default and XR keeps a coarse one. This is a live knob read every frame rather than a baked constant, which is what makes two routes off one field possible at all.
+  // 3.0 is the desktop's, and the `[` `]` keys move it live. Entering the headset sets its own coarser value (main.js).
   //
   // Measured over 606 positions x 4 headings, half airborne, worst case over the sweep, 640 tris/chunk (check-v2-quadtree.mjs "MIN_TRI_DEG budget"). The "upper bound" column is the same sweep run with NO vertical bounds, where range degrades to the horizontal distance -- and since hypot(dx,dy,dz) is never less than hypot(dx,dz), that column is a bound no height field can exceed. It is what makes these numbers usable before v2's field exists:
   //
@@ -39,7 +37,7 @@ export const LOD = {
   //      4.0           226                226             yes         60k           61k             51- 52%
   //      5.72          163                163             yes         46k           46k             39- 39%
   //
-  // §0 holds the whole frame to 350k and terrain to a third of it, 117k. 3.0 draws 78k worst case and cannot exceed 80k for any field, so it FITS -- 69% of terrain's share at the bound, which is a fit with no margin worth having. The props, water and aurora that share the frame have to come out of the other two thirds exactly. AN XR ROUTE SHOULD TAKE 4.0 (52% of the share) OR COARSER rather than assume this default leaves it room. The column to re-measure once the real field lands is "drawn tris", which moves with where the ground sits relative to the eye; the "upper bound" column does not move.
+  // §0 holds the whole frame to 350k and terrain to a third of it, 117k. 3.0 draws 78k worst case and cannot exceed 80k for any field, so it FITS -- 69% of terrain's share at the bound, which is a fit with no margin worth having. The props, water and aurora that share the frame have to come out of the other two thirds exactly.  The column to re-measure once the real field lands is "drawn tris", which moves with where the ground sits relative to the eye; the "upper bound" column does not move.
   //
   // Note that the two finest rows are over budget on drawn triangles even though they fit the slot pool. See MIN_TRI_DEG below for why that is the important asymmetry rather than a footnote.
   triDeg: 3.0,

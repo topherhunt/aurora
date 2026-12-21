@@ -97,17 +97,12 @@ export class Heightmap {
 
   /**
    * A second Heightmap over the SAME texels, sharing the buffer rather than
-   * copying it -- so a sculpt through either is immediately visible in both, and
-   * the 4 MB stays one allocation.
+   * copying it, so the 4 MB stays one allocation.
    *
    * This exists so attachCrease below can never be a mutation of somebody else's
-   * object. One import is commonly read by several V2Height instances at once
-   * (the gate builds a dozen; the editor holds one beside the live world), and
-   * they share this by reference. Attaching an operator to it directly means the
-   * last field constructed silently decides what all the others are standing on
-   * -- which is exactly what happened, and it also fed a creased surface to a
-   * sibling's calibrateRough, so the knob changed a field that had it switched
-   * off. A view costs one min/max rescan and makes that unrepresentable.
+   * object. Several V2Height instances commonly read one import by reference, and
+   * an operator attached to it directly would let the last field constructed decide
+   * what all the others stand on. A view costs one min/max rescan.
    *
    * A VIEW CARRIES THE FINE TILES and no other attachment, because they are not an
    * attachment in the same sense: a crease is one reader's knob, while the tiles are
@@ -315,56 +310,13 @@ export class Heightmap {
   }
 
   /**
-   * Write a rect of metres back into the field. The terrain brush's path into a
-   * worker, which holds its own copy and never sees the brush.
-   *
-   * `data` is row-major and tightly packed for the rect, as sculpt.js readRect
-   * produces. Bounds are checked rather than trusted: this arrives over
-   * postMessage, and a rect one row off writes a diagonal smear across the
-   * continent that nothing would report.
-   *
-   * The extremes are WIDENED, not recomputed -- a full pass over a million
-   * texels per patch would be the most expensive thing in a drag, and the only
-   * consumer is V2Height.bands, whose percentile histogram is bucketed over
-   * min..max. A max left too high after digging a mountain down costs a few
-   * empty buckets at the top of that histogram and nothing else; the next load
-   * measures it exactly.
-   */
-  patch(rect, data) {
-    const { i0, j0, i1, j1 } = rect
-    if (!Number.isInteger(i0) || !Number.isInteger(j0) || !Number.isInteger(i1) || !Number.isInteger(j1)) {
-      throw new Error(`Heightmap.patch: rect must be integer texel indices, got ${JSON.stringify(rect)}`)
-    }
-    if (i0 < 0 || j0 < 0 || i1 > this.width || j1 > this.height || i1 <= i0 || j1 <= j0) {
-      throw new Error(`Heightmap.patch: rect ${JSON.stringify(rect)} is outside 0..${this.width}/0..${this.height} or empty`)
-    }
-    const w = i1 - i0
-    if (data.length !== w * (j1 - j0)) {
-      throw new Error(`Heightmap.patch: data has ${data.length} texels, rect ${w}x${j1 - j0} needs ${w * (j1 - j0)}`)
-    }
-    for (let j = j0, o = 0; j < j1; j++, o += w) {
-      for (let i = 0; i < w; i++) {
-        const v = data[o + i]
-        if (!Number.isFinite(v)) throw new Error(`Heightmap.patch: non-finite height at texel ${i0 + i},${j}`)
-        this.field[j * this.width + i0 + i] = v
-        if (v < this._min) this._min = v
-        if (v > this._max) this._max = v
-      }
-    }
-  }
-
-  /**
-   * The field as PNG bytes, in the encoding it was loaded in. The inverse of
-   * fromDecoded, and the reason the terrain brush can write its work back to
-   * reference/old-world/height.png rather than living in a browser tab.
-   *
-   * rg16 only. A 'gray' import carries 8 bits and re-encoding a sculpted field
-   * through it would quietly throw away everything below one source level --
-   * 3.5 m of cliff at the shipped range -- so it refuses instead.
+   * The field as PNG bytes, in the encoding it was loaded in: the inverse of
+   * fromDecoded. rg16 only -- a 'gray' import carries 8 bits, 3.5 m of cliff at the
+   * shipped range, so it refuses instead of losing the rest.
    */
   async toPng() {
     if (this.meta.encoding !== 'rg16') {
-      throw new Error(`Heightmap.toPng: encoding '${this.meta.encoding ?? 'gray'}' cannot round-trip a sculpt without losing the low byte -- only rg16 is written`)
+      throw new Error(`Heightmap.toPng: encoding '${this.meta.encoding ?? 'gray'}' cannot round-trip without losing the low byte -- only rg16 is written`)
     }
     const span = this.meta.maxY - this.meta.minY
     const k = 65535 / span

@@ -1,7 +1,7 @@
 // ---------------------------------------------------------------------------
 // WorldDoc: the STORED representation of the v2 world (DESIGN.md §18).
 //
-// Three-free, and pure functions only -- nothing here holds state, because the same schema has to be readable by the editor, by the node gate and by a worker that only ever sees a postMessage copy.
+// Three-free, and pure functions only -- nothing here holds state, because the same schema has to be readable by the game, by the node gate and by a worker that only ever sees a postMessage copy.
 //
 // The whole authored world is a few kilobytes of JSON: diffable in git, hand-editable in a text editor, cheap enough to ship to a worker on every commit. That is only true because anything there are many of is an array of NUMBERS and not an array of objects -- a snow point is [x, z, delta, radius] and not {"x":..,"z":..,"delta":..,"radius":..}, which is the difference between 24 bytes and 60 for the identical information.
 //
@@ -124,7 +124,7 @@ export function validate(json) {
     positive(p[3], `snow.points[${i}][3]`)
   }
 
-  // One id space across all three lists, because the editor's selection, the layer panel and the undo stack all key on a bare id string and cannot tell an 'l' from an 'r' without looking it up.
+  // One id space across all three lists, because everything that names a record keys on a bare id string.
   const seen = new Set()
 
   array(json.lakes, 'lakes')
@@ -214,7 +214,7 @@ export function validate(json) {
   return json
 }
 
-// A road the world generates at boot (the towns, layers/towns.js, the roads between them, layers/roads.js, and the trails, layers/trails.js) rather than one authored in the editor. It rides every document the terrain workers and the undo stack see, and never one that is saved: the generator puts it back on the next boot, and a saved copy would stack a second one under it.
+// A road the world generates at boot (the towns, layers/towns.js, the roads between them, layers/roads.js, and the trails, layers/trails.js) rather than one in the document. It rides every document the terrain workers see, and never one that is stored: the generator puts it back on the next boot, and a stored copy would stack a second one under it.
 export const GENERATED_ID = /^(town|road|trail|lane|keep|leaf)\d/
 export const isGenerated = (id) => GENERATED_ID.test(id)
 
@@ -237,7 +237,7 @@ export function serialize(layers, { authored = false } = {}) {
 
 // Stable id allocation: l1, l2 for lakes, r1 for rivers, d1 for roads.
 //
-// Seeded from the document's existing ids rather than from a count, so deleting r3 and adding a river gives r4 and never a second r3. Reusing an id would silently merge two objects' undo history and their persisted selection.
+// Seeded from the document's existing ids rather than from a count, so deleting r3 and adding a river gives r4 and never a second r3.
 const PREFIXES = { lake: 'l', river: 'r', road: 'd' }
 
 export class IdAllocator {

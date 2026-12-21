@@ -1,0 +1,55 @@
+/* The dialogue mock-up (/talk-lab), on top of models.css. */
+.lab { display: grid; grid-template-columns: 300px minmax(0, 1fr); align-items: start; }
+aside { position: sticky; top: 45px; height: calc(100vh - 45px); overflow: auto; padding: 12px; border-right: 1px solid var(--edge); }
+main { width: 100%; max-width: 760px; margin: 0 auto; padding: 16px 16px 60px; font-size: 16px; }
+.row { display: flex; gap: 8px; align-items: center; }
+
+.scenario { display: block; width: 100%; margin-bottom: 6px; padding: 7px 10px; text-align: left; background: var(--card); }
+.scenario.on { border-color: var(--hi); }
+.scenario b, .scenario .dim { display: block; }
+.pickers { margin-top: 14px; }
+.pickers summary { cursor: pointer; font-weight: 600; }
+.fields label { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 8px; align-items: center; margin-top: 8px; }
+.fields .checks { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 10px; }
+.fields .checks label { display: flex; gap: 5px; margin: 0; }
+
+.where { padding-bottom: 10px; color: var(--dim); font-size: 14px; }
+.line { position: relative; margin: 10px 0; padding-right: 34px; }
+.line .name { display: block; font-size: 13px; color: var(--hi); }
+.line .said { display: inline-block; max-width: 85%; padding: 8px 12px; border-radius: 10px; background: var(--card); border: 1px solid var(--edge); }
+.line.you { text-align: right; }
+.line.you .said { background: #2b3a4f; border-color: #41587a; text-align: left; }
+.line.stage, .line.learn { font-size: 14px; color: var(--dim); }
+.line.stage .said, .line.learn .said { padding: 0; border: 0; background: none; }
+.line.stage { font-style: italic; }
+.line .note { display: none; margin-top: 3px; font-size: 13px; color: #9fb7d9; }
+.show-curtain .line .note { display: block; }
+.line .say-so { position: absolute; top: 2px; right: 0; padding: 2px 7px; opacity: 0.35; }
+.line:hover .say-so, .line .say-so:focus { opacity: 1; }
+.line.commented .said { border-color: var(--hi); }
+.comment-box { margin: 6px 0 12px; }
+.comment-box textarea { width: 100%; min-height: 64px; font: inherit; color: var(--ink); background: #0f1116; border: 1px solid var(--hi); border-radius: 4px; padding: 8px; }
+
+.choices { display: grid; gap: 6px; margin-top: 18px; }
+.choices .choice { padding: 10px 12px; text-align: left; font-size: 16px; }
+.choices .qa-comment-choices { justify-self: end; font-size: 13px; color: var(--dim); }
+.choice .hint { display: none; float: right; font-size: 12px; }
+.show-curtain .choice .hint { display: inline; }
+.hint.good { color: #8fd19e; }
+.hint.bad { color: #ff8a80; }
+.after { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 18px; }
+.curtain { margin-top: 22px; padding: 10px 14px; border: 1px dashed var(--edge); border-radius: 6px; font-size: 14px; }
+.curtain p { margin: 4px 0; }
+
+dialog { width: min(720px, 94vw); max-height: 86vh; color: var(--ink); background: var(--card); border: 1px solid var(--edge); border-radius: 8px; }
+dialog::backdrop { background: rgba(0, 0, 0, 0.6); }
+.comment { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--edge); }
+.comment p { margin: 3px 0; }
+
+@media (max-width: 860px) {
+  .lab { grid-template-columns: minmax(0, 1fr); }
+  aside { position: static; height: auto; border-right: 0; border-bottom: 1px solid var(--edge); }
+  .scenarios { display: flex; gap: 8px; overflow-x: auto; }
+  .scenario { flex: none; width: 200px; }
+  .line .say-so { opacity: 0.7; }
+}

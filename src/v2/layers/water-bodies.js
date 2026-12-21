@@ -3,7 +3,7 @@
 //
 // Three-free.
 //
-// A lake is a centre, half-extents rx/rz, a rotation about +Y, and a shape flag: ellipse or rectangle. That is what makes it editable with the same translate/rotate/scale gizmo as everything else -- there is no mesh to re-tessellate when the author drags a scale handle, only two numbers.
+// A lake is a centre, half-extents rx/rz, a rotation about +Y, and a shape flag: ellipse or rectangle. There is no mesh to re-tessellate, only numbers.
 //
 // footprint() is the whole geometry. Everything else -- the basin carve, the detail-suppression mask, the water level the player reads -- is a function of it, so the bank, the flattening and the surface can never disagree about where the lake ends.
 // ---------------------------------------------------------------------------
@@ -179,14 +179,6 @@ export class LakeSet {
     this._indexDirty = true
     this._mark(lakeBox(lake))
     return lake
-  }
-
-  remove(id) {
-    const lake = this.lakes.get(id)
-    if (lake === undefined) throw new Error(`LakeSet.remove: no lake ${id}`)
-    this.lakes.delete(id)
-    this._indexDirty = true
-    return this._mark(lakeBox(lake))
   }
 
   // The dirty rect is the union of where the lake WAS and where it now is; a scale-down that only reported the new box would leave the old bank carved.

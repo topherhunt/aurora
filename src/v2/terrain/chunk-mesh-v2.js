@@ -327,7 +327,7 @@ const cullMargin = (step) => step + CLASS_EPS
 //
 // HI IS 6 m, so full weight starts at the 8 m cell. The split rule (refine while
 // cell > range * tan(triDeg)) holds an 8 m cell at least 8 / tan(3.0 deg) = 153 m
-// from the eye at the editor default, 91 m out in the graded 5.0 deg periphery,
+// from the eye at the default, 91 m out in the graded 5.0 deg periphery,
 // and the 4 m cell that still carries 65% of the weight no nearer than 76 m.
 // That distance is the entire licence for the "only ever raises the mesh"
 // property at the sampler below.
@@ -1043,7 +1043,7 @@ export function buildChunkV2(field, layers, { ox, oz, size, res, cam, tin = null
 
   if (k !== indices.length) throw new Error(`buildChunkV2: index count mismatch, wrote ${k} of ${indices.length}`)
 
-  // `culled` travels with the mesh so the panel and the gate can report the
+  // `culled` travels with the mesh so the gate can report the
   // fraction of chunks that took the cheap path -- §18 puts a number on that
   // claim rather than asserting it.
   return { positions, normals, colors, stipple, stipFloor, forest, hearth, grain, road, indices, minY, maxY, skirtDepth, culled: !touched, tin: null }

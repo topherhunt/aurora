@@ -6,7 +6,7 @@ import { FAR_TILES_URL, SEED, WORLD_PLAN_URL } from './config.js'
 import { fetchIsland } from '../v4/fetch-island.js'
 import { ISLAND_RELIEF, islandHeight } from '../v4/world.js'
 import { V2Height } from './height/field.js'
-import { RELIEF_SHIPPED, normalizeRelief, sameRelief } from './height/relief.js'
+import { RELIEF_SHIPPED } from './height/relief.js'
 import { Layers } from './layers/layers.js'
 import { townsOccupyAt } from './layers/towns.js'
 import { TRADES, fieldSpots, pumpkinSpots, wearOf } from './layers/trades.js'
@@ -26,12 +26,8 @@ import { TerrainV2 } from './terrain/terrain-v2.js'
 import { TerrainWire } from './terrain/wire.js'
 import { ObstacleWire } from './render/obstacle-wire.js'
 import { LOD, MIN_TRI_DEG, MAX_TRI_DEG } from './terrain/quadtree-v2.js'
-import { Markers } from './render/markers.js'
 import { WaterSurfaces } from './render/water-surfaces.js'
-import { Editor, TOOL_KEYS, TOOLS } from './edit/editor.js'
-import { raymarchGround, screenRay, pointerNdc, pickProp } from './edit/pick.js'
-import { Panel } from './ui/panel.js'
-import * as persist from './edit/persist.js'
+import { raymarchGround, screenRay, pointerNdc, pickProp } from './pick.js'
 import { describeReason, installLogShip, reportFatal, reportLog, reportWarning } from './log-ship.js'
 import { cardStats, loadBakedCards, packCards, recordCards } from '../props/card-cache.js'
 import { lazyLoad, openLoads } from './lazy-load.js'
@@ -138,6 +134,7 @@ import { Dragons } from './render/dragons.js'
 import { Entrances, PORTAL, SCREEN_POOL, holeBox, loadMouthBank } from './render/entrances.js'
 import { HOUSE_BOUNDS, RoomProps } from './render/room-props.js'
 import { InteriorView, loadInteriorTextures } from './render/interior.js'
+import { RoomLight } from './render/room-light.js'
 import { Residents } from './render/residents.js'
 import { InteriorStone, flatField, rAt, rollInterior } from './rooms/interior.js'
 import { TownInteriorView } from './render/town-interior.js'
@@ -235,20 +232,11 @@ const TREE_LIFT = { mix: 1, gain: 7 }
 // them to anyone at a desk. See log-ship.js.
 installLogShip()
 
-// `/` is the world as it ships, on a desktop and in the headset alike. `?editor`
-// is the same world with the §18 authoring tools over it: the corner panel, the
-// handles and the Tab-armed tools, none of which the plain route constructs.
-const EDITOR_MODE = new URLSearchParams(location.search).has('editor')
-
 // ---------------------------------------------------------------------------
-// The /v2 route (DESIGN.md §18): the imported world, walkable, with the
-// authoring tools on top of it.
+// The game's host (DESIGN.md §18): `/` on a desktop and in the headset alike.
 //
-// This file grew out of the retired v1 host with the procedural half cut out and
-// the editing half grafted on. What it KEEPS is the day-night wiring, and the
-// ordering inside applySky() below must stay unchanged -- the reasons are
-// written there. What it DROPS is everything downstream of Phase A: no villages,
-// no horizon maps, no measure beam, no HUD panel in the headset.
+// The day-night wiring's ordering inside applySky() below must stay unchanged;
+// the reasons are written there.
 //
 // THREE THINGS ARE VISIBLY DIFFERENT FROM v1 AND ARE NOT BUGS:
 //
@@ -2042,10 +2030,9 @@ function applyQuestToggle(key) {
     case 'grassHalf': halveDraw(grass.batch, !enabled); break
     case 'grassDiscard': dropDiscard(grass.material, !enabled); break
     case 'huts': case 'towns': case 'townsfolk': case 'townsPeople': case 'townsStriders': case 'townsFires': applyVillageVisibility(); break
-    // Back on, every animal layer is put down fresh at her feet: the ground
-    // may have moved under it while it was frozen, and a frozen layer is
-    // skipped by replacePropsOnMovedGround. Expect a hitch on the frame you
-    // press it -- that is the boot placement, run again.
+    // Back on, every animal layer is put down fresh at her feet: she
+    // may have walked away while it was frozen. Expect a hitch on the frame
+    // you press it -- that is the boot placement, run again.
     case 'animals':
       if (enabled) placeAnimals(player.rig.position.x, player.rig.position.z)
       applyAnimalVisibility()
@@ -2135,7 +2122,7 @@ function applyVillageVisibility() {
 
 // Repaint one row's cell from the live state, in whichever grid holds it.
 // Separate from the click handler because a toggle can be flipped by something
-// OTHER than its own button -- onRelief, the editor -- and a row whose label
+// OTHER than its own button, and a row whose label
 // disagreed with the world would make the panel worse than no panel.
 function refreshQuestRow(key) {
   if (!questDebugGrid) return
@@ -3863,7 +3850,6 @@ function buildQuestPanel() {
     } else if (runePanel !== null && runePanel.open && pressRunes(raycaster.intersectObject(runePanel.mesh)[0] ?? null)) return
     else if (chestPanel.open && pressChest(raycaster.intersectObject(chestPanel.mesh)[0] ?? null)) return
     if (e.button !== 0 || e.target !== renderer.domElement || !ready || !hands) return
-    if (editor && editor.active) return
     if (Math.hypot(e.clientX - downX, e.clientY - downY) > DESK_CLICK_PX) return
     if (press !== null && press.food && performance.now() - press.at >= DESK_EAT_PRESS_MS) return
     const reach = BED_REACH_M * herScale()
@@ -4331,7 +4317,7 @@ function kilo(n) {
 }
 
 /**
- * The stats block, rebuilt from the same numbers the desktop panel shows.
+ * The menu's stats block.
  *
  * WHY EACH LINE IS HERE rather than "everything renderer.info has": the panel
  * exists to tell one failure mode from another in a headset with no console.
@@ -4603,7 +4589,6 @@ let terrainTint = null
 let player = null
 let bodyPush = null
 let walk = null
-let markers = null
 let waterSurfaces = null
 let trees = null
 let ferns = null
@@ -4782,6 +4767,8 @@ let portalBlink = false
 let portalIn = null
 // The house she has gone into (design/30-leafkin.md, Interiors; design/38-town-interiors.md), or null: its entry (RoomProps.entries, or townDoor's with `town` { t, i }), the step before its door she comes back out to, the rolled room, its view, its residents, the door inside, and the walk its own stands in for while she is in.
 let indoors = null
+// The light in the house or castle she is in, for everything there but its own shell.
+const roomLight = new RoomLight()
 /** A point in the house's room (or, with `dir`, a direction) onto the house outside, for the ear (updateAmbience): the room's door onto its doorway, the door's outward inside onto its outward outside. */
 function houseOut(p, into, dir = false) {
   const { e, door } = indoors
@@ -4816,8 +4803,6 @@ const bonesWithHer = (bones, withHer) => ({
 // Through a house's door: her feet within `side` of the door's middle line (the door's half-width, less a little) and `walk` of its face, heading `into` it, or a teleport landing within `blink`, and outside, her feet within `rise` of the landing (not on the awning over it); the same at the door inside. Outside, her capsule stops up to 0.4 m short of the face across the door's width (the panel is not flat), and inside the wall's stone keeps her 0.3 m off it, so `walk` is the furthest she stops plus a little.
 const HOUSE_DOOR = { walk: 0.5, side: 0.4, blink: 0.5, into: 0.6, rise: 0.6 }
 let doorBusy = false
-let editor = null
-let panel = null
 // The ambient sound (audio/): both stay null when the clips fail to load, and
 // the frame loop runs silent rather than half-voiced. See bootWorld.
 let sound = null
@@ -5025,43 +5010,9 @@ function placeAnimals(cx, cz) {
 }
 
 // ---------------------------------------------------------------------------
-// THE RELIEF KNOBS. See height/relief.js for what each one is; this is only
-// where the live value lives and how it reaches the world.
-//
-// A MODULE-LEVEL let AND NOT PART OF THE DOCUMENT: the layers document is the
-// world, and relief is an ablation setting for looking at that world two ways.
-//
-// localStorage AND NOT A URL PARAMETER, which was the other option. A reload
-// with the knobs still where you left them is the whole point of a session
-// spent A/B-ing them, and a query string does not survive the editor's own
-// reload-on-save.
-// The suffix moves with RELIEF_SHIPPED: a browser holding a relief saved under
-// the previous shipped configuration boots on the new one instead of the old.
-const RELIEF_KEY = 'v2.relief.4'
+// THE RELIEF KNOBS. See height/relief.js for what each one is. Not part of the
+// layers document: a room boots on one fixed set, and nothing moves it after.
 let relief = RELIEF_SHIPPED
-
-/**
- * Read the stored relief, falling back to RELIEF_SHIPPED.
- *
- * The catch is around normalizeRelief as much as around JSON.parse: a knob
- * renamed or removed since the value was written makes it THROW rather than
- * silently drop the key, which is right for a postMessage and wrong here --
- * being unable to boot because of a stale HUD setting is not a failure mode
- * worth having. Anything unreadable is reported once and replaced with the
- * shipped configuration.
- */
-function loadRelief() {
-  for (const stale of ['v2.relief', 'v2.relief.2', 'v2.relief.3']) localStorage.removeItem(stale)
-  const raw = localStorage.getItem(RELIEF_KEY)
-  if (!raw) return RELIEF_SHIPPED
-  try {
-    return normalizeRelief(JSON.parse(raw))
-  } catch (err) {
-    console.warn(`[v2] discarding stored relief: ${err.message}`)
-    localStorage.removeItem(RELIEF_KEY)
-    return RELIEF_SHIPPED
-  }
-}
 
 // Which grass system is standing, and the M key cycles all three so they can be
 // judged against the same hillside in the same light. 'tufts' is one
@@ -5218,14 +5169,13 @@ async function bootWorld() {
   // A saved game is where she boots, and it decides where every layer is first
   // placed -- so it is read HERE and not applied after the fact, or the forest
   // would be planted around the room's spawn and she would be standing outside it.
-  // The editor ignores it and always boots at the new game's spawn.
   flares = new Flares(scene)
   sparks = new Flares(scene, { look: SPARK, cap: SPARK_CAP, fadeS: SPARK_S, size: SPARK_M })
   visions = new Flares(scene, { look: VISION })
   // Seen through the hills: drawn over everything but the vitals veil and the blackout.
   visions.material.depthTest = false
   visions.mesh.renderOrder = 990
-  let saved = EDITOR_MODE ? null : await readSave()
+  let saved = await readSave()
   let room = ROOMS[saved?.room ?? 'overworld']
   if (!room) throw new Error(`v2: the save is in a room this build has no file for: ${saved.room}`)
   if (room.village) {
@@ -5266,33 +5216,6 @@ async function bootWorld() {
     const cards = cardStats()
     if (cards.mode === 'use') reportLog(`[v2] prop layers in at ${bootFmtMs(performance.now())}: cards ${cards.baked} pre-baked, ${cards.live} live`)
   })
-
-  if (EDITOR_MODE) editor = new Editor({
-    scene,
-    camera,
-    renderer,
-    layers,
-    height,
-    markers,
-    terrain,
-    onDirty,
-    onGroundChanged: (rect) => waterSurfaces.rebuild(rect),
-    onView,
-    orbitLock,
-    // The heightmap's DECODED extremes, not meta.minY/maxY: the encoding's range
-    // is what the bake could have expressed, and the sliders should offer what
-    // the image actually contains. See heightmap.js's `min`/`max`.
-    elevation: { min: roomHeightmap.min, max: roomHeightmap.max },
-  })
-  // The hide set lives in the editor and every renderer that draws from the
-  // document has to read it. Wired AFTER the editor exists rather than in each
-  // constructor, because `markers.setVisibility` re-syncs immediately and the
-  // predicate it is handed is the editor's.
-  const isVisible = editor ? (kind, id, index) => editor.isVisible(kind, id, index) : () => true
-  markers.setVisibility(isVisible)
-  waterSurfaces.setVisibility(isVisible)
-
-  if (EDITOR_MODE) panel = new Panel({ layers, editor, relief, hotkeys: HOTKEYS, onTool, onAction, onRelief })
 
   // The 8 m chunk floor is NOT set here. It is config.js's MAX_DEPTH: one
   // world, one cap, desktop and headset alike.
@@ -5438,14 +5361,14 @@ function disposeRoom() {
   if (hands) lanternsIn.set(petRoom, roomLanterns())
   for (const layer of [
     leafkin, villagers, hobs, entrances, dragons, roosts, creatureNet, handsNet, skeletons, wisps, treats, castleGhost, hands, snowmen, wildlife, spiders, fireflies, grasshoppers, butterflies, crabs, frogs, fishLeap, fish, seaweed,
-    boats, rowboats, carrots, pumpkins, bones, mushrooms, litter, grass, ferns, trees, deadwood, litterCards, sticks, wildfire, rocks, roomProps, lamps, hearth, stools, boulders, shell, markers, terrainWire, terrain,
+    boats, rowboats, carrots, pumpkins, bones, mushrooms, litter, grass, ferns, trees, deadwood, litterCards, sticks, wildfire, rocks, roomProps, lamps, hearth, stools, boulders, shell, terrainWire, terrain,
   ]) gone(layer)
   buildScheduler.clear()
   if (overworld !== null && waterSurfaces === overworld.waterSurfaces) waterSurfaces.detach()
   else gone(waterSurfaces)
   lighting.clearLamps()
   leafkin = villagers = hobs = entrances =dragons = roosts = creatureNet = handsNet = skeletons = wisps = treats = castleGhost = hands =snowmen = wildlife = spiders = fireflies = grasshoppers = butterflies = crabs = frogs = fishLeap = fish = seaweed = null
-  boats = rowboats = carrots = pumpkins = bones = mushrooms = litter = grass = ferns = trees = deadwood = litterCards = sticks = wildfire = rocks = roomProps = lamps = hearth = stools = boulders = shell = markers = waterSurfaces = terrainWire = terrain = null
+  boats = rowboats = carrots = pumpkins = bones = mushrooms = litter = grass = ferns = trees = deadwood = litterCards = sticks = wildfire = rocks = roomProps = lamps = hearth = stools = boulders = shell = waterSurfaces = terrainWire = terrain = null
   roofPlants = []
   terrainTint = player = bodyPush = walk = height = layers = roomSpec = roomHeightmap = null
   camera.remove(deskHand)
@@ -5464,7 +5387,6 @@ function disposeRoom() {
  * backpack if there is room.
  */
 async function bootRoom(room, site) {
-  if (EDITOR_MODE) throw new Error('v2: no room swap in the editor')
   makeBlackout()
   ready = false
   // The wait she meets at a mouth, split three ways, because only the middle of
@@ -5623,7 +5545,7 @@ async function openHouse(e) {
   inner.flyThrough = true
   const home = villagers.graph.doorNodes[e.k]
   const who = villagers.all.filter((c) => c.home === home && c.state === 'inside').map((c) => ({ id: c.id, size: c.size, pace: c.pace, feast: c.feast }))
-  const residents = new Residents(scene, room, { asset: villagers.asset, sitY: villagers.sitY, who, seed: villageSeed(), ox, oy, oz, hands, mushrooms, hour: () => clock.hour })
+  const residents = new Residents(scene, room, { asset: villagers.asset, plain: villagers.plain, patch: (m) => lighting.patch(m, { mode: 'vertex', cacheKey: 'v2-villagers' }), sitY: villagers.sitY, who, seed: villageSeed(), ox, oy, oz, hands, mushrooms, hour: () => clock.hour })
   const rDoor = rAt(room.rs, Math.PI)
   indoors = { e, back: e.back, room, view, chest: null, residents, talk: { residents, t: null }, door: { x: ox - rDoor, y: oy, z: oz, nx: -1, nz: 0 }, outside: walk }
   if (sound) sound.setIndoors(true)
@@ -5662,7 +5584,7 @@ async function openTownHouse(t, i) {
   const inner = new WalkSurface({ heightAt: (x, z) => oy + townFloorAt(room, x - ox, z - oz) }, new TownInteriorStone(room, ox, oy, oz), { trunkAt: () => null }, { scale: herScale() })
   inner.flyThrough = true
   const who = [...townInside(t, i).values()].map((c) => ({ id: c.id, body: c.body, size: c.size, pace: c.pace }))
-  const residents = new TownResidents(scene, room, { bodies: townsfolk.bodies, who, town: t, fed: (key, into) => townsfolk.fedNow(key, into), seed: SEED, ox, oy, oz, hour: () => clock.hour })
+  const residents = new TownResidents(scene, room, { bodies: townsfolk.bodies, pools: townsfolk.pools, patch: (m) => lighting.patch(m, { mode: 'vertex', cacheKey: 'v2-townsfolk' }), who, town: t, fed: (key, into) => townsfolk.fedNow(key, into), seed: SEED, ox, oy, oz, hour: () => clock.hour })
   townsfolk.inside = residents
   const e = townDoor(t, i)
   indoors = { town: { t, i }, e, back: e.back, room, view, chest: chestMesh, residents, talk: { residents, t }, door: { x: ox + room.door.x, y: oy, z: oz + room.door.z, nx: room.door.nx, nz: room.door.nz }, cellar, outside: walk }
@@ -5714,7 +5636,7 @@ function closeHouse() {
 
 /** After the step, by or in a castle: through its door or hatch, or onto its rope (Castles.portalAt). True while she is in one. */
 function castleTest() {
-  if (castles === null || doorBusy || EDITOR_MODE || cave !== null || indoors || player.th !== walk) return inCastle !== null
+  if (castles === null || doorBusy || cave !== null || indoors || player.th !== walk) return inCastle !== null
   const feet = player.originPosition()
   if (inCastle) inCastle.stone.hint = feet.y
   const act = castles.portalAt(feet, portalFrom)
@@ -5817,7 +5739,7 @@ function closeCastle() {
 /** After the step, in a village or by a town: the house door her feet just went through, in or out. True when one did. */
 function houseTest(blink) {
   const village = currentRoom.village && roomProps && villagers?.loaded
-  if (doorBusy || EDITOR_MODE || !(indoors || village || (townsfolk && townsfolk.loaded))) return false
+  if (doorBusy || !(indoors || village || (townsfolk && townsfolk.loaded))) return false
   const feet = player.originPosition()
   const sx = feet.x - portalFrom.x, sz = feet.z - portalFrom.z
   const step = Math.hypot(sx, sz)
@@ -6097,7 +6019,7 @@ caveRescue = (err) => {
 /** After the step: into the mouth her feet just walked into, or underground, out by the door she walked back to. True while she is in a cave or going in. */
 function caveTest() {
   if (cave === null && caveMouths === null) return false
-  if (doorBusy || EDITOR_MODE) return cave !== null
+  if (doorBusy) return cave !== null
   const feet = player.originPosition()
   if (cave === null) {
     const m = caveMouths.entered(feet.x, feet.y, feet.z)
@@ -6587,7 +6509,7 @@ async function buildRoom(room, at) {
   if (bounds) console.log(`[v2] ${room.id} is a ${bounds.r.toFixed(0)} m disc; the scatters keep inside it`)
 
   await bootStep('height field')
-  relief = room.village ? loadRelief() : ISLAND_RELIEF
+  relief = room.village ? RELIEF_SHIPPED : ISLAND_RELIEF
   const kept = room.village ? null : overworld
   let bakedShores = null
   caveSites = null
@@ -6680,8 +6602,6 @@ async function buildRoom(room, at) {
     console.log(`[v2] water ${built.bodies} bodies, ${built.triangles} triangles; ${built.baked} lake shores baked, the rest traced live`)
     if (!room.village) overworld = { island, height, layers, townPlan, roadPlan, caveSites, waterSurfaces }
   }
-  markers = new Markers({ scene, layers })
-  markers.sync()
 
   await bootStep('spawn')
   // A save taken flying over a lake would put her under it on every refresh,
@@ -6851,7 +6771,7 @@ async function buildRoom(room, at) {
     castles.update(spawn, fireNow(), lampNight(), dayness)
     window.v2castles = castles // console: `v2castles.stats`
     runePanel = new RunePanel(scene, runeAtlas, uploadQuestTexture)
-    castleFolk = new CastleFolk(scene, { castles, people: () => townsfolk, ground: (x, z) => walk.heightAt(x, z), patch: (m, cacheKey) => lighting.patch(m, { mode: 'vertex', cacheKey }), trails: castleTrails, wards: (site) => castleWards(site), gifts: { open: (site) => { const w = castleWards(site); return w.open === w.total }, taken: (site, bit) => loot.taken(place('k', castleKey(site)), bit) } })
+    castleFolk = new CastleFolk(scene, { castles, people: () => townsfolk, ground: (x, z) => walk.heightAt(x, z), patch: (m, cacheKey) => lighting.patch(m, { mode: 'vertex', cacheKey }), tint: roomLight.tint, trails: castleTrails, wards: (site) => castleWards(site), gifts: { open: (site) => { const w = castleWards(site); return w.open === w.total }, taken: (site, bit) => loot.taken(place('k', castleKey(site)), bit) } })
     window.v2castleFolk = castleFolk
   }
 
@@ -7602,18 +7522,6 @@ async function buildRoom(room, at) {
     litterCards.group,
     ...ferns.meshes.slice(0, ferns.ringCount)
   )
-  // THE EDITOR OVERLAY, drawn only where there is an editor. Markers is three
-  // InstancedMeshes of authoring handles -- 96 triangles a spline point, 8 a
-  // snow point, 168 a lake -- and the shipped document carries 37 river points,
-  // 77 snow points and 2 lakes, so it is ~4.5k triangles and 3 draw calls per
-  // eye of pure editor furniture.
-  //
-  // Without an editor it would also draw them WRONG. Markers.update() writes
-  // the instance matrices and its only caller is `editor.update` -- so every
-  // handle would sit at the origin at unit scale, and the material is
-  // depthTest:false, so they would draw over the world from wherever the
-  // camera was. That was the speck at the horizon.
-  markers.group.visible = EDITOR_MODE
   // The quadtree's own header says the XR route wants 4.0 degrees or coarser
   // and that 3.0 spends 91% of terrain's whole triangle share, against 68% at
   // 4.0.
@@ -7672,160 +7580,6 @@ function restoreHeld(held) {
     else console.warn(`[v2] the ${slot.kind} in the ${key} hand is not dressed yet and the backpack is full; lost`)
   }
   paintBackpack()
-}
-
-// --- the edit -> world channel ----------------------------------------------
-
-/**
- * One authored change has landed. `rect` is the world-space box it touched, and
- * everything that has baked something from the document has to be told.
- *
- * The terrain gets the RECT and rebakes only the chunks that overlap it -- that
- * is the whole reason the rect exists, and passing null here would silently
- * re-mesh the world on every drag of a river point.
- *
- * The water rebuilds WHOLE, and that is not an oversight: a lake is two
- * hundred triangles and a river is one per metre, so the entire authored set is
- * cheaper to rebuild than to diff. `rebuildOne(id)` exists for when that stops
- * being true. A road has no mesh to rebuild; its surface is the terrain the
- * rect just rebaked.
- *
- * V2Height is NOT told anything. It holds the live Layers by reference and
- * re-reads `epoch` per query, so it is already correct by the time this runs.
- *
- * Neither is localStorage. The editor autosaves from its own `_commit`, and a
- * second saveLocal here would serialise and write the whole document twice per
- * edit for nothing.
- */
-function onDirty(rect) {
-  terrain.setLayers(layers.serialize(), rect)
-  waterSurfaces.rebuild(rect)
-}
-
-/**
- * A relief knob moved. This is the one call in the file that changes the SHAPE
- * OF THE GROUND, and everything below follows from that one fact.
- *
- * THE ORDER IS LOAD-BEARING, and each step is here because leaving it out is a
- * visible bug rather than a missed optimisation:
- *
- *   1. `height.setRelief` first, and synchronously. It is the slow half -- a
- *      full-field erosion at the top of the erode knob -- and every step after
- *      it reads the field it rebuilds. It is also the field the PLAYER collides
- *      with, so until it is current she is standing on the old mountain.
- *   2. `terrain.setRelief` posts to both workers, which rebuild their own copies
- *      concurrently with nothing here. The workers hold SEPARATE V2Height
- *      instances (see relief.js's banner and V2Height's WORLD_SEED comment); a
- *      knob that reached one and not the other is the hover-or-sink failure that
- *      module exists to prevent, and neither call can be dropped for the other.
- *   3. `bands` is re-read, because the relief moves the world's own min and max
- *      -- erosion alone takes metres off the summits -- and the rock beds and
- *      the snow line are both expressed against that range.
- *   4. Every prop layer is re-placed. Props are scattered ONTO the field: their
- *      y comes from a heightAt taken when they were placed, so a tree placed on
- *      the old surface stands in the air over an eroded one. Re-placing is the
- *      only correction available, since nothing keeps the site list.
- *   5. The player is lifted onto the new ground, for the same reason and because
- *      the alternative -- falling through a summit that just dropped 3 m -- is
- *      the one that is actually alarming.
- *
- * WHAT IS NOT HERE. No `onDirty`: the document did not change, so there is
- * nothing to autosave, no undo entry, and no layer rebake. Water levels and
- * road heights are untouched for the same reason -- both are authored
- * elevations, and a lake does not move because the hillside beside it grew a
- * crag. That is deliberate rather than an oversight: relief is gated off
- * flat, concave ground precisely so that it cannot walk a river out of its bed.
- * The river meshes alone are rebuilt, because the lift they carry over the far
- * terrain is measured from the ground as the relief mesher draws it.
- */
-function onRelief(next) {
-  const want = normalizeRelief(next)
-  if (sameRelief(want, relief)) return
-  if (room.id === 'overworld') {
-    panel.setRelief(relief)
-    panel.setError(ISLAND_IS_BAKED)
-    return
-  }
-  relief = want
-  localStorage.setItem(RELIEF_KEY, JSON.stringify(relief))
-  // Two views of one value: the editor's relief zone and the world menu's
-  // row. Whichever one was pressed, the other has to follow.
-  if (panel) panel.setRelief(relief)
-
-  const t0 = performance.now()
-  height.setRelief(relief)
-  const fieldMs = performance.now() - t0
-  terrain.setRelief(relief)
-  if (waterSurfaces !== null) waterSurfaces.rebuild()
-
-  const bands = height.bands
-  const cx = player.rig.position.x
-  const cz = player.rig.position.z
-
-  replacePropsOnMovedGround(cx, cz)
-
-  console.log(
-    `[v2] relief ${JSON.stringify(relief)} -- field ${fieldMs.toFixed(0)} ms, ` +
-      `world ${bands.min.toFixed(1)}..${bands.max.toFixed(1)} m, props re-placed`
-  )
-}
-
-/**
- * The ground moved. Put every scatter back down on it and re-seat the player.
- *
- * EXTRACTED FROM onRelief RATHER THAN COPIED, because there are now two callers
- * and the ORDER is the whole content of this function: mushrooms are anchored
- * to the trees and rocks that are already standing, so re-placing them before
- * those have moved would anchor a clump to the world that just went away. That
- * is a silent bug -- nothing throws, the clumps simply hang in the old places --
- * and a second copy of the block is exactly how it would come back.
- *
- * A prop's y is read ONCE, when it is placed. Nothing keeps the site list, so
- * re-placing is not an optimisation over moving them; it is the only correction
- * available.
- */
-function replacePropsOnMovedGround(cx, cz) {
-  // First: the trees keep off them, and the plans they answer them from were
-  // tested on the old ground; the ferns take the nests' spots off the roosts.
-  if (roosts) roosts.place(cx, cz)
-  if (deadwood) deadwood.place(cx, cz)
-  if (sticks) sticks.reground()
-  if (trees) {
-    trees.syncSnowLine(layers)
-    trees.place(cx, cz)
-  }
-  if (ferns) {
-    ferns.syncSnowLine(layers)
-    ferns.place(cx, cz)
-  }
-  if (grass) {
-    grass.syncSnowLine(layers)
-    grass.place(cx, cz)
-  }
-  if (rocks) {
-    rocks.syncBands(layers)
-    rocks.place(cx, cz)
-  }
-  if (entrances) entrances.place(cx, cz)
-  if (litter) litter.place(cx, cz)
-  // LAST, and after rocks specifically, for the reason given where mushrooms
-  // are constructed: a clump is placed against the trees and rocks that are
-  // already standing, so re-placing it before they have moved onto the new
-  // relief would anchor it to the old world.
-  if (mushrooms) {
-    mushrooms.syncSnowLine(layers)
-    mushrooms.place(cx, cz)
-  }
-  if (bones) bones.place(cx, cz)
-  if (carrots) carrots.place(cx, cz)
-  if (rowboats) rowboats.place(cx, cz)
-  placeAnimals(cx, cz)
-
-  // Re-seat her at the same x/z on the new surface. spawnAt is the only method
-  // that resolves y from the field rather than integrating toward it, and the
-  // zeroed speed it also does is wanted here: the ground moved under her, so any
-  // momentum she had was measured against terrain that no longer exists.
-  player.spawnAt(cx, cz)
 }
 
 // WHAT IS DRAWING BEFORE ANYTHING IS SWITCHED ON.
@@ -7950,53 +7704,9 @@ function applyTerrainShader() {
   terrain.batch.material = questToggles.terrainFlat ? plainTerrainRung(causticsArmed) : flatTerrain
 }
 
-/**
- * A row's eye button was clicked. Nothing about the DOCUMENT changed, so this is
- * deliberately not onDirty: no rebake, no rebuild, no dirty rect, no undo entry
- * -- hiding a lake must not cost a terrain remesh. The water already holds the
- * predicate, so all that is needed is for it to re-read it.
- */
-function onView() {
-  waterSurfaces.applyVisibility()
-}
-
-function onTool(name) {
-  if (!editor || !panel) return
-  editor.setActive(true)
-  editor.setTool(name)
-  panel.syncSelection()
-}
-
-// What the editor cannot do: nothing it draws reaches the shipped world.
-const ISLAND_IS_BAKED = 'the island is generated: change src/v4 and run node scripts/bake-terrain-v4.mjs. Edits here last until the page reloads'
-
-async function onAction(name) {
-  if (!editor || !panel) return
-  panel.setError('')
-  try {
-    if (name === 'save' || name === 'load' || name === 'import') {
-      throw new Error(ISLAND_IS_BAKED)
-    } else if (name === 'export') {
-      persist.exportFile(layers)
-    } else if (name === 'undo') {
-      editor.undo()
-    } else if (name === 'redo') {
-      editor.redo()
-    } else {
-      throw new Error(`unknown panel action ${name}`)
-    }
-  } catch (err) {
-    console.error(err)
-    panel.setError(err.message)
-  }
-  panel.syncSelection()
-}
-
 // --- input ------------------------------------------------------------------
 
-// v1's table minus `h`, which the panel binds itself (see its constructor), and
-// with `t` reassigned from v1's tuner to teleport. Everything else is v1's,
-// including the Dvorak double binding -- `,aoe` sit on the physical WASD keys,
+// Bound twice over for Dvorak: `,aoe` sit on the physical WASD keys,
 // `KeyboardEvent.code` reports position and `.key` reports the character, so
 // binding both means the file works on either layout.
 const KEY_ACTIONS = {
@@ -8043,84 +7753,6 @@ const CODE_ACTIONS = {
   BracketRight: 'finer',
 }
 
-// ---------------------------------------------------------------------------
-// EVERY HOTKEY IN /v2 MUST BE LISTED HERE. This is the table the panel's
-// `hotkeys` button prints, and it is the only place a player can find out that a
-// key exists: an unlisted binding is, from the outside, a key that does nothing.
-// Adding a binding anywhere under src/v2/ -- here, in the panel, in the editor
-// -- means adding its row in the same change.
-//
-// It lives beside KEY_ACTIONS/CODE_ACTIONS rather than in the panel because the
-// panel is a leaf: main.js drives it and it never imports the host. So the list
-// is defined where the key map already is and handed to the Panel constructor.
-//
-// The rows the editor and the panel own are here too, deliberately duplicated
-// from editor.js and panel.js. One list the reader can scan beats three that are
-// each locally correct, and the alternative -- every module exporting its own
-// fragment -- makes the panel import the editor's private key table to render a
-// help screen.
-// ---------------------------------------------------------------------------
-const HOTKEYS = [
-  {
-    group: 'movement',
-    rows: [
-      // `,aoe` are the characters the physical WASD keys produce on Dvorak; both
-      // bindings are live at once, which is what actionsFor resolves.
-      { keys: 'W A S D  /  , a o e', what: 'walk forward, strafe left, back, strafe right' },
-      { keys: 'mouse', what: 'look around once a click on the world has captured it; esc gives the cursor back, and a drag looks around while it is free' },
-      { keys: 'up / down', what: 'walk forward and back' },
-      { keys: 'left / right', what: 'turn on the spot' },
-      { keys: 'space', what: 'start flying, and hold to climb' },
-      { keys: 'space space', what: 'double-tap to stop flying and land' },
-      { keys: 'shift', what: 'fly down while flying' },
-      { keys: 't', what: 'hold to lob a teleport arc at the cursor, release to go -- the same throw the headset makes' },
-      { keys: 'u', what: 'unstick: hop to the nearest walkable ground when wedged on a slope' },
-      { keys: 'g', what: 'take the nearest thing under two metres within reach of a hand under the camera -- a mushroom, carrot, fern, stone, skull, dragon egg, spider, butterfly, grasshopper, fish or crab -- and stow what it holds if the hand is over the backpack; the trigger in the headset, where the grip lets go of what a hand holds -- held for a tool, a key or a lit torch, until its dial is full' },
-      { keys: 'click', what: `take the thing under the cursor -- the centre of the view while the mouse is captured -- within ${DESK_CLICK_M} m, or with an empty hand hail the townsperson or leafkin under it within a few metres, or fire the flare gun or strike the flint it holds, or stow what it holds over the backpack; with the backpack open, press a slot to stow, take or swap, and a click past the menu still reaches the world` },
-      { keys: 'hold click', what: `with a carrot, fish or mushroom in the hand, hold for ${EAT.holdS} s to eat it; in the headset, hold it to your mouth` },
-      { keys: 'drag', what: `with chalk in the hand in a cave, draw on the rock under the cursor within ${DESK_CLICK_M} m; in the headset, hold the chalk to the rock` },
-      { keys: 'e', what: `let go of what the hand holds, where the hand is; a tool, a key or a lit torch asks first, and drops once the key is held ${DIAL.holdS} s on its dial; look away to keep it` },
-      { keys: 'v', what: 'put what the hand holds in the backpack; over the shoulder in the headset' },
-      { keys: 'on a strider', what: 'click its back from the side to mount a strider that trusts you; up / W walks it on, with shift gallops, back backs it up, left / right steers, and space gets off -- A / X with an empty hand in the headset' },
-      { keys: 'q', what: 'the flare gun in the hand: on safe, or armed with the next colour, shown in its window -- it fires only armed, and on safe recalls the flare it is aimed at for a charge back; A / X in the headset' },
-      { keys: 'c', what: 'hail the townsperson or leafkin you face, within a few metres, as a click on them does -- in the headset, point an empty hand at them and pull the trigger; click the grid that opens to talk' },
-    ],
-  },
-  {
-    group: 'world',
-    rows: [
-      { keys: 'n', what: `skip time forward ${CLOCK.skipHours} hours` },
-      { keys: 'p', what: 'cycle the aurora pattern' },
-      { keys: 'm', what: 'swap the grass bed between scattered strips and card clumps' },
-      { keys: 'h', what: 'hide and show this panel' },
-      { keys: 'tab', what: 'open and close the world menu, the same one B / Y opens in the headset' },
-    ],
-  },
-  {
-    group: 'terrain LOD',
-    rows: [
-      { keys: '[', what: 'coarser terrain: triDeg up one step of 1.25x' },
-      { keys: ']', what: 'finer terrain: triDeg down one step of 1.25x' },
-    ],
-  },
-  {
-    group: 'editor',
-    rows: [
-      { keys: '`', what: 'arm and disarm the editor' },
-      { keys: `${TOOL_KEYS.join(' ')}`, what: `arm a tool: ${TOOLS.join(', ')}` },
-      // G/R/S are the editor's only while a gizmo is attached -- see the
-      // key-conflict note at the top of editor.js. With nothing selected, S is
-      // still walk-backward.
-      { keys: 'g r s', what: 'gizmo move, rotate, scale -- only with something selected' },
-      { keys: 'x y z', what: 'constrain the gizmo to one axis, same key again to release' },
-      { keys: 'enter', what: 'finish the river or road being drawn' },
-      { keys: 'esc', what: 'cancel the path being drawn, else deselect; also closes this list, and frees a captured mouse' },
-      { keys: 'delete / backspace', what: 'delete the selected point or object' },
-      { keys: 'ctrl/cmd Z', what: 'undo, and shift-Z or Y to redo' },
-    ],
-  },
-]
-
 const actionsFor = (e) => {
   // Physical E drops; the character 'e' (Dvorak's D position) still strafes, so it is looked up by code only there.
   const a = e.code === 'KeyE' ? undefined : KEY_ACTIONS[e.key.length === 1 ? e.key.toLowerCase() : e.key]
@@ -8139,9 +7771,8 @@ let dragging = false
 // pointer lock, and from then on the mouse turns the view with no button held
 // and a click lands at the centre of the view, under the crosshair -- on the
 // open menu too, which is aimed at like the world. Escape (the browser's own
-// exit, which the page never sees as a key) gives the cursor back; so does
-// arming the editor, which wants it for its handles. Without the lock a drag
-// still looks around, so nothing is lost while the cursor is free.
+// exit, which the page never sees as a key) gives the cursor back. Without the
+// lock a drag still looks around, so nothing is lost while the cursor is free.
 const mouseCaptured = () => document.pointerLockElement === renderer.domElement
 function captureMouse() {
   if (mouseCaptured() || renderer.xr.isPresenting) return
@@ -8161,15 +7792,6 @@ document.addEventListener('pointerlockchange', () => {
   crosshair.style.display = mouseCaptured() ? 'block' : 'none'
   dragging = false
 })
-// Set by the gizmo through the Editor while a handle is being dragged. Without
-// it, dragging the translate arrow also spins the camera, and the object appears
-// to fly off across the world because the ray it is being dragged along moved.
-let orbitLocked = false
-const orbitLock = (lock) => {
-  orbitLocked = Boolean(lock)
-  if (orbitLocked) dragging = false
-}
-
 const DOUBLE_TAP_MS = 320
 let lastSpaceTap = -Infinity
 
@@ -8247,36 +7869,6 @@ addEventListener('keydown', (e) => {
     return
   }
 
-  // Backquote arms and disarms the editor. A dedicated key rather than a mode
-  // that is always on, because an armed lake tool turns every stray click on
-  // the ground into a lake -- and because G/R/S mean two different things
-  // depending on this flag (see the key-conflict note in editor.js).
-  if (e.code === 'Backquote') {
-    e.preventDefault()
-    if (editor && panel) {
-      editor.setActive(!editor.active)
-      panel.syncSelection()
-      // An armed editor wants the cursor, for its handles and its context menu.
-      if (editor.active) freeMouse()
-    }
-    return
-  }
-
-  // THE EDITOR GETS FIRST REFUSAL, and it reports whether it took the key.
-  // Anything it consumed must not also move the player: `S` is walk-backward
-  // here and scale-mode in Blender, and editor.js resolves that by consuming
-  // G/R/S only while a gizmo is attached. Acting on a consumed key anyway would
-  // walk her backwards through the object she is scaling.
-  if (editor && editor.onKeyDown(e)) return
-
-  // Arming a tool from the digit that names it, when the editor is not active
-  // yet. Once it IS active the branch above has already handled these.
-  const tool = TOOL_KEYS.indexOf(e.key)
-  if (tool >= 0) {
-    onTool(TOOLS[tool])
-    return
-  }
-
   const actions = actionsFor(e)
   if (actions.length === 0) return
   if (actions.includes('flyUp')) e.preventDefault() // space scrolls the page otherwise
@@ -8318,74 +7910,26 @@ addEventListener('keyup', (e) => {
 
 // The browser stops delivering keyup while the window is unfocused, so a key
 // held across an alt-tab would otherwise stick down and she would fly away.
-// A held POINTER is the same failure with a worse ending: no pointerup arrives
-// either, and a brush stroke left open keeps digging at 60 Hz for as long as the
-// tab is away.
-addEventListener('blur', () => {
-  held.clear()
-  if (ready && editor) editor.onBlur()
-})
-
-// THE LAST LINE OF DEFENCE FOR AN UNSAVED SCULPT, and it is here because it was
-// once needed and absent. The document is autosaved to localStorage on every
-// commit, so a reload costs it nothing; the heightmap has no such tier -- it is
-// a Float32Array in this tab and, until Save reaches the dev server, nowhere
-// else at all. Cmd-R on that state is silent, instant and total. Returning a
-// string makes the browser ask first, which is the whole point.
-addEventListener('beforeunload', (e) => {
-  if (!ready || !editor || !editor.sculptor.dirty) return
-  e.preventDefault()
-  e.returnValue = 'The terrain you sculpted has not been saved and will be lost.'
-  return e.returnValue
-})
+addEventListener('blur', () => held.clear())
 
 renderer.domElement.addEventListener('pointerdown', (e) => {
   if (!ready) return
-  // Left button only, now that the right one opens the editor's context menu:
-  // otherwise a right-click also spins the camera out from under the menu it
-  // just opened.
-  dragging = e.button === 0 && !orbitLocked
-  if (editor) editor.onPointerDown(e)
+  dragging = e.button === 0
 })
-// A click on the world captures the mouse; not with the menu up or the editor
-// armed, which want the cursor. ON CLICK, NOT POINTERDOWN: the lock is taken
-// the moment it is asked for, and TransformControls' own pointerdown listener,
-// which runs after this one on the same press, then throws out of
-// setPointerCapture -- pointer lock and pointer capture exclude each other.
+// A click on the world captures the mouse; not with the menu up, which wants the cursor.
 renderer.domElement.addEventListener('click', (e) => {
   if (!ready || e.button !== 0 || health.dead) return
-  if (!(questPanelGroup && questPanelGroup.visible) && !(editor && editor.active)) captureMouse()
+  if (!(questPanelGroup && questPanelGroup.visible)) captureMouse()
 })
-// Right-click on a handle. The editor decides WHAT can be done to the thing
-// under the cursor and hands back closures; the panel draws them. The browser's
-// own menu is suppressed only when the editor is armed and actually answered --
-// on a right-click over empty ground in walk mode you still get the browser's.
-renderer.domElement.addEventListener('contextmenu', (e) => {
-  if (!ready || !editor || !editor.active) return
-  const items = editor.menuFor(e)
-  if (items.length === 0) return
-  e.preventDefault()
-  panel.showMenu(e.clientX, e.clientY, items)
-})
-addEventListener('pointerup', (e) => {
-  dragging = false
-  if (ready && editor) editor.onPointerUp(e)
-})
+addEventListener('pointerup', () => { dragging = false })
 addEventListener('pointermove', (e) => {
   if (!ready) return
-  // Always forwarded, drag or not: the editor tracks the pointer for its ground
-  // readout and for the placement preview, both of which have to follow the
-  // cursor while nothing is pressed.
-  if (editor) editor.onPointerMove(e)
-  // And the host keeps its own copy for the panel's range readout. The editor
-  // already tracks this, but only while it is ARMED -- the readout is wanted in
-  // walk mode too, which is most of when anyone is looking at the panel. Two
-  // floats and no work: the march happens at the panel's 4 Hz, not here.
+  // Kept whether or not a button is down: the range readout, teleport aim, menu and chalk read it.
   const ndc = pointerNdc(e, renderer.domElement)
   cursorNdc.x = ndc.x
   cursorNdc.y = ndc.y
   cursorNdc.seen = true
-  if (!(dragging || mouseCaptured()) || orbitLocked || renderer.xr.isPresenting) return
+  if (!(dragging || mouseCaptured()) || renderer.xr.isPresenting) return
   // A free cursor drawing chalk moves the line, not the view; a press carving a pumpkin moves the knife.
   if (!mouseCaptured() && chalkPens.desk.live.length > 0) return
   if (dragging && deskCarving()) { moveDeskCarve(e); return }
@@ -8459,6 +8003,7 @@ function applySky(state, head, elapsedReal) {
   // The same later writer for the inside of a boulder, and the murk wins under its lake.
   if (currentRoom.village && !submerged) sinkCave()
   if (cave !== null) darkCave()
+  else if (roomLight.view !== null) roomLight.wear(sun, hemi, scene.fog, lighting.uniforms)
   else if (!submerged && effects.clearSight > 0) clearNight(state, effects.clearSight)
 }
 
@@ -8914,12 +8459,11 @@ let fpsBucketAt = last
 let avgMs5 = 0
 let worstMs5 = 0
 let lastPanelAt = 0
-let shownError = ''
 // The main render's counts, copied out in frameBody the moment it finishes.
 // renderer.info resets at the START of every renderer.render(), and the skymap
 // (at night) and both probes each render before the frame's real pass -- so
 // read live from tick(), info holds whichever pass ran last: the aurora's one
-// quad, 2 tris and 1 call. Both stats panels read this copy instead.
+// quad, 2 tris and 1 call. The menu's stats read this copy instead.
 const mainRender = { triangles: 0, calls: 0 }
 // Main-thread ms a frame, meaned over CPU_FRAMES: `jsMs` is tick() (every layer's step), `renderMs` from tick()'s end to the main pass's end (renderer.render's CPU side). A frame MS well over their sum is waiting on the GPU. A GPU backlog can also stall inside renderer.render, so a large `renderMs` beside a small `jsMs` does not by itself say CPU.
 const CPU_FRAMES = 30
@@ -9347,7 +8891,7 @@ function portalTest() {
   }
   if (door === portalIn) return
   portalIn = door
-  if (!door || EDITOR_MODE) return
+  if (!door) return
   // Out of a village, the mouth she came in by; into one, its own way out.
   const out = currentRoom.village
   const by = out ? cameInBy : { ...door }
@@ -9358,7 +8902,7 @@ function portalTest() {
 /** The doors a lob along `dir` from her `feet` may land at (TELEPORT_DOOR): every door houseTest, portalTest and caveTest would take her through, within the reach, that the lob heads into from her side. */
 function teleportDoors(feet, dir) {
   const doors = []
-  if (doorBusy || EDITOR_MODE) return doors
+  if (doorBusy) return doors
   const add = (d, w, h, side, depth = TELEPORT_DOOR.depth) => {
     if ((dir.x * d.nx + dir.z * d.nz) * side >= 0 || Math.hypot(d.x - feet.x, d.z - feet.z) > TELEPORT_RANGE * herScale() + depth) return
     const x = d.x + d.nx * side * TELEPORT_DOOR.land, z = d.z + d.nz * side * TELEPORT_DOOR.land
@@ -9957,11 +9501,10 @@ function bindCursorPicks() {
 //
 // THE RANGE IS GROUND, and only ground. The march in pick.js walks the height
 // FIELD, which is the exact surface rather than whatever LOD the streamer has
-// meshed there -- so the number does not jump when a chunk swaps tier, which is
-// the whole reason the editor picks this way too. Raycasting the prop batches
-// for a range instead would be both far more expensive at this rate and WRONG
-// for the far tiers, whose cards are spun into place by a vertex shader that a
-// CPU-side raycast knows nothing about.
+// meshed there -- so the number does not jump when a chunk swaps tier.
+// Raycasting the prop batches for a range instead would be both far more
+// expensive at this rate and WRONG for the far tiers, whose cards are spun into
+// place by a vertex shader that a CPU-side raycast knows nothing about.
 //
 // THE PROP IS A NAME, and only a name. pickProp walks the scatters' instance
 // arrays against a cylinder or two per instance; it is there so that "that tree
@@ -9971,7 +9514,7 @@ function bindCursorPicks() {
 // occludes: point through a near trunk at a far rock and you get the trunk,
 // which is the answer wanted anyway.
 //
-// Called at the panel's 4 Hz. One march is a few hundred heightAt calls at the
+// Called at the menu's 4 Hz. One march is a few hundred heightAt calls at the
 // step schedule in pick.js, which is the same order as one frame of scatter
 // placement and a quarter-second apart; the prop pass is a few tens of
 // thousands of multiply-adds on top.
@@ -9988,9 +9531,8 @@ function cursorPick() {
   if (hit) {
     cursorOut.dist = Math.hypot(hit.x - origin.x, hit.y - origin.y, hit.z - origin.z)
     // WHERE, not just how far. A range alone cannot be typed into a probe script
-    // or compared against a heightmap sample, and every placement question this
-    // panel gets pointed at ("why is there nothing HERE") is asked about a world
-    // position. `raymarchGround` already has it; it was being thrown away.
+    // or compared against a heightmap sample, and every placement question
+    // ("why is there nothing HERE") is asked about a world position.
     cursorOut.at = hit
   }
 
@@ -10006,81 +9548,6 @@ function cursorPick() {
     cursorOut.variant = prop.name
   }
   return cursorOut
-}
-
-function panelStats() {
-  const st = terrain.stats
-  const h = height.heightAt(headTmp.x, headTmp.z)
-  const cursor = cursorPick()
-  return {
-    fps: avgMs > 0 ? 1000 / avgMs : null,
-    ms: avgMs,
-    tris: mainRender.triangles,
-    calls: mainRender.calls,
-    // "resident" is chunks holding a geometry slot; "drawn" is the subset the
-    // selection actually renders this frame. The gap between them IS the
-    // streaming margin, so showing one without the other hides the thing worth
-    // watching.
-    resident: st.slots,
-    drawn: st.rendered,
-    terrainTris: st.drawnTris,
-    farTiles: terrain.farStatus,
-    queued: st.queued,
-    triDeg: st.triDeg,
-    // `tris` above is the whole frame as the GPU sees it; these three say how
-    // much of it is the prop scatter, which is the layer currently being tuned.
-    treeCount: trees ? trees.stats.placed : 0,
-    treeTris: trees ? trees.stats.tris : 0,
-    fernCount: ferns ? ferns.stats.placed : 0,
-    fernTris: ferns ? ferns.stats.tris : 0,
-    mushroomCount: mushrooms ? mushrooms.stats.placed : 0,
-    mushroomTris: mushrooms ? mushrooms.stats.tris : 0,
-    deadwoodCount: deadwood ? deadwood.stats.placed : 0,
-    deadwoodTris: deadwood ? deadwood.stats.tris : 0,
-    bonesCount: bones ? bones.stats.placed : 0,
-    bonesTris: bones ? bones.stats.tris : 0,
-    carrotCount: carrots ? carrots.stats.placed : 0,
-    carrotTris: carrots ? carrots.stats.tris : 0,
-    rowboatCount: rowboats ? rowboats.stats.placed : 0,
-    rowboatTris: rowboats ? rowboats.stats.tris : 0,
-    boatsLive: boats ? boats.stats.live : 0,
-    boatSpeed: boats ? boats.stats.speed : 0,
-    grassCount: grass ? grass.stats.placed : 0,
-    grassHidden: grass ? grass.stats.rimHidden : 0,
-    grassTris: grass ? grass.stats.tris : 0,
-    rockCount: rocks ? rocks.stats.placed : 0,
-    rockTris: rocks ? rocks.stats.tris : 0,
-    litterCount: litter ? litter.stats.placed : 0,
-    litterTris: litter ? litter.stats.tris : 0,
-    x: headTmp.x,
-    y: headTmp.y,
-    z: headTmp.z,
-    ground: h,
-    // The chunk under HER, not the finest one on screen -- see the note on
-    // cellUnderfoot in terrain-v2.js for why those are different readouts.
-    cell: st.cellUnderfoot,
-    cursorDist: cursor.dist,
-    cursorLabel: cursor.label,
-    cursorVariant: cursor.variant,
-    snowHere: layers.snowLineAt(headTmp.x, headTmp.z),
-    snowBase: layers.snow.base,
-    // 'under' beats 'fly' and 'walk' because it is the one of the three that
-    // is not obvious from the view -- once everything is murk, the readout is
-    // how you tell "she is submerged" from "the shader broke".
-    mode: editor && editor.active
-      ? `edit:${editor.tool}`
-      : submerged
-        ? 'under'
-        : player.flying
-          ? 'fly'
-          : 'walk',
-    // Signed metres from the eye to the water over it: negative under, positive
-    // above, null on dry ground. The one reading that says whether the murk
-    // switches at the waterline or beside it, which is not a judgement the view
-    // can be trusted for -- an eye a hand's breadth over a flat mirror looks a
-    // great deal like an eye a hand's breadth under one.
-    eyeToWater: waterY === null ? null : eyeY - waterY,
-  }
 }
 
 function tick() {
@@ -10313,10 +9780,11 @@ function tick() {
     lighting.uniforms.uLampGlow.value.copy(lamps.glow)
     roomProps.setGlow(lamps.breath)
   }
+  if (indoors) indoors.view.update((now / 1000) % 1024, dayness, headTmp)
+  roomLight.step(dt, indoors ? indoors.view : inCastle ? castles : null, headTmp)
   if (indoors) {
-    indoors.view.update((now / 1000) % 1024, dayness, headTmp)
     indoors.residents.sync(indoors.town ? townInside(indoors.town.t, indoors.town.i) : new Map(villagers.all.filter((c) => c.home === villagers.graph.doorNodes[indoors.e.k] && c.state === 'inside').map((c) => [c.id, c])))
-    indoors.residents.update(dt, indoors.view, player.originPosition(), lures, trustsHer)
+    indoors.residents.update(dt, roomLight.tint, player.originPosition(), lures, trustsHer)
   }
   applySky(state, headTmp, now / 1000)
   if (christmas !== null) christmas.draw(clock.seconds, headTmp, { glow: [0, 2, 4].map((k) => flameFlicker(now / 1000, k)), sky: skyOnSmall(), torches: smokers() })
@@ -10325,35 +9793,15 @@ function tick() {
   updateAmbience(dt, state)
   spikes.lap('sky+ambience')
 
-  // BEFORE the render, and it must be the only caller of markers.update(): the
-  // handles are scaled to hold a constant angular size, so a second call with a
-  // different camera would size them for a frame nobody is looking through.
-  if (editor) editor.update(dt, camera)
-
   if (now - lastPanelAt >= 250) {
     lastPanelAt = now
-    if (panel) panel.setStats(panelStats())
-    // The menu's equivalent of the editor panel's stats block. Same 4 Hz, and
-    // deliberately NOT panelStats() itself: that one calls cursorPick(), which
-    // raymarches the height field and walks every scatter's instance arrays --
-    // a mouse-cursor readout, on a device with no mouse, costing exactly the
-    // kind of CPU time the menu exists to hunt down.
     updateQuestStats()
-    // The editor RECORDS what went wrong (a click that missed the ground, a
-    // failed autosave) and the panel DISPLAYS what it is told; nothing joins the
-    // two, so the host does. Only on change, so a message this file put up --
-    // "saved 710 B to reference/old-world/layers.json" -- is not overwritten every
-    // quarter second by an empty string.
-    if (editor && editor.error !== shownError) {
-      shownError = editor.error
-      panel.setError(editor.error)
-    }
   }
 
   // BEFORE the main render, and that ordering is load-bearing: both probes bind
   // a render target and toggle renderer.xr off to get their own camera looked
   // through. See sky-probe.js.
-  spikes.lap('editor+panel')
+  spikes.lap('menu stats')
   if (questToggles.reflections && questToggles.skyProbe && cave === null && !indoors) probe.update(renderer, scene, headTmp, dt, aurora.mesh.visible)
   // `waterY` is the surface she is at or nearest to, written by applySubmersion
   // earlier this same frame. It is a FLOOR on how low the capture may sit, not
@@ -10445,8 +9893,7 @@ function stepOverworld(dt, now) {
   if (questToggles.litter) {
     litter.update(headTmp.x, headTmp.y, headTmp.z)
     spikes.lap('pebbles')
-    // After rocks, and for the same reason the construction and the relief
-    // re-place are: a clump follows the anchors, so it wants them stepped first.
+    // After rocks, as in construction: a clump follows the anchors, so it wants them stepped first.
     mushrooms.update(headTmp.x, headTmp.y, headTmp.z)
     spikes.lap('mushrooms')
     deadwood.update(headTmp.x, headTmp.y, headTmp.z)
@@ -10672,14 +10119,8 @@ frameBody = () => {
   spikes.end()
 }
 
-// §18: editing is a desktop activity and the gizmo has no controller binding.
-// Entering XR with a tool armed would leave a mode running that nothing in the
-// headset can see, exit or undo.
 renderer.xr.addEventListener('sessionstart', () => {
-  if (!ready) return
-  setFlying(false)
-  if (editor) editor.setActive(false)
-  if (panel) panel.syncSelection()
+  if (ready) setFlying(false)
 })
 
 // In XR three writes the headset pose over the camera's local transform at every render, and puts the fov and zoom back when the

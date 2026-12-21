@@ -778,16 +778,14 @@ async function main(argv) {
     else throw new Error(`make-heightmap: unknown argument '${a}' (expected --survey, --force, --minY, --maxY, --size)`)
   }
 
-  // THE SCULPT GUARD. The v2 terrain brush writes texels straight into
-  // height.png and marks the meta `sculpted` (see the /__height middleware in
-  // vite.config.js). Those edits exist in no other file: they are not in
-  // layers.json, they are not parametric, and re-baking would silently replace
-  // an afternoon of them with the JPEG. Refuse, and say what to do instead.
+  // THE SCULPT GUARD. The checked-in height.png holds hand-sculpted texels that
+  // exist in no other file (its meta says `sculpted`), and re-baking would replace
+  // them with the JPEG. Refuse, and say what to do instead.
   if (!wantSurvey && !force && existsSync(JSON_PATH)) {
     const prev = JSON.parse(readFileSync(JSON_PATH, 'utf8'))
     if (prev.sculpted) {
       throw new Error(
-        'make-heightmap: reference/old-world/height.png has been sculpted in the v2 editor and re-baking would discard those edits.\n' +
+        'make-heightmap: reference/old-world/height.png has been sculpted by hand and re-baking would discard those edits.\n' +
           '  Copy it somewhere first if you want them, then re-run with --force.'
       )
     }

@@ -33,6 +33,11 @@ export function pool(h, from, level, n = N) {
   return cells
 }
 
+/** The layers document's record of the lake at `level` whose sheet covers the texels `reach`, drawn round them. */
+export function lakeOf({ level, reach }, h) {
+  return ringLake({ cells: reach, level }, h, N, CELL, HALF, []).rec
+}
+
 /** The half of the bowls that hold water, as lake records of the layers document, with the texels they cover marked in `wet`. */
 export function fillLakes(h, seed) {
   const bowls = findBowls(h), rnd = rng(seed * 104729 + 3), roll = new Map(bowls.map((b) => [b, rnd()]))
@@ -41,9 +46,8 @@ export function fillLakes(h, seed) {
   for (const b of picked) {
     const level = Math.floor((b.spill - LAKE.below) * 100) / 100 // whole centimetres, as the record and the bake keep it
     const cells = pool(h, b.cells.reduce((m, c) => (h[c] < h[m] ? c : m)), level) // a bowl's side pools stay dry
-    const { rec } = ringLake({ cells, level }, h, N, CELL, HALF, [])
     for (const c of cells) wet[c] = 1
-    lakes.push({ id: `l${lakes.length + 2}`, ...rec })
+    lakes.push({ id: `l${lakes.length + 2}`, ...lakeOf({ level, reach: pool(h, cells[0], level + LAKE.below * 0.9) }, h) })
   }
   const dry = bowls.filter((b) => !picked.includes(b)).map((b) => { const c = b.cells.reduce((m, k) => (h[k] < h[m] ? k : m)); return { x: xOf(c), z: zOf(c), depth: b.spill - b.floor } })
   return { lakes, wet, dry }

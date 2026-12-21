@@ -144,12 +144,7 @@ function hostWiring() {
   if (!statSync(mainPath, { throwIfNoEntry: false })) {
     return ['src/v2/main.js is missing -- index.html loads it and the world renders nothing without it']
   }
-  // COMMENT LINES ARE DROPPED FIRST, and finding that out cost a false failure:
-  // main.js explains in prose why it must not call markers.update(), and the
-  // first version of this check read that sentence as the call itself. A gate
-  // that fires on a file DOCUMENTING the rule it enforces trains you to ignore
-  // it. Whole-line only -- a trailing comment cannot hide a call, since the call
-  // would be on the same line ahead of it.
+  // Whole-line comments are dropped first, so prose that names a forbidden call does not read as one.
   const src = readFileSync(mainPath, 'utf8')
     .split('\n')
     .filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l))
@@ -157,14 +152,6 @@ function hostWiring() {
   const html = readFileSync(join(root, 'index.html'), 'utf8')
 
   if (!html.includes('/src/v2/main.js')) out.push('index.html no longer loads /src/v2/main.js')
-
-  // editor.js: "the host must NOT also call markers.update()". The handles are
-  // scaled to a constant ANGULAR size from the camera, so a second call sizes
-  // them for whichever camera came last -- which on the frame an XR session
-  // starts is not the one being looked through.
-  if (/\bmarkers\.update\s*\(/.test(src)) {
-    out.push('src/v2/main.js calls markers.update() -- editor.update(dt, camera) owns that call, and two callers race on the handle scale')
-  }
 
   // water-surfaces.js: the water shader recovers world position from
   // modelMatrix, so any transform on water.group slides every wave off the
@@ -179,17 +166,6 @@ function hostWiring() {
   // triangles along the road" bug when it forgot its index.
   if (/road-surfaces|RoadSurfaces|\broads\s*=\s*new\b/.test(src)) {
     out.push('src/v2/main.js draws a road surface -- the road is the flattened terrain plus the litter cobbles, nothing on top')
-  }
-
-  // The eye toggle in the panel's layer list is EDITOR-LOCAL state -- Layers has
-  // no hidden flag -- so every surface that draws authored geometry has to be
-  // told how to read it. Miss one and hiding a lake takes its handles away and
-  // leaves the water sitting there, which reads as "the toggle sometimes works"
-  // and is exactly the bug this check was written after.
-  for (const target of ['markers', 'waterSurfaces']) {
-    if (!new RegExp(`\\b${target}\\.setVisibility\\s*\\(`).test(src)) {
-      out.push(`src/v2/main.js never calls ${target}.setVisibility() -- the panel's hide toggle would silently do nothing to that layer`)
-    }
   }
 
   // sky-probe.js: the probe binds a render target and toggles renderer.xr off.
@@ -251,15 +227,14 @@ if (statSync(V2, { throwIfNoEntry: false })) {
 // module -> the §18 "The gate" section it implements. Order is evaluation order.
 const SECTIONS = [
   ['check-v2-heightmap.mjs', 'heightmap -- PNG decode, metre round trip, C1 across a texel edge'],
-  ['check-v2-sculpt.mjs', 'brush -- falloff derivative, dirty rects, smooth-off-a-snapshot, the PNG round trip'],
   ['check-v2-field.mjs', 'field -- determinism, band limit monotone in cell, convergence at cell 0'],
-  ['check-v2-route.mjs', 'route -- chord on flat ground, around a ridge, into a valley, cache invalidation'],
+  ['check-v2-route.mjs', 'route -- chord on flat ground, around a ridge, into a valley, cached per terrain'],
   ['check-v2-layers.mjs', 'layers -- snow line interpolation, river level and carve, dirty-rect rebake, culling rate'],
   ['check-v2-quadtree.mjs', 'quadtree -- split rule, depth ladder, slot pool high-water mark'],
   ['check-v2-terrain.mjs', 'streaming -- key packing, dirty-rect invalidation, fallback walks, eviction'],
-  ['check-v2-far-tiles.mjs', 'far tiles -- bake/replay, the file, the staleness key, the TIN chunk, what an edit marks stale'],
+  ['check-v2-far-tiles.mjs', 'far tiles -- bake/replay, the file, the staleness key, the TIN chunk, what a change marks stale'],
   ['check-v2-surfaces.mjs', 'surfaces -- lake discs and river ribbons against the carved ground, roads flattened into it'],
-  ['check-v2-edit.mjs', 'edit -- tool state machine, undo, document round trip'],
+  ['check-v2-pick.mjs', 'pick -- the terrain raymarch, naming the prop under the cursor'],
 ]
 
 const named = new Set(SECTIONS.map(([file]) => file))

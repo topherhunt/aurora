@@ -53,7 +53,7 @@ A per-vertex bake (`SHADE` in the renderer; vertices every 0.25 m so candle pool
 
 ## Residents
 
-`TownResidents` puts the building's townsfolk in state `inside` (`townInside`; none while the town sleeps), so a house holds only the folk who live there (§32 Trades). Each picks a spot by `PICK` weights (seat, read, cook, gaze, bed, wander, talk), a keeper (the alchemist or the innkeeper, `KEEPERS`) a free `shop` spot first with chance 0.7, walks there by `navRoute`, and holds it for `HOLD_S`; at a bed it lies down and sleeps. They are lit by a uniform from the bake's candle, window and day levels.
+`TownResidents` puts the building's townsfolk in state `inside` (`townInside`; none while the town sleeps), so a house holds only the folk who live there (§32 Trades). Each picks a spot by `PICK` weights (seat, read, cook, gaze, bed, wander, talk), a keeper (the alchemist or the innkeeper, `KEEPERS`) a free `shop` spot first with chance 0.7, walks there by `navRoute`, and holds it for `HOLD_S`; at a bed it lies down and sleeps. They are lit by the bake where each stands (design/44, Light), times `BODY_GAIN`, since a person as dim as the boards behind them is lost against them.
 
 She sleeps in any `bed` spot, as in a leafkin bed (`roomBeds` in `main.js`); a save made indoors names the town house by `{ t, i }`.
 

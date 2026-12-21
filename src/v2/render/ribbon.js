@@ -38,7 +38,7 @@ const cross2 = (ax, az, bx, bz) => ax * bz - az * bx
  *
  * Besides the buffers it returns per-sample `arc` (3D metres from sample 0), `halfRight` / `halfLeft` (each edge's offset after widening and the clamps below; right is +normal, vertex a) and `tangents` (unit XZ, in sample order), which is what the river's flow frame is built from.
  *
- * THE THING THAT WILL BITE, and it is the reason this function is longer than a strip has any right to be. On a turn tighter than the half-width the inner offset edge crosses itself: the ribbon folds, the folded quad's triangles come out with the opposite winding, and what you get is a black wedge that is lit from underneath and z-fights with the half of the ribbon it is folded over. It is not a rare case -- one control point dragged past its neighbour produces it -- so the offset is capped, exactly, by the miter limit below, and the per-triangle orientation test after it is the same predicate the gate asserts, so the generator and the check cannot drift apart.
+ * THE THING THAT WILL BITE, and it is the reason this function is longer than a strip has any right to be. On a turn tighter than the half-width the inner offset edge crosses itself: the ribbon folds, the folded quad's triangles come out with the opposite winding, and what you get is a black wedge that is lit from underneath and z-fights with the half of the ribbon it is folded over. It is not a rare case -- one control point set past its neighbour produces it -- so the offset is capped, exactly, by the miter limit below, and the per-triangle orientation test after it is the same predicate the gate asserts, so the generator and the check cannot drift apart.
  *
  * The cap acts on the INSIDE edge of a turn only. The outside edge cannot fold, and the channel the carve cuts is the union of every segment's own footprint, so it runs at full width round the outside of a bend; a cap that narrowed both edges together left a wedge of bare bed between the sheet and the outer bank on every bend it fired on -- two metres of it on the shipped rivers, whose tightest bends have a radius about their half-width. And the cap is the fallback, not the answer: on its own it leaves the inside of such a bend both bare (between the centre of curvature and the inner bank) and double-covered (the two arms' full-width quads cross each other there), so the inside vertices of a capped run are collapsed onto the corner of the trimmed inner bank instead -- see the collapse below -- and the cap stands only where no such corner exists.
  */
@@ -302,7 +302,7 @@ export function ribbonVertices(samples, opts = {}) {
     normals,
     uvs,
     indices,
-    // Handed out as Float32 because nothing downstream needs more and the editor may hold one of these per path.
+    // Handed out as Float32 because nothing downstream needs more.
     arc: Float32Array.from(arc),
     halfRight: Float32Array.from(wr),
     halfLeft: Float32Array.from(wl),

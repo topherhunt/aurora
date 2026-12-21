@@ -15,7 +15,7 @@ import { hash32 } from '../../sim/score.js'
 import { UniformGrid } from './grid.js'
 import { shoreBand } from './water-bodies.js'
 import { Spline } from './spline.js'
-import { routeLeg, invalidateRoutes } from './route.js'
+import { routeLeg } from './route.js'
 
 // Flattening spacing. Fine enough that the polyline's chord error against the curve is far under the metre scale anything downstream can see, coarse enough that a 4 km river is 2000 segments and not 40000.
 export const SAMPLE_SPACING = 2
@@ -76,29 +76,12 @@ function unionRect(a, b) {
   }
 }
 
-function overlapsRect(a, b) {
-  return !(a.maxX < b.minX || a.minX > b.maxX || a.maxZ < b.minZ || a.minZ > b.maxZ)
-}
-
 // How far past its own half-width a path still changes the terrain. This is what the swept AABB is padded by, so getting it wrong does not produce a subtle error -- it produces a hard edge where the index stops finding the segment. A river's bank band ends at BANK half-widths; a road ramps back to the terrain over `feather` metres.
 function reachOf(rec, halfWidth) {
   return rec.kind === 'river' ? halfWidth * (BANK - 1) : rec.feather
 }
 
-// The live control points, in curve order.
-//
-// rec.pts can contain nulls. removePoint TOMBSTONES rather than compacting, the same rule SnowField.points follows and for the same reason: the editor holds an index as a selection handle, and a splice silently repoints every handle above the removed one -- the selected point does not move on screen, it becomes a different point, and the next drag edits something the author was not looking at.
-//
-// The one operation that cannot preserve handles is inserting into the MIDDLE. A path's points are ordered and the order is the curve, so a new point between two others has to take a position and shift what follows. Snow points have no order and only ever append, so their handles survive everything; a path's survive every edit except a mid-insert, which returns the new index precisely so the caller can re-anchor. That difference is in the data, not in the convention.
-export function livePoints(rec) {
-  const out = []
-  for (let i = 0; i < rec.pts.length; i++) {
-    if (rec.pts[i] !== null) out.push(rec.pts[i])
-  }
-  return out
-}
-
-// A road abhors a straight: an authored leg longer than STRAIGHT_MAX is splined through extra points, one every WEND.spacing metres, each pushed sideways by WEND.amp scaled by a roll in [WEND.floor, 1] with the side alternating, so the spline meanders through the leg instead of ruling it. The endpoints never move -- a village door still opens on its road -- and a leg at or under STRAIGHT_MAX is left alone, so a hut's yard and the village's own wander (rooms/village.js) are untouched. The rolls are seeded from the leg's endpoints, so a leg keeps its wend when a point elsewhere on the road is dragged.
+// A road abhors a straight: an authored leg longer than STRAIGHT_MAX is splined through extra points, one every WEND.spacing metres, each pushed sideways by WEND.amp scaled by a roll in [WEND.floor, 1] with the side alternating, so the spline meanders through the leg instead of ruling it. The endpoints never move -- a village door still opens on its road -- and a leg at or under STRAIGHT_MAX is left alone, so a hut's yard and the village's own wander (rooms/village.js) are untouched. The rolls are seeded from the leg's endpoints, so a leg's wend does not depend on the rest of the road.
 export const STRAIGHT_MAX = 24
 export const WEND = { spacing: 12, amp: 2.2, floor: 0.5 }
 
@@ -126,7 +109,7 @@ function wendRoad(pts) {
   return out
 }
 
-// A road's edge is not ruled either: every baked sample's half-width is scaled by 1 + SWELL.amp * w(u), w the mean of two sines on arc length u at SWELL.long and SWELL.short metres, so the width breathes by up to a fifth either way and never more. Both sines are in every consumer at once -- the smooth, the litter's cobbles, the scatter layers' road clearance -- because they all read the samples through nearest(). The phases are seeded from the road's first point, so a road keeps its swell when a point elsewhere on it is dragged.
+// A road's edge is not ruled either: every baked sample's half-width is scaled by 1 + SWELL.amp * w(u), w the mean of two sines on arc length u at SWELL.long and SWELL.short metres, so the width breathes by up to a fifth either way and never more. Both sines are in every consumer at once -- the smooth, the litter's cobbles, the scatter layers' road clearance -- because they all read the samples through nearest(). The phases are seeded from the road's first point.
 export const SWELL = { amp: 0.2, long: 23.7, short: 8.9 }
 
 function swellRoad(samples) {
@@ -144,12 +127,6 @@ function swellRoad(samples) {
 
 function finite(v) {
   return typeof v === 'number' && Number.isFinite(v)
-}
-
-function widthCount(rec) {
-  let n = 0
-  for (const p of rec.pts) if (p !== null && p[2] !== null) n++
-  return n
 }
 
 function normalise(rec, where) {
@@ -192,9 +169,7 @@ function normalise(rec, where) {
     spline: null,
     samples: null,
     box: null,
-    // The corridor plus every leg's route search box: the part of the world whose terrain this river's bake depends on. terrainChanged tests against it.
-    reach: null,
-    // Sample index of each live node, in curve order. Rivers only; how nodeAt reads a node's solved level and width.
+    // Sample index of each node, in curve order. Rivers only; how nodeAt reads a node's solved level and width.
     nodeSample: null,
     // True when the stored order runs source -> mouth. Rivers only, set by the level solve.
     forward: true,
@@ -205,7 +180,7 @@ function normalise(rec, where) {
   }
 }
 
-// Reused result slots. nearest() hands back a fresh object because it is a public API and the editor calls it once per click; the carve path uses these, because it is called once per VERTEX and one allocation there is one allocation per vertex.
+// Reused result slots. nearest() hands back a fresh object because it is a public API; the carve path uses these, because it is called once per VERTEX and one allocation there is one allocation per vertex.
 const HIT_A = { dist: 0, y: 0, halfWidth: 0, id: null, kind: null, rec: null, seg: 0, t: 0 }
 const HIT_B = { dist: 0, y: 0, halfWidth: 0, id: null, kind: null, rec: null, seg: 0, t: 0 }
 const HIT_C = { dist: 0, y: 0, halfWidth: 0, id: null, kind: null, rec: null, seg: 0, t: 0 }
@@ -282,22 +257,6 @@ export class PathSet {
   }
 
   /**
-   * The terrain under `rect` changed. Every river whose route or level can see that ground is re-routed and re-solved, and the union of their boxes before and after comes back as the region to remesh -- or null when no river reaches the rect. The caller (Layers) commits that rect like any other edit.
-   */
-  terrainChanged(rect) {
-    if (!rect || !(rect.minX <= rect.maxX) || !(rect.minZ <= rect.maxZ)) throw new Error(`PathSet.terrainChanged: bad rect ${JSON.stringify(rect)}`)
-    if (this._terrain !== null) invalidateRoutes(this._terrain.coarse().field, rect)
-    let touched = false
-    for (const rec of this.paths.values()) {
-      if (rec.kind !== 'river' || rec.reach === null || !overlapsRect(rec.reach, rect)) continue
-      this._retire(rec)
-      touched = true
-    }
-    if (!touched) return null
-    return this.takeDirty()
-  }
-
-  /**
    * A lake under `rect` changed level, shape or existence. Only a river's pins read lakes, so only rivers with an endpoint in the rect re-solve their level; their routes stand. Returns the union of their boxes, or null.
    */
   waterChanged(rect) {
@@ -305,9 +264,8 @@ export class PathSet {
     let touched = false
     for (const rec of this.paths.values()) {
       if (rec.kind !== 'river') continue
-      const live = livePoints(rec)
-      const a = live[0]
-      const b = live[live.length - 1]
+      const a = rec.pts[0]
+      const b = rec.pts[rec.pts.length - 1]
       const inside = (p) => p[0] >= rect.minX && p[0] <= rect.maxX && p[1] >= rect.minZ && p[1] <= rect.maxZ
       if (!inside(a) && !inside(b)) continue
       if (rec.box !== null) this._dirty = unionRect(this._dirty, rec.box)
@@ -350,34 +308,31 @@ export class PathSet {
   }
 
   _buildRoad(rec) {
-    rec.spline = new Spline(wendRoad(livePoints(rec)))
+    rec.spline = new Spline(wendRoad(rec.pts))
     rec.samples = swellRoad(rec.spline.flatten(SAMPLE_SPACING))
     rec.box = this._boxOf(rec)
-    rec.reach = rec.box
   }
 
   // Route every leg, thread the spline through the routes, interpolate the authored widths by arc length, flatten. The level is left at 0 here and solved once the index can answer distance queries -- see _ensureIndex.
   _buildRiver(rec) {
     if (this._terrain === null) throw new Error(`PathSet: river ${rec.id} cannot bake without a terrain -- call setTerrain first`)
-    const pts = livePoints(rec)
+    const pts = rec.pts
     const n = pts.length
     const coarse = this._terrain.coarse()
 
     // Waypoints (x, z) with the index each authored node lands at.
     const way = []
     const nodeWay = new Int32Array(n)
-    let reach = null
     if (n === 1) {
       way.push(pts[0][0], pts[0][1])
     } else {
       for (let k = 0; k < n - 1; k++) {
         const a = pts[k]
         const b = pts[k + 1]
-        const r = routeLeg(coarse, a[0], a[1], b[0], b[1])
-        reach = unionRect(reach, r.box)
+        const route = routeLeg(coarse, a[0], a[1], b[0], b[1])
         // Every leg after the first starts on the waypoint the previous leg ended on, so that node is already the last entry.
         nodeWay[k] = k === 0 ? 0 : way.length / 2 - 1
-        for (let i = k === 0 ? 0 : 2; i < r.pts.length; i++) way.push(r.pts[i])
+        for (let i = k === 0 ? 0 : 2; i < route.length; i++) way.push(route[i])
       }
       nodeWay[n - 1] = way.length / 2 - 1
     }
@@ -444,7 +399,6 @@ export class PathSet {
     }
 
     rec.box = this._boxOf(rec)
-    rec.reach = unionRect(reach, rec.box)
     rec.levelDirty = true
   }
 
@@ -1044,7 +998,7 @@ export class PathSet {
 
   // --- mutation -------------------------------------------------------------
   //
-  // Every mutation reports the union of the path's box BEFORE and AFTER the edit, the after half being added when the lazy bake runs (takeDirty forces it). Recomputing the whole path's box rather than the touched segment's is deliberately conservative: it costs the remesh a few extra chunks on a long river and it cannot ever leave a stale carve behind -- and for a river it is also correct, because moving one node changes the solved level of everything downstream of it.
+  // addPath and removePath report the box they touch; an added path's box is known once the lazy bake runs, which takeDirty forces.
 
   _get(id, where) {
     const rec = this.paths.get(id)
@@ -1052,44 +1006,16 @@ export class PathSet {
     return rec
   }
 
-  // A removed handle and an out-of-range one get DIFFERENT messages, because they are different mistakes: the first is an editor holding a selection through a delete, the second is arithmetic.
-  _live(rec, i, where) {
-    if (!(i >= 0 && i < rec.pts.length)) throw new Error(`${where}: point ${i} out of range 0..${rec.pts.length - 1}`)
-    if (rec.pts[i] === null) throw new Error(`${where}: point ${i} was removed; its index is a tombstone and is never reused`)
-    return rec.pts[i]
-  }
-
-  // One control point by handle, as a copy of its STORED form: [x, y, z, width] for a road, [x, z, width-or-null] for a river. The read that pairs with movePoint/setWidth: same index space, same tombstone error, so a caller cannot accidentally read by position and write by handle. nodeAt is the kind-agnostic view.
-  pointAt(id, i) {
-    return this._live(this._get(id, `PathSet.pointAt(${id})`), i, `PathSet.pointAt(${id})`).slice()
-  }
-
-  // Live control points in curve order, as copies. What the editor draws handles for, and the only place the caller should learn how many points a path has -- pts.length counts tombstones.
-  pointsOf(id) {
-    return livePoints(this._get(id, `PathSet.pointsOf(${id})`)).map((p) => p.slice())
-  }
-
-  // The live handles of a path, in curve order: indices into rec.pts, skipping tombstones. Pair with pointsOf() when the editor needs both the position and the handle to address it by.
-  handlesOf(id) {
-    const rec = this._get(id, `PathSet.handlesOf(${id})`)
-    const out = []
-    for (let i = 0; i < rec.pts.length; i++) {
-      if (rec.pts[i] !== null) out.push(i)
-    }
-    return out
-  }
-
   /**
-   * One control point by handle as the editor sees it: { x, y, z, width, widthAuthored }. A road's is its stored tuple; a river's y is the solved water level at the node and its width is the authored one or, with none set there, the interpolated one the bake used. Forces the bake.
+   * One control point by index: { x, y, z, width, widthAuthored }. A road's is its stored tuple; a river's y is the solved water level at the node and its width is the authored one or, with none set there, the interpolated one the bake used. Forces the bake.
    */
   nodeAt(id, i) {
     const rec = this._get(id, `PathSet.nodeAt(${id})`)
-    const p = this._live(rec, i, `PathSet.nodeAt(${id})`)
+    const p = rec.pts[i]
+    if (p === undefined) throw new Error(`PathSet.nodeAt(${id}): point ${i} out of range 0..${rec.pts.length - 1}`)
     if (rec.kind === 'road') return { x: p[0], y: p[1], z: p[2], width: p[3], widthAuthored: true }
     this._ensureIndex()
-    let ordinal = 0
-    for (let k = 0; k < i; k++) if (rec.pts[k] !== null) ordinal++
-    const si = rec.nodeSample[ordinal] * 4
+    const si = rec.nodeSample[i] * 4
     const s = rec.samples
     return { x: p[0], y: s[si + 1], z: p[1], width: p[2] === null ? s[si + 3] * 2 : p[2], widthAuthored: p[2] !== null }
   }
@@ -1157,79 +1083,7 @@ export class PathSet {
     return rec.box
   }
 
-  // Roads take (x, y, z). Rivers have no y to move -- the solver owns it -- so y must be null, and a number here is a caller still authoring river heights.
-  movePoint(id, i, x, y, z) {
-    const rec = this._get(id, `PathSet.movePoint(${id})`)
-    const p = this._live(rec, i, `PathSet.movePoint(${id})`)
-    if (!finite(x) || !finite(z)) throw new Error(`PathSet.movePoint(${id}): x and z must be finite numbers, got ${x}, ${z}`)
-    if (rec.kind === 'road') {
-      if (!finite(y)) throw new Error(`PathSet.movePoint(${id}): a road point needs a finite y, got ${y}`)
-      p[0] = x
-      p[1] = y
-      p[2] = z
-    } else {
-      if (y !== null) throw new Error(`PathSet.movePoint(${id}): a river node has no y (its level is solved); pass null, got ${y}`)
-      p[0] = x
-      p[1] = z
-    }
-    this._retire(rec)
-  }
-
-  // A road width must be a positive number. A river width may also be null, which clears the node's override and lets it interpolate again -- unless it is the last width the river has, which throws rather than leave a river with no width at all.
-  setWidth(id, i, w) {
-    const rec = this._get(id, `PathSet.setWidth(${id})`)
-    const p = this._live(rec, i, `PathSet.setWidth(${id})`)
-    if (rec.kind === 'road') {
-      if (!finite(w) || w <= 0) throw new Error(`PathSet.setWidth(${id}): width must be a finite number > 0, got ${w}`)
-      p[3] = w
-    } else {
-      if (w !== null && (!finite(w) || w <= 0)) throw new Error(`PathSet.setWidth(${id}): width must be null or a finite number > 0, got ${w}`)
-      if (w === null && p[2] !== null && widthCount(rec) === 1) throw new Error(`PathSet.setWidth(${id}): node ${i} carries the river's only width; set another node's width before clearing this one`)
-      p[2] = w
-    }
-    this._retire(rec)
-  }
-
-  // afterIndex -1 prepends, so the editor can extend a spline backwards without reversing it.
-  //
-  // The ONE mutation that does not preserve handles: everything after the insertion point shifts up by one. See livePoints() for why that is unavoidable for an ordered list and why removePoint does not have the same problem. The new index is returned so the caller can re-anchor its selection instead of guessing.
-  //
-  // Roads: (x, y, z, w) all numbers. Rivers: y null, w null or a positive number.
-  insertPoint(id, afterIndex, x, y, z, w) {
-    const rec = this._get(id, `PathSet.insertPoint(${id})`)
-    if (!(afterIndex >= -1 && afterIndex < rec.pts.length)) throw new Error(`PathSet.insertPoint(${id}): afterIndex ${afterIndex} out of range -1..${rec.pts.length - 1}`)
-    if (afterIndex >= 0 && rec.pts[afterIndex] === null) throw new Error(`PathSet.insertPoint(${id}): afterIndex ${afterIndex} is a tombstone, not a live control point`)
-    if (!finite(x) || !finite(z)) throw new Error(`PathSet.insertPoint(${id}): x and z must be finite numbers, got ${x}, ${z}`)
-    let pt
-    if (rec.kind === 'road') {
-      if (!finite(y) || !finite(w) || w <= 0) throw new Error(`PathSet.insertPoint(${id}): a road point needs a finite y and a width > 0, got y=${y}, width=${w}`)
-      pt = [x, y, z, w]
-    } else {
-      if (y !== null) throw new Error(`PathSet.insertPoint(${id}): a river node has no y (its level is solved); pass null, got ${y}`)
-      if (w !== null && (!finite(w) || w <= 0)) throw new Error(`PathSet.insertPoint(${id}): width must be null or a finite number > 0, got ${w}`)
-      pt = [x, z, w]
-    }
-    rec.pts.splice(afterIndex + 1, 0, pt)
-    this._retire(rec)
-    return afterIndex + 1
-  }
-
-  // Tombstones the point rather than splicing it out, so every OTHER handle into this path still addresses the point it addressed before. A river node carrying the river's only width hands it to its nearest live neighbour on the way out, so the river never loses its width to a delete.
-  removePoint(id, i) {
-    const rec = this._get(id, `PathSet.removePoint(${id})`)
-    const p = this._live(rec, i, `PathSet.removePoint(${id})`)
-    const live = this.handlesOf(id)
-    if (live.length === 1) throw new Error(`PathSet.removePoint(${id}): a path must keep at least one control point`)
-    if (rec.kind === 'river' && p[2] !== null && widthCount(rec) === 1) {
-      const at = live.indexOf(i)
-      const heir = at + 1 < live.length ? live[at + 1] : live[at - 1]
-      rec.pts[heir][2] = p[2]
-    }
-    rec.pts[i] = null
-    this._retire(rec)
-  }
-
-  // The union of every box a mutation or terrain change touched since the last call, before AND after -- which means baking, since a moved river's new box is not known until its legs are routed and its level solved.
+  // The union of every box a mutation touched since the last call -- which means baking, since a new river's box is not known until its legs are routed and its level solved.
   takeDirty() {
     this._ensureIndex()
     const d = this._dirty
@@ -1241,12 +1095,10 @@ export class PathSet {
     const out = []
     for (const rec of this.paths.values()) {
       if (rec.kind !== kind) continue
-      // Holes are a runtime handle-stability device, not part of the stored form: a reloaded document renumbers from zero and that is fine, because a selection handle only has to survive the session it was made in.
-      const live = livePoints(rec)
       if (kind === 'river') {
-        out.push({ id: rec.id, depth: rec.depth, pts: live.map((p) => (p[2] === null ? [p[0], p[1]] : [p[0], p[1], p[2]])) })
+        out.push({ id: rec.id, depth: rec.depth, pts: rec.pts.map((p) => (p[2] === null ? [p[0], p[1]] : [p[0], p[1], p[2]])) })
       } else {
-        const road = { id: rec.id, feather: rec.feather, pts: live.map((p) => [p[0], p[1], p[2], p[3]]) }
+        const road = { id: rec.id, feather: rec.feather, pts: rec.pts.map((p) => [p[0], p[1], p[2], p[3]]) }
         if (!rec.dirt) road.dirt = false
         out.push(road)
       }

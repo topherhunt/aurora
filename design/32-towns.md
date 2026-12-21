@@ -36,7 +36,7 @@ Clearing rings, door paths and roads are all road records with `town\d` ids. Pat
 
 Buildings get no pad: they stand on the live, unflattened field (`surface`, which includes the fractal detail that is up to 1 m off the raw heightmap). The chosen seat is resampled on a 1 m grid, with the clearing ring's feather and each main road's grading (its half-width plus `DEFAULT_ROAD_FEATHER`) blended in, or a graded road lifts the ground through the floor. The floor sits at the highest sample, the plinth reaches 0.6 m below the lowest, and the door steps drop to the door's ground, with 4 treads reserved in front of the box. Rocks keep off buildings through `keepOut` (`townsOccupyAt`).
 
-Generated roads ride every document the workers, the editor and the undo stack see. `serialize({ authored: true })` drops them for saves, because boot regenerates them and a saved copy would stack a second one underneath. So **editing a town road in the editor does not persist**.
+Generated roads ride the document the workers are sent. `serialize({ authored: true })` drops them, because boot lays them again and a kept copy would stack a second one underneath.
 
 ## Drawing
 

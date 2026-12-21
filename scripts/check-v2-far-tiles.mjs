@@ -161,20 +161,20 @@ export async function run() {
     check(buildChunkV2(field, layers, { ox: 0, oz: 0, size: 16, res: CHUNK_RES, cam }).tin === null, 'a chunk with no tile is the grid')
   }
 
-  console.log('\nwhat an edit marks stale')
+  console.log('\nwhat a change marks stale')
   {
     const t = Object.create(TerrainV2.prototype)
     Object.assign(t, { far: null, _farStale: [], farStatus: 'off' })
     t._farMoved(null)
-    check(t._farStale.length === 0 && t.farStatus === 'off', 'with no tiles loaded an edit marks nothing')
+    check(t._farStale.length === 0 && t.farStatus === 'off', 'with no tiles loaded a change marks nothing')
     t.far = { key: 'k', tileOf: (n) => n.key }
     const stale = () => nodes.filter((n) => t._tileOf(n) === null)
-    check(stale().length === 0, 'until an edit every tile is drawn')
+    check(stale().length === 0, 'until a change every tile is drawn')
     const leaf = nodes.find((n) => n.depth === FAR_DEPTH)
     t._farMoved({ minX: leaf.x + 4, maxX: leaf.x + 8, minZ: leaf.z + 4, maxZ: leaf.z + 8 })
     const want = nodes.filter((n) => leaf.x >= n.x && leaf.x < n.x + n.size && leaf.z >= n.z && leaf.z < n.z + n.size)
-    check(want.length === FAR_DEPTH + 1 && stale().map((n) => n.key).join() === want.map((n) => n.key).join(), 'an edit inside one tile turns it and its ancestors to grid', `${stale().length}`)
-    check(t.farStatus === 'stale, save to rebake', 'the panel says so', t.farStatus)
+    check(want.length === FAR_DEPTH + 1 && stale().map((n) => n.key).join() === want.map((n) => n.key).join(), 'a change inside one tile turns it and its ancestors to grid', `${stale().length}`)
+    check(t.farStatus === 'stale', 'and farStatus says so', t.farStatus)
     t._farMoved(null)
     check(stale().length === nodes.length, 'a whole-world change turns every tile to grid')
   }
@@ -194,7 +194,7 @@ export async function run() {
       globalThis.fetch = realFetch
     }
     check(thrown !== null && thrown.message.includes('the bake threw'), 'it rejects with the server\'s answer', thrown?.message)
-    check(t.farStatus === 'failed, see console' && t.far === null, 'the panel says it failed and no tiles are used', t.farStatus)
+    check(t.farStatus === 'failed, see console' && t.far === null, 'farStatus says it failed and no tiles are used', t.farStatus)
   }
 
   console.log(`\n${failures === 0 ? 'ALL CHECKS PASSED' : `${failures} CHECK(S) FAILED`}\n`)

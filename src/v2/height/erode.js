@@ -50,17 +50,10 @@ export const ERODE_AMOUNT = 0.5
 /**
  * Relax `src` toward the repose angle, in place on a COPY.
  *
- * `rect` (texel indices, half-open, as sculpt.js produces) restricts the work to
- * a region -- the sculpt path, where re-eroding a million texels per brush tick
- * is not available. Material moves at most one texel per pass, so the region is
- * grown by `passes + 1` texels and the result inside the original rect is then
- * identical to what a full-field run would have produced there.
- *
  * Returns a NEW Float32Array. The caller keeps the import intact, because the
- * knob has to be reversible and because the sculpt brush and the PNG writer both
- * still have to be talking about the field the human authored.
+ * knob has to be reversible.
  */
-export function thermalErode(src, width, height, texelSize, { passes, talusDeg, amount = ERODE_AMOUNT, rect = null }) {
+export function thermalErode(src, width, height, texelSize, { passes, talusDeg, amount = ERODE_AMOUNT }) {
   if (!(src instanceof Float32Array)) throw new Error('thermalErode: src must be the Float32Array of metres from Heightmap.field')
   if (src.length !== width * height) throw new Error(`thermalErode: src has ${src.length} texels, ${width}x${height} needs ${width * height}`)
   if (!Number.isInteger(passes) || passes < 0) throw new Error(`thermalErode: passes must be a non-negative integer, got ${passes}`)
@@ -89,18 +82,8 @@ export function thermalErode(src, width, height, texelSize, { passes, talusDeg, 
 
   // Border texels are never updated, so the world edge keeps the import's own
   // values and no stencil ever needs a clamp inside the hot loop.
-  const grow = passes + 1
-  let i0 = 1
-  let j0 = 1
-  let i1 = width - 1
-  let j1 = height - 1
-  if (rect) {
-    i0 = Math.max(1, rect.i0 - grow)
-    j0 = Math.max(1, rect.j0 - grow)
-    i1 = Math.min(width - 1, rect.i1 + grow)
-    j1 = Math.min(height - 1, rect.j1 + grow)
-    if (i1 <= i0 || j1 <= j0) return f
-  }
+  const i1 = width - 1
+  const j1 = height - 1
 
   // Deltas rather than a second field: the update scatters to neighbours, so a
   // straight double-buffer would need the outflow of every neighbour recomputed
@@ -110,21 +93,11 @@ export function thermalErode(src, width, height, texelSize, { passes, talusDeg, 
   const delta = new Float32Array(src.length)
   const excess = new Float64Array(8)
 
-  // The clear is restricted to the region the scatter can reach -- the worked
-  // rect grown by one, since a texel only ever writes to its own neighbours.
-  // delta.fill(0) over the whole million would cost more per pass than the
-  // erosion itself on a brush-sized rect, and the sculpt path runs this on every
-  // tick of a drag.
-  const ci0 = Math.max(0, i0 - 1)
-  const ci1 = Math.min(width, i1 + 1)
-  const cj0 = Math.max(0, j0 - 1)
-  const cj1 = Math.min(height, j1 + 1)
-
   for (let pass = 0; pass < passes; pass++) {
-    for (let j = cj0; j < cj1; j++) delta.fill(0, j * w + ci0, j * w + ci1)
-    for (let j = j0; j < j1; j++) {
+    delta.fill(0)
+    for (let j = 1; j < j1; j++) {
       const row = j * w
-      for (let i = i0; i < i1; i++) {
+      for (let i = 1; i < i1; i++) {
         const idx = row + i
         const h = f[idx]
         let total = 0
@@ -154,10 +127,7 @@ export function thermalErode(src, width, height, texelSize, { passes, talusDeg, 
         }
       }
     }
-    for (let j = cj0; j < cj1; j++) {
-      const row = j * w
-      for (let i = ci0; i < ci1; i++) f[row + i] += delta[row + i]
-    }
+    for (let n = 0; n < f.length; n++) f[n] += delta[n]
   }
   return f
 }

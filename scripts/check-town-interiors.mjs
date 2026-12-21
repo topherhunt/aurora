@@ -9,8 +9,10 @@ import { CELLAR, S, TownInteriorStone, navRoute, rollTownInterior, townFloorAt, 
 import { WalkSurface } from '../src/v2/walk.js'
 import * as THREE from 'three'
 import { LOCOMOTION, Player } from '../src/player.js'
-import { townLight } from '../src/v2/render/town-interior.js'
-import { heldTorchAt } from '../src/v2/render/interior.js'
+import { TownInteriorView, townLight } from '../src/v2/render/town-interior.js'
+import { houseUniforms } from '../src/v2/render/interior.js'
+import { RoomLight } from '../src/v2/render/room-light.js'
+import { TORCHES } from '../src/lighting.js'
 
 let failures = 0
 const check = (ok, what) => {
@@ -252,7 +254,7 @@ function flood(room) {
 }
 
 {
-  // A body is lit by the bake where it stands (townLight) and by a torch carried up to it (heldTorchAt), so a resident darkens walking away from the lights.
+  // A body is lit by the bake where it stands (townLight), so a resident darkens walking away from the lights.
   const dim = []
   for (const r of houses) {
     const at = townLight(r), f = r.hearth.fire, byFire = at(f.x, 1.2, f.z)[1]
@@ -261,11 +263,20 @@ function flood(room) {
     if (!(byFire > 3 * least)) dim.push(`${r.kind}/${r.index} ${byFire.toFixed(2)} vs ${least.toFixed(2)}`)
   }
   check(dim.length === 0, `a body by the hearth has thrice the firelight of one in the house's darkest corner${dim.length ? ` -- ${dim.slice(0, 4).join(', ')}` : ''}`)
-  const o = { x: 100, y: 250, z: -40 }, torches = [new THREE.Vector4(101, 251.2, -40, 1), new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4()]
-  const near = heldTorchAt(torches, o, 1.4, 1.2, 0, 0, 0, 0), far = heldTorchAt(torches, o, 7, 1.2, 0, 0, 0, 0)
-  torches[0].w = 0
-  const out = heldTorchAt(torches, o, 1.4, 1.2, 0, 0, 0, 0)
-  check(near > 0.5 && far < 0.15 * near && out === 0, `a carried torch lights a body beside it and barely one 6 m off, and not at all put out (${near.toFixed(2)}, ${far.toFixed(2)}, ${out})`)
+}
+
+{
+  // The hemisphere is lit as at her head, so a body's tint times it must be the light where the body stands.
+  const r = houses[0], f = r.hearth.fire, o = new THREE.Vector3(100, 250, -40), group = new THREE.Group()
+  group.position.copy(o)
+  const view = { group, uniforms: houseUniforms({ value: Array.from({ length: TORCHES }, () => new THREE.Vector4()) }), bakeAt: townLight(r), lightAt: TownInteriorView.prototype.lightAt }
+  const light = new RoomLight(), eye = { x: o.x + r.doorIn.x, y: o.y + 1.6, z: o.z + r.doorIn.z }, at = [o.x + f.x, o.y + 1.2, o.z + f.z]
+  light.step(1 / 60, view, eye)
+  const sun = new THREE.DirectionalLight(), hemi = new THREE.HemisphereLight(), fog = new THREE.FogExp2(0, 1)
+  light.wear(sun, hemi, fog, { uNightLift: { value: new THREE.Color(1, 1, 1) }, uSkyFloor: { value: 0 }, uFarLight: { value: new THREE.Vector2() } })
+  const tint = light.tint(...at, new THREE.Color()), want = view.lightAt(...at, new THREE.Color())
+  const off = Math.max(...['r', 'g', 'b'].map((c) => Math.abs((tint[c] * hemi.color[c] * hemi.intensity) / Math.PI - want[c])))
+  check(off < 1e-6 && sun.intensity === 0 && tint.r > 1, `with her at the door, one by the hearth is lit as the hearth's bake lights it and by no sun (tint ${tint.r.toFixed(2)}, off by ${off.toExponential(1)})`)
 }
 
 console.log(failures ? `\n${failures} FAILED` : '\nall ok')

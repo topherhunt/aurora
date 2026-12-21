@@ -4,12 +4,8 @@ import THREE from '../../three-instance.js'
 import { mulberry32 } from '../../sim/mathx.js'
 import { hash32 } from '../../sim/score.js'
 import { reddened } from '../singe.js'
-import { makePuppetMaterials, makeSettledMaterial } from './puppet.js'
-import { makePuppet, setSkins } from './baked-puppet.js'
-import { NO_GLOW } from './people.js'
-import { residentLight, residentLightAt, roomLit } from './residents.js'
-import { heldTorchAt } from './interior.js'
-import { townLight } from './town-interior.js'
+import { makePuppetMaterials } from './puppet.js'
+import { makePuppet } from './baked-puppet.js'
 import { SCREAMS, TOWNSFOLK, VOICE } from './townsfolk.js'
 import { SIT, SIT_CUT, TALKS, TURN_RATE, pickIndoors } from './villagers.js'
 import { navRoute } from '../rooms/town-interior.js'
@@ -37,10 +33,11 @@ export class TownResidents {
   /**
    * @param room     rollTownInterior's room, set down at (ox, oy, oz)
    * @param bodies   the townsfolk's loaded bodies (Townsfolk.bodies)
+   * @param pools    the townsfolk's pools (Townsfolk.pools), which they are drawn in; `patch(material)` lights a fade pair as those are lit
    * @param who      the house's folk indoors, `[{ id, body, size, pace }]`
    * @param town     the town's index, whose folk's meals `fed(key, into)` gives (Townsfolk.fedNow)
    */
-  constructor(scene, room, { bodies, who, town, fed, seed, ox, oy, oz, hour = () => 12 }) {
+  constructor(scene, room, { bodies, pools, patch, who, town, fed, seed, ox, oy, oz, hour = () => 12 }) {
     if (!bodies) throw new Error('TownResidents: need the townsfolk\'s loaded bodies')
     if (!Number.isInteger(town) || typeof fed !== 'function') throw new Error('TownResidents: need the town and its meals')
     this.town = town
@@ -49,21 +46,12 @@ export class TownResidents {
     this.hour = hour
     // Not `this.bodies`: that would shadow bodies(into), which ambience calls.
     this.kinds = bodies
+    this.pools = pools
+    this.patch = patch
+    this.fades = []
     this.group = new THREE.Group()
     this.group.position.set(ox, oy, oz)
     scene.add(this.group)
-    this.light = { value: new THREE.Vector3(1, 1, 1) }
-    this.lightAt = townLight(room)
-    this.u = null
-    // One material a mesh (Townsfolk.pools): a trade is the skin its puppet wears.
-    this.plain = TOWNSFOLK.meshes.map((mesh, i) => {
-      const b = bodies.find((x) => x.pool === i)
-      const m = roomLit(makeSettledMaterial(`town-residents-${mesh}`), this.light)
-      m.map = b.asset.map
-      setSkins(m, b.skins, NO_GLOW)
-      return m
-    })
-    this.materials = [...this.plain]
     this.rand = mulberry32(hash32(seed, room.index, 0x7e5))
     this.taken = new Map()
     // The door's one-shots since the last voices(): { sound, rule, x, y, z }.
@@ -83,9 +71,9 @@ export class TownResidents {
 
   _add(id, body, size, pace, atDoor) {
     const b = this.kinds[body]
-    const mats = makePuppetMaterials(`town-residents-${TOWNSFOLK.meshes[b.pool]}`, this.plain[b.pool])
-    for (const m of [mats.in, mats.out]) roomLit(m, this.light).map = b.asset.map
-    this.materials.push(mats.in, mats.out)
+    const pool = this.pools[b.pool], mats = makePuppetMaterials(`townsfolk-${pool.id}`, pool.plain)
+    for (const m of [mats.in, mats.out]) { m.map = b.asset.map; this.patch(m) }
+    this.fades.push(mats.in, mats.out)
     const puppet = makePuppet(b.asset, mats, { clipFade: FADE_S })
     puppet.skin = b.skin
     puppet.mixer.timeScale = pace
@@ -333,14 +321,13 @@ export class TownResidents {
     r.state = 'leave'
   }
 
-  /** `feet` hers, in the world. */
-  update(dt, view, feet) {
+  /** `tint(x, y, z, out)` a body's in the room's light (RoomLight.tint); `feet` hers, in the world. */
+  update(dt, tint, feet) {
     const g = this.group.position
     this.hx = feet.x - g.x
     this.hy = feet.y - g.y
     this.hz = feet.z - g.z
-    this.u = view.uniforms
-    residentLight(this.u, this.light.value)
+    this.tint = tint
     for (const r of this.all.slice()) this._step(r, dt)
   }
 
@@ -506,11 +493,8 @@ export class TownResidents {
     p.group.matrixWorldNeedsUpdate = true
     const o = this.group.position
     r.pose.x = o.x + x; r.pose.y = o.y + y; r.pose.z = o.z + z
-    // A baked body is lit where it stands by its tint over the house's shared light, so the batch stays one draw; a skinned one has no tint and keeps the house's.
     if (p.baked) {
-      const cy = y + CHEST * r.size, L = this.light.value
-      residentLightAt(this.u, this.lightAt(x, cy, z), heldTorchAt(this.u.uTorch.value, o, x, cy, z, 0, 0, 0), p.tint)
-      p.tint.setRGB(p.tint.r / L.x, p.tint.g / L.y, p.tint.b / L.z)
+      this.tint(r.pose.x, r.pose.y + CHEST * r.size, r.pose.z, p.tint)
       if (r.red > 0) reddened(p.tint, r.red)
     }
   }
@@ -518,6 +502,6 @@ export class TownResidents {
   dispose() {
     for (const r of this.all) { r.puppet.release(); r.puppet.skeleton.dispose() }
     this.group.removeFromParent()
-    for (const m of this.materials) m.dispose()
+    for (const m of this.fades) m.dispose()
   }
 }

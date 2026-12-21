@@ -33,16 +33,9 @@ import { clamp01 } from '../../sim/mathx.js'
 // (linear in the radius-independent sense: a running sum, so r = 32 costs what
 // r = 2 costs) and a 1 MB byte grid afterwards.
 //
-// WHAT IT DOES NOT DO: track sculpt edits. The grid is baked from whatever field
-// is loaded and rebuilt when the relief changes, and a brush stroke leaves it
-// stale until then. That is a deliberate match to the two things beside it that
-// already behave this way -- V2Height.bands and calibrateRough's `rough`, both
-// measured once at load, both documented as refreshing on the next one -- and it
-// is safe HERE for a reason the other two do not have: exposure only ever
-// modulates the AMPLITUDE of a term, so a stale grid puts slightly the wrong
-// roughness on freshly sculpted ground and can never move the surface the player
-// collides with. The eroded field in erode.js does move that surface, and so it
-// does track patches.
+// It is baked from whatever field is loaded and rebuilt when the relief changes.
+// Exposure only ever modulates the AMPLITUDE of a term, so it can never move the
+// surface the player collides with.
 // ---------------------------------------------------------------------------
 
 // Neighbourhood radii in TEXELS, so the metres follow the import: on the shipped

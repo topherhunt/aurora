@@ -35,7 +35,7 @@ import { HEARTHS } from '../hearth-light.js'
 
 // ---------------------------------------------------------------------------
 // v2 terrain chunk manager: quadtree LOD over a MAX_DEPTH 10 tree, worker-fed
-// geometry, hole-free swaps, partial invalidation on an edit, and ONE draw call.
+// geometry, hole-free swaps, partial invalidation, and ONE draw call.
 //
 // The rendering argument is DESIGN.md §5; the streaming policy lives in
 // stream-policy.js, which owns the decisions. Three things restated here because
@@ -56,12 +56,9 @@ import { HEARTHS } from '../hearth-light.js'
 //   disagrees with CHUNK_RES -- rather than degrading into a world with pieces
 //   missing.
 //
-// NEW IN v2, beyond depth and packed integer keys: setLayers(doc, dirtyRect)
-// replaces v1's retune(). A tuning constant moves the whole world; an authored
-// edit does not, and the editor's feel is that distinction -- dragging one river
-// control point re-meshes a few hundred metres, not the whole 8 km box. The
-// staleness gate is per-key rather than global for the same reason; see
-// stream-policy.js.
+// PARTIAL INVALIDATION: a fine tile landing (putTile) re-meshes the chunks it
+// covers and nothing else, so the staleness gate is per-key rather than global;
+// see stream-policy.js.
 // ---------------------------------------------------------------------------
 
 // Reselect the quadtree at ~12 Hz when nothing is streaming: 12 cm of walking
@@ -190,7 +187,7 @@ export class TerrainV2 {
     // Normalized HERE, once, then shipped verbatim to every worker.
     //
     // The composed field is evaluated in THREE places that do not share memory --
-    // the main thread for collision, the editor raycast and the prop scatter, and
+    // the main thread for collision, picking and the prop scatter, and
     // one V2Height per terrain worker -- so the relief must be the same values on
     // all of them. Reach the mesher and not the main thread and the ground she is
     // drawn on and the ground she collides with are different surfaces; she hovers
@@ -357,8 +354,7 @@ export class TerrainV2 {
     // the finest selected node -- a selection wanting depth 13 while the streamer
     // still shows its depth 7 ancestor would print 6 cm for ground visibly 2 m.
     //
-    // `cellUnderfoot` asks the same of the chunk she is STANDING ON, and is what
-    // the panel prints. The split rule refines by range, so whatever the camera is
+    // `cellUnderfoot` asks the same of the chunk she is STANDING ON. The split rule refines by range, so whatever the camera is
     // nearest is almost always at the depth cap and `finestCell` reads 6.3 cm
     // essentially forever -- true, useless, and easy to mistake for a claim about
     // the ground in front of you. cellUnderfoot coarsens as she climbs, jumps while
@@ -374,14 +370,12 @@ export class TerrainV2 {
       drawnTris: 0,
       slots: 0,
       lastGenMs: 0,
-      lastBakeMs: 0,
       lastReliefMs: 0,
       bounds: 0,
       evictions: 0,
       stale: 0,
       restippled: 0,
       invalidated: 0,
-      pendingEdits: 0,
       workerBusy01: 0,
       deepest: 0,
       finestCell: 0,
@@ -398,22 +392,17 @@ export class TerrainV2 {
     //
     // Deliberately NOT the chunk cache and never evicted with it: two floats per
     // node is nothing, and walking back into a valley you left ten minutes ago has
-    // the right vertical extent immediately. Dropped only for the keys an edit
-    // invalidates, because a carve genuinely moves a node's floor and a stale minY
-    // makes a node look nearer than it is.
+    // the right vertical extent immediately. Dropped only for invalidated keys,
+    // because a stale minY makes a node look nearer than it is.
     this.info = new Map()
 
     // The staleness floors. See stream-policy.js for the full argument; the short
     // version is that v2 cannot use v1's global epoch equality test, because a
-    // chunk built under an older doc that no edit has touched is still correct.
+    // chunk built before a change that did not touch it is still correct.
     this._floors = makeFloors()
     this.epoch = 0
 
-    // Keys whose geometry an edit freed and which have not come back yet. This is
-    // what the panel reads to say a remesh is in flight.
-    this._editPending = new Set()
-
-    // The baked far tiles (tin.js), once loadFarTiles has found a file baked against this world. `_farStale` holds the rects an edit has moved since (null: everywhere), whose nodes mesh as grid until a rebake matches again; `farStatus` is the panel's account of it.
+    // The baked far tiles (tin.js), once loadFarTiles has found a file baked against this world. `_farStale` holds the rects that have moved since (null: everywhere), whose nodes mesh as grid; `farStatus` says which of these holds, for the gate.
     this.far = null
     this._farStale = []
     this._doc = doc
@@ -460,65 +449,19 @@ export class TerrainV2 {
     this._seedBaseLayer()
   }
 
-  /** Is a post-edit remesh still in flight? What the panel shows next to the tool row. */
-  get pendingEdits() {
-    return this._editPending.size
-  }
-
-  /**
-   * Apply an edited world document and invalidate the chunks it changed.
-   *
-   * This replaces v1's retune(), and the difference is the point of the editor.
-   * v1 changes a noise constant, which moves every metre of the world, so it frees
-   * every slot and starts over. An authored edit moves a river bank: `dirtyRect`
-   * is the XZ box outside which the field is bit-identical to what is already on
-   * the GPU, and everything outside it KEEPS ITS GEOMETRY AND STAYS VISIBLE, so
-   * dragging a control point re-meshes a few hundred metres rather than dissolving
-   * the world to the base layer for the length of the drag.
-   *
-   * `dirtyRect === null` means everything changed -- a document load, an import, an
-   * undo across a base-elevation change, or a layer that could not bound its own
-   * edit. That is v1's behaviour: free every slot, clear the bounds table, re-seed
-   * the base layer so the ancestor fallback still finds something, and go low-poly
-   * for a moment instead of going to sky.
-   *
-   * The doc goes to every worker either way, and the epoch is bumped BEFORE the
-   * floors are stamped so every request in flight is strictly older than the
-   * invalidation it is tested against.
-   */
-  setLayers(doc, dirtyRect) {
-    if (!doc) throw new Error('TerrainV2.setLayers: no doc')
-    if (dirtyRect !== null && !validRect(dirtyRect)) {
-      throw new Error(
-        `TerrainV2.setLayers: dirtyRect ${JSON.stringify(dirtyRect)} is neither null nor a rect with finite minX/minZ/maxX/maxZ and max >= min`
-      )
-    }
-
-    this.epoch++
-    for (const w of this.workers) w.postMessage({ type: 'layers', doc, epoch: this.epoch })
-    this._doc = doc
-    this._farMoved(dirtyRect)
-
-    if (dirtyRect === null) this._invalidateAll()
-    else this._invalidateRect(dirtyRect)
-
-    this._dirty = true
-  }
-
   /**
    * Apply a new set of relief knobs (height/relief.js) to every worker and remesh
    * the world. Returns true if anything actually changed, so a HUD scrub that
    * lands back on the value it started from costs nothing.
    *
-   * THIS IS setLayers WITH dirtyRect === null AND IT CANNOT BE ANYTHING ELSE. A
-   * relief knob is v1's retune() -- a constant that moves every metre of the world
-   * -- and no rect bounds it. So every slot is freed, the bounds table cleared, the
+   * A relief knob is a constant that moves every metre of the world, and no rect
+   * bounds it. So every slot is freed, the bounds table cleared, the
    * base layer re-seeded so the ancestor fallback still resolves, and the world
    * goes low-poly for a moment rather than to sky.
    *
    * THE CALLER STILL OWES THE MAIN THREAD'S OWN FIELD THE SAME CALL. This posts the
-   * knobs to the workers; it does not touch the V2Height that collision, the editor
-   * raycast and the prop scatter read, because this object does not own it. Set one
+   * knobs to the workers; it does not touch the V2Height that collision,
+   * picking and the prop scatter read, because this object does not own it. Set one
    * and not the other and the two surfaces drift apart by metres with nothing
    * thrown -- see the constructor's note and height/relief.js. Set the field's
    * first: it is the expensive half (V2Height.setRelief with `erode` up is a
@@ -526,7 +469,7 @@ export class TerrainV2 {
    * with erosion off) and the workers rebuild concurrently, so the wall-clock is
    * one rebuild rather than three.
    *
-   * Epoch bumped before _invalidateAll for setLayers' reason: every request in
+   * Epoch bumped before _invalidateAll, because every request in
    * flight must be strictly older than the invalidation about to test it.
    */
   setRelief(relief) {
@@ -545,52 +488,12 @@ export class TerrainV2 {
   }
 
   /**
-   * Apply a sculpted patch of the COARSE FIELD ITSELF and remesh what it moved.
-   *
-   * setLayers replaces the authored document; this replaces texels of the import
-   * underneath it, which is the one edit in v2 that is not parametric. See
-   * src/v2/height/sculpt.js for why the brush writes the image rather than
-   * accumulating a stroke list.
-   *
-   * `rect` is a half-open texel box {i0, j0, i1, j1}, `data` its contents in
-   * metres, row-major and tightly packed, and `worldRect` the XZ box those texels
-   * can influence -- WIDER than the texels themselves, because the coarse sample is
-   * bicubic and each texel is read by a 4x4 stencil. The caller passes it because
-   * the caller owns the heightmap; the widening is `rectToWorld` in sculpt.js.
-   *
-   * The per-worker slice is not optional: see the transfer-list argument at the
-   * constructor. One array transferred to N workers leaves N-1 holding a husk, and
-   * a worker with a zero-length patch throws where one with a zero-length FIELD
-   * would silently mesh a plain.
-   */
-  patchHeight(rect, data, worldRect) {
-    if (!validRect(worldRect)) {
-      throw new Error(`TerrainV2.patchHeight: worldRect ${JSON.stringify(worldRect)} is not a rect with finite minX/minZ/maxX/maxZ and max >= min`)
-    }
-    const want = (rect.i1 - rect.i0) * (rect.j1 - rect.j0)
-    if (!(want > 0) || data.length !== want) {
-      throw new Error(`TerrainV2.patchHeight: rect ${JSON.stringify(rect)} wants ${want} samples, got ${data.length}`)
-    }
-
-    // Same order as setLayers: bump first, so every request already in flight is
-    // strictly older than the invalidation about to be stamped over it.
-    this.epoch++
-    for (const w of this.workers) {
-      const copy = data.slice()
-      w.postMessage({ type: 'height', rect, data: copy, epoch: this.epoch }, [copy.buffer])
-    }
-    this._farMoved(worldRect)
-    this._invalidateRect(worldRect)
-    this._dirty = true
-  }
-
-  /**
    * A fine tile is now resident: hand it to every worker and re-mesh what it covers.
    *
    * `worldRect` is the XZ box the tile's texels are read over, grown by the base
    * pitch for the normal stencil -- `tileBox` in src/v3/tiles.js. The caller passes
-   * it for patchHeight's reason: the caller owns the geometry, and this file knows
-   * nothing about the tiling.
+   * it because the caller owns the geometry: this file knows nothing about the
+   * tiling.
    *
    * WHY THIS INVALIDATES AT ALL, when the pager's disc is a superset of what
    * selection can ask for. The disc is a superset in SPACE, not in time: a tile is
@@ -601,8 +504,8 @@ export class TerrainV2 {
    * walking pages tiles in well ahead of any chunk that needs them, so in the common
    * case this invalidates nothing that was not already pending.
    *
-   * The per-worker slice is patchHeight's argument exactly: one array transferred to
-   * N workers leaves N-1 holding a husk, and a husk here throws in TileStore.put.
+   * The per-worker slice is not optional: one array transferred to N workers leaves
+   * N-1 holding a husk, and a husk here throws in TileStore.put.
    */
   putTile(key, data, worldRect) {
     if (this.tiles === null) throw new Error(`TerrainV2.putTile: this world was built without a tiles descriptor, so its workers hold no store (tile ${key})`)
@@ -644,9 +547,7 @@ export class TerrainV2 {
   // difference between this reading as a coarsening and as the world switching
   // off. Freeing all 21 too left the ancestor walk nothing to find for a whole
   // rebuild -- with `erode` up, ~240 ms before the first base chunk is meshed -- so
-  // every relief change flashed the view to sky. setRelief is driven off a HUD
-  // scrub committing every 4 px, so that was not one blink but an empty view for
-  // the length of the drag, which defeats a knob you drag to watch the ridge move.
+  // every relief change would flash the view to sky.
   //
   // Holding costs no new slots: these entries keep the ones they own and are
   // re-meshed in place, exactly as _invalidateRect's 'hold' does.
@@ -681,7 +582,6 @@ export class TerrainV2 {
     for (const key of this._render) this._groundChanged(key)
     this._render.clear()
     this._standIns.clear()
-    this._editPending.clear()
     this.queue.length = 0
     this._baseQueue.length = 0
     this._editQueue.length = 0
@@ -699,18 +599,15 @@ export class TerrainV2 {
   // The partial reset, which has no v1 counterpart.
   //
   // THE OLD CHUNK STAYS ON SCREEN UNTIL THE NEW ONE LANDS. Freeing the slot here
-  // and re-requesting into an empty one made every invalidated chunk a hole for
-  // the length of the bake -- and the holes went all the way through, because an
-  // edit's rect also catches the PINNED depth 0-2 chunks containing it, so the
-  // ancestor fallback had nothing to fall back to. Dragging a snow point or a lake
-  // gizmo flashed sky at 60 Hz. Holding costs one slot per invalidated chunk for
-  // one bake, affordable only because eviction counts SLOTS rather than ready
-  // states (selectEvictions). What is on screen during the drag is one epoch stale,
-  // which is exactly what the author is trying to change.
+  // would make every invalidated chunk a hole for the length of the bake, all the
+  // way through, because a rect also catches the PINNED depth 0-2 chunks containing
+  // it and leaves the ancestor fallback nothing to fall back to. Holding costs one
+  // slot per invalidated chunk for one bake, affordable only because eviction counts
+  // SLOTS rather than ready states (selectEvictions).
   //
   // The other three things per key, in order. The floor is stamped FIRST so any
   // reply in flight for that key is dead on arrival. The bounds entry is dropped,
-  // because a carve moves a node's floor by metres and a stale minY over-refines
+  // because the change can move a node's floor by metres and a stale minY over-refines
   // the ground around it. And the entry goes back to 'queued', which is what lets
   // _send pick it up again -- from 'pending' too, for a key invalidated twice
   // inside one bake, whose first reply the raised floor has already condemned.
@@ -718,7 +615,7 @@ export class TerrainV2 {
   // A key with NO slot -- merely queued, or in flight -- had nothing on screen, so
   // it is dropped outright: no hole, and the next selection asks again if it still
   // wants it. Except when pinned: the base layer is the floor under every other
-  // fallback and must not thin out because an edit crossed it.
+  // fallback and must not thin out because a rect crossed it.
   _invalidateRect(rect) {
     this._invalidateKeys(invalidatedKeys(this.cache.keys(), rect))
   }
@@ -744,26 +641,24 @@ export class TerrainV2 {
         this._request(node).pinned = true
       }
 
-      this._editPending.add(key)
       if (wasPinned) this._baseQueue.push(node)
       else requeue.push(node)
     }
 
-    // Nearest-first, and re-sorted across the whole edit queue rather than
-    // appended: a drag produces an invalidation every debounce interval, so the
-    // queue routinely holds the leftovers of the previous one and the right order
-    // is by distance to the camera NOW, not by which edit asked first.
+    // Nearest-first, and re-sorted across the whole queue rather than appended: it
+    // may hold leftovers of the previous invalidation, and the right order is by
+    // distance to the camera NOW.
     this._editQueue.push(...requeue)
     const near = this._nearness()
     this._editQueue.sort((a, b) => near(a) - near(b))
   }
 
   /**
-   * Fetch the baked far tiles and draw from them if they were baked against this world: the document the workers hold now, the relief, and `heightmapRaw`, the main thread's heightmap as it stands. Called at boot and again after a save, when the dev server answers only once its rebake is done. Far nodes mesh as grid until then, and for good if the file is missing, fails to load, or was baked against another world.
+   * Fetch the baked far tiles and draw from them if they were baked against this world: the document the workers hold now, the relief, and `heightmapRaw`, the main thread's heightmap as it stands. Far nodes mesh as grid until then, and for good if the file is missing, fails to load, or was baked against another world.
    */
   async loadFarTiles(url, heightmapRaw) {
     if (this.tiles !== null) throw new Error('TerrainV2.loadFarTiles: a world that pages fine tiles has no baked far tiles')
-    this.farStatus = this.far === null ? 'loading' : 'rebaking'
+    this.farStatus = 'loading'
     let file
     try {
       const res = await fetch(url, { cache: 'no-cache' })
@@ -776,31 +671,28 @@ export class TerrainV2 {
       }
       file = unpackFarTiles(await res.arrayBuffer())
     } catch (e) {
-      // The rejection reaches the console unhandled; the panel row is what says so on a headset.
       this.farStatus = 'failed, see console'
       throw e
     }
     const key = farTilesKey(this._doc, this.relief, heightmapRaw)
     if (file.key !== key) {
-      if (this.far === null) console.warn(`[v2] ${url} was baked against another document, relief or heightmap; far terrain drawn as grid`)
-      this.farStatus = this.far === null ? 'mismatch' : 'stale, reload'
+      console.warn(`[v2] ${url} was baked against another document, relief or heightmap; far terrain drawn as grid`)
+      this.farStatus = 'mismatch'
       return
     }
-    const first = this.far === null
-    const remesh = [...this.cache.values()].map((e) => e.node).filter((n) => file.tileOf(n) !== null && (first || this._farMovedOver(n)))
+    const remesh = [...this.cache.values()].map((e) => e.node).filter((n) => file.tileOf(n) !== null)
     this.far = file
-    this._farStale = []
     this.farStatus = 'baked'
     this.epoch++
     this._invalidateKeys(remesh.map((n) => n.key))
     this._dirty = true
   }
 
-  // An edit moved the ground under `rect` (null: everywhere), so the far tiles over it no longer describe it.
+  // Something moved the ground under `rect` (null: everywhere), so the far tiles over it no longer describe it.
   _farMoved(rect) {
     if (this.far === null) return
     this._farStale.push(rect)
-    this.farStatus = 'stale, save to rebake'
+    this.farStatus = 'stale'
   }
 
   _farMovedOver(n) {
@@ -855,21 +747,8 @@ export class TerrainV2 {
       return
     }
 
-    // The bake acknowledgement. setLayers does not wait on it -- the chunk
-    // requests behind it are ordered after it on the same port, so the doc is
-    // applied before any of them is meshed -- but the bake time is the number the
-    // panel needs to explain a slow drag.
-    if (msg.type === 'layered') {
-      this.stats.lastBakeMs = msg.bakeMs
-      return
-    }
-
-    // The relief acknowledgement, recorded separately from lastBakeMs because the
-    // two are far apart in cost: a layers bake is a snow grid in a few
-    // milliseconds, a relief rebuild with `erode` up is a whole-field talus
-    // relaxation at about 240 ms. Folding a 240 into the field the panel labels
-    // "bake" would read as a bug in the layer bake. Not waited on, like 'layered':
-    // the chunk requests behind it are ordered after it on the same port.
+    // The relief acknowledgement. Not waited on: the chunk requests behind it are
+    // ordered after it on the same port.
     if (msg.type === 'relieved') {
       this.stats.lastReliefMs = msg.ms
       return
@@ -881,10 +760,8 @@ export class TerrainV2 {
     this.stats.lastGenMs = msg.ms
 
     // THE STALENESS GATE. Per-key rather than v1's global epoch equality, because
-    // with partial invalidation a chunk built under an older doc that no edit
-    // touched is still bit-exact. stream-policy.js carries the full reasoning and
-    // the three cases; the short version is that dropping those replies would
-    // stall all far-field streaming for the length of a drag.
+    // a chunk outside the changed rect is still bit-exact. stream-policy.js carries
+    // the reasoning.
     if (!acceptsReply(this._floors, msg.key, msg.epoch)) {
       this.stats.stale++
       // Nothing older than the newest floor can still land once the pipe is
@@ -898,7 +775,6 @@ export class TerrainV2 {
     // cached on completely different terms, and discarding a measurement because a
     // GPU slot got recycled would make LOD depend on streaming luck.
     this.info.set(msg.key, { minY: msg.minY, maxY: msg.maxY })
-    this._editPending.delete(msg.key)
 
     const entry = this.cache.get(msg.key)
     if (!entry) return // evicted or invalidated while in flight; drop it
@@ -1045,7 +921,6 @@ export class TerrainV2 {
     }
     this._render.delete(key)
     this._standIns.delete(key)
-    this._editPending.delete(key)
     this.cache.delete(key)
   }
 
@@ -1093,7 +968,7 @@ export class TerrainV2 {
    * Call every frame with the camera as {x, y, z, yaw}.
    *
    * Reselecting the quadtree is cheap but not free, so it only reruns on a timer,
-   * or immediately when a chunk has landed or an edit has invalidated something --
+   * or immediately when a chunk has landed or something was invalidated --
    * both are moments a stand-in should stop standing in.
    */
   update(cam) {
@@ -1123,18 +998,17 @@ export class TerrainV2 {
     this.stats.pending = this.inFlight + queued
     this.stats.cached = this.cache.size
     this.stats.slots = SLOT_COUNT - this._free.length
-    this.stats.pendingEdits = this._editPending.size
     // Occupancy of the in-flight window, which is the only worker-side quantity
     // the main thread can see without asking. It saturates at 1 whenever the
-    // queues are deeper than the pipe, which is exactly the condition the panel
-    // wants to show as "the workers are the bound right now".
+    // queues are deeper than the pipe, which is
+    // exactly when the workers are the bound.
     this.stats.workerBusy01 = this.inFlight / this._inFlightCap
     this.stats.triDeg = LOD.triDeg
   }
 
   /**
    * Force a reselection within MIN_SELECT_FRAMES instead of waiting out
-   * SELECT_EVERY_FRAMES. LOD.triDeg is read inside _select, so a panel slider that
+   * SELECT_EVERY_FRAMES. LOD.triDeg is read inside _select, so a control that
    * only mutated it would look dead for up to six frames.
    *
    * The flag is sticky, so an invalidate landing inside the floor is deferred,
@@ -1375,7 +1249,7 @@ export class TerrainV2 {
     let drawn = 0
     let deepest = 0
     // Deepest DRAWN chunk that actually contains her, which is a different
-    // question from `deepest` and the one the panel asks. See the note on
+    // question from `deepest`. See the note on
     // cellUnderfoot in the stats block.
     let underfoot = -1
     // Both cones below are meaningless without a heading, so a caller that hands
@@ -1412,8 +1286,7 @@ export class TerrainV2 {
     this.stats.deepest = deepest
     this.stats.finestCell = cellSize(deepest)
     // -1 means nothing drawn covers her at all, which is the hole the probe
-    // hunts for. null rather than a fabricated number, so the panel prints ??
-    // instead of quietly showing the cell of ground on the far side of the map.
+    // hunts for. null rather than a fabricated number.
     this.stats.cellUnderfoot = underfoot < 0 ? null : cellSize(underfoot)
   }
 

@@ -221,7 +221,7 @@ export class Detail {
    * flash white in chunk-shaped squares.
    *
    * cell = 0 gives every octave weight exactly 1: the exact field, which is what
-   * collision, picking and the editor read.
+   * collision and picking read.
    */
   at(x, z, cell, slope01, flatten01) {
     const suppress = 1 - clamp01(flatten01)

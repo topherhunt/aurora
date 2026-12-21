@@ -11,7 +11,7 @@ import { RELIEF_DEFAULTS, normalizeRelief, reliefNeeds, sameRelief } from './rel
 
 // ---------------------------------------------------------------------------
 // V2Height -- the composed height field (§18). The one function the mesher, the
-// player, the prop scatter and the editor's raycast all read.
+// player and the prop scatter all read.
 //
 // Three-free and node-runnable.
 //
@@ -31,8 +31,8 @@ import { RELIEF_DEFAULTS, normalizeRelief, reliefNeeds, sameRelief } from './rel
 //               order, so exactly one place can get it wrong.
 //
 // `cell` band-limits step 2 and the river bed's relief in step 3 (the detail
-// term again, kept under the water) and NOTHING ELSE. Collision, picking and
-// the editor pass cell = 0 and get the exact field. That is why the player never falls
+// term again, kept under the water) and NOTHING ELSE. Collision and
+// picking pass cell = 0 and get the exact field. That is why the player never falls
 // through a coarse chunk: the ground she collides against is the LIMIT of every
 // band-limited version rather than a different function, so the error is bounded
 // by the octaves that were faded and not by a mismatch between two evaluations.
@@ -73,11 +73,9 @@ export class V2Height {
     if (!layers) throw new Error('V2Height: layers is required -- pass a default Layers, not null; the carve chain is skipped by the authored flag, not by a null check')
     if (!Number.isFinite(seed)) throw new Error(`V2Height: seed must be a finite number, got ${seed}`)
 
-    // `heightmap` stays THE IMPORT, for the whole life of this object. The
-    // sculpt brush writes into it, Heightmap.toPng reads it back out, and the
-    // undo stack holds rects of it -- all three are about the field a human
-    // authored. `ground` is the field the world is actually built on, which is
-    // the same object unless erosion is on. Everything below samples `ground`.
+    // `heightmap` stays THE IMPORT, for the whole life of this object. `ground` is
+    // the field the world is actually built on, which is the same object unless
+    // erosion is on. Everything below samples `ground`.
     this.heightmap = heightmap
     this.ground = heightmap
     this.layers = layers
@@ -164,9 +162,8 @@ export class V2Height {
     const needs = reliefNeeds(relief)
     this.needs = needs
 
-    // 1. EROSION. A copy, never in place: the import has to survive so the
-    // brush, the PNG writer and the undo stack are all still talking about the
-    // field the human authored, and so the knob is reversible.
+    // 1. EROSION. A copy, never in place: the import has to survive so the knob is
+    // reversible.
     if (needs.erode) {
       const src = this.heightmap
       // A relaxation makes a DIFFERENT surface, so the fine pyramid cut from the
@@ -281,13 +278,6 @@ export class V2Height {
    * composed -- at whatever `this.ground` currently is, or leave it plain when
    * no knob is up. Idempotent, and safe to call on a ground that already
    * carries one.
-   *
-   * IT IS A METHOD BECAUSE TWO PATHS REPLACE `this.ground` AND BOTH MUST DO
-   * THIS: `_rebuild` makes one from the import or the eroded copy, and
-   * coarsePatched makes a fresh one on every tick of a brush stroke while `erode`
-   * is up. The first draft attached only in `_rebuild`, so with both knobs on the
-   * first brush tick handed the world a Heightmap with no operator on it and the
-   * terrain quietly un-creased itself mid-stroke.
    */
   _attachReconstruction() {
     this.crease = null
@@ -349,65 +339,6 @@ export class V2Height {
     return true
   }
 
-  /**
-   * Tell the field that the IMPORT changed over `rect` (texel indices), because
-   * the sculpt brush wrote into it.
-   *
-   * Only erosion cares, and it cares absolutely: with erosion on the world is
-   * built on a derived copy, so a stroke that updated the import and not the copy
-   * would be an invisible brush AND a player colliding with ground that is no
-   * longer drawn.
-   *
-   * THE RESULT IS SPLICED INTO THE STANDING COPY, NOT SUBSTITUTED FOR IT, and
-   * that is the whole subtlety here. `thermalErode` returns a copy of the IMPORT
-   * with the given region relaxed, so everything outside that region comes back
-   * UN-eroded: handing the return value straight to `this.ground` reverted the
-   * entire eroded world to the import on the first tick of the first stroke --
-   * measured at 20 passes, one 200 m stamp moved 8.8% of the world's texels by up
-   * to 148 m, most of it nowhere near the brush.
-   *
-   * Material moves one texel per pass, so `rect` grown by `passes` is exactly the
-   * region whose eroded height can differ. `thermalErode` grows what it is given
-   * by `passes + 1`, which makes the grown rect exact rather than merely close.
-   *
-   * NEITHER `bands` NOR THE EXPOSURE GRID REFRESHES HERE, both decisions rather
-   * than oversights. `bands` is the world's own min/max, which the snow ramp and
-   * rock beds are expressed against, so recomputing it mid-drag would repaint the
-   * world off a ramp its already-meshed chunks are not using -- a seam that
-   * follows the brush. A stroke moves a brush-sized patch of a 1024^2 field, so
-   * the error in the extremes is at worst one stroke deep and the next full
-   * rebuild picks it up. The exposure grid is stale for a different reason: see
-   * exposure.js on why a stale AMPLITUDE is safe where a stale SURFACE is not.
-   */
-  coarsePatched(rect) {
-    if (!this.needs.erode) return
-    const src = this.heightmap
-    const passes = this.relief.erode
-    const w = src.width
-    const i0 = Math.max(0, rect.i0 - passes)
-    const j0 = Math.max(0, rect.j0 - passes)
-    const i1 = Math.min(w, rect.i1 + passes)
-    const j1 = Math.min(src.height, rect.j1 + passes)
-    const fresh = thermalErode(src.field, w, src.height, src.texelSize, {
-      passes,
-      talusDeg: this.relief.talus,
-      rect: { i0, j0, i1, j1 },
-    })
-    const data = Float32Array.from(this.ground.field)
-    for (let j = j0; j < j1; j++) {
-      const row = j * w
-      data.set(fresh.subarray(row + i0, row + i1), row + i0)
-    }
-    this.ground = Heightmap.fromRaw({ width: w, height: src.height, data, meta: src.meta })
-    // The line above hands back a Heightmap with nothing attached to it, so the
-    // reconstruction has to be re-pointed at it or the stroke un-creases (or
-    // re-smooths) the world. Unlike `bands` and the exposure grid above, this
-    // is not a stale-but-safe omission: those keep describing a slightly older
-    // surface, whereas dropping this changes which surface the player is
-    // standing on, mid-drag.
-    this._attachReconstruction()
-  }
-
   _syncAuthored() {
     this._epoch = this.layers.epoch
     this._authored = this.layers.lakes.count > 0 || this.layers.paths.count > 0 || this.layers.clefts.count > 0 || this.layers.fields.count > 0
@@ -417,9 +348,8 @@ export class V2Height {
    * Swap in a freshly deserialized document. Use this rather than assigning
    * `.layers`: the fast path's cache is keyed on `layers.epoch`, and a NEW Layers
    * always starts at epoch 0, so replacing an empty epoch-0 document with an
-   * authored one leaves the compare equal and `_authored = false` intact -- every
-   * river the author just drew invisible until some later edit bumps the epoch
-   * past the old value.
+   * authored one leaves the compare equal and `_authored = false` intact, and
+   * the document's rivers, lakes and roads go missing.
    */
   setLayers(layers) {
     if (!layers) throw new Error('V2Height.setLayers: layers is required')
@@ -536,7 +466,7 @@ export class V2Height {
       : hm.sample(x, z) + this._micro(x, z, 0, flatten)
   }
 
-  /** The composed field. `cell` is the sampling spacing in metres; 0 is exact and is the default, because Player and the editor call this with two arguments. */
+  /** The composed field. `cell` is the sampling spacing in metres; 0 is exact and is the default, because Player calls this with two arguments. */
   heightAt(x, z, cell = 0) {
     if (this.flatY !== null) return this.flatY
     if (this.layers.epoch !== this._epoch) this._syncAuthored()
@@ -631,7 +561,7 @@ export class V2Height {
    * WHY THE SERRATION LIVES HERE AND NOT IN SnowField. Exposure is a property of
    * the HEIGHT field and the snow layer is an authored document; a convexity term
    * in Layers would make a thing a human draws depend on a thing the terrain
-   * computes, and the editor would show a snow line it cannot account for. Here
+   * computes. Here
    * it reaches the mesher's vertex colours and all four prop layers through one
    * function.
    *

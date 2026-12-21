@@ -55,7 +55,7 @@ import {
 } from '../src/props/rock-bank.js'
 import { snowZoneAt } from '../src/v2/layers/forest.js'
 import { Rocks, FIXED_STONES, LIFT_BEDS, ROCK_STAND_MIN, BLOCK_SETTLE_MAX, SPAN_STRIDE } from '../src/v2/render/rocks.js'
-import { pickProp } from '../src/v2/edit/pick.js'
+import { pickProp } from '../src/v2/pick.js'
 import {
   LAYER, TILE_METRES, IMAGE_LAYERS, TEX_SIZE, SNOW_LAYERS, SNOW_ROCK_LAYERS, SNOW_WOOD_LAYERS, MOSS_LAYERS,
   ROCK_TILE_MEAN, GRASS_TILE_MEAN, SNOW_TILE_MEAN,
