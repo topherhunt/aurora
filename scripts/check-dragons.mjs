@@ -23,13 +23,15 @@
 import * as THREE from 'three'
 import fs from 'node:fs'
 import {
-  Dragons, CLIPS, AIRBORNE, MAX, RUNGS, STEPS, SIZE_VARY, PATROL_MPS, DIVE_MPS, LAND_MPS, ACCEL, STRIDE_ACCEL,
+  Dragons, CLIPS, DEATHS, AIRBORNE, MAX, RUNGS, STEPS, SIZE_VARY, PATROL_MPS, DIVE_MPS, LAND_MPS, ACCEL, STRIDE_ACCEL,
   TURN_RATE, LAND_TURN_RATE, PITCH_RATE, BANK, ROLL_RATE, PATROL_M, MIN_AGL, LAND_M, LOITER_PACE, REST_S, FLIGHT_MIN_S, PERCH_S, EAT_S,
   WAY, WALK_TURN_RATE, EAT_REACH, EASE_MPS, EASE_TURN, SPOT_AWAY, SPOT_SLOPE_DEG, SCALE_ROUGHNESS, measureFly, keyOf, BRIGHT, GUARD_BRIGHT, WALK_RING, RUN_RATE, LEAP_S, FLARE_M, LEVEL,
   HUNT_M, HUNT_MPS, STOOP_M, STOOP_AGL, STRIKE_AGL, MEAL_S,
   LURES, LURE, LURE_FORGET, MENACE_RUN, MENACE, ANCHOR_S, ANCHOR_STALE_S,
   SPOT_M, EYE_M, EYE_P, CIRCLE_M, LAND_SHORT, SPOT_S, CHARGE_MPS, BITE_M, HURT_M, BITE_HP, BITE_AT_S, CHOMP_S, GROWL_S, GIVE_UP_M, SPURN_S, AGGRO_ANCHOR_S, HER as HER_ID, DRAGON_HP, FLINCH,
 } from '../src/v2/render/dragons.js'
+import { BREATH, TONGUES, TONGUE_S } from '../src/v2/render/dragon-fire.js'
+import { JET_CAP } from '../src/v2/render/wildfire.js'
 import { FELL, SINGE, SWORD } from '../src/v2/singe.js'
 import { CATCH_UP_TICKS, CHAPTER_S, TICK_S, chapterOf, tickAfter, tickOf } from '../src/sim/score.js'
 import {
@@ -677,10 +679,12 @@ const dry = { isSubmerged: () => false }
 /** Dragons whose guards are never born: the gates of one dragon's own score, flight, meal and bite fly the male alone, and the pair is gated on its own. */
 class Solo extends Dragons { _spawn(site, guard, now) { return guard ? null : super._spawn(site, guard, now) } }
 const dragonsOn = (field, sites, herd, seed = 3, water = dry, Kind = Solo, ground = field) => {
-  const hurt = [], frights = []
-  const d = new Kind(new THREE.Scene(), field, { seed, ground, roosts: roostOf(sites), wildlife: herd, water, harm: (n, why) => hurt.push([n, why]), fright: (key, x, z) => frights.push([key, x, z]), asset: makeAsset() })
-  return Object.assign(d, { hurt, frights })
+  const hurt = [], frights = [], kindled = []
+  const d = new Kind(new THREE.Scene(), field, { seed, ground, roosts: roostOf(sites), wildlife: herd, water, harm: (n, why) => hurt.push([n, why]), fright: (key, x, z) => frights.push([key, x, z]), kindle: (x, y, z, r, hit, most) => kindled.push({ x, y, z, r, hit, most }), asset: makeAsset() })
+  return Object.assign(d, { hurt, frights, kindled })
 }
+// What its bites did her, its fire (tested on its own below) left out.
+const bitten = (d) => d.hurt.filter(([, why]) => why === 'a dragon')
 const DT = 1 / 60
 const HER = { x: 5, y: GROUND + 1.6, z: 5 }
 
@@ -778,6 +782,8 @@ const samePose = (a, b) => a.x === b.x && a.y === b.y && a.z === b.z && a.headin
   let phrase = dr.phrase
   let tick = dr.rec.tick
   let cruised = 0
+  const curves = { left: { ticks: 0, leaning: 0 }, right: { ticks: 0, leaning: 0 } }
+  let curving = 0
   const measure = () => {
     const ran = dr.rec.tick - tick
     tick = dr.rec.tick
@@ -800,6 +806,14 @@ const samePose = (a, b) => a.x === b.x && a.y === b.y && a.z === b.z && a.headin
     worst.accel = Math.max(worst.accel, Math.abs(dr.speed - speedWas) / TICK_S)
     worst.move = Math.max(worst.move, Math.hypot(dr.x - dr.px, dr.y - dr.py, dr.z - dr.pz) / TICK_S)
     worst.banked = Math.max(worst.banked, Math.abs(dr.roll))
+    // A curve in the air, half a second into it: which way he turns, and whether he leans that way (a left turn, heading rising, is a negative roll).
+    const rate = swing(dr.pheading, dr.heading) / TICK_S
+    curving = Math.abs(rate) > 0.3 ? (Math.sign(curving) === Math.sign(rate) ? curving + Math.sign(rate) : Math.sign(rate)) : 0
+    if (dr.phrase.kind === 'fly' && Math.abs(curving) * TICK_S > 0.5) {
+      const side = curves[rate > 0 ? 'left' : 'right']
+      side.ticks++
+      if (-Math.sign(rate) * dr.roll > 0.2) side.leaning++
+    }
     if (AIRBORNE.has(dr.state)) { if (dr.clip !== 'takeoff') worst.under = Math.min(worst.under, dr.y - GROUND); if (dr.y - GROUND > MIN_AGL) cruised++ }
     worst.farFromHome = Math.max(worst.farFromHome, Math.hypot(dr.x - site.x, dr.z - site.z))
   }
@@ -822,6 +836,7 @@ const samePose = (a, b) => a.x === b.x && a.y === b.y && a.z === b.z && a.headin
   check(worst.under > 0.1 && cruised > 60 * 20, `in the air it was never under the ground and cruised above MIN_AGL ${MIN_AGL} m for most of its flying`, `lowest ${fmt(worst.under)} m, ${cruised} ticks high`)
   check(worst.farFromHome < PATROL_M + LAND_M + 50, `and never strayed much past ${PATROL_M} m from the nest`, `${fmt(worst.farFromHome)} m at most`)
   check(worst.banked > 0.3 && worst.banked <= BANK + 1e-9, `it banked into its turns, never past ${BANK} rad`, `${fmt(worst.banked)} rad at most`)
+  check(Object.values(curves).every((c) => c.ticks > 300 && c.leaning > 0.9 * c.ticks), 'and in every curve of a flight, left and right alike, it leaned into the turn', Object.entries(curves).map(([side, c]) => `${side} ${c.leaning}/${c.ticks} ticks`).join(', '))
   check(dr.x === dr.home.x && dr.y === dr.home.y && dr.z === dr.home.z && dr.heading === dr.home.heading && dr.speed === 0 && dr.state === 'roost' && dr.chapter === chapterOf(t0, keyOf(site)).index + 1, 'at the chapter\'s turn it is exactly at its home pose, on the next chapter\'s first rest', `chapter ${dr.chapter}`)
   d.dispose()
 }
@@ -1362,7 +1377,7 @@ const samePose = (a, b) => a.x === b.x && a.y === b.y && a.z === b.z && a.headin
   check(dr.live.phase === 'chomp' && dr.clip === 'eat' && snout() <= BITE_M + 0.1, `and chomps once its snout is within BITE_M ${BITE_M} m of her`, `${fmt(snout())} m`)
   check(turned <= WALK_TURN_RATE + 1e-6, `never turning faster than WALK_TURN_RATE ${WALK_TURN_RATE}`, `${fmt(turned)} rad/s`)
   run(BITE_AT_S + 0.1)
-  check(d.hurt.length === 1 && d.hurt[0][0] === BITE_HP, `BITE_AT_S ${BITE_AT_S} s in, the bite hurts her ${BITE_HP} HP`, JSON.stringify(d.hurt))
+  check(bitten(d).length === 1 && bitten(d)[0][0] === BITE_HP, `BITE_AT_S ${BITE_AT_S} s in, the bite hurts her ${BITE_HP} HP`, JSON.stringify(d.hurt))
   until(() => dr.live.phase !== 'chomp', CHOMP_S)
   check(dr.live.phase === 'growl' && dr.growlCue === 1 && dr.clip === 'alert' && dr.speed < 0.05, 'then it stands and growls', `phase ${dr.live.phase}, growls ${dr.growlCue}`)
   until(() => dr.live.phase !== 'growl', GROWL_S + 0.1)
@@ -1371,7 +1386,7 @@ const samePose = (a, b) => a.x === b.x && a.y === b.y && a.z === b.z && a.headin
   const r = snout()
   her.x += HURT_M + 0.5 - r
   until(() => dr.live.phase === 'growl', CHOMP_S + 0.1)
-  check(d.hurt.length === 1, `with her ${fmt(snout())} m from its snout, past HURT_M ${HURT_M} m, the chomp misses`, `${d.hurt.length} bites`)
+  check(bitten(d).length === 1, `with her ${fmt(snout())} m from its snout, past HURT_M ${HURT_M} m, the chomp misses`, `${bitten(d).length} bites`)
   until(() => dr.live.phase !== 'growl', GROWL_S + 0.1)
   check(dr.live.phase === 'charge', 'and past BITE_M it charges again', dr.live.phase)
   const anchors = d.pending()
@@ -1386,6 +1401,108 @@ const samePose = (a, b) => a.x === b.x && a.y === b.y && a.z === b.z && a.headin
   d.quarry = quarry
   const spurnedFor = dr.spurned - now
   check(Math.abs(spurnedFor - SPURN_S) < TICK_S && d._spot(dr, now) === null && d._eye(dr, now) === null, `and for SPURN_S ${SPURN_S} s it spots nobody, her 5 m off in the open notwithstanding`, `spurned ${fmt(spurnedFor)} s`)
+  d.dispose()
+}
+
+// --- the breath: charging, a stretch off, one burst of flame, felt once and steered by one client, drawn by all ----
+{
+  const flat = flatField(GROUND)
+  const site = homeSite(79)
+  const d = dragonsOn(flat, [site], makeHerd([]), 5)
+  const p = dragonsOn(flat, [site], makeHerd([]), 5)
+  d.plan = p.plan = restPlan(d)
+  let now = chapterOf(1000, keyOf(site)).start
+  const spot = d._born(site, false).site
+  const her = { x: spot.x + SPOT_M - 1, y: GROUND, z: spot.z, open: false, dead: false }
+  const quarry = { her, striders: [] }
+  const most = { d: 0, p: 0 }
+  let farthest = 0, lowest = Infinity
+  const frame = () => {
+    now += DT
+    d.update(her.x, her.y + 1.6, her.z, now, [], quarry)
+    for (const a of d.pending()) p.apply([...a.slice(0, 8), 'peerA', ...a.slice(9)], now)
+    p.update(her.x + 60, her.y + 1.6, her.z, now)
+    const mine = d.tongues()
+    most.d = Math.max(most.d, mine.length)
+    most.p = Math.max(most.p, p.tongues().length)
+    for (const j of mine) {
+      const dr = d.byKey.get(keyOf(site))
+      farthest = Math.max(farthest, (j.x - dr.x) * Math.cos(dr.heading) - (j.z - dr.z) * Math.sin(dr.heading))
+      lowest = Math.min(lowest, j.y)
+    }
+  }
+  const until = (ok, s) => { for (let i = 0; i < s * 60 && !ok(); i++) frame(); return ok() }
+  d.update(her.x, her.y + 1.6, her.z, now)
+  p.update(her.x + 60, her.y + 1.6, her.z, now)
+  const dr = d.byKey.get(keyOf(site)), pr = p.byKey.get(keyOf(site))
+  const snout = () => Math.hypot(her.x - dr.x - Math.cos(dr.heading) * EAT_REACH * dr.size, her.z - dr.z + Math.sin(dr.heading) * EAT_REACH * dr.size)
+  until(() => dr.live?.phase === 'breathe', 12)
+  const began = now, roars = dr.roarCue
+  check(dr.live.phase === 'breathe' && dr.clip === 'breathe-fire' && snout() > BITE_M && snout() <= BREATH.reach + 0.1, `charging, it stops within BREATH.reach ${BREATH.reach} m of her, short of biting, and breathes`, `${fmt(snout())} m`)
+  until(() => d.tongues().length > 0, BREATH.dur)
+  check(Math.abs(now - began - BREATH.from) < 0.1 && dr.roarCue === roars + 1 && d.hurt.length === 0, `the flame leaves it BREATH.from ${BREATH.from} s in, once it has drawn back, with one roar`, `${fmt(now - began)} s`)
+  until(() => pr.clip === 'breathe-fire' && p.tongues().length > 0, 0.5)
+  const aim = dr.heading
+  until(() => dr.live.phase !== 'breathe', BREATH.dur + 0.1)
+  check(dr.heading === aim, 'and burns where it was facing: she can step out of its way')
+  check(JSON.stringify(d.hurt) === JSON.stringify([[BREATH.hp, 'a dragon\'s fire']]), `standing in it, she is burned ${BREATH.hp} HP, once`, JSON.stringify(d.hurt))
+  check(d.kindled.length === BREATH.strikes.length && d.kindled.every((k) => k.most === BREATH.light) && p.kindled.length === 0 && p.hurt.length === 0, `it lights at most ${BREATH.light} things at each of its ${BREATH.strikes.length} strikes, and only the client steering it lights or burns anything`, `${d.kindled.length} strikes, a peer's ${p.kindled.length}`)
+  const k = d.kindled[BREATH.strikes.length - 1], at = (f, s) => [k.x + Math.cos(aim) * f + Math.sin(aim) * s, GROUND + 1, k.z - Math.sin(aim) * f + Math.cos(aim) * s]
+  const ahead = EAT_REACH * dr.size
+  check(k.hit(...at(ahead + 5, 0)) && !k.hit(...at(ahead + 5, 6)) && !k.hit(...at(ahead + 5, -6)) && !k.hit(...at(ahead + 2 * BREATH.reach, 0)) && !k.hit(...at(-3, 0)), 'its hitbox is the cone of flame ahead: not to either side, nor past its reach, nor behind')
+  check(most.d > 8 && most.d <= TONGUES && 2 * most.d <= JET_CAP && most.p > 8, `never more than half JET_CAP ${JET_CAP} tongues of it are in the air, on a peer's client too`, `${most.d}, a peer's ${most.p}`)
+  check(farthest > EAT_REACH * dr.size + 0.6 * BREATH.reach && lowest > GROUND - 0.6, 'and they fly out ahead of its snout, none sunk in the ground', `${fmt(farthest)} m ahead of its middle, lowest ${fmt(lowest - GROUND)} m`)
+  until(() => d.tongues().length === 0, TONGUE_S + 0.1)
+  check(dr.breath === null, 'the last burned out, nothing is left of it')
+  // Kept in range but out of the jaws' for the whole rest: no second breath until it is over.
+  let again = null
+  for (let i = 0; i < (BREATH.rest + 4) * 60 && again === null; i++) {
+    her.x = dr.x + Math.cos(dr.heading) * (EAT_REACH * dr.size + BITE_M + 2); her.z = dr.z - Math.sin(dr.heading) * (EAT_REACH * dr.size + BITE_M + 2)
+    frame()
+    if (dr.live?.phase === 'breathe') again = now
+  }
+  check(again !== null && again - began >= BREATH.rest - 1e-6, `it breathes again, no sooner than BREATH.rest ${BREATH.rest} s on`, `${fmt(again - began)} s`)
+  until(() => d.tongues().length > 3, BREATH.dur)
+  d.hurt.length = 0
+  d.wound(dr.key, SINGE.hp, now)
+  check(dr.live.phase === 'flinch', 'a blow flinches it out of its breath')
+  until(() => dr.breath === null, TONGUE_S + 0.1)
+  check(dr.breath === null && dr.live.phase === 'flinch', 'and its flame dies with it')
+  d.dispose(); p.dispose()
+}
+
+// --- the deaths: a pool, one picked a death, the same one for all; off the ground it falls first ----
+{
+  const pool = json.animations.filter((a) => a.extras?.variantOf === 'die').map((a) => a.name).sort()
+  check(JSON.stringify(pool) === JSON.stringify([...DEATHS].sort()) && pool.length > 3, 'DEATHS is the shipped GLB\'s whole pool of dying clips', pool.join(', '))
+  const flat = flatField(GROUND)
+  const site = homeSite(83)
+  const d = dragonsOn(flat, [site], makeHerd([]))
+  const t0 = chapterOf(1000, keyOf(site)).start
+  const died = new Set()
+  for (let i = 0; i < 40; i++) {
+    const e = dragonsOn(flat, [site], makeHerd([]))
+    e.plan = restPlan(e)
+    e.update(HER.x, HER.y, HER.z, t0 + i * 3.7)
+    e.wound(keyOf(site), DRAGON_HP, t0 + i * 3.7)
+    died.add(e.byKey.get(keyOf(site)).clip)
+    e.dispose()
+  }
+  check(died.size === DEATHS.length, 'forty dragons felled die every one of them', [...died].sort().join(', '))
+  let now = t0
+  const dr = (d.update(HER.x, HER.y, HER.z, now), d.byKey.get(keyOf(site)))
+  for (let i = 0; i < 20 * 60 * CHAPTER_S && !(AIRBORNE.has(dr.clip) && dr.y > GROUND + 30); i++) d.update(dr.x, HER.y, dr.z, now += DT)
+  const height = dr.y - GROUND
+  d.wound(dr.key, DRAGON_HP, now)
+  let falls = true, y = dr.y, down = null
+  const thuds = dr.thudCue
+  for (let i = 0; i < 60 * d.durations[dr.clip] + 60 && down === null; i++) {
+    d.update(dr.x, HER.y, dr.z, now += DT)
+    if (dr.y > y + 1e-9) falls = false
+    y = dr.y
+    if (dr.y === GROUND) down = now
+  }
+  check(height > 30 && falls && down !== null && dr.thudCue === thuds + 1, 'felled in the air it drops to the ground under it, with one thud', `from ${fmt(height)} m in ${fmt(down === null ? NaN : down - dr.fell)} s`)
   d.dispose()
 }
 
@@ -1420,14 +1537,14 @@ const samePose = (a, b) => a.x === b.x && a.y === b.y && a.z === b.z && a.headin
   check(pr.live?.phase === 'flinch' && pr.clip === 'flinch', 'and a peer\'s copy flinches with it, off the aggro anchor', `${pr.live?.phase} ${pr.clip}`)
   run(FLINCH.dur - 0.35)
   const back = -((dr.x - x0) * Math.cos(dr.heading) - (dr.z - z0) * Math.sin(dr.heading))
-  check(dr.live.phase === 'flinch' && d.hurt.length === 0 && Math.abs(back - FLINCH.back * dr.size) < 0.1 * FLINCH.back * dr.size, `it steps back FLINCH.back ${FLINCH.back} body lengths, the bite lost`, `${fmt(back)} m of ${fmt(FLINCH.back * dr.size)}, ${d.hurt.length} bites`)
+  check(dr.live.phase === 'flinch' && bitten(d).length === 0 && Math.abs(back - FLINCH.back * dr.size) < 0.1 * FLINCH.back * dr.size, `it steps back FLINCH.back ${FLINCH.back} body lengths, the bite lost`, `${fmt(back)} m of ${fmt(FLINCH.back * dr.size)}, ${bitten(d).length} bites`)
   check(Math.hypot(pr.x - dr.x, pr.z - dr.z) < 0.25 * FLINCH.back * dr.size, 'and the peer\'s copy steps back with it', `${fmt(Math.hypot(pr.x - dr.x, pr.z - dr.z))} m apart`)
   run(0.1)
   check(dr.live.phase === 'chomp' || dr.live.phase === 'charge', `FLINCH.dur ${FLINCH.dur} s on it goes for her again`, dr.live.phase)
   d.wound(dr.key, SINGE.hp, now)
   check(dr.live.phase !== 'flinch' && dr.growlCue === growls + 2, `a blow inside FLINCH.rest ${FLINCH.rest} s of the flinch only groans: blows slow its bites, never stop them`, dr.live.phase)
-  until(() => d.hurt.length > 0, FLINCH.rest)
-  check(d.hurt.length === 1, 'and it bites her before the rest is out', `${d.hurt.length} bites`)
+  until(() => bitten(d).length > 0, FLINCH.rest)
+  check(bitten(d).length === 1, 'and it bites her before the rest is out', `${bitten(d).length} bites`)
   until(() => dr.live.calm <= now, FLINCH.rest)
   d.wound(dr.key, SINGE.hp, now)
   check(dr.live.phase === 'flinch', 'past it, a blow flinches it again', dr.live.phase)
@@ -1451,7 +1568,7 @@ const samePose = (a, b) => a.x === b.x && a.y === b.y && a.z === b.z && a.headin
       return out
     },
   }
-  const d = new Dragons(new THREE.Scene(), flatField(GROUND), { seed: 5, roosts: roostOf([site]), wildlife: makeHerd([]), water: dry, harm: () => {}, fright: () => {}, labyrinths, asset: makeAsset() })
+  const d = new Dragons(new THREE.Scene(), flatField(GROUND), { seed: 5, roosts: roostOf([site]), wildlife: makeHerd([]), water: dry, harm: () => {}, fright: () => {}, kindle: () => {}, labyrinths, asset: makeAsset() })
   d.plan = restPlan(d)
   let now = chapterOf(1000, keyOf(site)).start
   const spot = d._born(site, false).site
@@ -1510,7 +1627,7 @@ const samePose = (a, b) => a.x === b.x && a.y === b.y && a.z === b.z && a.headin
   const growls = dr.growlCue
   let left = false
   for (let i = 0; i < 4 * CHOMP_S * 60; i++) { frame(); if (dr.live === null || dr.live.phase !== 'chomp' || dr.clip !== 'eat') left = true }
-  check(!left && dr.live.prey === HER_ID && dr.growlCue === growls && d.frights.length === 0 && d.hurt.length === 0, `dead, she is fed on: ${4 * CHOMP_S} s of the eat clip without a growl, a bite owed to harm, or a look at the strider 10 m off`, `phase ${dr.live?.phase}, clip ${dr.clip}, ${d.hurt.length} bites, ${d.frights.length} frights`)
+  check(!left && dr.live.prey === HER_ID && dr.growlCue === growls && d.frights.length === 0 && bitten(d).length === 0, `dead, she is fed on: ${4 * CHOMP_S} s of the eat clip without a growl, a bite owed to harm, or a look at the strider 10 m off`, `phase ${dr.live?.phase}, clip ${dr.clip}, ${d.hurt.length} bites, ${d.frights.length} frights`)
   check(d._spot(dr, now) === null && d._eye(dr, now) !== HER_ID, 'and her body, close by and in the open, starts no chase of its own')
   her.dead = false
   her.x += 2 * GIVE_UP_M
@@ -1718,7 +1835,7 @@ const samePose = (a, b) => a.x === b.x && a.y === b.y && a.z === b.z && a.headin
       const mid = Math.min(left, durs[was.clip] - left) > 2 * TICK_S
       // The gaits end where the point is reached, and a stoop or a landing takes the wings as they are.
       if (mid && AIRBORNE.has(was.clip) && dr.clip !== 'land') bad.push(`${was.clip}>${dr.clip} at ${fmt(was.t)}`)
-      if (mid && ['sit', 'lie', 'eat', 'alert'].includes(was.clip)) bad.push(`${was.clip}>${dr.clip} at ${fmt(was.t)}`)
+      if (mid && ['lie', 'eat', 'alert'].includes(was.clip)) bad.push(`${was.clip}>${dr.clip} at ${fmt(was.t)}`)
       if (dr.clip === 'takeoff') takeoffs.push({ was: was.clip, y: dr.y - dr.ground })
       if (dr.clip === 'land') lands.push(dr.y - (dr.dest?.y ?? 0))
     }
@@ -1830,7 +1947,7 @@ const samePose = (a, b) => a.x === b.x && a.y === b.y && a.z === b.z && a.headin
   const flat = flatField(GROUND)
   const sites = [{ key: 1, x: 0, y: GROUND, z: 0, r: 4, gx: 0, gz: 0 }]
   const roosts = roostOf(sites)
-  const d = new Dragons(new THREE.Scene(), flat, { seed: 2, roosts, wildlife: makeHerd([]), water: dry, harm: () => {}, fright: () => {}, asset: makeAsset() })
+  const d = new Dragons(new THREE.Scene(), flat, { seed: 2, roosts, wildlife: makeHerd([]), water: dry, harm: () => {}, fright: () => {}, kindle: () => {}, asset: makeAsset() })
   let now = chapterOf(1000, keyOf(sites[0])).start
   const step = () => { now += DT; d.update(HER.x, HER.y, HER.z, now) }
   step()
@@ -1876,7 +1993,7 @@ const samePose = (a, b) => a.x === b.x && a.y === b.y && a.z === b.z && a.headin
   check(a.fell === null && A.scars.get(a.key).hp === 10 && A.slain().length === 0, 'one blow short, it stands')
   both(0.5)
   const roar = a.roarCue
-  check(A.wound(a.key, 25, now) === 0 && a.fell === now && a.state === 'dead' && a.clip === 'lie' && a.live === null && a.speed === 0 && a.roarCue === roar + 1, 'the last blow fells it: down where it stands, lying, a roar')
+  check(A.wound(a.key, 25, now) === 0 && a.fell === now && a.state === 'dead' && DEATHS.includes(a.clip) && a.live === null && a.speed === 0 && a.roarCue === roar + 1, 'the last blow fells it: dying where it stands, a roar')
   const fall = A.slain()
   check(fall.length === 1 && fall[0].key === a.key && fall[0].at === now && fall[0].x === a.x && fall[0].z === a.z && A.slain().length === 0, 'and its fall is handed once to slain(), where its gems drop')
   const blows = A.pending()
@@ -1884,9 +2001,9 @@ const samePose = (a, b) => a.x === b.x && a.y === b.y && a.z === b.z && a.headin
   const x = a.x, y = a.y
   B.apply(stamp(blows[blows.length - 1]), now)
   B.apply(stamp(first[0]), now)
-  check(b.fell === now && b.state === 'dead' && B.dead(b.key) && B.slain().length === 1, 'the fatal blow heard fells it on the peer too, an older blow arriving after it changing nothing')
-  both(FELL.lie - 0.1)
-  check(a.x === x && a.y === y && A.byKey.has(a.key) && a.clip === 'lie', `it lies still FELL.lie ${FELL.lie} s`)
+  check(b.fell === now && b.state === 'dead' && b.clip === a.clip && B.dead(b.key) && B.slain().length === 1, 'the fatal blow heard fells it on the peer too, dying the same death, an older blow arriving after it changing nothing')
+  both(A.durations[a.clip] + FELL.lie - 0.1)
+  check(a.x === x && a.y === y && A.byKey.has(a.key) && DEATHS.includes(a.clip), `it dies through and lies still FELL.lie ${FELL.lie} s`)
   both(0.2)
   check(!A.byKey.has(keyOf(site)) && !B.byKey.has(keyOf(site)) && A.fading.length === 1, 'then dissolves')
   both(2)

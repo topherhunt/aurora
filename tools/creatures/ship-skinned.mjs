@@ -287,7 +287,9 @@ export function shipSkinned(id, { plan, gaits, key, generator, fractions = TIER_
       })
       channels.push({ sampler: samplers.length - 1, target: { node, path: ch.target.path } })
     }
-    return { name, samplers, channels }
+    // A pool is several clips for one action, of which the world plays one at random: each names the action, and what is different about it.
+    const { variantOf, style } = tunedSpec(name, map)
+    return { name, samplers, channels, ...(variantOf && { extras: { variantOf, style } }) }
   })
 
   // What the world cannot work out from the geometry: how fast the ground has to

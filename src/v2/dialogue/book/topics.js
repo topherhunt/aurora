@@ -16,6 +16,22 @@ export const TOPICS = {
     },
     castle: { any: ["They put one up in {town}'s square, when somebody fetches it. Up here we get the draught.", "You want {town} for that. They have the square, and the people to sing at it."] },
   },
+  wreaths: {
+    ask: 'wreaths', words: /\bwreaths?\b/i, who: null, expert: 'wood',
+    real: { file: 'src/v2/wreaths-door.js', what: 'wreaths twisted from pine boughs, and the town doors they hang on' },
+    say: {
+      any: [
+        "A green ring to hang on your door. It does for a house what a good hat does for a bald head.",
+        "It's pine that makes the smell. You get it as you go in, and again as you go out.",
+        { when: (s) => s.world.doors === 'bare', say: "There isn't one in the whole town. I counted them. It didn't take long." },
+        { when: (s) => s.world.doors === 'hung', say: "There's one up in town already! I went home the long way, to go past it." },
+      ],
+      gruff: ["Pine, in a ring. Goes on a door. I've nothing against them."], shy: ["I like them. You see one on a door, and it's as if you've been told you can come in."],
+      proud: ["Pine, neatly bent, and hung straight. They never do hang straight. I have learned to live with it."], boastful: ["I could make one with my eyes shut. It would look like it, too."],
+      kind: ["They're not for the person in the house, really. They're for whoever comes to the door."], jolly: ["I put my head through one once! I was a very good door! Three people knocked!"],
+    },
+    castle: { any: ["They hang them on the doors down in {town}. Up here the wind would have one off in a minute.", "Ask in {town}. For a castle door you'd have to bend a whole forest."] },
+  },
   striders: {
     ask: 'striders', words: /strider/i, who: null, expert: 'trapper',
     real: { file: 'src/v2/render/wild-striders.js', what: 'striders charge from the front, go meek for a fish, bolt from crabs and spiders' },

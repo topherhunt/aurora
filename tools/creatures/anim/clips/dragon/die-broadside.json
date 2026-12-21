@@ -1,5 +1,7 @@
 {
   "kind": "pose",
+  "variantOf": "die",
+  "style": "Struck broadside",
   "note": "Struck broadside: a huge blow on the right shoulder shoves him sideways. The left legs step out once to catch the weight and fail, and he goes over like a felled horse, the flank slamming down and bouncing, the legs kicked loose and dropping one by one, the head whipping down last.",
   "flow": true,
   "samples": 54,

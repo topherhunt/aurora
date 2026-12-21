@@ -66,6 +66,9 @@ export const hourWord = (hour) => (hour < 5 || hour >= 21.5 ? 'night' : hour < 1
 /** The book's word for a town's tree as christmas.js `yule` tells it (null: no Yule running). */
 export const treeWord = (yule) => (yule === null || !yule.townTree ? 'none' : yule.hung < 10 ? 'bare' : 'grand')
 
+/** The book's word for a town's doors as christmas.js `yule` tells it: 'bare' with no wreath on any, 'hung' with one or more, 'none' with no Yule running. */
+export const doorsWord = (yule) => (yule === null ? 'none' : yule.wreaths === 0 ? 'bare' : 'hung')
+
 const who = (world, id, slot) => {
   const m = world.person(id), he = m.voice.he
   return { [slot]: m.name, [`${slot}.town`]: world.townOf(m).name, [`${slot}.he`]: he ? 'he' : 'she', [`${slot}.He`]: he ? 'He' : 'She', [`${slot}.him`]: he ? 'him' : 'her' }

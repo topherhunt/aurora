@@ -1,5 +1,7 @@
 {
   "kind": "pose",
+  "variantOf": "die",
+  "style": "Last rear",
   "note": "Last rear: struck in the face and chest, he heaves up onto his hind legs in a last roar and hangs there swaying, then his hind legs fold and he twists down onto his left side, hips first, shoulders after, head last.",
   "flow": true,
   "samples": 88,

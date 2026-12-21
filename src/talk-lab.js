@@ -69,8 +69,15 @@ function restart() {
   } else begin({ ...scene, seed })
 }
 
+/** A wreath put on their door: the lab has one state for them all, so only the first given goes up. */
+function hang() {
+  if (cast.kind !== 'town' || scene.world.doors !== 'bare') return false
+  scene.world.doors = 'hung'
+  drawPickers()
+  return true
+}
 function begin(s) {
-  talk = new Talk({ ...s, temper: s.temper ?? undefined, world: { ...s.world } }, mem, cast)
+  talk = new Talk({ ...s, temper: s.temper ?? undefined, world: { ...s.world }, hang }, mem, cast)
   talk.shown = 0
   draw()
 }
@@ -243,6 +250,7 @@ function drawPickers() {
     select('Weather', 'weather', Object.entries(WEATHERS), scene.weather, (v) => { scene.weather = v }),
     select('Overhear first', 'chatter', [['', 'Nobody'], ...subjects.map((id) => [id, SUBJECTS[id].title])], scene.chatter?.[2] ?? '', (v) => { scene.chatter = v ? chatterFor(v) : null }),
     select('Yule tree', 'tree', [['none', 'There is none'], ['bare', 'Up, but bare'], ['grand', 'Up and decorated']], scene.world.tree, (v) => { scene.world.tree = v }),
+    select('Doors', 'doors', [['bare', 'No wreath on any'], ['hung', 'A wreath is up']], scene.world.doors, (v) => { scene.world.doors = v }),
     coins,
     checks('Today', [
       ...(cast.child === null ? [] : [check(`${cast.person(cast.child).name} is missing`, 'missing', scene.world.missing, (v) => { scene.world.missing = v })]),

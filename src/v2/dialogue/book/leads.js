@@ -258,6 +258,40 @@ export const LEADS = {
     },
   },
 
+  doors: {
+    title: 'Bare doors at Yule',
+    who: ['inn', 'farmer', 'wood', 'herb', 'potion', 'healer', 'maiden', 'shepherd', 'skald'], where: ['street', 'work', 'inn'], local: true,
+    when: (s) => s.world.doors === 'bare',
+    real: { file: 'src/v2/wreaths-door.js', what: 'three pine boughs cut with a knife twist into a wreath, which hangs on any town door' },
+    say: {
+      any: ["Look down the street. Yule, and not one door with a bit of green on it.", "There used to be something green on every door at Yule. I keep looking for it, and there's only door."],
+      gruff: ["Yule. Not one green leaf on a door. Looks like any old week."],
+      proud: ["It's Yule, and not one door in this town is dressed for it. I include my own, and it pains me."],
+      jolly: ["I walked up to the wrong house today! With nothing hung on them, all the doors look the same! They gave me soup!"],
+      shy: ["Does the street look sad to you? I think it's the doors. There's nothing on them, and it's Yule."],
+      boastful: ["Mine's the best door in the street, and even mine looks bare this Yule. Think how the others feel."],
+    },
+    replies: [
+      { id: 'what', say: 'What would you hang on a door?', land: { any: 0, kind: 1, jolly: 1, shy: 1 },
+        good: ["A wreath! You can be cold and cross and late, and then there's a wreath on the door.", "A wreath. Just a green ring. I don't know why it works, but it works."],
+        flat: ["A wreath. It's round, it's green, and it hangs there."], then: ['made'] },
+      { id: 'offer', say: 'I could make you something green.', land: { any: 1 }, deed: 'offered to make something green for our doors', praise: 'offered to make something green for our doors',
+        good: ["Would you? One would do. One, on any door at all, and I'd stop minding the rest.", "You'd do that? Then I'll say no more about it. I'll only look at the doors now and then. Hopefully."], then: ['green'] },
+      { id: 'plain', say: "There's nothing wrong with a plain door.", land: { any: 0, gruff: 1 },
+        good: ["Hm. That's what I say. ...I'd still stop and look, if there was something on one."], flat: ["No. It keeps the wind out. It just doesn't look as if it's pleased to see you."], then: ['green'] },
+      { id: 'socks', say: 'Hang your old socks on it.', land: { any: -1, jolly: 1 }, grudge: 'told me to hang my old socks on the door', gossip: 'told {me} to hang old socks on the front door',
+        good: ["I did, one year! Somebody took them! I hope their feet are warm!"], bad: ["My socks! On the front door! At Yule! And what would the neighbours hang?", "I tell you what I miss about Yule, and you talk about my socks."],
+        sorry: "You miss it, and I made fun. I'm sorry.", then: ['green'] },
+    ],
+    follow: {
+      green: { ask: 'What should be on the door, then?', say: { any: ["A wreath, of course. A green ring, about so big. You'd know one if you saw one, if there were one to see.", "A wreath! I can't make them. I've only ever stood in front of them and felt better."] }, then: ['made'] },
+      made: { ask: 'What is a wreath made of?', say: { any: ["Pine. You don't need to climb for it. The low boughs do as well as the high ones.", "Pine boughs. That's why you can smell a wreath before you've even knocked."] }, then: ['cut', 'ring'] },
+      cut: { ask: 'Can I just pull a bough off?', say: { any: ["You can pull. The tree will pull back. A small knife takes it off clean.", "Only if you like sticky hands. A knife is quicker, and the tree minds less."] }, then: ['blade'] },
+      blade: { ask: 'Where do I get a small knife?', say: { any: ["{smith} sells them. Don't let {smith.him} talk you into a sword. It's a bough, not a dragon.", "Any smith sells them. Of all the blades they have, it's the cheapest."] } },
+      ring: { ask: 'How many boughs does it take?', say: { any: ["Three, if you bend them round each other. I tried it with two. It was a very sad circle.", "Three. One's a twig, and two are an argument."] } },
+    },
+  },
+
   riddle: {
     title: 'A riddle',
     who: ['inn', 'miner'], where: null,

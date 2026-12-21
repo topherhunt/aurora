@@ -1,6 +1,8 @@
 {
   "kind": "pose",
-  "note": "Reels and falls: hit from the right, it lurches sideways in crossing steps, gets its legs tangled and goes down flat on its left side, whipping any rider down with it.",
+  "variantOf": "die",
+  "style": "Reels and falls",
+  "note": "Reels and falls: hit from the right, it lurches sideways in crossing steps, gets its legs tangled and goes down flat on its left side.",
   "flow": true,
   "samples": 80,
   "loops": false,

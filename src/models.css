@@ -48,6 +48,12 @@ button.on { border-color: var(--hi); color: var(--hi); }
 #clips .cell.focus { border-color: #f2c94c; }
 #clips .view { cursor: grab; touch-action: none; border-radius: 0; }
 #clips .label { padding: 5px 8px; border-top: 1px solid var(--edge); color: var(--dim); }
+/* A pool of clips is one cell with others showing behind it; a click opens them. */
+#clips .cell.pool { box-shadow: 4px 4px 0 -1px var(--card), 4px 4px 0 0 var(--edge), 8px 8px 0 -1px var(--card), 8px 8px 0 0 var(--edge); }
+#clips .cell.pool, #clips .cell.pool .view { cursor: pointer; }
+#clips .cell.pool:hover { border-color: #f2c94c; }
+.pool-count { float: right; padding: 0 8px; font-size: 12px; }
+.crumb-name.up { cursor: pointer; text-decoration: underline; }
 
 .skins { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin: 8px 0; }
 .skin { padding: 0; overflow: hidden; text-align: center; }

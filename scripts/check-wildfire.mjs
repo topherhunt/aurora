@@ -4,7 +4,7 @@
 //
 // What can go wrong without throwing: a spark in open air that lights nothing versus one on a tree that does not; a flame that never dies; an object whose own flames keep relighting it, so it burns forever; a third flame that does not char the tree, or chars it again on the fourth; flames that spread from a peer's copy and double on every machine; a torch that burns past the slot cap.
 
-import { Wildfire, IGNITE_S, TOUCH_STEP_S, LIFE_S, BURN_S, BIG_GROW, FADE_S, SPREAD_STEP_S, levelAt } from '../src/v2/render/wildfire.js'
+import { Wildfire, JET_CAP, IGNITE_S, TOUCH_STEP_S, LIFE_S, BURN_S, BIG_GROW, FADE_S, SPREAD_STEP_S, levelAt } from '../src/v2/render/wildfire.js'
 
 let failures = 0
 const check = (ok, label, detail = '') => {
@@ -147,6 +147,26 @@ console.log('a torch held to a flammable')
   d.w.onLight = (f) => sent.push(f)
   run(d.w, onTrunk, IGNITE_S + 0.5)
   check(sent.length === 1 && sent[0].local, 'a torch-lit flame is reported for the net')
+}
+
+console.log('a dragon\'s breath')
+{
+  const { w, flames } = make([tree(2, 0), tree(4, 0), tree(6, 0), tree(0, 4)])
+  const sent = []
+  w.onLight = (f) => sent.push(f)
+  const ahead = (x, y, z) => Math.abs(z) < 1
+  const lit = w.scorch(0, 1.5, 0, 12, ahead, 2, 0)
+  const keys = w.list.map((f) => f.key).sort()
+  check(lit === 2 && keys.join(' ') === 'tree:2,0 tree:4,0', 'it lights as many as it may of the things in its flame, the nearest first, and none beside it', keys.join(' '))
+  check(sent.length === 2 && sent.every((f) => f.local), 'each reported for the net, once')
+  const jet = (i) => ({ x: i, y: 1, z: 0, along: { x: 1, y: 0, z: 0 }, height: 2, radius: 0.5, phase: i })
+  const before = w.count
+  w.update(0.016, 0.5, [], undefined, [jet(0), jet(1), jet(2)])
+  check(w.count === before && flames.count === w.list.length + 3 && flames.placed[flames.count - 1].along.x === 1, 'its tongues are drawn after the fires\' flames in the same draw, each along its own way, and are not fires')
+  w.update(0.016, 0.6, [], undefined, Array.from({ length: JET_CAP + 20 }, (_, i) => jet(i)))
+  check(flames.count === w.list.length + JET_CAP, `no more than JET_CAP ${JET_CAP} of them`)
+  w.update(0.016, 0.7, [])
+  check(flames.count === w.list.length, 'and they are gone with the breath')
 }
 
 if (failures) { console.log(`\n${failures} FAILED`); process.exit(1) }

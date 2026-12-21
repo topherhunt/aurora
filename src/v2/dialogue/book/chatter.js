@@ -35,6 +35,22 @@ export const SUBJECTS = {
     },
     last: { none: ["Somebody will do it.", "Let's hope somebody braver than us comes through town."], bare: ["I'll see what I've got at home.", "Somebody ought to start. Then everyone will."], grand: ["Best Yule we've had.", "I'm going past again tonight. See you there."] },
   },
+  doors: {
+    title: 'Wreaths, or none', of: 'town', when: (w) => w.doors !== 'none', byWorld: (w) => w.doors, real: { file: 'src/v2/wreaths-door.js', what: "the wreaths on the town's doors, or that there are none" },
+    open: {
+      bare: ["Does the street look plain to you? I think it's the doors.", "Yule, and not a wreath on a single door."],
+      hung: ["Have you seen? There's a wreath up.", "Somebody's hung a wreath. A real one, all pine."],
+    },
+    answer: {
+      bare: { proud: ["I've washed mine. It is now a very clean bare door."], gruff: ["Doors are for shutting."], shy: ["I used to like the smell, going past."], boastful: ["Mine carries it off. Most of them don't."], kind: ["It'd be nice for whoever comes home last."], jolly: ["I drew a wreath on mine, in chalk! Then it rained!"] },
+      hung: { proud: ["I saw. It hangs a little crooked. I've decided to like it."], gruff: ["Saw it. Smells good."], shy: ["I walked past it twice. Slowly."], boastful: ["Very nice. I'd have made it bigger. I'd have needed a bigger door."], kind: ["It makes you want to knock, only to say so."], jolly: ["I knocked to say how nice it was! Then I'd nothing else to say! We just stood there!"] },
+    },
+    more: {
+      bare: ["It only wants a few pine boughs. The low ones, that anybody could reach.", "I tried to pull a bough off a pine, and I'm still sticky. It wants a knife."],
+      hung: ["You can smell the pine from right across the street.", "I'd like to see one on every door, all the way down."],
+    },
+    last: { bare: ["One would do it. One wreath, and it'd be Yule.", "I'd stop and look, if there was one."], hung: ["It feels like Yule now.", "I'm going home the long way, past it."] },
+  },
   missing: {
     title: 'The missing child', of: 'town', when: (w) => w.missing, notWith: ['parent'], real: { file: 'src/v2/talk/quests.js', what: 'the child who is really gone, and where he was going' },
     open: ["{child} still isn't home.", "Have you heard? {parent}'s boy didn't come back."],

@@ -33,6 +33,8 @@ check(untagged.length === 0, 'every model is in a batch (node tools/models/batch
 const fox = index.find((m) => m.id === 'red-fox')
 if (!fox || fox.card !== 'heading' || !fox.clips.length) throw new Error('red-fox should be an animated creature with a heading card')
 if (!fox.orig) throw new Error('red-fox should have its generated mesh in tools/creatures/work')
+const dragon = index.find((m) => m.id === 'azure-dragon')
+const deaths = dragon.clips.filter((c) => c.startsWith('die-'))
 const spider = index.find((m) => m.id === 'birch-spider')
 // The spider's tiers are named `birch-spider-lodN` where the others are `-lodN-mesh`: its LOD0 must draw its own triangles alone.
 const spiderL0 = (() => {
@@ -182,6 +184,39 @@ try {
   check(spiderStats.startsWith(`LOD0: ${spiderL0} triangles`), `the spider's LOD0 draws its own ${spiderL0} triangles, not every tier stacked`, spiderStats)
   check(await count('.qa-clips-note') === 1, 'the spider says the game never plays its clips')
   await shot('models-spider.png')
+
+  // A pool of clips: one cell that plays them in turn, opened by a click into a page of each.
+  await ev(`location.hash = 'azure-dragon'`)
+  await until('the dragon', async () => (await count('.qa-clip')) === dragon.clips.length - deaths.length + 1)
+  check(await count('.qa-pool') === 1 && await ev(`document.querySelector('.qa-pool').dataset.pool`) === 'die', 'the dragon has one cell per clip, its deaths sharing one')
+  check(new RegExp(`^${deaths.length} versions`).test(await ev(`document.querySelector('.qa-pool-count').textContent`)), `that cell says it is a pool of ${deaths.length}`)
+  await ev(`document.querySelector('.qa-pool').scrollIntoView({ block: 'center' })`)
+  const playing = new Set()
+  await until('every death played in the cell', async () => { playing.add(await ev(`document.querySelector('.qa-pool-playing').textContent`)); playing.delete(''); return playing.size === deaths.length }, 45_000)
+  check(true, 'and plays every one of them in turn, named', [...playing].join(' | '))
+  await shot('models-dragon.png')
+  const poolY = await ev(`document.querySelector('#detail').scrollTop`)
+  const poolAt = () => ev(`(() => { const r = document.querySelector('.qa-pool .qa-clip').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 } })()`)
+  const press = async (p, dx) => {
+    await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: p.x, y: p.y, button: 'left', clickCount: 1 })
+    if (dx) await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: p.x + dx, y: p.y, button: 'left', buttons: 1 })
+    await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: p.x + dx, y: p.y, button: 'left', clickCount: 1 })
+  }
+  await press(await poolAt(), 40)
+  await sleep(200)
+  check(await ev('location.hash') === '#azure-dragon', 'a drag on it turns the view and opens nothing')
+  await press(await poolAt(), 0)
+  await until('the pool opened', async () => (await count('.qa-clip')) === deaths.length && (await count('.qa-pool')) === 0)
+  check(await ev('location.hash') === '#azure-dragon/die' && await ev(`[...document.querySelectorAll('.qa-cell')].map((c) => c.dataset.clip).sort().join(',')`) === [...deaths].sort().join(','), 'a click on it opens the pool: a cell for every death')
+  check(await ev(`document.querySelector('.qa-crumb-name').textContent + '/' + document.querySelector('.qa-crumb-pool-name').textContent`) === `${dragon.name}/die`, 'under a breadcrumb of the dragon and the pool')
+  await sleep(1200)
+  await shot('models-dragon-die.png')
+  await ev(`document.querySelector('.qa-lod-LOD1').click()`)
+  await until('the pool at LOD1', async () => (await ev(`window.__models.mode`)) === 'LOD1' && (await count('.qa-clip')) === deaths.length)
+  check(true, 'its tiers switch in place')
+  await ev(`document.querySelector('.qa-crumb-name').click()`)
+  await until('the dragon again', async () => (await ev('location.hash')) === '#azure-dragon' && (await count('.qa-pool')) === 1 && (await count('.qa-clip')) === dragon.clips.length - deaths.length + 1)
+  check(Math.abs(await ev(`document.querySelector('#detail').scrollTop`) - poolY) < 2, 'the breadcrumb goes back up to the dragon, scrolled where it was')
 
   await setFilter('qa-kind', '')
   await ev(`location.hash = ${JSON.stringify(fern.id)}`)

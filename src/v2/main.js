@@ -94,6 +94,7 @@ import { CastleGhost, GHOST } from './render/ghost.js'
 import { CastleFolk, FOLK, maidSays } from './render/castle-folk.js'
 import { RunePanel } from './ui/rune-panel.js'
 import { ChestPanel, CHEST_SLOTS } from './ui/chest-panel.js'
+import { CELL_PITCH, cellPhoto, paintCell } from './ui/slot-cell.js'
 import { SlotPop } from './ui/slot-pop.js'
 import { Fistful } from './ui/fistful.js'
 import { HeldCounts } from './ui/held-count.js'
@@ -2184,7 +2185,7 @@ const QUEST_SETTING_BTN_H = 0.26
 const QUEST_SETTING_TOP = 0.78
 // The backpack view: PACK's cells on one canvas plane from the view's top, with half a gap of margin over them.
 const QUEST_SLOT = 0.36
-const QUEST_SLOT_GAP = 0.06
+const QUEST_SLOT_GAP = QUEST_SLOT * (CELL_PITCH - 1)
 const QUEST_SLOTS_H = PACK.rows * (QUEST_SLOT + QUEST_SLOT_GAP)
 const QUEST_SLOTS_TOP = QUEST_VIEW_TOP
 // The name over a pointed-at stack.
@@ -2531,8 +2532,9 @@ function buildBackpackView() {
   const one = Object.fromEntries(SMALL.map((k) => [k, items.slot(k, 1)]))
   const stacked = (slot) => slot !== null && stackOf(slot.kind) > 1
   // The quads: one loose quad a cell, just inside the frame, over the target as an atlas; a stack's over its count, an empty cell's shut.
-  const seatOf = (cell, half, up) => ({ x: cell.x, y: cell.y + up * QUEST_SLOT, z: 0.03, half: half * QUEST_SLOT })
-  const pop = new SlotPop(cells.map((cell) => seatOf(cell, 0, 0)))
+  const seatOf = (cell, { half, up }) => ({ x: cell.x, y: cell.y + up * QUEST_SLOT, z: 0.03, half: half * QUEST_SLOT })
+  const NO_PHOTO = { half: 0, up: 0 }
+  const pop = new SlotPop(cells.map((cell) => seatOf(cell, NO_PHOTO)))
   const uv = new THREE.BufferAttribute(new Float32Array(cells.length * 4 * 2), 2)
   // What each tile of the target is a photograph of. A cell shows whichever tile has its thing, so a sort takes no new pictures; a slot whose source has not landed its asset stays unshot until the next paint.
   const shot = new Array(cells.length).fill(null)
@@ -2548,27 +2550,15 @@ function buildBackpackView() {
       const side = QUEST_SLOT * px
       const x = canvas.width / 2 + cell.x * px - side / 2
       const y = (QUEST_SLOTS_TOP - cell.y) * px - side / 2
-      ctx.beginPath()
-      ctx.roundRect(x, y, side, side, 0.08 * px)
-      ctx.fillStyle = '#173154'
-      ctx.fill()
-      ctx.lineWidth = 4
-      ctx.strokeStyle = '#2f5f95'
-      ctx.stroke()
       const count = stacked(backpack[n])
+      paintCell(ctx, x, y, side, count ? backpack[n].count : null)
       const tile = faces[n] === null ? -1 : shot.indexOf(faces[n])
-      pop.seat(n, tile < 0 ? seatOf(cell, 0, 0) : count ? seatOf(cell, 0.39, 0.09) : seatOf(cell, 0.46, 0))
+      pop.seat(n, seatOf(cell, tile < 0 ? NO_PHOTO : cellPhoto(count)))
       if (tile >= 0) {
         const u0 = (tile % cols) / cols, v1 = 1 - Math.floor(tile / cols) / rows
         const u1 = u0 + 1 / cols, v0 = v1 - 1 / rows
         uv.array.set([u0, v0, u1, v0, u1, v1, u0, v1], n * 8)
       }
-      if (!count) return
-      setQuestFont(ctx, QUEST_SERIF(34))
-      ctx.textAlign = 'center'
-      ctx.textBaseline = 'bottom'
-      ctx.fillStyle = '#ffe9c0'
-      ctx.fillText(String(backpack[n].count), x + side / 2, y + side - 4)
     })
     uv.needsUpdate = true
     uploadQuestTexture(texture)
@@ -3124,6 +3114,9 @@ const capTints = new Map()
 // Her own lit tips, last updateFire's: what the animals take for her torch (singe.js).
 const herTorches = []
 const torchSorted = []
+const breathTmp = []
+// The light of a dragon's breath: one lamp in the middle of it.
+const BREATH_LIGHT = { strength: 2, reach: 14 }
 
 // Her sword's blade (singe.js SWORD): BLADE_POINTS points end to end along each sword she holds, this frame, while either end moves faster than SWORD.mps and SWORD.every s have passed since any cut landed; what the animals and dragons are cut by.
 const BLADE_POINTS = 5
@@ -3243,8 +3236,12 @@ function updateFire(dt) {
   // A jack-o'-lantern's flame lights the dark round it but sets nothing alight and is no torch to the animals.
   const tips = litTipList.map((t, i) => ({ x: t.x, y: t.y, z: t.z, phase: i * 2.1, torch: t.rec.kind !== LANTERN }))
   const torches = tips.filter((t) => t.torch)
-  wildfire.update(dt, now, torches.slice(0, TORCH_CAP), headTmp)
+  breathTmp.length = 0
+  if (dragons) dragons.tongues(breathTmp)
+  wildfire.update(dt, now, torches.slice(0, TORCH_CAP), headTmp, breathTmp)
   if (grass) for (const t of torches) grass.scorch(t.x, t.y, t.z)
+  // A dragon's breath blackens the grass its tongues reach down into.
+  if (grass) for (const j of breathTmp) grass.scorch(j.x, j.y - 2 * j.radius, j.z)
   herTorches.length = 0
   litTipList.forEach((t, i) => { if (t.hand !== null && tips[i].torch) herTorches.push({ x: t.x, y: t.y, z: t.z }) })
   touchFire(dt)
@@ -3285,6 +3282,10 @@ function updateFire(dt) {
       const near = Math.min(1, (HEARTH_LIGHT.on - d) / HEARTH_LIGHT.fade)
       torchSorted.push({ x: f.x, y: f.y, z: f.z, strength: hearthGain * near * flameFlicker(now, i * 2.1), reach: HEARTH_LIGHT.reach, d, hearth: i, near })
     })
+  }
+  if (breathTmp.length > 0) {
+    const j = breathTmp[breathTmp.length >> 1]
+    torchSorted.push({ x: j.x, y: j.y, z: j.z, strength: BREATH_LIGHT.strength * flameFlicker(now, 0), reach: BREATH_LIGHT.reach, d: Math.hypot(j.x - headTmp.x, j.y - headTmp.y, j.z - headTmp.z) })
   }
   torchSorted.sort((a, b) => a.d - b.d)
   const lit = torchSorted.slice(0, TORCHES)
@@ -3434,16 +3435,18 @@ async function innChest(room, group) {
   return mesh
 }
 
-/** A ray from `origin` along unit `dir` onto the storage chest of the inn she is in, within reach: the chest panel opens on it. */
-function openChest(origin, dir) {
-  if (!indoors || indoors.chest === null || chestPanel.open) return false
+/** A ray from `origin` along unit `dir` onto the storage chest of the inn she is in, within reach: the chest panel opens on it, in place of the menu. Not for a hand `key` that would stow what it holds. */
+function openChest(key, origin, dir) {
+  if (!indoors || indoors.chest === null || chestPanel.open || hands.wouldStow(key, handsHead())) return false
   const mesh = indoors.chest
   _chestInv.copy(mesh.matrixWorld).invert()
   _chestRay.set(origin, dir).applyMatrix4(_chestInv)
   if (_chestRay.intersectBox(mesh.geometry.boundingBox, _chestHit) === null) return false
   if (_chestHit.applyMatrix4(mesh.matrixWorld).distanceTo(origin) > DESK_CLICK_M * herScale()) return false
+  // Ahead of the panel's painting: the menu sorts her backpack as it closes.
+  if (questPanelGroup.visible) toggleQuestPanel()
   chestPanel.show(mesh.localToWorld(_chestHit.set(0, STORAGE_CHEST.top, 0)))
-  chestPanel.keep(handsHead(), herScale())
+  chestPanel.seat(handsHead(), herScale())
   updateQuestPointer()
   if (ambience) sound.play('chestOpen', { bus: 'near', at: chestPanel.at, rate: THREE.MathUtils.randFloat(RATE[0], RATE[1]), gain: 0.8 })
   return true
@@ -3459,7 +3462,8 @@ function closeChest() {
 function pressChest(hit) {
   const cell = chestPanel.cellAt(hit)
   if (cell === null) return false
-  const r = chestPanel.press(cell)
+  const key = pressKey()
+  const r = chestPanel.press(cell, hands.holding(key), () => hands.put(key))
   if (r === 'close') closeChest()
   else if (r === 'moved') { paintBackpack(); playStow() }
   return true
@@ -3777,9 +3781,10 @@ function buildQuestPanel() {
       if (takeRein((layer, tamed) => layer.leadableAt(finger, tamed), key)) return
       if (mountStrider((layer) => layer.mountableAt(finger, handsHead()))) return
       const { ray } = xrHand.aim()
+      // Before whatever the thing in the hand does: a full hand opens the chest to put it away.
+      if (openChest(key, ray.origin, ray.direction)) { questPointerHand = xrHand; return }
       if (pressChristmas(key, ray.origin, ray.direction)) return
       if (touchWard(ray.origin, ray.direction)) { questPointerHand = xrHand; return }
-      if (hands.holding(key) === null && openChest(ray.origin, ray.direction)) { questPointerHand = xrHand; return }
       if (pullRope(key, ray.origin, ray.direction)) return
       if (holdsGun(key) && !hands.wouldStow(key, handsHead())) fireFlare(key)
       else if (holdsFlint(key) && !hands.wouldStow(key, handsHead())) strikeFlint(key)
@@ -3848,13 +3853,13 @@ function buildQuestPanel() {
     const reach = BED_REACH_M * herScale()
     const bed = sleep.state === 'awake' ? worldBeds().find((b) => b.free && (rayHitsBed(b, raycaster.ray.origin, raycaster.ray.direction) ?? Infinity) <= reach) : undefined
     if (bed) { lieDown(bed, false); return }
+    if (openChest('desk', raycaster.ray.origin, raycaster.ray.direction)) return
     if (pressChristmas('desk', raycaster.ray.origin, raycaster.ray.direction)) return
     if (takeRein((layer, tamed) => layer.leadableOnRay(raycaster.ray.origin, raycaster.ray.direction, DESK_CLICK_M * herScale(), tamed), 'desk')) return
     if (mountStrider((layer) => layer.mountableOnRay(raycaster.ray.origin, raycaster.ray.direction, DESK_CLICK_M * herScale(), handsHead()))) return
     // An empty hand's click on a tamed pet of hers pets it.
     if (hands.holding('desk') === null && (wildlife.petAlong(raycaster.ray.origin, raycaster.ray.direction, DESK_CLICK_M * herScale()) || (wildStriders && wildStriders.loaded && wildStriders.petAlong(raycaster.ray.origin, raycaster.ray.direction, DESK_CLICK_M * herScale())))) return
     if (touchWard(raycaster.ray.origin, raycaster.ray.direction)) return
-    if (hands.holding('desk') === null && openChest(raycaster.ray.origin, raycaster.ray.direction)) return
     if (pullRope('desk', raycaster.ray.origin, raycaster.ray.direction)) return
     if (holdsGun('desk')) fireFlare('desk', raycaster.ray.direction)
     else if (holdsFlint('desk') && !hands.wouldStow('desk', handsHead())) strikeFlint('desk')
@@ -4228,6 +4233,7 @@ const QUEST_PANEL_LEAVE_M = 5
 function toggleQuestPanel() {
   if (!questPanelGroup) return
   const open = !questPanelGroup.visible
+  if (open && chestPanel !== null && chestPanel.open) closeChest()
   questPanelGroup.visible = open
   // Placed AFTER the flag, not before: placeQuestPanel bails on a closed menu,
   // so seating it first would seat nothing.
@@ -6217,6 +6223,7 @@ function stepIndoors() {
   houseKeep.clear()
   keepUnderRoof(houseKeep).add(indoors.view.group).add(indoors.residents.group)
   hideOutside(houseKeep, houseHidden)
+  if (chestPanel.left(headTmp, herScale())) closeChest()
 }
 
 /** Each frame in a castle, after every layer's own update and before its water's reflection: the overworld out of the draw. */
@@ -7391,7 +7398,7 @@ async function buildRoom(room, at) {
   if (!room.village) {
     walk.addStone(roosts)
     hands.addSource(roosts, 'egg')
-    dragons = new Dragons(scene, height, { seed, ground: walk, roosts, wildlife, water: waterSurfaces, labyrinths: biome.labyrinths, harm, fright: (key, x, z) => wildStriders.fright(key, x, z) })
+    dragons = new Dragons(scene, height, { seed, ground: walk, roosts, wildlife, water: waterSurfaces, labyrinths: biome.labyrinths, harm, fright: (key, x, z) => wildStriders.fright(key, x, z), kindle: (x, y, z, r, hit, most) => wildfire.scorch(x, y, z, r, hit, most, fireNow()) })
     dragons.births = 1
     for (const m of dragons.materials) lighting.patch(m, { mode: 'vertex', cacheKey: 'v2-dragons' })
     dragons.ready.then(() => {
@@ -7454,7 +7461,7 @@ async function buildRoom(room, at) {
     const keeps = layers.castles.list.map((site) => { const [x, z] = castleToWorld(site, site.gate[0], site.gate[1]); return { site: site.id, x, z } })
     const hideouts = townsfolk ? townHideouts(townsfolk.towns, caves, keeps) : null
     if (townsfolk) talkRegion = { towns: townsfolk.towns, caves }
-    conversations = new Conversations(scene, { seed: SEED, towns: townsfolk ? townsfolk.towns : [], townsfolk, villagers, villageSeed: villagers ? villageSeed() : 0, mem: talkMem, known: talkKnown, rapport: talkRapport, log: talkLog, upload: uploadQuestTexture, engine: () => sound, pack, roosts, wrongs: talkWrongs, heard: heardAt, caves, castles: keeps, hideouts, castle: () => castleFolk, yule: (t) => (christmas === null ? null : christmas.yule(t)), around: talkAround, sights: dragonSights, lanterns: () => hands.loose.filter((i) => i.rec.kind === LANTERN), unlocked: (site) => loot.taken(place('k', castleKey(site)), DUNGEON_BITS.unlocked), putOut: () => { if (indoors !== null && !doorBusy) leaveHouse().catch(reportRuntimeError) } })
+    conversations = new Conversations(scene, { seed: SEED, towns: townsfolk ? townsfolk.towns : [], townsfolk, villagers, villageSeed: villagers ? villageSeed() : 0, mem: talkMem, known: talkKnown, rapport: talkRapport, log: talkLog, upload: uploadQuestTexture, engine: () => sound, pack, roosts, wrongs: talkWrongs, heard: heardAt, caves, castles: keeps, hideouts, castle: () => castleFolk, yule: (t) => (christmas === null ? null : christmas.yule(t)), hang: (t, i) => christmas !== null && christmas.hangOn(t, i), around: talkAround, sights: dragonSights, lanterns: () => hands.loose.filter((i) => i.rec.kind === LANTERN), unlocked: (site) => loot.taken(place('k', castleKey(site)), DUNGEON_BITS.unlocked), putOut: () => { if (indoors !== null && !doorBusy) leaveHouse().catch(reportRuntimeError) } })
   }
   window.v2conversations = conversations
   if (!room.village) christmas = window.v2christmas = new Christmas(christmasWorld())
@@ -10013,7 +10020,6 @@ function stepOverworld(dt, now) {
   const ghostQuest = inCastle !== null && castleGhost.at !== null && conversations !== null ? conversations.ghostOf(inCastle.site.id) : null
   castleGhost.update(dt, clock.seconds, headTmp, ghostQuest !== null && conversations.haunt(ghostQuest, castleGhost.at, headTmp, GHOST.near * herScale(), () => castleGhost.whisper(clock.seconds)))
   if (runePanel !== null) runePanel.keep(headTmp, herScale())
-  if (chestPanel !== null && chestPanel.keep(headTmp, herScale())) closeChest()
   if (ambience && inCastle !== null) {
     if (wardHum === null) wardHum = new WardHum(sound)
     wardHum.update(castles.nearShutWard(headTmp))

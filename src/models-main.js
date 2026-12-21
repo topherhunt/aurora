@@ -1,5 +1,6 @@
 // models.html: every shipped model (tools/models/index.mjs) four to a row under a filter bar, each as a still the page draws once and the dev
-// server keeps; `#<id>` opens one in 3D with each of its clips side by side, turned, zoomed and panned together, and a switch between its LOD
+// server keeps; `#<id>` opens one in 3D with each of its clips side by side, turned, zoomed and panned together (a pool of clips the
+// game picks one of at random is one cell, playing them in turn; `#<id>/<pool>` shows each on its own), and a switch between its LOD
 // tiers, the far card the game bakes of it and the generated mesh it came from; a people mesh with a pick of the trades it wears as skins. One
 // WebGL canvas fixed over the page draws each detail view into its element's rectangle.
 
@@ -140,14 +141,30 @@ function meshStats(meshes) {
 }
 
 // A one-shot clip holds its last pose this long before it repeats, so its end can be read.
-const HOLD_S = { die: 1.2, death: 1.2, dead: 1.2, attack: 0.5, recoil: 0.5, flinch: 0.5, grab: 0.5, headbutt: 0.5, snap: 0.5, stomp: 0.5 }
+const HOLD_S = { die: 1.2, death: 1.2, dead: 1.2, attack: 0.5, recoil: 0.5, flinch: 0.5, grab: 0.5, headbutt: 0.5, snap: 0.5, stomp: 0.5, 'breathe-fire': 0.5, takeoff: 0.5, land: 0.5 }
 
-/** A pose function for `root` in `clip`: call it with a time in seconds. */
-function poser(root, clip) {
+/** What a clip is of: itself, or the pool the game picks it from, named in its GLB (tools/creatures/ship-skinned.mjs `variantOf`). */
+const actionOf = (clip) => clip.userData.variantOf ?? clip.name
+/** `clips` by action, idle first: a list of one, or a pool's. */
+const actionsOf = (clips) => new Map([...Map.groupBy(clips, actionOf)].sort(([x], [y]) => (y === 'idle') - (x === 'idle')))
+
+/** A pose function for `root` in `clips`, one after another: call it with a time in seconds. `onClip` hears each as it starts. */
+function poser(root, clips, onClip = () => {}) {
   const mixer = new THREE.AnimationMixer(root)
-  mixer.clipAction(clip).play()
-  const span = clip.duration + (HOLD_S[clip.name] ?? 0)
-  return (t) => mixer.setTime(Math.min(t % span, clip.duration - 1e-3))
+  const spans = clips.map((c) => c.duration + (HOLD_S[actionOf(c)] ?? 0))
+  const round = spans.reduce((a, b) => a + b)
+  let playing = null
+  return (t) => {
+    let at = t % round, i = 0
+    while (i < clips.length - 1 && at >= spans[i]) at -= spans[i++]
+    if (clips[i] !== playing) {
+      playing = clips[i]
+      mixer.stopAllAction()
+      mixer.clipAction(playing).play()
+      onClip(playing)
+    }
+    mixer.setTime(Math.min(at, playing.duration - 1e-3))
+  }
 }
 
 /** `gltf`'s meshes of `tier` alone, in a clone of their own. */
@@ -178,17 +195,16 @@ function frameOf(box) {
 function tierFrame(gltf, tier) {
   if (!gltf.frames.has(tier)) {
     const root = cloneTier(gltf, tier)
-    if (gltf.animations.length) poser(root, gltf.animations[0])(0)
+    if (gltf.animations.length) poser(root, [gltf.animations[0]])(0)
     gltf.frames.set(tier, frameOf(boxOf(root)))
   }
   return gltf.frames.get(tier)
 }
 
-function glbBody(gltf, tier, clipName) {
+/** One tier's body playing `clips` in turn, or at rest with none. */
+function glbBody(gltf, tier, clips, onClip) {
   const root = cloneTier(gltf, tier)
-  const clip = clipName ? gltf.animations.find((c) => c.name === clipName) : null
-  if (clipName && !clip) throw new Error(`models: no clip ${clipName}`)
-  const pose = clip ? poser(root, clip) : null
+  const pose = clips.length ? poser(root, clips, onClip) : null
   return { root, tick: (t) => { if (pose) pose(t) }, frame: tierFrame(gltf, tier), dispose() {} }
 }
 
@@ -250,7 +266,7 @@ async function cardBody(m) {
   subject.traverse((o) => {
     if (o.isMesh) o.material = new THREE.MeshBasicMaterial({ map: o.material.map, color: o.material.color, vertexColors: o.material.vertexColors, side: o.material.side, toneMapped: false, alphaTest: 0.5 })
   })
-  if (gltf.animations.length) poser(subject, gltf.animations.find((c) => c.name === 'idle') ?? gltf.animations[0])(0)
+  if (gltf.animations.length) poser(subject, [gltf.animations.find((c) => c.name === 'idle') ?? gltf.animations[0]])(0)
   const box = boxOf(subject)
   // The bake's cameras stand 10 m out with a 20 m far plane, so the subject is photographed at unit size and the quad scaled back up.
   const size = Math.max(-box.min.x, box.max.x, -box.min.z, box.max.z, box.max.y)
@@ -293,7 +309,7 @@ const GRID_ORBIT = orbitOf('three')
 /** `m`'s LOD0 in its first clip, a person in skin `skin`, drawn at the grid's 3/4 view into `target`: an ImageData, top row first. */
 async function still(m, target, skin) {
   const gltf = await loadGlb(m.glb, m.layers)
-  const body = glbBody(gltf, 'LOD0', m.clips[0] ?? null)
+  const body = glbBody(gltf, 'LOD0', gltf.animations.filter((c) => c.name === m.clips[0]))
   const mat = isPerson(m) ? await skinMaterial(m, gltf, skin) : null
   if (mat) dress(body, m, mat)
   body.tick(0.4)
@@ -434,6 +450,7 @@ const detailOrbit = orbitOf('three')
 let detailViews = []
 let detailOpen = false
 let openToken = 0
+let poolY = 0 // where a model's page was scrolled when one of its pools was opened
 let listY = 0, lastId = null // where the list was scrolled when a detail opened, and the model seen last
 let skinMat = null // the material every view of an open person wears
 // A person's skin stills, drawn once a page, one at a time.
@@ -460,7 +477,8 @@ function showWire(on) {
 
 const kb = (n) => `${Math.round(n / 1024).toLocaleString()} KB`
 
-async function openDetail(id, sameModel = false) {
+/** The page of model `id`, or of its pool of clips `pool` alone; `sameModel` keeps the orbit and the tier. */
+async function openDetail(id, pool, sameModel = false) {
   const token = ++openToken
   clearDetail()
   if (!detailOpen) listY = scrollY
@@ -470,6 +488,10 @@ async function openDetail(id, sameModel = false) {
   if (!sameModel) { $('#detail').scrollTop = 0; Object.assign(detailOrbit, orbitOf('three')); mode = 'LOD0' }
   const m = byId.get(id)
   $('.qa-crumb-name').textContent = m ? m.name : id
+  $('.qa-prev').hidden = $('.qa-next').hidden = pool !== null
+  $('.qa-crumb-pool').hidden = pool === null
+  $('.qa-crumb-name').classList.toggle('up', pool !== null)
+  $('.qa-crumb-pool-name').textContent = pool ?? ''
   if (!m) throw new Error(`models: no model "${id}"`)
   lastId = id
 
@@ -477,15 +499,15 @@ async function openDetail(id, sameModel = false) {
   const batch = BATCHES.find((b) => b.n === m.batch)
   const facts = [m.kind, m.plan, m.set, m.unused && 'unused by the game', batch ? `batch ${batch.n} (${batch.date})` : 'in no batch'].filter(Boolean)
   const stats = h('p', 'stats qa-stats')
-  head.append(h('h2', '', m.name), h('div', 'dim', `${m.id} -- ${facts.join(' / ')}`), stats)
+  head.append(h('h2', '', pool ? `${m.name}: ${pool}` : m.name), h('div', 'dim', `${m.id} -- ${facts.join(' / ')}`), stats)
 
   const tiers = await tiersOf(m)
   if (token !== openToken) return
-  const keys = [...tiers.map((t) => t.key), ...(m.card ? ['card'] : []), ...(m.orig ? ['orig'] : [])]
+  const keys = [...tiers.map((t) => t.key), ...(m.card && !pool ? ['card'] : []), ...(m.orig && !pool ? ['orig'] : [])]
   if (!keys.includes(mode)) mode = 'LOD0'
   for (const k of keys) {
     const b = h('button', `qa-lod qa-lod-${k}${k === mode ? ' on' : ''}`, modeLabel(k))
-    b.addEventListener('click', () => { mode = k; openDetail(id, true) })
+    b.addEventListener('click', () => { mode = k; openDetail(id, pool, true) })
     $('.qa-lods').append(b)
   }
 
@@ -507,7 +529,7 @@ async function openDetail(id, sameModel = false) {
     const base = byId.get(m.of), [k, ky] = m.scale
     head.append(h('p', 'qa-child-note', `Not a mesh of its own, and no duplicate: this is the ${base.name}'s mesh (${base.glb}) in its ${base.skins[m.skin].name} skin, scaled to ${Math.round(k * 100)}% and squashed to ${Math.round((ky / k) * 100)}% of that in height, as the game draws every child. It is here to judge how the clips and the movement read at that size.`))
   }
-  if (m.skins) {
+  if (m.skins && !pool) {
     const grid = h('div', 'skins qa-skins')
     head.append(h('p', 'dim', `Every trade this mesh wears, each a skin in public/creatures/skins/${m.id}.webp. Pick one to dress the views.`), grid)
     m.skins.forEach((s, i) => {
@@ -533,11 +555,13 @@ async function openDetail(id, sameModel = false) {
   const show = (body, label) => {
     const cell = h('div', 'cell qa-cell')
     const view = h('div', 'view qa-clip')
-    cell.append(view, h('div', 'label', label))
+    const name = h('div', 'label', label)
+    cell.append(view, name)
     box.append(cell)
     const scene = makeScene()
     scene.add(body.root)
     detailViews.push({ el: view, scene, body, face: faceOf(m), camera: new THREE.PerspectiveCamera(30, 1, 0.01, 100) })
+    return { cell, name }
   }
   if (mode === 'card' || mode === 'orig') {
     const body = await (mode === 'card' ? cardBody(m) : origBody(m))
@@ -551,16 +575,29 @@ async function openDetail(id, sameModel = false) {
     if (token !== openToken) return
     const s = gltf.stats.get(t.tier)
     stats.textContent = `${modeLabel(mode)}: ${s.tris.toLocaleString()} triangles · texture ${s.maps}`
-    const clips = gltf.animations.map((c) => c.name).sort((x, y) => (y === 'idle') - (x === 'idle'))
-    box.classList.toggle('one', clips.length === 0)
+    const actions = actionsOf(gltf.animations)
+    if (pool && !(actions.get(pool)?.length > 1)) throw new Error(`models: ${id} has no pool of clips "${pool}"`)
+    box.classList.toggle('one', actions.size === 0)
+    if (pool) head.append(h('p', 'qa-pool-note', `${actions.get(pool).length} versions of ${pool}: one is picked at random each time.`))
     if (isPerson(m)) {
       const mat = await skinMaterial(m, gltf, skinOf(m))
       if (token !== openToken) { mat.dispose(); return }
       skinMat = mat
     }
-    for (const clip of clips.length ? clips : [null]) {
-      const body = glbBody(gltf, t.tier, clip)
-      show(skinMat ? dress(body, m, skinMat) : body, clip ?? 'static mesh')
+    const add = (clips, label, onClip) => {
+      const body = glbBody(gltf, t.tier, clips, onClip)
+      return show(skinMat ? dress(body, m, skinMat) : body, label)
+    }
+    const styleOf = (clip) => clip.userData.style ?? clip.name
+    if (pool) for (const clip of actions.get(pool)) add([clip], styleOf(clip)).cell.dataset.clip = clip.name
+    else if (actions.size === 0) add([], 'static mesh')
+    else for (const [action, clips] of actions) {
+      if (clips.length === 1) { add(clips, action); continue }
+      const playing = h('span', 'dim qa-pool-playing')
+      const { cell, name } = add(clips, action, (clip) => { playing.textContent = `${clips.indexOf(clip) + 1}. ${styleOf(clip)}` })
+      cell.classList.add('pool', 'qa-pool')
+      cell.dataset.pool = action
+      name.append(' ', playing, h('button', 'pool-count qa-pool-count', `${clips.length} versions \u203a`))
     }
   }
   if (box.children.length === 1) box.firstChild.classList.add('focus')
@@ -621,17 +658,21 @@ requestAnimationFrame(draw)
 // Every detail view shares one orbit: a drag turns, a shift-drag pans and the wheel zooms them all. The wheel zooms only over the cell
 // last clicked, so it still scrolls the page everywhere else.
 let drag = null
+let dragged = 0 // how far the last press on a view moved, px: short of CLICK_PX it was a click
+const CLICK_PX = 4
 $('#clips').addEventListener('pointerdown', (e) => {
   const cell = e.target.closest('.cell')
-  if (cell) for (const c of $('#clips').children) c.classList.toggle('focus', c === cell)
+  if (cell && !cell.dataset.pool) for (const c of $('#clips').children) c.classList.toggle('focus', c === cell)
   const view = e.target.closest('.view')
   if (!view) return
+  dragged = 0
   drag = { x: e.clientX, y: e.clientY, pan: e.shiftKey, h: view.getBoundingClientRect().height }
   view.setPointerCapture(e.pointerId)
 })
 $('#clips').addEventListener('pointermove', (e) => {
   if (!drag) return
   const dx = e.clientX - drag.x, dy = e.clientY - drag.y
+  dragged += Math.hypot(dx, dy)
   if (drag.pan) { detailOrbit.panX += dx / drag.h; detailOrbit.panY += dy / drag.h }
   else {
     detailOrbit.theta += dx * 0.01
@@ -640,6 +681,12 @@ $('#clips').addEventListener('pointermove', (e) => {
   Object.assign(drag, { x: e.clientX, y: e.clientY })
 })
 addEventListener('pointerup', () => { drag = null })
+$('#clips').addEventListener('click', (e) => {
+  const cell = e.target.closest('.cell')
+  if (!cell?.dataset.pool || (e.target.closest('.view') && dragged >= CLICK_PX)) return
+  history.pushState({ fromList: fromList(), fromModel: true }, '', `${location.pathname}${location.search}#${at().id}/${cell.dataset.pool}`)
+  route()
+})
 $('#clips').addEventListener('wheel', (e) => {
   if (!e.target.closest('.cell.focus .view')) return
   e.preventDefault()
@@ -649,17 +696,29 @@ $('#clips').addEventListener('dblclick', () => Object.assign(detailOrbit, orbitO
 for (const b of document.querySelectorAll('[data-view]')) b.addEventListener('click', () => Object.assign(detailOrbit, orbitOf(b.dataset.view)))
 $('.qa-wire').addEventListener('change', (e) => showWire(e.target.checked))
 
-// A detail opened from the list goes back with the browser's own Back, so Back and the breadcrumb agree; Prev/Next replace the entry.
+/** What the URL names: a model, and the pool of its clips opened on its own, if one is. */
+const at = () => {
+  const [id, pool = null] = decodeURIComponent(location.hash.slice(1)).split('/')
+  return { id, pool }
+}
+// A page opened from the one above it goes back with the browser's own Back, so Back and the breadcrumb agree; Prev/Next replace the entry.
 const fromList = () => history.state !== null && history.state.fromList === true
-const back = () => {
-  if (fromList()) return history.back()
+const fromModel = () => history.state !== null && history.state.fromModel === true
+const toList = () => {
+  if (fromList()) return history.go(fromModel() ? -2 : -1)
   history.pushState(null, '', `${location.pathname}${location.search}`)
   route()
 }
+const toModel = () => {
+  if (fromModel()) return history.back()
+  history.pushState(null, '', `${location.pathname}${location.search}#${at().id}`)
+  route()
+}
 const step = (by) => {
-  const at = shown.findIndex((m) => m.id === decodeURIComponent(location.hash.slice(1)))
-  if (at < 0) return
-  history.replaceState({ fromList: fromList() }, '', `${location.pathname}${location.search}#${shown[(at + by + shown.length) % shown.length].id}`)
+  const { id, pool } = at()
+  const i = shown.findIndex((m) => m.id === id)
+  if (i < 0 || pool) return
+  history.replaceState({ fromList: fromList() }, '', `${location.pathname}${location.search}#${shown[(i + by + shown.length) % shown.length].id}`)
   route()
 }
 $('#grid').addEventListener('click', (e) => {
@@ -669,12 +728,13 @@ $('#grid').addEventListener('click', (e) => {
   history.pushState({ fromList: true }, '', `${location.pathname}${location.search}#${tile.dataset.id}`)
   route()
 })
-$('.qa-back').addEventListener('click', (e) => { e.preventDefault(); back() })
+$('.qa-back').addEventListener('click', (e) => { e.preventDefault(); toList() })
+$('.qa-crumb-name').addEventListener('click', () => { if (at().pool) toModel() })
 $('.qa-prev').addEventListener('click', () => step(-1))
 $('.qa-next').addEventListener('click', () => step(1))
 addEventListener('keydown', (e) => {
   if (!detailOpen || e.target.closest?.('input, select')) return
-  if (e.key === 'Escape') back()
+  if (e.key === 'Escape') (at().pool ? toModel : toList)()
   if (e.key === 'ArrowLeft') step(-1)
   if (e.key === 'ArrowRight') step(1)
   if (e.key === 'l' || e.key === 'L') {
@@ -685,13 +745,15 @@ addEventListener('keydown', (e) => {
 })
 
 // Back fires both popstate and hashchange; the second finds the page already where the URL says.
-let routed = null
+let routed = { id: '', pool: null }
 function route() {
-  const id = decodeURIComponent(location.hash.slice(1))
-  if (id === routed) return
-  routed = id
+  const { id, pool } = at(), was = routed
+  if (id === was.id && pool === was.pool) return
+  routed = { id, pool }
   if (!id) return closeDetail()
-  openDetail(id).catch((err) => { $('.qa-head').append(h('div', 'err qa-detail-error', String(err.message ?? err))); console.error(err) })
+  const sameModel = id === was.id
+  if (sameModel && pool) poolY = $('#detail').scrollTop
+  openDetail(id, pool, sameModel).then(() => { if (sameModel) $('#detail').scrollTop = pool ? 0 : poolY }).catch((err) => { $('.qa-head').append(h('div', 'err qa-detail-error', String(err.message ?? err))); console.error(err) })
 }
 addEventListener('hashchange', route)
 addEventListener('popstate', route)

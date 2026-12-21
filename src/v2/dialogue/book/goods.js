@@ -77,7 +77,10 @@ export const GIFT = {
     fish: { farmer: ["A fish! Do you know who'll be pleased? He'll be at the fence by evening. I'll tell him it's from you."], shepherd: ["For my fox? He'll sit up very straight for that. Come by at evening, and you can hand it to him yourself."], trapper: ["Fish. That's my road paid for. Good thinking."] },
     porcini: { herb: ["A porcini! And you didn't squash it. Do you know how few people don't squash it?"] },
     bogiron: { smith: ["Iron, for nothing? Hm. You're all right."] },
-    wreath: { any: ["A wreath! It smells like the whole hill. I'll put it on my door this minute."], gruff: ["Wreath. For the door. ...It's a good wreath."] },
+    wreath: {
+      any: [{ when: (s) => s.hung, say: "A wreath! It smells like the whole hill. It's going on my door, this minute." }, { when: (s) => !s.hung, say: "A wreath! It smells like the whole hill. I'll hang it by my bed, and wake up in a wood." }],
+      gruff: [{ when: (s) => s.hung, say: "Wreath. That's going on my door. ...It's a good wreath." }, { when: (s) => !s.hung, say: "Wreath. Smells of pine. ...It's a good wreath." }],
+    },
     candle: { any: [{ when: (s) => s.world.tree !== 'none', say: "Beeswax! Smell that. You fought bees for this. It's going on the tree." }, { when: (s) => s.world.tree === 'none', say: "Beeswax! Smell that. You fought bees for this. I'll keep it for the tree, if we ever get one." }] },
     carrot: { miner: ["A carrot! I know a rabbit who'll think I'm a god!"] },
   },

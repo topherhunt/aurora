@@ -25,7 +25,7 @@ Talk that is guided, structured, interesting and meaningful, and easy enough to 
 
 - **People:** anyone named lives in this town (or castle), and is where the speaker says. "Arne's Finn has gone missing" needs an Arne, whose child is Finn, who really isn't about.
 - **Things and creatures:** only kinds the game has. No goats, no geese, no unseen relatives.
-- **Happenings:** a dragon came down only if one did. The tree is bare only if it is.
+- **Happenings:** a dragon came down only if one did. The tree is bare only if it is, and so are the doors.
 - **How things work:** only what the game really does.
 
 Every lead and topic in the data says which part of the game it points at (`real`), and a line is only offered where everything it names is there. `check-dialogue` walks talks in every town and castle, at every hour, and fails on one that says something that isn't so. A new line about a new thing waits until the thing is built.
@@ -163,6 +163,8 @@ So a friend hiding a runaway child doesn't lie about it. They say "I promised I 
 - **Whole, hand-written lines, a handful for each moment.** What gets combined is which opening, which lead, which reactions and which follow-ups meet in one talk, plus names, places and things in slots. Sentences are not glued together from halves.
 - **The bar for a line:** would a person standing in the street say it, to this person, right now? Then: does it have a joke, a feeling or a fact in it? If it has none of the three, cut it.
 - **A running story becomes a lead only once it's true.** Bertil the goat became Bertil the fox, because the game has foxes.
+- **News is told once.** What one neighbour has raised with you, another raises only when they have nothing else to say.
+- **A thing you can do is hinted at, never announced.** Someone wishes for it, and is glad if you ask; nobody gives you a task. "Not one door with a bit of green on it" is the hint, and the knife, the pine and the three boughs are each there for whoever asks.
 - **One answer at a time.** Asked about something with steps to it, people say what they wish for first, then one thing per question. An answer never lays out the next step; it makes you want to ask.
 - **A person is only ever a slot,** filled from the roster of the town you are in, never a name in the text.
 - **Names match how the person looks,** children's too.
@@ -176,7 +178,7 @@ The recordings are `tools/voice/atoms.js` in the four human voices (`_notes/conv
 
 ## Chatter
 
-People talking to each other are short scenes of 3 to 6 lines about one real subject, with the words shown when you stand near enough to hear. The subjects are you and what you did, the missing child, the Yule tree, a dragon that came down, the farmer's fox, and a neighbour. A scene is an opening, an answer by temperament, a detail, and a last word, each picked from several that fit together.
+People talking to each other are short scenes of 3 to 6 lines about one real subject, with the words shown when you stand near enough to hear. The subjects are you and what you did, the missing child, the Yule tree, the wreaths on the doors or the lack of them, a dragon that came down, the farmer's fox, and a neighbour. A scene is an opening, an answer by temperament, a detail, and a last word, each picked from several that fit together.
 
 Overhearing is useful: it unlocks topics to ask about, and tells you how to handle someone before you meet them.
 
@@ -188,7 +190,7 @@ Townsfolk, castle folk and road travellers. Leafkin keep their own system until 
 
 `/talk-lab`, a page in the browser to click through conversations and hear them, on the real engine, the real words and the island's real towns and castles. What is changed there is changed in the game.
 
-- **You pick a scenario or build one:** who; their temperament and what they already think of you; whether they came to you or you to them; what they have on their mind; the place, hour and weather; whether you hold a sword, are hurt, and what you carry; what you have heard of; and what is true in the town today (the tree, the missing child, a dragon).
+- **You pick a scenario or build one:** who; their temperament and what they already think of you; whether they came to you or you to them; what they have on their mind; the place, hour and weather; whether you hold a sword, are hurt, and what you carry; what you have heard of; and what is true in the town today (the tree, the doors, the missing child, a dragon).
 - **"Same again"** replays a moment with other wording, to judge the variety. **"Next day"** lets a day pass, to feel a grudge fade. **"Walk up to them again"** carries on with everything remembered.
 - **A curtain** shows or hides what the game wouldn't tell you: temperament, regard, why a reply landed as it did, and what in the game a line points at. Play with it closed first.
 - **A comment on any line,** saved to `_notes/dialogue-comments.json`, which Claude reads and works through.

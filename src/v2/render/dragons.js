@@ -17,7 +17,7 @@
 // closed-form duration and end pose, and the chapter's last phrase ends at the
 // home pose on the nest. `rest` on the nest (`roost`) or on a visited spot
 // (`perch`) potters through rest steps -- idle, alert, walk round a ring
-// WALK_RING of the floor, sit, lie -- and walks back to the centre for the
+// WALK_RING of the floor, lie curled up -- and walks back to the centre for the
 // end; a `fly` leg cruises CRUISE_AGL over the ground from one point to the
 // next at PATROL_MPS, meandering (CAREEN, SWOOP), keeping MIN_AGL over the
 // ground under or LOOK_AHEAD_M ahead, flown after a ghost that travels the
@@ -79,12 +79,15 @@
 // sending it bolting (fright); her body dead, it feeds on it, chomping on
 // without a growl or a glance at a strider, until the quarry is too far off and it flies
 // home on a rejoin. A blow flinches it a step back (FLINCH), cutting short a
-// chomp that has not bitten. The quarry's client steers it and anchors every
+// chomp that has not bitten. Charging, still a stretch off, it stops and
+// breathes fire (BREATH, dragon-fire.js): flammable things in the flame are lit
+// and she is burned. The quarry's client steers it and anchors every
 // AGGRO_ANCHOR_S and each phase; peers trail the anchors. Numbers: SPOT_M on.
 //
 // IT TURNS, PITCHES AND BANKS, none of them faster than a rate: heading closes
 // on the bearing at TURN_RATE, pitch on the climb angle at PITCH_RATE, and roll
-// leans into the turn by BANK of the swing. A cruise meanders: the bearing and
+// on the lean a turn that tight at that speed takes (_bank), so every curve
+// flown is a banked one. A cruise meanders: the bearing and
 // the climb the body closes on are each swung by a slow sine of world time
 // and the dragon's phase, so a leg swoops and yaws, banking into every swing;
 // only a landing flies true. The body's frame is the wildlife's -- +X forward,
@@ -95,6 +98,10 @@
 // frame meets the next one's: the wings change between fly and glide at the end
 // of a loop (_wings), a leg from the ground opens on `takeoff`, and a landing
 // plays `land` from FLARE_M up through to standing.
+//
+// IT DIES one of the DEATHS, picked by its key and the time it fell, so the room
+// sees the same one, and falls to the ground first if it was off it; then it
+// blackens and dissolves.
 //
 // EVERY RESIDENT DRAGON IS STEPPED, in or out of sight. What the ladder gates
 // is the DRAWING: every one drawn is a baked puppet, its pools one draw a tier
@@ -115,13 +122,17 @@ import { makePuppet, setHued, solverStub } from './baked-puppet.js'
 import { TailLag } from './tail-lag.js'
 import { FELL, SINGE, recut, redAt, reddened, touches } from '../singe.js'
 import { shapeAt } from '../walk.js'
+import { BREATH, TONGUE_S, inBreath, tongues } from './dragon-fire.js'
 
 /** The room's key for a dragon of a roost: its roost's spot and `:g` for the guard (creature-net.js routes the `dr` prefix here). */
 export const keyOf = (site, guard = false) => `dr:${site.key}${guard ? ':g' : ''}`
 const KEY_RE = /^dr:(\d+)(:g)?$/
 
-export const CLIPS = ['idle', 'alert', 'walk', 'run', 'sit', 'lie', 'eat', 'flinch', 'fly', 'glide', 'takeoff', 'land']
-const ONE_SHOT = new Set(['flinch', 'takeoff', 'land'])
+/** The GLB's pool of dying clips (`variantOf: "die"`): a dragon dies one of them. */
+export const DEATHS = ['die-broadside', 'die-forelegs', 'die-rear', 'die-reel', 'die-stagger', 'die-throw']
+const BREATHE = 'breathe-fire'
+export const CLIPS = ['idle', 'alert', 'walk', 'run', 'lie', 'eat', 'flinch', 'fly', 'glide', 'takeoff', 'land', BREATHE, ...DEATHS]
+const ONE_SHOT = new Set(['flinch', 'takeoff', 'land', BREATHE, ...DEATHS])
 /** The clips of a body off the ground. */
 export const AIRBORNE = new Set(['fly', 'glide', 'takeoff', 'land'])
 // A standing dragon's trunk, haunches to shoulders, in the shipped mesh's units (walk.js shapeAt): its neck is over her head and its tail under her knee.
@@ -151,7 +162,9 @@ export const LAND_TURN_RATE = 1.5
 export const PITCH_MAX = 0.5
 export const DIVE_PITCH = 1.1
 export const PITCH_RATE = 0.8
+// The most a body leans into a turn, which a tighter or faster one only nears.
 export const BANK = 0.7
+const GRAVITY = 9.8
 export const ROLL_RATE = 1.2
 // The cruise's meander: how far the bearing swings, and the climb angle, in radians, the seconds each swing takes, and the height over the cruise floor the downward swoop fades out across.
 export const CAREEN = 0.4
@@ -201,11 +214,11 @@ export const MEAL_S = 90
 export const FLIGHT_S = [120, 300]
 export const PERCH_S = [20, 60]
 export const EAT_S = [15, 30]
-// The rest steps: how long an idle, a sit or a lie is held, how long a walk may run before it gives up on its point, and how likely a step is each kind, in the order idle, alert, walk, sit, lie.
+// The rest steps: how long an idle or a lie is held, how long a walk may run before it gives up on its point, and how likely a step is each kind, in the order idle, alert, walk, lie.
 export const IDLE_S = [3, 8]
-export const SIT_S = [8, 20]
+export const LIE_S = [12, 30]
 export const WALK_S = 20
-export const REST_ODDS = [0.3, 0.2, 0.3, 0.1, 0.1]
+export const REST_ODDS = [0.3, 0.2, 0.3, 0.2]
 // Walking: how fast the heading swings, how fast the ground gaits gather and shed speed (body lengths per s², so every size takes the same time to its gait and ACCEL stays the flight's), how near a point counts as reached (body lengths, past a walk's braking distance), the ring the walk goes round as a fraction of the floor's radius and the angle each walk step goes round it, and how far behind its eating stance a dragon lines up so it arrives facing the kill (body units).
 export const WALK_TURN_RATE = 1.5
 export const STRIDE_ACCEL = 0.67
@@ -241,8 +254,8 @@ export const FLARE_M = 3.9
 // The wings: held out in a dive steeper than LEVEL radians, and for one glide after BEATS beats on the level.
 export const LEVEL = 0.1
 export const BEATS = 4
-// The seconds of the sit and lie clips the body is down for, which are slowed to fill the rest step.
-const DOWN = { sit: [1.5, 3.4], lie: [1.9, 4.2] }
+// The seconds of the lie clip the body is down for, which are slowed to fill the rest step.
+const DOWN = { lie: [2.2, 4.6] }
 // Seconds between a live dragon's anchors from its authority; how long a peer's anchor speaks for a dragon whose hand this client cannot see; how long a peer's anchor takes to pull the body here onto it.
 export const ANCHOR_S = 1
 export const ANCHOR_STALE_S = 3
@@ -271,7 +284,7 @@ export const BITE_AT_S = 0.5
 export const CHOMP_S = 1.25
 export const GROWL_S = 1
 export const GIVE_UP_M = 50
-// A fresh blow on a chase this client steers, on the ground, flinches it for `dur` s, no oftener than every `rest` s so blows slow its bites but never stop them: it steps back `back` body units (the flinch clip's step, tools/creatures/anim/clips/wyvern/flinch.json) on a smoothstep over `from`..`to` s.
+// A fresh blow on a chase this client steers, on the ground, flinches it for `dur` s, no oftener than every `rest` s so blows slow its bites but never stop them: it steps back `back` body units (the flinch clip's step, tools/creatures/anim/clips/dragon/flinch.json) on a smoothstep over `from`..`to` s.
 export const FLINCH = { dur: 1, rest: 4, back: 0.11, from: 0.1, to: 0.55 }
 export const SPURN_S = 30
 // Seconds between an aggro dragon's anchors: it turns and charges faster than a menace stomps.
@@ -280,7 +293,7 @@ export const AGGRO_ANCHOR_S = 0.5
 export const DRAGON_HP = 150
 const HURT_SUFFIX = ':h'
 export const HER = 'her'
-const AGGRO_CLIP = { swoop: 'fly', land: 'fly', spot: 'alert', charge: 'walk', chomp: 'eat', growl: 'alert', flinch: 'flinch' }
+const AGGRO_CLIP = { swoop: 'fly', land: 'fly', spot: 'alert', charge: 'walk', chomp: 'eat', growl: 'alert', flinch: 'flinch', breathe: BREATHE }
 // An aggro anchor carries its phase as an index into this: the relay drops any anchor with a word past its ninth field.
 const AGGRO_PHASES = Object.keys(AGGRO_CLIP)
 const phaseOf = (a) => {
@@ -330,12 +343,12 @@ export async function loadDragonGlb(url) {
   return { ...asset, ...asset.extras }
 }
 
-/** A puppet posed at `t` seconds into `fly`, its bones composed and its skeleton's bone matrices current, so its vertices can be read. */
-function poseFly(p, t) {
+/** A puppet posed at `t` seconds into `clip`, its bones composed and its skeleton's bone matrices current, so its vertices can be read. */
+function poseAt(p, clip, t) {
   p.show(0)
-  p.play('fly')
+  p.play(clip)
   p.step(0)
-  p.actions.get('fly').time = t
+  p.actions.get(clip).time = t
   p.mixer.update(0)
   for (const b of p.bones) b.updateMatrix()
   p.rig.updateMatrixWorld(true)
@@ -380,7 +393,7 @@ export function measureFly(asset) {
   let halfX = 0, halfZ = 0, minY = Infinity, maxY = -Infinity
   const talons = new THREE.Vector3()
   for (const f of [0, 0.25, 0.5, 0.75]) {
-    poseFly(p, f * dur)
+    poseAt(p, 'fly', f * dur)
     for (let i = 0; i < n; i++) {
       mesh.applyBoneTransform(i, _v.fromBufferAttribute(position, i))
       halfX = Math.max(halfX, Math.abs(_v.x))
@@ -398,6 +411,32 @@ export function measureFly(asset) {
   return { halfX, halfZ, minY, maxY, talons }
 }
 
+/** The snout's track through the flame of `breathe-fire`, in the unit frame, evenly spaced from BREATH.from to BREATH.to: the middle of the head's foremost vertices. */
+export function measureMouth(asset) {
+  const clip = asset.clips.find((c) => c.name === BREATHE)
+  if (Math.abs(clip.duration - BREATH.dur) > 1e-3) throw new Error(`Dragons: ${BREATHE} runs ${clip.duration} s, not BREATH.dur ${BREATH.dur}`)
+  const flat = new THREE.MeshBasicMaterial()
+  const p = new Puppet(asset, { plain: flat, in: flat, out: flat, uCut: { value: 1 } }, { clipFade: 0, oneShot: ONE_SHOT })
+  const mesh = p.meshes[0]
+  const position = mesh.geometry.getAttribute('position')
+  poseAt(p, BREATHE, (BREATH.from + BREATH.to) / 2)
+  const fore = Array.from({ length: position.count }, (_, i) => ({ i, x: mesh.applyBoneTransform(i, _v.fromBufferAttribute(position, i)).x }))
+  const tip = fore.sort((a, b) => b.x - a.x).slice(0, 12)
+  const track = [0, 0.25, 0.5, 0.75, 1].map((f) => {
+    poseAt(p, BREATHE, lerp(BREATH.from, BREATH.to, f))
+    const at = { x: 0, y: 0, z: 0 }
+    for (const { i } of tip) {
+      mesh.applyBoneTransform(i, _v.fromBufferAttribute(position, i))
+      for (const axis of ['x', 'y', 'z']) at[axis] += _v[axis] / tip.length
+    }
+    return at
+  })
+  p.release()
+  p.skeleton.dispose()
+  flat.dispose()
+  return track
+}
+
 export class Dragons {
   /**
    * @param field     V2Height: heightAt, the ground the flight keeps clear of
@@ -406,7 +445,7 @@ export class Dragons {
    * @param wildlife  Wildlife: roster, spawnAt, poseAt, kill, carry, drop; its `hunter` is set here (strikeOn)
    * @param labyrinths layers/labyrinths.js Labyrinths (labyrinthAt, reaches, aimOf), or null in a world without: a dragon on foot keeps to their paths
    */
-  constructor(scene, field, { seed = 1, ground = field, roosts, wildlife, water, harm, fright, labyrinths = null, asset = null } = {}) {
+  constructor(scene, field, { seed = 1, ground = field, roosts, wildlife, water, harm, fright, kindle, labyrinths = null, asset = null } = {}) {
     if (!field || typeof field.heightAt !== 'function' || typeof field.heightAndSlopeAt !== 'function') throw new Error('Dragons needs a height field with heightAt and heightAndSlopeAt')
     if (!ground || typeof ground.heightAt !== 'function') throw new Error('Dragons needs a ground with heightAt')
     if (!roosts || typeof roosts.sites !== 'function' || typeof roosts.siteAt !== 'function' || typeof roosts.all !== 'function') throw new Error('Dragons needs the Roosts, for sites, siteAt and all')
@@ -415,8 +454,10 @@ export class Dragons {
     }
     if (!water || typeof water.isSubmerged !== 'function') throw new Error('Dragons needs the WaterSurfaces, for isSubmerged, so no dragon alights in a lake')
     if (typeof harm !== 'function' || typeof fright !== 'function') throw new Error('Dragons needs harm(n, why) for a bite on her and fright(key, x, z) for one on a strider')
+    if (typeof kindle !== 'function') throw new Error('Dragons needs kindle(x, y, z, r, hit, most) for what its breath sets alight')
     this.harm = harm
     this.fright = fright
+    this.kindle = kindle
     this.labyrinths = labyrinths
     // Whether an encounter is eyed: a field so a gate can load the dice. Rolled on the quarry's own client only, which then owes the room the chase.
     this.random = Math.random
@@ -476,7 +517,7 @@ export class Dragons {
         // The hands.js lure it is stomping after; the quarry ids eyed this encounter (_eye), each to the tick it was last in sight; the world time it may eye again.
         lure: null, eyed: new Map(), spurned: 0,
         // The clip playing, the second of it reached, its playback rate and the rate while its body is down (DOWN), the beats since a glide, how long the rest step holds it, and one cycle of it in seconds, for the ear's clocks; `cue` counts steps, as the wildlife's does; the ear's cues for an aggro dragon's roar, its thud down and its growl.
-        clip: 'idle', t: 0, rate: 1, slow: 1, beats: 0, cue: 0, left: 0, cycle: 0, roarCue: 0, thudCue: 0, growlCue: 0,
+        clip: 'idle', t: 0, rate: 1, slow: 1, beats: 0, cue: 0, left: 0, cycle: 0, roarCue: 0, thudCue: 0, growlCue: 0, breath: null, floor: 0, sink: 0,
         // The world time it fell at 0 hp, or null.
         fell: null,
         // `reach`: metres to the ladder's first unit (critters.js distAt).
@@ -521,6 +562,7 @@ export class Dragons {
     if (!(asset.span > 0) || !(asset.sizeM > 0) || !(asset.height > 0)) throw new Error('Dragons.setAsset: the asset has no span, sizeM or height -- re-ship it')
     this.asset = asset
     this.fly = measureFly(asset)
+    this.mouth = measureMouth(asset)
     // The ladder's rungs are a ratio of the body's LARGEST extent (critters.js), and `size` is its length: for a dragon in the air that is the wingspan, and `bulk` says by how much.
     this.bulk = Math.max(2 * this.fly.halfX, 2 * this.fly.halfZ, this.fly.maxY - this.fly.minY) / asset.span
     this.durations = Object.fromEntries(asset.clips.map((c) => [c.name, c.duration]))
@@ -545,7 +587,7 @@ export class Dragons {
     const flat = new THREE.MeshBasicMaterial({ map: this.asset.map, toneMapped: false })
     const p = new Puppet(this.asset, { plain: flat, in: flat, out: flat, uCut: { value: 1 } }, { clipFade: FADE_S, oneShot: ONE_SHOT })
     p.group.matrix.makeTranslation(0, -this.fly.minY, 0)
-    poseFly(p, 0)
+    poseAt(p, 'fly', 0)
     const { halfX, halfZ, minY, maxY } = this.fly
     const texture = bakeCritterCard(renderer, p.group, this.asset.map, { halfX, halfZ, height: maxY - minY }, ['top'])
     const row = TEX_SIZE * 4, src = texture.image.data, px = new Uint8Array(src.length)
@@ -608,6 +650,7 @@ export class Dragons {
     d.lod = RUNGS
     d.puppet = null
     d.fell = null
+    d.breath = null
     d.dest = d.site
     this.byKey.set(d.key, d)
     this._replace(d, now)
@@ -1116,7 +1159,7 @@ export class Dragons {
     let pick = d.rand()
     let i = 0
     while (i < REST_ODDS.length - 1 && pick >= REST_ODDS[i]) pick -= REST_ODDS[i++]
-    const kind = ['idle', 'alert', 'walk', 'sit', 'lie'][i]
+    const kind = ['idle', 'alert', 'walk', 'lie'][i]
     if (kind !== 'walk') return { kind }
     const ring = WALK_RING * d.dest.r
     let a = Math.atan2(d.z - d.dest.z, d.x - d.dest.x)
@@ -1133,10 +1176,10 @@ export class Dragons {
     switch (step.kind) {
       case 'idle': this._play(d, 'idle', this._loops('idle', roll(d.rand, IDLE_S))); break
       case 'alert': this._play(d, 'alert', this.durations.alert); break
-      case 'sit': case 'lie': {
-        const hold = roll(d.rand, SIT_S), [from, to] = DOWN[step.kind]
-        d.slow = (to - from) / (hold - this.durations[step.kind] + to - from)
-        this._play(d, step.kind, hold)
+      case 'lie': {
+        const hold = roll(d.rand, LIE_S), [from, to] = DOWN.lie
+        d.slow = (to - from) / (hold - this.durations.lie + to - from)
+        this._play(d, 'lie', hold)
         break
       }
       case 'walk':
@@ -1192,7 +1235,7 @@ export class Dragons {
    * body moved along where it actually points. Given a cruise `floor`, the
    * bearing and the climb angle it closes on are swung by the meander's sines
    * of world time `now`, so the body careens and swoops about the line instead
-   * of flying it and the bank follows the swung bearing; the swoop's downward
+   * of flying it; the swoop's downward
    * half fades out over the last SWOOP_ROOM metres above the floor so no swoop
    * carries the body under it. Returns the distance to the target BEFORE the
    * move.
@@ -1212,12 +1255,11 @@ export class Dragons {
       wantPitch += swoop
     }
     this._wings(d)
-    d.heading += clamp(sw, -turnRate * dt, turnRate * dt)
+    const turn = clamp(sw, -turnRate * dt, turnRate * dt)
+    d.heading += turn
     wantPitch = clamp(wantPitch, -pitchMax, pitchMax)
     d.pitch += clamp(wantPitch - d.pitch, -PITCH_RATE * dt, PITCH_RATE * dt)
-    // Banked into the turn: a left turn (heading increasing, toward -Z) dips the left wing, which is a negative roll about +X.
-    const wantRoll = -clamp(sw, -1, 1) * BANK
-    d.roll += clamp(wantRoll - d.roll, -ROLL_RATE * dt, ROLL_RATE * dt)
+    this._bank(d, turn / dt, dt)
     d.speed += clamp(mps - d.speed, -ACCEL * dt, ACCEL * dt)
     const step = d.speed * dt
     const level = Math.cos(d.pitch) * step
@@ -1225,6 +1267,12 @@ export class Dragons {
     d.z -= Math.sin(d.heading) * level
     d.y += Math.sin(d.pitch) * step
     return Math.sqrt(dx * dx + dy * dy + dz * dz)
+  }
+
+  /** The roll closing on the lean of a turn at `rate` rad/s flown at the body's speed: the angle that turns gravity along its spine, held under BANK. A left turn (heading increasing, toward -Z) dips the left wing, a negative roll about +X. */
+  _bank(d, rate, dt) {
+    const pull = (d.speed * rate) / GRAVITY
+    d.roll += clamp((-BANK * pull) / Math.hypot(1, pull) - d.roll, -ROLL_RATE * dt, ROLL_RATE * dt)
   }
 
   /** The ground under the body and ahead of it, on a probe tick, and the body kept a metre out of it whatever the flight asked -- lifted no faster than it could climb, since a body teleported out of a slope is a pop. */
@@ -1432,7 +1480,7 @@ export class Dragons {
   _aggro(d, prey, by, now, phase) {
     if (d.cargo) { this.wildlife.drop(d.cargo); d.cargo = null }
     d.state = 'aggro'
-    d.live = { mode: 'aggro', by, anchor: null, sendAt: now, prey, phase: null, since: now, cx: 0, cz: 0, last: 0, swept: 0, tx: 0, ty: 0, tz: 0, bit: false, calm: -Infinity }
+    d.live = { mode: 'aggro', by, anchor: null, sendAt: now, prey, phase: null, since: now, cx: 0, cz: 0, last: 0, swept: 0, tx: 0, ty: 0, tz: 0, bit: false, calm: -Infinity, hot: -Infinity, struck: 0, turn: 0 }
     d.rejoin = null
     d.lure = null
     d.queue.length = 0
@@ -1441,7 +1489,7 @@ export class Dragons {
     this._phase(d, phase, now)
   }
 
-  /** The chase into `phase`: its clip (the charge's walk sped up to CHARGE_MPS), the ear's cue -- a roar on the swoop and on a spot from the ground, the thud on a spot from a landing, a growl -- a flinch stopped dead and calm for FLINCH.rest, and an anchor owed now. */
+  /** The chase into `phase`: its clip (the charge's walk sped up to CHARGE_MPS), the ear's cue -- a roar on the swoop and on a spot from the ground, the thud on a spot from a landing, a growl -- a flinch stopped dead and calm for FLINCH.rest, a breath its last for BREATH.rest, and an anchor owed now. */
   _phase(d, phase, now) {
     const live = d.live
     const was = live.phase
@@ -1455,6 +1503,7 @@ export class Dragons {
     if (phase === 'spot' && was === 'land') d.thudCue++
     if (phase === 'growl') d.growlCue++
     if (phase === 'flinch') { live.calm = now + FLINCH.rest; d.speed = 0 }
+    if (phase === 'breathe') { live.hot = now + BREATH.rest; live.struck = 0 }
     const rate = phase === 'charge' ? CHARGE_MPS / (this.asset.gait.walk * d.k) : 1
     if (clip === 'fly') this._wing(d)
     // Down with its landing still playing, it spots her from out of it.
@@ -1526,7 +1575,8 @@ export class Dragons {
         }
       }
       const sw = swing(d.heading, this._wayTo(d, q))
-      d.heading += clamp(sw, -WALK_TURN_RATE * TICK_S, WALK_TURN_RATE * TICK_S)
+      // The flame once out goes where he was facing: she can step out of it.
+      if (live.phase !== 'breathe' || held < BREATH.from) d.heading += clamp(sw, -WALK_TURN_RATE * TICK_S, WALK_TURN_RATE * TICK_S)
       const reach = EAT_REACH * d.size
       const snout = Math.hypot(q.x - d.x - Math.cos(d.heading) * reach, q.y - d.y, q.z - d.z + Math.sin(d.heading) * reach)
       const facing = Math.abs(sw) < 0.5
@@ -1538,6 +1588,7 @@ export class Dragons {
         }
       } else if (live.phase === 'charge') {
         if (snout <= BITE_M && facing) this._phase(d, 'chomp', now)
+        else if (snout <= BREATH.reach && facing && !feeding && now >= live.hot && (this.labyrinths === null || this.labyrinths.labyrinthAt(d.x, d.z) === null)) this._phase(d, 'breathe', now)
         else want = CHARGE_MPS * (Math.abs(sw) > 1 ? 0.3 : 1)
       } else if (live.phase === 'chomp') {
         if (!live.bit && held >= BITE_AT_S) {
@@ -1545,6 +1596,9 @@ export class Dragons {
           if (snout <= HURT_M && !feeding) this._bite(d, live.prey)
         }
         if (held >= CHOMP_S && !feeding) this._phase(d, 'growl', now)
+      } else if (live.phase === 'breathe') {
+        this._strike(d, live, q, held)
+        if (held >= BREATH.dur) this._phase(d, snout <= BITE_M && facing ? 'chomp' : 'charge', now)
       } else if (live.phase === 'flinch') {
         this._recoil(d, held)
         if (held >= FLINCH.dur) this._phase(d, snout <= BITE_M && facing ? 'chomp' : 'charge', now)
@@ -1559,6 +1613,37 @@ export class Dragons {
     }
   }
 
+  /** The breath's hitbox asked at each of BREATH.strikes: the nearest few flammable things in it lit, and the quarry burned, her once a burst, a strider sent bolting. */
+  _strike(d, live, q, held) {
+    if (live.struck === BREATH.strikes.length || held < BREATH.strikes[live.struck]) return
+    const s = BREATH.strikes[live.struck++] - BREATH.from, b = d.breath
+    if (b === null) return
+    const hit = (x, y, z) => inBreath(b, s, x, y, z)
+    this.kindle(b.x, b.y, b.z, BREATH.reach + d.size / 2, hit, BREATH.light)
+    if (live.bit || !hit(q.x, q.y, q.z)) return
+    live.bit = true
+    if (live.prey === HER) this.harm(BREATH.hp, 'a dragon\'s fire', d)
+    else this.fright(live.prey, d.x, d.z)
+  }
+
+  /** The burst of flame a breathing body lets out, from the pose it opens at, a roar with it; cut short when the clip is, and gone when its last tongue has burned out. */
+  _blow(d, now) {
+    const out = d.clip === BREATHE && d.t >= BREATH.from && d.t < BREATH.to
+    if (out && (d.breath === null || d.breath.cue !== d.cue)) {
+      d.breath = { at: now, stop: Infinity, cue: d.cue, x: d.x, y: d.y, z: d.z, heading: d.heading, k: d.k, span: this.asset.span, mouth: this.mouth }
+      d.roarCue++
+    }
+    if (d.breath === null) return
+    if (!out) d.breath.stop = Math.min(d.breath.stop, now)
+    if (now >= d.breath.stop + TONGUE_S) d.breath = null
+  }
+
+  /** Every flame tongue in the air at the last frame's time, moved into `into` (wildfire.js jets). */
+  tongues(into = []) {
+    if (this.batch.visible) for (const d of this.byKey.values()) if (d.breath !== null) tongues(d.breath, this.last, into)
+    return into
+  }
+
   /** The flinch's step back over the tick ending `held` s into it: the body moved back along its heading by what FLINCH's smoothstep adds this tick, a step into a labyrinth wall not taken. */
   _recoil(d, held) {
     const back = (smoothstep(FLINCH.from, FLINCH.to, held) - smoothstep(FLINCH.from, FLINCH.to, held - TICK_S)) * FLINCH.back * d.size
@@ -1566,7 +1651,7 @@ export class Dragons {
     if (this.labyrinths === null || !this.labyrinths.wallAt(x, z)) { d.x = x; d.z = z }
   }
 
-  /** One tick of a peer's chase: the anchor's phase played, the body carried along the anchor's heading at its speed -- on the ground, eased since the anchor as the authority's stride eases, onto the charge or to a stand -- turned onto its heading at the authority's turn rate, and pulled over CORRECT_S onto the anchor run on to now. A stale anchor ends the chase here. */
+  /** One tick of a peer's chase: the anchor's phase played, the body carried along the anchor's heading at its speed -- on the ground, eased since the anchor as the authority's stride eases, onto the charge or to a stand -- turned onto its heading at the authority's turn rate, in the air banked round the curve the last two anchors make, and pulled over CORRECT_S onto the anchor run on to now. A stale anchor ends the chase here. */
   _trail(d, now) {
     const a = d.live.anchor
     if (now - a[1] >= ANCHOR_STALE_S) { this._unlive(d, now); return }
@@ -1582,17 +1667,19 @@ export class Dragons {
     d.speed = v + clamp(want - v, -acc * t, acc * t)
     const run = ((v + d.speed) / 2) * eased + d.speed * (t - eased)
     const turn = (air ? LAND_TURN_RATE : WALK_TURN_RATE) * TICK_S
-    d.heading += clamp(swing(d.heading, ah), -turn, turn)
+    const curve = air ? d.live.turn * Math.min(t, 2 * AGGRO_ANCHOR_S) : 0
+    const turned = clamp(swing(d.heading, ah + curve), -turn, turn)
+    d.heading += turned
     d.x += Math.cos(d.heading) * d.speed * TICK_S
     d.z -= Math.sin(d.heading) * d.speed * TICK_S
-    d.x += (ax + Math.cos(ah) * run - d.x) * f
+    d.x += (ax + Math.cos(ah + curve / 2) * run - d.x) * f
     d.y += (ay - d.y) * f
-    d.z += (az - Math.sin(ah) * run - d.z) * f
+    d.z += (az - Math.sin(ah + curve / 2) * run - d.z) * f
     if (phase === 'flinch') this._recoil(d, now - d.live.since)
     if (phase === 'land') this._flare(d, this.ground.heightAt(d.x, d.z))
     if (air) this._wings(d)
     d.pitch -= clamp(d.pitch, -PITCH_RATE * TICK_S, PITCH_RATE * TICK_S)
-    d.roll -= clamp(d.roll, -ROLL_RATE * TICK_S, ROLL_RATE * TICK_S)
+    this._bank(d, air ? turned / TICK_S : 0, TICK_S)
   }
 
   /** This dragon's anchor at `now`: what any client needs to resume it, a chase's phase last. */
@@ -1607,12 +1694,12 @@ export class Dragons {
     this._place(d, { x: anchor[2], y: anchor[3], z: anchor[4], heading: anchor[5], speed: anchor[9] })
   }
 
-  /** The lure over at `now`: the body levelled (a rejoin starts from a pose an anchor can carry), the rejoin built from here, owed to the room if this client was the authority. */
+  /** The lure over at `now`: the body's climb levelled (a rejoin starts from a pose an anchor can carry; the roll is only looks, and eases out), the rejoin built from here, owed to the room if this client was the authority. */
   _unlive(d, now) {
     const mine = d.live.by === null
     d.live = null
     d.lure = null
-    d.pitch = d.roll = 0
+    d.pitch = 0
     if (mine) this.outbox.push(this._anchor(d, now, 'rejoin'))
     this._startRejoin(d, now)
   }
@@ -1677,12 +1764,17 @@ export class Dragons {
       // A chase this client steers keeps its own quarry: two clients' chases of one dragon each play out at home.
       if (d.live && d.live.mode === 'aggro' && d.live.by === null) return
       if (!d.live || d.live.mode !== 'aggro') this._aggro(d, null, by, now, phaseOf(anchor))
+      const was = d.live.anchor
+      // Two anchors a phase change put side by side say nothing of the curve.
+      if (was !== null && T - was[1] > AGGRO_ANCHOR_S / 2) d.live.turn = clamp(swing(was[5], anchor[5]) / (T - was[1]), -LAND_TURN_RATE, LAND_TURN_RATE)
       d.live.anchor = anchor
       d.live.by = by
     } else if (mode === 'rejoin') {
       d.live = null
       d.lure = null
+      const roll = d.roll
       this._placeAnchor(d, anchor)
+      d.roll = d.proll = roll
       d.rec.tick = tickOf(T)
       this._startRejoin(d, T)
     } else {
@@ -1785,19 +1877,27 @@ export class Dragons {
     }
   }
 
-  /** Down at world time `at`: its kill let go, off any chase or phrase, lying on the ground where it stands. */
+  /** Down at world time `at`: its kill let go, off any chase or phrase, and dying one of DEATHS, down to the ground under it if it was in the air. */
   _fall(d, at, now) {
     if (d.cargo) { this.wildlife.drop(d.cargo); d.cargo = null }
     d.live = d.rejoin = d.lure = null
     d.queue.length = 0
     d.fell = at
     d.state = 'dead'
-    d.y = this.ground.heightAt(d.x, d.z)
-    d.speed = d.pitch = d.roll = 0
+    d.floor = AIRBORNE.has(d.clip) ? Math.min(d.y, this.ground.heightAt(d.x, d.z)) : d.y
+    d.sink = d.speed = d.pitch = d.roll = 0
     this._place(d, d)
-    this._play(d, 'lie', Infinity)
-    d.slow = 0
+    // To the millisecond, which is as fine as every client has the time of the blow.
+    this._play(d, DEATHS[hash32(keyHash(d.key), Math.round(at * 1000)) % DEATHS.length], Infinity)
     if (now - at < SINGE.pulse) d.roarCue++
+  }
+
+  /** One tick of a dead body: dropping until it is down. */
+  _drop(d) {
+    if (d.y <= d.floor) return
+    d.sink += GRAVITY * TICK_S
+    d.y = Math.max(d.floor, d.y - d.sink * TICK_S)
+    if (d.y === d.floor) d.thudCue++
   }
 
   /** The dragons fallen since the last call, `{ key, at, x, z }` each, moved into `into`: where their gems drop. */
@@ -1814,7 +1914,8 @@ export class Dragons {
     d.t += d.rate * TICK_S
     const down = DOWN[d.clip]
     if (down) d.rate = d.t >= down[0] && d.t < down[1] ? d.slow : 1
-    if (d.fell !== null) return
+    this._blow(d, now)
+    if (d.fell !== null) { this._drop(d); return }
     if (d.live) {
       if (d.live.mode === 'aggro') this._stepAggro(d, k, now)
       else this._stepLive(d, now)
@@ -1937,7 +2038,7 @@ export class Dragons {
     const scar = this.scars.get(d.key)
     if (puppet.baked && scar) {
       reddened(puppet.tint.copy(d.tint), redAt(scar.at, now))
-      if (d.fell !== null) puppet.tint.multiplyScalar(Math.max(0, 1 - (now - d.fell) / FELL.dark))
+      if (d.fell !== null) puppet.tint.multiplyScalar(clamp(1 - (now - d.fell - this.durations[d.clip]) / FELL.dark, 0, 1))
     }
     puppet.solver.steer(_heading, _pitch)
     puppet.step(dt)
@@ -1989,8 +2090,8 @@ export class Dragons {
           if (!d) continue
           born++
         }
-        // Lain FELL.lie: left unseen, so retired below, its body dissolving.
-        if (d.fell !== null && now - d.fell >= FELL.lie) continue
+        // Dead and lain FELL.lie: left unseen, so retired below, its body dissolving.
+        if (d.fell !== null && now - d.fell >= this.durations[d.clip] + FELL.lie) continue
         d.seen = this.frame
         this._tick(d, hx, hy, hz, now, dt)
       }

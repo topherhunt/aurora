@@ -128,8 +128,9 @@ const ROAD = { x: 120, z: -500 }
 
 /**
  * `cast` (cast.js) is who and what is really here. `scene`: { who: a person's id, temper?, start: 'them' | 'you', place: one of placesFor's, at?: { x, z } where they stand, hour, weather, sword, hurt,
- * world: { tree, missing, dragon, strider, carved (a carved pumpkin lies about the town), trespass, and of a castle wards (talk/castle.js wardTier), unlocked (its dungeon) }, lead?: a LEADS id, overheard?: 'you' | 'other', seed }.
+ * world: { tree, doors (game.js treeWord, doorsWord), missing, dragon, strider, carved (a carved pumpkin lies about the town), trespass, and of a castle wards (talk/castle.js wardTier), unlocked (its dungeon) }, lead?: a LEADS id, overheard?: 'you' | 'other', seed }.
  * `errand` is what is between you and them today, or null: { id: one of ERRANDS, key: the quest's, more: the slots it fills, words?: the ways you might say the message, [text, right] }.
+ * `hang()`, if there is one, puts a wreath they were given on their own door, and says whether it could.
  * `did(what)` is told each reply as `<lead>.<reply>`, and each ERRANDS record as they raise it, `<errand>.say`.
  * `log` holds { who: 'them' | 'you' | 'stage' | 'learn', text, id?, note?, clip? }: `id` names the line in the book, `clip` is the voice moment it is said with (null: silent), and `note` says why it was said, which only the mock-up shows.
  * `over` is null, or how it ended: 'bye' | 'left' (had to go) | 'walked' (insulted) | 'thrown' (out of the house) | 'shut' | 'avoid'.
@@ -152,6 +153,7 @@ export class Talk {
     this.queue = []
     this.asked = new Set()
     this.gifts = 0
+    this.hung = false
     this.answers = 0
     this.warned = false
     this.lead = null
@@ -167,7 +169,7 @@ export class Talk {
 
   get ctx() {
     const { who, temper, me } = this, { place, hour, weather, hurt, world } = this.scene
-    return { cast: this.cast, who, temper, place, from: this.from, more: this.more, hour, weather, hurt, world, carry: this.bag.items(), mem: me }
+    return { cast: this.cast, who, temper, place, from: this.from, more: this.more, hour, weather, hurt, world, carry: this.bag.items(), mem: me, hung: this.hung }
   }
   get shopOnly() { return this.counter && this.me.regard <= REGARD.shut }
 
@@ -273,7 +275,10 @@ export class Talk {
     // What is happening right now comes before small news, and a friend's secret before a stranger's question.
     const now = all.filter((id) => ['hurt', 'chanterelle', 'dragon', 'strider', 'trespass'].includes(id))
     const secrets = all.filter((id) => LEADS[id].friend)
-    const from = now.length ? now : secrets.length && this.chance(0.6) ? secrets : all.filter((id) => !LEADS[id].friend)
+    // Small news you have had from a neighbour comes last, or a whole street tells you the same thing.
+    const told = new Set(Object.keys(this.cast.people).flatMap((id) => this.mem.people[id]?.leads ?? []))
+    const news = all.filter((id) => !LEADS[id].friend), fresh = news.filter((id) => !told.has(id))
+    const from = now.length ? now : secrets.length && this.chance(0.6) ? secrets : fresh.length ? fresh : news
     return from.length ? from[Math.floor(this.rand() * from.length)] : null
   }
 
@@ -628,6 +633,8 @@ export class Talk {
     const role = things?.[this.role]
     const welcome = worth === 'odd' ? (i === 'spider' ? Boolean(things[this.temper]) : Boolean(role)) : true
     this.hands({ [i]: 1 })
+    this.hung = i === 'wreath' && this.scene.hang !== undefined && this.scene.hang()
+    if (this.hung) this.scene.world.doors = 'hung'
     const by = !welcome ? 0 : worth === 'rare' ? REGARD.rare : REGARD.common
     const again = this.gifts > 0
     const cold = me.regard < 0

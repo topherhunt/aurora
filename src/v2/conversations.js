@@ -25,7 +25,7 @@ import { hear, overhear, subjectsFor } from './dialogue/chatter.js'
 import { ERRANDS } from './dialogue/book/errands.js'
 import { REGARD } from './dialogue/temper.js'
 import { Talk, person, placesFor } from './dialogue/talk.js'
-import { PackBag, Telling, errandFor, hourWord, passDays, pruneQuests, readS, seedOf, treeWord } from './dialogue/game.js'
+import { PackBag, Telling, errandFor, hourWord, passDays, pruneQuests, doorsWord, readS, seedOf, treeWord } from './dialogue/game.js'
 
 export const TALK = {
   // Metres, at her scale: whom a hail reaches, and past which a conversation is over.
@@ -76,13 +76,14 @@ export class Conversations {
    * `roosts` the dragon roosts or null in a village (the deer town stands near one), and `wrongs` the glade she wronged: `{ wronged(): boolean, witness(): villager id or null }`. `heard(p)` puts a point
    * {x, y, z} where her ears hear it, in place. `caves` and `castles` are every cave mouth and castle gate, { x, z }, and `hideouts` each town's (quests.js hideouts), or null in a village.
    * `castle()` is the castle folk (render/castle-folk.js) or null. `yule(town)` is talk/yule.js's state for town index `town` (null outside towns), or null where no Christmas world is built (a village).
+   * `hang(town, door)` puts a wreath on door `door` of town index `town`, false when it can't.
    * `around(at)` is `{ weather, hurt, strider }` at world `at`; `sights` a game.js Sightings of dragons; `lanterns()` every carved pumpkin lying loose, { x, z }; `unlocked(site)` whether castle `site`'s dungeon is; `putOut()` puts her out of the house she is in.
    */
-  constructor(scene, { seed, towns, townsfolk, villagers, villageSeed, mem, known, rapport, log, upload, engine, pack, roosts, wrongs, heard, caves, castles, hideouts, castle, yule = () => null, around, sights, lanterns, unlocked, putOut }) {
+  constructor(scene, { seed, towns, townsfolk, villagers, villageSeed, mem, known, rapport, log, upload, engine, pack, roosts, wrongs, heard, caves, castles, hideouts, castle, yule = () => null, hang, around, sights, lanterns, unlocked, putOut }) {
     this.yuleState = yule
     this.world = new TalkWorld(seed, towns)
     if (hideouts !== null) this.world.seatHideouts(hideouts)
-    Object.assign(this, { mem, caves, castles, around, sights, lanterns, unlocked, putOut })
+    Object.assign(this, { mem, caves, castles, hang, around, sights, lanterns, unlocked, putOut })
     // Each town's or castle's people as the talk knows them (dialogue/cast.js), by town and who is visiting, or by site.
     this.casts = new Map()
     this.bag = new PackBag(pack)
@@ -216,10 +217,11 @@ export class Conversations {
   _worldAt(p, near) {
     if (p.kind === 'castle') {
       const folk = this.castle(), { open, total } = folk.wards(p.c.site)
-      return { tree: 'none', missing: false, dragon: false, strider: false, carved: false, trespass: folk.trespassed(p.c), wards: wardTier(open, total), unlocked: this.unlocked(p.c.site) }
+      return { tree: 'none', doors: 'none', missing: false, dragon: false, strider: false, carved: false, trespass: folk.trespassed(p.c), wards: wardTier(open, total), unlocked: this.unlocked(p.c.site) }
     }
     const t = p.kind === 'road' ? p.mind.town : p.t
-    return { tree: treeWord(this.yuleState(t)), missing: this.lost().some(({ child }) => child.town === t), dragon: this.sights.recent('dragon', t, this.now), strider: near.strider, carved: this._carvedIn(this.townsfolk.towns[t]), trespass: false }
+    const yule = this.yuleState(t)
+    return { tree: treeWord(yule), doors: doorsWord(yule), missing: this.lost().some(({ child }) => child.town === t), dragon: this.sights.recent('dragon', t, this.now), strider: near.strider, carved: this._carvedIn(this.townsfolk.towns[t]), trespass: false }
   }
 
   /** Whether a carved pumpkin lies about `town`. */
@@ -251,7 +253,7 @@ export class Conversations {
     const cast = this._cast(p), near = this.around(p.c.pose), { errand, did } = this._errand(p)
     const scene = {
       who: p.mind.id, start, ...this._place(p, cast), hour: hourWord(this.hour), weather: near.weather, hurt: near.hurt, sword: p.kind === 'town' && this.pack.holds('sword'),
-      world: this._worldAt(p, near), overheard, errand, did, seed: (Math.random() * 2 ** 30) | 0,
+      world: this._worldAt(p, near), overheard, errand, did, hang: () => p.kind === 'town' && p.mind.town === p.t && this.hang(p.t, p.mind.home), seed: (Math.random() * 2 ** 30) | 0,
     }
     return new Telling(new Talk(scene, this.mem, cast, this.bag))
   }

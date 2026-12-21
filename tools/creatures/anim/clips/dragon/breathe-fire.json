@@ -1,0 +1,25 @@
+{
+  "kind": "pose",
+  "note": "Breathes fire: he draws back onto his haunches with his neck up and his wings half open, throws his weight and his head forward, and holds there while the flame is out, sweeping his snout a little from right to left. The flame itself is the game's (dragons.js BREATH), out from t 0.8 to 1.85.",
+  "flow": true,
+  "loops": false,
+  "samples": 60,
+  "crouch": 0.02,
+  "limits": {
+    "hipLimit": 1.4,
+    "fold": 2.4
+  },
+  "joins": {
+    "start": "alert",
+    "end": "alert",
+    "over": 0.2
+  },
+  "keys": [
+    {"t": 0, "pose": {"spine": {"pitch": -0.1}, "head": {"pitch": -0.2}, "tail": {"pitch": 0.24}, "wings": {"shape": {"fly": 0, "flex": 0.1, "fold": 0.9}, "spread": 0.16, "sweep": 0}, "legs": {"frontLeft": {"fore": 0, "lift": 0}, "frontRight": {"fore": 0, "lift": 0}, "hindLeft": {"fore": 0, "lift": 0}, "hindRight": {"fore": 0, "lift": 0}}}},
+    {"t": 0.55, "pose": {"root": {"lift": -0.02, "pitch": -0.1, "fore": -0.05}, "spine": {"pitch": -0.16}, "head": {"pitch": -0.62}, "tail": {"pitch": 0.1}, "wings": {"shape": {"fly": 0, "flex": 0.65, "fold": 0.35}, "spread": 0.55, "sweep": 0}, "legs": {"frontLeft": {"fore": 0, "lift": 0}, "frontRight": {"fore": 0, "lift": 0}, "hindLeft": {"fore": 0, "lift": 0}, "hindRight": {"fore": 0, "lift": 0}}}},
+    {"t": 0.8, "pose": {"root": {"lift": -0.05, "pitch": 0.1, "fore": 0.08}, "spine": {"pitch": 0.05}, "head": {"pitch": -0.1, "yaw": -0.18}, "tail": {"pitch": 0.42}, "wings": {"shape": {"fly": 0, "flex": 0.6, "fold": 0.4}, "spread": 0.7, "sweep": -0.15}, "legs": {"frontLeft": {"fore": 0, "lift": 0}, "frontRight": {"fore": 0, "lift": 0}, "hindLeft": {"fore": 0, "lift": 0}, "hindRight": {"fore": 0, "lift": 0}}}},
+    {"t": 1.35, "pose": {"root": {"lift": -0.055, "pitch": 0.11, "fore": 0.09}, "spine": {"pitch": 0.05}, "head": {"pitch": -0.16, "yaw": 0.0}, "tail": {"pitch": 0.4, "yaw": 0.2}, "wings": {"shape": {"fly": 0, "flex": 0.6, "fold": 0.4}, "spread": 0.66, "sweep": -0.1}, "legs": {"frontLeft": {"fore": 0, "lift": 0}, "frontRight": {"fore": 0, "lift": 0}, "hindLeft": {"fore": 0, "lift": 0}, "hindRight": {"fore": 0, "lift": 0}}}},
+    {"t": 1.85, "pose": {"root": {"lift": -0.05, "pitch": 0.1, "fore": 0.08}, "spine": {"pitch": 0.05}, "head": {"pitch": -0.11, "yaw": 0.18}, "tail": {"pitch": 0.38, "yaw": -0.1}, "wings": {"shape": {"fly": 0, "flex": 0.55, "fold": 0.45}, "spread": 0.6, "sweep": -0.05}, "legs": {"frontLeft": {"fore": 0, "lift": 0}, "frontRight": {"fore": 0, "lift": 0}, "hindLeft": {"fore": 0, "lift": 0}, "hindRight": {"fore": 0, "lift": 0}}}},
+    {"t": 2.4, "pose": {"spine": {"pitch": -0.1}, "head": {"pitch": -0.2}, "tail": {"pitch": 0.24}, "wings": {"shape": {"fly": 0, "flex": 0.1, "fold": 0.9}, "spread": 0.16, "sweep": 0}, "legs": {"frontLeft": {"fore": 0, "lift": 0}, "frontRight": {"fore": 0, "lift": 0}, "hindLeft": {"fore": 0, "lift": 0}, "hindRight": {"fore": 0, "lift": 0}}}}
+  ]
+}

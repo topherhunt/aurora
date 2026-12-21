@@ -82,6 +82,15 @@ const FRAME = /* glsl */ `
     float cp = cos( pitch ), sp = sin( pitch );
     vec3 U = vec3( 0.0, cp, 0.0 ) + fwd * sp;
     vec3 N = fwd * cp - vec3( 0.0, sp, 0.0 );
+    // A jet's flame licks along the matrix's own Y: the card is turned about that to face the head, shortened as it points at her, and stood up where it points straight at her.
+    vec3 along = instanceMatrix[1].xyz / max( sy, 1e-6 );
+    if ( along.y < 0.999 ) {
+      N = normalize( toHead );
+      vec3 across = along - N * dot( along, N );
+      sy *= mix( 0.45, 1.0, length( across ) );
+      U = normalize( across + ( vec3( 0.0, 1.0, 0.0 ) - N * N.y ) * 0.15 );
+      right = cross( U, N );
+    }
 `
 
 // A layer is a fan of sixteen outline points on a teardrop, the inner ones stepped toward the head. Bumps run up both sides to the tip, so tongues lick upward; the tip jumps and the top sways.
@@ -154,6 +163,7 @@ const FRAG = /* glsl */ `
 const KNOBS = { tilt: 'uTilt', sparkSize: 'uSparkSize', gain: 'uGain' }
 const COLORS = { birthColor: 'uHot', midColor: 'uMid', deathColor: 'uCool' }
 
+const UPRIGHT = { x: 0, y: 1, z: 0 }
 const footPhase = (x, z) => ((Math.sin(x * 12.9898 + z * 78.233) * 43758.5453) % 1 + 1) % 1 * 2 * Math.PI
 
 export class TriFlames {
@@ -199,12 +209,16 @@ export class TriFlames {
     this.params = params
   }
 
-  /** Place flame `i`: its foot, its height and foot radius in metres, its phase and flicker group. With no phase it is hashed from the foot, so a moving flame must be given one or it races through its flicker. */
-  place(i, x, y, z, { height, radius, phase = footPhase(x, z), group = 0 }) {
+  /** Place flame `i`: its foot, its height and foot radius in metres, its phase and flicker group. With no phase it is hashed from the foot, so a moving flame must be given one or it races through its flicker. `along` is the unit way it licks, up unless a jet's. */
+  place(i, x, y, z, { height, radius, phase = footPhase(x, z), group = 0, along = UPRIGHT }) {
     if (i >= this.capacity) throw new Error(`TriFlames: ${i} is past the capacity of ${this.capacity}`)
     Object.assign(this.at[i], { x, y, z, height, radius, phase, group })
     if (i >= this.count) this.count = i + 1
-    this.mesh.setMatrixAt(i, this._m.makeScale(radius, height, radius).setPosition(x, y, z))
+    const m = this._m.makeScale(radius, height, radius).setPosition(x, y, z)
+    m.elements[4] = along.x * height
+    m.elements[5] = along.y * height
+    m.elements[6] = along.z * height
+    this.mesh.setMatrixAt(i, m)
     this.mesh.instanceMatrix.needsUpdate = true
     const flame = this.mesh.geometry.getAttribute('aFlame')
     flame.setXY(i, phase, group)

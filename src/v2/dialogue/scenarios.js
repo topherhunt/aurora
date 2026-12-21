@@ -3,7 +3,7 @@
 import { newMemory, setRegard, insultsFor, everything } from './talk.js'
 import { gossip } from './chatter.js'
 
-export const CLEAR = { place: 'street', hour: 'day', weather: 'clear', sword: false, hurt: false, regard: 0, start: 'them', lead: null, carry: [], coins: 60, chatter: null, world: { tree: 'none', missing: false, dragon: false, strider: false, carved: false, trespass: false, wards: 'shut', unlocked: false } }
+export const CLEAR = { place: 'street', hour: 'day', weather: 'clear', sword: false, hurt: false, regard: 0, start: 'them', lead: null, carry: [], coins: 60, chatter: null, world: { tree: 'none', doors: 'bare', missing: false, dragon: false, strider: false, carved: false, trespass: false, wards: 'shut', unlocked: false } }
 const scene = (id, title, blurb, over) => ({ id, title, blurb, ...CLEAR, ...over, world: { ...CLEAR.world, ...over.world } })
 
 export const SCENARIOS = [
@@ -15,6 +15,7 @@ export const SCENARIOS = [
   scene('child', 'A child is missing', 'A father who has not got time for you to be clever.', { who: 'parent', lead: 'missing', world: { missing: true } }),
   scene('tree', 'Yule, and no tree', 'The innkeeper has been standing in for it.', { who: 'inn', lead: 'tree', weather: 'snow' }),
   scene('baretree', 'The bare Yule tree', 'It is up. There is nothing on it.', { who: 'potion', lead: 'trimtree', carry: ['ruby', 'candle'], world: { tree: 'bare' } }),
+  scene('doors', 'Bare doors', 'Something is missing from the street, and she would never ask.', { who: 'herb', lead: 'doors', weather: 'snow', carry: ['wreath'] }),
   scene('shy', 'The gold mushroom', 'You are carrying something, and someone shy has seen it.', { who: 'herb', lead: 'chanterelle', carry: ['chanterelle', 'porcini'] }),
   scene('caught', 'In her house', 'The door was open. She has just come home.', { who: 'farmer', place: 'home', start: 'you' }),
   scene('grudge', 'A bone to pick', 'You said something, and she has been thinking about it all day.', { who: 'potion', regard: -2 }),

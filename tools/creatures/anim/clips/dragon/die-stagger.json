@@ -1,5 +1,7 @@
 {
   "kind": "pose",
+  "variantOf": "die",
+  "style": "Staggers and drops",
   "note": "Staggers and drops: a blow knocks his head down and aside, he reels right, then left, then catches himself once more with his legs splayed. They tremble and give, and he drops on his belly and rolls over onto his right flank.",
   "flow": true,
   "samples": 87,

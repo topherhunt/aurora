@@ -3,7 +3,7 @@ import { Flames, TORCH } from './fire.js'
 
 // ---------------------------------------------------------------------------
 // WILDFIRE: the flames a spark leaves on a tree, a fern or a ground stick, and
-// the torches' flames: the burning ones in one TriFlames draw, the torches in one Flames draw. design/37-fire.md has the rules;
+// the torches' flames: the burning ones, and the dragons' breath, in one TriFlames draw, the torches in one Flames draw. design/37-fire.md has the rules;
 // the short of them:
 //
 //   a flame dies 5-10 s after it is lit, dimming over its last FADE_S;
@@ -36,6 +36,8 @@ export const IGNITE_S = 2
 export const TOUCH_STEP_S = 1
 export const CAP = 48
 export const TORCH_CAP = 8
+// The most tongues of dragons' breath (dragon-fire.js) drawn at once, in the same draw as the flames: two bursts' worth.
+export const JET_CAP = 40
 export const FLAME = { height: 0.3, radius: 0.09 }
 
 /** A flame's level at `now`: risen in over RISE_S, faded out over its last FADE_S, 0 to 1. */
@@ -48,7 +50,7 @@ export class Wildfire {
    * @param flames  the objects' flames' draw: { place(i, x, y, z, opts), update(t, glow, eye), count, group }
    * @param torches the torch tips' draw: the same shape
    */
-  constructor(scene, near, { rng = Math.random, flames = new TriFlames(CAP, TRI_WILDFIRE), torches = new Flames(TORCH_CAP, TORCH) } = {}) {
+  constructor(scene, near, { rng = Math.random, flames = new TriFlames(CAP + JET_CAP, TRI_WILDFIRE), torches = new Flames(TORCH_CAP, TORCH) } = {}) {
     this.near = near
     this.rng = rng
     this.flames = flames
@@ -116,6 +118,19 @@ export class Wildfire {
     return flame
   }
 
+  /** At most `most` things within `r` metres of (x, y, z) that `hit(x, y, z)` says are in the fire set alight, the nearest first, each once a call and at the height of the fire held to its own; how many were. */
+  scorch(x, y, z, r, hit, most, now) {
+    const caught = this.near(x, y, z, r).filter((o) => this.onObject(o.key) < BIG_AT && hit(o.x, Math.min(o.y + o.height, Math.max(o.y, y)), o.z))
+    caught.sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z))
+    let lit = 0
+    for (const o of caught) {
+      if (lit >= most) break
+      const a = Math.atan2(z - o.z, x - o.x)
+      if (this.spark(o.x + Math.cos(a) * o.radius, Math.min(o.y + o.height, Math.max(o.y, y - 1)), o.z + Math.sin(a) * o.radius, now)) lit++
+    }
+    return lit
+  }
+
   /** A flame a peer lit, at its position and with its life: burned here, never spread from here. */
   remote(x, y, z, life, now) {
     const hit = this._nearest(x, y, z, LIGHT_M * 2)
@@ -135,8 +150,8 @@ export class Wildfire {
     return best
   }
 
-  /** One frame. `tips` are the lit torches' flame points { x, y, z, phase }; `eye` is the head, which the flames' LODs are measured from. Burns down, spreads once a SPREAD_STEP_S, then writes every flame to the draw. */
-  update(dt, now, tips, eye) {
+  /** One frame. `tips` are the lit torches' flame points { x, y, z, phase }; `eye` is the head, which the flames' LODs are measured from; `jets` the tongues of dragons' breath, `{ x, y, z, along, height, radius, phase }` each. Burns down, spreads once a SPREAD_STEP_S, then writes every flame to the draw. */
+  update(dt, now, tips, eye, jets = []) {
     this.list = this.list.filter((f) => f.die > now)
     for (const k of this.lit.keys()) if (this.onObject(k) === 0) this.lit.delete(k)
     this._touch(dt, now, tips)
@@ -150,6 +165,10 @@ export class Wildfire {
       const level = Math.max(0, levelAt(f, now))
       const k = (f.big ? BIG_GROW : 1) * level
       this.flames.place(n++, f.x, f.y, f.z, { height: FLAME.height * k, radius: FLAME.radius * k, phase: f.phase })
+    }
+    for (const j of jets) {
+      if (n === this.list.length + JET_CAP) break
+      this.flames.place(n++, j.x, j.y, j.z, j)
     }
     this.flames.count = n
     this.flames.update(now, [1, 1, 1], eye)

@@ -61,11 +61,11 @@ check('no line speaks of an animal, trade or relative the game does not have', s
 const everyName = new Set(casts.flatMap((c) => [c.name, ...Object.values(c.people).map((p) => p.name), ...Object.values(c.foxes).map((f) => f.name)]))
 const NAMES = new RegExp(`\\b(${[...everyName].join('|')})\\b`, 'g')
 // The Yule quest is told one step at a time: an answer holds one thing you did not know, besides whatever the question named.
-const STEPS = { sleigh: /sleigh/i, yeti: /yeti/i, nose: /red.nose/i, gem: /\bgems?\b/i, three: /\bthree\b/i, leafkin: /leafkin/i, cap: /ink cap/i, wax: /wax/i, smoke: /smok|torch/i }
-const told = [...['tree', 'trimtree'].flatMap((id) => [...LEADS[id].replies, ...Object.values(LEADS[id].follow)]), ...Object.values(TOPICS.yule.say).map((say) => ({ say }))]
+const STEPS = { sleigh: /sleigh/i, yeti: /yeti/i, nose: /red.nose/i, gem: /\bgems?\b/i, three: /\bthree\b/i, leafkin: /leafkin/i, cap: /ink cap/i, wax: /wax/i, smoke: /smok|torch/i, pine: /\bpine/i, knife: /knife/i }
+const told = [...['tree', 'trimtree', 'doors'].flatMap((id) => [...LEADS[id].replies, ...Object.values(LEADS[id].follow)]), ...[TOPICS.yule, TOPICS.wreaths].flatMap((t) => Object.values(t.say).map((say) => ({ say })))]
 check('one answer about Yule gives away one step at most', told.flatMap((x) => {
   const asked = x.ask ?? (typeof x.say === 'string' ? x.say : '')
-  const lines = [x.good, x.flat, x.bad, typeof x.say === 'object' ? Object.values(x.say) : []].flat(2).filter(Boolean)
+  const lines = [x.good, x.flat, x.bad, typeof x.say === 'object' ? Object.values(x.say) : []].flat(2).filter(Boolean).map((t) => t.say ?? t)
   return lines.filter((t) => Object.values(STEPS).filter((re) => re.test(t) && !re.test(asked)).length > 1)
 }))
 check('people and places are slots, never written into a line', strings.filter(([, t]) => t.search(NAMES) >= 0).map(([p, t]) => `${p}: ${t}`))
@@ -93,7 +93,7 @@ check('everyone has something real to hold against you', casts.flatMap((c) => c.
 
 // --- whole talks ---
 
-const WORLDS = [{}, { missing: true }, { tree: 'bare' }, { tree: 'grand', dragon: true }, { strider: true, carved: true, trespass: true, wards: 'some' }, { wards: 'all', unlocked: true }]
+const WORLDS = [{}, { missing: true }, { tree: 'bare', doors: 'hung' }, { tree: 'grand', doors: 'none', dragon: true }, { strider: true, carved: true, trespass: true, wards: 'some' }, { wards: 'all', unlocked: true }]
 const ITEM_IDS = Object.keys(ITEMS)
 const clips = JSON.parse(readFileSync(resolve(root, 'public/sounds/voice/moments.json'), 'utf8')).human, voiced = new Set()
 const long = [], mute = [], wide = [], dead = [], untrue = [], wrong = [], unsold = [], stuck = [], crowded = [], lies = []
@@ -111,7 +111,7 @@ function audit(talk, s, from = 0) {
     if (l.who === 'learn' || l.who === 'stage') continue
     lines++
     // The same words from the same person in the same world pass or fail the same way.
-    const key = `${s.who}|${s.world.missing}${s.world.tree}|${l.id}|${l.text}`
+    const key = `${s.who}|${s.world.missing}${s.world.tree}${s.world.doors}|${l.id}|${l.text}`
     if (audited.has(key)) continue
     audited.add(key)
     if (l.id && !seen.has(l.id)) seen.set(l.id, l.text)
@@ -126,6 +126,8 @@ function audit(talk, s, from = 0) {
     const w = s.world
     if (!w.missing && /missing|didn't come back|isn't home/.test(l.text)) untrue.push(`nobody is missing: ${l.text}`)
     if (w.tree === 'none' && /tree's up|tree is up|it's up|on the tree\b/i.test(l.text)) untrue.push(`there is no tree: ${l.text}`)
+    if (w.doors !== 'bare' && !l.id?.startsWith('doors.') && /not a wreath on|no wreath|isn't one in the whole town|not one (door|green)|clean bare door/i.test(l.text)) untrue.push(`no door is known to be bare: ${l.text}`)
+    if (w.doors !== 'hung' && /wreath up|hung a wreath|one up in town/i.test(l.text)) untrue.push(`no wreath is up: ${l.text}`)
     if (w.tree !== 'none' && /we need a tree|no tree|haven't (got )?one/i.test(l.text)) untrue.push(`there is a tree: ${l.text}`)
   }
 }
@@ -191,7 +193,7 @@ for (const [id, l] of Object.entries(LEADS)) {
       setRegard(mem, cast, who, temper, l.friend ? 3 : 0, k)
       mem.carry = ['chanterelle']
       person(mem, who).met = false
-      const world = { ...CLEAR.world, tree: id === 'trimtree' ? 'bare' : 'none', missing: id === 'missing', dragon: id === 'dragon', strider: true, carved: true, trespass: true, wards: id === 'freed' ? ['some', 'most', 'all'][k % 3] : 'shut' }
+      const world = { ...CLEAR.world, tree: id === 'trimtree' ? 'bare' : 'none', doors: id === 'doors' ? 'bare' : 'none', missing: id === 'missing', dragon: id === 'dragon', strider: true, carved: true, trespass: true, wards: id === 'freed' ? ['some', 'most', 'all'][k % 3] : 'shut' }
       play({ ...CLEAR, cast, who, temper, place, world, hurt: id === 'hurt', lead: id, seed: seed++ }, mem, rand)
     }
   }
@@ -219,10 +221,43 @@ check("the skald's verse about you goes round the town the next day", spread)
 for (const cast of casts) for (const who of cast.grown()) {
   const raised = (over, id) => leadsFor({ cast, who, temper: 'kind', place: 'street', hour: 'day', weather: 'clear', hurt: false, world: CLEAR.world, carry: [], mem: person(newMemory(), who), ...over }).includes(id)
   for (const hour of HOURS) if (raised({ hour }, 'fox') !== (cast.foxes[who] !== undefined && ['morning', 'day'].includes(hour))) leadless.push(`${cast.name}, ${who}: the fox, ${hour}`)
+  for (const doors of ['none', 'hung']) if (raised({ world: { ...CLEAR.world, doors } }, 'doors')) leadless.push(`${cast.name}, ${who}: bare doors, when they are ${doors}`)
   if (raised({}, 'pumpkin')) leadless.push(`${cast.name}, ${who}: a carved pumpkin nobody carved`)
 }
 if (!casts.some((c) => c.grown().some((who) => c.foxes[who]))) leadless.push('no farmer has a fox')
-check('nobody looks for a fox that is at the fence, or a carved pumpkin that is not there', leadless)
+check('nobody looks for a fox that is at the fence, a carved pumpkin that is not there, or a wreath where one hangs', leadless)
+
+// A town with one thing on its mind does not have every neighbour in turn tell you of it.
+const nagged = []
+for (const cast of casts.filter((c) => c.kind === 'town')) for (let k = 0; k < 6; k++) {
+  const mem = newMemory(), raised = []
+  for (const who of cast.grown().slice(0, 6)) {
+    const place = placesFor(cast, who).find((p) => p !== 'home'), s = { ...CLEAR, cast, who, place, seed: seed++ }
+    const t = new Talk(s, mem, cast), fresh = leadsFor(t.ctx).filter((id) => !LEADS[id].friend && !raised.includes(id))
+    const id = t.lead.id
+    if (raised.includes(id) && fresh.length) nagged.push(`${cast.name}: ${cast.person(who).role} raises ${id} again`)
+    raised.push(id)
+  }
+}
+check('no neighbour repeats what another has raised while they have something of their own to say', nagged)
+
+// A wreath given goes on their own door where there is room, and only then do they say so.
+const hanging = []
+for (const role of roles) for (const temper of tempers) for (const room of [true, false, undefined]) for (let k = 0; k < 2; k++) {
+  const [cast, who] = someone(role), mem = newMemory()
+  let hung = 0
+  mem.carry = ['wreath', 'wreath']
+  const s = { ...CLEAR, cast, who, temper, start: 'you', place: placesFor(cast, who).find((p) => p !== 'home'), world: { ...CLEAR.world, doors: cast.kind === 'town' ? 'bare' : 'none' }, seed: seed++, ...(room !== undefined && { hang: () => { hung++; return room } }) }
+  const t = new Talk(s, mem, cast)
+  t.choose('give')
+  t.choose('give-wreath')
+  const line = t.log.findLast((l) => l.who === 'them').text
+  if (hung !== (room === undefined ? 0 : 1)) hanging.push(`${role}: asked to hang it ${hung} times`)
+  if (/on my door/.test(line) !== (room === true)) hanging.push(`${role}, ${room ? 'hung' : 'not hung'}: ${line}`)
+  if ((s.world.doors === 'hung') !== (room === true)) hanging.push(`${role}: the doors are ${s.world.doors} after`)
+  audit(t, s)
+}
+check('a wreath they say is going on their door goes on it', hanging)
 
 // Every topic, asked of everyone in every temper and world, until they have said all they know.
 for (const role of roles) for (const temper of tempers) for (const over of WORLDS) for (const k of [...Object.keys(TOPICS), '@child', '@parent', '@trade']) {

@@ -1,6 +1,8 @@
 {
   "kind": "pose",
-  "note": "Rears and topples: struck in the chest, it goes up on its hind legs pawing the air, hangs past its balance and crashes down on its right side, any rider still in the saddle.",
+  "variantOf": "die",
+  "style": "Rears and topples",
+  "note": "Rears and topples: struck in the chest, it goes up on its hind legs pawing the air, hangs past its balance and crashes down on its right side.",
   "flow": true,
   "samples": 74,
   "loops": false,

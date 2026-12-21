@@ -586,16 +586,27 @@ export class Christmas {
     return true
   }
 
+  /** Every door with a wreath on it, as `<town>:<door>`. */
+  _wreathed() {
+    const hung = new Set()
+    this.w.store.each('w', (id) => { hung.add(parseWreathId(id).join(':')) })
+    return hung
+  }
+
+  /** A wreath put up on door `i` of town `t`: false when it has one, or the world holds all it may. */
+  hangOn(t, i) {
+    const { w } = this, hung = this._wreathed()
+    if (hung.size >= WREATH.cap || hung.has(`${t}:${i}`)) return false
+    w.store.set(wreathId(t, i), wreathData(t, i))
+    w.play('treeLoad', { at: w.townDoor(t, i), gain: 0.4, rate: 1.6 })
+    return true
+  }
+
   _hangWreath(key, at) {
     const { w } = this
-    const hung = new Set()
-    w.store.each('w', (id) => { const [t, i] = parseWreathId(id); hung.add(`${t}:${i}`) })
-    if (hung.size >= WREATH.cap) return false
-    const door = doorFor(at, w.doorsNear(), hung)
-    if (door === null) return false
-    w.store.set(wreathId(door.t, door.i), wreathData(door.t, door.i))
+    const door = doorFor(at, w.doorsNear(), this._wreathed())
+    if (door === null || !this.hangOn(door.t, door.i)) return false
     w.hands.empty(key)
-    w.play('treeLoad', { at: door, gain: 0.4, rate: 1.6 })
     w.pulse(key, 0.4, 40)
     this._say('wreath', door.t, door)
     return true

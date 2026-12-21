@@ -1,6 +1,8 @@
 {
   "kind": "pose",
-  "note": "Forelegs give way: a blow to the chest takes his forelegs, left then right, and he drops onto his elbows with the hindquarters still up. The hind legs drive once to lift him, fail, and he topples onto his right side, the mane and chin sliding down last.",
+  "variantOf": "die",
+  "style": "Forelegs give way",
+  "note": "Forelegs give way: a blow to the chest takes his forelegs, left then right, and he drops onto his elbows with the hindquarters still up. The hind legs drive once to lift him, fail, and he topples onto his right side, the neck and chin sliding down last.",
   "flow": true,
   "samples": 79,
   "loops": false,
