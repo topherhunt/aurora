@@ -111,4 +111,13 @@ const SCATTER_GROUPS = ['trees', 'grass', 'ferns', 'boulders', 'litter'].map((k)
 const SUITES = { full: FULL_GROUPS, scatter: SCATTER_GROUPS }
 const suite = new URLSearchParams(location.search).get('suite')
 if (suite !== null && !(suite in SUITES)) throw new Error(`?suite=${suite} is not a battery; the choices are ${Object.keys(SUITES).join(', ')}`)
-export const GROUPS = suite === null ? GPU_GROUPS : SUITES[suite]
+export const SUITE = { name: suite ?? 'default', groups: suite === null ? GPU_GROUPS : SUITES[suite] }
+
+// The `tree trace` button's battery (design/52-low-poly-trees.md): the near trees swapped for the fitted pine, one step a variant. A `swap` step puts something in instead of taking it away, so its saving is negative where the new trees cost more.
+export const TREE_SUITE = {
+  name: 'trees',
+  groups: [
+    { name: '1-tri', off: ['treeFit3'], swap: true, drill: [] },
+    { name: 'hex/oct', off: ['treeFit8'], swap: true, drill: [] },
+  ],
+}

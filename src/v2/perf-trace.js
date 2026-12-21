@@ -14,7 +14,7 @@
 import * as THREE from 'three'
 import { reportWarning } from './log-ship.js'
 import { SPIKES } from './spikes.js'
-import { SETTLE_MS, MEASURE_MS, BASELINE_EVERY, DRILL_MIN_MS, MAX_DRILL, ALWAYS_DRAWN, BALLAST_MS, GROUPS } from './perf-suite.js'
+import { SETTLE_MS, MEASURE_MS, BASELINE_EVERY, DRILL_MIN_MS, MAX_DRILL, ALWAYS_DRAWN, BALLAST_MS, SUITE } from './perf-suite.js'
 
 const ENDPOINT = import.meta.env.DEV ? '/__trace' : '/trace'
 // Presses this soon after the start are the press that started it (the trigger is still down).
@@ -175,6 +175,7 @@ export class PerfTrace {
     this.state = 'idle' // 'idle' | 'running' | 'saving' | 'done' | 'failed'
     this.status = ''
     this.trace = null
+    this.suite = SUITE
     this.frameMs = new Float32Array(MAX_FRAMES)
     this.hud = new TraceHud(host.camera)
     this.ballast = new Ballast(host.camera)
@@ -183,16 +184,19 @@ export class PerfTrace {
 
   get running() { return this.state === 'running' }
 
-  /** The debug row's value. */
-  label() {
+  /** The value of a debug row: the last run's, or `press` on the row of a `suite` that was not the last run. */
+  label(suite = this.suite) {
+    if (suite !== this.suite) return 'press'
     if (this.state === 'running') return `step ${this.trace.samples.length + 1}`
     return this.status || 'press'
   }
 
-  start() {
+  /** Runs `suite`, a { name, groups } of perf-suite.js. */
+  start(suite = SUITE) {
     if (this.state === 'running' || this.state === 'saving') return
+    this.suite = suite
     const { toggles } = this.host
-    for (const g of GROUPS) {
+    for (const g of suite.groups) {
       for (const key of [...g.off, ...g.drill.flatMap((d) => d.off)]) {
         if (!(key in toggles)) throw new Error(`perf-suite.js names toggle "${key}", which main.js questToggles does not have`)
       }
@@ -203,14 +207,14 @@ export class PerfTrace {
     this.startedAt = now
     this.trace = {
       startedAt: new Date().toISOString(),
-      suite: { SETTLE_MS, MEASURE_MS, BASELINE_EVERY, DRILL_MIN_MS, MAX_DRILL, ALWAYS_DRAWN },
+      suite: { name: suite.name, SETTLE_MS, MEASURE_MS, BASELINE_EVERY, DRILL_MIN_MS, MAX_DRILL, ALWAYS_DRAWN },
       context: this.host.context(),
       // { targetMs, bareMs, steps, ms, ladder: [[steps, frame ms]] } once sized: `steps` is the count every loaded step ran, `ms` the frame it gave.
       ballast: null,
       samples: [],
     }
-    const groups = GROUPS.filter((g) => !g.bare || BALLAST_MS > 0)
-    const step = (round) => (g) => ({ kind: 'group', name: g.name, off: g.off, bare: g.bare === true, round })
+    const groups = suite.groups.filter((g) => !g.bare || BALLAST_MS > 0)
+    const step = (round) => (g) => ({ kind: 'group', name: g.name, off: g.off, bare: g.bare === true, swap: g.swap === true, round })
     this.queue = this.withBaselines(groups.map(step(1)), true)
     this.queue.splice(1, 0, { kind: 'census', name: 'census', off: [] })
     this.queue.push(...this.withBaselines(groups.filter((g) => !g.once).map(step(2)).reverse(), false))
@@ -327,7 +331,7 @@ export class PerfTrace {
     }
     const into = now - this.stepAt
     const left = Math.ceil((this.queue.length * (SETTLE_MS + MEASURE_MS) + Math.max(0, SETTLE_MS + MEASURE_MS - into)) / 1000)
-    const what = this.step.kind === 'base' ? 'baseline' : this.step.kind === 'census' ? 'census' : `${this.step.name} off`
+    const what = this.step.kind === 'base' ? 'baseline' : this.step.kind === 'census' ? 'census' : this.step.swap ? this.step.name : `${this.step.name} off`
     this.hud.show(`TRACE ${this.trace.samples.length + 1}  ${what}  ~${left}s${this.drilled ? '' : '+'}  hold still`, '#ffd27a')
     if (into < SETTLE_MS) return
     if (this.host.audit.armed) {
@@ -396,6 +400,7 @@ export class PerfTrace {
       drawn,
       kind: this.step.kind, name: this.step.name, round: this.step.round ?? null,
       ballast: this.ballast.steps,
+      swap: this.step.swap === true,
       off: this.step.off.filter((k) => this.baseline[k]),
       alreadyOff: this.step.off.filter((k) => !this.baseline[k]),
       t: r2(now - this.startedAt - MEASURE_MS / 2),
@@ -445,7 +450,7 @@ export class PerfTrace {
       const rows = saved.filter((r) => r.kind === 'group' && r.name === name)
       return rows.reduce((s, r) => s + r.savedP50, 0) / rows.length
     }
-    const guilty = GROUPS
+    const guilty = this.suite.groups
       .map((g) => ({ g, saved: meanSaved(g.name) }))
       .filter(({ saved }) => saved >= DRILL_MIN_MS)
       .sort((a, b) => b.saved - a.saved)

@@ -8,10 +8,10 @@ export const ITEMS = {
   porcini: { name: 'a porcini', worth: 'common' },
   chanterelle: { name: 'a chanterelle', worth: 'odd' },
   spider: { name: 'a spider', worth: 'odd' },
-  bogiron: { name: 'a lump of bog iron', worth: 'common', price: 5, buyers: ['smith', 'inn', 'skald', 'trapper', 'miner'] },
-  firestone: { name: 'a firestone', worth: 'common', price: 30, buyers: ['potion', 'inn', 'skald', 'trapper', 'miner'] },
-  jade: { name: 'a piece of jade', worth: 'rare', price: 40, buyers: ['potion', 'inn', 'skald', 'trapper', 'miner'] },
-  ruby: { name: 'a ruby', worth: 'rare', price: 60, buyers: ['potion', 'inn', 'skald', 'trapper', 'miner'] },
+  bogiron: { name: 'a lump of bog iron', worth: 'common', price: 5, buyers: ['smith', 'inn', 'skald', 'trapper', 'miner', 'thane', 'thief'] },
+  firestone: { name: 'a firestone', worth: 'common', price: 30, buyers: ['potion', 'inn', 'skald', 'trapper', 'miner', 'thane', 'thief'] },
+  jade: { name: 'a piece of jade', worth: 'rare', price: 40, buyers: ['potion', 'inn', 'skald', 'trapper', 'miner', 'thane', 'thief'] },
+  ruby: { name: 'a ruby', worth: 'rare', price: 60, buyers: ['potion', 'inn', 'skald', 'trapper', 'miner', 'thane', 'thief'] },
   knife: { name: 'a small knife', worth: 'rare' },
 }
 
@@ -68,7 +68,7 @@ export const GIFT = {
   things: {
     spider: { any: ["That's a spider. You've given me a spider. It's looking at me."], jolly: ["A spider! I'll call it Tiny! No, it's walking up my sleeve, I'll call it GET OFF!"], shy: ["Oh, hello. No, I don't mind them. They're quiet. Thank you."], boastful: ["A spider! Do you know what a green giant would do if it saw this? Run. I'll keep it on my hat."] },
     chanterelle: { any: ["That's a chanterelle. Are you trying to kill me? Every beast on the island would be after me."], herb: ["Oh. A gold one. Thank you. I'll bury it, deep. You did right to bring it to me."], potion: ["You carried that through town in your bare hand. Give it here, and wash."] },
-    fish: { farmer: ["A fish! Do you know who'll be pleased? He'll be at the fence by evening. I'll tell him it's from you."], trapper: ["Fish. That's my road paid for. Good thinking."] },
+    fish: { farmer: ["A fish! Do you know who'll be pleased? He'll be at the fence by evening. I'll tell him it's from you."], shepherd: ["For my fox? He'll sit up very straight for that. Come by at evening, and you can hand it to him yourself."], trapper: ["Fish. That's my road paid for. Good thinking."] },
     porcini: { herb: ["A porcini! And you didn't squash it. Do you know how few people don't squash it?"] },
     bogiron: { smith: ["Iron, for nothing? Hm. You're all right."] },
     wreath: { any: ["A wreath! It smells like the whole hill. I'll put it on my door this minute."], gruff: ["Wreath. For the door. ...It's a good wreath."] },

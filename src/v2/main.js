@@ -32,6 +32,7 @@ import { describeReason, installLogShip, reportFatal, reportLog, reportWarning }
 import { cardStats, loadBakedCards, packCards, recordCards } from '../props/card-cache.js'
 import { lazyLoad, openLoads } from './lazy-load.js'
 import { PerfTrace, postTrace, r2 } from './perf-trace.js'
+import { SUITE, TREE_SUITE } from './perf-suite.js'
 import { Census } from './perf-census.js'
 import { DrawAudit } from './perf-audit.js'
 import { halveDraw, dropDiscard, setXrSamples, readXrSamples } from './render/ab-switch.js'
@@ -51,6 +52,7 @@ import { AmbientTrace } from './ambient-trace.js'
 import { GpuTimer } from './gpu-timer.js'
 import { Spikes } from './spikes.js'
 import { Trees, TILE as TREE_TILE, DENSITY as TREE_DENSITY, TRUNK_STRIDE } from './render/trees.js'
+import { FitTrees, FIT_VARIANTS } from './render/fit-trees.js'
 import { Ferns, TILE as FERN_TILE, FERN_PERCH_STRIDE } from './render/ferns.js'
 import { Wildfire, TORCH_CAP, TOUCH_STEP_S } from './render/wildfire.js'
 import { flicker as flameFlicker, FLICKER, Flames, flamesNear } from './render/fire.js'
@@ -1939,7 +1941,9 @@ const QUEST_TOGGLE_ROWS = [
   { key: 'auroraRate', text: 'aurora map >', action: () => cycleAuroraInterval(), value: () => `${aurora.interval}s` },
   { key: 'skip5h', text: '+5h', action: () => skipTime() },
   // The whole debug grid as a one-press battery, uploaded to the dev server; see perf-trace.js.
-  { key: 'perfTrace', text: 'perf trace', action: () => { if (!recordTrace.recording) perfTrace.start() }, value: () => `${perfTrace.label()} >` },
+  { key: 'perfTrace', text: 'perf trace', action: () => { if (!recordTrace.recording) perfTrace.start() }, value: () => `${perfTrace.label(SUITE)} >` },
+  // The near trees as they are against the fitted pines (perf-suite.js TREE_SUITE).
+  { key: 'treeTrace', text: 'tree trace', action: () => startTreeTrace(), value: () => `${treeTraceStatus ?? perfTrace.label(TREE_SUITE)} >` },
   // Uploads the failed-programs list at once (a one-second stand-in for a full battery when only shader compile errors matter).
   { key: 'programCheck', text: 'program check', action: () => sendProgramCheck(), value: () => `${programCheckLabel} >` },
   { key: 'perfRecord', text: 'record trace', action: () => { if (!perfTrace.running) recordTrace.toggle() }, value: () => `${recordTrace.label()} >` },
@@ -1956,7 +1960,7 @@ const QUEST_TOGGLE_ROWS = [
 ]
 
 // Toggles the perf-trace battery drives (perf-suite.js) that have no cell on the panel: one per animal species under the `animals` row, the parts of `townsfolk` and `litter`, the A/B rows (off applies the experiment the key names), and `world` (the scene's render hooks beside `questToggles`).
-const TRACE_ONLY_ROWS = ['world', 'terrainStipple', 'terrainFlat', 'terrainSort', 'terrainLast', 'treeClumps', 'treeMeshes', 'treeCutout', 'treeSolid', 'treeLod2', 'msaa4', 'msaa0','fish', 'frogs', 'crabs', 'butterflies', 'grasshoppers', 'fireflies', 'spiders', 'wildlife', 'snowmen', 'leafkin', 'dragons', 'townsPeople', 'townsStriders', 'townsFires', 'cardsHalf', 'litterHalf', 'litterDiscard', 'grassHalf', 'grassDiscard', 'litterPebbles', 'litterSticks', 'litterMushrooms', 'litterDeadwood', 'litterBones'].map((key) => ({ key, text: key }))
+const TRACE_ONLY_ROWS = ['world', 'terrainStipple', 'terrainFlat', 'terrainSort', 'terrainLast', 'treeClumps', 'treeMeshes', 'treeCutout', 'treeSolid', 'treeLod2', 'treeFit3', 'treeFit8', 'msaa4', 'msaa0','fish', 'frogs', 'crabs', 'butterflies', 'grasshoppers', 'fireflies', 'spiders', 'wildlife', 'snowmen', 'leafkin', 'dragons', 'townsPeople', 'townsStriders', 'townsFires', 'cardsHalf', 'litterHalf', 'litterDiscard', 'grassHalf', 'grassDiscard', 'litterPebbles', 'litterSticks', 'litterMushrooms', 'litterDeadwood', 'litterBones'].map((key) => ({ key, text: key }))
 
 // The ground's renderOrder: after every opaque layer at 0, before the boat lids' depth mask (900, boats.js), which must follow all it masks, and the sky (950).
 const GROUND_ORDER = 800
@@ -2000,6 +2004,8 @@ function applyQuestToggle(key) {
     case 'treeSolid': trees.setSolid(enabled); break
     // Off, the far card starts at LOD1's edge.
     case 'treeLod2': trees.setLod2(enabled); break
+    // Off, the near trees are the fitted pine. Read from both rows, since the battery flips one off and the other back on in the same frame, in either order.
+    case 'treeFit3': case 'treeFit8': fitTrees.wear(!questToggles.treeFit3 ? FIT_VARIANTS[0] : !questToggles.treeFit8 ? FIT_VARIANTS[1] : null); break
     // Off, the XR target is rebuilt at 4 samples (three's own count) or at none. Read from both rows, since the battery flips one off and the other
     // back on in the same frame, in either order.
     case 'msaa4': case 'msaa0': xrMsaa.ask = !renderer.xr.isPresenting ? null : !questToggles.msaa0 ? 0 : !questToggles.msaa4 ? 4 : XR_SAMPLES; break
@@ -2083,6 +2089,7 @@ function applyQuestToggle(key) {
 function applyTreeVisibility() {
   trees.batch.visible = questToggles.trees
   trees.batch.setShown(questToggles.trees)
+  fitTrees.setShown(questToggles.trees)
 }
 
 function applyFernVisibility() {
@@ -4591,6 +4598,7 @@ let bodyPush = null
 let walk = null
 let waterSurfaces = null
 let trees = null
+let fitTrees = null
 let ferns = null
 let grass = null
 let propTextures = null
@@ -4836,7 +4844,7 @@ const questToggles = {
   teleport: true, standHeight: true,
   world: true,
   // Trace-only A/B rows: true is the world as it ships.
-  terrainStipple: true, terrainFlat: true, terrainSort: true, terrainLast: true, treeClumps: true, treeMeshes: true, treeCutout: true, treeSolid: true, treeLod2: true, msaa4: true, msaa0: true,
+  terrainStipple: true, terrainFlat: true, terrainSort: true, terrainLast: true, treeClumps: true, treeMeshes: true, treeCutout: true, treeSolid: true, treeLod2: true, treeFit3: true, treeFit8: true, msaa4: true, msaa0: true,
 }
 // `world` off draws the dome and what rides on her rig and nothing else, whichever layer added it and whatever its update
 // sets: every other top-level object is hidden for the length of each render of the scene. A row's own switch can miss
@@ -4889,13 +4897,33 @@ const perfTrace = new PerfTrace({
       clock: clock.clockText, weather: weatherLabel(), puppets: puppetMode(), flying: player.flying,
       xr: renderer.xr.isPresenting, refreshHz: session ? session.frameRate ?? null : null, offeredHz: session ? [...(session.supportedFrameRates ?? [])] : null, foveation: renderer.xr.getFoveation(),
       fbScale: FB_SCALE, multiDraw: hasMultiDraw(), search: location.search, userAgent: navigator.userAgent,
+      nearTrees: fitTrees.counts(headTmp.x, headTmp.y, headTmp.z),
       toggles: { ...questToggles },
     }
   },
   play: (clip, rate, gain) => { if (ambience) sound.play(clip, { bus: 'near', rate, gain }) },
   pulse: (intensity, ms) => { questPulse('left', intensity, ms); questPulse('right', intensity, ms) },
-  refresh: () => refreshQuestRow('perfTrace'),
+  refresh: () => { refreshQuestRow('perfTrace'); refreshQuestRow('treeTrace') },
 })
+/** What the `tree trace` row shows while its trees load, after they failed to, or where no tree stands near enough to swap; null leaves the row to the trace. */
+let treeTraceStatus = null
+async function startTreeTrace() {
+  if (perfTrace.running || recordTrace.recording || treeTraceStatus === 'loading') return
+  treeTraceStatus = 'loading'
+  refreshQuestRow('treeTrace')
+  try {
+    await fitTrees.load()
+    const near = fitTrees.counts(headTmp.x, headTmp.y, headTmp.z)
+    treeTraceStatus = near.high + near.mid === 0 ? 'no trees near' : null
+    if (treeTraceStatus === null) perfTrace.start(TREE_SUITE)
+  } catch (err) {
+    treeTraceStatus = 'FAILED'
+    reportWarning(`[trace] tree trace did not start: ${err.message}`)
+    throw err
+  } finally {
+    refreshQuestRow('treeTrace')
+  }
+}
 const GL_ERRORS = { 1280: 'INVALID_ENUM', 1281: 'INVALID_VALUE', 1282: 'INVALID_OPERATION', 1285: 'OUT_OF_MEMORY', 1286: 'INVALID_FRAMEBUFFER_OPERATION' }
 /** GL errors raised by the draw calls of the next renderer.render, counted by call, error and program; the headset has no console. */
 function captureDrawErrors() {
@@ -4952,6 +4980,7 @@ async function sendProgramCheck() {
   refreshQuestRow('programCheck')
 }
 window.v2perfTrace = perfTrace // console: `v2perfTrace.start()` runs it on the desktop
+window.v2treeTrace = startTreeTrace
 /** Whether an animal layer runs this frame: its own row and the `animals` row both on. */
 const animalOn = (key) => questToggles.animals && questToggles[key]
 
@@ -6819,6 +6848,8 @@ async function buildRoom(room, at) {
   for (const material of Object.values(trees.materials)) lighting.patch(material, { mode: 'vertex', cacheKey: 'v2-tree-bb', torchFlat: true, liftAlbedo: TREE_LIFT })
   // So a tree and the ground it stands on cross the snow line together.
   trees.syncSnowLine(layers)
+  fitTrees = new FitTrees(scene, trees, { patch: (m, cacheKey) => lighting.patch(m, { mode: 'vertex', cacheKey, torchFlat: true, liftAlbedo: TREE_LIFT }) })
+  window.v2fitTrees = fitTrees
   trees.place(spawn.x, spawn.z)
   // Loose sticks under the trees; a village lays none (render/sticks.js).
   sticks = new Sticks(scene, height, waterSurfaces, (await loadInteriorTextures()).grain, { seed, none: !!room.village, trees })
@@ -9875,7 +9906,10 @@ function stepOverworld(dt, now) {
   }
   if (sheets) sheets.update(townsfolk && questToggles.townsfolk ? townsfolk.shown : [], dayness)
   spikes.lap('townsfolk')
-  if (questToggles.trees) trees.update(headTmp.x, headTmp.y, headTmp.z)
+  if (questToggles.trees) {
+    trees.update(headTmp.x, headTmp.y, headTmp.z)
+    fitTrees.update(headTmp.x, headTmp.y, headTmp.z)
+  }
   spikes.lap('trees')
   if (questToggles.ferns) {
     ferns.update(headTmp.x, headTmp.y, headTmp.z)

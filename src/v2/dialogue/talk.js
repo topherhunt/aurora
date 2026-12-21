@@ -3,12 +3,13 @@
 import { mulberry32 } from '../../sim/mathx.js'
 import { hash32 } from '../../sim/score.js'
 import { TEMPERS, REGARD, band } from './temper.js'
-import { PEOPLE, PLACES, SETTING, whereabouts, way, fill } from './town.js'
 import * as M from './book/moments.js'
 import { LEADS, CAUGHT, GRUDGE } from './book/leads.js'
-import { TOPICS, ABOUT_TRADE, ABOUT_TEMPER, ABOUT_CHILD, SMALL } from './book/topics.js'
+import { TOPICS, ABOUT_TRADE, ABOUT_PARENT, ABOUT_TEMPER, ABOUT_CHILD, SMALL } from './book/topics.js'
 import { ITEMS, WARES, SHOP_SAY, DEAL, GIFT } from './book/goods.js'
+import { clipFor } from './book/clips.js'
 
+// A panel never holds more than MAX_LIST choices, its way back included.
 const MAX_CHOICES = 6, MAX_LIST = 8
 const cap = (s) => s[0].toUpperCase() + s.slice(1)
 const land = (map, temper) => map[temper] ?? map.any
@@ -18,14 +19,17 @@ const priceOf = (w) => coins(w.coins) + (w.bogiron ? ` and ${WORDS[w.bogiron]} l
 
 // --- what is remembered -------------------------------------------------------------------------------------------------------
 
-/** All that one player's talks leave behind. `knows` holds topic ids, and `@role` for people they have heard of. */
+/** All that one player's talks leave behind. `knows` holds topic ids, `@<id>` for people they have heard of and `fox@<id>` for the fox of that person's farm. */
 export const newMemory = () => ({ day: 1, coins: 60, carry: [], knows: ['striders', 'caves', 'yule'], people: {} })
 
-/** What `role` holds about the player. */
-export function person(mem, role) {
-  mem.people[role] ??= { regard: 0, met: false, used: [], leads: [], grudges: [], deeds: [], verse: null }
-  return mem.people[role]
+/** What person `id` holds about the player. */
+export function person(mem, id) {
+  mem.people[id] ??= { regard: 0, met: false, used: [], leads: [], grudges: [], deeds: [], verse: null }
+  return mem.people[id]
 }
+
+/** Every id `mem.knows` can hold among the people of `cast`. */
+export const everything = (cast) => [...Object.keys(TOPICS).filter((k) => k !== 'fox'), ...Object.keys(cast.foxes).map((id) => `fox@${id}`), ...Object.keys(cast.people).map((id) => `@${id}`)]
 
 /** A day passes: every dislike softens by one, and a dislike that is gone takes its grudges with it. */
 export function nextDay(mem) {
@@ -36,58 +40,85 @@ export function nextDay(mem) {
   }
 }
 
-/** Everything `role` can hold against you: the replies in the book that insult `temper`, on what they'd raise on any day, or when you first met. */
-export function insultsFor(role, temper) {
-  const from = Object.entries(LEADS).filter(([id, l]) => (l.who === null || l.who.includes(role)) && (!l.when || id === 'newcomer') && !l.friend).flatMap(([, l]) => l.replies)
-  return [...from, ...SMALL[role]].filter((r) => r.grudge && !/\{/.test(r.sorry) && land(r.land, temper) === -1)
+/** Small talk for person `id`: anyone's, their trade's, and a parent's about the child. */
+const smallFor = (cast, id) => [...SMALL.any, ...SMALL[cast.person(id).role], ...(id === cast.parent ? SMALL.parent : [])]
+
+// Leads that only a first meeting brings up.
+const FIRST_MET = new Set(['newcomer', 'visitor'])
+
+/** Everything person `id` can hold against you: the replies in the book that insult `temper`, on what they'd raise on any day, or when you first met. */
+export function insultsFor(cast, id, temper) {
+  const from = Object.entries(LEADS).filter(([k, l]) => raisedBy(cast, id, l) && (!l.when || FIRST_MET.has(k)) && !l.friend).flatMap(([, l]) => l.replies)
+  return [...from, ...smallFor(cast, id)].filter((r) => r.grudge && !/\{/.test(r.sorry + r.grudge) && land(r.land, temper) === -1)
 }
 
-/** Starts `role` off at `regard`, with a real reason behind a dislike. For the mock-up's pickers. */
-export function setRegard(mem, role, temper, regard, seed) {
-  const p = person(mem, role)
+/** Starts person `id` off at `regard`, with a real reason behind a dislike. For the mock-up's pickers. */
+export function setRegard(mem, cast, id, temper, regard, seed) {
+  const p = person(mem, id)
   p.regard = regard
   p.met = p.met || regard !== 0
   if (regard >= 0) { p.grudges = []; return }
   if (p.grudges.length) return
-  const all = insultsFor(role, temper)
+  const all = insultsFor(cast, id, temper)
   const r = all[hash32(seed, 77) % all.length]
   p.grudges.push({ text: r.grudge, gossip: r.gossip ?? null, sorry: r.sorry, day: 0 })
 }
 
 // --- where a person can be met --------------------------------------------------------------------------------------------------
 
-/** The kinds of place `role` can be met in. Nobody lives apart from the inn or the potion shop's counter. */
-export function placesFor(role) {
-  const p = PEOPLE[role]
-  if (p.away === 'road') return ['road', 'inn']
-  if (p.away === 'castle') return ['castle']
-  const atInn = p.at === 'inn'
-  return ['street', ...(atInn && !p.shop ? [] : ['work']), ...(atInn && p.shop ? [] : ['inn']), ...(['inn', 'potions'].includes(p.home) ? [] : ['home'])]
+/**
+ * The kinds of place person `id` can be met in: 'street', 'fire' (the square of an evening), 'work' (their counter, field or doorstep), 'inn' (one who lodges there), 'home' (you are inside their house),
+ * 'road' and 'castle'.
+ */
+export function placesFor(cast, id) {
+  if (cast.kind === 'castle') return ['castle']
+  const p = cast.person(id)
+  if (p.guest) return ['street', 'fire']
+  return ['street', 'fire', ...(p.lodger ? ['inn'] : p.at === 'square' ? [] : ['work']), ...(['inn', 'potions'].includes(p.home) ? [] : ['home']), ...(p.shop ? [] : ['road'])]
+}
+
+/** Whether person `id` is one who brings up `lead`. */
+const raisedBy = (cast, id, lead) => (lead.who === null || lead.who.some((r) => cast.is(id, r))) && !(lead.local && (cast.person(id).guest || cast.kind === 'castle'))
+
+/** The lines of `pool` that `at.speaker` can say now, as { id, text }: those that are true (`when`) and name only who and what is here. A temper with fewer than two of its own draws on `any` too. */
+function usable(ctx, pool, path, at) {
+  const of = (lines = [], key) => lines.map((l, i) => ({ id: `${path}${key && `.${key}`}.${i}`, text: l.say ?? l, when: l.when })).filter((l) => (!l.when || l.when(ctx)) && ctx.cast.can(l.text, at))
+  if (Array.isArray(pool)) return of(pool, '')
+  const own = of(pool[ctx.temper], ctx.temper)
+  return own.length < 2 ? [...own, ...of(pool.any, 'any')] : own
 }
 
 /** Leads `ctx.who` could raise now, unseen first; `strict` leaves out those already raised. */
 export function leadsFor(ctx, strict = true) {
-  const place = ctx.place === 'home' ? 'street' : ctx.place
+  // The fire is where they sit of an evening, as good as an inn; indoors with them is as good as the street.
+  const at = { street: ['street'], home: ['street'], fire: ['street', 'inn'] }[ctx.place] ?? [ctx.place]
   return Object.keys(LEADS).filter((id) => {
     const l = LEADS[id]
-    return (l.who === null || l.who.includes(ctx.who)) && (l.where === null || l.where.includes(place)) && (!l.when || l.when(ctx)) &&
-      (!l.friend || ctx.mem.regard >= REGARD.friend) && !(strict && ctx.mem.leads.includes(id))
+    return raisedBy(ctx.cast, ctx.who, l) && (l.where === null || l.where.some((w) => at.includes(w))) && (!l.when || l.when(ctx)) &&
+      (!l.friend || ctx.mem.regard >= REGARD.friend) && !(strict && ctx.mem.leads.includes(id)) &&
+      usable(ctx, l.say, '', { speaker: ctx.who, from: ctx.from, more: { ...ctx.more, ...l.with?.(ctx) } }).length > 0
   })
 }
 
 // --- a talk -----------------------------------------------------------------------------------------------------------------------
 
+/** Where a scene on the road is set when it does not say, metres east and south of the town. */
+const ROAD = { x: 120, z: -500 }
+
 /**
- * `scene`: { who, temper?, start: 'them' | 'you', place, hour, weather, sword, hurt, world: { tree, missing, dragon, strider, trespass }, lead?: a LEADS id, overheard?: 'you' | 'other', seed }.
- * `log` holds { who: 'them' | 'you' | 'stage' | 'learn', text, id?, note? }: `id` names the line in the book and `note` says why it was said, which only the mock-up shows.
+ * `cast` (cast.js) is who and what is really here. `scene`: { who: a person's id, temper?, start: 'them' | 'you', place: one of placesFor's, at?: { x, z } where they stand, hour, weather, sword, hurt,
+ * world: { tree, missing, dragon, strider, trespass, and of a castle wards (talk/castle.js wardTier), unlocked (its dungeon) }, lead?: a LEADS id, overheard?: 'you' | 'other', seed }.
+ * `log` holds { who: 'them' | 'you' | 'stage' | 'learn', text, id?, note?, clip? }: `id` names the line in the book, `clip` is the voice moment it is said with (null: silent), and `note` says why it was said, which only the mock-up shows.
  * `over` is null, or how it ended: 'bye' | 'left' (had to go) | 'walked' (insulted) | 'thrown' (out of the house) | 'shut' | 'avoid'.
  */
 export class Talk {
-  constructor(scene, mem) {
+  constructor(scene, mem, cast) {
     this.scene = scene
     this.mem = mem
+    this.cast = cast
     this.who = scene.who
-    this.p = PEOPLE[scene.who]
+    this.p = cast.person(scene.who)
+    this.role = this.p.role
     this.temper = scene.temper ?? this.p.temper
     this.me = person(mem, scene.who)
     this.rand = mulberry32(hash32(scene.seed, mem.day, this.me.used.length))
@@ -102,8 +133,8 @@ export class Talk {
     this.lead = null
     // A shopkeeper in their own shop serves anyone, so they never walk off and never refuse a sale.
     this.counter = this.p.shop === true && scene.place === 'work'
-    this.hereId = scene.place === 'work' ? this.p.at : scene.place === 'home' ? this.p.home : typeof SETTING[scene.place] === 'string' ? SETTING[scene.place] : null
-    this.from = this.hereId ? PLACES[this.hereId] : SETTING[scene.place]
+    this.hereId = scene.at ? cast.placeAt(scene.at) : { work: this.p.at, home: this.p.home, inn: 'inn', castle: 'castle', road: null }[scene.place] ?? (scene.place === 'road' ? null : 'square')
+    this.from = scene.at ?? (this.hereId ? cast.places[this.hereId] : { x: cast.places.square.x + ROAD.x, z: cast.places.square.z + ROAD.z })
     const { he, him, his } = this.p.p
     this.more = { self: this.p.name, 'self.trade': this.p.trade, 'self.he': he, 'self.him': him, 'self.his': his }
     this.begin()
@@ -111,7 +142,7 @@ export class Talk {
 
   get ctx() {
     const { who, temper, me } = this, { place, hour, weather, hurt, world } = this.scene
-    return { who, temper, place, hour, weather, hurt, world, carry: this.mem.carry, mem: me }
+    return { cast: this.cast, who, temper, place, from: this.from, more: this.more, hour, weather, hurt, world, carry: this.mem.carry, mem: me }
   }
   get shopOnly() { return this.counter && this.me.regard <= REGARD.shut }
 
@@ -123,29 +154,22 @@ export class Talk {
     for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(this.rand() * (i + 1)); [a[i], a[j]] = [a[j], a[i]] }
     return a
   }
-  /** Whether a line would have them say their own name as if it were another's. */
-  namesSelf(text, more) { return [...text.matchAll(/\{([a-z]+)[.}]/g)].some(([, k]) => (more[`role:${k}`] ?? k) === this.who && !(k in more) && !(k === 'inn' && /\{inn\.(way|dir|place)/.test(text))) }
+  /** Whether they have anything to say from `pool`. */
+  says(pool, more = {}) { return usable(this.ctx, pool, '', { speaker: this.who, from: this.from, more: { ...this.more, ...more } }).length > 0 }
 
-  /**
-   * A line of `pool`, the ones they've said least recently first. A pool is an array, or arrays by temper beside an `any`, which
-   * a temper with fewer than two lines of its own also draws from, so nobody has only one thing to say.
-   */
+  /** A line of `pool` (an array, or arrays by temper beside an `any`), the ones they've said least recently first. */
   pick(pool, path, more) {
-    const usable = (lines = [], key) => lines.map((l, i) => ({ id: `${path}${key && `.${key}`}.${i}`, text: l.say ?? l, when: l.when })).filter((l) => (!l.when || l.when(this.ctx)) && !this.namesSelf(l.text, more))
-    const ok = Array.isArray(pool) ? usable(pool, '') : usable(pool[this.temper], this.temper)
-    if (!Array.isArray(pool) && ok.length < 2) ok.push(...usable(pool.any, 'any'))
-    if (ok.length) {
-      let fresh = ok.filter((l) => !this.me.used.includes(l.id))
-      if (!fresh.length) {
-        const last = this.me.used.filter((id) => ok.some((l) => l.id === id)).at(-1)
-        this.me.used = this.me.used.filter((id) => !ok.some((l) => l.id === id))
-        fresh = ok.length > 1 ? ok.filter((l) => l.id !== last) : ok
-      }
-      const l = fresh[Math.floor(this.rand() * fresh.length)]
-      this.me.used.push(l.id)
-      return l
+    const ok = usable(this.ctx, pool, path, { speaker: this.who, from: this.from, more })
+    if (!ok.length) throw new Error(`dialogue: nothing for ${this.role} (${this.temper}) of ${this.cast.name} to say at ${path}`)
+    let fresh = ok.filter((l) => !this.me.used.includes(l.id))
+    if (!fresh.length) {
+      const last = this.me.used.filter((id) => ok.some((l) => l.id === id)).at(-1)
+      this.me.used = this.me.used.filter((id) => !ok.some((l) => l.id === id))
+      fresh = ok.length > 1 ? ok.filter((l) => l.id !== last) : ok
     }
-    throw new Error(`dialogue: nothing for ${this.who} (${this.temper}) to say at ${path}`)
+    const l = fresh[Math.floor(this.rand() * fresh.length)]
+    this.me.used.push(l.id)
+    return l
   }
 
   /** They say a line; what it names, you can ask about from then on. */
@@ -153,9 +177,9 @@ export class Talk {
     const all = { ...this.more, ...more }
     const l = this.pick(pool, path, all)
     const heard = new Set()
-    const text = fill(l.text, { speaker: this.who, from: this.from, more: all, heard })
-    this.log.push({ who: 'them', id: l.id, text, note })
-    learn(this.mem, text, heard, this.log)
+    const text = this.cast.fill(l.text, { speaker: this.who, from: this.from, more: all, heard })
+    this.log.push({ who: 'them', id: l.id, text, note, clip: clipFor(l.id, text, this.temper) })
+    learn(this.mem, this.cast, text, heard, this.log)
     return text
   }
   you(text, id = null) { this.log.push({ who: 'you', id, text }) }
@@ -176,7 +200,7 @@ export class Talk {
     const { me, scene } = this
     const { name } = this.p
     const met = me.met
-    const missing = this.who === 'parent' && scene.world.missing
+    const missing = this.who === this.cast.parent && scene.world.missing
     if (scene.sword) {
       this.stage(`You are holding your sword.`)
       this.them(M.SWORD, 'SWORD', 'Your sword is drawn.')
@@ -235,10 +259,7 @@ export class Talk {
   raise(id, lead, more = {}) {
     this.lead = { id, lead }
     if (LEADS[id]) this.me.leads.push(id)
-    for (const [slot, options] of Object.entries(lead.slots ?? {})) {
-      const [said, small, wrong] = options[Math.floor(this.rand() * options.length)]
-      Object.assign(this.more, { [slot]: said, [`${slot}Small`]: small, [`${slot}Right`]: said, [`${slot}Wrong`]: wrong })
-    }
+    Object.assign(this.more, lead.with?.(this.ctx))
     if (this.scene.start === 'them' && id !== 'caught') this.stage(`${this.p.name} comes up to you.`)
     const said = this.them(lead.say, `${id}.say`, `${lead.title}. In the game: ${lead.real.file}, ${lead.real.what}.${lead.real.build ? ` Needs building: ${lead.real.build}.` : ''}`, more)
     this.show(this.replies(lead, said).map((r) => ({ id: r.id, text: this.mine(r.say), hint: this.hint(r.land), run: () => this.reply(r, id, more) })))
@@ -246,11 +267,16 @@ export class Talk {
 
   /** Up to four replies, always one that is safe with this temper and one that is not, when the book has them. */
   replies(lead, said) {
-    const all = this.shuffle(lead.replies.filter((r) => !r.notFor?.includes(this.who) && (!r.needs || said.includes(r.needs))))
+    const all = this.shuffle(lead.replies.filter((r) => !r.notFor?.includes(this.role) && (!r.needs || said.includes(r.needs)) && this.fits(r)))
     const must = [all.find((r) => land(r.land, this.temper) >= 0), all.find((r) => land(r.land, this.temper) < 0)].filter(Boolean)
     return this.shuffle([...must, ...all.filter((r) => !must.includes(r))].slice(0, 4))
   }
-  mine(text) { return fill(text, { speaker: null, from: this.from, more: this.more }) }
+  /** Whether a reply or a question can be put here: its own words, and what it would be answered with. */
+  fits(r) {
+    const l = r.land ? land(r.land, this.temper) : 0, mine = { speaker: null, from: this.from, more: this.more }
+    return this.cast.can(r.ask ?? r.say, mine) && (r.sorry === true || this.says(l > 0 ? r.good ?? r.say : l < 0 ? r.bad : r.flat ?? r.say)) && (l >= 0 || !r.sorry || r.sorry === true || this.cast.can(r.sorry, mine))
+  }
+  mine(text) { return this.cast.fill(text, { speaker: null, from: this.from, more: this.more }) }
   hint(map) { return ['insults', 'neither', 'pleases'][land(map, this.temper) + 1] }
 
   reply(r, path, more = {}) {
@@ -335,14 +361,14 @@ export class Talk {
     const { me, mem } = this
     const open = (f, i, a) => !this.asked.has(f.id) && a.findIndex((x) => x.id === f.id) === i
     const back = { id: 'bye', text: 'Goodbye.', run: () => this.goodbye() }
-    const shop = WARES[this.who] && this.counter ? [{ id: 'shop', text: 'What do you sell?', run: () => { this.you('What do you sell?'); this.shop() } }] : []
+    const shop = WARES[this.role] && this.counter ? [{ id: 'shop', text: 'What do you sell?', run: () => { this.you('What do you sell?'); this.shop() } }] : []
     const give = mem.carry.length ? [{ id: 'give', text: this.shopOnly ? 'I have something to sell.' : 'I have something for you...', run: () => this.giveMenu() }] : []
     if (this.shopOnly) return this.show([...shop, ...give, back])
     const sorry = me.regard < 0 && !this.asked.has('apology') && me.grudges.length ? [{ id: 'apology', text: 'I owe you an apology.', run: () => this.showSorry() }] : []
     const menus = [{ id: 'where', text: 'Where is...', run: () => this.whereMenu() }, { id: 'about', text: 'Tell me about...', run: () => this.aboutMenu() }]
     const room = Math.min(2, MAX_CHOICES - 1 - menus.length - shop.length - give.length - sorry.length)
     // Small talk fills what the follow-ups leave, one that would please them first in line, so you can always choose to be nice.
-    const queue = this.queue.filter(open).slice(0, room), small = this.shuffle(SMALL[this.who].filter((f) => !f.when || f.when(this.scene.world)).filter(open))
+    const queue = this.queue.filter(open).filter((f) => this.fits(f)).slice(0, room), small = this.shuffle(smallFor(this.cast, this.who).filter((f) => (!f.when || f.when(this.ctx)) && this.fits(f)).filter(open))
     small.sort((a, b) => (land(b.land, this.temper) > 0) - (land(a.land, this.temper) > 0))
     const follow = [...queue, ...this.shuffle(small.slice(0, room - queue.length))]
       .map((f) => ({ id: `ask-${f.id}`, text: this.mine(f.ask), hint: f.land && this.hint(f.land), run: () => this.followUp(f) }))
@@ -351,7 +377,7 @@ export class Talk {
 
   followUp(f) {
     this.asked.add(f.id)
-    const path = this.lead?.lead.follow?.[f.id] ? `${this.lead.id}.follow` : `SMALL.${this.who}`
+    const path = this.lead?.lead.follow?.[f.id] ? `${this.lead.id}.follow` : `SMALL.${this.role}`
     const l = f.land ? land(f.land, this.temper) : 0
     if (l < 0) { this.you(this.mine(f.ask), `${path}.${f.id}`); return this.insult(f, path, {}) }
     this.you(this.mine(f.ask), `${path}.${f.id}`)
@@ -385,7 +411,7 @@ export class Talk {
 
   /** A list too long for one screen, with the way back always on it. */
   list(items, page = 0) {
-    const n = items.length > MAX_LIST ? MAX_LIST - 1 : MAX_LIST
+    const n = items.length > MAX_LIST - 1 ? MAX_LIST - 2 : MAX_LIST - 1
     const at = items.slice(page * n, (page + 1) * n)
     const next = items.length > n ? [{ id: 'more', text: 'Something else...', run: () => this.list(items, (page + 1) * n < items.length ? page + 1 : 0) }] : []
     this.show([...at, ...next, { id: 'back', text: 'Never mind.', run: () => this.floor() }])
@@ -403,36 +429,41 @@ export class Talk {
   // --- where is... ---
 
   whereMenu() {
-    const places = ['smithy', 'potions', 'inn', 'farm', 'cave', 'castle', 'next'].filter((id) => id !== this.hereId)
-    const people = this.mem.knows.filter((k) => k[0] === '@' && k.slice(1) !== this.who).map((k) => k.slice(1))
+    const places = ['smithy', 'potions', 'inn', 'farm', 'cave', 'castle', 'next'].filter((id) => this.cast.places[id] && id !== this.hereId)
+    const people = this.known('@').filter((id) => id !== this.who)
     this.list([
-      ...people.map((r) => ({ id: `who-${r}`, text: `${PEOPLE[r].name}?`, run: () => this.wherePerson(r) })),
-      ...places.map((id) => ({ id: `place-${id}`, text: `${cap(PLACES[id].name)}?`, run: () => this.wherePlace(id) })),
+      ...people.map((id) => ({ id: `who-${id}`, text: `${this.cast.person(id).name}?`, run: () => this.wherePerson(id) })),
+      ...places.map((id) => ({ id: `place-${id}`, text: `${cap(this.cast.places[id].name)}?`, run: () => this.wherePlace(id) })),
     ].filter((o) => !this.asked.has(o.id)))
   }
+  /** Whom of this cast you have heard of (`kind` '@'), or whose foxes ('fox@'), newest first. */
+  known(kind) { return this.mem.knows.filter((k) => k.startsWith(kind) && this.cast.people[k.slice(kind.length)]).map((k) => k.slice(kind.length)).reverse() }
   wherePlace(id) {
-    const { name, look } = PLACES[id], { text } = way(this.from, id)
+    const { name, look } = this.cast.places[id], { text } = this.cast.way(this.from, this.cast.places[id])
     this.asked.add(`place-${id}`)
     this.you(`Where is ${name}?`, `where.${id}`)
     if (this.refuses()) return
     this.them(M.WHERE.place, 'WHERE.place', 'Worked out from the map.', { What: cap(name), what: name, way: text, Way: cap(text), look, Look: cap(look) })
     this.answered()
   }
-  wherePerson(role) {
-    const { name, p, away, home } = PEOPLE[role]
-    this.asked.add(`who-${role}`)
-    this.you(`Where is ${name}?`, `where.${role}`)
-    const lost = role === 'child' && this.scene.world.missing
+  wherePerson(id) {
+    const { cast } = this, { name, p, home } = cast.person(id)
+    this.asked.add(`who-${id}`)
+    this.you(`Where is ${name}?`, `where.${id}`)
+    const lost = id === cast.child && this.scene.world.missing
     if (!lost && this.refuses()) return
-    const id = away === 'castle' ? 'castle' : whereabouts(role, this.scene.hour)
-    const more = { Who: name, who: name, him: p.him, He: cap(p.he) }
-    if (lost) this.them(this.who === 'parent' ? M.WHERE.lost.parent : M.WHERE.lost.any, `WHERE.lost.${this.who === 'parent' ? 'parent' : 'any'}`, 'He is really gone, and really in the cave.', more)
-    else if (id === null) this.them(M.WHERE.road, 'WHERE.road', 'He is on the road, not in town.', more)
-    else if (id === this.hereId) this.them(M.WHERE.here, 'WHERE.here', `${name} is here at this hour.`, more)
+    const more = { 'role:who': id, Who: name }, at = lost ? null : cast.locate(id, this.scene.hour)
+    if (lost) this.them(this.who === cast.parent ? M.WHERE.lost.parent : M.WHERE.lost.any, `WHERE.lost.${this.who === cast.parent ? 'parent' : 'any'}`, `${cap(p.he)} is really gone, and really there.`, more)
+    else if (at === null) this.them(M.WHERE.road, 'WHERE.road', `${name} is not in town.`, more)
+    else if ((at.id !== null && at.id === this.hereId) || Math.hypot(at.x - this.from.x, at.z - this.from.z) < 12) this.them(M.WHERE.here, 'WHERE.here', `${name} is here at this hour.`, more)
     else {
-      // Nobody says "Halvard's house" of the man's own home, or of their own.
-      const at = PLACES[id].of === this.who ? 'my house' : id === home && PLACES[id].of === role ? 'home' : PLACES[id].name, { text } = way(this.from, id)
-      this.them(M.WHERE.person, 'WHERE.person', `Where ${name} really is at this hour.`, { ...more, at, At: cap(at), way: text, Way: cap(text) })
+      const { text } = cast.way(this.from, at), way = { way: text, Way: cap(text) }
+      if (at.id === null) this.them(M.WHERE.out, 'WHERE.out', `Where ${name} really is.`, { ...more, ...way })
+      else {
+        // Nobody says "Halvard's house" of the man's own home, or of their own.
+        const { of, name: place } = cast.places[at.id], said = of === this.who ? 'my house' : at.id === home && of === id ? 'home' : place
+        this.them(M.WHERE.person, 'WHERE.person', `Where ${name} really is at this hour.`, { ...more, ...way, at: said, At: cap(said) })
+      }
     }
     this.answered()
   }
@@ -440,39 +471,46 @@ export class Talk {
   // --- tell me about... ---
 
   aboutMenu() {
-    const known = this.mem.knows.filter((k) => k !== `@${this.who}`).reverse()
-    this.list(known.map((k) => k[0] === '@' ? { id: `about-${k}`, text: `${PEOPLE[k.slice(1)].name}`, run: () => this.aboutPerson(k.slice(1)) } : { id: `about-${k}`, text: cap(TOPICS[k].ask), run: () => this.aboutTopic(k) })
-      .filter((o) => !this.asked.has(o.id)))
+    const topics = this.mem.knows.filter((k) => TOPICS[k]).reverse()
+    this.list([
+      ...this.known('@').filter((id) => id !== this.who).map((id) => ({ id: `about-@${id}`, text: this.cast.person(id).name, run: () => this.aboutPerson(id) })),
+      ...this.known('fox@').map((id) => ({ id: `about-fox@${id}`, text: `${this.cast.foxes[id].name} the fox`, run: () => this.aboutTopic('fox', id) })),
+      ...topics.map((k) => ({ id: `about-${k}`, text: cap(TOPICS[k].ask), run: () => this.aboutTopic(k) })),
+    ].filter((o) => !this.asked.has(o.id)))
   }
-  aboutTopic(k) {
-    const t = TOPICS[k]
-    this.asked.add(`about-${k}`)
-    this.you(`Tell me about ${t.ask}.`, `about.${k}`)
+  /** `owner`, for the fox topic, is whose farm it comes to. */
+  aboutTopic(k, owner = null) {
+    const t = TOPICS[k], { cast } = this, fox = cast.foxes[owner], key = owner === null ? k : `${k}@${owner}`
+    const more = owner === null ? {} : { 'role:owner': owner, fox: fox.name, mark: fox.mark, markSmall: fox.small }
+    this.asked.add(`about-${key}`)
+    this.you(`Tell me about ${owner === null ? t.ask : `${fox.name} the fox`}.`, `about.${k}`)
     if (this.refuses()) return
     const source = `In the game: ${t.real.file}, ${t.real.what}.${t.real.build ? ` Needs building: ${t.real.build}.` : ''}`
-    if (this.who === 'parent' && this.scene.world.missing && k !== 'caves') { this.them(M.WORRIED, 'WORRIED', 'His boy is missing.'); return this.answered() }
-    if (t.who && !t.who.includes(this.who)) this.them(M.DUNNO, 'DUNNO', `Outside a ${this.p.trade}'s knowledge, so they name someone who does know.`, { expert: PEOPLE[t.expert].name, 'role:expert': t.expert })
-    else if (t.trust && this.me.regard < REGARD.trust) this.them(M.UNTRUSTED, 'UNTRUSTED', `Told only at regard ${REGARD.trust} or better.`)
-    else if (t.self?.role === this.who) this.them(t.self.any, `about.${k}.self`, source)
-    else if (t.byWorld) { const w = t.byWorld(this.scene.world); this.them(t.say[w], `about.${k}.say.${w}`, source) } else this.them(t.say, `about.${k}.say`, source)
-    this.meets(t)
+    if (this.who === cast.parent && this.scene.world.missing) { this.them(M.WORRIED, 'WORRIED', 'Their child is missing.'); return this.answered() }
+    if (cast.kind === 'castle' && t.castle) this.them(t.castle, `about.${k}.castle`, source)
+    else if (t.who && !t.who.some((r) => cast.is(this.who, r))) {
+      const expert = [t.expert, ...t.who].map((r) => cast.who(r)).find((id) => id !== null && id !== this.who) ?? null
+      if (expert === null) this.them(M.NOBODY, 'NOBODY', `Nobody in ${cast.name} knows.`)
+      else {
+        this.them(M.DUNNO, 'DUNNO', `Outside a ${this.p.trade}'s knowledge, so they name someone who does know.`, { 'role:expert': expert })
+      }
+    } else if (t.trust && this.me.regard < REGARD.trust) this.them(M.UNTRUSTED, 'UNTRUSTED', `Told only at regard ${REGARD.trust} or better.`)
+    else if (owner === this.who) this.them(t.self, `about.${k}.self`, source, more)
+    else if (t.byWorld) { const w = t.byWorld(this.scene.world); this.them(t.say[w], `about.${k}.say.${w}`, source) } else this.them(t.say, `about.${k}.say`, source, more)
     this.answered()
   }
-  /** Being sent to an expert makes the expert someone you know of. */
-  meets(t) {
-    if (t.who && !t.who.includes(this.who)) learn(this.mem, '', new Set([t.expert]), this.log)
-  }
-  aboutPerson(role) {
-    const { name, temper } = PEOPLE[role]
-    this.asked.add(`about-@${role}`)
+  aboutPerson(id) {
+    const { cast } = this, { name, temper, role, p } = cast.person(id)
+    this.asked.add(`about-@${id}`)
     this.you(`Tell me about ${name}.`, `about.${role}`)
     if (this.refuses()) return
-    const who = { 'role:who': role }
+    const who = { 'role:who': id }
     if (role === 'child') {
-      const how = !this.scene.world.missing ? 'home' : this.who === 'parent' ? 'own' : 'missing'
-      this.them(ABOUT_CHILD[how], `ABOUT_CHILD.${how}`, how === 'home' ? 'He is in town.' : 'He is really gone.', who)
+      const how = id !== cast.child || !this.scene.world.missing ? 'home' : this.who === cast.parent ? 'own' : 'missing'
+      this.them(ABOUT_CHILD[how], `ABOUT_CHILD.${how}`, how === 'home' ? `${cap(p.he)} is in town.` : `${cap(p.he)} is really gone.`, who)
     } else {
       this.them(ABOUT_TRADE[role], `ABOUT_TRADE.${role}`, 'What they really do.', who)
+      if (id === cast.parent) this.them(ABOUT_PARENT, 'ABOUT_PARENT', 'Whose boy he is.', who)
       this.them(ABOUT_TEMPER[temper], `ABOUT_TEMPER.${temper}`, `True, and useful: ${name} is ${temper}.`, who)
     }
     this.answered()
@@ -482,7 +520,7 @@ export class Talk {
 
   giveMenu() {
     const { carry } = this.mem
-    const buys = (i) => ITEMS[i].buyers?.includes(this.who)
+    const buys = (i) => ITEMS[i].buyers?.includes(this.role)
     const items = [...new Set(carry)].filter((i) => !this.shopOnly || buys(i))
     this.list(items.map((i) => ({ id: `give-${i}`, text: cap(ITEMS[i].name) + (carry.filter((x) => x === i).length > 1 ? ` (you have ${carry.filter((x) => x === i).length})` : ''), run: () => this.hand(i) })))
   }
@@ -490,9 +528,9 @@ export class Talk {
   hand(i) {
     const it = ITEMS[i]
     this.stage(`You hold out ${it.name}.`)
-    if (!it.buyers?.includes(this.who)) return this.gift(i)
+    if (!it.buyers?.includes(this.role)) return this.gift(i)
     const price = { price: coins(it.price), Price: cap(coins(it.price)) }
-    const inShop = !WARES[this.who] || this.counter
+    const inShop = !WARES[this.role] || this.counter
     if (inShop) this.them(this.me.regard < 0 ? DEAL.rude : DEAL.offer, this.me.regard < 0 ? 'DEAL.rude' : 'DEAL.offer', `The game's price. ${cap(this.p.trade)}s buy these.`, price)
     else this.them(DEAL.later, 'DEAL.later', 'Buys only in their own shop.', price)
     const say = (k, run) => ({ id: k, text: DEAL.replies[k], run: () => { this.you(DEAL.replies[k], `DEAL.${k}`); run() } })
@@ -505,7 +543,7 @@ export class Talk {
   gift(i) {
     const { worth } = ITEMS[i], { me } = this
     const things = GIFT.things[i]
-    const role = things?.[this.who]
+    const role = things?.[this.role]
     const welcome = worth === 'odd' ? (i === 'spider' ? Boolean(things[this.temper]) : Boolean(role)) : true
     this.drop(i)
     const by = !welcome ? 0 : worth === 'rare' ? REGARD.rare : REGARD.common
@@ -513,10 +551,10 @@ export class Talk {
     const cold = me.regard < 0
     const note = !welcome ? 'Not a gift anyone wants. No harm done.' : this.move(by, worth === 'rare' ? 'A rare gift.' : 'A small gift.')
     if (welcome) this.gifts++
-    if (worth === 'odd') this.them(role ?? things, role ? `GIFT.${i}.${this.who}` : `GIFT.${i}`, note)
+    if (worth === 'odd') this.them(role ?? things, role ? `GIFT.${i}.${this.role}` : `GIFT.${i}`, note)
     else if (again) this.them(GIFT.again, 'GIFT.again', note)
     else if (cold) this.them(GIFT.cold, 'GIFT.cold', note)
-    else if (role || things?.[this.temper] || things?.any) this.them(role ?? things, role ? `GIFT.${i}.${this.who}` : `GIFT.${i}`, note)
+    else if (role || things?.[this.temper] || things?.any) this.them(role ?? things, role ? `GIFT.${i}.${this.role}` : `GIFT.${i}`, note)
     else this.them(GIFT[worth], `GIFT.${worth}`, note)
     this.floor()
   }
@@ -527,7 +565,7 @@ export class Talk {
     const rude = this.me.regard < 0
     this.them(rude ? SHOP_SAY.offerRude : SHOP_SAY.offer, rude ? 'SHOP.offerRude' : 'SHOP.offer', `You have ${this.mem.coins} coins. They serve you whatever they think of you.`)
     this.show([
-      ...WARES[this.who].map((w) => ({ id: `buy-${w.id}`, text: w.ask, run: () => this.price(w, rude) })),
+      ...WARES[this.role].map((w) => ({ id: `buy-${w.id}`, text: w.ask, run: () => this.price(w, rude) })),
       { id: 'nothing', text: 'Nothing today.', run: () => { this.you('Nothing today.'); this.them(SHOP_SAY.nothing, 'SHOP.nothing'); this.floor() } },
     ])
   }
@@ -558,9 +596,13 @@ export class Talk {
   }
 }
 
-/** Adds what a said `text` names to what the player can ask about, and notes it in `log`. `heard` holds the roles named. */
-export function learn(mem, text, heard, log) {
-  const found = [...[...heard].map((r) => [`@${r}`, PEOPLE[r].name]), ...Object.entries(TOPICS).filter(([, t]) => t.words.test(text)).map(([k, t]) => [k, t.ask])]
+/** Adds what a said `text` names to what the player can ask about, and notes it in `log`. `heard` holds the ids of the people named. */
+export function learn(mem, cast, text, heard, log) {
+  const found = [
+    ...[...heard].map((id) => [`@${id}`, cast.person(id).name]),
+    ...Object.entries(cast.foxes).filter(([, f]) => new RegExp(`\\b${f.name}\\b`).test(text)).map(([id, f]) => [`fox@${id}`, `${f.name} the fox`]),
+    ...Object.entries(TOPICS).filter(([, t]) => t.words?.test(text)).map(([k, t]) => [k, t.ask]),
+  ]
   for (const [k, name] of found) {
     if (mem.knows.includes(k)) continue
     mem.knows.push(k)

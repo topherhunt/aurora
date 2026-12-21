@@ -25,6 +25,7 @@ main { width: 100%; max-width: 760px; margin: 0 auto; padding: 16px 16px 60px; f
 .line .note { display: none; margin-top: 3px; font-size: 13px; color: #9fb7d9; }
 .show-curtain .line .note { display: block; }
 .line .say-so { position: absolute; top: 2px; right: 0; padding: 2px 7px; opacity: 0.35; }
+.line .qa-play { right: 34px; }
 .line:hover .say-so, .line .say-so:focus { opacity: 1; }
 .line.commented .said { border-color: var(--hi); }
 .comment-box { margin: 6px 0 12px; }

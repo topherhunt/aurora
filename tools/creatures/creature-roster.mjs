@@ -130,6 +130,18 @@ const ANIMALS = [
       'gathered in against the back, well clear of the legs',
   },
   {
+    id: 'azure-dragon',
+    label: 'Azure Dragon',
+    rigType: 'quadruped',
+    sizeM: 9,
+    texPx: TEX_PX_MAX,
+    description:
+      'a slim four-legged dragon with a long neck and four strong walking legs, all four feet planted flat, plus one pair of very large ' +
+      'membrane wings growing from the shoulder blades and held open. A long wedge-shaped reptilian snout with slit nostrils at its tip, ' +
+      'heavy brow ridges, small amber eyes and two long smooth charcoal horns sweeping back from the skull. Deep sapphire blue scales, ' +
+      'teal wing membranes, a pale cream belly, charcoal claws, and a long tail ending in a broad leaf-shaped fin',
+  },
+  {
     id: 'fjord-raven',
     label: 'Fjord Raven',
     rigType: 'avian',

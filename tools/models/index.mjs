@@ -1,5 +1,5 @@
 // The model viewer's index (models.html): every shipped model file -- public/creatures, public/gen-props and its items, and the unused
-// public/props library -- with what the page needs to list, filter and open it. A model's grid still is drawn once by the page and kept in
+// public/props library -- plus each creature previewed before it ships (PREVIEW), with what the page needs to list, filter and open it. A model's grid still is drawn once by the page and kept in
 // tmp/model-thumbs/, named by a key of the files it reads, so a re-ship draws it again.
 import crypto from 'node:crypto'
 import fs from 'node:fs'
@@ -29,6 +29,8 @@ const CARDS = {
 const CLIPS_UNPLAYED = { 'birch-spider': 'spiders.js swings its legs in the vertex shader (bakeLegs) and never plays these clips.' }
 // Where a model's generation work dir lives: its `state.json` names the picked mesh, kept in `meshes/` as generated (before any remesh).
 const WORK = { creatures: 'tools/creatures/work', 'gen-props': 'tools/props/gen/work', items: 'tools/props/gen/work' }
+// A creature not shipped yet shows from its work dir: `preview/lod<N>.glb`, a tier a file, facing +X. Once public/creatures has it, that is what shows.
+const PREVIEW = /^lod(\d+)\.glb$/
 const GEN_PROP_KIND = { 'house-leafkin': 'building', 'bridge-stone': 'building', carrot: 'flora' }
 const LIBRARY_FLORA = /tree|gen_|bush|grass|fern|horsetail/
 
@@ -105,6 +107,18 @@ export function modelIndex(root) {
   }
   const roster = new Map(CREATURES.map((c) => [c.id, c]))
   scan('public/creatures', 'creatures', (id) => ({ kind: NPCS.has(id) ? 'npc' : 'creature', name: roster.get(id)?.label ?? titleCase(id) }))
+  for (const { id, label } of CREATURES) {
+    const dir = path.join(WORK.creatures, id, 'preview')
+    if (out.some((m) => m.id === id) || !fs.existsSync(path.join(root, dir))) continue
+    const [base, ...rungs] = fs.readdirSync(path.join(root, dir)).map((f) => f.match(PREVIEW)).filter(Boolean)
+      .map(([f, n]) => ({ n: Number(n), glb: `/__models/preview/${id}/${f}` })).sort((a, b) => a.n - b.n)
+    if (base?.n !== 0) throw new Error(`models: ${dir} has no lod0.glb`)
+    out.push({
+      id, set: 'preview', file: `${dir}/lod0.glb`, glb: base.glb, rungs, clips: [], plan: null, puppet: false, clipsNote: null,
+      orig: origFile(root, 'creatures', id) && `/__models/orig/creatures/${id}.glb`,
+      unused: true, layers: null, card: null, images: [], kind: 'creature', name: label,
+    })
+  }
   scan('public/gen-props', 'gen-props', (id) => ({ kind: GEN_PROP_KIND[id] ?? 'prop', name: titleCase(id) }))
   scan('public/gen-props/items', 'items', (id) => ({ kind: 'prop', name: titleCase(id) }))
   const library = new Map(JSON.parse(fs.readFileSync(path.join(root, 'public/props/manifest.json'), 'utf8')).assets.map((a) => [a.id, a]))
@@ -146,7 +160,7 @@ export function modelIndex(root) {
   return out
 }
 
-/** Dev server: GET /__models is { models, batches }; GET /__models/thumb/<id>@<key>.webp a kept still; POST /__models/thumb?id=&key= keeps one. */
+/** Dev server: GET /__models is { models, batches }; GET /__models/thumb/<id>@<key>.webp a kept still; GET /__models/preview/<id>/lod<N>.glb a preview's tier; POST /__models/thumb?id=&key= keeps one. */
 export function modelsPlugin() {
   return {
     name: 'aurora:models-index',
@@ -169,6 +183,12 @@ export function modelsPlugin() {
             if (!file) throw new Error(`models: no original at ${at.pathname}`)
             res.setHeader('content-type', 'model/gltf-binary')
             return res.end(fs.readFileSync(path.join(root, file)))
+          }
+          if (at.pathname.startsWith('/preview/')) {
+            const m = at.pathname.match(/^\/preview\/([a-z0-9-]+)\/(lod\d+\.glb)$/)
+            if (!m) throw new Error(`models: no preview at ${at.pathname}`)
+            res.setHeader('content-type', 'model/gltf-binary')
+            return res.end(fs.readFileSync(path.join(root, WORK.creatures, m[1], 'preview', m[2])))
           }
           if (at.pathname === '/thumb' && req.method === 'POST') {
             const chunks = []

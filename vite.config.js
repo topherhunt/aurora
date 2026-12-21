@@ -359,6 +359,29 @@ function dialogueComments() {
   }
 }
 
+// The people of every town and castle, for /talk-lab: worked out from the shipped island in a process of its own (about 5 s), and again once the code that decides them changes.
+function dialogueCasts() {
+  return {
+    name: 'aurora:dialogue-casts',
+    apply: 'serve',
+    configureServer(server) {
+      const { root } = server.config
+      const from = ['scripts/dialogue-casts.mjs', 'scripts/lib/casts.mjs', 'src/v2/dialogue/cast.js', 'src/v2/talk/mind.js', 'src/v2/talk/world.js', 'src/v2/talk/castle.js', 'src/v2/render/castle-folk.js'].map((f) => resolve(root, f))
+      let made = null, at = 0
+      server.middlewares.use('/__dialogue-casts', (req, res) => {
+        const newest = Math.max(...from.map((f) => statSync(f).mtimeMs))
+        if (made === null || newest > at) {
+          at = newest
+          made = new Promise((ok, no) => execFile(process.execPath, [from[0]], { cwd: root, maxBuffer: 16 << 20 }, (e, out, err) => (e ? no(new Error(err || e.message)) : ok(out))))
+          made.catch(() => { made = null })
+        }
+        res.setHeader('content-type', 'application/json')
+        made.then((out) => res.end(out), (e) => { res.statusCode = 500; res.end(JSON.stringify({ error: e.message })) })
+      })
+    },
+  }
+}
+
 // --- perf traces from the headset (dev only) --------------------------------
 //
 // src/v2/perf-trace.js POSTs one JSON run here; it is written to
@@ -1609,7 +1632,7 @@ const useHttps = process.env.AURORA_HTTP !== '1'
 // catalogue of what each one answers is DESIGN.md §17.
 export default defineConfig({
   base: './',
-  plugins: [...(useHttps ? [basicSsl()] : []), propOriginals(), worldBake('world-plan', 'scripts/bake-world-plan.mjs', 'plan.json', 'application/json'), worldBake('far-tiles', 'scripts/bake-far-tiles.mjs', 'far-tiles.bin', 'application/octet-stream'), clientLog(), dialogueComments(), perfTraces(), charactersSave(), sheetGen(), fishGen(), creatureGen(), treeGen(), propGen(), modelsPlugin(), bareRoutes(), unknownRouteGuard(), appBanner()],
+  plugins: [...(useHttps ? [basicSsl()] : []), propOriginals(), worldBake('world-plan', 'scripts/bake-world-plan.mjs', 'plan.json', 'application/json'), worldBake('far-tiles', 'scripts/bake-far-tiles.mjs', 'far-tiles.bin', 'application/octet-stream'), clientLog(), dialogueComments(), dialogueCasts(), perfTraces(), charactersSave(), sheetGen(), fishGen(), creatureGen(), treeGen(), propGen(), modelsPlugin(), bareRoutes(), unknownRouteGuard(), appBanner()],
   // HMR IS OFF ON PURPOSE, and the refresh is yours: Cmd-R.
   //
   // None of these pages accepts a hot update -- there is no `import.meta.hot`

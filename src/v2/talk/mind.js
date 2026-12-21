@@ -47,11 +47,14 @@ function voiceOf(rand, body) {
   return { pack, he, rate, tilt: (rand() * 2 - 1) * VOICE.tilt }
 }
 
-// Names carry no sex: any name may fall to any body.
-const NAMES = [
-  'Ragna', 'Tove', 'Eirik', 'Sigrun', 'Halvard', 'Ylva', 'Bjarni', 'Asta', 'Torvald', 'Gisela', 'Leif', 'Solveig', 'Orm', 'Hilde', 'Arne', 'Ingrid',
-  'Sten', 'Brynja', 'Kare', 'Freydis', 'Ulf', 'Gunnhild', 'Ivar', 'Thora', 'Rune', 'Dagny', 'Finn', 'Signe', 'Hakon', 'Embla', 'Odd', 'Liv',
-  'Tomas', 'Wenna', 'Mara', 'Edvin', 'Runa', 'Alvar', 'Kelda', 'Jorun', 'Bodil', 'Esben', 'Hedda', 'Ketil', 'Maren', 'Njal', 'Vigdis', 'Yngve',
+// Each person's name goes with how they look; no two in a town share one.
+const WOMEN = [
+  'Ragna', 'Tove', 'Sigrun', 'Ylva', 'Asta', 'Gisela', 'Solveig', 'Hilde', 'Ingrid', 'Brynja', 'Freydis', 'Gunnhild', 'Thora', 'Dagny', 'Signe', 'Embla', 'Liv',
+  'Wenna', 'Mara', 'Runa', 'Kelda', 'Jorun', 'Bodil', 'Hedda', 'Maren', 'Vigdis',
+]
+const MEN = [
+  'Eirik', 'Halvard', 'Bjarni', 'Torvald', 'Leif', 'Orm', 'Arne', 'Sten', 'Kare', 'Ulf', 'Ivar', 'Rune', 'Finn', 'Hakon', 'Odd', 'Tomas', 'Edvin', 'Alvar', 'Esben',
+  'Ketil', 'Njal', 'Yngve',
 ]
 const TOWN_HEAD = ['Brack', 'Ost', 'Hollin', 'Gray', 'Ash', 'Thorn', 'Elder', 'Fenn', 'Kettle', 'Mire', 'Wolf', 'Stone', 'Birch', 'Raven', 'Cold', 'Haw']
 const TOWN_TAIL = ['water', 'ry', 'stead', 'by', 'ford', 'mere', 'holt', 'wick', 'dale', 'fell', 'heim', 'vik', 'ness', 'garth']
@@ -83,21 +86,20 @@ export function townName(seed, index) {
 /** A mind for each of the town's folk (layers/towns.js `town.folk`), in folk order: `{ id, kind, name, body, trade, cls, home, work, household, friends, rival, traits, voice, quirk }`, ties as folk indexes. */
 export function castMinds(seed, town, townIndex) {
   const rand = mulberry32(hash32(seed, SALT.mind, townIndex))
-  const names = [...NAMES]
+  const women = [...WOMEN], men = [...MEN]
   const voices = mulberry32(hash32(seed, SALT.voice, townIndex))
   const minds = town.folk.map((f, i) => {
     const cls = TRADES.roles[f.body]
     if (cls === undefined) throw new Error(`castMinds: ${f.body} has no class in TRADES.roles`)
+    const names = bodyVoice(f.body).he ? men : women
     const name = names.splice((rand() * names.length) | 0, 1)[0]
     return { id: `${town.id}:${i}`, index: i, kind: 'human', town: townIndex, name, body: f.body, trade: f.trade, cls, home: f.home, work: f.work, household: [], friends: [], rival: null, traits: temperament(rand, [LEAN[cls], LEAN[f.body]]), voice: voiceOf(voices, f.body) }
   })
   for (const m of minds) m.quirk = quirkOf(seed, m)
-  // Lodgers at the inn are not the innkeeper's household.
+  // Lodgers at the inn are nobody's household; a child there is the innkeeper's.
   const inn = town.buildings.findIndex((b) => b.trade === 'inn')
-  for (const m of minds) {
-    if (m.home === inn && m.trade !== 'inn') continue
-    m.household = minds.filter((o) => o !== m && o.home === m.home && !(o.home === inn && o.trade !== 'inn')).map((o) => o.index)
-  }
+  const lodges = (m) => m.home === inn && m.trade !== 'inn' && m.cls !== 'child'
+  for (const m of minds) if (!lodges(m)) m.household = minds.filter((o) => o !== m && o.home === m.home && !lodges(o)).map((o) => o.index)
   const ties = mulberry32(hash32(seed, SALT.ties, townIndex))
   for (const m of minds) {
     const others = minds.filter((o) => o !== m && !m.household.includes(o.index))

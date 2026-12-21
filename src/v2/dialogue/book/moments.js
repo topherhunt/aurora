@@ -155,7 +155,7 @@ export const ANGER = {
     proud: ["We are finished here.", "I have work to do, and none of it is you.", "Good day. I don't mean the good part."],
     gruff: ["We're done.", "Right. That's me gone.", "Go boil your head."],
     shy: ["I... I have to go. Don't follow me.", "I should never have come over. Goodbye.", "I knew it. I knew I shouldn't talk to people."],
-    boastful: ["You've just lost the finest company in {town}. Think about that tonight.", "I walk away from few fights. This one's beneath me.", "I'm leaving, and you'll notice how well I do it."],
+    boastful: ["You've just lost the finest company in {here}. Think about that tonight.", "I walk away from few fights. This one's beneath me.", "I'm leaving, and you'll notice how well I do it."],
     kind: ["I think I'd better go, before I say something I'd be sorry for.", "I'm going home. I hope someone's kinder to you than you were to me.", "No. I won't stand here for that."],
     jolly: ["Well, that's the fun gone out of it. Goodbye.", "I've laughed at worse, but not by much. I'm off.", "And there goes my good mood. I'd better go and catch it."],
   },
@@ -190,10 +190,10 @@ export const ANGER = {
 export const SORRY = {
   own: { land: { any: 1 } },
   plain: { say: ["I'm sorry. I got that wrong.", "I take it back. I'm sorry."], land: { kind: 1, gruff: 1, shy: 1, jolly: 1, any: 0 } },
-  earnest: { say: ["I spoke before I thought. You deserved better.", "You've every right to be angry. I was wrong."], land: { proud: 1, kind: 1, shy: 1, gruff: 0, boastful: 1, jolly: 0 } },
-  flatter: { say: ["Forgive me. I'm not used to talking to someone so impressive.", "I lose my head around remarkable people. Forgive me."], land: { boastful: 1, kind: 0, jolly: 0, any: -1 } },
-  joke: { say: ["My mouth got here before I did. I'll have a word with it.", "I was dropped on my head as a baby. Twice. It bounced."], land: { jolly: 1, kind: 0, any: -1 } },
-  excuse: { say: ["It was only a joke. No need to be like that.", "I think you're making too much of it."], land: { any: -1 } },
+  earnest: { say: ["I spoke before I thought. I'm sorry.", "You've a right to be angry. I was wrong."], land: { proud: 1, kind: 1, shy: 1, gruff: 0, boastful: 1, jolly: 0 } },
+  flatter: { say: ["Forgive me. You're so impressive.", "I lose my head around great people."], land: { boastful: 1, kind: 0, jolly: 0, any: -1 } },
+  joke: { say: ["My mouth got here before I did.", "I was dropped on my head as a baby."], land: { jolly: 1, kind: 0, any: -1 } },
+  excuse: { say: ["It was only a joke. Don't be like that.", "I think you're making too much of it."], land: { any: -1 } },
 }
 
 export const LATE_SORRY = {
@@ -213,8 +213,8 @@ export const LATE_SORRY_NO = {
   jolly: ["Hm. Seven out of ten. Come back with a better one."],
 }
 
-// A father whose boy is in the cave has no room for anything else.
-export const WORRIED = ["I can't think about that now. I'm sorry. He's in that cave.", "Ask me when he's home. Ask me anything, when he's home.", "What? I didn't hear you. I was listening for him."]
+// A father whose boy is missing has no room for anything else.
+export const WORRIED = ["I can't think about that now. I'm sorry. He's out there on his own.", "Ask me when he's home. Ask me anything, when he's home.", "What? I didn't hear you. I was listening for him."]
 
 export const WARN = {
   proud: ["One more question. Then I have work to do."],
@@ -274,14 +274,21 @@ export const WHERE = {
     shy: ["{Who}? At {at}, I should think. That's {way}."],
     boastful: ["{Who}! At {at}, {way}. Say you know me. It can't hurt."],
     kind: ["You'll find {who} at {at}, {way}. Say hello from me."],
-    jolly: ["{Who} is at {at}, {way}. Tell {him} I said something rude."],
+    jolly: ["{Who} is at {at}, {way}. Tell {who.him} I said something rude."],
   },
-  road: { any: ["{Who}? Out on the road between here and {next}. That's {next.way}. Sometimes at the inn, of an evening."] },
-  here: { any: ["{Who}? Look around you. {He}'s somewhere right here."] },
+  road: { any: ["{Who}? Out on the road between here and {next}. That's {next.way}. Try the fire, of an evening."] },
+  here: { any: ["{Who}? Look around you. {who.He}'s somewhere right here."] },
+  out: { any: ["{Who}? {Way}, out in the open. I saw {who.him} just now.", "{Who} is about. {Way}, last I looked."], gruff: ["{Way}. Walking about."] },
   lost: {
-    any: ["Nobody knows. That's the trouble. {Who} went off toward {cave.place}, {cave.way}, and hasn't come back."],
-    parent: ["If I knew that, I wouldn't be standing here. {He} went toward {cave.place}, {cave.way}. That's all I have."],
+    any: ["Nobody knows. That's the trouble. {Who} went off toward {hide.place}, {hide.way}, and hasn't come back."],
+    parent: ["If I knew that, I wouldn't be standing here. {who.He} went toward {hide.place}, {hide.way}. That's all I have."],
   },
+}
+
+// Nobody in this town or castle knows.
+export const NOBODY = {
+  any: ["I don't know, and I can't think who here would."], gruff: ["Don't know. Nobody here does."], proud: ["I don't know. Neither does anyone here, whatever they tell you."], shy: ["I don't know. I don't think anyone here does. Sorry."],
+  boastful: ["Ask me anything else! Nobody here knows that one."], kind: ["I'm sorry, dear. I don't think any of us knows."], jolly: ["Not a clue! And I'm the clever one here, so that's all of us!"],
 }
 
 // Your sword is out.

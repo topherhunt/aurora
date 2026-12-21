@@ -1,0 +1,37 @@
+// Every town and castle of the shipped island as dialogue casts (src/v2/dialogue/cast.js), for the gate and the mock-up's page.
+import { SEED } from '../../src/v2/config.js'
+import { TalkWorld } from '../../src/v2/talk/world.js'
+import { hideouts } from '../../src/v2/talk/quests.js'
+import { castleCast, townCast } from '../../src/v2/dialogue/cast.js'
+import { keyChamber } from '../../src/v2/castles/furnish.js'
+import { castleLayout } from '../../src/v2/castles/layout.js'
+import { insideCast, outsideCast } from '../../src/v2/render/castle-folk.js'
+import { toWorld } from '../../src/v2/layers/castles.js'
+import { planShipped } from './island.mjs'
+
+// castle-folk.js's groups, as its people's ids name them.
+const INSIDE = 'v2-castle-folk-inside', OUTSIDE = 'v2-castle-folk-outside'
+
+/** `{ world, towns, castles }`: the TalkWorld, and each town's and castle's cast as plain data. */
+export async function islandCasts() {
+  const { world: plan } = await planShipped({ apply: false })
+  return castsOf(plan)
+}
+
+/** islandCasts' over a laid-out world `plan` (world-plan.js planWorld). */
+export function castsOf(plan) {
+  const world = new TalkWorld(SEED, plan.townPlan.towns), sites = plan.castlePlan.sites
+  const gates = sites.map((site) => { const [x, z] = toWorld(site, site.gate[0], site.gate[1]); return { site: site.id, x, z } })
+  const caves = plan.mouths.map((m, mouth) => ({ system: m.system, mouth, x: m.x, z: m.z }))
+  world.seatHideouts(hideouts(plan.townPlan.towns, caves, gates))
+  const towns = world.towns.map(({ name, town }) => ({ name, x: town.x, z: town.z }))
+  return {
+    world,
+    towns: world.towns.map((_, i) => townCast(world, i, { caves, castles: gates })),
+    castles: sites.map((site) => {
+      // The way in is a stub: only who walks it matters here.
+      const lay = castleLayout(site.seed)
+      return castleCast(site, [...insideCast(lay).map((s, i) => ({ group: INSIDE, i, spec: s })), ...outsideCast(lay, site, [[site.x, site.y, site.z, 1]]).map((s, i) => ({ group: OUTSIDE, i, spec: s }))], { towns, caves, key: keyChamber(lay).c.role })
+    }),
+  }
+}

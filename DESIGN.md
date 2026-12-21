@@ -56,6 +56,7 @@ Source comments across the tree cite `DESIGN.md §N`. **Filenames carry the sect
 | 35 | `design/35-roads.md` | Roads between towns: an A* over an 8 m cost grid that favours valleys and refuses steep steps, laid as one winding web of generated road records, a stone bridge (§34) square across a river where going round costs more, a signpost on a cairn at every fork naming the 3-5 nearest towns, and each town's Nordic name drawn from the features it stands near |
 | 41 | `design/41-palisade-labyrinths.md` | Clearings and palisade labyrinths: the glades over the cover noise, the round maze carve and its siting on gentle dry ground, wall lines that are sheer stone to the walker with posts stood along them only near the eye, the gate torches, the keep-outs, the gate |
 | 42 | `design/42-valuables.md` | Valuables (planned): gems, coins, bog iron, lodestone, rimesilver, firestone and eggs; where each lies, the one-way trade flows, their uses, brown stacked slots and fistfuls, the shared per-place loot ledger |
+| 52 | `design/52-low-poly-trees.md` | Low-poly trees with opaque leaves (on trial): the Open Heroes pipeline from a prompt to a 2000 / 1000 / 400 triangle tree with no alpha test, the pine wild, pine cone and aspen gold copied here with their prompts and settings, and the `tree trace` battery that prices them against the current pines on the headset |
 
 Plus two files with no section number:
 

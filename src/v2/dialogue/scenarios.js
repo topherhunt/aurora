@@ -1,17 +1,16 @@
-// Moments to start the mock-up from (/talk-lab). Each is a whole scene, and any part of it can then be changed on the page. `regard` is what they already think of you; `chatter` names who you overhear first.
-import { PEOPLE } from './town.js'
-import { newMemory, setRegard, insultsFor } from './talk.js'
+// Moments to start the mock-up from (/talk-lab). Each is a whole scene, and any part of it can then be changed on the page. `who` is a part (cast.js `who`) that whichever town or castle it is set in must
+// have; `regard` is what they already think of you; `chatter` names who you overhear first, by part.
+import { newMemory, setRegard, insultsFor, everything } from './talk.js'
 import { gossip } from './chatter.js'
-import { TOPICS } from './book/topics.js'
 
-export const CLEAR = { place: 'street', hour: 'day', weather: 'clear', sword: false, hurt: false, regard: 0, start: 'them', lead: null, carry: [], coins: 60, chatter: null, world: { tree: 'none', missing: false, dragon: false, strider: false, trespass: false } }
+export const CLEAR = { place: 'street', hour: 'day', weather: 'clear', sword: false, hurt: false, regard: 0, start: 'them', lead: null, carry: [], coins: 60, chatter: null, world: { tree: 'none', missing: false, dragon: false, strider: false, trespass: false, wards: 'shut', unlocked: false } }
 const scene = (id, title, blurb, over) => ({ id, title, blurb, ...CLEAR, ...over, world: { ...CLEAR.world, ...over.world } })
 
 export const SCENARIOS = [
   scene('fox', 'The fox at the fence', 'A kind stranger stops you about someone who is late for supper.', { who: 'farmer', lead: 'fox', carry: ['fish', 'carrot'] }),
   scene('smith', 'The gruff smith', 'He wants iron. He does not want conversation.', { who: 'smith', place: 'work', lead: 'iron', carry: ['bogiron'], coins: 120 }),
   scene('hated', 'The smith hates you', 'You insulted him, and you still need a pickaxe.', { who: 'smith', place: 'work', start: 'you', regard: -4, carry: ['bogiron', 'ruby'], coins: 120 }),
-  scene('boast', "The skald's dragon", 'He is boasting, he knows it, and he is watching your face.', { who: 'skald', place: 'inn', hour: 'evening', lead: 'boast' }),
+  scene('boast', "The skald's dragon", 'He is boasting, he knows it, and he is watching your face.', { who: 'skald', place: 'fire', hour: 'evening', lead: 'boast' }),
   scene('child', 'A child is missing', 'A father who has not got time for you to be clever.', { who: 'parent', lead: 'missing', world: { missing: true } }),
   scene('tree', 'Yule, and no tree', 'The innkeeper has been standing in for it.', { who: 'inn', lead: 'tree', weather: 'snow' }),
   scene('baretree', 'The bare Yule tree', 'It is up. There is nothing on it.', { who: 'potion', lead: 'trimtree', carry: ['ruby', 'candle'], world: { tree: 'bare' } }),
@@ -21,22 +20,36 @@ export const SCENARIOS = [
   scene('gossip', 'Talking about you', 'Two neighbours, and what you said to a third.', { who: 'inn', start: 'you', chatter: ['inn', 'miner', 'you'], place: 'street' }),
   scene('dragon', 'The dragon came down', 'Nobody is quite themselves yet.', { who: 'miner', lead: 'dragon', world: { dragon: true } }),
   scene('road', 'Stopped on the road', 'There is something large up ahead.', { who: 'trapper', place: 'road', lead: 'strider', carry: ['fish'], world: { strider: true } }),
-  scene('castle', "In the lord's rooms", 'You are somewhere you should not be.', { who: 'guard', place: 'castle', lead: 'trespass', world: { trespass: true } }),
+  scene('castle', "In the lord's rooms", 'You are somewhere you should not be.', { who: 'sentry', place: 'castle', lead: 'trespass', world: { trespass: true } }),
+  scene('noises', 'Something under the floor', 'She has not slept, and it is not the draught.', { who: 'maid', place: 'castle', lead: 'noises' }),
+  scene('lordkey', 'The lost key', 'The lord hid it from thieves. It worked.', { who: 'lord', place: 'castle', lead: 'lordkey' }),
+  scene('egg', 'A quiet word', 'Someone who buys what nobody else will.', { who: 'thief', lead: 'egg' }),
   scene('friend', 'An old friend', 'She likes you, and she has something to tell you.', { who: 'inn', regard: 3, place: 'work', start: 'them' }),
 ]
 
-/** The memory a scene opens with: what you carry, what they think of you and why, and, if two people are to talk about you, something you said to a third. */
-export function setUp(scene, seed) {
+/** Whether `cast` has everyone scenario `s` needs. */
+export function fitsCast(s, cast) {
+  if ((s.place === 'castle') !== (cast.kind === 'castle')) return false
+  return cast.who(s.who) !== null && (s.chatter ?? []).every((part) => part === 'you' || cast.who(part) !== null) && (s.lead !== 'fox' || cast.foxes[cast.who(s.who)] !== undefined)
+}
+
+/** Scenario `s` set in `cast`: its parts turned into people. */
+export const setIn = (s, cast) => ({ ...s, who: cast.who(s.who), chatter: s.chatter && s.chatter.map((part) => (part === 'you' ? part : cast.who(part))) })
+
+/** The memory a scene (setIn) opens with: what you carry, what they think of you and why, and, if two people are to talk about you, something you said to a third. */
+export function setUp(scene, seed, cast) {
   const mem = newMemory()
   mem.carry = [...scene.carry]
   mem.coins = scene.coins
-  if (scene.heardAll) mem.knows = [...Object.keys(TOPICS), ...Object.keys(PEOPLE).map((r) => `@${r}`)]
-  setRegard(mem, scene.who, scene.temper ?? PEOPLE[scene.who].temper, scene.regard, seed)
+  if (scene.heardAll) mem.knows = everything(cast)
+  setRegard(mem, cast, scene.who, scene.temper ?? cast.person(scene.who).temper, scene.regard, seed)
   if (scene.chatter?.[2] === 'you') {
-    const third = Object.keys(PEOPLE).find((r) => !scene.chatter.includes(r) && !PEOPLE[r].child && !PEOPLE[r].away && insultsFor(r, PEOPLE[r].temper).some((x) => x.gossip))
-    for (let k = seed; !gossip(mem).some((g) => g.me === third); k++) {
-      mem.people[third] = undefined
-      setRegard(mem, third, PEOPLE[third].temper, -2, k)
+    const tellable = (id) => insultsFor(cast, id, cast.person(id).temper).some((x) => x.gossip)
+    const third = cast.grown().find((id) => !scene.chatter.includes(id) && tellable(id))
+    if (third === undefined) throw new Error(`setUp: nobody in ${cast.name} to have been insulted`)
+    for (let k = seed; !gossip(mem, cast).some((g) => g.me === third); k++) {
+      delete mem.people[third]
+      setRegard(mem, cast, third, cast.person(third).temper, -2, k)
     }
   }
   return mem

@@ -1,41 +1,39 @@
-// What people come up to you about. Each lead: `who` may bring it (roles, or null for anyone in town), `where` (null: anywhere they can be), `when` it is true (a scene, talk.js), `real` what in the
-// game it points at, with `build` for what must exist before it ships, `slots` to roll, and `replies`. A reply `land`s by temperament (1 pleases, 0 neither, -1 insults) and is
+// What people come up to you about. Each lead: `who` may bring it (parts, cast.js `is`, or null for anyone), `local` only of people of the town, at home in it, `where` (null: anywhere they can be), `when` it is true (a scene, talk.js), `real` what in the
+// game it points at, with `build` for what must exist before it ships, `with` what a line may name besides who and what is here, and `replies`. A reply `land`s by temperament (1 pleases, 0 neither, -1 insults) and is
 // answered from `good`, `flat` or `bad`; `then` are the follow-ups it opens, `sorry` its own convincing apology, `grudge` how they'd put it later ("You {grudge}") and `deed` what they'd praise. `needs`: words the opening must have held; `notFor`: roles it is not said to.
 // `gossip` and `praise` are how others tell it of you, {me} the person it was done to. Every lead keeps a reply that is safe for every temper (check-dialogue).
-
-const roll = (...options) => options
 
 export const LEADS = {
   fox: {
     title: 'The fox at the fence',
-    who: ['farmer'], where: ['street', 'work', 'inn'],
-    real: { file: 'src/v2/render/wildlife.js', what: 'red foxes, which take a fish from your hand', build: 'one fox with this mark that comes to the farm fence each evening' },
-    slots: { mark: roll(['Torn left ear', 'torn left ear', 'white front paw']) },
+    who: ['farmer', 'shepherd'], where: ['street', 'work', 'inn'], when: (c) => c.cast.foxes[c.who] !== undefined,
+    real: { file: 'src/v2/render/wildlife.js', what: "a fox at every farm's fence each evening, that takes a fish from your hand" },
+    with: (c) => { const f = c.cast.foxes[c.who]; return { fox: f.name, mark: f.mark, markSmall: f.small, markRight: f.mark, markWrong: f.wrong } },
     say: {
       any: [
-        "There's a fox that sits by my fence every evening. {mark}, terribly good manners. I call him Bertil. Have you seen him?",
-        "You've come in off the hills. Did you pass a fox? {mark}. He's called Bertil, and he's late for his supper.",
+        "There's a fox that sits by my fence every evening. {mark}, terribly good manners. I call him {fox}. Have you seen him?",
+        "You've come in off the hills. Did you pass a fox? {mark}. He's called {fox}, and he's late for his supper.",
       ],
       gruff: ["Fox. {mark}. Comes to my fence of an evening. Hasn't come yet. Seen him?"],
       proud: ["I am looking for a fox. {mark}. I've spent all autumn teaching him manners, and I won't have it wasted. Have you seen him?"],
-      jolly: ["You haven't seen a gentleman in a red coat? {mark}, sits by my fence? He's a fox. I should have started with that."],
+      jolly: ["You haven't seen a gentleman in a fur coat? {mark}, sits by my fence? He's a fox. I should have started with that."],
       shy: ["Um, sorry. This is silly. There's a fox who visits me. {mark}. You haven't... seen him, have you?"],
       boastful: ["You'll have heard of my fox. {mark}. Best-trained fox on the island, and I did it with one fish. Seen him about?"],
     },
     replies: [
-      { id: 'heard', say: "I'll watch for him. {markRight}, you said?", land: { any: 1 }, deed: 'offered to look out for my fox', praise: 'offered to look out for Bertil',
+      { id: 'heard', say: "I'll watch. {markRight}?", land: { any: 1 }, deed: 'offered to look out for my fox', praise: "offered to look out for {me}'s fox",
         good: ["That's him! Oh, thank you. If you hold out a fish, he'll come right up to you.", "Yes! You were listening. Nobody listens about the fox."], then: ['manners', 'fish'] },
-      { id: 'misheard', say: "I'll watch for him. The one with the {markWrong}?", land: { jolly: 0, any: 0, proud: -1 }, grudge: "didn't listen to a word I said about my fox",
+      { id: 'misheard', say: "I'll watch for him. {markWrong}?", land: { jolly: 0, any: 0, proud: -1 }, grudge: "didn't listen to a word I said about my fox",
         flat: ["No, dear, {markSmall}. Not that it matters. You'd know him by the way he waits.", "{mark}. I did just say. Never mind, there's only the one who says please."],
         bad: ["{mark}. I said it plainly, not a breath ago. Was I speaking to you or to the fence?"], then: ['manners'],
-        sorry: "You said {markSmall}, and I was nodding instead of listening. That was rude of me." },
+        sorry: "You told me, and I wasn't listening." },
       { id: 'no', say: "I haven't seen a fox today.", land: { any: 0 }, flat: ["Ah, well. He'll turn up. He always does, when there's fish.", "No? He'll be along. He's never missed a supper yet."], then: ['fish'] },
       { id: 'manners', say: 'What makes a fox well mannered?', land: { any: 1, gruff: 0 },
         good: ["He waits to be asked! I hold out the fish, and he sits. The first week he took it and ran. Now he sits.", "He won't touch the fish until I nod. I've known people who can't manage that."],
         flat: ["Waits his turn. More than some do."], then: ['fish', 'pet'] },
-      { id: 'chase', say: "It's a fox. You should chase it off.", land: { any: -1, gruff: 0 }, grudge: 'told me to chase off my fox', gossip: 'told {me} to chase off Bertil',
+      { id: 'chase', say: "It's a fox. You should chase it off.", land: { any: -1, gruff: 0 }, grudge: 'told me to chase off my fox', gossip: 'told {me} to chase off {me.his} fox',
         bad: ["Chase him off! He waits to be asked before he takes a fish. Do you?", "Off? He's better company than you are, and he's only said two things all year."],
-        flat: ["Tried. He sat down and looked at me. So now he gets a fish."], sorry: "He waits to be asked? Then he has better manners than I do. I'm sorry." },
+        flat: ["Tried. He sat down and looked at me. So now he gets a fish."], sorry: "Then he has better manners than I do." },
     ],
     follow: {
       manners: { ask: 'How do you teach a fox to sit?', say: { any: ["You don't. You sit, with a fish, for a very long time, and he decides you're harmless.", "Hold the fish out and keep still. If you grab, he's gone. If you wait, he's yours."] }, then: ['pet'] },
@@ -46,7 +44,7 @@ export const LEADS = {
 
   pumpkin: {
     title: 'A face in the pumpkin patch',
-    who: ['farmer'], where: ['street', 'work', 'inn'],
+    who: ['farmer', 'shepherd'], where: ['street', 'work', 'inn'],
     real: { file: 'src/v2/render/pumpkins.js', what: "pumpkins in every town field, carved with the smith's knife", build: 'one carved pumpkin left in the field when nobody has carved any' },
     say: {
       any: ["Somebody has carved a face into one of my pumpkins. I wouldn't mind, but it looks like me.", "One of my pumpkins has a face this morning. A big, toothy one. That wasn't you, was it?"],
@@ -56,18 +54,18 @@ export const LEADS = {
     },
     replies: [
       { id: 'knife', say: 'Who around here owns a small knife?', land: { any: 1 },
-        good: ["Now that's a clever question. {smith} sells them, fifteen coins. So, anyone with fifteen coins and no respect.", "Ooh, you think like a guard! {smith} sells a little one. I'd better see who's been shopping."], then: ['smithasked', 'keep'] },
-      { id: 'handsome', say: "If it looks like you, it's a handsome pumpkin.", land: { any: 1, gruff: -1, proud: -1, shy: 1 }, grudge: 'told me I look like a pumpkin', gossip: 'said {me} looks like a pumpkin',
+        good: ["Now that's a clever question. {smith} sells them, fifteen coins. So, anyone with fifteen coins and no respect.", "Ooh, you think like a guard! {smith} sells a little one. I'd better see who's been shopping.", { when: (c) => c.cast.who('smith') === null, say: "Now that's a clever question. Nobody. We've no smith in {town}. So somebody walked a long way to be rude to a pumpkin." }], then: ['smithasked', 'keep'] },
+      { id: 'handsome', say: "If it looks like you, it's handsome.", land: { any: 1, gruff: -1, proud: -1, shy: 1 }, grudge: 'told me I look like a pumpkin', gossip: 'said {me} looks like a pumpkin',
         good: ["Ha! Get away with you. It does have my chin.", "Oh, you! I'll put a hat on it, then, and send it to do the hoeing."],
-        bad: ["You think I look like a pumpkin.", "I'm out there before the sun is up, and I'm a pumpkin, am I?"], sorry: "I meant to be kind, and it came out as a vegetable. I'm sorry.", then: ['keep'] },
+        bad: ["You think I look like a pumpkin.", "I'm out there before the sun is up, and I'm a pumpkin, am I?"], sorry: "I meant that kindly. It came out wrong.", then: ['keep'] },
       { id: 'notme', say: "It wasn't me.", land: { any: 0 }, flat: ["No, I don't suppose it was. You've no pumpkin on your boots.", "Hm. That's what the pumpkin said."], then: ['smithasked'] },
-      { id: 'crying', say: "It's a pumpkin. There are real problems in the world.", land: { any: -1, gruff: 0 }, grudge: 'told me my pumpkins were not a real problem', gossip: "said {me}'s pumpkins weren't a real problem",
+      { id: 'crying', say: "It's a pumpkin. We have real problems.", land: { any: -1, gruff: 0 }, grudge: 'told me my pumpkins were not a real problem', gossip: "said {me}'s pumpkins weren't a real problem",
         bad: ["I grew it from a seed. What have you grown?", "It's what I have. I'm sorry it isn't a dragon."], flat: ["True. It's a daft thing to be cross about. I'm cross, though."],
-        sorry: "You grew it from a seed, and someone cut it up. I'd be cross too. I'm sorry." },
+        sorry: "You grew it from a seed. I'm sorry." },
     ],
     follow: {
-      smithasked: { ask: 'Have you asked the smith who bought a knife?', say: { any: ["I did. He said 'people'. That's a long speech, for {smith}.", "Asked {smith.him} this morning. {smith.He} said he sells knives, not secrets."] } },
-      keep: { ask: 'Will you throw it away?', say: { any: ["Certainly not. I put a light in it last night, and it's the best company I've had in weeks.", "Throw it out? With that face? It'd haunt me. No, I'll light it."] }, then: ['light'] },
+      smithasked: { ask: "Has the smith sold anyone a knife?", when: (c) => c.cast.who('smith') !== null, say: { any: ["I did. He said 'people'. That's a long speech, for {smith}.", "Asked {smith.him} this morning. {smith.He} said he sells knives, not secrets."] } },
+      keep: { ask: 'Will you throw it away?', say: { any: ["Certainly not. I mean to put a light in it. It'll be the best company I've had in weeks.", "Throw it out? With that face? It'd haunt me. No, I'll light it."] }, then: ['light'] },
       light: { ask: 'You can put a light in a pumpkin?', say: { any: ["Once it's hollow, yes. It burns all night. {trapper} on the road says there are things up in the snow that can't stand the sight of one."] } },
     },
   },
@@ -91,10 +89,10 @@ export const LEADS = {
         flat: ["There's a cave {cave.way}. Go a good hundred strides in before you start looking."], then: ['pickaxe', 'seven'] },
       { id: 'haggle', say: 'Seven coins a lump.', land: { any: 0, gruff: 1, jolly: 1, proud: -1 }, grudge: 'tried to squeeze me for two coins a lump',
         good: ["Hah. No. Five. But I like that you tried.", "Five. Good try. Most don't try."], flat: ["Five. It's always been five. It'll be five when we're both dead."],
-        bad: ["I named a fair price, and you spat on it. Go and sell to someone who can't count."], sorry: "It was a fair price, and I knew it was. Five it is, and I'm sorry.", then: ['pickaxe'] },
-      { id: 'strong', say: 'You must be very strong, to work iron all day.', land: { any: 0, gruff: -1, boastful: 1, jolly: 1 }, grudge: 'came at me with soft soap when I asked a plain question', gossip: 'tried to butter {me} up like a buyer at market',
+        bad: ["I named a fair price, and you spat on it. Go and sell to someone who can't count."], sorry: "It was a fair price, and I knew it.", then: ['pickaxe'] },
+      { id: 'strong', say: "You must be strong, to work iron.", land: { any: 0, gruff: -1, boastful: 1, jolly: 1 }, grudge: 'came at me with soft soap when I asked a plain question', gossip: 'tried to butter {me} up like a buyer at market',
         bad: ["I asked about iron. I got a pat on the head.", "Did I ask? No. I asked about iron."], good: ["I bent a horseshoe by looking at it once. Never mind what it was for.", "I am! And modest! Ask anyone, but ask them loudly."],
-        flat: ["It's mostly the hammer. Now, about the iron."], sorry: "Right. Bog iron. Five a lump. I'll bring you some.", then: ['pickaxe'] },
+        flat: ["It's mostly the hammer. Now, about the iron."], sorry: "Right. Bog iron. I'll bring you some.", then: ['pickaxe'] },
       { id: 'later', say: "If I find any, I'll bring it.", land: { any: 0 }, flat: ["Do that. I'm at the smithy, days.", "Good. Bring it to the smithy, not my house."], then: ['pickaxe'] },
     ],
     follow: {
@@ -122,11 +120,11 @@ export const LEADS = {
         good: ["Firestone. It wants to burn, and I persuade it to wait. That is the whole art, and it takes years.", "Nobody ever asks that. Firestone, ground very fine, by someone very calm."], flat: ["Firestone. The rest is patience and singed eyebrows."], then: ['firestone', 'hangs'] },
       { id: 'joke', say: "That's a shame. I had someone in mind.", land: { any: 0, proud: -1, jolly: 1, kind: 1, boastful: 0 }, grudge: 'asked me for a love potion', gossip: 'asked {me} for a love potion, after {me.he} said not to',
         bad: ["I say one thing. One. And there it is.", "I grind firestone for a living, and I'm asked to help you flirt."], good: ["Ha! Who? No, don't tell me. Tell me. Is it {smith}?", "Oh, bless you. Then talk to them, dear. It's cheaper, and nothing explodes."],
-        flat: ["They always do. Buy a flare. If it goes badly, you can signal for help."], sorry: "You told me what you make, and I didn't listen. Would you tell me how it's done?", then: ['hangs'] },
+        flat: ["They always do. Buy a flare. If it goes badly, you can signal for help."], sorry: "Sorry. Would you tell me how it's done?", then: ['hangs'] },
       { id: 'buy', say: 'What does a flare charge cost?', land: { any: 0 }, flat: ["Forty coins and a firestone, for a jar. In my shop, not in the street.", "A jar is forty coins and one firestone. Come to the shop, by day."], then: ['firestone'] },
       { id: 'fireworks', say: 'So you make fireworks.', land: { any: 0, proud: -1 }, grudge: 'called my life\'s work fireworks', gossip: "called {me}'s flares fireworks",
         bad: ["Fireworks. Fireworks go off and are gone. Mine hang in the sky and burn day and night. Fireworks!"], flat: ["A firework goes out. Mine hang there and burn, day and night. But yes. Fireworks, if you like."],
-        sorry: "They burn day and night? Then they're nothing like fireworks. I'm sorry, I didn't know.", then: ['hangs'] },
+        sorry: "I didn't know. They're not fireworks.", then: ['hangs'] },
     ],
     follow: {
       firestone: { ask: 'Where does firestone come from?', say: { any: ["Out of cave walls. {miner} could tell you more. I buy it, if you find some to spare.", "Caves. Other people fetch it. I've a nice clean shop, and I mean to stay in it."] } },
@@ -146,22 +144,22 @@ export const LEADS = {
       proud: ["I once corrected a dragon's grammar. It thanked me. They're very sensitive about it."],
     },
     replies: [
-      { id: 'then', say: 'It asked for you by name? What did you do?', land: { any: 1, gruff: 0 },
+      { id: 'then', say: 'What did you do?', land: { any: 1, gruff: 0 },
         good: ["What could I do? I bowed. It bowed. We knocked over a mountain between us. There used to be two over there.", "I said I was busy. It waited. That's respect, that is. It waited all winter."],
-        flat: ["Hit it. What else would I do?"], then: ['proof', 'real'], needs: 'by name' },
+        flat: ["Hit it. What else would I do?"], then: ['proof', 'real'] },
       { id: 'wonder', say: 'Were you not afraid?', land: { any: 1 },
         good: ["Afraid? I was terrified. For the dragon.", "Only at the start, the middle and the end. The rest of it I was magnificent."], then: ['proof', 'real'] },
       { id: 'doubt', say: 'That never happened.', land: { any: -1, jolly: 0, gruff: 0 }, grudge: 'called me a liar over my own dragon', gossip: 'called {me} a liar, right to {me.his} face',
         bad: ["Never happened? I have a scar! I won't show you where. You'd only doubt that as well.", "You weren't there. I was there. The dragon was there. That's two against one."],
-        flat: ["No. But it nearly did, and it's a better story than the weather."], sorry: "I should have asked how it ended. How did it end?" },
+        flat: ["No. But it nearly did, and it's a better story than the weather."], sorry: "I should have asked. How did it end?" },
       { id: 'outdo', say: 'I wrestled two dragons at once.', land: { any: 0, boastful: -1, jolly: 1, proud: -1 }, grudge: 'stole my dragon story and put a second dragon in it',
-        bad: ["Two. You come here, to my own patch of ground, and say two.", "I see. So that's how it is. Everyone's a skald now."], good: ["Two! Did they take turns? No, no, tell me at the inn, I want to sit down for it.", "Ha! Were they related?"],
-        flat: ["Two. Hm. Were they small?"], sorry: "All right, there was no dragon. I only wished I had a story as good as yours." },
+        bad: ["Two. You come here, to my own patch of ground, and say two.", "I see. So that's how it is. Everyone's a skald now."], good: ["Two! Did they take turns? No, no, tell me by the fire tonight, I want to sit down for it.", "Ha! Were they related?"],
+        flat: ["Two. Hm. Were they small?"], sorry: "I only wished I had a story that good." },
       { id: 'busy', say: "That's quite a story.", land: { any: 0 }, flat: ["It is, isn't it? And that's the short one.", "Quite a story! Hm. I've had warmer reviews."], then: ['real'] },
     ],
     follow: {
       proof: { ask: 'Do you have anything to show for it?', land: { any: 0, boastful: 0 }, say: { any: ["Only my good looks. The dragon got everything else.", "I had a tooth of its as long as my arm. I gave it back. It looked silly without it."] } },
-      real: { ask: 'Truly, though: what do you know about dragons?', say: { any: ["Truly? They roost on the high peaks, two to a nest, with an egg and coins and gems. And I'd not go near one for a song.", "Straight, then. If one comes down near town, run where everyone else is running. That's all of my wisdom that's any use."] } },
+      real: { ask: "But what do you know about dragons?", say: { any: ["Truly? They roost on the high peaks, two to a nest, with an egg and coins and gems. And I'd not go near one for a song.", "Straight, then. If one comes down near town, run where everyone else is running. That's all of my wisdom that's any use."] } },
     },
   },
 
@@ -177,22 +175,22 @@ export const LEADS = {
     replies: [
       { id: 'lost', say: 'I got lost in a cave, and I cried.', land: { any: 1, proud: 1 }, verse: 'who wept in the dark and came out by the wall',
         good: ["Oh, that's good. That's very good. Nobody ever gives me the crying.", "And came out again! That's the verse. 'Who wept in the dark, and walked on.' You'll be famous for it."], then: ['hear'] },
-      { id: 'nothing', say: "I've done nothing worth singing about yet.", land: { any: 0, kind: 1, shy: 1 }, verse: 'who has done nothing yet, and says so',
+      { id: 'nothing', say: "I've done nothing worth singing about.", land: { any: 0, kind: 1, shy: 1 }, verse: 'who has done nothing yet, and says so',
         good: ["'Yet.' I can do a great deal with a 'yet'.", "An honest one! Do you know how rare that is? I'll have to invent a rhyme for it."], flat: ["Nothing? Well, hurry up. I can hold the last line open until spring."], then: ['hear'] },
       { id: 'spoon', say: 'I killed a yeti with a spoon.', land: { any: 0, jolly: 1, boastful: -1 }, grudge: 'fed me a tall tale when I asked for a true one', verse: 'who says it was a spoon',
         good: ["A spoon! What sort? No, don't tell me, I'll say it was a ladle.", "Ha! I'll put it in exactly like that, and let them argue."], flat: ["I said a true thing. I'll put 'who says it was a spoon'."],
-        bad: ["I asked for one true thing. The lies are my job. Do you see me coming round to do yours?"], sorry: "You asked for something true. Here it is: I was afraid you'd laugh at the real one." },
+        bad: ["I asked for one true thing. The lies are my job. Do you see me coming round to do yours?"], sorry: "I was afraid you'd laugh at the truth." },
       { id: 'boots', say: 'What does it rhyme with, muddy boots?', land: { any: 1, gruff: 0, proud: 0 },
         good: ["'Stolen fruits', 'pointless pursuits', and 'nobody salutes'. You can choose.", "'Disputes'! You see? You're already in trouble by the second line."], flat: ["Plenty. That's the easy part."], then: ['hear'] },
     ],
     follow: {
-      hear: { ask: 'When can I hear it?', say: { any: ["When it's finished, or when I'm drunk. Try the inn of an evening, and ask loudly.", "Come and find me tomorrow. It'll be better by then, or gone."] } },
+      hear: { ask: 'When can I hear it?', say: { any: ["When it's finished, or when I'm drunk. Try the fire of an evening, and ask loudly.", "Come and find me tomorrow. It'll be better by then, or gone."] } },
     },
   },
 
   tree: {
     title: 'No Yule tree',
-    who: ['inn', 'farmer', 'parent', 'miner'], where: ['street', 'work', 'inn'],
+    who: ['inn', 'farmer', 'wood', 'miner', 'hunter', 'fisher', 'shepherd', 'healer', 'maiden', 'thane', 'guard'], where: ['street', 'work', 'inn'], local: true,
     when: (s) => s.world.tree === 'none',
     real: { file: 'src/v2/talk/yule.js', what: 'the whole tree quest: a small pine, a sleigh from a yeti, three people to raise it' },
     say: {
@@ -208,13 +206,13 @@ export const LEADS = {
         good: ["You will? A small pine! Small, mind. Somebody has to stand it up.", "Bless you! A small pine, no taller than a house door or two."], then: ['home', 'raise'] },
       { id: 'why', say: 'Why has nobody gone yet?', land: { any: 0, kind: 0, proud: 0, shy: -1 }, grudge: 'as good as called me lazy about the tree',
         flat: ["Because the hills are a long way off, and a tree is heavy. Then people remember they've soup on.", "We've all been waiting for somebody braver. And here you are, asking why."],
-        bad: ["I... I would have. I'm not strong enough. I did say."], sorry: "You did say, and I should have offered instead of asking. Let me help.", then: ['home'] },
+        bad: ["I... I would have. I'm not strong enough. I did say."], sorry: "I should have offered. Let me help.", then: ['home'] },
       { id: 'jump', say: 'Did anyone hang a bauble on you?', land: { any: 0, jolly: 1, kind: 1, proud: -1 }, grudge: "laughed at us for not having a tree",
         good: ["Ha! One! It fell off when I sneezed. No, but really. Will you help us?", "Don't give them ideas! I'd be out there till spring. But will you think about the tree?"], flat: ["No. Very funny. We still need a tree."],
-        bad: ["It matters to people here, and you make jokes about it."], sorry: "You're right, it matters. I'll look for a pine." },
+        bad: ["It matters to people here, and you make jokes about it."], sorry: "You're right. I'll look for a pine." },
       { id: 'fuss', say: "It's only a tree. You'll manage without.", land: { any: -1, gruff: 0 }, grudge: 'said Yule was only a tree', gossip: 'said it was only a tree, at Yule',
         bad: ["Only a tree! It's the one week we all stand in the same place and nobody shouts.", "We've managed without a good deal this year. I'd have liked the tree."], flat: ["True. I'll be managing in a bad mood, though."],
-        sorry: "The one time everyone stands together. I didn't think of that. I'm sorry." },
+        sorry: "The one time you all meet. I'm sorry." },
     ],
     follow: {
       home: { ask: 'How do I get a tree home?', say: { any: ["Not on your back! You'd want a sleigh. I haven't got one. Nobody has, that's rather the trouble.", "I've thought about that. Dragging it is no good. It would have to ride on a sleigh."] }, then: ['sleigh', 'puller'] },
@@ -228,7 +226,7 @@ export const LEADS = {
 
   trimtree: {
     title: 'The bare Yule tree',
-    who: ['inn', 'farmer', 'parent', 'miner', 'potion', 'herb', 'skald'], where: ['street', 'work', 'inn'],
+    who: ['inn', 'farmer', 'wood', 'miner', 'potion', 'herb', 'skald', 'hunter', 'fisher', 'shepherd', 'healer', 'maiden', 'thane', 'guard'], where: ['street', 'work', 'inn'], local: true,
     when: (s) => s.world.tree === 'bare',
     real: { file: 'src/v2/render/ornaments.js', what: 'hanging gems, beeswax candles and leafkin baubles on the tree' },
     say: {
@@ -244,11 +242,11 @@ export const LEADS = {
         good: ["Candles! And baubles, if you ever see one. I saw one once, and I've never got over it.", "Anything that shines! Candles and baubles, best of all."],
         flat: ["Candles. Baubles. Anything that catches the light."], then: ['candles', 'baubles'] },
       { id: 'gem', say: 'I might have a gem I can spare.', land: { any: 1 }, deed: 'offered a gem for the tree', praise: 'offered a gem for the tree. A whole gem',
-        good: ["For the tree? You'd do that? {smith} would only sell it. Go on, hang it up high, where he can't reach.", "A whole gem! Go and hang it before you come to your senses."], then: ['else'] },
+        good: ["For the tree? You'd do that? {smith} would only sell it. Go on, hang it up high, where {smith.he} can't reach.", "A whole gem! Go and hang it before you come to your senses."], then: ['else'] },
       { id: 'cold', say: 'It does look a bit cold.', land: { any: 0, shy: 1, kind: 1, jolly: 1 }, good: ["It does, doesn't it? I nearly gave it my scarf.", "Poor thing. Straight off a hill, and everybody staring."], flat: ["It's a tree. But yes."], then: ['else'] },
       { id: 'fine', say: 'Trees grow like that. Leave it alone.', land: { any: -1, gruff: 0, proud: 0 }, grudge: 'told me to leave the tree alone', gossip: 'told {me} to leave the tree alone',
         bad: ["Trees grow on hills like that! In a square, at Yule, they get candles!", "Well. That's told me. I only wanted it to look nice."], flat: ["It'd save a lot of bother. But the others will sulk."],
-        sorry: "You only wanted it to look nice, and you're right. What should I bring?" },
+        sorry: "You're right. What should I bring?" },
     ],
     follow: {
       else: { ask: 'What else goes on a Yule tree?', say: { any: ["Candles, so you can find it in the dark. And baubles, if you ever see one.", "Baubles! And candles. Anything that shines, really."] }, then: ['candles', 'baubles'] },
@@ -261,7 +259,7 @@ export const LEADS = {
   },
 
   riddle: {
-    title: 'A riddle at the inn',
+    title: 'A riddle',
     who: ['inn', 'miner'], where: null,
     real: { file: 'src/v2/render/wildlife.js', what: 'about one deer in ten has a red nose that glows at night, and can pull a sleigh' },
     say: {
@@ -271,13 +269,13 @@ export const LEADS = {
       proud: ["Let us see if you're clever. Four legs, antlers, and it has never needed a lantern. Well?"],
     },
     replies: [
-      { id: 'deer', say: 'A deer with a red nose.', land: { any: 1 }, good: ["Yes! You've seen one, haven't you? The nose glows. I thought I'd been at my own barrels.", "Right! One in ten of them has it. You can see it coming down the hill at night like a little lost lamp."], then: ['find', 'sleighdeer'] },
+      { id: 'deer', say: 'A deer with a red nose.', land: { any: 1 }, good: ["Yes! You've seen one, haven't you? The nose glows. I thought I'd had one cup too many.", "Right! One in ten of them has it. You can see it coming down the hill at night like a little lost lamp."], then: ['find', 'sleighdeer'] },
       { id: 'table', say: 'A table with ambitions.', land: { any: 0, jolly: 1, kind: 1, boastful: 1, proud: -1, gruff: -1 }, grudge: 'gave my riddle a silly answer',
-        good: ["Ha! That's better than the answer! I'm keeping that. It's a deer, by the way. With a red nose.", "Oh, that's very good. No. It's a red-nosed deer. But I'll never look at my tables the same way."],
-        flat: ["No. It's a deer. The red-nosed kind. They glow."], bad: ["I asked a proper riddle.", "It had an answer. A good one. You didn't even look for it."], sorry: "You're right, I didn't try. Is it something that carries its own light?", then: ['find'] },
+        good: ["Ha! That's better than the answer! I'm keeping that. It's a deer, by the way. With a red nose.", "Oh, that's very good. No. It's a red-nosed deer. But I'll never look at my own table the same way."],
+        flat: ["No. It's a deer. The red-nosed kind. They glow."], bad: ["I asked a proper riddle.", "It had an answer. A good one. You didn't even look for it."], sorry: "I didn't try. Does it carry a light?", then: ['find'] },
       { id: 'giveup', say: 'I give up. What is it?', land: { any: 0 }, flat: ["A red-nosed deer! The nose glows. Go out on the hills at night, and you'll see I'm not mad.", "It's a deer, with a red nose! It lights its own way. I've been waiting all day to tell somebody."], then: ['find', 'sleighdeer'] },
       { id: 'lecture', say: "Riddles are for children.", land: { any: -1, gruff: 0 }, grudge: 'said my riddles were for children',
-        bad: ["For children! I've seen grown men weep over that one!", "Oh dear. Did it die in there, whatever used to laugh?"], flat: ["Fair. It's a deer with a red nose, if you care."], sorry: "All right. Ask me another one. I'll try properly." },
+        bad: ["For children! I've seen grown men weep over that one!", "Oh dear. Did it die in there, whatever used to laugh?"], flat: ["Fair. It's a deer with a red nose, if you care."], sorry: "All right. Ask me another one." },
     ],
     follow: {
       find: { ask: 'Where would I see one?', say: { any: ["Out on the hills at night. The nose gives it away. You'll see it before it sees you.", "Wherever the deer are, about one in ten. Go at night. In the daytime it only looks like it has a cold."] } },
@@ -287,7 +285,7 @@ export const LEADS = {
 
   chanterelle: {
     title: 'That mushroom in your hand',
-    who: ['herb', 'potion'], where: null,
+    who: ['herb', 'potion', 'healer'], where: null,
     when: (s) => s.carry.includes('chanterelle'),
     real: { file: 'src/v2/eating.js', what: 'a chanterelle turns every beast near you against you for five minutes' },
     say: {
@@ -298,12 +296,12 @@ export const LEADS = {
       kind: ["That gold mushroom, dear. Please tell me it isn't your lunch."],
     },
     replies: [
-      { id: 'why', say: 'I was thinking about it. What does it do?', land: { any: 1 }, good: ["Every animal near you goes mad and comes for you. For five whole minutes. I counted. From up a tree.", "Beasts smell it on you and they attack. Striders are the worst. You'd have about as long as it takes to say 'oh'."], then: ['tree', 'others'] },
+      { id: 'why', say: "I was thinking about it. Is it bad?", land: { any: 1 }, good: ["Every animal near you goes mad and comes for you. For five whole minutes. I counted. From up a tree.", "Beasts smell it on you and they attack. Striders are the worst. You'd have about as long as it takes to say 'oh'."], then: ['tree', 'others'] },
       { id: 'thanks', say: "I won't. Thank you for stopping me.", land: { any: 1 }, deed: 'listened to me about the mushroom', praise: 'asked {me} about mushrooms, and listened to the answer', good: ["Oh. You're welcome. Most people say 'who asked you'.", "Good. That's good. I've seen what's left of the ones who don't listen. It's mostly boots."], then: ['tree', 'others'] },
       { id: 'edible', say: "It's a chanterelle. Everyone eats those.", land: { any: 0, proud: -1, shy: 0 }, grudge: 'told me what I know about mushrooms',
-        flat: ["Not here, they don't. Not twice.", "I know that's what they say. It isn't true on this island. Please don't find out."], bad: ["Do they? Name one. Name one who is still walking about."], sorry: "You know this island, and I don't. What happens if I eat it?", then: ['tree'] },
+        flat: ["Not here, they don't. Not twice.", "I know that's what they say. It isn't true on this island. Please don't find out."], bad: ["Do they? Name one. Name one who is still walking about."], sorry: "I don't know this island. Is it poison?", then: ['tree'] },
       { id: 'mind', say: "I'll eat what I like.", land: { any: -1, gruff: 0 }, grudge: 'told me to mind my own business when I was trying to help you', gossip: "nearly bit {me}'s head off over a mushroom",
-        bad: ["I was only... all right. I hope you can climb.", "I was trying to help. I'll know better next time."], flat: ["Your funeral. Do it away from town."], sorry: "You were looking out for me, and I snapped. I'm sorry. Tell me about it?" },
+        bad: ["I was only... all right. I hope you can climb.", "I was trying to help. I'll know better next time."], flat: ["Your funeral. Do it away from town."], sorry: "You were helping, and I snapped. Sorry." },
     ],
     follow: {
       tree: { ask: 'You were up a tree for five minutes?', land: { any: 0, shy: 0 }, say: { any: ["Longer. It wore off, but I'd lost my nerve. It was quite a nice tree.", "There was a strider under it. It wasn't in a talking mood."] } },
@@ -313,7 +311,7 @@ export const LEADS = {
 
   hurt: {
     title: "You're hurt",
-    who: ['herb', 'farmer', 'inn', 'parent', 'mage'], where: null,
+    who: ['herb', 'farmer', 'inn', 'wood', 'mage', 'hunter', 'fisher', 'shepherd', 'healer', 'maiden', 'thane', 'guard', 'cook', 'maid', 'steward', 'servant', 'sentry', 'yard', 'lore', 'lord', 'rover'], where: null,
     when: (s) => s.hurt,
     real: { file: 'src/v2/eating.js', what: 'any food you eat heals you a little' },
     say: {
@@ -329,7 +327,7 @@ export const LEADS = {
       { id: 'honest', say: 'I ran, and it was faster than me.', land: { any: 1, gruff: 1 }, good: ["Well, you're here, and it isn't. I'd call that winning.", "Honest. Most of them say it had friends. Eat something, you'll mend."], then: ['much'] },
       { id: 'fine', say: "It's nothing.", land: { any: 0 }, flat: ["That's a lot of red for nothing. Eat something, at least.", "If you say so. A bite of anything will mend you, when you've finished being brave."], then: ['much'] },
       { id: 'fuss', say: "Stop fussing. I'm not a child.", land: { any: -1, gruff: 0, proud: -1 }, grudge: 'told me to stop fussing, while bleeding on the ground', gossip: 'told {me} to stop fussing',
-        bad: ["I'll stop, then. Bleed how you like.", "A child would have said thank you."], flat: ["Good. I wasn't going to carry you."], sorry: "You were being kind, and I was being proud. Thank you. What should I do?" },
+        bad: ["I'll stop, then. Bleed how you like.", "A child would have said thank you."], flat: ["Good. I wasn't going to carry you."], sorry: "You were kind, and I was proud. Sorry." },
     ],
     follow: { much: { ask: 'Does it matter what I eat?', say: { any: ["Not much. Carrot, fish. Only keep away from wild mushrooms. They bite back.", "Any food will do. Mushrooms, no, unless you're sure. Most of those take more than they give."] } } },
   },
@@ -349,15 +347,15 @@ export const LEADS = {
     replies: [
       { id: 'fish', say: 'I hold out a fish and stand still.', land: { any: 1 }, good: ["That's it. It'll go soft as butter. You've done this before.", "Right. Fish, and no sudden moves. You'll do."], then: ['ride', 'coming'] },
       { id: 'charge', say: 'I walk straight up to it.', land: { any: 0, proud: -1 }, flat: ["Then I'll walk back a bit first. It'll charge you. Come at the front and it always does.", "You'd be flat. Never at the face. Hold out a fish, or go round, wide."],
-        bad: ["Nobody told you anything, did they? At its face! It'll go through you like a door."], grudge: "didn't listen about the strider", sorry: "That was foolish of me. What should I do instead?", then: ['ride', 'coming'] },
+        bad: ["Nobody told you anything, did they? At its face! It'll go through you like a door."], grudge: "didn't listen about the strider", sorry: "That was foolish. What should I do?", then: ['ride', 'coming'] },
       { id: 'dontknow', say: 'No. What should I do?', land: { any: 1, boastful: 1 }, good: ["Good. Someone who asks. Don't walk at its face, or it charges. Fish in your hand, stand still, and it comes to you.", "Honest answer. Hold out a fish. No fish? Go round, wide, and don't surprise it."], then: ['ride', 'coming'] },
-      { id: 'scared', say: "You're a trapper, and you're scared of a bird?", land: { any: -1, jolly: 1 }, grudge: 'called me a coward on the open road', gossip: 'called {me} a coward, over a wild strider',
+      { id: 'scared', say: "A trapper, scared of a bird?", land: { any: -1, jolly: 1 }, grudge: 'called me a coward on the open road', gossip: 'called {me} a coward, over a wild strider',
         bad: ["I stopped to warn you. I could have watched.", "That bird is taller than a house, and I've got both my legs. Work out why."], good: ["Terrified! You should see its knees! They're up here!"],
-        sorry: "You stopped to warn me, and I was rude about it. Thank you. What do I do?" },
+        sorry: "You stopped to warn me. I'm sorry." },
     ],
     follow: {
       ride: { ask: 'Can you ride one?', say: { any: ["Once it trusts you. Feed it, take the rein from the front, climb up. Then keep crabs and spiders out of your hands. It'll bolt.", "Feed it first. After that, it'll carry you anywhere. Show it a crab and it'll carry you there faster than you like."] } },
-      coming: { ask: 'Where are you coming from?', say: { any: ["{next}. Now I'm going to {town}. {inn}'s fire is better, and she doesn't ask questions.", "Down from {next}. It's {next.way} from here, if you were wondering."] } },
+      coming: { ask: 'Where are you coming from?', say: { any: ["{next}, this week. I like the fire in {town} better. {inn} doesn't ask questions.", "Down from {next}. It's {next.way} from here, if you were wondering."] } },
     },
   },
 
@@ -377,22 +375,22 @@ export const LEADS = {
       { id: 'none', say: 'No gems. Only mud.', land: { any: 0, jolly: 1 }, flat: ["Shame. You didn't go deep enough, then.", "Mud's free. Go deeper next time."], good: ["Ha! I'll give you nothing for it, and that's a good price for mud!"], then: ['deep'] },
       { id: 'cheat', say: "How do I know you're not cheating me?", land: { any: -1, gruff: 0, jolly: 0 }, grudge: 'called me a cheat before I had named a price', gossip: 'called {me} a cheat',
         bad: ["Because I told you the price before you asked. Did you want me to wear a sign?", "I've traded on this road for years, and I'm called a cheat by a pair of muddy knees."],
-        flat: ["Ask anyone in {town}. They'll all say sixty."], sorry: "You named a fair price, and I called you a cheat for it. I'm sorry.", then: ['deep'] },
-      { id: 'later', say: "I'll remember you when I find one.", land: { any: 0 }, flat: ["Do. I'm on this road most days.", "Good. I'm not hard to find. Follow the smell."], then: ['deep', 'egg'] },
+        flat: ["Ask anyone in {town}. They'll all say sixty."], sorry: "It was a fair price. I'm sorry.", then: ['deep'] },
+      { id: 'later', say: "I'll remember you when I find one.", land: { any: 0 }, flat: ["Do. I'm about most days.", "Good. I'm not hard to find. Follow the smell."], then: ['deep', 'egg'] },
     ],
     follow: {
       deep: { ask: 'Where are the good ones?', say: { any: ["Deep. Jade near the front, diamonds far down. They sit in little hollows in the wall. Sweep a light over the rock.", "Far in. Everyone gives up at the jade. The good stones are where you start wishing you'd left."] } },
       egg: { ask: 'Do you buy dragon eggs?', land: { any: 0, proud: -1 }, say: { any: ["No. Nobody honest does. A thief would, for a hundred and fifty. Then you've a thief for a friend, and an angry dragon.", "I like my eyebrows. No. Only a thief buys those."] },
-        bad: ["Do I look like a thief to you?"], grudge: 'took me for a thief', sorry: "No. You look honest, and that's why I asked you and not a thief." },
+        bad: ["Do I look like a thief to you?"], grudge: 'took me for a thief', sorry: "No. You look honest. I'm sorry." },
     },
   },
 
   trespass: {
     title: "In the lord's rooms",
-    who: ['guard'], where: ['castle'], when: (s) => s.place === 'castle' && s.world.trespass,
-    real: { file: 'src/v2/castles/wards.js', what: "the lord's rooms, where the dungeon key is hidden, and the wards that shut people in", build: "a guard who notices you in the lord's rooms" },
+    who: ['sentry', 'steward'], where: ['castle'], when: (s) => s.world.trespass,
+    real: { file: 'src/v2/castles/wards.js', what: "the lord's rooms, where the dungeon key is hidden, and the wards that shut people in" },
     say: {
-      any: ["These are the lord's own rooms. Tell me why you're in them.", "You. This is the lord's bedchamber. Explain yourself, and slowly."],
+      any: ["These are the lord's own rooms. Tell me why you're in them.", "You. These rooms are private. Explain yourself, and slowly."],
       gruff: ["Lord's rooms. You're not the lord. Talk."],
       jolly: ["Well, well! You're either lost, or you're the worst burglar I've ever seen. Which is it?"],
       shy: ["Oh. Um. You can't be in here. I'm supposed to shout now. Please don't make me shout."],
@@ -403,23 +401,23 @@ export const LEADS = {
     replies: [
       { id: 'truth', say: "I'm looking for the dungeon key.", land: { any: 1, proud: 0 }, good: ["Huh. The truth. In here. Well, you and everyone else. He hid it, and then forgot where.", "Ha. At least you say so. If you find it, tell the lord. He's too proud to ask, and it's been days."],
         flat: ["So is he. I'd rather he found it. But I didn't see you."], then: ['key', 'dungeon'] },
-      { id: 'lost', say: 'I opened a ward, and this is where it led.', land: { any: 0, gruff: 0, kind: 1 }, good: ["You opened one? Bless you. Some of us have been shut in this wing since it started."],
+      { id: 'lost', say: "I opened a ward, and it led here.", land: { any: 0, gruff: 0, kind: 1 }, good: ["You opened one? Bless you. Some of us have been shut in this wing since it started."],
         flat: ["You opened a ward? Hm. Then you're more use than most of us. Don't touch anything.", "The wards. Right. Go on through, then. Hands where I can see them."], then: ['wards'] },
       { id: 'maid', say: "I'm the new chambermaid.", land: { any: 0, jolly: 1, proud: -1, gruff: -1 }, grudge: 'tried to tell me you were the chambermaid', gossip: 'claimed to be the new chambermaid',
         good: ["Ha! With those boots? Go on, get out, before I hand you a mop.", "Then you've missed a spot. It's the whole floor. Now, really. What are you after?"], flat: ["No, you're not. Out with it, or out with you."],
-        bad: ["Do I look stupid? Think before you answer that one.", "I know the chambermaids. They knock."], sorry: "No. That was a stupid thing to say to you. I'm after the dungeon key.", then: ['key'] },
-      { id: 'bully', say: 'Do you know who I am?', land: { any: -1, jolly: 0 }, grudge: 'asked me if I knew who you were', bad: ["Yes. You're the one who's leaving.", "No. And now I don't want to."], flat: ["No! Do you? Is that why you're wandering about?"], sorry: "I'm nobody, and I'm somewhere I shouldn't be. I'm sorry. I'll go." },
+        bad: ["Do I look stupid? Think before you answer that one.", "I know the chambermaids. They knock."], sorry: "That was stupid. I'm after the key.", then: ['key'] },
+      { id: 'bully', say: 'Do you know who I am?', land: { any: -1, jolly: 0 }, grudge: 'asked me if I knew who you were', bad: ["Yes. You're the one who's leaving.", "No. And now I don't want to."], flat: ["No! Do you? Is that why you're wandering about?"], sorry: "I'm nobody. I'm sorry. I'll go." },
     ],
     follow: {
-      key: { ask: 'Where would he have hidden it?', say: { any: ["Somewhere in these rooms. That's all he remembers. He was very pleased with himself at the time.", "In here, somewhere. He told us it was a place nobody would think of. Turns out he's right."] } },
+      key: { ask: 'Where would he have hidden it?', say: { any: ["{Key}, I'd say. He can't remember. He was very pleased with himself at the time.", "He told us it was a place nobody would think of. I'd think of {key}. But I didn't say so."] } },
       dungeon: { ask: "What's in the dungeon?", say: { any: ["A chest. And the dark. I don't go down there. I'm paid to stand up here.", "A locked chest, and stairs. Take a light. Don't ask me to hold it."] } },
-      wards: { ask: 'How do the wards open?', say: { any: ["There are books floating about, with three signs in each. Draw those at the ward's gem. {mage} explained it to me twice.", "Three signs, from one of the floating books. Any book opens any ward, but only one. So don't waste them. {mage} knows more."] } },
+      wards: { ask: 'How do the wards open?', say: { any: ["There are books floating about, with three signs in each. Draw those at the ward's gem. I had to have it explained to me twice.", "Three signs, from one of the floating books. Any book opens any ward, but only one. So don't waste them."] } },
     },
   },
 
   wards: {
     title: 'Shut in by the wards',
-    who: ['mage'], where: ['castle'],
+    who: ['steward', 'servant', 'maid', 'sentry', 'lore', 'yard', 'cook'], where: ['castle'], when: (s) => s.world.wards !== 'all',
     real: { file: 'src/v2/castles/wards.js', what: 'three-rune codes in floating books; each book opens any one ward, once' },
     say: {
       any: ["Every door in this castle has decided to be a wall. You've seen the wards? The glowing ones?"],
@@ -431,9 +429,9 @@ export const LEADS = {
       { id: 'how', say: 'How are they made?', land: { any: 0, proud: 1, boastful: 1 }, good: ["With three runes and a good deal of spite. And whoever made them wrote the answers down. I can't decide if that's vanity or mercy.", "At last, a proper question. Each is tied to a gem beside the door. Three runes, in order, and it lets go."],
         flat: ["Three runes, tied to a gem beside the door. That's all anyone needs to know."], then: ['books', 'waste'] },
       { id: 'open', say: 'How do I open one?', land: { any: 0, gruff: 1 }, flat: ["Find one of the floating books. Read the three runes. Draw them at the gem beside the ward.", "There are books floating about, high up as a rule. Three runes in each. Draw those at the gem."], good: ["Find a floating book. Three runes. Draw them at the gem. Go."], then: ['waste', 'books'] },
-      { id: 'cannot', say: "You're a mage. Can't you open them?", land: { any: 0, proud: -1, shy: -1, boastful: -1, jolly: 1 }, grudge: "asked why I couldn't open my own doors", gossip: "asked why {me} couldn't open {me.his} own doors",
-        bad: ["I fight. With fire. It turns out you can't frighten a door.", "Thank you. I'd nearly gone an hour without thinking about that."], good: ["You'd think so! I shouted at one all morning. It's still shut, and I've no voice."],
-        flat: ["Not without the runes. Nobody can."], sorry: "That was thoughtless. You know more about these than anyone here. What should I look for?", then: ['books'] },
+      { id: 'cannot', say: "You live here. Can't you open them?", land: { any: 0, proud: -1, shy: -1, boastful: -1, jolly: 1 }, grudge: "asked why I couldn't open my own doors", gossip: "asked why {me} couldn't open {me.his} own doors",
+        bad: ["I live here. I didn't enchant the place. You can't frighten a door, either. I've tried.", "Thank you. I'd nearly gone an hour without thinking about that."], good: ["You'd think so! I shouted at one all morning. It's still shut, and I've no voice."],
+        flat: ["Not without the runes. Nobody can."], sorry: "I'm sorry. What should I look for?", then: ['books'] },
       { id: 'door', say: 'I thought it was the draught.', land: { any: 0, jolly: 1, proud: 0 }, good: ["Ha! You and the whole garrison!"], flat: ["Of course you did. It's a glowing draught. With a gem.", "Very droll. Now look for the books."], then: ['books'] },
     ],
     follow: {
@@ -446,39 +444,39 @@ export const LEADS = {
     title: 'The child is missing',
     who: ['parent'], where: null, first: true, any: true,
     when: (s) => s.world.missing,
-    real: { file: 'src/v2/talk/quests.js', what: "a child of this town, really gone, and really in the cave until you find them" },
+    real: { file: 'src/v2/talk/quests.js', what: "a child of this town, really gone, and really in the cave or castle he went to until you find him" },
     say: {
       any: [
-        "Please, have you seen {child}? {child.He} went off toward the cave this morning, and {child.he} isn't back.",
+        "Please, have you seen {child}? {child.He} went off toward {hide.place} this morning, and {child.he} isn't back.",
         "You came in from outside. Did you see a boy? {child}, he's called. He's mine. He's not come home.",
       ],
-      gruff: ["My boy's gone. {child}. Went toward the cave. You see him?"],
-      boastful: ["I can track anything on this island, and I can't find my own boy. {child}. He went toward the cave. Please."],
-      jolly: ["I'm sorry, I've no jokes today. My {child} is gone. He went toward the cave, and he hasn't come back."],
-      proud: ["I don't ask for help. I'm asking. My {child} went toward the cave this morning, and he hasn't come back."],
-      shy: ["Please. I'm sorry. Please. {child}, my boy, he went to the cave, and I don't... have you seen him?"],
+      gruff: ["My boy's gone. {child}. Went toward {hide.place}. You see him?"],
+      boastful: ["I can track anything on this island, and I can't find my own boy. {child}. He went toward {hide.place}. Please."],
+      jolly: ["I'm sorry, I've no jokes today. My {child} is gone. He went toward {hide.place}, and he hasn't come back."],
+      proud: ["I don't ask for help. I'm asking. My {child} went toward {hide.place} this morning, and he hasn't come back."],
+      shy: ["Please. I'm sorry. Please. {child}, my boy, he went to {hide.place}, and I don't... have you seen him?"],
     },
     replies: [
-      { id: 'go', say: "I'll go and look for him now.", land: { any: 1 }, deed: 'went looking for my boy', praise: 'said yes at once when {me} asked for help looking for {child}', good: ["You'd do that? The cave is {cave.way}. Take a light. Call his name. He knows not to answer strangers, but he'll answer to that.", "Thank you. Oh, thank you. It's {cave.way}. He'll be frightened. He'll say he isn't."], then: ['light', 'like'] },
-      { id: 'when', say: 'When did you last see him?', land: { any: 1 }, good: ["This morning. He said he was going to find a gem for Yule. I said 'be back by noon'. I didn't even look up.", "This morning. He was walking {cave.dir}, toward the cave. I thought he was playing."], then: ['light', 'like'] },
-      { id: 'no', say: "I haven't seen him. I'm sorry.", land: { any: 0 }, flat: ["No. No, of course. If you do. He's called {child}. Please.", "All right. Thank you. If you pass the cave, call for him. {child}."], then: ['like'] },
-      { id: 'boys', say: "Boys wander. He'll come home when he's hungry.", land: { any: -1 }, grudge: "told me my boy would come home when he was hungry", gossip: "told {me} that boys wander, with {child} lost in a cave",
-        bad: ["He has been gone since morning. He's hungry now. He's hungry in the dark.", "He's in a cave. Don't tell me about boys."], sorry: "He's been gone since morning, and I made light of it. Tell me where the cave is. I'll go." },
+      { id: 'go', say: "I'll go and look for him now.", land: { any: 1 }, deed: 'went looking for my boy', praise: 'said yes at once when {me} asked for help looking for {child}', good: ["You'd do that? It's {hide.way}. Take a light. Call his name. He knows not to answer strangers, but he'll answer to that.", "Thank you. Oh, thank you. It's {hide.way}. He'll be frightened. He'll say he isn't."], then: ['light', 'like'] },
+      { id: 'when', say: 'When did you last see him?', land: { any: 1 }, good: ["This morning. He said he was going to find a gem for Yule. I said 'be back by noon'. I didn't even look up.", "This morning. He was walking {hide.dir}, toward {hide.place}. I thought he was playing."], then: ['light', 'like'] },
+      { id: 'no', say: "I haven't seen him. I'm sorry.", land: { any: 0 }, flat: ["No. No, of course. If you do. He's called {child}. Please.", "All right. Thank you. If you pass {hide.place}, call for him. {child}."], then: ['like'] },
+      { id: 'boys', say: "He'll come home when he's hungry.", land: { any: -1 }, grudge: "told me my boy would come home when he was hungry", gossip: "told {me} that boys wander, with {child} lost out there",
+        bad: ["He has been gone since morning. He's hungry now. He's hungry in the dark.", "He's out there on his own. Don't tell me about boys."], sorry: "I made light of it. I'm sorry. I'll go." },
     ],
     follow: {
-      light: { ask: 'What should I know about the cave?', say: { any: ["It forks. It's dark. Mark the wall with chalk so you can both get out again. The big spiders won't hurt him, but he doesn't know that."] } },
+      light: { ask: 'What should I know about the place?', say: { any: [{ when: (c) => c.cast.hide === 'cave', say: "It forks. It's dark. Mark the wall with chalk so you can both get out again. The big spiders won't hurt him, but he doesn't know that." }, { when: (c) => c.cast.hide === 'castle', say: "It's big, and it's easy to get turned round in. Take a light, and look in the corners. He hides when he's frightened." }] } },
       like: { ask: 'How will I know him?', say: { any: ["He comes up to about here on me. He'll tell you he isn't lost. He's always telling people he isn't lost."] } },
     },
   },
 
   dragon: {
     title: 'The dragon that came down',
-    who: null, where: ['street', 'work', 'inn'], when: (s) => s.world.dragon,
+    who: null, where: ['street', 'work', 'inn'], local: true, when: (s) => s.world.dragon,
     real: { file: 'src/v2/render/dragons.js', what: 'a dragon that really came down near town within the last day; folk run from it' },
     say: {
       any: ["Did you see it? The dragon? It came down just outside town, and I ran until I ran out of town.", "I haven't stopped shaking. A dragon, right there. Did you see it come down?"],
       gruff: ["Dragon came down. You see it?"],
-      jolly: ["A dragon! Right outside! I've never run so fast! I beat {smith}, and {smith.he} had a head start!"],
+      jolly: ["A dragon! Right outside! I've never run so fast! I beat {smith}, and {smith.he} had a head start!", "A dragon! Right outside! I've never run so fast! I overtook my own hat!"],
       boastful: ["You saw the dragon? I stood my ground. I stood it over there, behind the inn, very fast."],
       proud: ["I trust you saw the dragon. I left at a brisk walk. Others ran."],
       shy: ["Did you see it? I hid. I'm still a bit hidden, really. Is it gone?"],
@@ -490,17 +488,17 @@ export const LEADS = {
       { id: 'missed', say: 'I missed it. What happened?', land: { any: 0, boastful: 1, jolly: 1 }, flat: ["It came down, it looked at us, we ran. That was most of it.", "Out of the sky, and down. There's no more to it than that, but there was a lot of it."],
         good: ["Missed it! Sit down. No, stand, you'll need your arms. It came out of the sun, and it had a face like bad news."], then: ['back', 'fight'] },
       { id: 'coward', say: 'You ran? From one dragon?', land: { any: -1, jolly: 0, gruff: -1 }, grudge: 'laughed at me for running from a dragon', gossip: 'laughed at {me} for running from a dragon',
-        bad: ["From one dragon. How many do you wait for?", "It breathes fire. I'm made of meat. I did the sums."], flat: ["Like the wind! I'd do it again! I might do it now, only thinking about it!"], sorry: "I'd have run too. I only said it because I was frightened. I'm sorry." },
+        bad: ["From one dragon. How many do you wait for?", "It breathes fire. I'm made of meat. I did the sums."], flat: ["Like the wind! I'd do it again! I might do it now, only thinking about it!"], sorry: "I'd have run too. I was frightened." },
     ],
     follow: {
       back: { ask: 'Will it come back?', say: { any: ["They nest up on the peaks, in twos. When they're hungry, they look down here. So, yes.", "Someday. If it does, run where everybody's running. Don't stop to be clever."] } },
-      fight: { ask: 'Can anyone fight one?', say: { any: ["With a sword and a shield, and more stomach than I have. {smith} sells the first two.", "They say so. A hard swing, and a shield up in front of you. They say it leaves gems where it falls. I'd leave them there."] } },
+      fight: { ask: 'Can anyone fight one?', say: { any: ["With a sword and a shield, and more stomach than I have. Any smith sells the first two.", "They say so. A hard swing, and a shield up in front of you. They say it leaves gems where it falls. I'd leave them there."] } },
     },
   },
 
   newcomer: {
     title: 'Sand in your boots',
-    who: null, where: ['street', 'work', 'inn'],
+    who: null, where: ['street', 'work', 'inn'], local: true,
     when: (s) => !s.mem.met,
     real: { file: 'src/v2/main.js', what: 'you start the game on a beach' },
     say: {
@@ -513,23 +511,197 @@ export const LEADS = {
       kind: ["You're new, aren't you? You've that look. Have you anywhere to sleep?"],
     },
     replies: [
-      { id: 'beach', say: 'I woke up on the beach. I remember nothing before it.', land: { any: 1, gruff: 0, proud: 0 },
+      { id: 'beach', say: "I woke on the beach. That's all I know.", land: { any: 1, gruff: 0, proud: 0 },
         good: ["Nothing at all? Oh, you poor thing. Well, you're here now. That's {town}. You can start remembering from here.", "Nothing? What a gift! You could be anybody! Be somebody rich!"], flat: ["Hm. Could be worse. I remember everything.", "How careless. Well, this is {town}. Do try to hold on to that."], then: ['who', 'start'] },
-      { id: 'you', say: 'Far enough. Who should I know around here?', land: { any: 0, boastful: 1, kind: 1, jolly: 1 },
-        good: ["Me! After me, {smith} for iron, and {inn} for a bed. You can live a whole life on those three.", "You've met me, so you've done the hard part. {smith} sells you a sword. {inn} tells you why you need it."],
-        flat: ["{smith} sells iron. {inn} keeps the inn. The rest you'll trip over.", "{smith}, if you want a sword. {inn}, if you want a story. In that order."], then: ['start', 'who'], notFor: ['smith', 'inn'] },
+      { id: 'you', say: "Far enough. Who should I know here?", land: { any: 0, boastful: 1, kind: 1, jolly: 1 },
+        good: ["Me! After me, {smith} for iron, and {inn} for a bed. You can live a whole life on those three.", "You've met me, so you've done the hard part. {smith} sells you a sword. {inn} tells you why you need it.", "Me! After me, whoever's cooking. That's {inn}, most days."],
+        flat: ["{smith} sells iron. {inn} keeps the inn. The rest you'll trip over.", "{smith}, if you want a sword. {inn}, if you want a story. In that order.", "{inn} keeps the inn. Start there. The rest you'll trip over."], then: ['start', 'who'], notFor: ['smith', 'inn'] },
       { id: 'quiet', say: "I'd rather not say.", land: { any: 0, jolly: 0, proud: 1, shy: 1, gruff: 1 }, good: ["Good. Keep it to yourself. I like that.", "That's all right. I never want to say, either."], flat: ["Ooh, a mystery! I'll make something up, then. It'll be worse.", "As you like. We'll only guess."], then: ['start'] },
-      { id: 'dull', say: "It can't be a big town if you know everyone.", land: { any: -1, gruff: 0, jolly: 0 }, grudge: 'looked down your nose at our town', gossip: 'called this a small town, and not kindly',
-        bad: ["It's big enough to have manners in it. Most days.", "It isn't big. It's ours. I'd have liked you to like it."], flat: ["It isn't. That's how I know you're not from it.", "Tiny! You've already met a tenth of it, and I'm the good tenth!"], sorry: "You came to welcome me, and I sneered. I'm sorry. It looks like a good town." },
+      { id: 'dull', say: "It must be a small town, then.", land: { any: -1, gruff: 0, jolly: 0 }, grudge: 'looked down your nose at our town', gossip: 'called this a small town, and not kindly',
+        bad: ["It's big enough to have manners in it. Most days.", "It isn't big. It's ours. I'd have liked you to like it."], flat: ["It isn't. That's how I know you're not from it.", "Tiny! You've already met a tenth of it, and I'm the good tenth!"], sorry: "You came to welcome me. I'm sorry." },
       { id: 'talk', say: 'Do you ever stop talking?', land: { any: -1, gruff: 0 }, grudge: 'asked me if I ever stop talking', gossip: 'asked {me} if {me.he} ever stops talking',
-        bad: ["I'd only just started. I'd only said hello.", "I stop when I've nobody to talk to. Like now, it seems."], flat: ["I've said two things. That's my whole week."], sorry: "You said hello, and I bit you for it. I'm sorry. Hello." },
+        bad: ["I'd only just started. I'd only said hello.", "I stop when I've nobody to talk to. Like now, it seems."], flat: ["I've said two things. That's my whole week."], sorry: "You said hello, and I bit you. Hello." },
       { id: 'tired', say: 'You look worn out, you poor thing.', land: { any: 0, kind: 1, shy: 1, gruff: -1, proud: -1 }, grudge: 'called me a poor thing', gossip: 'called {me} a poor thing',
         good: ["Do I? It's been a long week. Nobody else noticed.", "I am, a bit. Thank you. Now you've made me want to sit down."], flat: ["Me? This is my good face!", "Worn out? I've not even begun!"],
-        bad: ["Poor thing. Hm. Say that to my face. You did. Say it again, then.", "I came over to be civil. I didn't come over to be petted."], sorry: "I meant it well, and it came out as pity. I'm sorry." },
+        bad: ["Poor thing. Hm. Say that to my face. You did. Say it again, then.", "I came over to be civil. I didn't come over to be petted."], sorry: "I meant it well. I'm sorry." },
     ],
     follow: {
       start: { ask: "What should I do first?", land: { any: 0 }, say: { any: ["Get a light. It gets very dark, and the caves are darker. Then eat something. Then you can start being brave.", "Go and see the striders tied at the rail. Hold a fish out to one, and it'll carry you anywhere you like."] }, then: ['who'] },
       who: { ask: 'And who are you?', say: { any: ["I'm {self}. I'm the {self.trade}. If you forget, shout one or the other.", "{self}. The {self.trade}. There, now you know somebody."] } },
+    },
+  },
+
+  egg: {
+    title: 'Someone who buys dragon eggs',
+    who: ['thief'], where: ['street', 'inn'],
+    real: { file: 'src/v2/talk/trade.js', what: "a thief pays a hundred and fifty for a dragon's egg; the eggs lie in the roosts on the high peaks" },
+    say: {
+      any: ["You look like someone who climbs things. A dragon's egg is worth a hundred and fifty coins to me. I never said that.", "I might know a person who buys dragon eggs. A hundred and fifty coins. The person is me."],
+      gruff: ["Dragon's egg. A hundred and fifty. If anyone asks, we talked about the weather."],
+      jolly: ["Do you like eggs? Big ones? With an angry mother? I pay a hundred and fifty!"],
+      proud: ["I deal in rare things. A dragon's egg, say. I pay a hundred and fifty coins, and I don't gossip."],
+    },
+    replies: [
+      { id: 'where', say: 'Where would I find one?', land: { any: 1 }, good: ["The high peaks. They nest up there in twos. So wait until you've counted two of them leaving.", "Up. Then further up. It'll be lying in a nest with coins all round it, and a dragon all round that."], then: ['carry', 'asks'] },
+      { id: 'no', say: "I'd rather keep my eyebrows.", land: { any: 0, jolly: 1 }, flat: ["Sensible. The offer stands.", "Most people say that. Then they think about the hundred and fifty."], good: ["You can draw new ones on! I do!"], then: ['asks'] },
+      { id: 'steal', say: "That's stealing.", land: { any: -1, gruff: 0, kind: 0 }, grudge: 'called me a thief over an egg', gossip: 'called {me} an egg thief', bad: ["From a dragon. It has never once paid for its dinner, either.", "I buy what I'm offered. I don't ask it for its papers."], flat: ["It is. Dragons do it, too.", "It is, a bit. I try not to think of its mother."], sorry: "I'm not the one to judge. I'm sorry." },
+    ],
+    follow: {
+      carry: { ask: 'How big is an egg?', say: { any: ["Big enough that you'll want both arms, and you'll wish you had them free.", "You won't get it in a pocket. Plan your running first."] } },
+      asks: { ask: 'What do you do with an egg?', say: { any: ["I sell it to somebody who asks fewer questions.", "I keep it warm, and I keep moving. That's all I'll say."] } },
+    },
+  },
+
+  business: {
+    title: "What's your business here?",
+    who: ['guard', 'maiden', 'thane'], where: ['street', 'work'], local: true,
+    real: { file: 'src/v2/dialogue/talk.js', what: 'what the town thinks of you, which this person asks you about' },
+    say: {
+      any: ["A moment. I like to know who's in {town}. What brings you here?", "I keep an eye on who comes and goes. You've come. What for?"],
+      gruff: ["You. What's your business in {town}?"],
+      jolly: ["Halt! No, I'm only joking. I love saying it. What brings you to {town}?"],
+      shy: ["Sorry. I'm supposed to ask people. What are you, um, here for?"],
+      boastful: ["Nobody comes into {town} without my noticing. I noticed you a mile off. What's your business?"],
+    },
+    replies: [
+      { id: 'trade', say: "I've come to buy and sell.", land: { any: 0, gruff: 1 }, good: ["Good. Clear. Go on, then."], flat: ["Then you're welcome. The shops keep daylight hours.", "Trade's good for everyone. Mind the prices, they're the same for all."], then: ['trouble'] },
+      { id: 'help', say: 'Does anyone here need help?', land: { any: 1, gruff: 0 }, good: ["Now there's a thing nobody's said to me in a while. Ask round. People here will tell you, if you let them finish.", "Always. Stand still in the square, and somebody will bring you a trouble. They'll have several."], flat: ["Everyone does. Ask them, not me."], then: ['trouble'] },
+      { id: 'mine', say: "That's my business, not yours.", land: { any: -1, shy: 0, jolly: 0 }, grudge: 'told me your business was none of mine', gossip: "told {me} to mind {me.his} own business", bad: ["In this square, it's exactly mine.", "I ask politely, once. That was the once."], flat: ["Right. Yes. Sorry. I'll write 'would not say'.", "Oh, a secret! I'll tell everyone you have one!"], sorry: "You asked politely. I wasn't polite." },
+      { id: 'toy', say: 'Do they let you play guard all day?', land: { any: -1, jolly: 1 }, grudge: 'said I was playing at guarding', gossip: 'said {me} was only playing at guarding', good: ["All day! And they feed me! Don't tell them it's fun!"], bad: ["When the dragon comes, stand behind me, and ask me that again.", "Someone has to stand here, so that you can be funny there."], sorry: "You keep people safe. I'm sorry." },
+    ],
+    follow: {
+      trouble: { ask: 'Do you get much trouble here?', say: { any: ["Dragons, some days. Everyone runs, and I count them after. That's the job.", "Not from people. The wild striders are worse. They've no respect for a gate."] } },
+    },
+  },
+
+  striderfish: {
+    title: 'A fish is as good as a ticket',
+    who: ['fisher', 'hunter'], where: ['street', 'work', 'inn'],
+    real: { file: 'src/v2/render/striders.js', what: 'a fish held out to a strider earns you a ride' },
+    say: {
+      any: ["You've walked here, haven't you? I can tell by your feet. You know a strider will carry you, for a fish?", "All that way on foot. One fish, that's all it costs to ride a strider."],
+      gruff: ["You walked. Why? Striders take a fish."],
+      jolly: ["Your boots are crying! Get a fish, give it to a strider, and let it do the walking!"],
+      shy: ["Um. You walk a lot. I've seen you. You could ride, you know. They like fish."],
+    },
+    replies: [
+      { id: 'how', say: 'How do I give it one?', land: { any: 1 }, good: ["Hold it out, and stand still. It leans down and takes it. Then climb on before it thinks of something else.", "Flat hand, and no sudden moves. The rest is the strider's idea."], then: ['wild', 'net'] },
+      { id: 'walk', say: 'I like walking.', land: { any: 0, shy: 1 }, good: ["Me too. You hear more."], flat: ["You'll like it less by the next town.", "Somebody has to."], then: ['wild'] },
+      { id: 'smelly', say: "I'm not carrying a fish about.", land: { any: -1, gruff: 0, jolly: 0 }, grudge: 'turned up your nose at a fish', gossip: "turned up their nose at {me}'s advice", bad: ["Then carry yourself. It's a long road.", "I tell you a good thing, and you pull a face at it."], flat: ["Suit yourself. They're your feet."], sorry: "It was good advice. I'm sorry." },
+    ],
+    follow: {
+      wild: { ask: 'Does that work on a wild one?', say: { any: ["It does, if you never walk straight at it. Stand still, hold it out, and let it come to you.", "Yes. Only a wild one charges first, if you come at its face. So don't."] } },
+      net: { ask: 'And how do I get a fish?', say: { any: ["With your hands. Wade in, go slowly, and be quick at the very end.", "They're in every lake. You can catch one by hand, once you stop splashing."] } },
+    },
+  },
+
+  visitor: {
+    title: 'A stranger in the castle',
+    who: ['lord', 'steward', 'cook', 'maid', 'servant', 'sentry', 'lore', 'yard'], where: ['castle'], when: (s) => !s.mem.met,
+    real: { file: 'src/v2/castles', what: 'a castle anyone can walk into' },
+    say: {
+      any: ["You're not from the castle. Did somebody let you in, or did you just walk?", "I don't know you, and I know everyone here. There aren't so many of us."],
+      gruff: ["Who let you in?"],
+      jolly: ["A visitor! We don't get many! It's the stairs, I think. What do you make of the place?"],
+      shy: ["Oh. You're new. Nobody told me there'd be anybody new. Hello."],
+      boastful: ["Welcome to the finest castle on the island. I hold most of it up myself. And you are?"],
+      proud: ["Visitors are usually announced. You were not. Who are you?"],
+      kind: ["You've come all the way up here on foot? You must be worn out. Who are you, dear?"],
+    },
+    replies: [
+      { id: 'look', say: "I only wanted to see the castle.", land: { any: 1, gruff: 0, proud: 0 }, good: ["Then see it! Most people look at the gate and go home. The view from the highest tower is the best there is.", "Did you? That's nice. We forget to look at it, those of us who sweep it."], flat: ["Look, then. Don't touch.", "Then look. It repays looking."], then: ['tower', 'live'] },
+      { id: 'help', say: 'I heard you had some trouble here.', land: { any: 0, kind: 1, shy: 1, gruff: 1 }, good: ["We have more trouble than chairs. It's good of you to ask.", "We do. Nobody ever comes about it. You came."], flat: ["You heard right. Ask anyone. We each have a favourite.", "Trouble! We've enough to export."], then: ['live'] },
+      { id: 'open', say: 'The gate was open.', land: { any: 0, proud: -1, boastful: -1 }, grudge: 'walked in as if my castle were a barn', gossip: 'walked in on {me} as if the castle were a barn', flat: ["So it was. It usually is. It's a very heavy gate.", "Fair enough. That's what they're for."], bad: ["So is your mouth. I don't walk into that.", "An open gate is a courtesy. It isn't an invitation."], sorry: "I ought to have knocked. I'm sorry." },
+      { id: 'dump', say: 'I expected something grander.', land: { any: -1 }, grudge: 'said you expected something grander', gossip: 'told {me} to {me.his} face that the castle was a disappointment', bad: ["So did I, when I came. Then I stayed, and I swept it.", "And I expected somebody politer. There we are, then."], sorry: "I'm sorry. It must be hard to keep up." },
+    ],
+    follow: {
+      tower: { ask: 'How do I get up the tower?', say: { any: ["Stairs, and then more stairs, and then you'll think you're there, and there are stairs.", "Keep going up until there's no more up. Nobody can miss it."] } },
+      live: { ask: 'What is it like, living here?', say: { any: ["Cold feet, good soup. You get used to the one because of the other.", "Quiet. Then something bangs, and we all pretend we didn't hear it."] } },
+    },
+  },
+
+  noises: {
+    title: 'Something under the floor',
+    who: ['maid', 'servant', 'cook'], where: ['castle'], when: (s) => !s.world.unlocked,
+    real: { file: 'src/v2/render/castle-folk.js', what: "the locked dungeon under the castle, what walks in it, and the room its key lies in" },
+    say: {
+      any: ["Do you hear that? Under the floor. There's something behind the dungeon door, and it scratches.", "I shouldn't say. But there's a noise at night, behind the dungeon door. I'm not the only one who hears it."],
+      gruff: ["Something's in the dungeon. It scratches. I don't like it."],
+      jolly: ["We've a lodger in the dungeon! It scratches at the door, and it's never once paid rent!"],
+      proud: ["I am not a person who hears things. I hear something behind the dungeon door."],
+    },
+    replies: [
+      { id: 'what', say: 'What do you think it is?', land: { any: 1 }, good: ["I try not to. It drags something. I think about that part when I'm trying to sleep.", "Somebody who should be lying down, and isn't. That's all I'll say, with the candles this low."], then: ['door', 'key'] },
+      { id: 'go', say: "I'll go down and have a look.", land: { any: 0, kind: 1, shy: 1 }, flat: ["You will? You'll want the key. And a sword. And a rest first.", "Better you than me. It's locked, mind."], good: ["Would you? Oh, take a light. And come back up, please. Promise you'll come back up."], then: ['key', 'door'] },
+      { id: 'wind', say: 'I expect it was the wind.', land: { any: 0, shy: -1, kind: -1, boastful: -1, proud: -1 }, grudge: 'told me it was only the wind', gossip: 'told {me} {me.he} was hearing things', flat: ["The wind has fingernails, then."], bad: ["I know what wind sounds like. I've lived in a draught all my life.", "That's what they all say. They say it by day."], sorry: "I believe you. What was it like?" },
+    ],
+    follow: {
+      door: { ask: 'Has nobody opened the door?', say: { any: ["Nobody can. It's locked, and nobody can find the key. I can't say I'm sorry.", "There's a chest down there, they say. It can stay down there."] } },
+      key: { ask: 'Who has the dungeon key?', say: { any: ["The lord hid it. He says he can't think where. I say, look in {key}.", "He put it away himself. In {key}, if you ask me, and nobody asks me."] } },
+    },
+  },
+
+  lordkey: {
+    title: 'The lost dungeon key',
+    who: ['lord', 'steward'], where: ['castle'], when: (s) => !s.world.unlocked,
+    real: { file: 'src/v2/castles/furnish.js', what: 'the dungeon key, lying in the great hall, the treasury or the bedchamber, and the chest it leads to' },
+    say: {
+      any: ["You wouldn't have seen a key, would you? A big one. To the dungeon. It was put somewhere safe.", "We've lost a key. Nobody is to blame. It was hidden so well that it's still hidden."],
+      gruff: ["Dungeon key. Lost. Seen it?"],
+      jolly: ["Help me look for a key! It was hidden from thieves, and it turns out we're the thieves!"],
+      proud: ["The dungeon key has been mislaid. I say mislaid. It was put in a place so secure that nobody can find it."],
+    },
+    replies: [
+      { id: 'look', say: "I'll look for it.", land: { any: 1 }, deed: 'offered to look for the key', praise: "offered to find {me}'s key", good: ["Good. Try {key}. If you find it, there's a chest at the bottom of those stairs, and I shan't ask what's in it.", "Would you? It'll be in {key}, I'd put money on it. Look on top of things. Everyone looks under."], then: ['below', 'wards'] },
+      { id: 'where', say: 'Where did you have it last?', land: { any: 0, gruff: 1, proud: -1 }, grudge: 'asked me where I had it last', flat: ["If I knew that... no, it's a fair question. {Key}. I'm nearly sure.", "Oh, everyone asks that! Here! There! {Key}, perhaps!"], good: ["{Key}. That's the last place. Good. Go and look."], bad: ["If I knew where I had it last, it would not be lost, would it?"], sorry: "A foolish question. Let me look for it.", then: ['below'] },
+      { id: 'careless', say: 'How do you lose a dungeon key?', land: { any: -1, jolly: 1 }, grudge: 'laughed at me for losing a key', gossip: 'laughed at {me} for losing the dungeon key', good: ["It takes years of practice! And a very good hiding place!"], bad: ["One puts it somewhere safe. One is then interrupted, by people like you.", "Easily. How do you lose your manners?"], sorry: "It could happen to anyone. I'm sorry." },
+    ],
+    follow: {
+      below: { ask: "What's down in the dungeon?", say: { any: ["A chest. And whatever makes that noise. I'd take a light, and I'd take somebody.", "Something that walks. It used to be somebody. Take a sword."] } },
+      wards: { ask: 'Are any of the doors warded?', when: (c) => c.world.wards !== 'all', say: { any: ["Some of them are, and half my people are behind them. If a door glows, it won't let you by.", "The glowing ones, yes. Find a floating book, and it'll open one of them for you."] } },
+    },
+  },
+
+  freed: {
+    title: 'The wards are opening',
+    who: ['lord', 'steward', 'cook', 'maid', 'servant', 'sentry', 'lore', 'yard'], where: ['castle'], when: (s) => s.world.wards !== 'shut',
+    real: { file: 'src/v2/castles/wards.js', what: 'wards that have really been opened in this castle, and the people they had shut in' },
+    say: {
+      any: ["Somebody's been opening the wards. I heard a door go, and then I heard people. Was that you?", "There are people on the stairs again. Somebody opened a ward. Do you know who?"],
+      gruff: ["Someone opened a ward. You?"],
+      jolly: ["A door opened that hasn't opened in ages, and three people fell out of it! Was that your doing?"],
+      proud: ["One of the wards has been undone, and done properly. I'd like to know whom to thank."],
+      kind: ["They're coming out, dear. The ones who were shut in. Did you have a hand in that?"],
+    },
+    replies: [
+      { id: 'yes', say: "I drew the runes from a book.", land: { any: 1 }, deed: 'opened one of the wards', praise: 'opened one of the wards', good: ["You did? Come here. No, I'm not going to hug you. Yes, I am.", "Then there's soup for you in this castle for as long as there's soup."], then: ['others', 'who'] },
+      { id: 'no', say: "It wasn't me.", land: { any: 0 }, flat: ["No? Well, if you meet them, say thank you from all of us.", "Then somebody's too modest to say so. That's a new one, here."], then: ['others', 'who'] },
+      { id: 'pay', say: "What's it worth to you?", land: { any: -1, gruff: 0, jolly: 0 }, grudge: 'asked what my friends were worth to me', gossip: "asked {me} what {me.his} friends were worth", bad: ["Worth? They're people. I ate breakfast with them.", "I was about to thank you. I've stopped."], flat: ["Soup. It's worth soup.", "All the soup you can carry! In your hands! We've lent out the bowls!"], sorry: "That was cheap. I'm glad they're out." },
+    ],
+    follow: {
+      others: { ask: 'Are any doors still shut?', say: { any: [{ when: (c) => c.world.wards === 'all', say: "Not one. I went round and tried them all. Then I went round again, because it was nice." }, { when: (c) => c.world.wards !== 'all', say: "Yes. A few still glow. There are people behind them, so please don't stop now." }] } },
+      who: { ask: 'Who was shut inside?', say: { any: ["Friends of ours. We talked to them through the doors. It isn't the same.", "People who only went to fetch something. That's all it was. They went to fetch something."] } },
+    },
+  },
+
+  view: {
+    title: 'Up for the view',
+    who: ['rover', 'lore', 'yard'], where: ['castle'],
+    real: { file: 'src/v2/talk/castle.js', what: "the lookout at the top of every castle, with the best view of the country round it" },
+    say: {
+      any: ["Have you been up to the top yet? You can see {next} from there, on a clear day.", "There's a lookout, right at the top. I always tell people. Nobody ever goes. They look at the stairs, and they remember something."],
+      gruff: ["Go up to the top. Look out. It's worth it."],
+      jolly: ["I went up to the lookout! I could see everything! I could see my own house, and I'd left the door open!"],
+      shy: ["Have you seen the view? From the very top? I go when nobody's there. You could go. I wouldn't mind."],
+    },
+    replies: [
+      { id: 'go', say: "I'll go up and see it.", land: { any: 1 }, good: ["Good! Go slowly, and don't look down until you've got hold of something.", "You'll like it. Everything's so small up there. Even your troubles."], then: ['chest', 'way'] },
+      { id: 'heights', say: "I don't care for heights.", land: { any: 0, kind: 1, shy: 1 }, good: ["Oh, nor do I. I sit down for the last bit. There's no shame in sitting.", "Then don't. I'll describe it to you. It's big, and it's blue, and it's cold."], flat: ["Then hold on to the wall.", "Shut your eyes for the stairs, and open them at the top."], then: ['chest'] },
+      { id: 'seenone', say: "Seen one view, seen them all.", land: { any: -1, gruff: 0 }, grudge: 'said one view was much like another', gossip: "told {me} that {me.his} favourite view was like any other", bad: ["Then you've never seen one. You've only been pointed at them.", "I offer you the best thing we have, and you yawn at it."], flat: ["More room for me, then."], sorry: "I'll go up and look. I'm sorry." },
+    ],
+    follow: {
+      chest: { ask: 'Is there anything up there?', say: { any: ["A guard, a chest and a great deal of wind. The guard's friendly, if you say hello first.", "The top of the world. And a chest. People always ask about the chest."] } },
+      way: { ask: 'Which way is it?', say: { any: ["Up. When in doubt, up. If a stair goes down, it's the wrong stair.", "Find a stair, and follow it until it gives in."] } },
     },
   },
 
@@ -541,9 +713,9 @@ export const LEADS = {
     replies: [
       { id: 'thanks', say: "Thank you. I'll carry one.", land: { any: 1 }, good: ["Do. And hold it by the stalk. You'll look foolish, and you'll be alive.", "Good. I've got used to you."], then: ['knife'] },
       { id: 'how', say: 'How did anyone find that out?', land: { any: 1 }, good: ["{trapper}, on the road. Had one under his arm for company, and met a yeti. One of them screamed.", "By accident, like everything worth knowing."], then: ['knife'] },
-      { id: 'silly', say: 'I should fight a yeti with a vegetable?', land: { any: 0, proud: -1, jolly: 1 }, good: ["I said it was a secret. I didn't say it was dignified!"], flat: ["Laugh now. Laugh later, too, when you're not dead."], bad: ["I tell you something that will save your neck, and you make a joke of it."], grudge: 'laughed at the best secret I had', sorry: "It'll save my neck, and you didn't have to tell me. Thank you.", then: ['knife'] },
+      { id: 'silly', say: 'I should fight a yeti with a vegetable?', land: { any: 0, proud: -1, jolly: 1 }, good: ["I said it was a secret. I didn't say it was dignified!"], flat: ["Laugh now. Laugh later, too, when you're not dead."], bad: ["I tell you something that will save your neck, and you make a joke of it."], grudge: 'laughed at the best secret I had', sorry: "You didn't have to tell me. Thank you.", then: ['knife'] },
     ],
-    follow: { knife: { ask: 'What do I carve it with?', say: { any: ["The little knife from the smithy. Fifteen coins. The pumpkins are at the farm.", "A small knife. The smithy has them. Hollow it, give it a face, and light it."] } } },
+    follow: { knife: { ask: 'What do I carve it with?', say: { any: ["A little knife. Any smith sells one, for fifteen coins. The pumpkins are in any town's fields.", "A small knife. A smithy has them. Hollow it, give it a face, and light it."] } } },
   },
 
   rabbitway: {
@@ -578,10 +750,10 @@ export const CAUGHT = {
   replies: [
     { id: 'sorry', say: "I'm sorry. The door was open. I'll go.", land: { any: 0 }, flat: ["Well. Thank you for saying so. Knock, next time.", "Doors do that. Off you go, then."], leave: true },
     { id: 'look', say: 'You have a lovely home.', land: { any: -1, kind: 1, jolly: 1, boastful: 1, proud: -1 }, grudge: 'walked into my house and looked around as if it were for sale', gossip: 'walked right into {me.his} house and admired the furniture',
-      good: ["Do I? Oh. Well, sit a moment, now you're here. But knock next time!", "I do, don't I? Come in, then. You're already in."], bad: ["It was lovelier before you were in it.", "I know what it looks like. I want to know why you're looking at it."], sorry: "I walked into your home without asking. That was wrong. I'm sorry." },
-    { id: 'lookfor', say: "I was looking for you.", land: { any: 0, shy: -1, proud: 0 }, flat: ["Then you've found me. In future, find me outdoors.", "And you couldn't knock? Well, what is it?"], bad: ["That's worse. Why is that worse?"], grudge: 'came looking for me inside my own house', gossip: 'was waiting for {me} inside {me.his} own house', sorry: "I didn't mean to frighten you. I should have knocked. I'm sorry." },
+      good: ["Do I? Oh. Well, sit a moment, now you're here. But knock next time!", "I do, don't I? Come in, then. You're already in."], bad: ["It was lovelier before you were in it.", "I know what it looks like. I want to know why you're looking at it."], sorry: "I should never have walked in. Sorry." },
+    { id: 'lookfor', say: "I was looking for you.", land: { any: 0, shy: -1, proud: 0 }, flat: ["Then you've found me. In future, find me outdoors.", "And you couldn't knock? Well, what is it?"], bad: ["That's worse. Why is that worse?"], grudge: 'came looking for me inside my own house', gossip: 'was waiting for {me} inside {me.his} own house', sorry: "I didn't mean to scare you. I'm sorry." },
     { id: 'food', say: 'Do you have anything to eat?', land: { any: -1, jolly: 1, kind: 0 }, grudge: 'broke into my house and asked for supper', gossip: 'walked into {me.his} house and asked for supper',
-      good: ["Ha! In my house, uninvited, and hungry! I almost admire it."], flat: ["If you're that hungry, I... no. Ask at the door, like people do. Then I'd have given you something."], bad: ["You've walked into my house, and you want supper."], sorry: "That was shameless. I'm sorry. I'll go, and next time I'll knock." },
+      good: ["Ha! In my house, uninvited, and hungry! I almost admire it."], flat: ["If you're that hungry, I... no. Ask at the door, like people do. Then I'd have given you something."], bad: ["You've walked into my house, and you want supper."], sorry: "Shameless of me. Next time, I'll knock." },
   ],
 }
 
