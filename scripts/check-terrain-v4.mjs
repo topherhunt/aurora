@@ -128,7 +128,10 @@ export async function run() {
   }
   check(drowned.length === 0, `none runs through water ${[...new Set(drowned)].join(' ')}`)
   check(Math.max(...steep) < 0.4, `the steepest road climbs ${(100 * Math.max(...steep)).toFixed(0)}%, half of them under ${(100 * quantile(steep, 0.5)).toFixed(0)}%`)
-  check(h[cellAt(plan.spawn.x, plan.spawn.z)] > 1 && slopeAt(h, cellAt(plan.spawn.x, plan.spawn.z), 3) < 0.35, `new players start at ${plan.spawn.x}, ${plan.spawn.z} on dry, gentle ground`)
+  const { spawn } = plan, { boat } = spawn
+  check(h[cellAt(spawn.x, spawn.z)] > 0.2 && slopeAt(h, cellAt(spawn.x, spawn.z), 3) < 0.35, `new players start at ${spawn.x}, ${spawn.z} on dry, gentle ground`)
+  const behind = (boat.x - spawn.x) * Math.sin(spawn.yaw) + (boat.z - spawn.z) * Math.cos(spawn.yaw), keel = [-1.9, 0, 1.9].map((d) => sample(h, boat.x + d * Math.sin(boat.yaw), boat.z + d * Math.cos(boat.yaw)))
+  check(behind > 5 && behind < 40 && Math.max(...keel) < -1, `her boat floats ${behind.toFixed(0)} m behind her over ${(-Math.max(...keel)).toFixed(1)} m of water at least`)
 
   console.log('in the engine')
   let worst = 0, flipped = 0, seen = 0

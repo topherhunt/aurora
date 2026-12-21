@@ -184,7 +184,7 @@ The engine draws ground coarser with distance: at 3 degrees a triangle, a peak 6
 
 ### Values tied to the old map
 
-- The start position (`SPAWN` in `src/v2/config.js`) is hand-picked.
+- The start position (`SPAWN` in `src/v2/config.js`) is hand-picked for the old map. The island's is in `plan.spawn`, picked by Topher for seed 1 (`PICKED` in `src/v4/generate.js`): a beach on the west coast at -1408.9, -127.8, facing the central massif across a bay, with a boat floating 10 m behind her for anyone who wants to go boating. The game does not place that boat yet; the plan is to seat it through the rowboats' moorings (`Rowboats.moorings`), so it is boarded and synced like any other boat.
 - `TOWN.realZ` in `src/v2/layers/towns.js` keeps towns, roads and castles off a mirrored strip the island will not have.
 - No tree stands below 25 m elevation (`PLACEMENT.minElev` in `src/v2/layers/forest.js`), which would leave the island's lowlands bare if the sea is at 0.
 - Tree thinning is fixed at 70 m and 220 m above the snowline (`TREELINE`, same file), and becomes the 30/40/30 rule. The distant ground's green tint reads the same rule, so they stay matched.

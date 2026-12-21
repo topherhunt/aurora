@@ -51,6 +51,9 @@ const sane = (name) => THREE.PropertyBinding.sanitizeNodeName(name)
 const OUT = new URL('../public/creatures/', import.meta.url)
 check(Object.keys(TRADES.wear).join(',') === HUMANS.join(','), 'the trades are worn on the people meshes ship-biped.mjs ships, and only those', Object.keys(TRADES.wear).join(','))
 check(HUMANS.every((id) => CREATURES.some((c) => c.id === id) && fs.existsSync(new URL(`${id}.glb`, OUT)) && fs.existsSync(new URL(`${id}.webp`, OUT))), 'each in the creature roster, with its GLB and WebP shipped')
+// loadBipedGlb throws at boot on any other count, which the stub bodies below never reach.
+const skinnedTiers = (id) => readGlb(new URL(`${id}.glb`, OUT)).json.nodes.filter((n) => n.skin !== undefined).length
+check(HUMANS.every((id) => skinnedTiers(id) === LOD_TIERS), `each ships the ${LOD_TIERS}-tier ladder loadBipedGlb loads`, HUMANS.map((id) => `${id} ${skinnedTiers(id)}`).join(', '))
 // A strip's height is its WebP's VP8 frame height, 256 px a skin (people.js).
 const stripH = (id) => { const b = fs.readFileSync(new URL(`skins/${id}.webp`, OUT)); const i = b.indexOf('VP8 '); return b.readUInt16LE(i + 16) & 0x3fff }
 check(HUMANS.every((id) => stripH(id) === 256 * TRADES.wear[id].length), 'each mesh\'s skin strip holds a 256 px skin for every trade it wears (tools/creatures/human-skins/pack.mjs)', HUMANS.map((id) => `${id} ${stripH(id)} px`).join(', '))

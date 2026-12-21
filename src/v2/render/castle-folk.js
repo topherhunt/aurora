@@ -1,20 +1,23 @@
 // A castle's household and garrison (design/44-castles.md §Garrison), local to this client and set by the clock: inside, the lord
 // and his steward in the throne hall, a cook and the kitchen maid who talks of the dungeon, servants at their chores and a guard;
 // outside, guards pacing the wall walks, two at the gate, one at the well, the old guard keeping the summit, and two travellers on
-// the trail to the roads. Each is a townsfolk trade, on its people mesh in its skin (people.js), stepping down its tiers on the
-// creature ladder (critters.js), facing +X under its yaw as the ghost does. She talks with them as with townsfolk (talk/castle.js).
+// the trail to the roads. Each is a townsfolk trade drawn in the townsfolk's mesh pools (townsfolk.js), wearing its trade's skin:
+// outside on their very materials, so in their batches; inside on one castle-lit material a mesh, each body's light its tint, as a
+// town house's residents are lit. Facing +X under its yaw as the ghost does. She talks with them as with townsfolk (talk/castle.js).
 
 import THREE from '../../three-instance.js'
-import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { CASTLE, castleLayout } from '../castles/layout.js'
 import { courtProps, keyChamber, roomPlan, roomProps } from '../castles/furnish.js'
 import { interiorLight } from '../castles/light.js'
 import { toLocal, toWorld } from '../layers/castles.js'
 import { hash32 } from '../../sim/score.js'
-import { critterTier } from './critters.js'
-import { loadPersonGltf, loadWear } from './people.js'
-import { wearOf } from '../layers/trades.js'
+import { LOD_RUNGS, critterTier } from './critters.js'
+import { NO_GLOW } from './people.js'
+import { makePuppetMaterials, makeSettledMaterial } from './puppet.js'
+import { makePuppet, setSkins } from './baked-puppet.js'
+import { roomLit } from './residents.js'
+import { TRADES } from '../layers/trades.js'
 import { INNER_LIGHT } from './castles.js'
 import { Flames, TORCH, flicker } from './fire.js'
 import { bodyVoice, VOICE } from '../talk/mind.js'
@@ -22,7 +25,6 @@ import { castleName, castleTemper, wardTier } from '../talk/castle.js'
 import { giftSays, offerable, planGifts } from '../talk/castle-gifts.js'
 
 export const FOLK = {
-  size: 1.75,
   sizeVar: 0.04,
   // Metres a second on the walls and the trail; seconds a rampart guard stands at each end, and a traveller spends in town.
   pace: 0.9,
@@ -250,14 +252,19 @@ export function outsideCast(lay, site, trail) {
 }
 
 const _v = new THREE.Vector3()
+const _m = new THREE.Matrix4()
 
 export class CastleFolk {
-  /** `castles` render/castles.js Castles; `ground(x, z)` the overworld's ground or stone top; `patch(material, cacheKey)` the
+  /** `castles` render/castles.js Castles; `people()` the Townsfolk whose pools they are drawn in; `ground(x, z)` the overworld's ground or stone top; `patch(material, cacheKey)` the
    * lighting's vertex patch; `trails` the keep trails' road records (layers/castles.js planCastles, `{ id, pts }`); `wards(site)` castle `site`'s `{ open, total }` wards;
    * `gifts` `{ open(site), taken(site, bit) }`: whether every ward in `site` is open, and whether gift `bit` there is already hers. */
-  constructor(scene, { castles, ground, patch, trails, wards, gifts }) {
+  constructor(scene, { castles, people, ground, patch, trails, wards, gifts }) {
     this.scene = scene
     this.castles = castles
+    this.people = people
+    // Inside, a mesh's one material (built with the first inside cast), lit by `light` and each body's tint.
+    this.light = { value: new THREE.Vector3(1, 1, 1) }
+    this.insidePlain = null
     this.ground = ground
     this.patch = patch
     this.trails = trails
@@ -272,7 +279,7 @@ export class CastleFolk {
     this.inner.name = 'v2-castle-folk-inside'
     this.outer.name = 'v2-castle-folk-outside'
     scene.add(this.inner, this.outer)
-    // Each cast: the site it is for, its lay, its group, and its people `{ spec, obj, mixer, actions, clip, tiers, lod, pose, ... }`.
+    // Each cast: the site it is for, its lay, its group, and its people `{ spec, obj, puppet, b, clip, lod, pose, ... }`.
     this.inside = null
     this.outside = null
     this.her = { x: 0, y: 0, z: 0 }
@@ -287,69 +294,64 @@ export class CastleFolk {
     this.night = 0
   }
 
-  /** The trade `id`'s mesh and its skin: `{ gltf, map }`. */
-  _body(id) {
-    const { mesh, skin } = wearOf(id)
-    return Promise.all([loadPersonGltf(mesh), loadWear(mesh)]).then(([gltf, wear]) => ({ gltf, map: wear.maps[skin - 1] }))
+  /** The townsfolk, loaded. */
+  _folk() {
+    const folk = this.people()
+    if (folk === null) throw new Error('CastleFolk: castles stand only where towns are, so the townsfolk are there to share with')
+    return folk.lazy.need().then(() => folk)
   }
 
-  /** Into `group`, a cast of `specs` for site `site`, each dressed in `material(spec, map)` as its body loads. */
-  _cast(site, lay, specs, group, material) {
-    for (const o of [...group.children]) this._drop(o)
+  /** Into `group`, a cast of `specs` for site `site`, each drawn as its pool loads: inside (`lit(spec)` its light, a Color) on the castle-lit materials, else on the townsfolk's. */
+  _cast(site, lay, specs, group, lit) {
+    this._clear(group)
     const cast = { site, lay, group, people: [] }, rooms = lay.nodes.filter((n) => n.kind === 'room' && !n.unused).length
     specs.forEach((spec, i) => {
       const { pack, he } = bodyVoice(spec.body), h = hash32(site.seed, i + 80)
       const voice = { pack, he, rate: 1 + ((h % 201) / 100 - 1) * VOICE.rate, tilt: (((h >>> 8) % 201) / 100 - 1) * VOICE.tilt }
       const mind = { id: `castle:${site.seed}:${group.name}:${i}`, kind: 'human', voice, who: spec.who, name: castleName(spec.who, he, h >>> 16), castle: site.seed }
       Object.assign(mind, castleTemper(spec.who, mind.id))
-      const size = FOLK.size * (1 + FOLK.sizeVar * (((hash32(site.seed, i) % 200) / 100) - 1))
+      const size = TRADES.heightM[spec.body] * (1 + FOLK.sizeVar * (((hash32(site.seed, i) % 200) / 100) - 1))
       // `greet` while coming to her or waiting there (conversations.js), `held` while she talks with them; `home` where to walk back
       // to after, and `lag` the seconds a pacer or traveller has stood out of its round.
-      const p = { spec, obj: null, mixer: null, actions: null, clip: null, mind, near: false, spoke: 0, chatAt: null, tiers: null, lod: -1, size, pose: { x: 0, y: 0, z: 0 }, rooms, site, lay, greet: null, held: false, home: null, lag: 0, gestureUntil: 0, torch: null }
+      const p = { spec, obj: null, puppet: null, mats: null, b: null, clip: null, cue: 0, mind, near: false, spoke: 0, chatAt: null, lod: -1, size, pose: { x: 0, y: 0, z: 0 }, rooms, site, lay, greet: null, held: false, home: null, lag: 0, gestureUntil: 0, torch: null }
       cast.people.push(p)
-      this._body(spec.body).then(({ gltf, map }) => {
+      this._folk().then((folk) => {
         if (group.userData.cast !== cast) return
-        const obj = cloneSkinned(gltf.scene), skinned = []
-        obj.traverse((o) => { if (o.isSkinnedMesh) skinned.push(o) })
-        if (!skinned.length) throw new Error(`CastleFolk: ${spec.body}'s mesh carries no skinned mesh`)
-        skinned.sort((a, b) => b.geometry.index.count - a.geometry.index.count)
-        for (const m of skinned) {
-          m.visible = false
-          m.frustumCulled = false
-          m.material = material(spec, map)
+        const at = TRADES.bodies.indexOf(spec.body)
+        if (at < 0) throw new Error(`CastleFolk: ${spec.body} is no townsfolk trade`)
+        const b = folk.bodies[at], mesh = folk.pools[b.pool].id
+        for (const name of ['idle', 'walk', spec.clip]) if (!(b.durations[name] > 0)) throw new Error(`CastleFolk: ${mesh} has no ${name} clip`)
+        const plain = lit === null ? folk.pools[b.pool].plain : this._insidePlain(folk.bodies)[b.pool]
+        // Its fade pair, lit as `plain` is.
+        p.mats = makePuppetMaterials(lit === null ? `townsfolk-${mesh}` : `castle-folk-inside-${mesh}`, plain)
+        for (const m of [p.mats.in, p.mats.out]) {
+          m.map = b.asset.map
+          if (lit === null) this.patch(m, 'v2-townsfolk')
+          else roomLit(m, this.light)
         }
-        p.tiers = skinned
-        // The right hand (+Z, the body facing +X), read off the rest pose: the rigs name their bones each its own way, so it is the
-        // outermost joint between 45% and 70% of the skeleton's height.
-        let hand = null
-        if (TORCH_BEARERS.has(spec.who)) {
-          obj.updateMatrixWorld(true)
-          const bones = skinned[0].skeleton.bones, at = bones.map((b) => b.getWorldPosition(new THREE.Vector3()))
-          const y0 = Math.min(...at.map((v) => v.y)), y1 = Math.max(...at.map((v) => v.y))
-          at.forEach((v, k) => { const f = (v.y - y0) / (y1 - y0); if (f > 0.45 && f < 0.7 && (hand === null || v.z > hand.z)) hand = { bone: bones[k], z: v.z } })
-          if (hand === null) throw new Error(`CastleFolk: ${spec.body}'s mesh has no joint at hand height`)
-        }
-        p.mixer = new THREE.AnimationMixer(obj)
-        p.actions = new Map(gltf.animations.map((c) => [c.name, p.mixer.clipAction(c)]))
-        for (const name of ['idle', 'walk', spec.clip]) if (!p.actions.has(name)) throw new Error(`CastleFolk: ${spec.body}'s mesh has no ${name} clip`)
-        p.mixer.update(0)
-        obj.updateMatrixWorld(true)
-        const box = new THREE.Box3().setFromObject(skinned[0]), body = new THREE.Group()
-        obj.scale.setScalar(size / (box.max.y - box.min.y))
-        obj.position.y = -box.min.y * obj.scale.y
-        body.add(obj)
+        const puppet = makePuppet(b.asset, p.mats, { clipFade: 0.25 })
+        puppet.skin = b.skin
+        // A skinned body (?puppets=skinned) has no tint: inside it shows unlit.
+        if (lit !== null && puppet.baked) puppet.tint.copy(lit(spec))
+        const k = size / b.height
+        puppet.group.matrix.makeScale(k, k * b.squash, k)
+        puppet.group.matrixWorldNeedsUpdate = true
+        const body = new THREE.Group()
+        body.add(puppet.group)
         body.position.set(spec.x, spec.y, spec.z)
         body.rotation.y = spec.h
         group.add(body)
         p.obj = body
-        if (hand !== null) {
-          const mesh = new THREE.Mesh(this.torchGeometry, this.patch(new THREE.MeshLambertMaterial({ vertexColors: true }), 'v2-castle-folk-torch'))
-          mesh.visible = false
-          body.add(mesh)
-          p.torch = { hand: hand.bone, mesh, phase: (h % 628) / 100 }
+        p.puppet = puppet
+        p.b = b
+        if (TORCH_BEARERS.has(spec.who)) {
+          const torch = new THREE.Mesh(this.torchGeometry, this.patch(new THREE.MeshLambertMaterial({ vertexColors: true }), 'v2-castle-folk-torch'))
+          torch.visible = false
+          body.add(torch)
+          p.torch = { mesh: torch, phase: (h % 628) / 100 }
         }
-        this._play(p, spec.clip)
-        p.mixer.setTime((hash32(site.seed, i + 40) % 1000) / 100)
+        p.clip = spec.clip
+        puppet.play(spec.clip, p.cue, (hash32(site.seed, i + 40) % 1000) / 100)
       })
     })
     group.userData.cast = cast
@@ -358,17 +360,36 @@ export class CastleFolk {
     return cast
   }
 
-  _play(p, clip) {
-    if (p.clip === clip) return
-    const next = p.actions.get(clip)
-    if (p.clip !== null) p.actions.get(p.clip).fadeOut(0.3)
-    next.reset().fadeIn(p.clip === null ? 0 : 0.3).play()
-    p.clip = clip
+  /** A mesh's castle-lit material, one for every inside cast: `bodies` the townsfolk's, each mesh's asset and skins on its first. */
+  _insidePlain(bodies) {
+    this.insidePlain ??= this.people().pools.map((pool, i) => {
+      const b = bodies.find((x) => x.pool === i), m = roomLit(makeSettledMaterial(`castle-folk-inside-${pool.id}`), this.light)
+      m.map = b.asset.map
+      setSkins(m, b.skins, NO_GLOW)
+      return m
+    })
+    return this.insidePlain
   }
 
-  _drop(o) {
-    o.removeFromParent()
-    o.traverse((m) => { if (m.isMesh) m.material.dispose() })
+  _play(p, clip) {
+    if (p.clip === clip) return
+    p.clip = clip
+    p.puppet.play(clip, ++p.cue, 0)
+  }
+
+  /** Empties `group` of its cast: each puppet released, and what each wore of its own disposed. The plain materials are shared and kept. */
+  _clear(group) {
+    const cast = group.userData.cast
+    if (cast !== undefined) for (const p of cast.people) {
+      if (p.puppet === null) continue
+      p.puppet.release()
+      p.puppet.skeleton.dispose()
+      p.mats.in.dispose()
+      p.mats.out.dispose()
+      if (p.torch !== null) p.torch.mesh.material.dispose()
+    }
+    group.clear()
+    group.userData.cast = undefined
   }
 
   /** Who of the drawn cast has just come within `near` m of `her` ({ x, y, z }) at `seconds`, each once a time she comes:
@@ -431,7 +452,7 @@ export class CastleFolk {
     this.giftAt = seconds + FOLK.giftPollS
     if (Math.random() >= FOLK.giftOdds) return out
     if (cast.givers === undefined) cast.givers = planGifts(cast.people.map((p) => p.spec.who), cast.site.seed).map((g) => ({ p: cast.people[g.person], bit: g.bit, kind: g.kind }))
-    const g = offerable(cast.givers, (bit) => this.giftsOf.taken(cast.site, bit)).find((q) => q.p.obj !== null && q.p.obj.visible && q.p.lod < q.p.tiers.length && !q.p.held && q.p.greet === null && q.p.home === null && this.near(q.p))
+    const g = offerable(cast.givers, (bit) => this.giftsOf.taken(cast.site, bit)).find((q) => q.p.obj !== null && q.p.obj.visible && q.p.lod < LOD_RUNGS && !q.p.held && q.p.greet === null && q.p.home === null && this.near(q.p))
     if (g === undefined) return out
     this.approach(g.p, FOLK.giftM)
     this.offer = { cast, g, laid: false, since: seconds }
@@ -482,10 +503,9 @@ export class CastleFolk {
     if (site !== null) {
       if (this.inside === null || this.inside.site !== site) {
         const lay = castleLayout(site.seed), light = interiorLight(lay), L = INNER_LIGHT
-        this.inside = this._cast(site, lay, insideCast(lay), this.inner, (spec, map) => {
+        this.inside = this._cast(site, lay, insideCast(lay), this.inner, (spec) => {
           const [f, t, w] = light.at([spec.x, spec.y + 1.1, spec.z], null)
-          const col = new THREE.Color(L.fill[0] * f + L.fire[0] * t + L.win * w, L.fill[1] * f + L.fire[1] * t + L.win * w, L.fill[2] * f + L.fire[2] * t + L.win * w)
-          return new THREE.MeshBasicMaterial({ map, color: col, side: THREE.DoubleSide })
+          return new THREE.Color(L.fill[0] * f + L.fire[0] * t + L.win * w, L.fill[1] * f + L.fire[1] * t + L.win * w, L.fill[2] * f + L.fire[2] * t + L.win * w)
         })
       }
       this.inner.position.y = oy
@@ -501,7 +521,7 @@ export class CastleFolk {
     if (this.outside === null || this.outside.site !== s) {
       const lay = castleLayout(s.seed), specs = outsideCast(lay, s, this._trail(s))
       for (const spec of specs) if (spec.trail === undefined && spec.y === undefined) spec.y = this.ground(...toWorld(s, spec.x, spec.z)) - s.y
-      this.outside = this._cast(s, lay, specs, this.outer, (spec, map) => this.patch(new THREE.MeshLambertMaterial({ map, side: THREE.DoubleSide }), 'v2-castle-folk'))
+      this.outside = this._cast(s, lay, specs, this.outer, null)
     }
     this.outer.position.y = s.y
     this.outer.visible = true
@@ -515,10 +535,10 @@ export class CastleFolk {
     this.lights.length = 0
     if (cast !== null) for (const p of cast.people) {
       if (p.torch === null) continue
-      const on = lit && p.lod < p.tiers.length, mesh = p.torch.mesh
+      const on = lit && p.lod < LOD_RUNGS && !(p.puppet.baked && p.puppet.baking), mesh = p.torch.mesh
       mesh.visible = on
       if (!on) continue
-      p.obj.worldToLocal(p.torch.hand.getWorldPosition(_v))
+      _v.setFromMatrixPosition(p.puppet.skeleton.bones[p.b.wrist].matrixWorld).applyMatrix4(p.puppet.group.matrix)
       mesh.position.set(_v.x, _v.y - T.grip, _v.z)
       mesh.updateWorldMatrix(true, false)
       mesh.localToWorld(_v.set(0, T.len, 0))
@@ -556,10 +576,9 @@ export class CastleFolk {
       else if (spec.trail !== undefined) this._travel(p, spec, seconds - p.lag)
       p.obj.getWorldPosition(_v)
       p.pose.x = _v.x; p.pose.y = _v.y; p.pose.z = _v.z
-      const was = p.lod
-      p.lod = critterTier(p.size, Math.hypot(_v.x - this.her.x, _v.y - this.her.y, _v.z - this.her.z), p.lod, p.tiers.length)
-      if (p.lod !== was) p.tiers.forEach((m, k) => { m.visible = k === p.lod })
-      if (p.lod < p.tiers.length) p.mixer.update(dt)
+      p.lod = critterTier(p.size, Math.hypot(_v.x - this.her.x, _v.y - this.her.y, _v.z - this.her.z), p.lod, LOD_RUNGS)
+      p.puppet.show(p.lod < LOD_RUNGS ? p.lod : -1)
+      p.puppet.step(dt)
     }
   }
 
@@ -600,7 +619,7 @@ export class CastleFolk {
   talkers(into) {
     const cast = this.inner.visible ? this.inside : this.outer.visible ? this.outside : null
     if (cast === null) return into
-    for (const p of cast.people) if (p.obj !== null && p.obj.visible && p.lod < p.tiers.length && Math.abs(this.her.y - p.pose.y - FOLK.mouth) < 2) into.push(p)
+    for (const p of cast.people) if (p.obj !== null && p.obj.visible && p.lod < LOD_RUNGS && Math.abs(this.her.y - p.pose.y - FOLK.mouth) < 2) into.push(p)
     return into
   }
 
@@ -638,10 +657,10 @@ export class CastleFolk {
 
   /** `p` plays `clip` through once, then stands idle. */
   gesture(p, clip, seconds) {
-    const a = p.actions.get(clip)
-    if (a === undefined) throw new Error(`CastleFolk: ${p.spec.body}'s mesh has no ${clip} clip`)
+    const d = p.b.durations[clip]
+    if (!(d > 0)) throw new Error(`CastleFolk: ${p.spec.body}'s mesh has no ${clip} clip`)
     this._play(p, clip)
-    p.gestureUntil = seconds + a.getClip().duration
+    p.gestureUntil = seconds + d
   }
 
   /** Back and forth along `path` at FOLK.pace, standing FOLK.turnS at each end. */
@@ -675,7 +694,8 @@ export class CastleFolk {
   }
 
   dispose() {
-    for (const g of [this.inner, this.outer]) { for (const o of [...g.children]) this._drop(o); g.removeFromParent() }
+    for (const g of [this.inner, this.outer]) { this._clear(g); g.removeFromParent() }
+    if (this.insidePlain !== null) for (const m of this.insidePlain) m.dispose()
     this.flames.group.removeFromParent()
     this.flames.dispose()
     this.torchGeometry.dispose()

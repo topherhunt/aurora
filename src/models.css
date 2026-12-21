@@ -48,3 +48,8 @@ button.on { border-color: var(--hi); color: var(--hi); }
 #clips .cell.focus { border-color: #f2c94c; }
 #clips .view { cursor: grab; touch-action: none; border-radius: 0; }
 #clips .label { padding: 5px 8px; border-top: 1px solid var(--edge); color: var(--dim); }
+
+.skins { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin: 8px 0; }
+.skin { padding: 0; overflow: hidden; text-align: center; }
+.skin .label { padding: 2px 4px; font-size: 12px; }
+.view canvas { display: block; width: 100%; height: 100%; }

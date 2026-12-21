@@ -270,12 +270,12 @@ function readInput() {
   camera.position.set(0, LOCOMOTION.eyeHeight, 0)
 }
 
-/** On the ground at a place, looking at the massif. */
-function standAt({ x, z }) {
+/** On the ground at the start, facing the way it faces. */
+function standAt({ x, z, yaw }) {
   player.setFlying(false)
   player.spawnAt(x, z)
   rig.rotation.y = 0
-  look.yaw = Math.atan2(x, z)
+  look.yaw = yaw
   look.pitch = 0.05
 }
 

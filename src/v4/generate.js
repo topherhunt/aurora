@@ -19,15 +19,28 @@ export function baseOf(h, sea) {
   return out
 }
 
-/** Where a new player stands: on the gentlest road ground 50-140 m outside the lowest green town. */
-function spawnAt(h, { towns, roads }) {
+// Starts picked by eye, by seed; yaw as the viewer's camera has it, so she faces (-sin yaw, -cos yaw). Seed 1's is a beach on the west coast, facing the central massif across a bay.
+const PICKED = { 1: { x: -1408.9, z: -127.8, yaw: -1.709 } }
+const BOAT = { from: 6, to: 40, half: 1.9, under: 1 } // metres behind her searched, half the longest hull, water under it end to end
+
+/** Her boat: the nearest point behind her, bow the way she faces, with BOAT.under of water under bow, middle and stern. */
+function boatBehind(h, { x, z, yaw }) {
+  const fx = -Math.sin(yaw), fz = -Math.cos(yaw), deep = (d) => sample(h, x - fx * d, z - fz * d) < -BOAT.under
+  for (let d = BOAT.from; d <= BOAT.to; d += 0.5) if (deep(d - BOAT.half) && deep(d) && deep(d + BOAT.half)) return { x: Math.round((x - fx * d) * 10) / 10, z: Math.round((z - fz * d) * 10) / 10, yaw }
+  throw new Error(`generate: no water ${BOAT.from}-${BOAT.to} m behind the start at ${x}, ${z} to float her boat`)
+}
+
+/** Where a new player stands: the picked start with her boat behind her, or else the gentlest road ground 50-140 m outside the lowest green town, with no boat. */
+function spawnAt(h, { towns, roads }, seed) {
+  const picked = PICKED[seed]
+  if (picked) return { ...picked, y: Math.round(sample(h, picked.x, picked.z) * 10) / 10, boat: boatBehind(h, picked) }
   const town = towns.filter((t) => !t.snow).sort((a, b) => a.y - b.y)[0]
   let best = null
   for (const r of roads) for (let i = 0; i < r.pts.length; i += 3) {
     const d = Math.hypot(r.pts[i] - town.x, r.pts[i + 2] - town.z), s = slopeAt(h, cellAt(r.pts[i], r.pts[i + 2]), 3)
     if (d > 50 && d < 140 && (best === null || s < best.s)) best = { s, x: r.pts[i], z: r.pts[i + 2] }
   }
-  return { x: best.x, z: best.z, y: Math.round(sample(h, best.x, best.z) * 10) / 10, town: town.id, yaw: Math.round(Math.atan2(best.x - town.x, best.z - town.z) * 1000) / 1000 }
+  return { x: best.x, z: best.z, y: Math.round(sample(h, best.x, best.z) * 10) / 10, town: town.id, yaw: Math.round(Math.atan2(best.x - town.x, best.z - town.z) * 1000) / 1000, boat: null }
 }
 
 export function generate({ seed, log = () => {} }) {
@@ -47,5 +60,5 @@ export function generate({ seed, log = () => {} }) {
   tick('snow')
   const { h: places, plan } = placeAll({ h: rock.h, rock: rock.mask, wet, snow, seed })
   tick('places')
-  return { seed, sea, wet, heights: { massif, valleys: valleys.h, eased: eased.h, rock: rock.h, places }, stats: valleys.stats, plan: { seed, snow, lakes, dryBowls: dry.length, regions: eased.regions, ranges: rock.spots, spawn: spawnAt(places, plan), ...plan } }
+  return { seed, sea, wet, heights: { massif, valleys: valleys.h, eased: eased.h, rock: rock.h, places }, stats: valleys.stats, plan: { seed, snow, lakes, dryBowls: dry.length, regions: eased.regions, ranges: rock.spots, spawn: spawnAt(places, plan, seed), ...plan } }
 }

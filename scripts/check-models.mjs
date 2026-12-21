@@ -1,6 +1,6 @@
 // Headless check of the dev-only model viewer (/models): every model is in a batch; then on its own dev server and Chrome, the list draws a
 // still for every model, the filters narrow it, a creature opens with a cell per clip and its tiers, far card and original, the spider's
-// tiers draw one at a time, a static prop opens as one view, and Back returns to the list where it was. Fails on console errors. Set SHOT_DIR to also save a screenshot of each view.
+// tiers draw one at a time, a static prop opens as one view, a people mesh offers its skins and the child follows it, and Back returns to the list where it was. Fails on console errors. Set SHOT_DIR to also save a screenshot of each view.
 //
 //   node scripts/check-models.mjs
 
@@ -28,7 +28,7 @@ function check(ok, name, detail = '') {
 const index = modelIndex(ROOT)
 const batches = readBatches()
 const tagged = batchOf()
-const untagged = index.filter((m) => !tagged.has(m.id)).map((m) => m.id)
+const untagged = index.filter((m) => !tagged.has(m.of ?? m.id)).map((m) => m.id)
 check(untagged.length === 0, 'every model is in a batch (node tools/models/batch.mjs <ids>)', untagged.join(', '))
 const fox = index.find((m) => m.id === 'red-fox')
 if (!fox || fox.card !== 'heading' || !fox.clips.length) throw new Error('red-fox should be an animated creature with a heading card')
@@ -40,6 +40,8 @@ const spiderL0 = (() => {
   const j = JSON.parse(b.toString('utf8', 20, 20 + b.readUInt32LE(12)))
   return j.meshes.find((m) => m.name === 'birch-spider').primitives.reduce((n, p) => n + j.accessors[p.indices].count / 3, 0)
 })()
+const man = index.find((m) => m.id === 'human-male-a'), child = index.find((m) => m.of === 'human-male-a')
+if (!man || !man.skins || !child) throw new Error('the Man should carry his skins, and the child be drawn on him')
 const fern = index.find((m) => m.set === 'props library' && !m.clips.length)
 if (!fern) throw new Error('no static model in the props library')
 
@@ -120,7 +122,7 @@ try {
   check(await ev(`location.search`) === '?kind=flora', 'the filter is kept in the URL', await ev('location.search'))
   await setFilter('qa-kind', '')
   await setFilter('qa-batch', String(batches.length))
-  check(await visible('.qa-tile') === batches.at(-1).ids.length, 'the batch filter leaves the latest batch')
+  check(await visible('.qa-tile') === index.filter((m) => m.batch === batches.length).length, 'the batch filter leaves the latest batch')
   await setFilter('qa-batch', '')
   await setFilter('qa-kind', 'creature')
 
@@ -187,6 +189,24 @@ try {
   check(true, `#${fern.id} opens as one big view`)
   check(await count('.qa-lod') >= 2, 'a library model offers its tiers', await ev(`[...document.querySelectorAll('.qa-lod')].map((b) => b.textContent).join(',')`))
   await shot('models-static.png')
+
+  await ev(`location.hash = 'human-male-a'`)
+  await until('the man and his skins', async () => (await count('.qa-clip')) === man.clips.length && (await count('.qa-skins .qa-skin canvas')) === man.skins.length, 120_000)
+  check(await ev(`[...document.querySelectorAll('.qa-skin .label')].map((e) => e.textContent).join(',')`) === man.skins.map((s) => s.name).join(','), 'the Man offers a labelled still of every skin he wears')
+  const mapOf = `(() => { const maps = new Set(); for (const v of window.__models.detailViews) v.body.root.traverse((o) => { if (o.isMesh) maps.add(o.material.map.uuid) }); return [...maps].join(',') })()`
+  const was = await ev(mapOf)
+  await ev(`document.querySelectorAll('.qa-skin')[2].click()`)
+  await until('the new skin', async () => (await ev(mapOf)) !== was)
+  check(!(await ev(mapOf)).includes(','), 'a picked skin dresses every view of the Man')
+  check(await ev(`document.querySelectorAll('.qa-skin')[2].classList.contains('on') && document.querySelectorAll('.qa-skin.on').length === 1`), 'the picked skin is marked alone')
+  await shot('models-man-skins.png')
+  const order = await ev(`[...document.querySelectorAll('.qa-tile')].map((t) => t.dataset.id)`)
+  check(order.indexOf(child.id) === Math.max(...index.filter((m) => m.skins).map((m) => order.indexOf(m.id))) + 1, 'the child follows the people meshes in the list')
+  await ev(`location.hash = ${JSON.stringify(child.id)}`)
+  await until('the child', async () => (await count('.qa-clip')) === man.clips.length && (await count('.qa-child-note')) === 1)
+  check(await count('.qa-skins') === 0, 'the child wears its own skin alone')
+  check(await ev(`window.__models.detailViews.every((v) => v.body.root.scale.toArray().every((x, i) => Math.abs(x - ${JSON.stringify(child.scale)}[i]) < 1e-6))`), 'every view of the child is scaled and squashed as the game draws it')
+  await shot('models-child.png')
 
   check(await ev(`document.querySelector('.qa-detail-error') === null`), 'no error panel')
   check(problems.length === 0, 'no console errors', problems.join('\n      '))

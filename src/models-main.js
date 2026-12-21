@@ -1,6 +1,7 @@
 // models.html: every shipped model (tools/models/index.mjs) four to a row under a filter bar, each as a still the page draws once and the dev
 // server keeps; `#<id>` opens one in 3D with each of its clips side by side, turned, zoomed and panned together, and a switch between its LOD
-// tiers, the far card the game bakes of it and the generated mesh it came from. One WebGL canvas fixed over the page draws each detail view into its element's rectangle.
+// tiers, the far card the game bakes of it and the generated mesh it came from; a people mesh with a pick of the trades it wears as skins. One
+// WebGL canvas fixed over the page draws each detail view into its element's rectangle.
 
 import THREE from './three-instance.js'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
@@ -8,6 +9,7 @@ import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js'
 import { cullTripoBackfaces } from './tripo-culling.js'
 import { AXIS_VIEWS, SPUN_VIEWS, bakeCritterCard, setCritterCard, spunBounds } from './v2/render/critters.js'
 import { TEX_SIZE } from './textures.js'
+import { loadWear } from './v2/render/people.js'
 
 const $ = (s, el = document) => el.querySelector(s)
 const h = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e }
@@ -16,7 +18,9 @@ const res = await fetch('/__models')
 const index = res.headers.get('content-type')?.startsWith('application/json') ? await res.json() : { error: 'models.html reads its index from the dev server: run npm start.' }
 if (index.error) { document.body.append(h('div', 'err', index.error)); throw new Error(index.error) }
 const KIND_ORDER = ['creature', 'npc', 'prop', 'flora', 'building']
-const MODELS = index.models.sort((a, b) => KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind) || a.name.localeCompare(b.name))
+const MODELS = index.models.filter((m) => !m.of).sort((a, b) => KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind) || a.name.localeCompare(b.name))
+// The child follows the people meshes it is drawn on.
+MODELS.splice(MODELS.findLastIndex((m) => m.skins) + 1, 0, ...index.models.filter((m) => m.of))
 const byId = new Map(MODELS.map((m) => [m.id, m]))
 const BATCHES = index.batches
 
@@ -188,6 +192,33 @@ function glbBody(gltf, tier, clipName) {
   return { root, tick: (t) => { if (pose) pose(t) }, frame: tierFrame(gltf, tier), dispose() {} }
 }
 
+// --- people: a mesh worn in a trade's skin (people.js), the child scaled and squashed as the game draws it --------------------
+
+/** The skin a people view starts in: the child's own, else the one last picked on this mesh, else its first trade. */
+const skinPick = new Map()
+const skinOf = (m) => (m.of ? m.skin : skinPick.get(m.id) ?? 0)
+const isPerson = (m) => Boolean(m.skins || m.of)
+
+/** A material for `gltf`'s meshes wearing skin `i` of `m`'s mesh: set its `map` to change the skin of every view it dresses. */
+async function skinMaterial(m, gltf, i) {
+  const maps = (await loadWear(m.of ?? m.id)).maps
+  let proto = null
+  gltf.scene.traverse((o) => { if (o.isMesh && proto === null) proto = o.material })
+  const mat = proto.clone()
+  mat.map = maps[i]
+  return mat
+}
+
+/** `body` dressed in `mat`, and for the child drawn at its scale, its frame with it. */
+function dress(body, m, mat) {
+  body.root.traverse((o) => { if (o.isMesh) o.material = mat })
+  if (!m.scale) return body
+  const s = new THREE.Vector3().fromArray(m.scale)
+  body.root.scale.copy(s)
+  body.frame = { center: body.frame.center.clone().multiply(s), radius: body.frame.radius * Math.max(...m.scale) }
+  return body
+}
+
 /** The tiers a model can show, in order: those inside its GLB, then its `-lodN.glb` rungs, each with the file and the tier in it. */
 async function tiersOf(m) {
   const base = await loadGlb(m.glb, m.layers)
@@ -255,34 +286,46 @@ async function cardBody(m) {
 
 const THUMB_PX = 512
 const thumbTarget = new THREE.WebGLRenderTarget(THUMB_PX, THUMB_PX, { samples: 4, colorSpace: THREE.SRGBColorSpace })
+const SKIN_THUMB_PX = 192
+const skinTarget = new THREE.WebGLRenderTarget(SKIN_THUMB_PX, SKIN_THUMB_PX, { samples: 4, colorSpace: THREE.SRGBColorSpace })
 const GRID_ORBIT = orbitOf('three')
 
-/** Draw `m`'s still at the grid's 3/4 view, hand it to the dev server to keep, and return a URL for it now. */
-async function drawThumb(m) {
+/** `m`'s LOD0 in its first clip, a person in skin `skin`, drawn at the grid's 3/4 view into `target`: an ImageData, top row first. */
+async function still(m, target, skin) {
   const gltf = await loadGlb(m.glb, m.layers)
   const body = glbBody(gltf, 'LOD0', m.clips[0] ?? null)
+  const mat = isPerson(m) ? await skinMaterial(m, gltf, skin) : null
+  if (mat) dress(body, m, mat)
   body.tick(0.4)
   const scene = makeScene()
   scene.add(body.root)
   const camera = new THREE.PerspectiveCamera(30, 1, 0.01, 100)
   aim(camera, body.frame, GRID_ORBIT, faceOf(m), 1)
-  renderer.setRenderTarget(thumbTarget)
-  renderer.setScissor(0, 0, THUMB_PX, THUMB_PX)
-  renderer.setViewport(0, 0, THUMB_PX, THUMB_PX)
+  const n = target.width
+  renderer.setRenderTarget(target)
+  renderer.setScissor(0, 0, n, n)
+  renderer.setViewport(0, 0, n, n)
   renderer.clear()
   renderer.render(scene, camera)
-  const px = new Uint8Array(THUMB_PX * THUMB_PX * 4)
-  renderer.readRenderTargetPixels(thumbTarget, 0, 0, THUMB_PX, THUMB_PX, px)
+  const px = new Uint8Array(n * n * 4)
+  renderer.readRenderTargetPixels(target, 0, 0, n, n, px)
   renderer.setRenderTarget(null)
-  forgetGlb(m.glb)
+  mat?.dispose()
   // Bottom row first and premultiplied by the antialiased edge's coverage; a 2D canvas wants top row first and straight alpha.
-  const img = new ImageData(THUMB_PX, THUMB_PX), row = THUMB_PX * 4
-  for (let y = 0; y < THUMB_PX; y++) img.data.set(px.subarray((THUMB_PX - 1 - y) * row, (THUMB_PX - y) * row), y * row)
+  const img = new ImageData(n, n), row = n * 4
+  for (let y = 0; y < n; y++) img.data.set(px.subarray((n - 1 - y) * row, (n - y) * row), y * row)
   const d = img.data
   for (let i = 0; i < d.length; i += 4) {
     const al = d[i + 3]
     if (al > 0 && al < 255) for (let k = 0; k < 3; k++) d[i + k] = Math.min(255, (d[i + k] * 255) / al)
   }
+  return img
+}
+
+/** Draw `m`'s still, hand it to the dev server to keep, and return a URL for it now. */
+async function drawThumb(m) {
+  const img = await still(m, thumbTarget, skinOf(m))
+  forgetGlb(m.glb)
   const canvas = new OffscreenCanvas(THUMB_PX, THUMB_PX)
   canvas.getContext('2d').putImageData(img, 0, 0)
   const blob = await canvas.convertToBlob({ type: 'image/webp', quality: 0.9 })
@@ -392,6 +435,15 @@ let detailViews = []
 let detailOpen = false
 let openToken = 0
 let listY = 0, lastId = null // where the list was scrolled when a detail opened, and the model seen last
+let skinMat = null // the material every view of an open person wears
+// A person's skin stills, drawn once a page, one at a time.
+const skinStills = new Map()
+let skinQueue = Promise.resolve()
+const skinStill = (m, i) => {
+  const key = `${m.id}:${i}`
+  if (!skinStills.has(key)) skinStills.set(key, (skinQueue = skinQueue.then(() => still(m, skinTarget, i))))
+  return skinStills.get(key)
+}
 const WIRE = new THREE.MeshBasicMaterial({ color: 0x000000, wireframe: true, transparent: true, opacity: 0.35 })
 
 // The triangles over a static mesh; a skinned body moves out from under a still overlay, so it gets none.
@@ -451,6 +503,31 @@ async function openDetail(id, sameModel = false) {
   head.append(table, h('p', 'dim', `${m.glb} · ${kb(m.bytes)} with its textures${m.rungs.length ? ` · rungs ${m.rungs.map((r) => `-lod${r.n}`).join(', ')}` : ''}`))
   if (m.puppet) head.append(h('p', 'dim qa-puppet', `Its clips live in ${m.id}-anim.bin, played by its layer's shader; here it stands at rest.`))
   if (m.clipsNote) head.append(h('p', 'dim qa-clips-note', `In the game: ${m.clipsNote}`))
+  if (m.of) {
+    const base = byId.get(m.of), [k, ky] = m.scale
+    head.append(h('p', 'qa-child-note', `Not a mesh of its own, and no duplicate: this is the ${base.name}'s mesh (${base.glb}) in its ${base.skins[m.skin].name} skin, scaled to ${Math.round(k * 100)}% and squashed to ${Math.round((ky / k) * 100)}% of that in height, as the game draws every child. It is here to judge how the clips and the movement read at that size.`))
+  }
+  if (m.skins) {
+    const grid = h('div', 'skins qa-skins')
+    head.append(h('p', 'dim', `Every trade this mesh wears, each a skin in public/creatures/skins/${m.id}.webp. Pick one to dress the views.`), grid)
+    m.skins.forEach((s, i) => {
+      const b = h('button', `skin qa-skin${i === skinOf(m) ? ' on' : ''}`)
+      const view = h('div', 'view')
+      b.append(h('div', 'label', s.name), view)
+      b.addEventListener('click', () => {
+        skinPick.set(m.id, i)
+        for (const c of grid.children) c.classList.toggle('on', c === b)
+        if (skinMat) loadWear(m.id).then((w) => { skinMat.map = w.maps[i] })
+      })
+      grid.append(b)
+      skinStill(m, i).then((img) => {
+        const c = h('canvas')
+        c.width = c.height = SKIN_THUMB_PX
+        c.getContext('2d').putImageData(img, 0, 0)
+        view.append(c)
+      })
+    })
+  }
 
   const box = $('#clips')
   const show = (body, label) => {
@@ -476,7 +553,15 @@ async function openDetail(id, sameModel = false) {
     stats.textContent = `${modeLabel(mode)}: ${s.tris.toLocaleString()} triangles · texture ${s.maps}`
     const clips = gltf.animations.map((c) => c.name).sort((x, y) => (y === 'idle') - (x === 'idle'))
     box.classList.toggle('one', clips.length === 0)
-    for (const clip of clips.length ? clips : [null]) show(glbBody(gltf, t.tier, clip), clip ?? 'static mesh')
+    if (isPerson(m)) {
+      const mat = await skinMaterial(m, gltf, skinOf(m))
+      if (token !== openToken) { mat.dispose(); return }
+      skinMat = mat
+    }
+    for (const clip of clips.length ? clips : [null]) {
+      const body = glbBody(gltf, t.tier, clip)
+      show(skinMat ? dress(body, m, skinMat) : body, clip ?? 'static mesh')
+    }
   }
   if (box.children.length === 1) box.firstChild.classList.add('focus')
   showWire($('.qa-wire').checked)
@@ -485,6 +570,8 @@ async function openDetail(id, sameModel = false) {
 function clearDetail() {
   for (const v of detailViews) v.body.dispose()
   detailViews = []
+  skinMat?.dispose()
+  skinMat = null
   $('.qa-head').replaceChildren()
   $('.qa-lods').replaceChildren()
   $('#clips').replaceChildren()

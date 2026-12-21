@@ -6897,7 +6897,7 @@ async function buildRoom(room, at) {
     castles.update(spawn, fireNow(), lampNight(), dayness)
     window.v2castles = castles // console: `v2castles.stats`
     runePanel = new RunePanel(scene, runeAtlas, uploadQuestTexture)
-    castleFolk = new CastleFolk(scene, { castles, ground: (x, z) => walk.heightAt(x, z), patch: (m, cacheKey) => lighting.patch(m, { mode: 'vertex', cacheKey }), trails: castleTrails, wards: (site) => castleWards(site), gifts: { open: (site) => { const w = castleWards(site); return w.open === w.total }, taken: (site, bit) => loot.taken(place('k', castleKey(site)), bit) } })
+    castleFolk = new CastleFolk(scene, { castles, people: () => townsfolk, ground: (x, z) => walk.heightAt(x, z), patch: (m, cacheKey) => lighting.patch(m, { mode: 'vertex', cacheKey }), trails: castleTrails, wards: (site) => castleWards(site), gifts: { open: (site) => { const w = castleWards(site); return w.open === w.total }, taken: (site, bit) => loot.taken(place('k', castleKey(site)), bit) } })
     window.v2castleFolk = castleFolk
   }
 

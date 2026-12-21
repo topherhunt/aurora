@@ -6,6 +6,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { batchOf, readBatches } from './batch.mjs'
 import { CREATURES } from '../creatures/creature-roster.mjs'
+import { TRADES } from '../../src/v2/layers/trades.js'
 
 export const THUMBS = 'tmp/model-thumbs'
 // Raise it when models-main.js draws its stills differently: every key changes, so every still is drawn again.
@@ -32,6 +33,8 @@ const GEN_PROP_KIND = { 'house-leafkin': 'building', 'bridge-stone': 'building',
 const LIBRARY_FLORA = /tree|gen_|bush|grass|fern|horsetail/
 
 const titleCase = (id) => id.replace(/[-_]/g, ' ').replace(/^./, (c) => c.toUpperCase())
+// A person shown in a trade its mesh is squashed for: not a model file of its own, so it rides its mesh's batch.
+const CHILD = 'child-villager-2'
 
 /** A GLB's JSON chunk. */
 function glbJson(file) {
@@ -72,6 +75,8 @@ function origFile(root, set, id) {
  * `rungs` are the `<id>-lodN.glb` files beside it as [{ n, glb }]; `puppet` says its clips live in `<id>-anim.bin`, drawn by its layer's
  * shader and not here; `layers` maps a mesh name to the texture the game draws it with in place of the GLB's stub, null for one coloured by its vertices (the props library);
  * `card` the far card the game bakes of it (CARDS); `clipsNote` CLIPS_UNPLAYED's; `orig` the URL of its generated mesh as picked (origFile).
+ * A people mesh has `skins`, the trades it wears (TRADES.wear), each `{ trade, name }` in its strip's order. The child, `of` the mesh it
+ * is drawn on, wears `skin` (its 0-based layer) and is drawn at `scale` [x, y, z], its stature over the mesh's and its squash.
  */
 export function modelIndex(root) {
   const out = []
@@ -112,6 +117,14 @@ export function modelIndex(root) {
     layers: Object.fromEntries(library.get(id).lods.map((l) => [l.name, l.layer && `/props/${l.layer}`])),
   }))
 
+  for (const m of out) if (TRADES.wear[m.id]) {
+    m.skins = TRADES.wear[m.id].map((trade) => ({ trade, name: titleCase(trade.replace(/-\d+$/, '')) }))
+    m.images.push(`public/creatures/skins/${m.id}.webp`)
+  }
+  const mesh = Object.keys(TRADES.wear).find((id) => TRADES.wear[id].includes(CHILD)), base = out.find((m) => m.id === mesh)
+  const k = TRADES.heightM[CHILD] / roster.get(mesh).sizeM, squash = TRADES.squash[CHILD]
+  out.push({ ...base, id: 'villager-child', name: 'Villager child', of: mesh, skins: null, skin: TRADES.wear[mesh].indexOf(CHILD), scale: [k, k * squash, k], orig: null, images: [...base.images] })
+
   const seen = new Set()
   for (const m of out) {
     if (seen.has(m.id)) throw new Error(`models: two model files are named ${m.id}`)
@@ -121,7 +134,7 @@ export function modelIndex(root) {
 
   const batches = batchOf()
   for (const m of out) {
-    m.batch = batches.get(m.id) ?? null
+    m.batch = batches.get(m.of ?? m.id) ?? null
     const files = [m.file, ...m.images, ...(m.layers ? Object.values(m.layers).filter(Boolean).map((u) => `public${u}`) : [])]
       .map((f) => [f, fs.statSync(path.join(root, f))])
     delete m.images

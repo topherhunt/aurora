@@ -18,11 +18,12 @@ export const VIEWS = [0, Math.PI / 2, Math.PI, -Math.PI / 2]
 
 export const masterFile = (body, name) => path.join(HERE, 'masters', `${body}--${name}.webp`)
 
-/** The shipped body's one tier: positions, normals, uvs, indices, joints, weights. */
+/** The shipped body's richest tier: positions, normals, uvs, indices, joints, weights. */
 export function readBody(id) {
   const { json, bin } = readGlb(path.join(CREATURES_DIR, `${id}.glb`))
-  if (json.meshes.length !== 1) throw new Error(`${id}: ${json.meshes.length} meshes; a skinned body ships one tier (ship-biped.mjs HUMANS)`)
-  const p = json.meshes[0].primitives[0], a = p.attributes
+  const mesh = json.meshes.find((m) => m.name === id)
+  if (mesh === undefined) throw new Error(`${id}: no tier named ${id} (ship-skinned.mjs names tier 0 after the creature)`)
+  const p = mesh.primitives[0], a = p.attributes
   const get = (i) => readAccessor(json, bin, i)
   return { positions: get(a.POSITION), normals: get(a.NORMAL), uvs: get(a.TEXCOORD_0), joints: get(a.JOINTS_0), weights: get(a.WEIGHTS_0), indices: get(p.indices) }
 }
