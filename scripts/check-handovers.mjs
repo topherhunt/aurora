@@ -1,4 +1,4 @@
-// Node-side gates for handing things to the townsfolk (src/v2/render/handovers.js), on the shipped people's own bones.
+// Node-side gates for handing things to the townsfolk and the castle folk (src/v2/render/handovers.js), on the shipped people's own bones.
 //
 //   node scripts/check-handovers.mjs
 //
@@ -6,8 +6,10 @@
 import * as THREE from 'three'
 import { personRigs, boneAt } from './lib/people-rigs.mjs'
 import { cloneBones } from '../src/v2/render/puppet.js'
-import { TOWNSFOLK, Townsfolk, ARM_CLIPS } from '../src/v2/render/townsfolk.js'
+import { TOWNSFOLK, Townsfolk } from '../src/v2/render/townsfolk.js'
+import { ARM_CLIPS } from '../src/v2/render/arm-clips.js'
 import { Handovers, HANDOVER as H } from '../src/v2/render/handovers.js'
+import { CastleFolk } from '../src/v2/render/castle-folk.js'
 import { TRADES } from '../src/v2/layers/trades.js'
 import { MUSHROOMS } from '../src/v2/eating.js'
 import { newMemory, thanksFor, person } from '../src/v2/dialogue/talk.js'
@@ -94,7 +96,7 @@ const CHEST = 0.62
   s.run(0.2, [l])
   check(s.taken.length === 1 && c.hand.clip === 'take' && other.hand === null, 'at 2 s they reach out and take it, and no one else does')
   let gap = Infinity
-  s.run(H.to + 0.1, [l], () => { const it = s.hands.items[0]; if (it) gap = Math.min(gap, s.layer._bone({ c, res: null }, s.T.bodies[0].left.wrist, new THREE.Vector3()).distanceTo(it)) })
+  s.run(H.to + 0.1, [l], () => { const it = s.hands.items[0]; if (it) gap = Math.min(gap, s.layer._bone({ c, res: null, keep: null }, s.T.bodies[0].left.wrist, new THREE.Vector3()).distanceTo(it)) })
   check(gap < 0.25, 'the thing ends up in their fist', `${gap.toFixed(2)} m from the wrist`)
   s.run(ARM_CLIPS.take.s, [l])
   check(s.thanks.length === 1 && s.thanks[0].key === '2:7' && s.thanks[0].kind === 'sword' && s.thanks[0].attrs === attrs && s.thanks[0].mine, 'they thank her once, for the very thing she gave', JSON.stringify(s.thanks))
@@ -103,7 +105,7 @@ const CHEST = 0.62
 }
 {
   const s = street([7]), [c] = s.people
-  const wrist = s.layer._bone({ c, res: null }, s.T.bodies[0].left.wrist, new THREE.Vector3())
+  const wrist = s.layer._bone({ c, res: null, keep: null }, s.T.bodies[0].left.wrist, new THREE.Vector3())
   s.run(H.holdS + 0.1, [lure({ kind: 'sword' }, { x: wrist.x, y: wrist.y - 0.05, z: wrist.z })])
   check(s.taken.length === 1, 'held at their hand it is taken as well')
 }
@@ -129,7 +131,7 @@ const CHEST = 0.62
   let eaten = 0, n = 200, seed = 1
   const rand = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647 }
   const s = street([7], { rand }), [c] = s.people
-  for (let i = 0; i < n; i++) { s.layer._give(lure({ kind: 'carrot' }, at(c, CHEST)), { key: '2:7', c, res: null }, s.feet); if (s.layer.live.get('2:7').meal) eaten++ }
+  for (let i = 0; i < n; i++) { s.layer._give(lure({ kind: 'carrot' }, at(c, CHEST)), { key: '2:7', c, res: null, keep: null }, s.feet); if (s.layer.live.get('2:7').meal) eaten++ }
   check(H.eats === 0.5 && Math.abs(eaten / n - 0.5) < 0.12, 'about half the food is eaten on the spot', `${eaten} of ${n}`)
 }
 {
@@ -161,13 +163,53 @@ const CHEST = 0.62
   check(unseen.thanks.length === 1 && unseen.thanks[0].kind === null && unseen.hands.carriers === 0, 'one who never saw the thing still sees it taken')
 }
 
+// A castle's servant, in a keep turned 0.7 and set down far from the origin, by the same layer.
+{
+  const s = street([]), yaw = 0.7, body = s.T.bodies[0], F = Object.create(CastleFolk.prototype), asset = rigs[0]
+  const copies = new Map(), root = cloneBones(asset.root, copies), all = [...copies.values()], bones = asset.names.map((n) => all.find((b) => b.name === n)), mixer = new THREE.AnimationMixer(root)
+  const inner = new THREE.Group(), obj = new THREE.Group(), group = new THREE.Group(), played = []
+  inner.position.set(500, 20, -300); inner.rotation.y = yaw
+  inner.add(obj)
+  obj.position.set(4, 0, 2)
+  group.matrixAutoUpdate = false
+  group.matrix.makeScale(1.7 / asset.height, 1.7 / asset.height, 1.7 / asset.height)
+  const puppet = { baked: false, group, skeleton: { bones }, tint: new THREE.Color(), show() {}, step() {}, play(clip, cue, from) { played.push(clip); puppet.at = [clip, from] } }
+  const p = { spec: { who: 'servant', body: 'shepherd', x: 4, y: 0, z: 2, h: 0, clip: 'idle' }, obj, puppet, b: body, clip: 'idle', cue: 0, lod: 0, size: 1.7, pose: { x: 0, y: 0, z: 0, heading: 0 }, grow: 1, hand: null, fed: {}, scared: null, red: false, site: { seed: 9, yaw }, greet: null, held: false, storm: null, off: false, peer: null, wire: 'kf:9:i0', fedKey: 'kf:9:i0', gestureUntil: 0, torch: null }
+  const cast = { site: p.site, group: inner, people: [p] }
+  Object.assign(F, { inner, outer: { visible: false }, inside: cast, outside: null, her: { x: 503, y: 21.5, z: -300 }, people: () => s.T, tint() {}, talking: new Set(), outbox: [] })
+  s.layer.castle = () => F
+  const run = (sec, lures = []) => { for (let i = 0; i < Math.round(sec * 60); i++) {
+    s.run(1 / 60, lures.filter((l) => !l.gone))
+    F._step(cast, 1 / 60, s.t)
+    const [clip, from] = puppet.at ?? ['idle', 0]
+    puppet.at = [clip, from + 1 / 60]
+    mixer.stopAllAction(); mixer.clipAction(asset.clips.find((q) => q.name === clip)).play(); mixer.setTime(Math.min(from, body.durations[clip] - 1e-3))
+    root.updateMatrixWorld(true); inner.updateMatrixWorld(true)
+  } }
+  run(0.1)
+  s.feet = { x: p.pose.x, y: p.pose.y, z: p.pose.z + 1.2 }
+  const l = lure({ kind: 'sword' }, { x: p.pose.x, y: p.pose.y + 1.7 * CHEST, z: p.pose.z + 0.15 })
+  run(1.2, [l])
+  check(p.hand !== null && Math.cos(p.pose.heading) < 0.1 && Math.sin(p.pose.heading) < -0.95 && s.taken.length === 0, 'a castle servant stops and turns to a thing held out', `heading ${p.pose.heading.toFixed(2)}`)
+  run(1.2, [l])
+  run(0.3)
+  const wrist = s.layer._bone(s.layer._find('kf:9:i0'), body.left.wrist, new THREE.Vector3()), it = s.hands.items[0]
+  check(s.taken.length === 1 && it !== undefined && wrist.distanceTo(it) < 0.25, 'and takes it into their own fist', it && `${wrist.distanceTo(it).toFixed(2)} m from the wrist`)
+  check(/^[a-z0-9:,-]{1,32}$/.test(s.sent[0][0]), 'by a key the relay passes', s.sent[0][0])
+  run(ARM_CLIPS.take.s)
+  check(s.thanks.length === 1 && s.thanks[0].key === 'kf:9:i0' && p.hand === null && Math.abs(obj.rotation.y - 0) < 1e-6, 'thanks her, and goes back to their work')
+  s.layer.apply([s.sent[0][0], s.t, 503, 20, -300, 0, 0, 'scare', 'peer', 1, 1.5, 0], s.t)
+  run(ARM_CLIPS.munch.s + 1)
+  check(played.includes('munch') && p.storm !== null && p.grow > 1 && obj.scale.x === p.grow, 'a meal a peer gave that frightens them sends them off, and one that swells them does', `x${p.grow.toFixed(2)}`)
+}
+
 // Words for every thing she can hand over, from every kind of person.
 {
-  const { towns } = await islandCasts(), casts = towns.map((d) => new Cast(d)), mem = newMemory()
+  const { towns, castles } = await islandCasts(), casts = towns.map((d) => new Cast(d)), keeps = castles.map((d) => new Cast(d)), mem = newMemory()
   let lines = 0
   const bad = []
-  const sceneIn = (cast) => ({ place: 'street', at: cast.places.square, hour: 'day', weather: 'clear', hurt: false, world: { tree: 'none', doors: 'none', missing: false, dragon: false, strider: false, carved: false } })
-  for (const cast of casts) for (const w of Object.values(cast.people).filter((p) => !p.guest).map((p) => p.id)) for (const i of [null, ...Object.keys(ITEMS)]) for (const again of [false, true]) for (const hung of i === 'wreath' ? [false, true] : [false]) {
+  const sceneIn = (cast) => keeps.includes(cast) ? { place: 'castle', at: { x: 0, z: 0 }, hour: 'day', weather: 'clear', hurt: false, world: { tree: 'none', doors: 'none', missing: false, dragon: false, strider: false, carved: false, trespass: false, wards: 'shut', unlocked: false } } : ({ place: 'street', at: cast.places.square, hour: 'day', weather: 'clear', hurt: false, world: { tree: 'none', doors: 'none', missing: false, dragon: false, strider: false, carved: false } })
+  for (const cast of [...casts, ...keeps]) for (const w of Object.values(cast.people).filter((p) => !p.guest).map((p) => p.id)) for (const i of [null, ...Object.keys(ITEMS)]) for (const again of [false, true]) for (const hung of i === 'wreath' ? [false, true] : [false]) {
     try { const l = thanksFor(cast, w, i, { mem, scene: sceneIn(cast), mine: false, hung, again, r: 0.99 }); if (l.text && !/[{}]/.test(l.text)) lines++; else bad.push(`${i}: ${l.text}`) } catch (e) { bad.push(`${i}: ${e.message}`) }
   }
   check(bad.length === 0 && lines > 100, 'everyone has words for every thing, the book\'s or not', bad.length ? [...new Set(bad)].slice(0, 4).join(' / ') : `${lines} lines`)

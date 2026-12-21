@@ -150,6 +150,7 @@ import { InteriorStone, flatField, rAt, rollInterior } from './rooms/interior.js
 import { TownInteriorView } from './render/town-interior.js'
 import { TownResidents } from './render/town-residents.js'
 import { Handovers } from './render/handovers.js'
+import { BeastGifts } from './render/beast-gifts.js'
 import { CELLAR, STORAGE_CHEST, TownInteriorStone, rollTownInterior, townFloorAt, within } from './rooms/town-interior.js'
 import { LAMP, Lamps, loadLampBank } from './render/lamps.js'
 import { Hearth } from './render/hearth.js'
@@ -4709,6 +4710,7 @@ let townPlan = null
 let towns = null
 let townsfolk = null
 let handovers = null
+let beastGifts = null
 // The children's sheet costumes after dark (render/sheets.js), with the townsfolk.
 let sheets = null
 // The unsaddled striders of the open overworld, and her ride on one (render/wild-striders.js); null in a village.
@@ -5423,6 +5425,7 @@ function disposeRoom() {
   dropCaveBuild()
   if (ambush) { ambush.dispose(); ambush = null }
   if (dreapers) { dreapers.dispose(); dreapers = null }
+  beastGifts = null
   if (lithians) { lithians.dispose(); lithians = null }
   if (chimeskinks) { chimeskinks.dispose(); chimeskinks = null }
   if (rumpuses) { rumpuses.dispose(); rumpuses = null }
@@ -7399,7 +7402,7 @@ async function buildRoom(room, at) {
   hands.addSource(crabs, 'crab')
   hands.addSource(frogs, 'frog')
   if (townsfolk) {
-    handovers = new Handovers({ folk: townsfolk, hands, take: takeHeld, bite: (x, y, z) => { if (ambience) sound.play('eat', { bus: 'near', gain: 0.7, at: heardAt({ x, y, z }) }) } })
+    handovers = new Handovers({ folk: townsfolk, castle: () => castleFolk, hands, take: takeHeld, bite: (x, y, z) => { if (ambience) sound.play('eat', { bus: 'near', gain: 0.7, at: heardAt({ x, y, z }) }) } })
     creatureNet.add(handovers, ['gv'])
     window.v2handovers = handovers
   }
@@ -7420,6 +7423,8 @@ async function buildRoom(room, at) {
   lighting.patch(skeletons.boneMat, { mode: 'vertex', cacheKey: 'v2-skeleton-bones' })
   dreapers = new Dreapers({ cave: caveHost })
   creatureNet.add(dreapers, ['dp', 'dq'])
+  beastGifts = new BeastGifts({ layers: [snowmen, dreapers], hands, net: netplay, take: takeHeld, bite: (x, y, z) => { if (ambience) sound.play('eat', { bus: 'near', rate: 0.7, gain: 0.8, at: heardAt({ x, y, z }) }) } })
+  creatureNet.add(beastGifts, ['gb'])
   for (const m of dreapers.materials) lighting.patch(m, { mode: 'vertex', cacheKey: 'v2-dreapers', torchFacing: true })
   ambush = new Ambush(scene, { heightAt: (x, z) => walk.heightAt(x, z), asset: () => { dreapers.lazy.want(); return dreapers.loaded ? dreapers.asset : null } })
   creatureNet.add(ambush, ['da'])
@@ -9815,6 +9820,7 @@ function tick() {
   // In a town's house the town goes on without her too, so its folk come home and go out (TownResidents.sync).
   else if (indoors && indoors.town && townsfolk && questToggles.townsfolk) townsfolk.stepInside(clock.seconds, player.originPosition(), lures, dt)
   if (handovers && questToggles.townsfolk) handovers.update(lures, clock.seconds, dt, player.originPosition(), cave !== null || effects.dreaper)
+  if (beastGifts) beastGifts.update(lures, clock.seconds, dt)
   // After the townsfolk and villagers, whose chatter of this frame it voices; in a house she talks with its residents, and in a cave it only ends her conversation.
   if (conversations) {
     player.headPosition(talkHead)
@@ -10082,6 +10088,7 @@ function stepOverworld(dt, now) {
   // A lit jack-o'-lantern in her hand puts the giants and yetis to flight.
   const herLantern = HAND_KEYS.some((key) => holdsLantern(key) && hands.holding(key).lit)
   snowmen.glow = herLantern
+  snowmen.sword = HAND_KEYS.some((key) => hands.holding(key)?.kind === 'sword')
   snowmen.lures = lures
   snowmen.feed = (lure) => hands.eatLure(lure, 'yeti')
   snowmen.dreads.length = 0

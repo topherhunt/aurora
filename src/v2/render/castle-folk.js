@@ -21,7 +21,8 @@ import { directions } from '../talk/castle-ways.js'
 import { castleCast } from '../dialogue/cast.js'
 import { snap } from '../creature-net.js'
 import { ANCHOR_S, ANCHOR_STALE_S } from './snowmen.js'
-import { CLIPS } from './townsfolk.js'
+import { CLIPS, SCREAMS, TOWNSFOLK, VOICE as CRY } from './townsfolk.js'
+import { reddened } from '../singe.js'
 import { giftSays, offerable, planGifts } from '../talk/castle-gifts.js'
 
 export const FOLK = {
@@ -361,8 +362,9 @@ export class CastleFolk {
       const voice = { pack, he, rate: 1 + ((h % 201) / 100 - 1) * VOICE.rate, tilt: (((h >>> 8) % 201) / 100 - 1) * VOICE.tilt }
       const mind = { id, kind: 'human', voice, who: spec.who, name: this.castOf(site).people[id].name, castle: site.seed }
       const size = TRADES.heightM[spec.body] * (1 + FOLK.sizeVar * (((hash32(site.seed, i) % 200) / 100) - 1))
-      // `greet` while coming to her or waiting there (conversations.js), `held` while she talks with them, `storm` while walking off from her; `off` until it is back on its round after. `peer` whose talk it is when not hers.
-      const p = { spec, obj: null, puppet: null, mats: null, b: null, clip: null, cue: 0, mind, near: false, spoke: 0, lod: -1, size, pose: { x: 0, y: 0, z: 0 }, rooms, site, lay, greet: null, held: false, storm: null, off: false, peer: null, wire: `kf:${site.seed}:${group === this.inner ? 'i' : 'o'}${i}`, told: null, tellAt: 0, gestureUntil: 0, torch: null }
+      // `greet` while coming to her or waiting there (conversations.js), `held` while she talks with them, `storm` while walking off from her; `off` until it is back on its round after. `peer` whose talk it is when not hers. `hand` where what they are taking came from (reach), `fed` their meals as they show (Townsfolk.fedNow), `scared` the time of the last one they ran from.
+      const p = { spec, obj: null, puppet: null, mats: null, b: null, clip: null, cue: 0, mind, near: false, spoke: 0, lod: -1, size, pose: { x: 0, y: 0, z: 0, heading: 0 }, grow: 1, hand: null, fed: {}, scared: null, red: false, rooms, site, lay, greet: null, held: false, storm: null, off: false, peer: null, wire: `kf:${site.seed}:${group === this.inner ? 'i' : 'o'}${i}`, told: null, tellAt: 0, gestureUntil: 0, torch: null }
+      p.fedKey = p.wire
       cast.people.push(p)
       this._folk().then((folk) => {
         if (group.userData.cast !== cast) return
@@ -589,18 +591,69 @@ export class CastleFolk {
       if (p.obj === null) continue
       if (p.peer !== null && seconds - p.peer.heard > ANCHOR_STALE_S) this.release(p)
       const at = p.peer === null ? _her : p.peer.her
+      const m = this._meal(p, cast, seconds)
       if (p.storm !== null) this._storming(p, cast, dt, seconds)
+      else if (p.hand !== null) this._face(p, cast, p.hand)
+      else if (m !== null && !p.held && p.greet === null && (m.still || m.wonderAt !== null)) this._wonder(p, m)
       else if (p.held || p.greet !== null) this._attend(p, cast, at.x, at.z, dt, seconds)
       else if (p.off) this._return(p, cast, dt, seconds)
       else this._onRound(p, seconds)
       p.obj.getWorldPosition(_v)
-      p.pose.x = _v.x; p.pose.y = _v.y; p.pose.z = _v.z
+      p.pose.x = _v.x; p.pose.y = _v.y; p.pose.z = _v.z; p.pose.heading = p.obj.rotation.y + cast.site.yaw
       p.lod = critterTier(p.size, Math.hypot(_v.x - this.her.x, _v.y - this.her.y, _v.z - this.her.z), p.lod, LOD_RUNGS)
       p.puppet.show(p.lod < LOD_RUNGS ? p.lod : -1)
       p.puppet.step(dt)
       if (cast === this.inside && p.puppet.baked) this.tint(p.pose.x, p.pose.y + CHEST, p.pose.z, p.puppet.tint)
+      const red = m === null ? 0 : m.red
+      if (p.puppet.baked && (red > 0 || p.red)) reddened(cast === this.inside ? p.puppet.tint : p.puppet.tint.setRGB(1, 1, 1), red)
+      p.red = red > 0
     }
     this._tellTalks(cast, seconds)
+  }
+
+  /** What `p` has eaten as it shows on them now (Townsfolk.fedNow) or null: their size set, and a run begun from a meal that scares them. */
+  _meal(p, cast, seconds) {
+    const folk = this.people(), m = folk.fedNow(p.fedKey, p.fed)
+    p.grow = m === null ? 1 : m.grow
+    p.obj.scale.setScalar(p.grow)
+    if (m === null || m.scare === null || m.scare.at === p.scared) return m
+    p.scared = m.scare.at
+    p.hand = null
+    this.talking.delete(p)
+    this._stormOff(p, seconds, cast.group.worldToLocal(_v.set(m.scare.x, m.scare.y, m.scare.z)), FOLK.run)
+    const cries = SCREAMS[CRY[p.spec.body]]
+    if (seconds - p.scared < 1) folk.screamed.push({ sound: cries[Math.floor(Math.random() * cries.length)], x: p.pose.x, y: p.pose.y + p.size * 0.9, z: p.pose.z })
+    return m
+  }
+
+  /** Stood where they are, a wonder's look about them now and then another way. */
+  _wonder(p, m) {
+    p.off = true
+    this._play(p, 'idle')
+    if (m.wonderAt !== null) p.obj.rotation.y = (hash32(p.site.seed, p.spec.x * 100, Math.floor((m.now - m.wonderAt) / TOWNSFOLK.meal.lookS)) / 4294967296) * 2 * Math.PI
+  }
+
+  /** Turned to `at` (world). */
+  _face(p, cast, at) {
+    const dx = at.x - p.pose.x, dz = at.z - p.pose.z
+    if (Math.hypot(dx, dz) > 0.01) p.obj.rotation.y = facing(dx, dz) - cast.site.yaw
+  }
+
+  /** Taking what is handed them (handovers.js): stopped and turned to `at` (world {x, z}), `clip` begun `from` s in or waiting for the thing (null), until reached(). */
+  reach(p, clip, at, from) {
+    p.off = true
+    p.hand = { x: at.x, z: at.z }
+    if (clip === null) { this._play(p, 'idle'); return }
+    p.clip = clip
+    p.puppet.play(clip, ++p.cue, from)
+  }
+
+  reached(p) { p.hand = null }
+
+  /** The drawn person whose fedKey is `key`, or null. */
+  byKey(key) {
+    const cast = this.inner.visible ? this.inside : this.outer.visible ? this.outside : null
+    return cast?.people.find((p) => p.fedKey === key && p.obj !== null && p.obj.visible) ?? null
   }
 
   /** Coming to her at FOLK.come until `greet.come` m off, then standing turned to her, a gesture played out before the idle. */
@@ -626,21 +679,21 @@ export class CastleFolk {
     this._onRound(p, seconds)
   }
 
-  /** Off from her for FOLK.stormS, along its own wall or about its own chamber, then stood with its back to her. */
+  /** Off from her at `storm.pace` m/s for FOLK.stormS, along its own wall or about its own chamber, then stood with its back to her. */
   _storming(p, cast, dt, seconds) {
-    const s = p.storm, o = p.obj.position, { path, room, who } = p.spec
+    const s = p.storm, step = s.pace * dt, o = p.obj.position, { path, room, who } = p.spec
     if (seconds >= s.until) { p.storm = null; return }
-    let x = o.x + s.ux * FOLK.come * dt, z = o.z + s.uz * FOLK.come * dt
+    let x = o.x + s.ux * step, z = o.z + s.uz * step
     if (who === 'lore') { x = o.x; z = o.z } else if (path !== undefined) {
       const [a, b] = path, L = Math.hypot(b[0] - a[0], b[1] - a[1]), ux = (b[0] - a[0]) / L, uz = (b[1] - a[1]) / L
-      const along = Math.max(0, Math.min(L, (o.x - a[0]) * ux + (o.z - a[1]) * uz + Math.sign(s.ux * ux + s.uz * uz || 1) * FOLK.come * dt))
+      const along = Math.max(0, Math.min(L, (o.x - a[0]) * ux + (o.z - a[1]) * uz + Math.sign(s.ux * ux + s.uz * uz || 1) * step))
       x = a[0] + ux * along; z = a[1] + uz * along
     } else if (room !== undefined) {
       const [x0, z0, x1, z1] = room.rect, c = FOLK.clear
       x = Math.max(x0 + c, Math.min(x1 - c, x)); z = Math.max(z0 + c, Math.min(z1 - c, z))
     }
     const dx = x - o.x, dz = z - o.z, d = Math.hypot(dx, dz)
-    if (d > FOLK.come * dt * 0.2) { this._walk(p, cast, dx / d, dz / d, d); return }
+    if (d > step * 0.2) { this._walk(p, cast, dx / d, dz / d, d, s.pace > FOLK.come ? 'run' : 'walk'); return }
     p.obj.rotation.y = facing(s.ux, s.uz)
     this._play(p, 'idle')
   }
@@ -686,11 +739,11 @@ export class CastleFolk {
     this._stormOff(p, seconds, at)
   }
 
-  _stormOff(p, seconds, at) {
+  _stormOff(p, seconds, at, pace = FOLK.come) {
     const o = p.obj.position, dx = o.x - at.x, dz = o.z - at.z, d = Math.max(1e-3, Math.hypot(dx, dz))
     this.release(p)
     p.off = true
-    p.storm = { until: seconds + FOLK.stormS, ux: dx / d, uz: dz / d }
+    p.storm = { until: seconds + FOLK.stormS, pace, ux: dx / d, uz: dz / d }
   }
 
   _castOf(p) {

@@ -133,7 +133,7 @@ Two things changed to make this fit, and both are decisions rather than tuning:
 
 **On the Quest 2 a fragment program that contains a `discard` gives up the early depth reject for every draw that uses it, whether or not a pixel ever takes the branch.** Such a draw shades its whole shape even where something nearer already covers it. A program with none is rejected there for almost nothing, and what it does draw hides everything behind it. So a cutout spends fill, the scarce budget, while a solid shape spends triangles and earns fill back. The mechanism is read off the A/B below, not off the driver.
 
-Measured standing at the spawn spot at 80 Hz and fbscale 1.0 (battery 2026-12-15T14-05-56, `_notes/perf-ledger.md`), each row against the shipped forest, whose tiers inside 50 m draw on a program with no `discard`:
+Measured standing at the spawn spot at 80 Hz and fbscale 1.0 (battery 2026-12-15T14-05-56, `_notes/perf-ledger.md`), each row against the shipped forest, whose tiers inside 50 m draw on a program with no `discard` (LOD1 stood in for LOD0 inside 8 m in that run):
 
 | Change | Frame |
 | --- | --- |
@@ -214,7 +214,7 @@ Regenerate the table with `node scripts/probe-trideg.mjs`.
 | Class | Mesh tiers | Card | LOD0 to | Card from | Cull | Mesh class |
 | --- | --- | --- | --- | --- | --- | --- |
 | **structure** (cabins, tower, mill) | 2700, 460, 140 | 2 quads at 90°, **no billboard** | 60 / 140 m | 200 m | 1,500 m | Batched |
-| **tree** (trees) | 507, 179, then a 40-triangle solid facade from 24 m | 1 triangle | 8 m (off as shipped: LOD1 from the eye) | 50 m | 1,500 m + clumps | Instanced, a mesh per tier and species |
+| **tree** (trees) | 352, 201, then a 40-triangle solid facade from 24 m | 1 triangle | 8 m | 50 m | 1,500 m + clumps | Instanced, a mesh per tier and species |
 | **bush** (ferns, bushes, stumps, logs) | 84, 56, 28 | 2 quads | 5 m | 26 m | 500 m + clumps | Batched, then Instanced |
 | **rock** (pebbles to crags) | 320, 80, then an 8-triangle card | spherical: a baked photo stood up to the head in the rock's own matrix, on the stone program | 3 / 18 m per metre of the rock's longest axis | -- | 80 to 4,200 m by bed | Batched |
 | **litter** (strewn pebbles) | one T20 pebble, no ladder | \-- | \-- | \-- | 28 m, thinned from 8 m | Instanced |

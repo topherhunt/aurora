@@ -438,7 +438,7 @@ export const HEADING_CARD_VERTEX = /* glsl */ `
 export const SPIN_ATTRIBUTE = 'attribute float aSpin;'
 
 /**
- * A pooled card's dissolve as one signed number, in FADE_FRAGMENT's terms: POSITIVE keeps that share of the pixel hash's low side, NEGATIVE of its high side, 1 is whole. The card cross-dissolves against a puppet whose cut the layer drives frame by frame, so the two must read the same number on the same frame or the silhouette thins: the pool only decodes clock stamps (material.js FADE_DECODE), so the stamp is back-dated to decode to `fade` this frame, and is rewritten every frame the dissolve runs.
+ * A pooled card's dissolve as one signed number, in FADE_FRAGMENT's terms: POSITIVE keeps that share of the pixel hash's low side, NEGATIVE of its high side, 1 is whole. The card cross-dissolves against a puppet whose cut the layer drives frame by frame, so the two must read the same number on the same frame or the silhouette thins: the pool decodes a held share only for the low side (material.js FADE_DECODE), so the stamp is back-dated to decode to `fade` this frame, and is rewritten every frame the dissolve runs.
  */
 export function setCardFadeAt(view, id, fade) {
   if (fade === 1) return setPropSolidAt(view, id)

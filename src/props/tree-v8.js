@@ -120,8 +120,8 @@ import { buildTree, crownProfile, TREE_DEFAULTS } from './tree.js'
 const TAU = Math.PI * 2
 const UP = new THREE.Vector3(0, 1, 0)
 
-// One foliage mat per species, OPAQUE: a bough's outline is geometry, so past
-// the near tier a cut-out would only be paying an alpha test to erase pixels
+// One foliage mat per species, OPAQUE: a bough's outline is geometry, so a
+// cut-out on a mesh tier would only be paying an alpha test to erase pixels
 // the silhouette already does not have, and a hole in one of these renders as
 // whatever is underneath it rather than as a hole.
 export const V8_MATS = {
@@ -131,10 +131,10 @@ export const V8_MATS = {
   birch: '/trees/mat_birch.png',
 }
 
-// The holed mat a species' NEAR tier wears instead, over the same cloaks, with
-// the edge frayed to match (HEM_FRAY, below). Null is solid to the edge at
-// every tier. tree-bank.js pairs this with the atlas layer the world draws
-// from; gen-tree-v8-main.js loads it straight.
+// The holed mat a species wears for its far pictures, over the same cloaks,
+// with the edge frayed to match (HEM_FRAY, below). Null is photographed solid.
+// Every mesh tier is solid. tree-bank.js pairs this with the atlas layer the
+// bake draws from; gen-tree-v8-main.js loads it straight.
 export const V8_NEAR_MATS = {
   pine: '/trees/mat_pine_128-alpha.png',
   oak: null,
@@ -142,7 +142,7 @@ export const V8_NEAR_MATS = {
   birch: null,
 }
 
-// The ragged edge on a near bough, see material.js's hemFrayFragment. `keep`
+// The ragged edge on a photographed bough, see material.js's hemFrayFragment. `keep`
 // is how far out from the ridge the cut sits on average and `band` how far it
 // wanders either way from straw to straw; keep + band / 2 is 1, so the
 // longest straw just reaches the polygon's edge and the straight line never
@@ -150,9 +150,8 @@ export const V8_NEAR_MATS = {
 // 1 m repeat one every 4 cm -- and `wisp` the needle-scale nibble the mat's
 // own brightness adds, with `lumaLo..lumaHi` that mat's tenth-to-ninetieth
 // percentile of needle brightness in LINEAR light (mat_pine_128-alpha.png
-// measures 0.048..0.206). One set of numbers, not one per species: the world
-// compiles them into the one program every tree shares, and the pine is the
-// only species with a near mat.
+// measures 0.048..0.206). One set of numbers, not one per species: the pine is
+// the only species with a near mat.
 export const HEM_FRAY = { keep: 0.7, band: 0.6, straws: 24, wisp: 0.12, lumaLo: 0.05, lumaHi: 0.2 }
 
 export const TREE_V8_DEFAULTS = {

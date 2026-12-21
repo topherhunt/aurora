@@ -94,10 +94,10 @@ import * as THREE from 'three'
 import {
   TREE_DEFAULTS, TREE_SPECIES, treeLod, resolveTree, buildTree, crownProfile,
 } from '../src/props/tree.js'
-import { buildTreeBank, treeVariants, treeImpostorLayers, plantedSpecies, TREE_BANK_SPECIES } from '../src/props/tree-bank.js'
+import { buildTreeBank, buildPhotoTree, treeVariants, treeImpostorLayers, plantedSpecies, TREE_BANK_SPECIES } from '../src/props/tree-bank.js'
 import { buildImpostorCard } from '../src/props/impostor.js'
 import {
-  CARD_UP_MARK, FACADE_UP, PROP_FADE_SECONDS, setPropClock, getPropClock, setPropFadeTimerAt, setPropSolidAt, setDissolves,
+  CARD_UP_MARK, FACADE_UP, PROP_FADE_SECONDS, setPropClock, getPropClock, setPropCoverageAt, setPropFadeTimerAt, setPropSolidAt, setDissolves, FADE_DECODE,
 } from '../src/material.js'
 import { Trees, TREE_TUNING, TRUNK_STRIDE } from '../src/v2/render/trees.js'
 import { TREELINE, snowZoneAt } from '../src/v2/layers/forest.js'
@@ -643,7 +643,7 @@ const bankSpecies = plantedSpecies()
     `${lo[last - 1]}-${hi[last - 1]} then ${lo[last]}-${hi[last]} triangles`)
 
   // One material and one program over the whole arena, so every geometry has
-  // to carry exactly what createPropMaterial({ vertexColors, hemFray }) reads:
+  // to carry exactly what createPropMaterial({ vertexColors }) reads:
   // the two generators' wood and crown are welded into this layout and the
   // card is padded to it, and a stray `uv` or a missing `color` is a boot
   // failure for the entire forest rather than a wrong-looking tree.
@@ -669,30 +669,29 @@ const bankSpecies = plantedSpecies()
   })
   check(shaded, 'every LOD0 tree carries some baked shade in its colour, so the weld kept the bake')
 
-  // THE CUTOUT STOPS AT 8 m. Only the near tier wears the holed mat and a hem
-  // the material can fray; LOD1 and the card are solid to the edge, so no
-  // alpha-tested rim shimmers in the distance. Both halves per tier: a far tier
-  // wearing the holed mat is a hole in the tree, and one carrying a hem is an
-  // edge the shader would eat.
+  // NO TREE THAT STANDS IS FRAYED. Every tier is solid to the edge, because the
+  // mesh tiers draw on a program that cannot reject a pixel. The holed mat and
+  // the hem belong to the tree the far pictures are photographed from.
   const layersOf = (g) => new Set(Array.from(g.attributes.texLayer.array))
   const hemMax = (g) => Math.max(...g.attributes.hem.array)
-  const nearHoled = variants.every((v, i) => {
-    const g = bank.tiers[0].geometries[i]
-    const sp = TREE_BANK_SPECIES[v.species]
+  const photoHoled = bankSpecies.every((species) => {
+    const sp = TREE_BANK_SPECIES[species]
+    const g = buildPhotoTree(species)
+    g.dispose()
     return layersOf(g).has(sp.nearMat) && !layersOf(g).has(sp.matLayer) && hemMax(g) === 1
   })
-  check(nearHoled, 'the near tier wears the holed mat and carries a hem to fray',
-    variants.map((v) => `${v.species} ${TREE_BANK_SPECIES[v.species].nearMat}`).join(', '))
-  const farSolid = bank.tiers.slice(1).every((t) => t.geometries.every((g, i) => {
+  check(photoHoled, 'the tree the far pictures are taken of wears the holed mat and carries a hem to fray',
+    bankSpecies.map((s) => `${s} ${TREE_BANK_SPECIES[s].nearMat}`).join(', '))
+  const allSolid = bank.tiers.every((t) => t.geometries.every((g, i) => {
     const sp = TREE_BANK_SPECIES[variants[i].species]
     return !layersOf(g).has(sp.nearMat) && hemMax(g) === 0
   }))
-  check(farSolid, 'every tier past the near one is solid to the edge, with hem 0 and the solid mat')
-  // The near mat is a real file of its own, not the solid one under a second
+  check(allSolid, 'every tier is solid to the edge, LOD0 included, with hem 0 and the solid mat')
+  // The holed mat is a real file of its own, not the solid one under a second
   // name, and the alpha in it is the whole point.
   const nearFiles = variants.map((v) => IMAGE_LAYERS[TREE_BANK_SPECIES[v.species].nearMat])
   check(nearFiles.every((f, i) => f && f !== IMAGE_LAYERS[variants[i].matLayer]),
-    'each near mat is its own image in the array', nearFiles.join(', '))
+    'each holed mat is its own image in the array', nearFiles.join(', '))
   // The crown's mat is a layer of the array like every other prop's skin.
   const matsIn = variants.every((v) => Number.isInteger(v.matLayer) && v.matLayer >= 0 && v.matLayer < LAYER_COUNT)
   check(matsIn, 'every species mat is a layer inside the texture array',
@@ -1157,12 +1156,12 @@ trees.place(0, 0)
 
 // The tier walk, re-derived with the same ellipsoid and the same out-from-the-
 // finest loop update() uses. The eye has not moved, so no tree is in a
-// hysteresis shell and the plain bands apply. LOD0 ships off.
+// hysteresis shell and the plain bands apply.
 {
   trees.update(0, EYE, 0)
   const s = trees.stats
-  check(s.lod0 === false && s.lod2 === true && s.solid === true, 'the shipped ladder is LOD1, LOD2 and the far cards, on the solid program')
-  const bandSq = LOD_BANDS.map((b, t) => (t === 0 ? 0 : b * b))
+  check(s.lod0 === true && s.lod2 === true && s.solid === true, 'the shipped ladder is LOD0, LOD1, LOD2 and the far cards, on the solid program')
+  const bandSq = LOD_BANDS.map((b) => b * b)
   const nearSq = (LOD_BANDS[LOD_BANDS.length - 1] + NEAR_MARGIN) ** 2
   const counts = new Array(trees.tierCount).fill(0)
   const tierBill = new Array(trees.tierCount).fill(0)
@@ -1200,9 +1199,9 @@ trees.place(0, 0)
   }
   check(wrong === 0, 'every instance sits in the tier its own ellipsoidal distance asks for',
     `${counts.join(' / ')} across the tiers, ${wrong} wrong`)
-  let widens = counts[0] === 0 && counts[1] > 0
-  for (let t = 2; t <= trees.cardTier; t++) if (counts[t] <= counts[t - 1]) widens = false
-  check(widens, 'LOD0 holds nothing, and every tier past LOD1 holds more instances than the tier finer than it',
+  let widens = counts[0] > 0
+  for (let t = 1; t <= trees.cardTier; t++) if (counts[t] <= counts[t - 1]) widens = false
+  check(widens, 'LOD0 holds the trees at the eye, and every tier past it holds more instances than the tier finer than it',
     counts.join(' / '))
   // The row trees.js's ladder table is copied from.
   note('triangles per tier', tierBill.map((t) => `${(t / 1000).toFixed(1)}k`).join(' / '))
@@ -1353,7 +1352,7 @@ trees.place(0, 0)
       `${live} slots across ${arena.meshes.length} meshes, ${shown} trees drawn, ` +
       `${trees.fades.length} dissolving duplicates, ${misplaced} misplaced`)
 
-    // THE SOLID PROGRAM (trees.js header): LOD1 and LOD2 draw on a program with no discard, which ignores a fade timer, so nothing dissolving may sit in their meshes -- the trees and the ghosts both.
+    // THE SOLID PROGRAM (trees.js header): the mesh tiers draw on a program with no discard, which ignores a fade timer, so nothing dissolving may sit in their meshes -- the trees and the ghosts both.
     const solidIds = arena.twin.map((t, g) => (t !== g ? g : -1)).filter((g) => g >= 0)
     const timedIn = (ids, timed) => {
       let n = 0
@@ -1363,21 +1362,22 @@ trees.place(0, 0)
     const inTwins = () => solidIds.reduce((n, g) => n + arena.meshes[arena.twin[g]].count, 0)
     const inSolids = () => solidIds.reduce((n, g) => n + arena.meshes[g].count, 0)
     const fading = inTwins()
-    check(solidIds.length === 2 * bank.variants.length && fading > 0 && timedIn(solidIds, true) === 0 && timedIn(solidIds.map((g) => arena.twin[g]), false) === 0,
-      'no tree in a LOD1 or LOD2 mesh carries a fade timer: every dissolving one draws in its tier\'s twin, and nothing else does',
+    check(solidIds.length === 3 * bank.variants.length && fading > 0 && timedIn(solidIds, true) === 0 && timedIn(solidIds.map((g) => arena.twin[g]), false) === 0,
+      'no tree in a mesh tier\'s solid mesh carries a fade timer: every dissolving one draws in its tier\'s twin, and nothing else does',
       `${inSolids()} in the solid meshes, ${fading} in the twins, ${timedIn(solidIds, true)} timed in a solid mesh`)
     check(solidIds.every((g) => arena.meshes[g].material === trees.materials.solid && arena.meshes[arena.twin[g]].material === trees.materials.fade
       && arena.meshes[g].geometry !== arena.meshes[arena.twin[g]].geometry
       && arena.meshes[g].geometry.attributes.position === arena.meshes[arena.twin[g]].geometry.attributes.position)
-      && [0, trees.cardTier].every((t) => trees.tierIds[t].every((g) => arena.meshes[g].material === trees.materials.cutout)),
-      'the twins draw the same vertex buffers on the fade program, and LOD0 and the far card keep the cutout program')
+      && trees.tierIds[trees.cardTier].every((g) => arena.meshes[g].material === trees.materials.cutout),
+      'the twins draw the same vertex buffers on the fade program, and the far card keeps the cutout program')
     // The dissolve over, a tree goes back to the solid mesh and the twins draw nothing.
     const clock = getPropClock()
     setPropClock(clock + PROP_FADE_SECONDS * 2)
     trees.update(0, EYE, 0)
-    check(inTwins() === 0 && inSolids() === trees.stats.tiers[1] + trees.stats.tiers[2] && solidIds.every((g) => !arena.meshes[arena.twin[g]].visible),
-      'and once the dissolves end every tree is back in its solid mesh and the twins are empty and hidden',
-      `${inTwins()} in the twins, ${inSolids()} solid against ${trees.stats.tiers[1] + trees.stats.tiers[2]} on LOD1 and LOD2`)
+    const onMeshes = trees.stats.tiers[0] + trees.stats.tiers[1] + trees.stats.tiers[2]
+    check(inTwins() === trees.veiled.size && inTwins() + inSolids() === onMeshes && solidIds.every((g) => arena.meshes[arena.twin[g]].visible === arena.meshes[arena.twin[g]].count > 0),
+      'and once the dissolves end every tree but one her head is in is back in its solid mesh, and an empty twin is hidden',
+      `${inTwins()} in the twins, ${inSolids()} solid against ${onMeshes} on the mesh tiers`)
     setPropClock(clock)
 
     // The slot map is a bijection both ways -- the swap-remove in _free is where
@@ -1455,20 +1455,20 @@ trees.place(0, 0)
     }
     return far
   }
-  const lod1Shipped = count(1), lod2Shipped = count(2)
+  const lod0Shipped = count(0), lod1Shipped = count(1), lod2Shipped = count(2)
+  const edge0 = LOD_BANDS[0] * (1 + LOD_HYSTERESIS)
   const edge1 = LOD_BANDS[1] * (1 + LOD_HYSTERESIS)
-  check(count(0) === 0 && lod1Shipped > 0 && lod2Shipped > lod1Shipped && furthest(1) <= edge1 && furthest(2) > edge1 && furthest(2) <= LOD_BANDS[2] * (1 + LOD_HYSTERESIS),
-    `as shipped LOD1 runs from the eye to ${LOD_BANDS[1]} m and LOD2 from there to ${LOD_BANDS[2]} m`,
-    `LOD1 ${lod1Shipped} out to ${furthest(1).toFixed(1)} m, LOD2 ${lod2Shipped} out to ${furthest(2).toFixed(1)} m`)
-  trees.setLod0(true)
-  trees.update(0, EYE, 0)
-  const lod0On = count(0)
-  check(lod0On > 0 && count(1) === lod1Shipped - lod0On && furthest(0) <= LOD_BANDS[0] && trees.stats.lod0 === true,
-    'LOD0 switched on takes the trees inside its band from LOD1',
-    `LOD0 ${lod0On} out to ${furthest(0).toFixed(1)} m, LOD1 ${lod1Shipped} -> ${count(1)}`)
+  check(lod0Shipped > 0 && lod1Shipped > lod0Shipped && lod2Shipped > lod1Shipped && furthest(0) <= edge0 && furthest(1) > edge0 && furthest(1) <= edge1 && furthest(2) > edge1 && furthest(2) <= LOD_BANDS[2] * (1 + LOD_HYSTERESIS),
+    `as shipped LOD0 runs from the eye to ${LOD_BANDS[0]} m, LOD1 from there to ${LOD_BANDS[1]} m and LOD2 from there to ${LOD_BANDS[2]} m`,
+    `LOD0 ${lod0Shipped} out to ${furthest(0).toFixed(1)} m, LOD1 ${lod1Shipped} out to ${furthest(1).toFixed(1)} m, LOD2 ${lod2Shipped} out to ${furthest(2).toFixed(1)} m`)
   trees.setLod0(false)
   trees.update(0, EYE, 0)
-  check(count(0) === 0 && count(1) === lod1Shipped && trees.stats.lod0 === false, 'and off again hands them back',
+  check(count(0) === 0 && count(1) === lod0Shipped + lod1Shipped && trees.stats.lod0 === false,
+    'LOD0 switched off hands its trees to LOD1',
+    `LOD0 ${lod0Shipped} -> ${count(0)}, LOD1 ${lod1Shipped} -> ${count(1)}`)
+  trees.setLod0(true)
+  trees.update(0, EYE, 0)
+  check(count(0) === lod0Shipped && count(1) === lod1Shipped && trees.stats.lod0 === true, 'and on again takes them back',
     `LOD0 ${count(0)}, LOD1 ${count(1)}`)
   trees.setLod2(false)
   trees.update(0, EYE, 0)
@@ -1480,12 +1480,12 @@ trees.place(0, 0)
   check(count(2) === lod2Shipped && trees.stats.lod2 === true, 'and on again brings the same trees back', `LOD2 ${count(2)}`)
 
   // `treeSolid` off: the same trees, every one in its tier's twin. On again, all but the ones mid-dissolve are back.
-  const solidGeo = [...trees.tierIds[1], ...trees.tierIds[2]]
+  const solidGeo = [...trees.tierIds[0], ...trees.tierIds[1], ...trees.tierIds[2]]
   const drawnIn = (ids) => ids.reduce((n, g) => n + trees.batch.meshes[g].count, 0)
   const nearDrawn = drawnIn(solidGeo) + drawnIn(solidGeo.map((g) => trees.batch.twin[g]))
   trees.setSolid(false)
   check(drawnIn(solidGeo) === 0 && drawnIn(solidGeo.map((g) => trees.batch.twin[g])) === nearDrawn && trees.stats.solid === false,
-    'solid off moves every LOD1 and LOD2 instance to the fade program and leaves the solid meshes empty',
+    'solid off moves every mesh-tier instance to the fade program and leaves the solid meshes empty',
     `${drawnIn(solidGeo)} solid, ${drawnIn(solidGeo.map((g) => trees.batch.twin[g]))} of ${nearDrawn} in the twins`)
   trees.setSolid(true)
   const timed = solidGeo.reduce((n, g) => {
@@ -1511,18 +1511,20 @@ trees.place(0, 0)
   const DISSOLVE = 'abs( vPropFade ) <= fadeT ) discard'
   const keys = [cutout, solid, fade].map((m) => m.customProgramCacheKey())
   check(solid.alphaTest === 0 && !assemble(solid).includes('discard'),
-    'the solid program has no alpha test and no discard anywhere in it, so early depth reject is on for LOD1 and LOD2',
+    'the solid program has no alpha test and no discard anywhere in it, so early depth reject is on for every mesh tier',
     `key ${keys[1]}`)
   const fadeSrc = assemble(fade)
   check(fade.alphaTest === 0 && fadeSrc.includes(DISSOLVE) && fadeSrc.split('discard').length === 2,
     'the fade program has the dissolve and no other discard, so a tree looks the same in its twin as in its solid mesh',
     `${fadeSrc.split('discard').length - 1} discards`)
-  check(new Set(keys).size === 3 && keys.every((k) => k.includes('-mirror')),
-    'the three programs have three keys, and each turns its spun cards over on half the trees',
-    keys.join('  '))
+  // three keys the alpha test itself, off the material and not off this key.
+  const programs = [cutout, solid, fade].map((m, k) => `${keys[k]}${m.alphaTest > 0 ? ' +alphaTest' : ''}`)
+  check(new Set(programs).size === 3 && keys.every((k) => k.includes('-mirror')),
+    'the three materials compile three programs, and each turns its spun cards over on half the trees',
+    programs.join('  '))
 
   const shipped = cutout.alphaTest
-  check(shipped > 0 && assemble(cutout).includes(DISSOLVE), 'LOD0 and the far card are an alpha CUTOUT with the dissolve, which is what makes the other switch worth throwing',
+  check(shipped > 0 && assemble(cutout).includes(DISSOLVE), 'the far card is an alpha CUTOUT with the dissolve, which is what makes the other switch worth throwing',
     `alphaTest ${shipped}`)
   const version = cutout.version
   trees.setCutout(false)
@@ -1795,7 +1797,7 @@ console.log('\n-- the LOD swap dissolves --')
   })
   const last = on[on.length - 1]
   const mayPairs = [`${last}>${walk.clumpTier}`, `${walk.clumpTier}>${last}`]
-  check(swaps > 50 && on.length === 2 && wantPairs.every((p) => pairs.has(p)) && [...pairs].every((p) => wantPairs.includes(p) || mayPairs.includes(p)),
+  check(swaps > 50 && on.length === 3 && wantPairs.every((p) => pairs.has(p)) && [...pairs].every((p) => wantPairs.includes(p) || mayPairs.includes(p)),
     'walking crosses every band in both directions, and the clump band both ways, so this gate covers the whole ladder',
     `${swaps} swaps: ${[...pairs].sort().join(' ')}, wanted ${wantPairs.sort().join(' ')}`)
   check(missed === 0,
@@ -1868,7 +1870,7 @@ console.log('\n-- the LOD swap dissolves --')
   let stamped = 0
   for (const tile of walk.tiles.values()) {
     for (let k = 0; k < tile.n; k++) {
-      if (walk.batch.fade[tile.ids[k]] !== 1 && !walk.rim.isBusy(tile.ids[k])) stamped++
+      if (walk.batch.fade[tile.ids[k]] !== 1 && !walk.rim.isBusy(tile.ids[k]) && !walk.veiled.has(tile.ids[k])) stamped++
     }
   }
   check(walk.fades.length === 0 && walk.fadeTris === 0,
@@ -1909,7 +1911,7 @@ console.log('\n-- the LOD swap dissolves --')
       for (const tile of walk.tiles.values()) {
         for (let k = 0; k < tile.n; k++) {
           const i = tile.ids[k]
-          if (walk.batch.fade[i] !== 1) cutStamped++
+          if (walk.batch.fade[i] !== 1 && !walk.veiled.has(i)) cutStamped++
           if (walk.batch.getVisibleAt(i) === walk.rim.isHidden(i)) cutWrongVis++
         }
       }
@@ -1929,6 +1931,113 @@ console.log('\n-- the LOD swap dissolves --')
   check(cutStamped === 0 && cutWrongVis === 0,
     'and every tree is unstamped and drawn exactly when the rim is not hiding it',
     `${cutStamped} stamped, ${cutWrongVis} drawn against the rim's state, pool ${JSON.stringify(walk.litterCards.stats)}`)
+}
+
+// --- 9b4. the crown you stand in -------------------------------------------
+//
+// A tree goes see-through while the head is in its canopy (trees.js header, THE
+// CROWN YOU STAND IN). It shares the fade slot with the LOD swap and the rim,
+// so what can go wrong is a tree left see-through after she has gone.
+
+console.log('\n-- the crown you stand in --')
+{
+  const { VEIL_SHARE, VEIL_SECONDS } = TREE_TUNING
+  const wood = new Trees(new THREE.Scene(), flat, dry, texArray, { cards: new LitterCards(12288), seed: 7, radius: DRAW_RADIUS })
+  wood.cardsReady()
+  wood.place(0, 0)
+  let clock = 20
+  const stand = (x, y, z, seconds) => {
+    for (let f = 0; f < Math.round(seconds * 72); f++) {
+      setPropClock(clock += 1 / 72)
+      wood.update(x, y, z)
+    }
+  }
+  const settle = PROP_FADE_SECONDS + VEIL_SECONDS + 0.2
+  stand(0, EYE, 0, settle)
+
+  // Every tree near the head, against the cone written out here from the tree's published numbers: `gap` is metres outside it.
+  const crownGap = (i, x, y, z) => {
+    const v = wood.variantAt[i]
+    const u = bank.tiers[0].geometries[v].userData.tree
+    const tall = wood.instScale[i] * wood.instStretch[i]
+    const base = wood.instY[i] + u.firstBranchHeight * tall
+    const top = wood.instY[i] + u.height * tall
+    if (y < base) return base - y
+    if (y > top) return y - top
+    return Math.hypot(wood.instX[i] - x, wood.instZ[i] - z) - wood.unitCrownRadius[v] * wood.instScale[i] * (top - y) / (top - base)
+  }
+  const ids = []
+  for (const tile of wood.tiles.values()) for (let k = 0; k < tile.n; k++) ids.push(tile.ids[k])
+  const arena = wood.batch
+  const inTwin = (i) => arena.geoAt[i] === arena.twin[wood.tierIds[wood.tierAt[i]][wood.variantAt[i]]]
+  const whole = (i) => arena.fade[i] === 1 && !inTwin(i)
+
+  const tree = ids.filter((i) => wood.tierAt[i] === 0).sort((a, b) => wood.instScale[b] - wood.instScale[a])[0]
+  const u = bank.tiers[0].geometries[wood.variantAt[tree]].userData.tree
+  const tall = wood.instScale[tree] * wood.instStretch[tree]
+  const inY = wood.instY[tree] + (u.firstBranchHeight + 0.25 * (u.height - u.firstBranchHeight)) * tall
+  const inX = wood.instX[tree] + 0.5
+  const inZ = wood.instZ[tree]
+
+  // Start under the boughs, since the origin may itself be inside this crown.
+  const underY = wood.instY[tree] + u.firstBranchHeight * tall - TREE_TUNING.VEIL_LEAVE - 0.1
+  stand(inX, underY, inZ, settle)
+  stand(inX, inY, inZ, 1 / 72)
+  const first = arena.fade[tree]
+  check(first < 1 && first > VEIL_SHARE, 'a crown her head enters starts to thin rather than cutting', `${first.toFixed(2)} of its pixels after one frame`)
+  stand(inX, inY, inZ, settle)
+  check(arena.fade[tree] === VEIL_SHARE && inTwin(tree) && wood.stats.veiled === wood.veiled.size,
+    `and holds at ${VEIL_SHARE * 100}% of its pixels, drawn by its tier's twin, since the solid program cannot reject one`,
+    `slot ${arena.fade[tree]}`)
+  const near = ids.filter((i) => wood.tierAt[i] >= 0 && wood.tierAt[i] <= 2 && !wood.rim.isHidden(i))
+  const missedIn = near.filter((i) => crownGap(i, inX, inY, inZ) < 0 && arena.fade[i] !== VEIL_SHARE)
+  const strayOut = near.filter((i) => crownGap(i, inX, inY, inZ) > TREE_TUNING.VEIL_LEAVE && !whole(i))
+  check(missedIn.length === 0 && strayOut.length === 0,
+    'every tree whose crown holds her head is see-through and every other is whole',
+    `${wood.veiled.size} see-through of ${near.length} near trees, ${missedIn.length} missed, ${strayOut.length} strays`)
+
+  // Beside the trunk, under the lowest bough.
+  stand(inX, underY, inZ, settle)
+  check(whole(tree) && !wood.veiled.has(tree), 'under its boughs the tree is whole again, back in its solid mesh', `slot ${arena.fade[tree]}`)
+
+  // The other owners of the slot, each taking a held tree.
+  stand(inX, inY, inZ, settle)
+  wood.setCardsOnly(true)
+  wood.update(inX, inY, inZ)
+  check(arena.fade[tree] === 1 && wood.veiled.size === 0, 'a held tree sent to its far card is whole there')
+  wood.setCardsOnly(false)
+  stand(inX, inY, inZ, settle)
+  const wasHeld = wood.veiled.has(tree)
+  wood.rim.retire(tree, getPropClock())
+  check(wasHeld && !wood.veiled.has(tree) && arena.fade[tree] < 0, 'and the rim takes the slot off one it hides')
+
+  const far = 3 * DRAW_RADIUS
+  stand(0, EYE, 0, settle)
+  stand(inX, inY, inZ, settle)
+  const heldBefore = [...wood.veiled.keys()]
+  wood.place(far, far)
+  wood.update(far, EYE, far)
+  check(heldBefore.length > 0 && heldBefore.every((i) => !wood.veiled.has(i) || crownGap(i, far, EYE, far) < TREE_TUNING.VEIL_ENTER)
+    && [...wood.tiles.values()].every((t) => t.ids.slice(0, t.n).every((i) => arena.fade[i] <= 0 || arena.fade[i] === 1 || wood.veiled.has(i))),
+    'jumping away lets go of every tree she was in, so no reused id starts out see-through',
+    `${heldBefore.length} held before`)
+
+  // Dissolves off (teleport locomotion): no ramp.
+  stand(far, EYE, far, settle)
+  setDissolves(false)
+  const other = [...wood.tiles.values()].flatMap((t) => [...t.ids.slice(0, t.n)]).find((i) => wood.tierAt[i] === 0)
+  const ou = bank.tiers[0].geometries[wood.variantAt[other]].userData.tree
+  setPropClock(clock += 1 / 72)
+  wood.update(wood.instX[other] + 0.3, wood.instY[other] + (ou.firstBranchHeight + 0.25 * (ou.height - ou.firstBranchHeight)) * wood.instScale[other] * wood.instStretch[other], wood.instZ[other])
+  check(arena.fade[other] === VEIL_SHARE, 'with dissolves off the crown is see-through on the frame she lands in it', `slot ${arena.fade[other]}`)
+  setDissolves(true)
+
+  const refuses = [0, -0.5, 1.01, NaN].every((share) => {
+    try { setPropCoverageAt(arena, tree, share) } catch { return true }
+    return false
+  })
+  check(refuses, 'a share outside (0, 1] throws instead of reading as a clock stamp or an empty tree')
+  check(/else\s*\{\s*propFade = fadeSlot;/.test(FADE_DECODE), 'and the shader draws a held share as it is written')
 }
 
 // --- 9c. the shape of the cross-dissolve ramp -------------------------------

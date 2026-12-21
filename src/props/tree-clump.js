@@ -4,7 +4,7 @@ import { mulberry32 } from '../sim/mathx.js'
 import { CLUMP_VARIANTS } from '../textures.js'
 import { bakeImpostor, impostorCardExtents } from './impostor.js'
 import { HEM_FRAY } from './tree-v8.js'
-import { CARD_EXPOSURE } from './tree-bank.js'
+import { CARD_EXPOSURE, buildPhotoTree } from './tree-bank.js'
 
 // ---------------------------------------------------------------------------
 // Forest clump cards: one photograph of SEVERAL trees standing together, for
@@ -17,7 +17,7 @@ import { CARD_EXPOSURE } from './tree-bank.js'
 // the instances the thinning saved; a card that already has six trees in it
 // can, and trees.js hands it to the same instance the single card was on.
 //
-// HOW. `composeTreeClump` plants CLUMP_TREES copies of one species' near tier
+// HOW. `composeTreeClump` plants CLUMP_TREES copies of one species' photo tree
 // in a shallow ellipse -- each at its own size, yaw and a little LIFT off the
 // ground line -- PACKED, so the crowns overlap and the card is mostly tree
 // rather than mostly the sky between trees, which is what makes its fill worth
@@ -49,7 +49,7 @@ const SEED_BASE = 1000
 
 /**
  * The subject extents every variant of one species is framed to, from the
- * species' near tier as the bank built it: the widest and tallest clump the
+ * species' photo tree: the widest and tallest clump the
  * scatter law can compose, so the frame is a function of the species alone
  * and both variants share one quad. bakeTreeClumps throws if a composed clump
  * outgrows it.
@@ -137,7 +137,7 @@ export function treeClumpCards(bank) {
 export function bakeTreeClumps(renderer, texArray, bank, { count = CLUMP_TREES } = {}) {
   const out = []
   bank.variants.forEach((v, vi) => {
-    const treeGeo = bank.tiers[0].geometries[vi]
+    const treeGeo = buildPhotoTree(v.species)
     const subject = clumpSubjectExtents(treeGeo)
     for (let i = 0; i < CLUMP_VARIANTS; i++) {
       const seed = SEED_BASE + vi * CLUMP_VARIANTS + i
@@ -157,6 +157,7 @@ export function bakeTreeClumps(renderer, texArray, bank, { count = CLUMP_TREES }
         coverage: baked.coverage, meanLuma: baked.meanLuma, trees: clump.trees,
       })
     }
+    treeGeo.dispose()
   })
   return out
 }

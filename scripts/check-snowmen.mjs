@@ -1030,6 +1030,35 @@ const gemRig = (seed = 3, d = GEM_D) => {
   check(L2.c.state === 'flee', 'and a lantern lit while it is interested sends it away')
   L2.k.dispose()
 
+  // A sword in her hand frightens it as the lantern does.
+  const S = gemRig()
+  face(S.c, 0)
+  S.go(1)
+  S.k.sword = true
+  S.go(0.5)
+  check(S.c.state === 'flee' && S.k.handsOff(S.c), 'a sword in her hand sends it away, its hands empty')
+  S.k.dispose()
+
+  // Taking a thing from her hand (beast-gifts.js), and robbed of it.
+  const H = gemRig()
+  face(H.c, 0)
+  H.go(0.5, 0, false)
+  const held = H.k.holder(H.c.key), all = []
+  H.k.holders(all)
+  check(held !== null && held.c === H.c && all.some((q) => q.c === H.c) && H.k.holder('sn:none') === null, 'it is found by its key and among those drawn')
+  check(H.k.wants('bone') && GEM_KINDS.every((g) => !H.k.wants(g)), 'it takes anything but the gems, which are for the sleigh')
+  H.k.grasp(H.c, 'talk-point', H.k.t, 2)
+  H.go(1, 0, false)
+  check(H.c.puppet.current.getClip().name === 'talk-point', 'busy with it, its hands play the clip given them', H.c.puppet.current.getClip().name)
+  H.go(1.5, 0, false)
+  check(H.c.puppet.current.getClip().name === H.c.clip, 'then it goes on as it was', H.c.puppet.current.getClip().name)
+  H.k.voices([])
+  H.k.remark(H.c, 'robbed', 0.1)
+  check(H.k.voices([]).length === 1 && H.c.act.clip === 'recoil', 'robbed, it screams and starts back half the time')
+  H.k.remark(H.c, 'robbed', 0.9)
+  check(H.c.act.clip === 'talk-point', 'and grumbles and points the rest')
+  H.k.dispose()
+
   // The ramp: longer held, shorter stares, faster clips, more beckon and point.
   const F = gemRig()
   face(F.c, 0)

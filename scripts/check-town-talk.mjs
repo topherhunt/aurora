@@ -9,7 +9,8 @@ import { planBuilding } from '../src/buildings/plan.js'
 import { rollTownInterior } from '../src/v2/rooms/town-interior.js'
 import { TownResidents } from '../src/v2/render/town-residents.js'
 import { Handovers, HANDOVER } from '../src/v2/render/handovers.js'
-import { ARM_CLIPS, TOWNSFOLK, Townsfolk } from '../src/v2/render/townsfolk.js'
+import { TOWNSFOLK, Townsfolk } from '../src/v2/render/townsfolk.js'
+import { ARM_CLIPS } from '../src/v2/render/arm-clips.js'
 import { makeSettledMaterial } from '../src/v2/render/puppet.js'
 import { setPuppetMode } from '../src/v2/render/baked-puppet.js'
 import { readGlb } from '../tools/creatures/apply-rig-edit.mjs'
@@ -139,7 +140,7 @@ check(tally.houses >= 10 && all('freed'), 'released, it goes about its house aga
   const items = [], taken = [], thanks = [], gone = { rec: { kind: 'sword' } }
   const hands = { carriers: 0, byKind: new Map(), dressed: (slot) => ({ ...slot, size: 0.2, scale: [1, 1, 1] }), carry: () => ({ add: (rec) => { items.push({ rec, q: new THREE.Quaternion() }); return items.at(-1) }, release: () => { items.length = 0 } }) }
   const give = new Handovers({ folk: T, hands, bite: () => {}, rand: () => 0.99, take: (l) => { taken.push(l); return { ...gone, slot: gone.rec, hand: 'left', x: l.x, y: l.y, z: l.z, q: new THREE.Quaternion() } } })
-  const him = () => ({ key: '0:1', c: r, res })
+  const him = () => ({ key: '0:1', c: r, res, keep: null })
   const sword = { by: null, kind: 'sword', rec: gone.rec, x: 0, y: 0, z: 0 }, was = { x: r.x, z: r.z }, seen = new Set()
   const hold = () => { const a = give._bone(him(), 2, new THREE.Vector3()), b = give._bone(him(), 5, new THREE.Vector3()); Object.assign(sword, { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 - HANDOVER.chestDown * r.size * r.grow, z: (a.z + b.z) / 2 }) }
   const step = (sec, lures) => run(sec, () => { if (taken.length === 0) hold(); give.update(taken.length ? [] : lures, T.now, dt, feet); give.drain(thanks); seen.add(`${r.state} ${r.clip}`) })

@@ -454,8 +454,8 @@ export const LAYER = {
   // needle mat and a leaf mat are a hue and a pattern apart. Both benches
   // sample the same files; pine's and aspen's ship at 360 and 369 pixels there
   // and are cut to TEX_SIZE for the array. MAT_PINE_ALPHA is the pine mat with
-  // holes cut in it, worn by the near tier only (tree-bank.js): the far tiers
-  // keep the solid one so nothing past 8 m is a cutout.
+  // holes cut in it, worn only by the tree the far pictures are taken of
+  // (tree-bank.js): every mesh tier keeps the solid one.
   MAT_PINE: 104,
   MAT_OAK: 105,
   MAT_ASPEN: 106,

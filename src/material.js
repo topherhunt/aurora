@@ -1588,10 +1588,10 @@ export function propClockUniform() {
  * so the two arenas cannot drift into animating at different rates.
  */
 export const FADE_DECODE = /* glsl */ `
-    // NEGATIVE is a biased clock reading, and it is now the ONLY thing this slot
-    // carries apart from the never-fade 1.0 every instance starts at. Both
-    // dissolves are stamped starts: the LOD cross-fade and the rim. See
-    // setPropFadeTimerAt for the packing and the dissolve header for the shape.
+    // NEGATIVE is a biased clock reading, a stamped start: the LOD cross-fade
+    // and the rim. See setPropFadeTimerAt for the packing and the dissolve
+    // header for the shape. Anything else is the share of pixels to keep, held:
+    // the 1.0 every instance rests at, or setPropCoverageAt's.
     if ( fadeSlot < 0.0 ) {
       float fadeBias = -fadeSlot;
       bool fadeIn = fadeBias > ${(FADE_IN_BIAS + PROP_CLOCK_WRAP) / 2}.0;
@@ -1613,6 +1613,8 @@ export const FADE_DECODE = /* glsl */ `
       // 1-p of its pixels while the arriving one keeps p -- and the SIGN is how
       // the fragment stage knows which of the two thresholds to test against.
       propFade = fadeIn ? -fadeP : 1.0 - fadeP;
+    } else {
+      propFade = fadeSlot;
     }`
 
 /**
@@ -1748,6 +1750,17 @@ const COLOR_FRAGMENT = /* glsl */ `
  */
 export function setPropSolidAt(batch, instanceId) {
   writeFadeSlot(batch, instanceId, 1, 'setPropSolidAt')
+}
+
+/**
+ * Hold an instance at `share` of its pixels, over 0 up to 1, until the slot is
+ * next written. The pattern is the screen's and not the instance's, so what is
+ * behind shows through the same pixels however many of its surfaces, or of
+ * other instances held at the same share, stand in front.
+ */
+export function setPropCoverageAt(batch, instanceId, share) {
+  if (!(share > 0 && share <= 1)) throw new Error(`setPropCoverageAt: need a share in (0, 1], got ${share}`)
+  writeFadeSlot(batch, instanceId, share, 'setPropCoverageAt')
 }
 
 /**
@@ -2521,7 +2534,7 @@ function checkHemFray(hemFray, who) {
 const hemFrayKey = (h) => `-hem${h.keep}.${h.band}.${h.straws}.${h.wisp}.${h.lumaLo}.${h.lumaHi}`
 
 // The fray in four pieces, one per slot it lands in. Exported for the
-// gen-tree-v8 bench, which previews the near tier on a plain Lambert and cuts
+// gen-tree-v8 bench, which bakes its own card on a plain Lambert and cuts
 // the same edge: `fragment` goes after the map sample, where `diffuseColor`
 // already carries the mat. The impostor bake takes the same pieces so a card is
 // a photograph of the frayed tree. The straw lengths are a value noise over a
@@ -3090,7 +3103,7 @@ const SEASONS_VERTEX = /* glsl */ `
  * have. An option rather than the default because three requires the attribute
  * once it is on, and a fern geometry does not have one.
  *
- * `hemFray` likewise: a tree bakes its near tier, holed mat and frayed hems,
+ * `hemFray` likewise: a tree is baked in its holed mat with frayed hems,
  * because the card is the photograph of the tree at its best and every other
  * subject carries no `hem` attribute to compile against.
  */

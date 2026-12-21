@@ -36,23 +36,19 @@ import { FACADE_UP } from '../material.js'
 // baked shade takes white. One geometry a tier, so the arena stays one
 // material and one program with every other prop -- textures.js's "adding a
 // species means adding a layer, not a material". The baked occlusion in
-// `color` is why trees.js asks the material for `vertexColors`, and `hem` is
-// why it asks for `hemFray`.
+// `color` is why trees.js asks the material for `vertexColors`; `hem` is 0 in
+// every tier and is there for the photographs (`buildPhotoTree`).
 //
 // FOUR TIERS, FINEST FIRST -- tier 0 is the one you stand under:
 //
-//   0  LOD0   the generator's full tree. A species with a `nearMat` wears it
-//             here and ONLY here -- the pine's is its mat with holes cut in it
-//             -- and carries its crown's own `hem` so the material can fray
-//             the edge of every bough. No other mesh tier is holed: past 8 m a
-//             hole in a bough is a hole in the tree, and the alpha-tested
-//             rim would shimmer at every step.
+//   0  LOD0   the generator's full tree, in the solid mat like every mesh tier:
+//             no holes and no frayed edge, so it draws with no `discard`.
 //   1  LOD1   the generator's own LOD1: the pine keeps every bough and drops a
 //             station from each; a broadleaf keeps every scoop as two
 //             triangles on LOD0's own corners and straightens its wood to one
 //             five-sided segment a tube. Both are the SAME tree walked from the
 //             same seed, so nothing moves at the switch.
-//   2  LOD2   the species' `facade`: its boughs and trunk as a few solid fans in the card's frame, wearing LOD1's own tile and shade, squeezed almost flat and spun to the eye like the card. Solid art, which is what lets this tier and LOD1 draw with no `discard` (trees.js THE SOLID PROGRAM).
+//   2  LOD2   the species' `facade`: its boughs and trunk as a few solid fans in the card's frame, wearing LOD1's own tile and shade, squeezed almost flat and spun to the eye like the card. Solid art like the two above it (trees.js THE SOLID PROGRAM).
 //   3  card   the impostor as ONE spun plane, and that plane is ONE triangle:
 //             apex up for the pine, apex down for the three broadleaves, which
 //             is the shape each species already is.
@@ -72,16 +68,16 @@ import { FACADE_UP } from '../material.js'
 //
 // `crownWidth`, `height` and `trunkDiameter` ARE READ OFF TIER 0 AND USED FOR
 // EVERY TIER: the card is framed on them and the impostor is a photograph OF
-// that tree -- the near tier as you stand under it, holed mat and frayed hems
-// -- so no tier can disagree with any other about how wide it is.
+// that tree, in its `nearMat` with frayed hems (`buildPhotoTree`), so no tier
+// can disagree with any other about how wide it is.
 // ---------------------------------------------------------------------------
 
 /**
  * The species the bank knows, in a stable order. `generator` names which
  * builder grows it, `matLayer` the array layer its crown is tiled from, and
- * `nearMat` the holed one the near tier wears instead, if it has one -- the
- * hem fray rides with it, so a species without a `nearMat` is solid to the
- * edge at every tier. `facade` is its LOD2 (pine-facade.js), which a planted
+ * `nearMat` the holed one its photographs wear instead, if it has one -- the
+ * hem fray rides with it, so a species without a `nearMat` is photographed
+ * solid to the edge. `facade` is its LOD2 (pine-facade.js), which a planted
  * species must have.
  *
  * ONLY THE `planted` ONES ARE BUILT: the world is a pine forest until the
@@ -166,12 +162,11 @@ const runOf = (count, value) => new Float32Array(count).fill(value)
 
 /**
  * Weld a generator's two geometries into one in the prop layout, `color` and
- * `hem` included -- see the header. `near` is the tier you stand under: a
- * species with a `nearMat` tiles its crown from that and keeps the crown's own
- * `hem`; every other weld is solid to the edge, with hem 0 throughout. Returns
- * a fresh geometry and disposes neither input; the caller owns all three.
+ * `hem` included -- see the header. With `photo` a species with a `nearMat`
+ * tiles its crown from that and keeps the crown's own `hem`; every other weld
+ * is solid to the edge, with hem 0 throughout. Returns a fresh geometry and disposes neither input; the caller owns all three.
  */
-function weldTree(species, { trunk, foliage, stats }, { near }) {
+function weldTree(species, { trunk, foliage, stats }, { photo }) {
   const need = (geo, name, ...attrs) => {
     if (!geo.index) throw new Error(`weldTree: ${species} ${name} is not indexed`)
     for (const a of attrs) {
@@ -181,7 +176,7 @@ function weldTree(species, { trunk, foliage, stats }, { near }) {
   need(trunk, 'wood', 'position', 'normal', 'uvProj', 'texLayer')
   need(foliage, 'crown', 'position', 'normal', 'uv', 'color')
   const sp = TREE_BANK_SPECIES[species]
-  const frayed = near && sp.nearMat !== null
+  const frayed = photo && sp.nearMat !== null
   if (frayed) need(foliage, 'crown', 'hem')
   const nw = trunk.attributes.position.count
   const nc = foliage.attributes.position.count
@@ -228,18 +223,21 @@ function weldTree(species, { trunk, foliage, stats }, { near }) {
   return geo
 }
 
-/**
- * One mesh tier of one species, welded; the generator's own buffers are let
- * go. `near` defaults to tier 0 being the tier you stand under, which is the
- * tree the bake photographs too.
- */
-function buildTier(species, tier, { near = tier === 0 } = {}) {
+/** One mesh tier of one species, welded; the generator's own buffers are let go. */
+function buildTier(species, tier, { photo = false } = {}) {
   const built = grow(species, tier)
-  const geo = weldTree(species, built, { near })
+  const geo = weldTree(species, built, { photo })
   built.trunk.dispose()
   built.foliage.dispose()
   return geo
 }
+
+/**
+ * The tree the far pictures are taken of: LOD0's shape in the holed `nearMat`
+ * with a hem to fray, which at a card's distance is what gives it a needled
+ * outline. Bake it with `hemFray`. The caller owns the geometry.
+ */
+export const buildPhotoTree = (species) => buildTier(species, 0, { photo: true })
 
 // How much fatter the bark gets than the mean. `trunkDiameter` on a built tree
 // is the MEAN diameter at the foot and the trunk's lobing takes the skin to
@@ -419,10 +417,7 @@ export const CARD_EXPOSURE = 1.75
 export function bakeTreeImpostors(renderer, texArray) {
   const done = []
   for (const v of treeVariants()) {
-    // The near tier, frayed hems and holed mat: the card is the picture of the
-    // tree at its best, not of the solid tier it happens to take over from.
-    // A species without a near mat welds solid and the fray finds hem 0.
-    const geo = buildTier(v.species, 0)
+    const geo = buildPhotoTree(v.species)
     const u = geo.userData.tree
     const ext = bakeImpostor(renderer, geo, texArray, v.impostorLayer, {
       width: u.crownWidth,

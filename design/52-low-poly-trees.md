@@ -4,7 +4,7 @@ The pipeline was built in Open Heroes (`/Users/topher/Sites/personal/openheroes`
 
 ## In Aurora
 
-**Status: on trial.** Nothing in the world uses these trees. Only the pine cone is loaded, and only by the tree battery below.
+**Status: rejected on looks.** The forest keeps its generated pines. Only the pine cone is loaded, and only by the tree battery and the `near trees` row below.
 
 | Tree | Id | Variants here | Height | Leaf hue, saturation | Grade |
 |---|---|---|---|---|---|

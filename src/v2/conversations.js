@@ -46,7 +46,7 @@ export const TALK = {
   approach: { every: 6, m: 12, come: 1.4, lose: 24, wait: 15, again: 300, town: 0.35, castle: 0.35, road: 0.5, rest: 45 },
   // Seconds one who stormed off is not to be spoken to.
   stormed: 8,
-  // Metres, at her scale: within which two people's talk with each other shows on the panel; the odds they talk of her when they have heard something.
+  // Metres, at her scale: within which she overhears two people's talk with each other; the odds they talk of her when they have heard something.
   overhearM: 8,
   gossip: 0.25,
   // Metres from their shop, bench or forge a person is still at it, and from the square they are at its fire.
@@ -475,7 +475,7 @@ export class Conversations {
     }
   }
 
-  /** Turn `turn` of the talk `chat` between people `[a, b]` (minds, `a` its opener), said by `p` at `mouth`: the same words in every client but for what she alone has given them to gossip of. Within TALK.overhearM she can read it, and learns what it names. */
+  /** Turn `turn` of the talk `chat` between people `[a, b]` (minds, `a` its opener), said by `p` at `mouth`: the same words in every client but for what she alone has given them to gossip of. It is sound alone, never on the panel; within TALK.overhearM she learns what it names. */
   _overheard(p, [a, b], chat, turn, mouth, head) {
     if (this.chat !== null && (this.chat.p.mind === a || this.chat.p.mind === b)) return
     const cast = this._cast(p), key = `${a.id}:${b.id}:${chat}`
@@ -491,9 +491,7 @@ export class Conversations {
     const line = x.lines[turn]
     if (line === undefined) return
     const d = Math.hypot(mouth.x - head.x, mouth.y - head.y, mouth.z - head.z)
-    if (d < TALK.overhearM * this.scale && this.chat === null && (this.scold === null || this.scold.pair === key)) {
-      this.scold = { c: p.c, until: this.now + readS(line.text), ghost: null, res: null, pair: key }
-      this.panel.show(p.mind.name, line.text, EMPTY)
+    if (d < TALK.overhearM * this.scale && this.chat === null) {
       hear(line, this.mem, cast)
       this.exchange = { ids: [a.id, b.id], about: x.about, at: this.now }
     }

@@ -4,11 +4,10 @@ import { LIFT_REACH, QUANT, STONE_PAD, boundedRadius, eyeLift, levelFor, poolBou
 import { buildTreeBank, bakeTreeImpostors, treeCardShot, treeImpostorLayers, treeVariantId } from '../../props/tree-bank.js'
 import { treeClumpCards, bakeTreeClumps, CLUMP_TREES } from '../../props/tree-clump.js'
 import { CLUMP_VARIANTS } from '../../textures.js'
-import { HEM_FRAY } from '../../props/tree-v8.js'
 import { SMALL, parseTreeKey, setUnits, smallLook, treeKey } from '../felling.js'
 import {
   createPropMaterial, setSnowLine, setLeafSnowVary, cardFacing, treeMeshGain,
-  getPropClock, setPropFadeTimerAt, setPropSolidAt, PROP_FADE_SECONDS, dissolvesOn,
+  getPropClock, setPropCoverageAt, setPropFadeTimerAt, setPropSolidAt, PROP_FADE_SECONDS, dissolvesOn,
 } from '../../material.js'
 import { RimFade, RIM_PHASES, RIM_SLACK_MIN, tilePhase } from './rim.js'
 import { ROCK_STAND_MIN } from './rocks.js'
@@ -120,19 +119,21 @@ import { PLACEMENT, TREELINE, BIOME, forestKeepAt, forestScaleAt } from '../laye
 // THE LADDER. Five tiers, and the two far ones carry almost every instance.
 // Measured on a flat headless world at standing eye height (check-trees):
 //
-//   tier 0   LOD0 mesh     < 8 m, off as shipped (`setLod0`)
-//   tier 1   LOD1 mesh     < 24 m              85 instances   17.1k
+//   tier 0   LOD0 mesh     < 8 m               8 instances    2.8k triangles
+//   tier 1   LOD1 mesh     8 - 24 m           77             15.5k
 //   tier 2   LOD2 facade   24 - 50 m          311             12.4k
-//   tier 3   far card      50 - 1500 m     11,515             11.5k
-//   tier 4   clump card    55 - 1500 m      7,839             15.7k
+//   tier 3   far card      50 - 1500 m     11,506             11.5k
+//   tier 4   clump card    55 - 1500 m      7,832             15.7k
 //
-// 56.7k against §5's 350k ceiling with terrain taking 45k. The clump tier is the SAME instances the single cards would be, not more of them: see THE CLUMP TIER below.
+// 57.9k against §5's 350k ceiling with terrain taking 45k. The clump tier is the SAME instances the single cards would be, not more of them: see THE CLUMP TIER below.
 //
 // FILL IS THE BILL ON THE HEADSET, NOT TRIANGLES OR DISTANCE: the trees inside 24 m are a hundredth of the instances and most of the layer's shaded pixels, which is solid angle. So what the near tiers draw WITH matters more than what they draw.
 //
-// THE SOLID PROGRAM. LOD1 and LOD2 draw with a program that has no `discard` in it: no alpha test, no hem fray, no dissolve. A discard anywhere in a fragment shader takes the draw off the tiler's early depth reject, so a cut-out near tree is overdrawn by the forest behind it where a solid one occludes it (_notes/perf-ledger.md). LOD1 is solid art and so is LOD2, a facade of the tree's boughs as flat fans in LOD1's own tile (props/pine-facade.js), so neither has a pixel to reject.
+// THE SOLID PROGRAM. The three mesh tiers draw with a program that has no `discard` in it: no alpha test, no dissolve. A discard anywhere in a fragment shader takes the draw off the tiler's early depth reject, so a cut-out near tree is overdrawn by the forest behind it where a solid one occludes it (_notes/perf-ledger.md). All three are solid art, LOD2 a facade of the tree's boughs as flat fans in LOD1's own tile (props/pine-facade.js), so none has a pixel to reject.
 //
-// A DISSOLVE STILL NEEDS A DISCARD, so a tree whose fade slot is running -- either half of an LOD swap, the rim's fade in or out -- is drawn by its tier's TWIN: the same geometry in an InstancedMesh of its own, on a program that differs from the solid one by the dissolve alone, so moving between the two changes no pixel. TreeArena moves it off the fade slot itself, so nothing that starts or ends a fade knows, and a twin holds instances, and costs a draw, only while a fade runs. LOD0, the far card and the clump card keep a cutout program and dissolve in place.
+// A DISSOLVE STILL NEEDS A DISCARD, so a tree whose fade slot is in use -- either half of an LOD swap, the rim's fade in or out, the hold of THE CROWN YOU STAND IN -- is drawn by its tier's TWIN: the same geometry in an InstancedMesh of its own, on a program that differs from the solid one by the dissolve alone, so moving between the two changes no pixel. TreeArena moves it off the fade slot itself, so nothing that starts or ends a fade knows, and a twin holds instances, and costs a draw, only while one does. The far card and the clump card keep a cutout program and dissolve in place.
+//
+// THE CROWN YOU STAND IN goes see-through: while her head is inside a tree's canopy, taken as a cone from its lowest bough to its tip, `_veil` holds that tree at VEIL_SHARE of its pixels, so she can see out of a low bough instead of walking blind. It is her own view and nobody else's, so it is not synced.
 //
 // THE TWO MESH TIERS ARE THE SAME TREE FROM THE SAME SEED (tree-bank.js): the
 // pine's LOD1 keeps every bough and drops a station from each, a broadleaf's
@@ -280,8 +281,6 @@ const FULL_RADIUS = 50
 
 // Metres: LOD0 inside 8, LOD1 to 24, LOD2 to 50, the far card past it. One entry per tier of tree-bank.js below its card, which check-trees asserts.
 //
-// LOD0 IS OFF AS SHIPPED (`lod0Off`, `setLod0`) and LOD1 draws from the camera out: LOD0's holed hem needs the cutout program, and the trees nearest the eye are where a discard costs most (header, THE SOLID PROGRAM).
-//
 // 24 m IS WHERE FLATNESS STOPS BEING OBVIOUS. Stereo acuity of half an arcminute over a 65 mm baseline resolves depth to about d^2 x eta / IPD: 1.3 m at 24 m, 5.6 m at 50 m, against a crown 3 to 6 m deep. So a tree is a mesh inside 24 m, a flat picture with its own outline to 50 m, and one triangle past that.
 const LOD_BANDS = [8, 24, 50]
 
@@ -344,6 +343,13 @@ const FALLOFF = 1
 // tier. Without it an instance sitting exactly on a boundary swaps geometry
 // every time the player sways. Same value and same reason as v1's scatter.
 const LOD_HYSTERESIS = 0.12
+
+// The see-through crown (header, THE CROWN YOU STAND IN): the share of its pixels it keeps, and the seconds it takes to get there and back.
+const VEIL_SHARE = 0.5
+const VEIL_SECONDS = 0.25
+// Metres outside the crown's cone at which her head counts as in it, and at which it no longer does. The tips of the upper boughs reach 0.3 to 0.9 m past the cone.
+const VEIL_ENTER = 0.35
+const VEIL_LEAVE = 0.6
 
 // Ceilings on the LOD cross-dissolve, in instances. rocks.js carries the same
 // pair for the same reason -- past either one a swap simply pops, which is a
@@ -708,7 +714,7 @@ export class Trees {
     this.perTile = Math.max(1, Math.round(TILE * TILE * density))
     // The diagnostic switch behind `setCardsOnly`, read by `_near`.
     this.cardsOnly = false
-    this.lod0Off = true
+    this.lod0Off = false
     // `setLod2`'s switch, and whether the far cards are baked (`fillCards`): LOD2 stays off until they are.
     this.lod2Off = false
     this.cardsIn = false
@@ -750,8 +756,8 @@ export class Trees {
     this.tierCount = bank.tiers.length + 1
     this.cardTier = bank.tiers.length - 1
     this.clumpTier = bank.tiers.length
-    // The arena's meshes: the bank's, then a twin of each solid tier sharing its vertex buffers. A geometry of its own because the per-instance attributes live on it.
-    const SOLID_TIERS = [1, 2]
+    // The arena's meshes: the bank's, then a twin of each mesh tier sharing its vertex buffers. A geometry of its own because the per-instance attributes live on it.
+    const SOLID_TIERS = [0, 1, 2]
     const arenaTiers = [...bank.tiers, ...SOLID_TIERS.map((t) => ({
       geometries: bank.tiers[t].geometries.map((geo) => {
         const twin = new THREE.BufferGeometry()
@@ -793,15 +799,15 @@ export class Trees {
       billboardFacing: cardFacing,
       meshGain: treeMeshGain,
     }
-    // LOD0 and the far card: alpha test, dissolve, and LOD0's ragged hem and holed mat (tree-bank.js).
-    const cutout = createPropMaterial(textureArray, { ...options, hemFray: HEM_FRAY })
+    // The far card: alpha test and dissolve.
+    const cutout = createPropMaterial(textureArray, options)
     // What the layer SHIPS at, so `setCutout` restores the material's own
     // threshold rather than a number typed here that could drift from it.
     this.shippedAlphaTest = cutout.alphaTest
     // The twins: the dissolve and nothing else.
     const fade = createPropMaterial(textureArray, options)
     fade.alphaTest = 0
-    // LOD1 and LOD2: no discard at all.
+    // The mesh tiers: no discard at all.
     const solid = createPropMaterial(textureArray, options)
     solid.alphaTest = 0
     solid.userData.noDiscard = true
@@ -982,6 +988,7 @@ export class Trees {
     this.rim = new RimFade(this.batch, this.maxInstances, (id) => {
       const running = this.fadeAt[id]
       if (running >= 0) this._endFade(running)
+      this._unveil(id)
     })
 
     // Cross-dissolves in flight: { orig, dup, start, tris }. `fadeAt` maps an
@@ -992,6 +999,10 @@ export class Trees {
     this.fades = []
     this.fadeAt = new Int32Array(this.maxInstances).fill(-1)
     this.fadeTris = 0
+
+    // The trees her head is in or has just left (`_veil`): instance to the share of its pixels it holds. While one is here it owns its fade slot, so it has no cross-dissolve and no rim transition.
+    this.veiled = new Map()
+    this.veilClock = getPropClock()
 
     // key -> tile; the shape is the literal at the foot of _growTile.
     this.tiles = new Map()
@@ -1171,7 +1182,7 @@ export class Trees {
     this.place(camX, camZ)
   }
 
-  /** On, the holed LOD0 tier draws inside 8 m on the cutout program; off, as shipped, LOD1 takes its distances. */
+  /** Off, LOD1 takes LOD0's distances. */
   setLod0(on) {
     this.lod0Off = !on
     this._bands()
@@ -1183,7 +1194,7 @@ export class Trees {
     this._bands()
   }
 
-  /** The battery's `treeSolid` row. Off, LOD1 and LOD2 draw in their twins: the same picture on a program with the dissolve's discard in it, which is what the solid program is measured against. */
+  /** The battery's `treeSolid` row. Off, the mesh tiers draw in their twins: the same picture on a program with the dissolve's discard in it, which is what the solid program is measured against. */
   setSolid(on) {
     this.batch.setAllTwin(!on)
   }
@@ -1229,7 +1240,7 @@ export class Trees {
   /**
    * Turn the leaf CUTOUT off. The battery's `treeCutout` row.
    *
-   * Off, no tree program has a `discard` left: the far card (and LOD0, where it is on) loses its alpha test, hem fray and dissolve and draws its whole triangle, and the twins lose their dissolve. LOD1 and LOD2 ship that way already, so what the row prices is the far card's cutout: the reject, and the early depth reject (Adreno's LRZ) a discard anywhere in the program turns off for the draw. Alpha-to-coverage would not get there: Qualcomm lists it beside `discard` as disabling LRZ.
+   * Off, no tree program has a `discard` left: the far card loses its alpha test and dissolve and draws its whole triangle, and the twins lose their dissolve. The mesh tiers ship that way already, so what the row prices is the far card's cutout: the reject, and the early depth reject (Adreno's LRZ) a discard anywhere in the program turns off for the draw. Alpha-to-coverage would not get there: Qualcomm lists it beside `discard` as disabling LRZ.
    *
    * Recompiles rather than setting the threshold to zero -- three keys
    * USE_ALPHATEST off `alphaTest > 0`, so this really does remove the
@@ -1516,6 +1527,11 @@ export class Trees {
     this.walkAll = false
     this._walkNear(camX, camY, camZ, gver)
 
+    // The share a see-through crown may move by this frame; the whole way when the clock has wrapped, or when dissolves are off.
+    const since = now - this.veilClock
+    this.veilClock = now
+    const veilStep = since < 0 || !dissolvesOn() ? 1 : (1 - VEIL_SHARE) * since / VEIL_SECONDS
+
     const nearList = this.nearList
     for (let t = 0; t < nearList.length; t++) {
       const tile = nearList[t]
@@ -1566,6 +1582,9 @@ export class Trees {
           // so there is no departing mesh to hold and nothing to dissolve past.
           if (cur >= 0) this._crossFade(i, cur, variant, now)
         }
+        const across2 = ex * ex + ez * ez
+        const reach = this.unitCrownRadius[variant] * this.instScale[i] + VEIL_ENTER
+        if (across2 < reach * reach || this.veiled.has(i)) this._veil(i, Math.sqrt(across2), camY, veilStep)
         tris += this.tierTris[tier][variant]
         tierN[tier]++
       }
@@ -2725,6 +2744,9 @@ export class Trees {
    * coverage if their clocks agree.
    */
   _crossFade(i, oldTier, variant, now) {
+    // A see-through crown holds the slot, and its swap pops.
+    if (this.veiled.has(i)) return
+
     // A second band crossing while the first is still running. Finish the first:
     // its duplicate would otherwise leak, and its start time is about to be
     // written over by this one's.
@@ -2784,6 +2806,35 @@ export class Trees {
     }
   }
 
+  /** Whether a head `across` metres from tree `i`'s trunk at world height `y` is within `pad` of its crown (header, THE CROWN YOU STAND IN). */
+  _inCrown(i, across, y, pad) {
+    const v = this.variantAt[i]
+    const tall = this.instScale[i] * this.instStretch[i]
+    const base = this.instY[i] + this.unitCrownBase[v] * tall
+    const top = this.instY[i] + this.unitHeight[v] * tall
+    if (y < base - pad || y > top + pad) return false
+    const narrow = clamp01((top - y) / (top - base))
+    return across < this.unitCrownRadius[v] * this.instScale[i] * narrow + pad
+  }
+
+  /** Step tree `i` toward see-through while her head is in its crown and back to solid once it is out (header, THE CROWN YOU STAND IN). A dissolve already running on it finishes first. */
+  _veil(i, across, y, step) {
+    const held = this.veiled.get(i)
+    const inside = this._inCrown(i, across, y, held === undefined ? VEIL_ENTER : VEIL_LEAVE)
+    if (held === undefined && (!inside || this.fadeAt[i] >= 0 || this.rim.isBusy(i))) return
+    const was = held ?? 1
+    const share = inside ? Math.max(VEIL_SHARE, was - step) : Math.min(1, was + step)
+    if (share === 1 && !inside) return this._unveil(i)
+    if (share === held) return
+    this.veiled.set(i, share)
+    setPropCoverageAt(this.batch, i, share)
+  }
+
+  /** Give tree `i`'s fade slot back, solid, if a see-through crown holds it. */
+  _unveil(i) {
+    if (this.veiled.delete(i)) setPropSolidAt(this.batch, i)
+  }
+
   /** Retire every cross-dissolve whose window is up. Once per frame. */
   _sweepFades(now) {
     let k = 0
@@ -2811,6 +2862,7 @@ export class Trees {
       }
       // A tree thinned out mid-fade would strand its ghost visible forever.
       if (this.fadeAt[id] >= 0) this._endFade(this.fadeAt[id])
+      this._unveil(id)
       this.rim.drop(id)
       this.batch.setVisibleAt(id, false)
       this.tierAt[id] = -1
@@ -2828,6 +2880,7 @@ export class Trees {
     for (let k = 0; k < tile.n; k++) {
       const i = tile.ids[k]
       const far = this.farTierAt[i]
+      this._unveil(i)
       if (this.tierAt[i] === far) continue
       // A tile leaving the near set is 137 m away and this is a bulk cut, not a
       // swap anybody can see -- but a fade left running would hold a ghost in a
@@ -2845,6 +2898,7 @@ export class Trees {
       const id = tile.ids[k]
       // Same as _thin: an evicted tree has to take its ghost with it.
       if (this.fadeAt[id] >= 0) this._endFade(this.fadeAt[id])
+      this._unveil(id)
       this.rim.drop(id)
       this.batch.setVisibleAt(id, false)
       this.tierAt[id] = -1
@@ -2925,6 +2979,7 @@ export class Trees {
       rimHidden: this.rim.hiddenCount,
       rimFading: this.rim.flightN,
       fading: this.fades.length,
+      veiled: this.veiled.size,
       regrows: this.regrows,
       regrounds: this.regrounds,
       pool: this.maxInstances,
@@ -2995,5 +3050,8 @@ export const TREE_TUNING = {
   CLUMP_SCALE,
   CLUMP_MIN_KEEP,
   CARD_TILT,
-  HEM_FRAY,
+  VEIL_SHARE,
+  VEIL_SECONDS,
+  VEIL_ENTER,
+  VEIL_LEAVE,
 }

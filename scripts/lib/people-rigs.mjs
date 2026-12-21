@@ -3,7 +3,8 @@ import * as THREE from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { readGlbChunks } from '../../tools/tripo-pack.mjs'
 import { cloneBones } from '../../src/v2/render/puppet.js'
-import { TOWNSFOLK, ARM_CLIPS, armClip } from '../../src/v2/render/townsfolk.js'
+import { TOWNSFOLK } from '../../src/v2/render/townsfolk.js'
+import { ARM_CLIPS, armClip } from '../../src/v2/render/arm-clips.js'
 
 const pad = (b, fill) => Buffer.concat([b, Buffer.alloc((4 - (b.length % 4)) % 4, fill)])
 const chunk = (type, data) => { const h = Buffer.alloc(8); h.writeUInt32LE(data.length, 0); h.writeUInt32LE(type, 4); return Buffer.concat([h, data]) }

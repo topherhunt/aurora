@@ -18,6 +18,7 @@ import { lazyLoad } from '../lazy-load.js'
 import { TRADES, smithyLayout, toWorld, wearOf } from '../layers/trades.js'
 import { RISER, TREAD } from '../layers/towns.js'
 import { CAMPFIRE, Flames } from './fire.js'
+import { ARM_CLIPS, armClip } from './arm-clips.js'
 import { DOOR_FADE_S, NIGHT, PLANTED, SEAT_M, SIT, SIT_CUT, TALKS, TURN_RATE, dijkstra, nightPull, pathTo } from './villagers.js'
 
 // The towns' people (DESIGN.md §32): a campfire and stools in each clearing (hearth.js, grown to a human seat), and townsfolk walking the town's ways between the doors, the fire and the roads, stopping to chat, and turning to greet her. Each town's day is a deterministic sim over the room's clock, replayed from its chapter's start when the town comes alive; the greeting is this client's alone.
@@ -72,62 +73,6 @@ function heaveAt(up, y) {
   if (y <= up[0]) return 0
   for (let i = 1; i < up.length; i++) if (y <= up[i]) return (i - 1 + (y - up[i - 1]) / (up[i] - up[i - 1])) * HEAVE_STEP
   return (up.length - 1) * HEAVE_STEP
-}
-
-// Clips made here of the idle with one arm moved, for bodies that ship without them: the strike is a hammer's or an axe's blow, `take` reaches out for what she hands them, looks at it and puts it away at the belt, and `munch` takes it and eats it in bites (handovers.js); those two are the left arm's, a worker's tool being in the right fist.
-// Each key is [s, shoulder°, elbow°, in°]. Shoulder and elbow turn about the body's side axis (left shoulder to right, measured each key: a positive turn swings a hanging arm forward and up), and `in` tips a raised forearm toward the midline; each turn is conjugated into its bone's parent's frame, so it holds whatever way the rig's bones lie.
-export const ARM_CLIPS = {
-  strike: { arm: -1, s: 1.1, keys: [[0, 40, 60, 0], [0.45, 150, 100, 0], [0.62, 35, 25, 0], [0.8, 30, 30, 0], [1.1, 40, 60, 0]] },
-  take: { arm: 1, s: 2, keys: [[0, 0, 0, 0], [0.5, 62, 22, 0], [0.85, 62, 22, 0], [1.3, 15, 95, 20], [1.6, 15, 95, 20], [2, -15, 50, 0]] },
-  munch: { arm: 1, s: 3.6, keys: [[0, 0, 0, 0], [0.5, 62, 22, 0], [0.85, 62, 22, 0], [1.3, 90, 70, 60], [1.55, 80, 62, 50], [1.8, 90, 70, 60], [2.2, 40, 90, 30], [2.6, 90, 70, 60], [2.85, 80, 62, 50], [3.1, 90, 70, 60], [3.6, 0, 0, 0]] },
-}
-export function armClip(asset, name) {
-  const { arm: which, s, keys } = ARM_CLIPS[name]
-  const arm = asset.arms.find((a) => a.side === which), left = asset.arms.find((a) => a.side === 1), right = asset.arms.find((a) => a.side === -1)
-  const copies = new Map()
-  const rig = cloneBones(asset.root, copies)
-  const byName = new Map([...copies.values()].map((b) => [b.name, b]))
-  const bone = (called) => {
-    const b = byName.get(THREE.PropertyBinding.sanitizeNodeName(called))
-    if (!b) throw new Error(`Townsfolk: no bone named ${called} to ${name} with`)
-    return b
-  }
-  const S = bone(arm.shoulder), E = bone(arm.elbow), L = bone(left.shoulder), R = bone(right.shoulder)
-  const idle = asset.clips.find((c) => c.name === 'idle')
-  const mixer = new THREE.AnimationMixer(rig)
-  const action = mixer.clipAction(idle).play()
-  // The mixer rewrites a bone only when its idle value changes, and the idle holds the arm nearly still: without setting these two from their own tracks each key, every twist would stack on the last.
-  const rest = [S, E].map((b) => {
-    const track = idle.tracks.find((t) => t.name === `${b.name}.quaternion`)
-    if (!track) throw new Error(`Townsfolk: the idle clip does not turn ${b.name}`)
-    return { b, at: track.createInterpolant() }
-  })
-  const side = new THREE.Vector3(), ahead = new THREE.Vector3(), at = new THREE.Vector3(), pw = new THREE.Quaternion(), turn = new THREE.Quaternion()
-  const twist = (b, axis, deg) => {
-    b.parent.getWorldQuaternion(pw)
-    turn.setFromAxisAngle(axis, (deg * Math.PI) / 180)
-    b.quaternion.premultiply(pw.clone().invert().multiply(turn).multiply(pw))
-    b.updateMatrixWorld(true)
-  }
-  const times = [], sq = [], eq = []
-  for (const [t, th, ph, inward] of keys) {
-    action.time = t % idle.duration
-    mixer.update(0)
-    for (const r of rest) r.b.quaternion.fromArray(r.at.evaluate(t % idle.duration))
-    rig.updateMatrixWorld(true)
-    side.setFromMatrixPosition(R.matrixWorld).sub(at.setFromMatrixPosition(L.matrixWorld)).normalize()
-    ahead.crossVectors(UP, side).normalize()
-    twist(S, side, th)
-    twist(E, side, ph)
-    twist(E, ahead, inward * which)
-    times.push(t)
-    sq.push(...S.quaternion.toArray())
-    eq.push(...E.quaternion.toArray())
-  }
-  const mine = [`${S.name}.quaternion`, `${E.name}.quaternion`]
-  const tracks = idle.tracks.filter((t) => !mine.includes(t.name)).map((t) => t.clone())
-  tracks.push(new THREE.QuaternionKeyframeTrack(mine[0], times, sq), new THREE.QuaternionKeyframeTrack(mine[1], times, eq))
-  return new THREE.AnimationClip(name, s, tracks)
 }
 
 /** A tool along +Y from the fist (the handle's foot 6 cm behind it), its head at the far end and, for a blade, out along +X: the way the blow travels. */

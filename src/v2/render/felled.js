@@ -8,7 +8,6 @@
 
 import THREE from '../../three-instance.js'
 import { createPropMaterial } from '../../material.js'
-import { HEM_FRAY } from '../../props/tree-v8.js'
 import { LAYER, TEX_SIZE } from '../../textures.js'
 import { PropArena } from './prop-arena.js'
 import { STUMP_H, box, radiusAt } from '../felling.js'
@@ -169,7 +168,9 @@ export class Felled {
     this.markCapacity = marks
     this.variantCount = trees.variantCount
 
-    const cutout = clipMaterial(createPropMaterial(textureArray, { vertexColors: true, hemFray: HEM_FRAY }), 'floor')
+    const treeMaterial = clipMaterial(createPropMaterial(textureArray, { vertexColors: true }), 'floor')
+    treeMaterial.alphaTest = 0
+    treeMaterial.userData.noDiscard = true
     const stumpMaterial = clipMaterial(createPropMaterial(textureArray, { vertexColors: true }), 'ceil')
     stumpMaterial.alphaTest = 0
     stumpMaterial.userData.noDiscard = true
@@ -182,7 +183,7 @@ export class Felled {
     patch.polygonOffset = true
     patch.polygonOffsetFactor = -3
     patch.polygonOffsetUnits = -3
-    this.materials = [cutout, stumpMaterial, plain, patch]
+    this.materials = [treeMaterial, stumpMaterial, plain, patch]
 
     this.near = []
     this.stumpMesh = []
@@ -193,7 +194,7 @@ export class Felled {
       const bark = trees.bank.variants[v].barkLayer
       const lod0 = trees.bank.tiers[0].geometries[v]
       const g0 = derive(lod0, () => true), gs = derive(lod0, (l) => l === bark)
-      this.near.push(instanced(g0, cutout, capacity, `felled-lod0-${v}`))
+      this.near.push(instanced(g0, treeMaterial, capacity, `felled-lod0-${v}`))
       this.stumpMesh.push(instanced(gs, stumpMaterial, stumps, `felled-stump-${v}`))
       this.geometries.push(g0, gs)
     }

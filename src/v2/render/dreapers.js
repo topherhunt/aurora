@@ -11,6 +11,8 @@ import { CRITTER_GLB, critterTier } from './critters.js'
 import { groundFeet, loadSkinnedAsset, makePuppetMaterials, makeSettledMaterial } from './puppet.js'
 import { makePuppet } from './baked-puppet.js'
 import { LOD_TIERS } from './snowmen.js'
+import { caveKey, parseCaveKey } from '../cave-host.js'
+import { giftClips } from './arm-clips.js'
 import { Stalkers, dryWays, nearWay, within } from './stalkers.js'
 
 export const DREAPER = {
@@ -67,6 +69,9 @@ const CHATTERS = 4
 // States in which a drake in view sends it running.
 const DRAKE_SHY = new Set(['wander', 'pause', 'return', 'alarm', 'yell', 'chase', 'home', 'cower'])
 
+// States that let go of whatever it holds.
+const UNHANDED = new Set(['recoil', 'flee', 'dread', 'cower', 'dead'])
+
 const UP = new THREE.Vector3(0, 1, 0)
 const _quat = new THREE.Quaternion()
 const _pos = new THREE.Vector3()
@@ -120,7 +125,7 @@ export class Dreapers extends Stalkers {
   async load() {
     const asset = await loadSkinnedAsset(CRITTER_GLB.snowman, { tiers: LOD_TIERS, clips: CLIPS, extras: 'biped' })
     if (!(asset.extras.height > 0) || !(asset.extras.gait?.walk > 0) || !(asset.extras.gait?.run > 0)) throw new Error(`${CRITTER_GLB.snowman}: no height or walk and run speeds in its extras -- re-ship it`)
-    this.setAsset({ ...asset, ...asset.extras })
+    this.setAsset(giftClips({ ...asset, ...asset.extras }))
     return true
   }
 
@@ -146,6 +151,8 @@ export class Dreapers extends Stalkers {
     return {
       coat: new THREE.Color(...coat.map((c, n) => (c * shade) / COAT_BASE[n])),
       lod: LOD_TIERS, puppet: null,
+      // A clip played over what it is doing, `{ clip, cue, T, till }` or null (beast-gifts.js).
+      act: null,
       k: 1, heading: 0, body: { x: 0, y: 0, z: 0, size: DREAPER.heightM, clip: 'walk', cycle: 1, speed: 0 },
     }
   }
@@ -185,6 +192,36 @@ export class Dreapers extends Stalkers {
 
   _utter(d) {
     this._say(d, `dreaperChatter${1 + Math.floor(this.voice() * CHATTERS)}`, 'dreaperChatter', d.pitch)
+  }
+
+  // -- what it takes from a hand (beast-gifts.js) --------------------------------
+
+  _holder(d) { return { key: caveKey(this.prefix, this.plan.seed, d.id), c: d, layer: this, puppet: d.puppet, x: d.body.x, y: d.body.y, z: d.body.z, size: DREAPER.heightM, heading: d.heading, dy: this.oy } }
+  holders(into) {
+    for (const d of this.list) if (d.puppet !== null) into.push(this._holder(d))
+  }
+  holder(key) {
+    if (this.plan === null || !key.startsWith(`${this.prefix}:`)) return null
+    const [seed, id] = parseCaveKey(key)
+    const d = seed === this.plan.seed.toString(36) ? this.list.find((q) => q.id === id) : undefined
+    return d === undefined ? null : this._holder(d)
+  }
+  wants() { return true }
+  handsOff(d) { return UNHANDED.has(d.state) }
+  speaks() { return this.host }
+  grasp(d, clip, T, s) {
+    // The room's clock to this layer's own.
+    const at = T + this.now - this.cave.seconds
+    d.act = { clip, cue: Math.round(T * 1000), T: at, till: at + s }
+    d.stand = at + s
+  }
+  /** It mutters at a thing taken or let fall; robbed, it grumbles, or rails at whoever is nearest and goes after them. */
+  remark(d, what, roll) {
+    if (this.handsOff(d)) return
+    if (what !== 'robbed' || roll >= 0.5) { this._utter(d); return }
+    d.act = null
+    d.stand = -Infinity
+    if (this.host && this.players.length > 0) this._rail(d, this._nearest(d.x, d.z))
   }
 
   /** Every drawn dreaper on its feet, for the ear: x, y, z (world), size, clip, cycle and speed. */
@@ -248,8 +285,10 @@ export class Dreapers extends Stalkers {
       }
       const p = d.puppet
       p.show(d.lod)
-      p.play(d.clip, d.cue)
-      p.mixer.timeScale = rate
+      const act = d.act !== null && this.now < d.act.till && !this.handsOff(d) ? d.act : null
+      if (act === null) p.play(d.clip, d.cue)
+      else p.play(act.clip, act.cue, this.now - act.T > 0.3 ? this.now - act.T : -1)
+      p.mixer.timeScale = act === null ? rate : 1
       if (p.baked) {
         p.tint.copy(d.coat)
         reddened(p.tint, redAt(d.state === 'dead' ? d.deadAt : d.hurtAt, this.now))

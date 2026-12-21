@@ -1056,6 +1056,7 @@ export class Hands {
 
   /** A loose thing as the room hears of it: in motion, with its velocity, so a peer's copy flies the same path. */
   _looseEvent(item) {
+    // One in a creature's fist goes as in motion: with nobody left to hold it, it falls.
     const state = item.state === 'still' ? 0 : item.state === 'float' ? 1 : 2
     return { type: 'loose', id: item.netId, slot: this.pack(item.rec), pose: [item.x, item.y, item.z, item.q.x, item.q.y, item.q.z, item.q.w], vel: state === 2 ? [item.vx, item.vy, item.vz] : [0, 0, 0], state }
   }
@@ -1090,6 +1091,33 @@ export class Hands {
     item.x = x; item.y = y; item.z = z
     item.vx = vx; item.vy = vy; item.vz = vz
     this._letGo(item, { x, y, z })
+  }
+
+  /** A packed slot into a creature's fist (beast-gifts.js) at (x, y, z), turned `q`: loose, so anyone may take it, and in state 'grip', posed by whoever holds it until letFall. */
+  entrust(slot, x, y, z, q) {
+    const rec = this.dressed(slot)
+    if (rec === null) throw new Error(`Hands.entrust: the ${slot.kind} has no asset yet`)
+    const item = this._item(rec, this.byKind.get(slot.kind))
+    item.x = x; item.y = y; item.z = z
+    item.q.copy(q)
+    item.state = 'grip'
+    item.world = this.world
+    item.netId = this._looseId()
+    this.loose.push(item)
+    this._capLoose(rec.kind)
+    if (item.netId !== null) this._emit(this._looseEvent(item))
+    return item
+  }
+
+  /** An entrusted thing let fall from where it is; `mine` when this client settles it and tells the room. */
+  letFall(item, mine) {
+    item.state = 'fall'
+    item.t = 0
+    item.tried = false
+    item.vx = 0; item.vy = 0; item.vz = 0
+    item.head = { x: item.x, y: item.y, z: item.z }
+    item.mine = mine
+    if (mine && item.netId !== null) this._emit(this._looseEvent(item))
   }
 
   /** `item`, posed and moving, loose and hers to settle. */
@@ -1180,7 +1208,7 @@ export class Hands {
 
   /** One frame of a loose thing; false when its source took it back. */
   _stepLoose(item, dt) {
-    if (item.state === 'still') return true
+    if (item.state === 'still' || item.state === 'grip') return true
     item.t += dt
     if (item.state === 'fall') {
       item.vy -= GRAVITY * dt

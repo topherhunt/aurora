@@ -180,7 +180,7 @@ The recordings are `tools/voice/atoms.js` in the four human voices (`_notes/conv
 
 ## Chatter
 
-People talking to each other are short scenes of 3 to 6 lines about one real subject, with the words shown when you stand near enough to hear. The subjects are you and what you did, the missing child, the Yule tree, the wreaths on the doors or the lack of them, a dragon that came down, the farmer's fox, and a neighbour. A scene is an opening, an answer by temperament, a detail, and a last word, each picked from several that fit together.
+People talking to each other are short scenes of 3 to 6 lines about one real subject. You only hear them: the words never show on the panel. The subjects are you and what you did, the missing child, the Yule tree, the wreaths on the doors or the lack of them, a dragon that came down, the farmer's fox, and a neighbour. A scene is an opening, an answer by temperament, a detail, and a last word, each picked from several that fit together.
 
 Overhearing is useful: it unlocks topics to ask about, and tells you how to handle someone before you meet them.
 

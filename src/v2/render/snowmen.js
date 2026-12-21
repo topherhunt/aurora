@@ -84,6 +84,7 @@ import { CATCH_UP_TICKS, CHAPTER_S, TICK_HZ, TICK_S, chapterOf, hash32, keyHash,
 import { CRITTER_GLB, LOD_RUNGS, critterTier, tileSeed, TileQueue, walkTiles } from './critters.js'
 import { groundFeet, loadSkinnedAsset, makePuppetMaterials, makeSettledMaterial } from './puppet.js'
 import { makePuppet } from './baked-puppet.js'
+import { giftClips } from './arm-clips.js'
 import { KEEP_UP, headway } from '../keep-up.js'
 import { FELL, SINGE, SWORD, recut, redAt, reddened, touches } from '../singe.js'
 
@@ -245,6 +246,8 @@ export class Snowmen {
     this.walk = walk
     this.seed = seed
     this.glow = false
+    // Whether she holds a sword, which it flees as it does the lantern.
+    this.sword = false
     // (x, z) -> whether that is in a town, where one watching or following a player forgets them; null with no towns. Pure in position, like seat.
     this.inTown = null
     // The woken bone drakes this frame, each with x and z: what it dreads.
@@ -284,6 +287,8 @@ export class Snowmen {
         clip: 'cower', stepStart: 0, stepEnd: 0, cycle: 0, cue: 0, speed: 0,
         // The clip's playback rate: the step's own (a gem's frenzy) and a live nearness on top, drawing only.
         rate: 1, eager: 1,
+        // A clip played over what it is doing, `{ clip, cue, T, till }` or null, and the tick it stands still until (beast-gifts.js).
+        act: null, standTill: -Infinity,
         // A gem's first tick; the give { by, since, ticket, h0, rev } in hand or null; and whether the sleigh is out, its world matrix and its length (carried()).
         gemSince: 0, give: null, carrying: false, carry: new THREE.Matrix4(), carryLen: 0,
         lod: LOD_TIERS, puppet: null,
@@ -341,7 +346,7 @@ export class Snowmen {
   }
 
   async load() {
-    this.setAsset(await loadBipedGlb(CRITTER_GLB.snowman, SNOWMAN_CLIPS))
+    this.setAsset(giftClips(await loadBipedGlb(CRITTER_GLB.snowman, SNOWMAN_CLIPS)))
     return true
   }
 
@@ -415,6 +420,8 @@ export class Snowmen {
       c.k = size / this.asset.height
       c.lod = LOD_TIERS
       c.puppet = null
+      c.act = null
+      c.standTill = -Infinity
       this._replace(c, now)
       t.animals.push(c)
     }
@@ -610,6 +617,37 @@ export class Snowmen {
     if (mode === 'gem' && (c.state === 'watch' || c.state === 'follow')) this._gem(c, tickOf(now), since)
     if (mode === 'flee' && c.state !== 'flee') this._flee(c, tickOf(now))
     else if (hurt && now - at < SINGE.pulse) this._scream(c)
+  }
+
+  // -- what it takes from a hand (beast-gifts.js) --------------------------------
+
+  _holder(c) { return { key: c.key, c, layer: this, puppet: c.puppet, x: c.x, y: c.y, z: c.z, size: c.size, heading: c.heading, dy: 0 } }
+  holders(into) {
+    for (const t of this.tiles.values()) for (const c of t.animals) if (c.puppet !== null) into.push(this._holder(c))
+    for (const c of this.loose) if (c.puppet !== null) into.push(this._holder(c))
+  }
+  holder(key) {
+    if (!key.startsWith('sn:')) return null
+    for (const t of this.tiles.values()) for (const c of t.animals) if (c.key === key) return this._holder(c)
+    const c = this.loose.find((l) => l.key === key)
+    return c === undefined ? null : this._holder(c)
+  }
+  /** The gems are for the sleigh. */
+  wants(kind) { return !GEM_KINDS.includes(kind) }
+  handsOff(c) { return c.state === 'give' || c.state === 'flee' || c.state === 'dread' || c.state === 'dead' }
+  speaks(c) { return c.live === null || c.live.by === null }
+  grasp(c, clip, T, s) {
+    c.act = { clip, cue: Math.round(T * 1000), T, till: T + s }
+    c.standTill = tickOf(T + s)
+  }
+  /** It grunts at a thing taken or let fall; robbed, it screams or grumbles and points. */
+  remark(c, what, roll) {
+    if (this.handsOff(c)) return
+    if (what !== 'robbed') { this._say(c, tickOf(this.now), what === 'take' ? 'interest' : 'effort'); return }
+    const cross = roll < 0.5
+    this.grasp(c, cross ? 'recoil' : 'talk-point', this.now, cross ? this.durations.recoil : 1.6)
+    if (cross) this._scream(c)
+    else this._say(c, tickOf(this.now), 'effort')
   }
 
   /** Its screams since the last call, moved into `into`. */
@@ -849,7 +887,7 @@ export class Snowmen {
     const spin = ticksOf(SPIN_S), back = spin + ticksOf(BACK_S), end = back + ticksOf(HOLD_S)
     const t = k - g.since
     const p = this._player(g.by)
-    if (g.by === null && this.glow && Math.hypot(this.hx - c.sx, this.hz - c.sz) <= NOTICE_M) { this._flee(c, k); this._owe(c, k, 'flee'); return }
+    if (g.by === null && (this.glow || this.sword) && Math.hypot(this.hx - c.sx, this.hz - c.sz) <= NOTICE_M) { this._flee(c, k); this._owe(c, k, 'flee'); return }
     if (t >= end) {
       const was = g
       this._endGive(c, k, true)
@@ -1081,7 +1119,7 @@ export class Snowmen {
       if (live.by === null && k >= live.sendTick) { this._owe(c, k, 'flee'); live.sendTick = k + ticksOf(ANCHOR_S) }
       return
     }
-    if (live.by === null && this.glow && dist <= NOTICE_M) { this._flee(c, k); this._owe(c, k, 'flee'); return }
+    if (live.by === null && (this.glow || this.sword) && dist <= NOTICE_M) { this._flee(c, k); this._owe(c, k, 'flee'); return }
     if (live.by === null && (c.state === 'watch' || c.state === 'follow') && this._gemNear(c) !== null) {
       this._gem(c, k)
       this._owe(c, k, 'gem')
@@ -1112,11 +1150,11 @@ export class Snowmen {
       if (dist > live.near + AWAY_M) this._follow(c, k)
     }
     if (c.state === 'follow') {
-      const moving = c.speed > 0
-      if (moving && dist <= STANDOFF_M) {
+      const moving = c.speed > 0, stands = k < c.standTill
+      if (moving && (stands || dist <= STANDOFF_M)) {
         this._clearDetour(c)
         this._gesture(c, WATCH_ACTS, k)
-      } else if (!moving && dist > STANDOFF_M + RESUME_M) {
+      } else if (!moving && !stands && dist > STANDOFF_M + RESUME_M) {
         this._play(c, dist > RUN_M ? 'run' : 'walk', k, Infinity)
       } else if (moving && c.clip === 'walk' && dist > RUN_M + 1) {
         this._play(c, 'run', k, Infinity)
@@ -1180,7 +1218,7 @@ export class Snowmen {
     if (c.state === 'give') { this._stepGive(c, k); return }
     if (c.live) { this._stepLive(c, k); return }
     if (c.state === 'home') {
-      this._walk(c, c.homeX, c.homeZ, k)
+      if (k >= c.standTill) this._walk(c, c.homeX, c.homeZ, k)
       if (Math.hypot(c.homeX - c.sx, c.homeZ - c.sz) <= HOME_M) this._cower(c, k)
     } else if (k >= c.stepEnd) {
       this._gesture(c, COWER_ACTS, k)
@@ -1188,7 +1226,7 @@ export class Snowmen {
     const dx = this.hx - c.sx, dy = this.hy - c.sy, dz = this.hz - c.sz
     if (dx * dx + dy * dy + dz * dz < NOTICE_M * NOTICE_M) {
       const near = Math.sqrt(dx * dx + dy * dy + dz * dz)
-      if (this.glow) this._golive(c, 'flee', null, k, near)
+      if (this.glow || this.sword) this._golive(c, 'flee', null, k, near)
       else if (this._gemNear(c) !== null) this._golive(c, 'gem', null, k, near)
       else if (Math.abs(swing(c.sh, this._toward(c, this.hx, this.hz))) < Math.PI / 2 && (this.inTown === null || !this.inTown(this.hx, this.hz))) this._golive(c, 'watch', null, k, near)
     }
@@ -1302,9 +1340,11 @@ export class Snowmen {
     // Felled: tipped onto its side about the way it faces, raised a little so its shoulder does not sink.
     if (dead) _mat.multiply(_fall.makeTranslation(0, 0.15 * this.asset.height, 0)).multiply(_fall.makeRotationX(-0.5 * Math.PI * Math.min(1, (now - c.fell) / FELL.tip)))
 
-    puppet.play(c.clip, c.cue)
+    const act = c.act !== null && now < c.act.till && !this.handsOff(c) ? c.act : null
+    if (act === null) puppet.play(c.clip, c.cue)
+    else puppet.play(act.clip, act.cue, now - act.T > 0.3 ? now - act.T : -1)
     if (!dead) groundFeet(puppet, c, this.walk, PLANTED, (this.frame + c.id) % REPLANT_EVERY === 0)
-    puppet.step(dt * c.rate * c.eager)
+    puppet.step(act === null ? dt * c.rate * c.eager : dt)
     puppet.group.matrix.copy(_mat)
     puppet.group.matrixWorldNeedsUpdate = true
     if (puppet.done) {

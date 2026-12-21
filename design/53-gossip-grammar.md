@@ -104,10 +104,9 @@ What the misses taught, now rules for writing the conversations:
 
 ## Before paying for anything
 
-The main risk is that stitched clips sound like a railway announcement. That can be tried free: the Mac's built-in voices can speak the starter set into the mock-up, enough to judge the pauses, the pace and whether you can follow it. If that works, the next step is about 20 real clips, at a few cents, to judge the acting and whether one recording per role is enough.
+The main risk is that stitched clips sound like a railway announcement. A pilot in the real voices tests that: `tmp/gossip-pilot/` (`record.mjs`, then `build.mjs`, then open `index.html`) has six sentences in each voice, stitched from pieces recorded on their own (A), stitched from pieces cut out of other whole sentences, spoken slowly (B) or at normal speed (C), and said in one go for comparison. A "..." in the script makes the voice drag its words, so A and B run well over the length of the whole sentence. If none of them sounds natural, the fallback is whole short sentences as the unit ("It was the stranger." "Such rudeness!" "The poor farmer.").
 
 ## To decide
 
 1. **Full set or starter set?** I recommend the full one.
-2. **Should overheard text be shown at all?** The code shows the words on a panel when you stand within 8 metres. If you want sound only, that panel goes.
-3. **How much wit to give up?** Shared clips can't carry lines like "He sat straighter than anyone at the fire". A few favourites could be recorded whole, one clip each.
+2. **How much wit to give up?** Shared clips can't carry lines like "He sat straighter than anyone at the fire". A few favourites could be recorded whole, one clip each.

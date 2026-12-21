@@ -1,27 +1,28 @@
-// Handing things to the townsfolk (design/51-dialogue.md): what she holds out at someone's hand or chest for holdS they reach out and take, and thank her for; a food they may eat there and then.
-// One layer for the towns, the road and the house she is in. Every client stops them for a thing held out, by lures (hands.js); the giver alone decides the handover and tells the room once, `gv:` and the taker's fedKey, and every client plays it from its room time.
+// Handing things to the townsfolk and the castle folk (design/51-dialogue.md): what she holds out at someone's hand or chest for holdS they reach out and take, and thank her for; a food they may eat there and then.
+// One layer for the towns, the road, the house she is in and the castles. Every client stops them for a thing held out, by lures (hands.js); the giver alone decides the handover and tells the room once, `gv:` and the taker's fedKey, and every client plays it from its room time.
 import THREE from '../../three-instance.js'
 import { CARRIERS } from '../hands.js'
 import { HAND_INDEX } from '../hands-net.js'
 import { edible, mealOf } from '../eating.js'
 import { snap } from '../creature-net.js'
 import { hash32 } from '../../sim/score.js'
-import { ARM_CLIPS } from './townsfolk.js'
+import { ARM_CLIPS } from './arm-clips.js'
 
 // The thing held within `hand` m of a fist or `chest` m of the chest (`chestDown` of the body's height under the shoulders), by the taker's grown size; once offered it stays so out to `keeps` times that, since turning to it moves their hand away. They stop and turn to it after noticeS and take it at holdS, `eats` the odds a food is eaten at once. Seconds into the taking: it leaves her hand at `from`, is in their fist by `to`, and they thank her at thankS; a food shrinks at each of `bites`, the last of it going at the clip's end.
 export const HANDOVER = { holdS: 2, noticeS: 0.4, hand: 0.22, chest: 0.4, chestDown: 0.1, keeps: 1.5, eats: 0.5, from: 0.3, to: 0.6, thankS: 0.8, bites: [1.3, 1.8, 2.6, 3.1] }
 const WIRE = 'gv:'
 // Living things that are company rather than goods stay with her.
-const KEPT = new Set(['hob', 'chimeskink'])
+export const KEPT = new Set(['hob', 'chimeskink'])
 
 const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _fist = new THREE.Vector3(), _along = new THREE.Vector3()
 const _q = new THREE.Quaternion()
 const UP = new THREE.Vector3(0, 1, 0)
 
 export class Handovers {
-  /** `folk` the Townsfolk, `hands` the Hands; `take(lure)` takes the thing out of her hand, one of a stack, as Hands.giveLure returns it; `bite(x, y, z)` sounds a mouthful. */
-  constructor({ folk, hands, take, bite, rand = Math.random }) {
+  /** `folk` the Townsfolk, `castle()` the CastleFolk or null, `hands` the Hands; `take(lure)` takes the thing out of her hand, one of a stack, as Hands.giveLure returns it; `bite(x, y, z)` sounds a mouthful. */
+  constructor({ folk, castle = () => null, hands, take, bite, rand = Math.random }) {
     this.folk = folk
+    this.castle = castle
     this.hands = hands
     this.take = take
     this.bite = bite
@@ -44,30 +45,35 @@ export class Handovers {
     for (const h of this.live.values()) this._step(h)
   }
 
-  /** Everyone who might take a thing: `{ key, c, res }`, `res` the residents `c` is one of when she is indoors with it, else null. */
+  /** Everyone who might take a thing: `{ key, c, res, keep }`, `res` the residents `c` is one of when she is indoors with it and `keep` the castle folk, each else null. */
   _near() {
     const res = this.folk.inside
-    if (res !== null) return res.talkers([]).map((c) => ({ key: c.fedKey, c, res }))
-    return this.folk.shown.filter((c) => c.fedKey !== null && !c.hidden && c.flee === null).map((c) => ({ key: c.fedKey, c, res: null }))
+    if (res !== null) return res.talkers([]).map((c) => ({ key: c.fedKey, c, res, keep: null }))
+    const keep = this.castle(), folk = this.folk.shown.filter((c) => c.fedKey !== null && !c.hidden && c.flee === null).map((c) => ({ key: c.fedKey, c, res: null, keep: null }))
+    if (keep !== null) for (const c of keep.talkers([])) if (c.storm === null) folk.push({ key: c.fedKey, c, res: null, keep })
+    return folk
   }
 
   /** Taker `key` as this client has them drawn, or null. */
   _find(key) {
+    const keep = key.startsWith('kf') ? this.castle() : null, k = keep === null ? null : keep.byKey(key)
+    if (k !== null) return { key, c: k, res: null, keep }
     const res = this.folk.inside
     const r = res === null ? undefined : res.all.find((q) => q.fedKey === key && q.state !== 'gone')
-    if (r !== undefined) return { key, c: r, res }
+    if (r !== undefined) return { key, c: r, res, keep: null }
     const c = res === null ? this.folk.byKey(key) : null
-    return c !== null && c.puppet && !c.hidden ? { key, c, res: null } : null
+    return c !== null && c.puppet && !c.hidden ? { key, c, res: null, keep: null } : null
   }
 
   /** Bone `i` of `him` in the world, into `out`. */
   _bone(him, i, out) {
     const p = him.c.puppet
     out.setFromMatrixPosition(p.skeleton.bones[i].matrixWorld).applyMatrix4(p.group.matrix)
+    if (him.keep !== null) return out.applyMatrix4(him.c.obj.matrixWorld)
     return him.res === null ? out : out.add(him.res.group.position)
   }
 
-  _body(him) { return him.res === null ? this.folk.bodies[him.c.body] : him.c.b }
+  _body(him) { return him.res === null && him.keep === null ? this.folk.bodies[him.c.body] : him.c.b }
 
   /** How near `l` is to being in `him`'s hands, 0 at the middle of a hand or the chest and 1 at its reach. */
   _reach(him, l) {
@@ -86,7 +92,7 @@ export class Handovers {
     if (!KEPT.has(l.kind)) {
       for (const f of folk) {
         // What is at the mouth is being fed to them (Townsfolk._offer).
-        if (this.live.has(f.key) || this.folk.atMouth(f.c, l)) continue
+        if (this.live.has(f.key) || (f.keep === null && this.folk.atMouth(f.c, l))) continue
         const d = this._reach(f, l) / (o?.key === f.key ? HANDOVER.keeps : 1)
         if (d < best) { best = d; him = f }
       }
@@ -109,14 +115,16 @@ export class Handovers {
   }
 
   /** `him` stopped and turned to `at`, `clip` begun at room time `T` or waiting (null). */
-  _pose({ c, res }, clip, at, T = 0) {
+  _pose({ c, res, keep }, clip, at, T = 0) {
+    if (keep !== null) { keep.reach(c, clip, at, this.now - T); return }
     if (res !== null) { res.reach(c, clip, { x: at.x, z: at.z }); return }
     if (clip !== null) c.gcue++
     c.hand = { clip, at: T, x: at.x, z: at.z }
   }
 
-  _done({ c, res }) {
-    if (res === null) c.hand = null
+  _done({ c, res, keep }) {
+    if (keep !== null) keep.reached(c)
+    else if (res === null) c.hand = null
     // Not those of a house she has since left.
     else if (res === this.folk.inside) res.reached(c)
   }
@@ -131,7 +139,7 @@ export class Handovers {
     // They have said it already, at thankS.
     if (meal?.react === 'thanks') meal.react = null
     this._begin(him.key, T, from, given, meal, true)
-    this.outbox.push([WIRE + him.key.replace(':', ','), T, from.x, from.y, from.z, 0, HAND_INDEX[given.hand], meal?.react ?? 'none', null, meal === null ? 0 : 1, meal === null ? 1 : meal.size, meal !== null && meal.hurt ? 1 : 0])
+    this.outbox.push([WIRE + him.key.replaceAll(':', ','), T, from.x, from.y, from.z, 0, HAND_INDEX[given.hand], meal?.react ?? 'none', null, meal === null ? 0 : 1, meal === null ? 1 : meal.size, meal !== null && meal.hurt ? 1 : 0])
   }
 
   /** A handover to `key` from room time `T` by someone stood at `from`: `given` the thing as it was held (null when not known here), `meal` what eating it does, null when it is put away. */
@@ -220,7 +228,7 @@ export class Handovers {
 
   /** A peer's handover: played if it is still going on, and a meal long eaten still told, for its size. */
   apply([wire, T, x, y, z, , hand, react, by, eats, size, hurt], now) {
-    const key = wire.slice(WIRE.length).replace(',', ':'), from = { x, y, z }
+    const key = wire.slice(WIRE.length).replaceAll(',', ':'), from = { x, y, z }
     const meal = eats === 1 ? { size, react: react === 'none' ? null : react, hurt: hurt === 1 } : null
     this.now = now
     if (now - T >= ARM_CLIPS[meal === null ? 'take' : 'munch'].s) {

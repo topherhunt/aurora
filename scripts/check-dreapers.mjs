@@ -240,6 +240,25 @@ const pick = (ds) => {
   check(d.state === 'chase', 'then it follows her', d.state)
 }
 
+// Given a thing (beast-gifts.js), it stands with it; robbed of it, it rails at the nearest or mutters.
+{
+  const ds = fresh()
+  const { d, at } = pick(ds)
+  const w = her(at.x, at.y + OY, at.z), key = `dp:${ds.plan.seed.toString(36)}:${d.id}`
+  ds.simulate(DT, w.eye, w.feet)
+  check(ds.holder(key)?.c === d && ds.holder('dp:zz:0') === null && ds.holder('sn:0') === null, 'it is found by its key, and only in its own cave')
+  run(ds, 0.5, w)
+  ds.grasp(d, 'take', ds.cave.seconds, 2)
+  const x = d.x, z = d.z
+  run(ds, 1.8, w)
+  check(Math.hypot(d.x - x, d.z - z) < 1e-6 && d.clip === 'idle' && !ds.handsOff(d), 'taking a thing, it stands where it is', `${Math.hypot(d.x - x, d.z - z).toFixed(3)} m, ${d.state}`)
+  ds.voices([])
+  ds.remark(d, 'robbed', 0.9)
+  check(d.state !== 'yell' && ds.voices([]).length === 1, 'robbed, half the time it only mutters')
+  ds.remark(d, 'robbed', 0.1)
+  check(d.state === 'yell' && d.prey === ds.players[0].who, 'and half the time it rails at the nearest player and comes after them', d.state)
+}
+
 // A flare shot: one within cowerM moans and cowers where it stands for a draw from cowerS, then goes on; one farther off, or a peer's copy, does not.
 {
   const ds = fresh()

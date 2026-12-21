@@ -260,6 +260,8 @@ export class Stalkers {
       hp: this.c.hp, seenAt: -Infinity, hurtAt: -Infinity, deadAt: 0,
       // Who it is after (a CaveHost `who`, null for none).
       prey: null,
+      // Room time it stands still until, busy with something in its hands.
+      stand: -Infinity,
       speed: 0, clip: 'walk', cue: 0, clipS: 0, clipAt: 0, clock: rand() * PATROL_S,
       // Within awakeM of a player this step; its last anchor's signature and when; a local cut's guess against older anchors until; the eased gap to the last anchor landed.
       awake: false, sentSig: null, sentAt: -Infinity, guessUntil: -Infinity, ex: 0, ey: 0, ez: 0, eh: 0, errAt: -Infinity,
@@ -558,19 +560,30 @@ export class Stalkers {
   gemTaken(x, y, z) {
     if (this.plan === null || !this.host || this.players.length === 0) return
     const at = { x, y: y - this.oy, z }
-    let who = this.players[0]
-    for (const p of this.players) if (Math.hypot(p.x - x, p.z - z) < Math.hypot(who.x - x, who.z - z)) who = p
+    const who = this._nearest(x, z)
     for (const d of this.list) {
       if (!d.awake || !(PATROLLING.has(d.state) || HUNTING.has(d.state)) || !(this._sees(d, at) || this._sees(d, who))) continue
-      d.prey = who.who
-      d.state = 'yell'
-      d.until = this.now + this.c.yellS
-      d.seenAt = this.now
-      d.path = []
-      d.shore = null
-      this._play(d, 'threaten', 0, this.c.yellS)
-      this._cry(d, 'yell')
+      this._rail(d, who)
     }
+  }
+
+  /** The player nearest (x, z). */
+  _nearest(x, z) {
+    let who = this.players[0]
+    for (const p of this.players) if (Math.hypot(p.x - x, p.z - z) < Math.hypot(who.x - x, who.z - z)) who = p
+    return who
+  }
+
+  /** It rails at player `who`, then follows them. */
+  _rail(d, who) {
+    d.prey = who.who
+    d.state = 'yell'
+    d.until = this.now + this.c.yellS
+    d.seenAt = this.now
+    d.path = []
+    d.shore = null
+    this._play(d, 'threaten', 0, this.c.yellS)
+    this._cry(d, 'yell')
   }
 
   /** One step. Off the host it never starts on anyone, gives up on them, flees, cowers or turns back from a flight: it waits for the host's anchor. */
@@ -582,6 +595,11 @@ export class Stalkers {
     if (host && PATROLLING.has(d.state)) for (const p of this.players) if (this._sees(d, p)) { this._alarm(d, p.who); return }
     const her = this._prey(d)
     if (her === null && HUNTING.has(d.state)) { if (host) this._toPatrol(d); return }
+    if (now < d.stand && (PATROLLING.has(d.state) || HUNTING.has(d.state))) {
+      this._play(d, 'idle', 0)
+      if (her !== null) { d.seenAt = now; this._face(d, her.x, her.z) }
+      return
+    }
     const hd = her === null ? Infinity : Math.hypot(her.x - d.x, her.z - d.z), level = her !== null && Math.abs(her.feet - d.y) < 1.5
     switch (d.state) {
       case 'alarm':

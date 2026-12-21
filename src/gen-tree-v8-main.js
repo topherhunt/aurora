@@ -25,12 +25,12 @@ import { grassTexture, wrapLambert } from './preview-stage.js'
 // the panel plumbing are the same for both, which is the whole reason they
 // share a page.
 //
-// THE MAT IS OPAQUE PAST LOD0 ON BOTH. The silhouette is modelled, the air
+// THE MAT IS OPAQUE ON EVERY MESH RUNG OF BOTH. The silhouette is modelled, the air
 // between the boughs and between the scoops being geometry and not alpha, so
-// there is no cutout slider and the coarse rungs never swap a mat. A species
-// with a NEAR mat (tree-v8.js's V8_NEAR_MATS: the pine) wears it at LOD0 only,
-// with the bough hems frayed by the same discard the world compiles into its
-// tree program, so the rung on the stage is the rung the near tier draws. A
+// there is no cutout slider and the rungs never swap a mat. A species with a
+// NEAR mat (tree-v8.js's V8_NEAR_MATS: the pine) wears it only to be
+// photographed for the card, with the bough hems frayed by the discard the
+// world's own bake compiles in. A
 // cloak and a scoop are both sheets, seen from both faces, so the crown
 // materials are double-sided.
 //
@@ -49,7 +49,7 @@ import { grassTexture, wrapLambert } from './preview-stage.js'
 // range stops.
 const V8_SLIDERS = [
   ['#', 'tier'],
-  ['lod', 0, 3, 1, 'which rung to draw. 0, 1 and 2 are meshes and each is a SUBSET of LOD0 -- fewer spine stations, then whole boughs and whole whorls dropped, over a wedge of a trunk -- so every tip that survives is on the point LOD0 put it and switching rungs moves nothing. 3 is the card, one spun quad carrying a photograph of LOD0 baked off the tree in front of you. A species with a near mat wears it at 0, hems frayed, and the solid one past it'],
+  ['lod', 0, 3, 1, 'which rung to draw. 0, 1 and 2 are meshes and each is a SUBSET of LOD0 -- fewer spine stations, then whole boughs and whole whorls dropped, over a wedge of a trunk -- so every tip that survives is on the point LOD0 put it and switching rungs moves nothing. 3 is the card, one spun quad carrying a photograph of LOD0 baked off the tree in front of you. A species with a near mat is photographed in it, hems frayed, and every mesh rung wears the solid one'],
 
   ['#', 'size'],
   ['height', 1, 32, 0.25, 'metres, root to tip. Every shape slider below is a fraction of this, so the tree scales rather than growing'],
@@ -186,7 +186,7 @@ const OAK_SLIDERS = [
 //   notShape    parameter keys the LADDER writes per tier and the copy leaves
 //               out -- see NOT_SHAPE
 //   defaults    a species' full parameter set; mat its foliage tile, nearMat
-//               the holed one LOD0 wears instead, or null
+//               the holed one the card is photographed in, or null
 //   wood        the bark material, as a thunk since the materials are made
 //               further down: the oak's reads a colour the pine's lacks
 //   lod/resolve the ladder and the triangle law, the same pair the builder
@@ -247,16 +247,11 @@ const GEN_V8 = {
       ['one whorl covers', `${(crownH / Math.max(1, f.skirts)).toFixed(2)} m of stack`],
     ]
   },
-  geonote: (mat, p, frayed) =>
+  geonote: (mat, p) =>
     `Two meshes and two draw calls per tree: the trunk is the shared prop material over the texture ` +
     `array, exactly as the game draws bark, and the crown is one mapped Lambert over ` +
-    `<em>${mat}</em> tiled at <em>${p.texMetres.toFixed(2)} m</em>` +
-    (frayed
-      ? `, the NEAR mat with its holes cut by the alpha test and every bough's hem frayed by the ` +
-        `world's own discard (material.js's hemFrayFragment, tree-v8.js's HEM_FRAY), which is what ` +
-        `the near tier draws. Past this rung the solid mat, uncut.`
-      : ` &mdash; opaque and uncut, a bough's outline being geometry.`) +
-    ` There is no third primitive: v8 has no wood in its crown, so every triangle above is either ` +
+    `<em>${mat}</em> tiled at <em>${p.texMetres.toFixed(2)} m</em> &mdash; opaque and uncut, a bough's outline being ` +
+    `geometry. There is no third primitive: v8 has no wood in its crown, so every triangle above is either ` +
     `the trunk or a cloak.`,
   ladderNote:
     `The <em>LOD</em> slider at the top of the panel is this table, live. Three of the four rungs ` +
@@ -270,9 +265,9 @@ const GEN_V8 = {
     `and then thin out, with nothing jumping. Both losses are harder than v6's, where dropping ` +
     `spokes off a cone of revolution takes notches and keeps the cone. That is the price of ` +
     `spending the triangles on separate boughs, and what it buys is the air between them: a v8 ` +
-    `silhouette is modelled, so past LOD0 the mat is solid and never changes down the ladder. LOD0 ` +
-    `alone wears a species' near mat, if it has one, with the hems frayed. The last rung is one spun ` +
-    `quad carrying a photograph of that LOD0, near mat and fray included, as the world bakes it -- ` +
+    `silhouette is modelled, so the mat is solid on every mesh rung and never changes down the ladder. The last rung is one ` +
+    `spun quad carrying a photograph of LOD0, taken in the species' near mat with the hems frayed ` +
+    `if it has one, as the world bakes it -- ` +
     `baked here and now off the tree on the stage.`,
 }
 
@@ -457,12 +452,12 @@ const layersReady = loadImageLayers(atlas)
 // several repeats across one cloak, and every layer of the prop atlas is a cut
 // meant to be sampled once across a card.
 //
-// Two of them. The SOLID one is what every coarse rung and the card bake wear:
+// Two of them. The SOLID one is what every mesh rung wears:
 // a v8 bough's outline is its own geometry, so there is nothing for an alpha
-// test to cut. The FRAYED one is LOD0's, for a species with a near mat: the
+// test to cut. The FRAYED one is the card's photograph, for a species with a near mat: the
 // holed mat under an alpha test, and the world's own hem discard compiled in
-// from the pieces material.js exports, so what the stage shows at 0 is what
-// the near tier draws. Two materials because the fray is literals in the
+// from the pieces material.js exports, so the card on the stage is the one the
+// world bakes. Two materials because the fray is literals in the
 // program, not a uniform.
 const crownMaterialFor = (frayed) => {
   const material = new THREE.MeshLambertMaterial({
@@ -538,11 +533,9 @@ function loadMats() {
 }
 const matUrl = () => gen().mat(current().key)
 const nearMatUrl = () => gen().nearMat(current().key)
-// Whether the rung on the stage is the frayed near tier: LOD0 of a species
-// with a near mat. The card (3) is not, and neither is its bake -- the world
-// photographs the solid tree, since the card takes over from LOD1.
-// The card is a photograph of LOD0, so it frays too.
-const frayed = () => (Math.round(params.lod) === 0 || Math.round(params.lod) === 3) && nearMatUrl() !== null
+// Whether the rung on the stage is frayed: only the card (3), a photograph
+// taken in the near mat, for a species that has one.
+const frayed = () => Math.round(params.lod) === 3 && nearMatUrl() !== null
 // The mat the rung on the stage wears, for the swatch and the panel.
 const stageTex = () => (frayed() ? nearTex : needleTex)
 const stageMatUrl = () => (frayed() ? nearMatUrl() : matUrl())
@@ -849,8 +842,7 @@ function table(el, rows) {
 // so a change to either law moves this table with it. The card is two by
 // construction, being a quad.
 //
-// The mat column reads `solid` on every mesh rung but a near-mat species'
-// LOD0, and that sameness is the point: it is where v6's ladder swaps a
+// The mat column reads `solid` on every mesh rung, and that sameness is the point: it is where v6's ladder swaps a
 // cut-out out and these have nothing to swap.
 function ladderRows() {
   const g = gen()
@@ -859,7 +851,7 @@ function ladderRows() {
   for (let t = 0; t < 3; t++) {
     const p = g.lod(params, t)
     const r = g.resolve(p)
-    rows.push({ name: TIER_NAMES[t], what: g.ladderWhat(p, r), mat: t === 0 && near ? 'frayed' : 'solid', tris: r.triangles })
+    rows.push({ name: TIER_NAMES[t], what: g.ladderWhat(p, r), mat: 'solid', tris: r.triangles })
   }
   rows.push({ name: 'card', what: 'one spun quad, baked off LOD0', mat: near ? 'baked frayed' : 'baked', tris: 2 })
   return rows
@@ -895,7 +887,7 @@ function refresh() {
     ? `One mesh and one draw call: a quad ${cardSize.width.toFixed(2)} &times; ${cardSize.height.toFixed(2)} m ` +
       `carrying a ${CARD_TEX}&sup2; photograph of the LOD0 tree, taken here and spun about world up in the ` +
       `vertex shader. Every card on the stage samples that one bake, which is what an impostor is.`
-    : g.geonote(matName(), params, frayed())
+    : g.geonote(matName(), params)
 
   document.getElementById('laddernote').innerHTML = g.ladderNote
 
@@ -964,10 +956,10 @@ function drawSwatch() {
   const dims = img ? `${img.width}&times;${img.height}` : 'still loading'
   document.getElementById('swatchnote').innerHTML =
     `<em>${matName()}</em>, ${dims}, drawn here repeated so you are looking at the seam ` +
-    `rather than at the picture. This is the mat the rung on the stage wears: a species' near mat at ` +
-    `LOD0 if it has one, holed and frayed, and the solid one past it. v6 needs a cut-out at every ` +
+    `rather than at the picture. This is the mat the rung on the stage wears: the solid one on every ` +
+    `mesh, and on the card a species' near mat if it has one, holed and frayed. v6 needs a cut-out at every ` +
     `rung because its whorl is a closed cone whose only ragged edge is painted; a v8 whorl is separate ` +
-    `limbs with real air between them, so past the near tier the alpha would be paying a per-pixel ` +
+    `limbs with real air between them, so on a mesh the alpha would be paying a per-pixel ` +
     `test to erase what the silhouette already does not have. Fully opaque is also what a DISTANT ` +
     `crown should be made of, an alpha test at range swimming frame to frame as a one-pixel bough's ` +
     `coverage flickers. It tiles, which is the property a cloak needs and a leaf CUT does not have -- ` +
