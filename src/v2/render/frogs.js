@@ -1,6 +1,6 @@
 // ---------------------------------------------------------------------------
 // Frogs: the bogpip, skinned and played from a baked texture (frog-anim.js), scattered on dry ground within a few metres of
-// every riverbank and lake shore below the cold, sitting and hopping about.
+// every riverbank and lake shore below the cold, sitting, croaking, hopping and swimming about.
 //
 // PLACEMENT IS A PURE FUNCTION OF POSITION. Each 8 m tile around her rolls its
 // candidates from its own seed (critters.js tileSeed), so the same shore has the
@@ -26,8 +26,12 @@
 // waterline. A landing in the water floats there, sunk SINK of its height
 // into the surface (WaterSurfaces.levelAt, bobbing on BOB_S) for a longer
 // beat, and hops on; a post may be in the water too, within WADE_M of the
-// bank, and the frog floats out its sits there. A bout no jitter can lay past a stone sits the segment
-// out. A hop is a parabola between its two landings, so a frog's pose at any
+// bank, and the frog floats out its sits there. From water to water it
+// SWIMS, kick by kick along the surface, unless a bank or a step in the level
+// lies between, when it hops. A bout no jitter can lay past a stone sits the
+// segment out. In CROAK_P of its segments it CROAKS once, in the longest sit: a phrase
+// as long as the call, so its throat and the sound go together on every
+// client. A hop is a parabola between its two landings, so a frog's pose at any
 // second is arithmetic on the plan: nothing is integrated, nothing depends on
 // the frame, and a frog out of view costs one plan a segment. A frog sits on
 // the DRAWN ground, and is put back on it whenever the terrain's render set
@@ -61,7 +65,8 @@
 // unthrown, it drops and rejoins. Either way it ignores hobs CALM_S after.
 //
 // SHE TAKES ONE (hands.js source 'frog'): a bed frog taken is in the taken
-// registry and never regrows. Let go, it is LOOSE: off any bed, it lands, hops
+// registry and never regrows. In the hand it kicks its legs about (drawn()).
+// Let go, it is LOOSE: off any bed, it lands, hops
 // off from her and WANDERs on, chasing lures like any frog, until she is
 // RADIUS off. One that EATS the bug in her hand (held within EAT of it) grows
 // GROW and turns loose as her PET, following her (or the peer who fed it) to
@@ -71,8 +76,9 @@
 //
 // A HOP IS HEARD. The frame a frog starts a hop, and the frame one lands in
 // the water off dry ground, it says so to the ear (voices(), ambience.js
-// frogHop and splash); the queue is this frame's only, so nothing said while
-// the ambience is not listening is heard late.
+// frogHop and splash), and so does a croak as it begins; the queue is this
+// frame's only, so nothing said while the ambience is not listening is heard
+// late.
 //
 // A frog is drawn on the rung of its ladder its apparent size calls for
 // (frogTier): the pick or LOD2, one InstancedMesh each under one material, or
@@ -95,7 +101,7 @@ import { MEAL } from '../eating.js'
 import { KEEP_UP, headway } from '../keep-up.js'
 import { PET, Strokes, petCounts } from '../petting.js'
 import { PhraseTable, ROW_W, motionSplice } from './gpu-motion.js'
-import { FROG_ANIM_NORMAL, FROG_ANIM_PARS, FROG_ANIM_VERTEX, hopWeight, idleWeight, loadFrogAnim, writeAnim } from './frog-anim.js'
+import { FROG_ANIM_NORMAL, FROG_ANIM_PARS, FROG_ANIM_VERTEX, FROG_CLIPS, SHADER_CLIPS, idleWeight, loadFrogAnim, writeAnim } from './frog-anim.js'
 
 // Frogs per square metre, a quarter of the brief's figure (which crowded the banks); candidates per tile before the shore band rejects most of them.
 export const DENSITY = 0.025
@@ -137,6 +143,7 @@ export const WALK = { hops: [3, 8], m: [0.6, 1.2], dur: [0.18, 0.28], pause: [0.
 export const LEAP = { hops: [1, 3], m: [3, 6], dur: [0.3, 0.45], pause: [0.15, 0.5], turn: Math.PI / 4 }
 const HOP_RISE = 0.45
 const LAY_TRIES = 3
+const BEAT_LEAST = 0.2
 export const HOPS_MAX = 12
 // A post is rolled within TETHER_M of home, as often near it as far, POST_TRIES seats tried before it is home itself; one in the water within WADE_M of the bank will do, and the frog floats there.
 export const TETHER_M = 4
@@ -144,6 +151,27 @@ const POST_TRIES = 4
 export const WADE_M = 1.5
 // A landing in the water floats there this long before the next hop.
 export const WET_PAUSE_S = [1.5, 4]
+// A croak: how long the throat works for each call (the clip's peak on the sound's), the share of its GRID_S segments a frog croaks in -- once in 16 s -- and the least sit left either side.
+export const CROAK_S = { croak1: 1.1, croak2: 0.52 }
+export const CROAK_P = 0.5
+const CROAK_REST_S = 0.15
+// A swim: one kick a KICK_M body lengths of the way and KICK_S seconds, its speed swinging by SURGE of itself through the kick, least SURGE_AT of a kick in (the draw-up) and most half a kick after; and how far the surface may stray from the straight line between its ends.
+export const KICK_M = 1.2
+export const KICK_S = 0.65
+const SURGE = 0.9
+const SURGE_AT = -0.12
+const SWIM_STEP_M = 0.05
+/** How far through a swim of `n` kicks a frog is after `k` of them. */
+const swum = (k, n) => {
+  const i = Math.floor(k), f = k - i
+  return (i + f - (SURGE / (2 * Math.PI)) * (Math.sin(2 * Math.PI * (f - SURGE_AT)) + Math.sin(2 * Math.PI * SURGE_AT))) / n
+}
+/** The share of the surface's bob a swim rides at `u`: all of it at the ends, where it floats, a quarter under way. */
+const swimBob = (u) => 1 - 3 * u * (1 - u)
+const ease = (x) => { const c = Math.max(0, Math.min(1, x)); return c * c * (3 - 2 * c) }
+const turnTo = (a, b) => Math.atan2(Math.sin(b - a), Math.cos(b - a))
+/** A swimmer's heading `k` kicks into `n`: from `from` to the line `head` over its first half kick, to `to` over its last. */
+const swimYaw = (k, n, from, head, to) => from + turnTo(from, head) * ease(2 * k) + turnTo(head, to) * ease(2 * (k - n) + 1)
 // The lure: what a frog wants, in a hand or (the hob) on its own feet, how near (across the ground) it is noticed and how far it is kept, the bout it is chased with, within what of the lure a hop goes across it rather than at it, how soon a sitting frog reacts, and the least a rejoin is given to reach its post.
 export const LURES = ['spider', 'butterfly', 'grasshopper', 'hob']
 export const LURE_M = 3
@@ -187,22 +215,23 @@ export const BOB_AMP = 0.04
 const WALK_M = 4
 // A frog further than this from her head says nothing to the ear: the splash's reach (ambience.js RULES.splash), the farther of its two sounds.
 const HEAR_M = 30
-// A bed frog on its plan is posed in the vertex shader from its row of the phrase table (gpu-motion.js): phrase kinds are a dry sit, a sit afloat, a hop (to the next phrase's spot) and the CPU row, which hands back the instance matrix.
+// A bed frog on its plan is posed in the vertex shader from its row of the phrase table (gpu-motion.js): phrase kinds are a dry sit, a sit afloat, a hop and a swim (each to the next phrase's spot) and the CPU row, which hands back the instance matrix.
 const SIT = 0
 const SIT_WET = 1
 const HOP = 2
-const CPU = 3
+const SWIM = 3
+const CPU = 4
 // The drawn list is re-sorted into tiers when she has moved this far from where it was last sorted, or a frog has begun or ended a phrase and this long has passed.
 export const SWEEP_M = 0.25
 export const SWEEP_S = 0.25
 // The most a frog strays from its home, on its plan: TETHER_M to a post, and a leap's swing off the line to the next.
 const EXCURSION_M = TETHER_M + 4
 
-// The body of gpuMotion (gpu-motion.js) for a frog. Phrase texels: A = start, dur, kind, a hop's rise; B = x, y, z, yaw of the sit or the hop's take-off; D = ground normal there. A hop runs to the NEXT phrase's B (landing spot and yaw) and D (landing normal): a segment always ends in a sit. uFrogPhase is the breath's and the surface bob's phase, a turn of 2 pi each, aBreath the frog's own offset, which also sets its place in the idle loop. Each branch sets `frogAnim` (frog-anim.js); the CPU row hands back the mesh's own matrix and aAnim.
+// The body of gpuMotion (gpu-motion.js) for a frog. Phrase texels: A = start, dur, kind and a hop's rise, a swim's kicks or a sit's 1 for a croak; B = x, y, z, yaw of the sit or the hop's take-off; D = ground normal there. A hop or a swim runs to the NEXT phrase's B (landing spot and yaw) and D (landing normal): a segment always ends in a sit. The swim is `swum`, `swimBob` and `swimYaw` above. uFrogPhase is the breath's and the surface bob's phase, a turn of 2 pi each, aBreath the frog's own offset, which also sets its place in the idle loop. Each branch sets `frogAnim` (frog-anim.js); the CPU row hands back the mesh's own matrix and aAnim.
 const MOTION_GLSL = /* glsl */ `
   int p = phraseAt( row, n, e );
   vec4 A = texel( row, 1 + 4 * p );
-  if ( A.z > 2.5 ) { frogAnim = aAnim; return instanceMatrix; }
+  if ( A.z > 3.5 ) { frogAnim = aAnim; return instanceMatrix; }
   vec4 B = texel( row, 2 + 4 * p );
   vec3 pos = B.xyz;
   vec3 nrm = texel( row, 4 + 4 * p ).xyz;
@@ -212,16 +241,26 @@ const MOTION_GLSL = /* glsl */ `
     vec4 T = texel( row, 6 + 4 * p );
     vec3 nTo = texel( row, 8 + 4 * p ).xyz;
     float u = A.y > 0.0 ? clamp( ( e - A.x ) / A.y, 0.0, 1.0 ) : 1.0;
-    pos = mix( B.xyz, T.xyz, u );
-    pos.y += 4.0 * A.w * u * ( 1.0 - u );
-    float v = min( 1.0, u * 1.5 );
-    nrm = mix( nrm, nTo, v );
     vec2 d = T.xz - B.xz;
     float bear = dot( d, d ) < 1e-18 ? T.w : atan( -d.y, d.x );
-    yaw = bear + atan( sin( T.w - bear ), cos( T.w - bear ) ) * v;
-    frogAnim = frogHop( u );
+    float over = atan( sin( T.w - bear ), cos( T.w - bear ) );
+    if ( A.z > 2.5 ) {
+      float k = u * A.w;
+      float f = fract( k );
+      pos = mix( B.xyz, T.xyz, ( k - ${(SURGE / (2 * Math.PI)).toFixed(6)} * ( sin( 6.2831853 * ( f - ( ${SURGE_AT.toFixed(4)} ) ) ) + ( ${Math.sin(2 * Math.PI * SURGE_AT).toFixed(6)} ) ) ) / A.w );
+      pos.y += ${BOB_AMP.toFixed(4)} * ( 1.0 - 3.0 * u * ( 1.0 - u ) ) * sin( uFrogPhase.y + aBreath );
+      yaw += atan( sin( bear - yaw ), cos( bear - yaw ) ) * frogFade( 2.0 * k ) + over * frogFade( 2.0 * ( k - A.w ) + 1.0 );
+      frogAnim = frogKick( f );
+    } else {
+      pos = mix( B.xyz, T.xyz, u );
+      pos.y += 4.0 * A.w * u * ( 1.0 - u );
+      float v = min( 1.0, u * 1.5 );
+      nrm = mix( nrm, nTo, v );
+      yaw = bear + over * v;
+      frogAnim = frogHop( u );
+    }
   } else {
-    frogAnim = frogIdle( aBreath * ${(1 / (2 * Math.PI)).toFixed(7)}, e - A.x, A.y );
+    frogAnim = A.w > 0.5 ? frogCroak( ( e - A.x ) / A.y ) : frogIdle( aBreath * ${(1 / (2 * Math.PI)).toFixed(7)}, e - A.x, A.y );
     if ( A.z > 0.5 ) {
       pos.y += ${BOB_AMP.toFixed(4)} * sin( uFrogPhase.y + aBreath );
     } else {
@@ -250,6 +289,8 @@ export const keyOf = (tx, tz, i) => `${bedKey(tx, tz)}:${i}`
 const between = (rand, [lo, hi]) => lo + (hi - lo) * rand()
 /** The heading from `a` to `b`: a hop along it is x += cos, z -= sin. */
 const bearing = (a, b) => Math.atan2(-(b.z - a.z), b.x - a.x)
+/** The sit `ph`, cut to at most `dur` seconds; a hop, a swim or a croak plays out. */
+const cutSit = (ph, dur) => (ph.kind === 'sit' && ph.call === undefined ? { kind: 'sit', dur: Math.min(ph.dur, dur), at: ph.at } : ph)
 const UP = new THREE.Vector3(0, 1, 0)
 const _quat = new THREE.Quaternion()
 const _tilt = new THREE.Quaternion()
@@ -260,6 +301,7 @@ const _mat = new THREE.Matrix4()
 const _stone = { x: 0, z: 0, r: 0 }
 const _her = new THREE.Vector3()
 const _tint = new THREE.Color()
+const _anim = [0, 0, 0, 0]
 
 /** A frog's slot. While the frog is drawn by the GPU (`gpu`) its x, y, z read the plan at the room's clock, so a reader between frames (sense.js, hands.js) sees where the shader draws it. */
 class Frog {
@@ -313,7 +355,7 @@ export class Frogs {
     this.table = new PhraseTable(MAX + 1)
     this.table.write(0, 0, 1, [{ kind: CPU, start: 0, dur: 1, apex: 0, yaw: 0, a: { x: 0, y: 0, z: 0, nx: 0, ny: 1, nz: 0 }, b: null }])
     this.uPhase = { value: new THREE.Vector2() }
-    this.uClips = { value: new THREE.Vector4() }
+    this.uClips = { value: Array.from({ length: SHADER_CLIPS }, () => new THREE.Vector2()) }
     this.uIdle = { value: 0 }
     this.material.onBeforeCompile = (shader) => {
       if (this.anim === null) throw new Error('Frogs: drawn before its animation landed')
@@ -401,7 +443,7 @@ export class Frogs {
         cardOn: false, cardPh: null, cardStamp: -1,
         // The ground normal the frog sits along.
         nx: 0, ny: 1, nz: 0,
-        // The phrase playing -- a 'sit' at a spot or a 'hop' between two -- `t` seconds into it, `wet` when the frog is afloat; `u` the hop's fraction flown.
+        // The phrase playing -- a 'sit' at a spot (with a `call`, the croak it is as long as), or a 'hop' or a 'swim' between two -- `t` seconds into it, `wet` when the frog is afloat; `u` the fraction of the hop or the swim done.
         state: 'sit', ph: null, t: 0, u: 0, wet: false,
         // The planned segment (see _segment), and off the plan -- chasing a lure, or rejoining it -- the live phrase and when it began, its queue of laid phrases (a rejoin) and the turn the plan is back at.
         seg: null, live: null,
@@ -489,7 +531,7 @@ export class Frogs {
   setAsset(assets, anim) {
     if (!Array.isArray(assets) || assets.length < 1 || assets.length > LOD_TIERS) throw new Error(`Frogs.setAsset: ${LOD_TIERS} tiers at most, the pick first`)
     this.anim = anim
-    this.uClips.value.set(anim.idle.base, anim.idle.frames, anim.hop.base, anim.hop.frames)
+    this.uClips.value.forEach((v, i) => v.set(anim[FROG_CLIPS[i]].base, anim[FROG_CLIPS[i]].frames))
     for (let k = 0; k < LOD_TIERS; k++) {
       const asset = assets[Math.min(k, assets.length - 1)]
       const n = asset.pos.length / 3
@@ -540,11 +582,11 @@ export class Frogs {
     this.cards.setShown(shown)
   }
 
-  /** Bed frog `f`'s far card, kept by this sweep: written when new, at a new phrase, and at every sweep of a hop, walking on a drift to its landing that reaches it by the hop's end or one drift, whichever is later, so it never overshoots before the next sweep. */
+  /** Bed frog `f`'s far card, kept by this sweep: written when new, at a new phrase, and at every sweep of a hop or a swim, gliding on a drift to its landing that reaches it by its end or one drift, whichever is later, so it never overshoots before the next sweep. */
   _card(f) {
     f.cardStamp = this.sweepNo
-    const hop = f.state === 'hop'
-    if (f.cardOn && f.cardPh === f.ph && !hop) return
+    const moving = f.state !== 'sit'
+    if (f.cardOn && f.cardPh === f.ph && !moving) return
     f.cardPh = f.ph
     _quat.setFromAxisAngle(UP, f.yaw)
     _tilt.setFromUnitVectors(UP, _nrm.set(f.nx, f.ny, f.nz))
@@ -553,8 +595,8 @@ export class Frogs {
     this.cards.setMatrixAt(f.id, _mat)
     hueTurnTint(this.cardMean, f.hue, _tint)
     this.cards.setColorAt(f.id, _tint.setRGB(_tint.r * f.r, _tint.g * f.g, _tint.b * f.b))
-    const s = hop ? Math.max((1 - f.u) * f.ph.dur, CARD_DRIFT_S) : 1
-    const to = hop ? f.ph.to : { x: f._x, y: f._y, z: f._z }
+    const s = moving ? Math.max((1 - f.u) * f.ph.dur, CARD_DRIFT_S) : 1
+    const to = moving ? f.ph.to : { x: f._x, y: f._y, z: f._z }
     this.cards.setDriftAt(f.id, (to.x - f._x) / s, (to.y - f._y) / s, (to.z - f._z) / s, getPropClock())
     if (!f.cardOn) {
       this.cards.setVisibleAt(f.id, true)
@@ -831,8 +873,43 @@ export class Frogs {
     return spot
   }
 
+  /** The phrase that takes frog `f` from one spot to another: a swim from water to water with nothing but level water between, a kick every KICK_M of its size, else a hop of `dur` seconds. */
+  _move(f, from, to, dur, bout) {
+    const D = Math.hypot(to.x - from.x, to.z - from.z)
+    const hop = { kind: 'hop', dur, from, to, rise: D * HOP_RISE, bout }
+    if (!from.wet || !to.wet) return hop
+    const kicks = Math.max(1, Math.round(D / (KICK_M * f.size)))
+    const steps = Math.max(2, kicks)
+    for (let i = 1; i < steps; i++) {
+      const u = i / steps
+      const s = this.seat(from.x + (to.x - from.x) * u, from.z + (to.z - from.z) * u, f.tile !== null)
+      if (s === null || !s.wet || Math.abs(s.level - (from.level + (to.level - from.level) * u)) > SWIM_STEP_M) return hop
+    }
+    return { kind: 'swim', dur: kicks * KICK_S, from, to, kicks, bout }
+  }
+
+  /** `phrases` with a croak in the longest sit, in CROAK_P of the segments; `rand` its own stream, so the rest of the plan does not turn on it. */
+  static _croaks(phrases, rand) {
+    if (rand() >= CROAK_P) return phrases
+    const sound = rand() < 0.5 ? 'croak1' : 'croak2'
+    const at = rand()
+    let i = -1
+    phrases.forEach((ph, k) => { if (ph.kind === 'sit' && (i < 0 || ph.dur > phrases[i].dur)) i = k })
+    const sit = phrases[i]
+    const spare = sit.dur - CROAK_S[sound] - 2 * CROAK_REST_S
+    if (spare < 0) return phrases
+    const before = CROAK_REST_S + spare * at
+    return [
+      ...phrases.slice(0, i),
+      { ...sit, dur: before },
+      { ...sit, dur: CROAK_S[sound], call: { sound, rule: 'frog' } },
+      { ...sit, dur: sit.dur - before - CROAK_S[sound] },
+      ...phrases.slice(i + 1),
+    ]
+  }
+
   /**
-   * The hops of a bout from spot `a` to spot `b` for frog `f`, with the beat
+   * The hops (and swims) of a bout from spot `a` to spot `b` for frog `f`, with the beat
    * after each but the last, as `[hop, sit, hop, sit, ..., hop]` phrases; the
    * bout hurried to fit `budget` seconds. Null when no jitter lays every
    * landing on a seat, or nothing when the spots are one. `rand` is the
@@ -860,13 +937,28 @@ export class Frogs {
           spot = this._spot(f, x, z, s)
           spot.yaw = bearing(prev, spot)
         }
-        out.push({ kind: 'hop', dur: between(rand, bout.dur), from: prev, to: spot, rise: Math.hypot(spot.x - prev.x, spot.z - prev.z) * HOP_RISE, bout })
+        let move = this._move(f, prev, spot, between(rand, bout.dur), bout)
+        // A swim runs on through the last one's rest where the straight line is water too.
+        const last = out[out.length - 2]
+        if (move.kind === 'swim' && last !== undefined && last.kind === 'swim') {
+          const on = this._move(f, last.from, spot, 0, bout)
+          if (on.kind === 'swim') {
+            out.length -= 2
+            move = on
+            if (k < n) spot.yaw = bearing(on.from, spot)
+          }
+        }
+        out.push(move)
         if (k < n) out.push({ kind: 'sit', dur: between(rand, spot.wet ? WET_PAUSE_S : bout.pause), at: spot })
         prev = spot
       }
       if (!laid) continue
-      const total = out.reduce((sum, ph) => sum + ph.dur, 0)
-      if (total > budget) for (const ph of out) ph.dur *= budget / total
+      // Short of time, the beats give way first, down to BEAT_LEAST of themselves, and then all of it hurries.
+      const span = (kind) => out.reduce((sum, ph) => ((ph.kind === 'sit') === kind ? sum + ph.dur : sum), 0)
+      const moves = span(false), beats = span(true)
+      const cut = Math.max(BEAT_LEAST, Math.min(1, (budget - moves) / beats))
+      const hurry = Math.min(1, budget / (moves + beats * cut))
+      for (const ph of out) ph.dur *= ph.kind === 'sit' ? cut * hurry : hurry
       return out
     }
     return null
@@ -883,7 +975,7 @@ export class Frogs {
    * Segment `g` of frog `f`: from its post at the turn to its post at the
    * next, `{ g, start, a, b, phrases }`, the phrases a sit of SIT_S at `a`,
    * the bout laid between (_lay) and the sit that fills the segment at `b`,
-   * each stamped with its start offset; a bout that cannot be laid is a sit
+   * a croak in one of the sits (_croaks), each stamped with its start offset; a bout that cannot be laid is a sit
    * of the whole segment at `a`, and the turn puts the frog at `b`. Null once
    * home is stone. Rolled from the key and `g` alone, so the same on every
    * client.
@@ -903,7 +995,7 @@ export class Frogs {
       phrases = [{ kind: 'sit', dur: sit, at: a }, ...hops, { kind: 'sit', dur: GRID_S - sit - bout, at: b }]
     }
     this.stats.segments++
-    return { g, start: g * GRID_S + f.offset, a, b, phrases: Frogs._starts(phrases) }
+    return { g, start: g * GRID_S + f.offset, a, b, phrases: Frogs._starts(Frogs._croaks(phrases, phraseRand(f.key, g, 2))) }
   }
 
   /** The phrase of `phrases` playing `e` seconds in, the last one past the end. */
@@ -913,7 +1005,7 @@ export class Frogs {
     return phrases[i]
   }
 
-  /** Frog `f` posed `e` seconds into phrase `ph`: sitting at its spot, or on the parabola between a hop's two, turning from the one slope and heading to the other in the air. */
+  /** Frog `f` posed `e` seconds into phrase `ph`: sitting at its spot, on the parabola between a hop's two, turning from the one slope and heading to the other in the air, or along the water between a swim's. */
   _pose(f, ph, e) {
     f.ph = ph
     f.t = e
@@ -929,8 +1021,19 @@ export class Frogs {
     }
     const { from, to } = ph
     const u = Math.min(1, e / ph.dur)
-    f.state = 'hop'
+    f.state = ph.kind
     f.u = u
+    if (ph.kind === 'swim') {
+      const k = u * ph.kicks
+      const p = swum(k, ph.kicks)
+      f.wet = true
+      f.x = from.x + (to.x - from.x) * p
+      f.y = from.y + (to.y - from.y) * p
+      f.z = from.z + (to.z - from.z) * p
+      f.nx = 0; f.ny = 1; f.nz = 0
+      f.yaw = swimYaw(k, ph.kicks, from.yaw, bearing(from, to), to.yaw)
+      return
+    }
     f.wet = false
     f.x = from.x + (to.x - from.x) * u
     f.z = from.z + (to.z - from.z) * u
@@ -978,22 +1081,19 @@ export class Frogs {
     this._startRejoin(f, now)
   }
 
-  /** Off the plan: the phrase playing goes on as the first live one, a sit cut to NOTICE_S at most, and the chase follows it. */
+  /** Off the plan: the phrase playing goes on as the first live one, a sit cut to NOTICE_S at most (cutSit), and the chase follows it. */
   _startChase(f, now) {
     if (f.live !== null) {
       const L = f.live
-      if (L.ph.kind === 'sit') L.ph = { kind: 'sit', dur: Math.min(L.ph.dur, now - L.at + NOTICE_S), at: L.ph.at }
+      L.ph = cutSit(L.ph, now - L.at + NOTICE_S)
       L.queue = null
       L.until = Infinity
       return
     }
-    const ph = f.ph
-    const at = now - f.t
-    const live = ph.kind === 'sit' ? { kind: 'sit', dur: Math.min(ph.dur, f.t + NOTICE_S), at: ph.at } : ph
-    f.live = { ph: live, at, queue: null, until: Infinity }
+    f.live = { ph: cutSit(f.ph, f.t + NOTICE_S), at: now - f.t, queue: null, until: Infinity }
   }
 
-  /** The chase's next phrase after `prev`: after a hop the beat, after a sit a hop at the lure -- swung by up to CHASE.turn and landing on a seat, dry or wet; none of three found, the beat again. Within ORBIT_M of a hand's lure it stays (STAY), within ORBIT_M of a hob on its feet it hops a quarter turn across it. */
+  /** The chase's next phrase after `prev`: after a hop or a swim the beat, after a sit one at the lure -- swung by up to CHASE.turn and landing on a seat, dry or wet; none of three found, the beat again. Within ORBIT_M of a hand's lure it stays (STAY), within ORBIT_M of a hob on its feet it hops a quarter turn across it. */
   _chaseNext(f, prev) {
     const spot = prev.kind === 'sit' ? prev.at : prev.to
     const l = f.lure
@@ -1001,16 +1101,17 @@ export class Frogs {
     if (l.kind === 'mate' && gap < FOLLOW_M) return { kind: 'sit', dur: between(f.rand, STAY.sit), at: spot }
     const near = gap < ORBIT_M
     if (near && l.by !== 'hob') {
-      if (prev.kind === 'hop' || spot.wet || f.rand() >= STAY.bob) return { kind: 'sit', dur: between(f.rand, STAY.sit), at: spot }
+      if (prev.kind !== 'sit' || spot.wet || f.rand() >= STAY.bob) return { kind: 'sit', dur: between(f.rand, STAY.sit), at: spot }
       const to = { ...spot, yaw: bearing(spot, l) }
       return { kind: 'hop', dur: STAY.dur, from: spot, to, rise: STAY.rise * f.size, bout: CHASE, croak: true }
     }
-    if (prev.kind === 'hop') return { kind: 'sit', dur: between(f.rand, CHASE.pause), at: spot }
+    if (prev.kind !== 'sit') return { kind: 'sit', dur: between(f.rand, CHASE.pause), at: spot }
     let heading = bearing(spot, l)
     if (near) heading += (f.rand() < 0.5 ? 1 : -1) * (Math.PI / 2)
     let reach = between(f.rand, l.kind === 'mate' && gap > LURE_M ? LEAP.m : CHASE.m) * f.size
-    // After her, a leap and its beat cover as much ground as she does.
-    if (l === this.me && gap > LURE_M && this.her !== null) reach = Math.max(reach, this.her.pace(0) * (CHASE.dur[0] + CHASE.dur[1] + CHASE.pause[0] + CHASE.pause[1]) / 2)
+    // After her, a leap and its beat cover as much ground as she does, and it leaps off the water too: a swim would lose her.
+    const after = l === this.me && gap > LURE_M && this.her !== null
+    if (after) reach = Math.max(reach, this.her.pace(0) * (CHASE.dur[0] + CHASE.dur[1] + CHASE.pause[0] + CHASE.pause[1]) / 2)
     for (let attempt = 0; attempt < 3; attempt++) {
       const a = heading + (f.rand() - 0.5) * CHASE.turn
       const x = spot.x + Math.cos(a) * reach
@@ -1022,15 +1123,16 @@ export class Frogs {
         continue
       }
       const to = this._spot(f, x, z, s, a)
-      return { kind: 'hop', dur: between(f.rand, CHASE.dur), from: spot, to, rise: reach * HOP_RISE, bout: CHASE }
+      const dur = between(f.rand, CHASE.dur)
+      return after ? { kind: 'hop', dur, from: spot, to, rise: reach * HOP_RISE, bout: CHASE } : this._move(f, spot, to, dur, CHASE)
     }
     return { kind: 'sit', dur: between(f.rand, CHASE.pause), at: spot }
   }
 
-  /** A loose frog's next phrase after `prev` with nothing to chase (WANDER): after a hop a beat, after a sit a hop on, swung off where blocked as the chase is; none of three found, the beat again. */
+  /** A loose frog's next phrase after `prev` with nothing to chase (WANDER): after a hop or a swim a beat, after a sit one on, swung off where blocked as the chase is; none of three found, the beat again. */
   _wanderNext(f, prev) {
     const spot = prev.kind === 'sit' ? prev.at : prev.to
-    if (prev.kind === 'hop') return { kind: 'sit', dur: between(f.rand, spot.wet ? WET_PAUSE_S : f.rand() < WANDER.rest ? SIT_S : WALK.pause), at: spot }
+    if (prev.kind !== 'sit') return { kind: 'sit', dur: between(f.rand, spot.wet ? WET_PAUSE_S : f.rand() < WANDER.rest ? SIT_S : WALK.pause), at: spot }
     const off = bearing({ x: f.homeX, z: f.homeZ }, spot)
     let heading = spot.yaw + (f.rand() * 2 - 1) * WANDER.turn
     heading += Math.atan2(Math.sin(off - heading), Math.cos(off - heading)) * WANDER.away
@@ -1039,14 +1141,14 @@ export class Frogs {
       const x = spot.x + Math.cos(heading) * reach
       const z = spot.z - Math.sin(heading) * reach
       const s = this.seat(x, z, false)
-      if (s !== null) return { kind: 'hop', dur: between(f.rand, WALK.dur), from: spot, to: this._spot(f, x, z, s, heading), rise: reach * HOP_RISE, bout: WALK }
+      if (s !== null) return this._move(f, spot, this._spot(f, x, z, s, heading), between(f.rand, WALK.dur), WALK)
       heading += (f.rand() < 0.5 ? 1 : -1) * (Math.PI / 4 + f.rand() * Math.PI / 2)
     }
     return { kind: 'sit', dur: between(f.rand, WALK.pause), at: spot }
   }
 
   /**
-   * The lure lost: the phrase playing finishes (a sit ends now), and from
+   * The lure lost: the phrase playing finishes (a sit ends now, a croak once called), and from
    * where it ends a bout is laid to the post of the first segment turn at
    * least REJOIN_MIN_S past that, the frog sitting there until the turn puts
    * it on its plan. No bout to be laid, it sits where it is until the turn.
@@ -1054,7 +1156,7 @@ export class Frogs {
    */
   _startRejoin(f, now) {
     const L = f.live
-    if (L.ph.kind === 'sit') L.ph = { kind: 'sit', dur: now - L.at, at: L.ph.at }
+    L.ph = cutSit(L.ph, now - L.at)
     const end = L.ph.kind === 'sit' ? L.ph.at : L.ph.to
     if (f.tile === null) Object.assign(L, { queue: [], until: Infinity })
     else Object.assign(L, this._rejoin(f, end, L.at + L.ph.dur))
@@ -1122,17 +1224,15 @@ export class Frogs {
       const s = this.seat(cl.x, cl.z)
       const spot = s === null || s.wet ? here : this._spot(f, cl.x, cl.z, s, Math.hypot(cl.x - here.x, cl.z - here.z) < 1e-3 ? here.yaw : bearing(here, cl))
       const stay = { kind: 'sit', dur: Infinity, at: spot }
-      const ph = f.ph.kind === 'sit' ? { kind: 'sit', dur: f.t, at: here } : f.ph
       const queue = spot === here ? [stay] : [{ kind: 'hop', dur: FREEZE_HOP_S, from: here, to: spot, rise: Math.hypot(spot.x - here.x, spot.z - here.z) * HOP_RISE, bout: CHASE }, stay]
-      f.live = { ph, at: now - f.t, queue, until: Infinity }
+      f.live = { ph: cutSit(f.ph, f.t), at: now - f.t, queue, until: Infinity }
     } else if (cl.phase === 'held') {
-      // Dangling from the fist by its back, nose up and belly out.
+      // Dangling from the fist by its back, nose up and belly out, its legs flailing (_draw).
       f.state = 'held'
       f.x = cl.x; f.y = cl.y - f.size * 0.6; f.z = cl.z
       f.yaw = cl.heading
       _nrm.set(-Math.cos(cl.heading), 0.45, Math.sin(cl.heading)).normalize()
       f.nx = _nrm.x; f.ny = _nrm.y; f.nz = _nrm.z
-      f.u = 0.5
       f.wet = false
     } else if (cl.phase === 'thrown' && f.caught !== 'thrown') {
       this._throw(f, cl, now)
@@ -1187,6 +1287,23 @@ export class Frogs {
       this._unloose(f)
     }
     return rec
+  }
+
+  /** A held frog's instanced attributes this frame, for hands.js: the CPU row, and the held clip, each frog on its own phase. */
+  drawn(name, rec) {
+    if (name === 'aHue') return rec.attrs.aHue
+    if (name === 'aRow' || name === 'aBreath') return [0]
+    if (name !== 'aAnim') throw new Error(`Frogs.drawn: no ${name}`)
+    if (this.anim === null) throw new Error('Frogs.drawn: held before its animation landed')
+    // Any number of its own does for a phase.
+    this._flail(performance.now() / 1000 + rec.size * 97 + rec.attrs.aHue[0] * 31, _anim, 0)
+    return _anim
+  }
+
+  /** The held clip `t` seconds in, as an `aAnim` at `out[o..o+3]`. */
+  _flail(t, out, o) {
+    const s = this.anim.held.seconds
+    writeAnim(this.anim.held, (((t % s) + s) % s) / s, 1, out, o)
   }
 
   /** A peer took the bed frog whose home is (x, z): taken here too, drawn or not. True when a resident bed has it. For hands-net.js. */
@@ -1378,9 +1495,13 @@ export class Frogs {
     this.owed.push([t.key, 'fg', null, mine === '' ? [] : mine.slice(0, -1).split(',').map(Number)])
   }
 
-  /** A pet frog's croak at being petted, higher than a hop's. */
+  /** A pet frog's croak at being petted, higher than a hop's: its throat works if it is sitting, and _heard tells the ear; in the middle of a hop it is only heard. */
   _croak(f) {
-    this.calls.push({ sound: Math.random() < 0.5 ? 'croak1' : 'croak2', rule: 'frogCroak', x: f.x, y: f.y, z: f.z, rate: 1.1 + 0.2 * Math.random() })
+    const call = { sound: Math.random() < 0.5 ? 'croak1' : 'croak2', rule: 'frogCroak', rate: 1.1 + 0.2 * Math.random() }
+    if (f.live.ph.kind === 'sit') {
+      f.live.ph = { kind: 'sit', dur: CROAK_S[call.sound] / call.rate, at: f.live.ph.at, call }
+      f.live.at = this.now
+    } else this.calls.push({ ...call, x: f.x, y: f.y, z: f.z })
   }
 
   /** This frame's strokes: each of `petters` ({ id, x, y, z }) within a pet frog of hers strokes it, measured against it; a stroke long enough pets it, unless it was petted inside PET.coolS. */
@@ -1409,10 +1530,11 @@ export class Frogs {
     return into
   }
 
-  /** What frog `f` did going from phrase `prev` to the one it is posed on: a hop begun, or a hop off dry ground that came down in the water. */
+  /** What frog `f` did going from phrase `prev` to the one it is posed on: a hop or a croak begun, or a hop off dry ground that came down in the water. */
   _heard(f, prev, hx, hy, hz) {
     if (prev === null || f.ph === prev || Math.hypot(f.x - hx, f.y - hy, f.z - hz) > HEAR_M) return
     if (prev.kind === 'hop' && prev.to.wet && !prev.from.wet) this.calls.push({ sound: 'splash', rule: 'splash', x: prev.to.x, y: prev.to.level, z: prev.to.z })
+    if (f.ph.call !== undefined) this.calls.push({ ...f.ph.call, x: f.x, y: f.y, z: f.z })
     if (f.ph.kind === 'hop') this.calls.push(f.ph.croak ? { sound: Math.random() < 0.5 ? 'croak1' : 'croak2', rule: 'frogCroak', x: f.x, y: f.y, z: f.z } : { sound: 'frogBoing', rule: 'frogHop', x: f.x, y: f.y, z: f.z })
   }
 
@@ -1442,7 +1564,7 @@ export class Frogs {
         sy = 1 + s
         sx = sz = 1 + s * 0.4
       }
-    }
+    } else if (f.state === 'swim') lift = BOB_AMP * swimBob(f.u) * Math.sin(bob + f.breath)
     // The rung its apparent size calls for; past the ladder's foot it is not drawn, and on the card rung a frog this layer poses is LOD2 (only the sweep writes cards).
     f.lod = frogTier(f.size, Math.hypot(f.x - hx, f.y - hy, f.z - hz), f.lod)
     if (f.lod === RUNGS) return
@@ -1463,8 +1585,11 @@ export class Frogs {
     this.hues[t].array[w] = f.hue
     if (this.anim === null) return
     const anim = this.animAttrs[t].array
-    if (f.state === 'sit') writeAnim(this.anim.idle, (this.uIdle.value + f.breath / (2 * Math.PI)) % 1, idleWeight(f.t, f.ph.dur), anim, w * 4)
-    else writeAnim(this.anim.hop, f.u, hopWeight(f.u), anim, w * 4)
+    if (f.state === 'held') this._flail(this.now + f.breath, anim, w * 4)
+    else if (f.state === 'hop') writeAnim(this.anim.hop, f.u, 1, anim, w * 4)
+    else if (f.state === 'swim') writeAnim(this.anim.swim, (f.u * f.ph.kicks) % 1, 1, anim, w * 4)
+    else if (f.ph.call !== undefined) writeAnim(this.anim.croak, f.t / f.ph.dur, 1, anim, w * 4)
+    else writeAnim(this.anim.idle, (this.uIdle.value + f.breath / (2 * Math.PI)) % 1, idleWeight(f.t, f.ph.dur), anim, w * 4)
   }
 
   // --- the GPU ----------------------------------------------------------------
@@ -1477,14 +1602,14 @@ export class Frogs {
     this._pose(f, ph, e - ph.start)
   }
 
-  /** `f`'s segment laid into its row of the table: each phrase at its spot, a hop running on to the spot of the phrase after it. */
+  /** `f`'s segment laid into its row of the table: each phrase at its spot, a hop or a swim running on to the spot of the phrase after it. */
   _layRow(f) {
     const phrases = f.seg.phrases
     const out = phrases.map((ph, i) => {
-      const hop = ph.kind === 'hop'
-      if (hop && i === phrases.length - 1) throw new Error(`Frogs: segment of ${f.key} ends in a hop`)
-      const at = hop ? ph.from : ph.at
-      return { kind: hop ? HOP : at.wet ? SIT_WET : SIT, start: ph.start, dur: ph.dur, apex: hop ? ph.rise : 0, yaw: at.yaw, a: at, b: null }
+      const row = { start: ph.start, dur: ph.dur, b: null }
+      if (ph.kind === 'sit') return { ...row, kind: ph.at.wet ? SIT_WET : SIT, apex: ph.call === undefined ? 0 : 1, yaw: ph.at.yaw, a: ph.at }
+      if (i === phrases.length - 1) throw new Error(`Frogs: segment of ${f.key} ends in a ${ph.kind}`)
+      return { ...row, kind: ph.kind === 'swim' ? SWIM : HOP, apex: ph.kind === 'swim' ? ph.kicks : ph.rise, yaw: ph.from.yaw, a: ph.from }
     })
     this.table.write(f.id + 1, f.seg.start, f.size / this.span, out)
     f.rowSeg = f.seg
@@ -1498,7 +1623,7 @@ export class Frogs {
   }
 
   /**
-   * Every frog on its plan whose phrase or segment has turned: the next segment planned and its row laid, the hop it began (or the splash it made) told to the ear. `all`: the clock went back, so every one is due.
+   * Every frog on its plan whose phrase or segment has turned: the next segment planned and its row laid, the hop or croak it began (or the splash it made) told to the ear. `all`: the clock went back, so every one is due.
    */
   _wake(now, all, hx, hy, hz) {
     let next = Infinity
@@ -1684,7 +1809,14 @@ export class Frogs {
     let nx = d[q + 12], ny = d[q + 13], nz = d[q + 14]
     let sx = 1, sy = 1, sz = 1
     const breath = this.uPhase.value.x + this.breathAttrs[k].array[i]
-    if (kind === HOP) {
+    if (kind === SWIM) {
+      const u = Math.min(1, Math.max(0, (e - d[q]) / d[q + 1]))
+      const n = d[q + 3], kick = u * n, s = swum(kick, n)
+      const tx = d[q + 20], tz = d[q + 22]
+      yaw = swimYaw(kick, n, yaw, bearing({ x, z }, { x: tx, z: tz }), d[q + 23])
+      x += (tx - x) * s; z += (tz - z) * s
+      y += (d[q + 21] - y) * s + BOB_AMP * swimBob(u) * Math.sin(this.uPhase.value.y + this.breathAttrs[k].array[i])
+    } else if (kind === HOP) {
       const dur = d[q + 1]
       const u = dur > 0 ? Math.min(1, Math.max(0, (e - d[q]) / dur)) : 1
       const tx = d[q + 20], ty = d[q + 21], tz = d[q + 22], tyaw = d[q + 23]

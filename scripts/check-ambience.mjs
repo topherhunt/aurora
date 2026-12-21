@@ -11,7 +11,7 @@
 // filter, sends and late start -- as nodes that record their connections. The
 // SENSE (sense.js) runs against a synthetic
 // world -- flat ground, a straight river, a lake, a snowy end, a boulder, a
-// forest patch, a few frogs -- to see it name each of them and point the right
+// forest patch -- to see it name each of them and point the right
 // way at the shores. The RULES (ambience.js) run against a fake engine and a
 // scripted sense, driven for simulated minutes, so every cadence and every gate
 // in the spec is a count: raptors only above the snow or by a cliff, an owl only
@@ -33,7 +33,7 @@ import {
   LIMIT,
 } from '../src/v2/audio/sound-engine.js'
 import { Voices } from '../src/v2/audio/voices.js'
-import { WorldSense, SENSE_HZ, SHORE_REACH, FROG_REACH } from '../src/v2/audio/sense.js'
+import { WorldSense, SENSE_HZ, SHORE_REACH } from '../src/v2/audio/sense.js'
 import { Ambience, SOUNDS, RULES, RATE, FOOTFALLS, HEARD_FEET, WINGBEATS } from '../src/v2/audio/ambience.js'
 import { SLEET_BAND_M } from '../src/v2/render/precip.js'
 import { mulberry32 } from '../src/sim/mathx.js'
@@ -484,10 +484,9 @@ const rocks = {
   blockTopAt: (x, z) => (inRock(x, z) ? ROCK.top : -Infinity),
   looseCountIn: (x0, z0, x1, z1) => (x0 < ROCK.x && ROCK.x < x1 && z0 < ROCK.z && ROCK.z < z1 ? 40 : 0),
 }
-const frogs = { batch: { visible: true }, tiles: new Map([[0, { frogs: [{ x: 5, y: GROUND, z: 0 }, { x: 8, y: GROUND, z: 2 }, { x: 40, y: GROUND, z: 0 }] }]]) }
 const biome = { coverAt: (x) => (x > FOREST.x0 && x < FOREST.x1 ? 1 : 0) }
 {
-  const sense = new WorldSense({ field, water, rocks, frogs, biome })
+  const sense = new WorldSense({ field, water, rocks, biome })
   const s = WorldSense.blank()
   sense.sample(-40, GROUND + 1.6, 0, s)
   check(s.forest > 0.95, 'deep in the wood the forest reads near 1', s.forest.toFixed(3))
@@ -506,12 +505,6 @@ const biome = { coverAt: (x) => (x > FOREST.x0 && x < FOREST.x1 ? 1 : 0) }
   sense.sample(RIVER_X + 8, GROUND + 1.6, 0, s)
   check(Math.abs(s.riverShore - 5) < 1e-6, '8 m from a 3 m half-width river is 5 m from its shore', s.riverShore.toFixed(2))
   check(s.riverDirX < -0.99 && Math.abs(s.riverDirZ) < 1e-6, 'the river bearing points at the river', `${s.riverDirX.toFixed(2)}, ${s.riverDirZ.toFixed(2)}`)
-  check(s.frogCount === 2, `two of three frogs are within ${FROG_REACH} m`, `${s.frogCount}`)
-  check(s.frogs[0] === 5 && s.frogs[3] === 8, 'the frog positions come through')
-  frogs.batch.visible = false
-  sense.sample(RIVER_X + 8, GROUND + 1.6, 0, s)
-  check(s.frogCount === 0, 'a hidden frog layer croaks from nowhere', `${s.frogCount}`)
-  frogs.batch.visible = true
   sense.sample(RIVER_X + 40, GROUND + 1.6, 0, s)
   check(s.riverShore === SHORE_REACH && s.riverDirX === 0, 'far from the river the shore reads the reach, no bearing')
   check(s.lakeShore === SHORE_REACH && s.lakeLevel === -Infinity, 'far from the lake the shore reads the reach, no level')
@@ -1401,20 +1394,18 @@ for (const rule of ['voice', 'villagerVoice']) {
   check(threw === 2, 'a dragon layer without bodies(), or a flight with no cycle, throws')
 }
 {
-  // Frogs croak within reach, fading with distance, from where they sit.
+  // A frog's croak, as frogs.js voices it: from where it sits, fading linearly to nothing at the reach.
   const engine = fakeEngine(), sense = scripted()
   sense.s.aboveSnow = -200
-  sense.s.frogCount = 2
-  sense.s.frogs.set([2, GROUND, 0, 0, GROUND, 8])
-  run(new Ambience({ engine, sense, rand: mulberry32(9) }), 120, {})
-  const croaks = engine.plays.filter((p) => p.name === 'croak1' || p.name === 'croak2')
-  check(RULES.frog.every === 16 && croaks.length >= 7 && croaks.length <= 25, 'two frogs croak about every 16 s each', `${croaks.length} in 120 s`)
-  const nearC = croaks.filter((p) => p.at.x === 2), farC = croaks.filter((p) => p.at.z === 8)
-  check(nearC.length > 0 && farC.length > 0 && nearC.every((p) => p.at.z === 0), 'each croak comes from its frog')
-  const d2 = Math.hypot(2, 1.6), d8 = Math.hypot(8, 1.6)
-  check(nearC.every((p) => within(p.gain, RULES.frog.gain[0] * (1 - d2 / FROG_REACH), RULES.frog.gain[1] * (1 - d2 / FROG_REACH))), 'the near frog is faded for its distance')
-  check(farC.every((p) => within(p.gain, RULES.frog.gain[0] * (1 - d8 / FROG_REACH), RULES.frog.gain[1] * (1 - d8 / FROG_REACH))), 'the far frog is faded more')
-  check(new Set(croaks.map((p) => p.name)).size === 2, 'both croak clips are used')
+  const croak = (z) => ({ sound: 'croak1', rule: 'frog', x: 0, y: GROUND, z })
+  const layer = { voices(into) { into.push(croak(2), croak(8), croak(RULES.frog.reach)); return into } }
+  run(new Ambience({ engine, sense, rand: mulberry32(9), voiced: [{ layer, rule: 'frogHop' }] }), 2, {})
+  const from = (z) => engine.plays.filter((p) => p.name === 'croak1' && p.at.z === z)
+  for (const z of [2, 8]) {
+    const fade = 1 - Math.hypot(z, 1.6) / RULES.frog.reach
+    check(from(z).length > 0 && from(z).every((p) => within(p.gain, RULES.frog.gain[0] * fade, RULES.frog.gain[1] * fade)), `a frog's croak ${z} m off is faded for its distance`, `${from(z).length} croaks`)
+  }
+  check(from(RULES.frog.reach).length === 0, `and past ${RULES.frog.reach} m is not heard`)
 }
 {
   // Rockslides: in the talus, and underfoot on a boulder.
@@ -1542,8 +1533,6 @@ for (const rule of ['voice', 'villagerVoice']) {
   const engine = fakeEngine(), sense = scripted()
   sense.s.aboveSnow = -200
   sense.s.forest = 0.9
-  sense.s.frogCount = 1
-  sense.s.frogs.set([1, GROUND, 0])
   sense.s.lakeShore = -2
   sense.s.boulders = 40
   const amb = new Ambience({ engine, sense, rand: mulberry32(14) })
@@ -1610,8 +1599,6 @@ for (const rule of ['voice', 'villagerVoice']) {
   const engine = fakeEngine(), sense = scripted()
   sense.s.aboveSnow = -200
   sense.s.forest = 0.9
-  sense.s.frogCount = 1
-  sense.s.frogs.set([1, GROUND, 0])
   sense.s.lakeShore = 2
   sense.s.lakeLevel = GROUND
   sense.s.boulders = 40

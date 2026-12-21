@@ -1,6 +1,6 @@
 // ---------------------------------------------------------------------------
 // WorldSense: what the ambience needs to know about where she is, read off the
-// world's own oracles (V2Height, WaterSurfaces, Rocks, Frogs, BiomeField) and
+// world's own oracles (V2Height, WaterSurfaces, Rocks, BiomeField) and
 // nothing else -- no three, no scene graph, so a gate can run it on fakes.
 //
 // Everything here is answered at the SENSE_HZ cadence, not per frame: a sample
@@ -13,11 +13,9 @@ import { BIOME, treelineKeep } from '../layers/forest.js'
 
 export const SENSE_HZ = 4
 
-// How far the ambience listens for a shore, a frog, a boulder field. The wave
+// How far the ambience listens for a shore, a boulder field. The wave
 // rule's 20 m gets a margin so a fade can finish before the rule switches off.
 export const SHORE_REACH = 22
-export const FROG_REACH = 10
-export const FROG_CAP = 16
 // Half-side of the box looseCountIn counts around her, and the ring the cliff
 // probe samples on.
 export const BOULDER_HALF = 20
@@ -37,14 +35,13 @@ const SHORE_STEP = 1.5
 const SENSE_CELL = 4
 
 export class WorldSense {
-  constructor({ field, water, rocks, frogs, biome }) {
-    for (const [k, v] of Object.entries({ field, water, rocks, frogs, biome })) {
+  constructor({ field, water, rocks, biome }) {
+    for (const [k, v] of Object.entries({ field, water, rocks, biome })) {
       if (!v) throw new Error(`WorldSense: missing ${k}`)
     }
     this.field = field
     this.water = water
     this.rocks = rocks
-    this.frogs = frogs
     this.biome = biome
     this._scatter = { h: 0, tan: 0 }
   }
@@ -62,8 +59,6 @@ export class WorldSense {
       // -Infinity when there is none.
       lakeShore: SHORE_REACH, lakeDirX: 0, lakeDirZ: 0, lakeLevel: -Infinity,
       riverShore: SHORE_REACH, riverDirX: 0, riverDirZ: 0,
-      // World positions of the frogs within FROG_REACH, flat, three per frog.
-      frogs: new Float32Array(FROG_CAP * 3), frogCount: 0,
       boulders: 0,
     }
   }
@@ -94,7 +89,6 @@ export class WorldSense {
       out.riverDirX = out.riverDirZ = 0
     }
 
-    out.frogCount = this.frogsNear(hx, hy, hz, out.frogs)
     out.boulders = this.rocks.looseCountIn(hx - BOULDER_HALF, hz - BOULDER_HALF, hx + BOULDER_HALF, hz + BOULDER_HALF)
     return out
   }
@@ -180,24 +174,5 @@ export class WorldSense {
     }
     out[key + 'DirX'] = -gx / len
     out[key + 'DirZ'] = -gz / len
-  }
-
-  /** Positions of the frogs within FROG_REACH of the head into `into` (xyz triples), nearest-first not guaranteed; returns the count. */
-  frogsNear(hx, hy, hz, into) {
-    // A frog the panel has hidden is frozen where it sat, and does not croak from there.
-    if (!this.frogs.batch.visible) return 0
-    let n = 0
-    const r2 = FROG_REACH * FROG_REACH
-    for (const tile of this.frogs.tiles.values()) {
-      for (const f of tile.frogs) {
-        const dx = f.x - hx, dy = f.y - hy, dz = f.z - hz
-        if (dx * dx + dy * dy + dz * dz > r2) continue
-        into[n * 3] = f.x
-        into[n * 3 + 1] = f.y
-        into[n * 3 + 2] = f.z
-        if (++n >= FROG_CAP) return n
-      }
-    }
-    return n
   }
 }

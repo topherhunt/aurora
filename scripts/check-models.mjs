@@ -1,6 +1,6 @@
 // Headless check of the dev-only model viewer (/models): every model is in a batch; then on its own dev server and Chrome, the list draws a
 // still for every model, the filters narrow it, a creature opens with a cell per clip and its tiers, far card and original, the spider's
-// tiers draw one at a time, a static prop opens as one view, a people mesh and the wreath offer their skins and the child follows the people, and Back returns to the list where it was. Fails on console errors. Set SHOT_DIR to also save a screenshot of each view.
+// tiers draw one at a time, the frog's and the crab's baked clips play at every tier, a static prop opens as one view, a people mesh and the wreath offer their skins and the child follows the people, and Back returns to the list where it was. Fails on console errors. Set SHOT_DIR to also save a screenshot of each view.
 //
 //   node scripts/check-models.mjs
 
@@ -185,6 +185,20 @@ try {
   check(spiderStats.startsWith(`LOD0: ${spiderL0} triangles`), `the spider's LOD0 draws its own ${spiderL0} triangles, not every tier stacked`, spiderStats)
   check(await count('.qa-clips-note') === 1, 'the spider says the game never plays its clips')
   await shot('models-spider.png')
+
+  // Clips baked in an -anim.bin and played by the game's shader: a cell each, drawn and moving, at every tier.
+  for (const m of index.filter((x) => x.baked)) {
+    await ev(`location.hash = ${JSON.stringify(m.id)}`)
+    for (const key of ['LOD0', ...m.rungs.map((r) => `LOD${r.n}`)]) {
+      if (key !== 'LOD0') await ev(`document.querySelector('.qa-lod-${key}').click()`)
+      await until(`${m.id} at ${key}`, async () => (await ev('window.__models.mode')) === key && (await count('.qa-clip')) === m.clips.length && (await ev(`document.querySelector('.qa-stats').textContent.startsWith('${key}:')`)))
+      const poses = () => ev(`window.__models.detailViews.map((v) => v.body.baked.at.toArray().join())`)
+      const first = await poses(), moved = new Set()
+      await until(`every clip of ${m.id} moving at ${key}`, async () => { (await poses()).forEach((p, i) => { if (p !== first[i]) moved.add(i) }); return moved.size === m.clips.length })
+      check(await ev(`[...document.querySelectorAll('#clips .label')].map((e) => e.textContent).sort().join(',')`) === [...m.clips].sort().join(','), `${m.id} plays each of its ${m.clips.length} baked clips in a cell of its own at ${key}`)
+      if (key === 'LOD0') await shot(`models-${m.id}.png`)
+    }
+  }
 
   // A pool of clips: one cell that plays them in turn, opened by a click into a page of each.
   await ev(`location.hash = 'azure-dragon'`)

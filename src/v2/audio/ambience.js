@@ -47,7 +47,7 @@
 
 import { clamp, smoothstep } from '../../sim/mathx.js'
 import { Score, CHAPTER_S } from '../../sim/score.js'
-import { WorldSense, SENSE_HZ, SHORE_REACH, FROG_REACH } from './sense.js'
+import { WorldSense, SENSE_HZ, SHORE_REACH } from './sense.js'
 
 /** Every clip the ambience uses, by the name the rules call it. Paths are public/-relative like every other asset. */
 export const SOUNDS = {
@@ -191,7 +191,6 @@ const LAKE_STILL_S = 5
 const LAKE_MOVED_M = 0.5
 const RAPTORS = ['crow', 'eagle', 'hawk']
 const SONGBIRDS = ['songbird1', 'songbird2', 'songbird3', 'songbird4', 'songbird5', 'songbird6']
-const CROAKS = ['croak1', 'croak2']
 const ROCKSLIDES = ['rockslide1', 'rockslide2']
 const CAMPFIRES = ['campfire1', 'campfire2', 'campfire3', 'campfire4']
 const CAVE_TAKES = ['cave1', 'cave2', 'cave3']
@@ -305,8 +304,8 @@ export const RULES = {
   alarm: { reach: 25, near: 4, edge: 8, level: 0.25, gain: [0.7, 1.0] },
   // A villager's door as it goes in or comes out, heard farther than its voice. The clip is mastered 23 dB hotter than the chatter, which is why the level is low.
   door: { reach: 30, near: 2, edge: 15, level: 0.3, gain: [0.8, 1.0], air: 3 },
-  // Each frog within reach croaks on average once per `every` seconds; the croak fades linearly to nothing at FROG_REACH.
-  frog: { every: 16, gain: [0.4, 1.0] },
+  // A frog's croak from the banks (frogs.js CROAK_P), fading linearly from where it sits to nothing at the reach.
+  frog: { reach: 10, near: 10, edge: 10, level: 1, gain: [0.4, 1.0] },
   // A frog's hop (frogs.js voices()), heard only within arm's reach or so and quietly: the clip is mastered 8 dB hotter than the chatter.
   frogHop: { reach: 3, near: 1, edge: 1.5, level: 0.15, gain: [0.7, 1.0] },
   // A frog staying at the bug in her hand croaks as it hops in place (frogs.js STAY), as loud as a croak from the banks.
@@ -661,7 +660,6 @@ export class Ambience {
     this._feet(dt, head, s, speed, afoot)
     this._herds(dt, head)
     this._dragons(dt, head, now)
-    this._frogs(dt, head, s)
     if (!hushed) this._grasshoppers(dt, head)
     this._voices(head)
     this._rocks(dt, head, s)
@@ -1083,19 +1081,6 @@ export class Ambience {
       const level = Math.min(S.max, S.level * (c.size / S.size)) * (S.near / Math.max(S.near, d))
       const rate = Math.pow(S.size / c.size, S.deep)
       this.fire('swoosh', { rate: rate * this.rate(), gain: level * this.between(...S.gain), at: { x: c.x, y: c.y, z: c.z }, bus: 'water' })
-    }
-  }
-
-  _frogs(dt, head, s) {
-    const G = RULES.frog
-    const p = dt / G.every
-    for (let i = 0; i < s.frogCount; i++) {
-      if (this.rand() >= p) continue
-      const x = s.frogs[i * 3], y = s.frogs[i * 3 + 1], z = s.frogs[i * 3 + 2]
-      const d = Math.hypot(x - head.x, y - head.y, z - head.z)
-      const fade = clamp(1 - d / FROG_REACH, 0, 1)
-      if (fade <= 0) continue
-      this.fire(this.pick(CROAKS), { rate: this.rate(), gain: this.between(...G.gain) * fade, at: { x, y, z } })
     }
   }
 

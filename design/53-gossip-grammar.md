@@ -97,7 +97,3 @@ What the misses taught, now rules for writing the conversations:
 Pieces are cut out of whole sentences said at normal speed (`tools/voice/gossip.mjs`; `align.py` finds the word edges), so each keeps the running speech around it. The game trims the silence off both ends and overlaps them by 15 ms (`src/v2/audio/stitch.js`). Pieces recorded alone, or from slow speech, sound dragged. A "..." in the script makes the voice drag its words.
 
 **To add a word:** put it in `gossip.js`, give `gossip.mjs` a sentence that holds it, and run `node tools/voice/gossip.mjs --yes`. Only new sentences are paid for. The whole set cost about $0.75.
-
-## To decide
-
-**How much wit to give up?** Shared clips can't carry lines like "He sat straighter than anyone at the fire". A few favourites could be recorded whole, one clip each.

@@ -1,0 +1,17 @@
+{
+  "note": "One hop, over its flight (the game carries the body): the hind legs drive straight out behind, trail with the arms swept back, and fold as the arms reach down for the landing.",
+  "seconds": 0.6, "fps": 40, "loop": false,
+  "shapes": {
+    "push": [[-132, 0, 0], [30, 0, 0], [-95, 0, 0]],
+    "straight": [[-158, 0, 4], [8, 0, 4], [-172, 0, 4]],
+    "draw": [[-70, 4, 6], [18, 0, 0], [-70, 0, 0]],
+    "swept": [[-62, 8, 0], [-75, 0, 0], [-95, 0, 0]],
+    "reach": [[42, 0, 0], [12, 0, 0], [-6, 0, 0]]
+  },
+  "tracks": {
+    "hind": [[0, "rest"], [0.12, "push"], [0.27, "straight"], [0.52, "straight"], [0.76, "draw"], [0.95, "rest"], [1, "rest"]],
+    "front": [[0, "rest"], [0.22, "swept"], [0.45, "swept"], [0.78, "reach"], [1, "rest"]],
+    "pitch": [[0, 0], [0.16, 16], [0.4, 8], [0.75, -14], [1, 0]],
+    "head.pitch": [[0, 0], [0.16, -8], [0.75, 12], [1, 0]]
+  }
+}

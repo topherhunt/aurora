@@ -1,42 +1,44 @@
 // ---------------------------------------------------------------------------
 // The frog's skinned animation, played from a texture (tools/creatures/
-// ship-frog.mjs bakes it from the bogpip rig). A frame of a clip is one texture
+// ship-frog.mjs bakes it from anim/clips/frog/). A frame of a clip is one texture
 // row holding every bone's 3x4 skin matrix; the vertex shader blends its four
 // bones' rows from the two frames around the instance's clip time and moves the
 // vertex and its normal by the sum. One draw call per tier serves every frog.
 //
 // Per instance `frogAnim` = (row of frame A, row of frame B, blend of B over A,
-// weight of the pose over the bind pose). A hop plays the hop clip across its
-// flight and fades in from the bind pose and out to it over HOP_FADE of it at
-// either end; a sit plays the idle loop, faded over IDLE_FADE_S at either end
-// of the sit. The idle sits within a few percent of the bind pose, so the hand-
-// offs between the two are near-seamless. A frog on its plan has `frogAnim`
-// built in the vertex shader (frogs.js); one the CPU draws, and a held copy
-// (all zeros: the bind pose), reads it from `aAnim`.
+// weight of the pose over the bind pose). A croak, a hop and a swim's kick each
+// begin and end on the bind pose, so their clips play at full weight across the
+// call, the flight and the kick; a sit plays the idle loop, faded over
+// IDLE_FADE_S at either end. A frog on its plan has `frogAnim` built in the
+// vertex shader (frogs.js); one the CPU draws, and one held (the held loop:
+// its legs flailing at nothing), reads it from `aAnim`.
 // ---------------------------------------------------------------------------
 
 import THREE from '../../three-instance.js'
 
 export const FROG_ANIM_URL = 'creatures/bogpip-anim.bin'
-/** The fraction of a hop's flight its pose fades in over, and out over. */
-export const HOP_FADE = 0.2
+/** The clips the file holds; those the shader plays itself come first, in uFrogClips's order. */
+export const FROG_CLIPS = ['idle', 'croak', 'hop', 'swim', 'held']
+export const SHADER_CLIPS = 4
 /** Seconds a sit's idle fades in over, and out over. */
 export const IDLE_FADE_S = 0.15
 
-/** Parse the baked file (ship-frog.mjs): `{ bones, rows, idle, hop, texture }`, each clip `{ base, frames, seconds }` over `frames + 1` rows, its last the same pose as its first. */
+/** Parse the baked file (ship-frog.mjs): `{ bones, rows, texture }` and FROG_CLIPS by name, each `{ base, frames, seconds }` over `frames + 1` rows, its last the same pose as its first. */
 export function parseFrogAnim(buffer) {
   const hl = new DataView(buffer).getUint32(0, true)
   const header = JSON.parse(new TextDecoder().decode(new Uint8Array(buffer, 4, hl)))
   const data = new Uint16Array(buffer.slice(4 + hl))
   if (data.length !== header.rows * header.bones * 12) throw new Error(`frog-anim: ${data.length} halves for ${header.rows} rows of ${header.bones} bones`)
-  const idle = header.clips.find((c) => c.name === 'idle')
-  const hop = header.clips.find((c) => c.name === 'hop')
-  if (!idle || !hop) throw new Error('frog-anim: the file needs an idle and a hop')
+  const clips = Object.fromEntries(FROG_CLIPS.map((name) => {
+    const clip = header.clips.find((c) => c.name === name)
+    if (!clip) throw new Error(`frog-anim: the file has no ${name}`)
+    return [name, clip]
+  }))
   const texture = new THREE.DataTexture(data, header.bones * 3, header.rows, THREE.RGBAFormat, THREE.HalfFloatType)
   texture.minFilter = texture.magFilter = THREE.NearestFilter
   texture.generateMipmaps = false
   texture.needsUpdate = true
-  return { bones: header.bones, rows: header.rows, idle, hop, data, texture }
+  return { bones: header.bones, rows: header.rows, ...clips, data, texture }
 }
 
 export async function loadFrogAnim(url = FROG_ANIM_URL) {
@@ -58,35 +60,33 @@ export function writeAnim(clip, u, w, out, o) {
   out[o + 3] = w
 }
 
-/** A hop's pose weight at `u` of its flight. */
-export const hopWeight = (u) => smooth(clamp01(Math.min(u, 1 - u) / HOP_FADE))
 /** A sit's idle weight `e` seconds into it, of `dur` (an endless or zero-length one fades in only). */
 export const idleWeight = (e, dur) => smooth(clamp01(Math.min(e, dur > 0 && dur < Infinity ? dur - e : Infinity) / IDLE_FADE_S))
 
 /**
- * The GLSL. uFrogClips = idle base, idle frames, hop base, hop frames; uFrogIdle the room's clock in idle loops,
- * folded to [0, 1). frogIdle and frogHop build `frogAnim` for MOTION_GLSL; `turn` is the frog's own offset in turns.
+ * The GLSL. uFrogClips = (base, frames) of each of FROG_CLIPS's first SHADER_CLIPS; uFrogIdle the room's clock in idle
+ * loops, folded to [0, 1). frogIdle, frogCroak, frogHop and frogKick build `frogAnim` for MOTION_GLSL; `turn` is the frog's own offset in turns.
  */
 export const FROG_ANIM_PARS = /* glsl */ `
 attribute vec4 skinIndex;
 attribute vec4 skinWeight;
 attribute vec4 aAnim;
 uniform highp sampler2D uFrogAnim;
-uniform vec4 uFrogClips;
+uniform vec2 uFrogClips[ ${SHADER_CLIPS} ];
 uniform float uFrogIdle;
 vec4 frogAnim = vec4( 0.0 );
 float frogFade( float x ) { x = clamp( x, 0.0, 1.0 ); return x * x * ( 3.0 - 2.0 * x ); }
-vec4 frogClip( float base, float frames, float u, float w ) {
-  float f = clamp( u, 0.0, 1.0 ) * frames;
-  float r = min( floor( f ), frames - 1.0 );
-  return vec4( base + r, base + r + 1.0, f - r, w );
+vec4 frogClip( vec2 clip, float u, float w ) {
+  float f = clamp( u, 0.0, 1.0 ) * clip.y;
+  float r = min( floor( f ), clip.y - 1.0 );
+  return vec4( clip.x + r, clip.x + r + 1.0, f - r, w );
 }
 vec4 frogIdle( float turn, float e, float dur ) {
-  return frogClip( uFrogClips.x, uFrogClips.y, fract( uFrogIdle + turn ), frogFade( min( e, dur - e ) / ${IDLE_FADE_S.toFixed(4)} ) );
+  return frogClip( uFrogClips[ 0 ], fract( uFrogIdle + turn ), frogFade( min( e, dur - e ) / ${IDLE_FADE_S.toFixed(4)} ) );
 }
-vec4 frogHop( float u ) {
-  return frogClip( uFrogClips.z, uFrogClips.w, u, frogFade( min( u, 1.0 - u ) / ${HOP_FADE.toFixed(4)} ) );
-}
+vec4 frogCroak( float u ) { return frogClip( uFrogClips[ 1 ], u, 1.0 ); }
+vec4 frogHop( float u ) { return frogClip( uFrogClips[ 2 ], u, 1.0 ); }
+vec4 frogKick( float u ) { return frogClip( uFrogClips[ 3 ], u, 1.0 ); }
 vec4 frogRows( int a, int b, int x ) {
   return mix( texelFetch( uFrogAnim, ivec2( x, a ), 0 ), texelFetch( uFrogAnim, ivec2( x, b ), 0 ), frogAnim.z );
 }

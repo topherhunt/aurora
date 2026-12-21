@@ -53,6 +53,12 @@ function glbJson(file) {
   } finally { fs.closeSync(fd) }
 }
 
+/** The clip names of a baked `<id>-anim.bin`: a length, then a JSON header. */
+function bakedClips(file) {
+  const b = fs.readFileSync(file)
+  return JSON.parse(b.toString('utf8', 4, 4 + b.readUInt32LE(0))).clips.map((c) => c.name)
+}
+
 /** Keep `webp`, the page's still of `id` under `key`, in place of any older one. */
 export function saveThumb(root, id, key, webp) {
   if (!/^[a-z0-9_-]+$/.test(id) || !/^[0-9a-f]{12}$/.test(key)) throw new Error(`models: bad thumb name ${id}@${key}`)
@@ -75,9 +81,9 @@ function origFile(root, set, id) {
 }
 
 /**
- * Every model as { id, kind, name, set, plan, glb, rungs, clips, puppet, clipsNote, orig, unused, layers, card, batch, thumb, thumbKey, bytes }.
- * `rungs` are the `<id>-lodN.glb` files beside it as [{ n, glb }]; `puppet` says its clips live in `<id>-anim.bin`, drawn by its layer's
- * shader and not here; `layers` maps a mesh name to the texture the game draws it with in place of the GLB's stub, null for one coloured by its vertices (the props library);
+ * Every model as { id, kind, name, set, plan, glb, rungs, clips, baked, clipsNote, orig, unused, layers, card, batch, thumb, thumbKey, bytes }.
+ * `rungs` are the `<id>-lodN.glb` files beside it as [{ n, glb }]; `baked` is the URL of the `<id>-anim.bin` its clips live in, drawn by its
+ * layer's shader (src/model-baked.js), or null; `layers` maps a mesh name to the texture the game draws it with in place of the GLB's stub, null for one coloured by its vertices (the props library);
  * `card` the far card the game bakes of it (CARDS); `clipsNote` CLIPS_UNPLAYED's; `orig` the URL of its generated mesh as picked (origFile).
  * A people mesh has `skins`, the trades it wears (TRADES.wear), and the wreath its looks (tools/props/wreath-skins/looks.json), each `{ name }` in the order of `strip`, the file they are in. The child, `of` the mesh it
  * is drawn on, wears `skin` (its 0-based layer) and is drawn at `scale` [x, y, z], its stature over the mesh's and its squash.
@@ -94,11 +100,12 @@ export function modelIndex(root) {
         .map((m) => ({ n: Number(m[1]), glb: `${served}/${m[0]}` }))
         .sort((a, b) => a.n - b.n)
       const json = glbJson(path.join(root, dir, f))
+      const bin = path.join(root, dir, `${id}-anim.bin`), baked = fs.existsSync(bin)
       out.push({
         id, set, file: `${dir}/${f}`, glb: `${served}/${f}`, rungs,
-        clips: (json.animations ?? []).map((a) => a.name).sort((x, y) => (y === 'idle') - (x === 'idle')),
+        clips: (baked ? bakedClips(bin) : (json.animations ?? []).map((a) => a.name)).sort((x, y) => (y === 'idle') - (x === 'idle')),
         plan: Object.keys(json.scenes[0].extras ?? {})[0] ?? null,
-        puppet: fs.existsSync(path.join(root, dir, `${id}-anim.bin`)),
+        baked: baked ? `${served}/${id}-anim.bin` : null,
         clipsNote: CLIPS_UNPLAYED[id] ?? null,
         orig: origFile(root, set, id) && `/__models/orig/${set}/${id}.glb`,
         unused: false, layers: null, card: CARDS[id] ?? null,
@@ -116,7 +123,7 @@ export function modelIndex(root) {
       .map(([f, n]) => ({ n: Number(n), glb: `/__models/preview/${id}/${f}` })).sort((a, b) => a.n - b.n)
     if (base?.n !== 0) throw new Error(`models: ${dir} has no lod0.glb`)
     out.push({
-      id, set: 'preview', file: `${dir}/lod0.glb`, glb: base.glb, rungs, clips: [], plan: null, puppet: false, clipsNote: null,
+      id, set: 'preview', file: `${dir}/lod0.glb`, glb: base.glb, rungs, clips: [], plan: null, baked: null, clipsNote: null,
       orig: origFile(root, 'creatures', id) && `/__models/orig/creatures/${id}.glb`,
       unused: true, layers: null, card: null, images: [], kind: 'creature', name: label,
     })

@@ -10,6 +10,7 @@ import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js'
 import { cullTripoBackfaces } from './tripo-culling.js'
 import { AXIS_VIEWS, SPUN_VIEWS, bakeCritterCard, setCritterCard, spunBounds } from './v2/render/critters.js'
 import { TEX_SIZE } from './textures.js'
+import { loadBaked } from './model-baked.js'
 import { loadItemSkins } from './v2/items.js'
 import { loadWear } from './v2/render/people.js'
 import { BREATH, BREATH_LIGHT, TONGUES, mouthTrack, tongues } from './v2/render/dragon-fire.js'
@@ -514,7 +515,7 @@ function showWire(on) {
     v.body.root.traverse((o) => { if (o.isMesh) meshes.push(o) })
     for (const o of meshes) {
       if (o.userData.wire) o.removeFromParent()
-      else if (on && o.visible && !o.isSkinnedMesh && !o.isInstancedMesh) { const w = new THREE.Mesh(o.geometry, WIRE); w.userData.wire = true; o.add(w) }
+      else if (on && o.visible && !o.isSkinnedMesh && !o.isInstancedMesh && !o.userData.baked) { const w = new THREE.Mesh(o.geometry, WIRE); w.userData.wire = true; o.add(w) }
     }
   }
 }
@@ -567,7 +568,7 @@ async function openDetail(id, pool, sameModel = false) {
   }
   if (token !== openToken) return
   head.append(table, h('p', 'dim', `${m.glb} · ${kb(m.bytes)} with its textures${m.rungs.length ? ` · rungs ${m.rungs.map((r) => `-lod${r.n}`).join(', ')}` : ''}`))
-  if (m.puppet) head.append(h('p', 'dim qa-puppet', `Its clips live in ${m.id}-anim.bin, played by its layer's shader; here it stands at rest.`))
+  if (m.baked) head.append(h('p', 'dim qa-baked', `Its clips are baked in ${m.id}-anim.bin and played by its layer's own shader, here as in the game.`))
   if (m.clipsNote) head.append(h('p', 'dim qa-clips-note', `In the game: ${m.clipsNote}`))
   if (m.of) {
     const base = byId.get(m.of), [k, ky] = m.scale
@@ -619,9 +620,11 @@ async function openDetail(id, pool, sameModel = false) {
     if (token !== openToken) return
     const s = gltf.stats.get(t.tier)
     stats.textContent = `${modeLabel(mode)}: ${s.tris.toLocaleString()} triangles · texture ${s.maps}`
+    const baked = m.baked ? await loadBaked(m, t.url, Number(t.key.slice(3))) : null
+    if (token !== openToken) return
     const actions = actionsOf(gltf.animations)
     if (pool && !(actions.get(pool)?.length > 1)) throw new Error(`models: ${id} has no pool of clips "${pool}"`)
-    box.classList.toggle('one', actions.size === 0)
+    box.classList.toggle('one', actions.size === 0 && !baked)
     if (pool) head.append(h('p', 'qa-pool-note', `${actions.get(pool).length} versions of ${pool}: one is picked at random each time.`))
     if (isSkinned(m)) {
       const mat = await skinMaterial(m, gltf, skinOf(m))
@@ -634,7 +637,11 @@ async function openDetail(id, pool, sameModel = false) {
     }
     const styleOf = (clip) => clip.userData.style ?? clip.name
     if (pool) for (const clip of actions.get(pool)) add([clip], styleOf(clip)).cell.dataset.clip = clip.name
-    else if (actions.size === 0) add([], 'static mesh')
+    else if (baked) {
+      let proto = null
+      gltf.scene.traverse((o) => { if (o.isMesh && proto === null) proto = o.material })
+      for (const clip of baked.clips) show(baked.body(clip, proto), clip.name).cell.dataset.clip = clip.name
+    } else if (actions.size === 0) add([], 'static mesh')
     else for (const [action, clips] of actions) {
       if (action === 'breathe-fire') {
         const body = breathBody(gltf, t.tier, clips[0])

@@ -36,13 +36,13 @@
 
 import * as THREE from 'three'
 import fs from 'node:fs'
-import { Frogs, DENSITY, TILE, SHORE_M, SIZE_M, MAX, TETHER_M, BREATH_S, BREATH_AMP, SINK, BOB_S, BOB_AMP, SIT_S, WALK, LEAP, HOPS_MAX, WET_PAUSE_S, WADE_M, WET_ROUGHNESS, MORPHS, LOD_TIERS, LOD_LEVELS, LOD_STEPS, CARD, RUNGS, frogTier, LURES, LURE_M, LURE_FORGET_M, CHASE, ORBIT_M, NOTICE_S, REJOIN_MIN_S, GROW, bedKey, keyOf } from '../src/v2/render/frogs.js'
+import { Frogs, DENSITY, TILE, SHORE_M, SIZE_M, MAX, TETHER_M, BREATH_S, BREATH_AMP, SINK, BOB_S, BOB_AMP, SIT_S, WALK, LEAP, HOPS_MAX, WET_PAUSE_S, WADE_M, WET_ROUGHNESS, MORPHS, LOD_TIERS, LOD_LEVELS, LOD_STEPS, CARD, RUNGS, frogTier, LURES, LURE_M, LURE_FORGET_M, CHASE, ORBIT_M, NOTICE_S, REJOIN_MIN_S, GROW, CROAK_S, CROAK_P, KICK_M, KICK_S, bedKey, keyOf } from '../src/v2/render/frogs.js'
 import { MEAL } from '../src/v2/eating.js'
 import { PET } from '../src/v2/petting.js'
 import { LitterCards } from '../src/v2/render/litter-cards.js'
 import { taken } from '../src/v2/taken.js'
 import { GRID_S, keyHash } from '../src/sim/score.js'
-import { FROG_ANIM_URL, HOP_FADE, hopWeight, idleWeight, parseFrogAnim } from '../src/v2/render/frog-anim.js'
+import { FROG_ANIM_URL, FROG_CLIPS, SHADER_CLIPS, idleWeight, parseFrogAnim } from '../src/v2/render/frog-anim.js'
 import { CRITTER_GLB, GLINT, LOD_HYSTERESIS, TIER_TINTS, critterLodUrl, cullRange, hueTurnTint, lodReach, setTierTint } from '../src/v2/render/critters.js'
 import { TEX_PX_MAX, TEX_PX_SMALL } from '../tools/creatures/creature-roster.mjs'
 import { webpSize } from '../tools/tripo-pack.mjs'
@@ -131,8 +131,11 @@ const ground = { lift: 0.05, groundVersion: 0, groundAt() { return GROUND + this
       check(joints?.length === n * 4 && weights?.length === n * 4 && Math.max(...joints) < anim.bones && worstSum < 1e-3, `tier ${k} is skinned onto the ${anim.bones} baked bones, its weights summing to one`, `worst sum off ${worstSum.toExponential(1)}`)
     }
     const closes = (c) => { let d = 0; const w = anim.bones * 12; for (let i = 0; i < w; i++) d = Math.max(d, Math.abs(halfToFloat(anim.data[c.base * w + i]) - halfToFloat(anim.data[(c.base + c.frames) * w + i]))); return d }
-    check(anim.idle.frames > 1 && anim.hop.frames > 1 && anim.idle.base + anim.idle.frames < anim.rows && anim.hop.base + anim.hop.frames < anim.rows, 'the idle and the hop are in the texture, each over its frames and one closing row', `idle ${anim.idle.frames}, hop ${anim.hop.frames} frames of ${anim.rows} rows`)
-    check(closes(anim.idle) < 1e-2 && closes(anim.hop) < 1e-2, 'each clip ends on the pose it starts on', `idle ${closes(anim.idle).toExponential(1)}, hop ${closes(anim.hop).toExponential(1)}`)
+    check(FROG_CLIPS.join() === 'idle,croak,hop,swim,held' && FROG_CLIPS.every((c) => anim[c].frames > 1 && anim[c].base + anim[c].frames < anim.rows), 'every clip is in the texture, over its frames and one closing row', FROG_CLIPS.map((c) => `${c} ${anim[c].frames}`).join(', ') + ` of ${anim.rows} rows`)
+    check(FROG_CLIPS.every((c) => closes(anim[c]) < 1e-2), 'each clip ends on the pose it starts on', FROG_CLIPS.map((c) => `${c} ${closes(anim[c]).toExponential(1)}`).join(', '))
+    // A bone's rows are its turn from the bind pose, so the identity at rest: the clips played at full weight must begin there.
+    const rest = (c) => { let d = 0; const w = anim.bones * 12; for (let i = 0; i < w; i++) d = Math.max(d, Math.abs(halfToFloat(anim.data[c.base * w + i]) - (i % 12 % 5 === 0 ? 1 : 0))); return d }
+    check(['croak', 'hop', 'swim'].every((c) => rest(anim[c]) < 1e-2), 'a croak, a hop and a kick begin and end on the bind pose, so nothing snaps as one starts', ['croak', 'hop', 'swim'].map((c) => `${c} ${rest(anim[c]).toExponential(1)}`).join(', '))
   }
 }
 
@@ -209,17 +212,15 @@ check(frogs.tiers.every((t, k) => t.geometry.getAttribute('aHue') === frogs.hues
   check(shader.vertexShader.indexOf('uniform vec2 uFrogPhase;') < shader.vertexShader.indexOf('mat4 gpuMotion()') && shader.vertexShader.indexOf('vec4 frogHop(') < shader.vertexShader.indexOf('mat4 gpuMotion()'), 'the frog\'s uniforms, attributes and clip helpers are declared ahead of the motion block that reads them')
   // The skin: four influences through the baked texture, the normal and then the position, every motion branch choosing a clip.
   const vs = shader.vertexShader
-  check(shader.uniforms.uFrogAnim.value === ANIM.texture && shader.uniforms.uFrogClips === frogs.uClips && frogs.uClips.value.toArray().join() === [ANIM.idle.base, ANIM.idle.frames, ANIM.hop.base, ANIM.hop.frames].join(), 'the shader reads the baked texture and both clips\' rows', frogs.uClips.value.toArray().join())
+  check(shader.uniforms.uFrogAnim.value === ANIM.texture && shader.uniforms.uFrogClips === frogs.uClips && frogs.uClips.value.flatMap((v) => v.toArray()).join() === FROG_CLIPS.slice(0, SHADER_CLIPS).flatMap((c) => [ANIM[c].base, ANIM[c].frames]).join(), 'the shader reads the baked texture and the rows of the clips it plays', frogs.uClips.value.map((v) => v.toArray().join('+')).join(' '))
   check(vs.indexOf('objectNormal = vec3( dot( frogR0.xyz') > vs.indexOf('#include <beginnormal_vertex>') && vs.indexOf('transformed = vec3( dot( frogR0.xyz') > vs.indexOf('#include <begin_vertex>') && vs.includes('skinWeight[ j ]'), 'the skin moves the normal after beginnormal_vertex and the vertex after begin_vertex, over four weights')
-  check(/A\.z > 2\.5 \) \{ frogAnim = aAnim;/.test(vs) && vs.includes('frogAnim = frogHop( u );') && vs.includes('frogAnim = frogIdle(') && !vs.includes('0.25 * s'), 'a CPU row plays aAnim, a hop the hop clip (unsquashed), a sit the idle')
+  check(/A\.z > 3\.5 \) \{ frogAnim = aAnim;/.test(vs) && vs.includes('frogAnim = frogHop( u );') && vs.includes('frogAnim = frogKick( f );') && /frogAnim = A\.w > 0\.5 \? frogCroak\(.*\) : frogIdle\(/.test(vs) && !vs.includes('0.25 * s'), 'a CPU row plays aAnim, a hop the hop clip (unsquashed), a swim the kick, a croaking sit the croak and any other the idle')
   check(shader.vertexShader.includes('attribute float aHue;') && shader.vertexShader.includes('vHue = aHue;') && /<map_fragment>\s*\{[^}]*cross\( hueK, diffuseColor\.rgb \)/.test(shader.fragmentShader), 'the hue turns the sampled colour after map_fragment')
   // The glint: a Standard at the hand-set wet roughness, no metalness, three's own roughness sampler left alone, the lobe scaled by GLINT.
   check(frogs.material.isMeshStandardMaterial && frogs.material.roughness === WET_ROUGHNESS && WET_ROUGHNESS > 0 && WET_ROUGHNESS < 1 && frogs.material.metalness === 0, 'a Standard material at WET_ROUGHNESS with no metalness', `${frogs.material.type} roughness ${frogs.material.roughness}`)
   check(shader.fragmentShader.includes('<roughnessmap_fragment>') && !shader.fragmentShader.includes('sampledDiffuseColor.a'), 'the colour alpha is not read as roughness')
   check(shader.fragmentShader.includes(`reflectedLight.directSpecular *= ${GLINT.toFixed(2)};`) && GLINT > 0 && GLINT < 1, 'the glint is scaled down after lights_fragment_end', `GLINT ${GLINT}`)
 }
-// The pose weights: a hop fades in from the bind pose and out to it, a sit's idle the same at its ends.
-check(hopWeight(0) === 0 && hopWeight(1) === 0 && hopWeight(0.5) === 1 && hopWeight(HOP_FADE) === 1 && hopWeight(HOP_FADE / 2) > 0 && hopWeight(HOP_FADE / 2) < 1, 'a hop\'s pose is the bind pose at take-off and landing, full between')
 check(idleWeight(0, 2) === 0 && idleWeight(2, 2) === 0 && idleWeight(1, 2) === 1 && idleWeight(5, Infinity) === 1 && idleWeight(5, 0) === 1, 'a sit\'s idle fades in and out at its ends, and in only when its end is not known')
 // The tint row (critters.js TIER_TINTS): two tiers on one material cannot each wear a uniform, so each tier's mesh is swapped onto the flat colour of the rung it ships as on the next update, and back.
 {
@@ -302,7 +303,8 @@ const HEAD = [HALF + 1, GROUND + 1.6, 0]
 const homes = new Map(alive().map((f) => [f, { x: f.homeX, z: f.homeZ }]))
 const hopLen = (ph) => Math.hypot(ph.to.x - ph.from.x, ph.to.z - ph.from.z)
 const onBand = (x) => Math.abs(x) < HALF + SHORE_M + 1e-9
-let hopped = 0, offBand = 0, onRock = 0, strayed = 0, maxStray = 0
+const kickS = []
+let hopped = 0, swam = 0, badSwim = 0, badCroak = 0, croaked = 0, offBand = 0, onRock = 0, strayed = 0, maxStray = 0
 // The water: frames afloat, of them off the sunk level or tilted; the frogs that went in and that came back out to hop on land after.
 let afloat = 0, afloatOff = 0, afloatTilted = 0
 const wentIn = new Set(), cameOut = new Set(), hoppedAfter = new Set()
@@ -311,11 +313,22 @@ const segs = new Set()
 const bouts = { walk: 0, leap: 0, none: 0 }
 let badSeg = 0, badPost = 0, badLanding = 0, badReach = 0, badPause = 0, wetPauses = 0, badWetPause = 0, disjoint = 0, offPost = 0, walkPairs = 0, straight = 0, hurried = 0
 const turn = (a) => Math.abs(Math.atan2(Math.sin(a), Math.cos(a)))
+// The phrases with a croak and the rest of the sit it was laid in read as the one sit.
+const wholeSits = (phrases) => phrases.reduce((out, ph) => {
+  const last = out[out.length - 1]
+  if (last && last.kind === 'sit' && ph.kind === 'sit' && last.at === ph.at) out[out.length - 1] = { ...last, dur: last.dur + ph.dur }
+  else out.push(ph)
+  return out
+}, [])
 const readSeg = (f, now) => {
   const seg = f.seg
   if (segs.has(seg)) return
   segs.add(seg)
-  const { phrases, a, b } = seg
+  const { a, b } = seg
+  const phrases = wholeSits(seg.phrases)
+  const calls = seg.phrases.filter((ph) => ph.call !== undefined)
+  croaked += calls.length
+  if (calls.length > 1 || calls.some((ph) => ph.kind !== 'sit' || ph.call.rule !== 'frog' || ph.dur !== CROAK_S[ph.call.sound])) badCroak++
   const total = phrases.reduce((sum, ph) => sum + ph.dur, 0)
   if (Math.abs(total - GRID_S) > 1e-9 || Math.abs(seg.start - (seg.g * GRID_S + f.offset)) > 1e-9 || phrases[0].kind !== 'sit' || phrases[0].at !== a || phrases[phrases.length - 1].kind !== 'sit' || (phrases.length > 1 && phrases[phrases.length - 1].at !== b)) badSeg++
   if (phrases[0].dur < SIT_S[0] - 1e-9 || (phrases.length > 1 && phrases[0].dur > SIT_S[1] + 1e-9)) badSeg++
@@ -324,20 +337,29 @@ const readSeg = (f, now) => {
   if (f.last && f.last.g === seg.g - 1 && f.last.b !== a) disjoint++
   if (Math.abs(now - seg.start) < DT && (Math.abs(f.x - a.x) > 1e-9 || Math.abs(f.z - a.z) > 1e-9)) offPost++
   f.last = seg
-  const hops = phrases.filter((ph) => ph.kind === 'hop')
+  const hops = phrases.filter((ph) => ph.kind !== 'sit')
   if (hops.length === 0) { bouts.none++; return }
   const bout = hops[0].bout
   bouts[bout === WALK ? 'walk' : 'leap']++
   const D = Math.hypot(b.x - a.x, b.z - a.z)
-  if (hops.length < bout.hops[0] || (hops.length < HOPS_MAX && D / hops.length > bout.m[1] * f.size + 1e-9)) badReach++
+  // A swim runs several of a bout's steps together, so only a bout of hops alone has its count and reach.
+  const dry = hops.every((ph) => ph.kind === 'hop')
+  if (dry && (hops.length < bout.hops[0] || (hops.length < HOPS_MAX && D / hops.length > bout.m[1] * f.size + 1e-9))) badReach++
   const boutS = phrases.slice(1, -1).reduce((sum, ph) => sum + ph.dur, 0)
   const scaled = boutS < GRID_S - SIT_S[0] - 1e-9 ? false : true
   if (scaled) hurried++
   let prev = null
   for (let i = 1; i < phrases.length - 1; i++) {
     const ph = phrases[i]
-    if (ph.kind === 'hop') {
-      if (ph.bout !== bout || hopLen(ph) > 2 * (D / hops.length) + 1e-9 || !onBand(ph.to.x) || inRock(ph.to.x, ph.to.z)) badLanding++
+    if (ph.kind !== 'sit') {
+      if (ph.kind === 'swim') {
+        swam++
+        kickS.push(ph.dur / ph.kicks)
+        const D = hopLen(ph)
+        if (!ph.from.wet || !ph.to.wet || ph.dur > ph.kicks * KICK_S + 1e-9 || (!scaled && ph.dur < ph.kicks * KICK_S - 1e-9) || ph.kicks !== Math.max(1, Math.round(D / (KICK_M * f.size)))) badSwim++
+        for (let u = 0; u <= 1; u += 0.05) if (Math.abs(ph.from.x + (ph.to.x - ph.from.x) * u) >= HALF) { badSwim++; break }
+      } else if (ph.from.wet && ph.to.wet) badSwim++
+      if (ph.bout !== bout || (dry && hopLen(ph) > 2 * (D / hops.length) + 1e-9) || !onBand(ph.to.x) || inRock(ph.to.x, ph.to.z)) badLanding++
       if (bout === WALK && prev) { walkPairs++; if (turn(bearing(ph) - bearing(prev)) < 2 * Math.atan(2 * Math.sin(WALK.turn)) + 1e-9) straight++ }
       prev = ph
     } else {
@@ -377,6 +399,10 @@ check(GRID_S === 8 && segs.size > alive().length * 6, 'every frog plans a segmen
 check(badSeg === 0, 'a segment is a sit of SIT_S at its first post, the bout, and the sit that fills it at its next, GRID_S long from its grid turn', `${badSeg} off`)
 check(badPost === 0, `a post is dry or within ${WADE_M} m of the bank afloat, on the band, off the boulder and within ${TETHER_M} m of home`, `${badPost} off`)
 check(disjoint === 0 && offPost === 0, 'each segment takes up at the post the one before ended at, and the frog is there at the turn', `${disjoint} disjoint, ${offPost} off their post`)
+check(swam > 0 && badSwim === 0, 'from water to water a frog swims, never over land, a kick every KICK_M body lengths', `${swam} swims, ${badSwim} off`)
+kickS.sort((a, b) => a - b)
+check(kickS[Math.floor(kickS.length * 0.25)] > KICK_S * 0.6, 'and hardly ever hurries its kicks', `a kick in ${kickS[0].toFixed(2)}-${kickS[kickS.length - 1].toFixed(2)} s, the quickest quarter under ${kickS[Math.floor(kickS.length * 0.25)].toFixed(2)}`)
+check(badCroak === 0 && Math.abs(croaked / segs.size / CROAK_P - 1) < 0.25, `a frog croaks once in ${CROAK_P * 100}% of its segments, sitting, for as long as the call`, `${croaked} croaks in ${segs.size} segments, ${badCroak} off`)
 check(hopped > 0, 'frogs hop', `${hopped} hop-frames`)
 check(bouts.walk > bouts.leap && bouts.leap > 0, 'most bouts are walks, the rest leaps', `${bouts.walk} walks, ${bouts.leap} leaps, ${bouts.none} sat out`)
 check(bouts.none < segs.size * 0.05, 'and hardly any segment is sat out for want of a way', `${bouts.none} of ${segs.size}`)
@@ -392,7 +418,7 @@ check(cameOut.size > 1 && hoppedAfter.size > 0, 'frogs come back onto the bank a
 check(offBand === 0, 'no frog hops off the shore band', `${offBand} frames`)
 check(onRock === 0, 'no frog sits on the boulder', `${onRock} frames`)
 check(strayed === 0, `no frog ever rests more than ${TETHER_M} m and a leap from home`, `furthest ${maxStray.toFixed(2)} m`)
-check(alive().every((f) => (f.state === 'sit' && !f.wet && Math.abs(f.y - (GROUND + 0.05)) < 1e-6) || (f.state === 'sit' && f.wet && Math.abs(f.y - afloatY(f)) < 1e-6) || f.state === 'hop'), 'a frog at rest is on the ground, or afloat at its level')
+check(alive().every((f) => (f.state === 'sit' && !f.wet && Math.abs(f.y - (GROUND + 0.05)) < 1e-6) || (f.state === 'sit' && f.wet && Math.abs(f.y - afloatY(f)) < 1e-6) || f.state === 'hop' || (f.state === 'swim' && f.wet)), 'a frog at rest is on the ground, or afloat at its level')
 check(ms < 1.5, 'a frame costs well under a scatter', `${ms.toFixed(3)} ms/frame with ${alive().length} frogs`)
 check(!frogs.cardReady && drawnCount() === alive().filter((f) => f.lod < RUNGS).length && drawnCount() > 0, 'with no card baked, the tiers\' instance counts are the live frogs in view', `${drawnCount()} of ${alive().length} alive`)
 
@@ -423,6 +449,63 @@ const same = (a, b) => a.length === b.length && a.every((p, i) => p.every((v, k)
   check(alive().every((f) => f.offset === keyHash(f.key) % GRID_S) && new Set(alive().map((f) => f.offset)).size >= GRID_S - 3, 'each frog\'s grid is offset by the hash of its key, spread over the seconds', `${new Set(alive().map((f) => f.offset)).size} offsets`)
 }
 let NOW = T0 + SECONDS + 10
+
+// --- croaks: two clients on different frames hear the same calls from the same spots, each as its throat starts to work ----
+{
+  const other = new Frogs(new THREE.Scene(), height, water, { seed: 7, rocks, ground, assets: asset, anim: ANIM, cards: new LitterCards(4096) })
+  other.place(0, 0)
+  const hear = (layer, dt, late) => {
+    const out = []
+    layer.update(...HEAD, NOW)
+    layer.voices([])
+    for (let t = NOW + dt; t < NOW + 30; t += dt) {
+      layer.update(...HEAD, t)
+      for (const v of layer.voices([])) if (v.rule === 'frog') {
+        const f = layer.slots.find((g) => g.tile !== null && g.x === v.x && g.z === v.z)
+        if (!(f.state === 'sit' && f.ph.call.sound === v.sound && f.t <= dt + 1e-9)) late.count++
+        if (t < NOW + 29) out.push(`${v.sound} ${v.x.toFixed(6)} ${v.z.toFixed(6)}`)
+      }
+    }
+    return out
+  }
+  const late = { count: 0 }
+  const mine = hear(frogs, DT, late), theirs = hear(other, DT * 2.7, late)
+  const both = mine.filter((v) => theirs.includes(v)).length
+  check(mine.length > 5 && both >= mine.length - 1 && both >= theirs.length - 1, 'two clients on different frames hear the same frogs croak from the same spots', `${mine.length} and ${theirs.length} croaks in 30 s, ${both} in common`)
+  check(late.count === 0, 'each heard on the frame its throat starts to work', `${late.count} off`)
+  check(new Set(mine.map((v) => v.split(' ')[0])).size === 2, 'both calls are used')
+  NOW += 30
+}
+
+// --- swimming: one frog followed through every frame of its swims ----
+{
+  let steps = 0, jumps = 0, dry = 0, sunk = 0, backward = 0, spun = 0
+  const was = new Map()
+  for (let i = 0; i < 60 / DT; i++) {
+    NOW += DT
+    frogs.update(...HEAD, NOW)
+    for (const f of alive()) {
+      if (f.gpu) frogs._sync(f)
+      const p = was.get(f)
+      if (f.state === 'swim') {
+        if (Math.abs(f.x) >= HALF || !f.wet) dry++
+        if (Math.abs(f.y - (f.ph.from.y + (f.ph.to.y - f.ph.from.y) / 2)) > 1e-6) sunk++
+      }
+      if (p && (f.state === 'swim' || p.state === 'swim') && f.state !== 'hop' && p.state !== 'hop') {
+        steps++
+        const d = Math.hypot(f.x - p.x, f.z - p.z)
+        const sw = f.state === 'swim' ? f.ph : p.ph, kick = sw.dur / sw.kicks
+        // The fastest a kick goes is 1 + SURGE of its mean, and a kick is KICK_M body lengths give or take half in the rounding.
+        if (d > 2 * 1.5 * KICK_M * f.size * DT / kick) jumps++
+        if (f.state === 'swim' && f.ph === p.ph && (f.x - p.x) * (f.ph.to.x - f.ph.from.x) + (f.z - p.z) * (f.ph.to.z - f.ph.from.z) < -1e-12) backward++
+        if (Math.abs(Math.atan2(Math.sin(f.yaw - p.yaw), Math.cos(f.yaw - p.yaw))) > (1.5 * Math.PI * DT) / (kick / 2) + 1e-9) spun++
+      }
+      was.set(f, { x: f.x, z: f.z, yaw: f.yaw, state: f.state, ph: f.ph })
+    }
+  }
+  check(steps > 100 && jumps === 0 && backward === 0 && spun === 0, 'a swim runs on from the float before it to the float after with no jump, no slipping back and no snap of its heading', `${steps} steps, ${jumps} jumps, ${backward} back, ${spun} snaps`)
+  check(dry === 0 && sunk === 0, 'and stays in the water, at its floating depth', `${dry} dry, ${sunk} off its depth`)
+}
 
 // --- breathing: a frog sitting out a long sit, her head over it, its instance's scale over one breath ----
 {
@@ -619,6 +702,7 @@ let NOW = T0 + SECONDS + 10
   for (let step = 1; step < 6000 && crossed < 3; step++) {
     tilted.update(0, GROUND + 1.6, 0, NOW + step * DT)
     for (const f of live) {
+      if (f.gpu) tilted._sync(f)
       if (f.state === 'hop' && (f.ph.from.x > SEAM) !== (f.ph.to.x > SEAM)) {
         flying.add(f)
         if (f.u > 0.2 && f.u < 0.5 && f.ny < 1 && f.ny > want[1]) between++
@@ -640,9 +724,12 @@ let NOW = T0 + SECONDS + 10
   const twin = new Frogs(new THREE.Scene(), height, water, { seed: 7, rocks, ground, assets: asset, anim: ANIM, cards: new LitterCards(4096) })
   twin.place(0, 0)
   const step = (head, lures) => { NOW += DT; frogs.update(...head, NOW, lures); twin.update(...head, NOW) }
-  step(HEAD)
   // A frog sitting on the east bank with a clear run north along it.
-  const f = alive().filter((g) => g.state === 'sit' && !g.wet && g.x > HALF + 0.5 && g.x < HALF + 2 && !inRock(g.x, g.z) && Math.abs(g.z) < 20).sort((a, b) => Math.abs(a.z) - Math.abs(b.z))[0]
+  let f
+  for (let i = 0; i < 30 / DT && f === undefined; i++) {
+    step(HEAD)
+    f = alive().filter((g) => g.state === 'sit' && !g.wet && g.x > HALF + 0.5 && g.x < HALF + 2 && !inRock(g.x, g.z) && Math.abs(g.z) < 20).sort((a, b) => Math.abs(a.z) - Math.abs(b.z))[0]
+  }
   check(f !== undefined, 'a frog sits on the east bank to be lured')
   const twinOf = () => twin.slots.find((g) => g.key === f.key)
   const spider = { kind: 'spider', x: f.x, y: GROUND + 1, z: f.z, by: null }
@@ -660,7 +747,7 @@ let NOW = T0 + SECONDS + 10
   check(!f.lured && onPlan(), 'nor is a carrot a metre off: a frog wants a spider, a butterfly, a grasshopper or a hob', LURES.join(' '))
   check(setsFor().every((set) => !names(set)), 'and the room hears nothing of it')
   // Sitting, within LURE_M: it has it, its sit cut to NOTICE_S.
-  for (let i = 0; i < 20 / DT && !(f.state === 'sit' && f.ph.dur - f.t > NOTICE_S + 0.2); i++) step(head(), [])
+  for (let i = 0; i < 20 / DT && !(f.state === 'sit' && f.ph.call === undefined && f.ph.dur - f.t > NOTICE_S + 0.2); i++) step(head(), [])
   spider.x = f.x; spider.z = f.z + LURE_M - 0.5
   step(head(), [spider])
   check(f.lured && f.lure === spider && f.live !== null && f.live.ph.kind === 'sit' && f.live.at + f.live.ph.dur - NOW <= NOTICE_S + 1e-9, `a spider inside ${LURE_M} m has it, and its sit is cut short`, `${(f.live.at + f.live.ph.dur - NOW).toFixed(2)} s left`)
@@ -759,6 +846,15 @@ let NOW = T0 + SECONDS + 10
   const hit = me.pickAt(f.x, f.y, f.z, 0.3, 10)
   check(hit !== null && hit.f === f, 'a hand at a frog finds it')
   const rec = me.take(hit, 1)
+  // hands.js asks drawn() for every instanced attribute of a held thing each frame.
+  {
+    const names = Object.entries(rec.geometry.attributes).filter(([, a]) => a.isInstancedBufferAttribute).map(([n]) => n)
+    const real = performance.now
+    const rows = [], sizes = names.map((n) => me.drawn(n, rec).length === rec.geometry.attributes[n].itemSize)
+    try { for (let ms = 0; ms < 2400; ms += 50) { performance.now = () => 5000 + ms; rows.push([...me.drawn('aAnim', rec)]) } } finally { performance.now = real }
+    const { base, frames } = ANIM.held
+    check(sizes.length >= 4 && sizes.every(Boolean) && me.drawn('aRow', rec)[0] === 0 && rows.every((r) => r[0] >= base && r[1] === r[0] + 1 && r[1] <= base + frames && r[3] === 1) && new Set(rows.map((r) => r[0])).size > frames * 0.8, 'a frog in the hand flails through the held clip, every attribute it is drawn with given', `${names.join(' ')}; ${new Set(rows.map((r) => r[0])).size} of ${frames} frames seen`)
+  }
   check(rec.kind === 'frog' && rec.size === hit.size && rec.stowable && f.tile === null, 'taken, it is a frog record in her hand, out of the bed')
   me.place(500, 0); me.place(0, 0)
   check(!mine().some((g) => Math.abs(g.homeX - home.x) < 1e-6 && Math.abs(g.homeZ - home.z) < 1e-6), 'and its bed regrown does not grow it back')
@@ -877,7 +973,8 @@ let NOW = T0 + SECONDS + 10
   {
     let worst = 0, n = 0
     const cm = new THREE.Matrix4(), q = new THREE.Quaternion(), tl = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0)
-    let hopping = 0
+    let hopping = 0, swimming = 0
+    const swam = new Set()
     for (let step = 0; step < 60; step++) {
      if (step > 0) { NOW += 0.37; frogs.update(...HEAD, NOW) }
      for (let t = 0; t < frogs.tiers.length; t++) {
@@ -890,6 +987,10 @@ let NOW = T0 + SECONDS + 10
         if (f.state === 'sit') {
           if (f.wet) lift = BOB_AMP * Math.sin(((NOW * Math.PI * 2) / BOB_S) + f.breath)
           else { const b = BREATH_AMP * (0.5 + 0.5 * Math.sin(((NOW * Math.PI * 2) / BREATH_S) + f.breath)); sy = 1 + b; sx = sz = 1 + b * 0.4 }
+        } else if (f.state === 'swim') {
+          lift = BOB_AMP * (1 - 3 * f.u * (1 - f.u)) * Math.sin(((NOW * Math.PI * 2) / BOB_S) + f.breath)
+          swimming++
+          swam.add(f)
         }
         const k = f.size / frogs.span
         q.setFromAxisAngle(up, f.yaw)
@@ -903,7 +1004,7 @@ let NOW = T0 + SECONDS + 10
       }
      }
     }
-    check(n > 0 && hopping > 0 && worst < 2e-3, 'the shader\'s matrix matches the CPU pose for every shader-posed frog, hopping ones included', `${n} samples, ${hopping} mid-hop, worst element ${worst.toExponential(2)}`)
+    check(n > 0 && hopping > 0 && swimming > 0 && worst < 2e-3, 'the shader\'s matrix matches the CPU pose for every shader-posed frog, hopping and swimming ones included', `${n} samples, ${hopping} mid-hop, ${swimming} mid-swim, worst element ${worst.toExponential(2)}`)
   }
   // A still frame writes nothing: with the clock held and nothing changing, no buffer is flagged and no table row is written.
   {

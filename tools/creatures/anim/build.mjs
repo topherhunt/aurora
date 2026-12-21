@@ -34,8 +34,8 @@ export const CLIPS = path.join(HERE, 'clips')
 
 /** A rig map that does not say is a quadruped -- that is what every Tripo rig is. */
 export const DEFAULT_PLAN = 'quadruped'
-/** Clip families baked by their own tool (ship-crab.mjs): specs here, but not solved by this pipeline. */
-export const SELF_BAKED = new Set(['crab'])
+/** Clip families baked by their own tool (ship-crab.mjs, ship-frog.mjs): specs here, but not solved by this pipeline. */
+export const SELF_BAKED = new Set(['crab', 'frog'])
 export const plans = () => fs.readdirSync(CLIPS, { withFileTypes: true }).filter((e) => e.isDirectory() && !SELF_BAKED.has(e.name)).map((e) => e.name)
 
 function planDir(plan) {

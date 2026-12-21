@@ -1,133 +1,127 @@
 /**
- * Ship the frog: pocket-game's bogpip, its 1000-triangle tier and a quarter-count LOD2 (frogs.js draws two mesh
- * tiers and a far card), and its idle and hop clips baked into one bone texture. Writes public/creatures/bogpip.glb,
- * bogpip-lod2.glb, bogpip.webp and
- * bogpip-anim.bin (src/v2/render/frog-anim.js reads it).
+ * Ship the frog: the bogpip on the rig of rig-frog.mjs, its 1000-triangle mesh and a quarter-count LOD2 (frogs.js draws
+ * two mesh tiers and a far card), and its clips (anim/clips/frog/*.json) baked into one bone texture. Writes
+ * public/creatures/bogpip.glb, bogpip-lod2.glb, bogpip.webp and bogpip-anim.bin (src/v2/render/frog-anim.js reads it).
  *
- *   node tools/creatures/ship-frog.mjs
+ *   node tools/creatures/ship-frog.mjs [--out DIR]
  *
- * The source is work/bogpip/rigged.glb, copied from ../pocket-game/tools/creatures/work/bogpip/rigged.glb.
+ * A frame of a clip is one texture row: each bone's delta from the bind pose, a 3x4 in three half-float RGBA texels --
+ * baked-puppet.js's layout. File: u32 header length, header JSON padded to 4 bytes, then the texels. `{ bones, rows,
+ * clips: [{ name, base, frames, seconds }] }`; a clip is `frames + 1` rows, its end time included.
  *
- * A tier is a plain mesh in the bind pose, facing +X, centred over its feet, carrying JOINTS_0/WEIGHTS_0. A frame of
- * a clip is one texture row: each joint's skin matrix (joint world x inverse bind), moved into the shipped frame, as
- * three half-float RGBA texels holding the rows of its 3x4 -- baked-puppet.js's layout.
- * File: u32 header length, header JSON padded to 4 bytes, then the texels. `{ bones, rows, clips: [{ name, base,
- * frames, seconds }] }`; a clip is `frames + 1` rows, its end time included.
+ * A SPEC is `{ note, seconds, fps, loop, shapes, tracks }`, times in fractions of the clip, angles in degrees, lengths in
+ * mesh units (a frog is 1 long). A track is `[[t, value], ...]`, coming to rest at each key:
+ *   lift fore pitch yaw roll      the whole body, turned about the hips (pitch up is positive)
+ *   chest.*  head.*               pitch, yaw, roll of that bone
+ *   throat  belly                 how far each is blown up: 0.5 is half as big again
+ *   hind front, or one leg        a leg's shape: hind.R hind.L front.R front.L, or the pair at once
+ * A shape gives each segment of a leg `[pitch, splay, yaw]`, a turn from the bind pose against the BODY, not against the
+ * segment above it: pitch in the leg's upright plane, nose up positive (a thigh or a foot, which point forward, swing down
+ * and back to -180; a shin, which points back, swings down to 90), splay rolled out from the body, yaw swung outward
+ * round the upright. The left leg mirrors the right. `rest` is the bind pose.
  */
 
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import * as THREE from 'three'
-import { readAccessor, readGlb } from './apply-rig-edit.mjs'
+import { easeAt } from './anim/curve.mjs'
+import { SELF_BAKED } from './anim/build.mjs'
+import { BONES, loadFrog } from './rig-frog.mjs'
 import { skinnedLadder } from './skin-ladder.mjs'
 import { magick, viewOf } from '../tripo-pack.mjs'
 import { TEX_PX_SMALL } from './creature-roster.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
-const SRC = path.join(HERE, 'work/bogpip/rigged.glb')
-const OUT = path.join(HERE, '../../public/creatures')
+const outArg = process.argv.indexOf('--out')
+const OUT = outArg < 0 ? path.join(HERE, '../../public/creatures') : path.resolve(process.argv[outArg + 1])
+const SPECS = path.join(HERE, 'anim/clips/frog')
 export const ID = 'bogpip'
-const TIER = 'tier1000'
-// Clip name in the rig, and samples a second: a hop is over in a fraction of a second, so it is sampled finer.
-const CLIPS = [{ name: 'idle', fps: 15 }, { name: 'hop', fps: 30 }]
+/** The clips in the texture, in row order. */
+const CLIPS = ['idle', 'croak', 'hop', 'swim', 'held']
+const LEGS = { hind: ['Thigh', 'Shin', 'Foot'], front: ['Arm', 'Forearm', 'Hand'] }
+const BODY = ['lift', 'fore', 'pitch', 'yaw', 'roll', 'throat', 'belly', ...['chest', 'head'].flatMap((b) => ['pitch', 'yaw', 'roll'].map((a) => `${b}.${a}`))]
 
-const { json, bin } = readGlb(SRC)
-const nodeOf = (name) => {
-  const i = json.nodes.findIndex((n) => n.name === name)
-  if (i < 0) throw new Error(`${SRC}: no node ${name}`)
-  return i
-}
-const skin = json.skins[0]
-const joints = skin.joints
-const nb = joints.length
-const ibm = readAccessor(json, bin, skin.inverseBindMatrices)
-const parent = new Map()
-json.nodes.forEach((n, i) => (n.children ?? []).forEach((c) => parent.set(c, i)))
-for (const i of json.nodes.keys()) {
-  const n = json.nodes[i]
-  if (n.matrix || ((n.mesh === undefined) && !joints.includes(i) && (n.translation || n.rotation || n.scale))) throw new Error(`${SRC}: node ${n.name} carries a transform this shipper does not fold`)
-}
+if (!SELF_BAKED.has('frog')) throw new Error('ship-frog: build.mjs must list frog in SELF_BAKED')
+const { json, bin, prim, mesh } = loadFrog()
 
-// --- the mesh ---------------------------------------------------------------
+// --- the pose at a time -----------------------------------------------------
 
-const prim = json.meshes[json.nodes[nodeOf(TIER)].mesh].primitives[0]
-const mesh = {
-  positions: Float32Array.from(readAccessor(json, bin, prim.attributes.POSITION)),
-  normals: Float32Array.from(readAccessor(json, bin, prim.attributes.NORMAL)),
-  uvs: Float32Array.from(readAccessor(json, bin, prim.attributes.TEXCOORD_0)),
-  indices: Uint32Array.from(readAccessor(json, bin, prim.indices)),
-  joints: Uint16Array.from(readAccessor(json, bin, prim.attributes.JOINTS_0)),
-  weights: Float32Array.from(readAccessor(json, bin, prim.attributes.WEIGHTS_0)),
-}
+const RAD = Math.PI / 180
+const REST = [[0, 0, 0], [0, 0, 0], [0, 0, 0]]
 
-// --- the skeleton at a time -------------------------------------------------
-
-const rest = json.nodes.map((n) => ({ t: n.translation ?? [0, 0, 0], r: n.rotation ?? [0, 0, 0, 1], s: n.scale ?? [1, 1, 1] }))
-function sampler(clip, ch) {
-  const s = clip.samplers[ch.sampler]
-  if ((s.interpolation ?? 'LINEAR') !== 'LINEAR') throw new Error(`${clip.name}: ${s.interpolation} interpolation`)
-  return { times: readAccessor(json, bin, s.input), values: readAccessor(json, bin, s.output), node: ch.target.node, path: ch.target.path }
-}
-function at(track, t) {
-  const { times, values } = track
-  const w = track.path === 'rotation' ? 4 : 3
-  let k = 0
-  while (k < times.length - 2 && times[k + 1] <= t) k++
-  const u = times.length < 2 ? 0 : Math.max(0, Math.min(1, (t - times[k]) / (times[k + 1] - times[k])))
-  const a = Array.from(values.subarray(k * w, k * w + w))
-  if (times.length < 2) return a
-  const b = Array.from(values.subarray((k + 1) * w, (k + 1) * w + w))
-  if (w === 4) return new THREE.Quaternion(...a).slerp(new THREE.Quaternion(...b), u).toArray()
-  return a.map((x, i) => x + (b[i] - x) * u)
-}
-/** Each joint's skin matrix with `tracks` at time `t`. */
-function skinAt(tracks, t) {
-  const local = rest.map((r) => ({ ...r }))
-  for (const tr of tracks) local[tr.node][{ translation: 't', rotation: 'r', scale: 's' }[tr.path]] = at(tr, t)
-  const world = new Map()
-  const worldOf = (i) => {
-    if (world.has(i)) return world.get(i)
-    const l = local[i]
-    const m = new THREE.Matrix4().compose(new THREE.Vector3(...l.t), new THREE.Quaternion(...l.r), new THREE.Vector3(...l.s))
-    if (parent.has(i)) m.premultiply(worldOf(parent.get(i)))
-    world.set(i, m)
-    return m
+function readSpec(name) {
+  const spec = JSON.parse(fs.readFileSync(path.join(SPECS, `${name}.json`), 'utf8'))
+  const known = new Set([...BODY, ...Object.keys(LEGS), ...Object.keys(LEGS).flatMap((l) => [`${l}.R`, `${l}.L`])])
+  for (const [track, keys] of Object.entries(spec.tracks)) {
+    if (!known.has(track)) throw new Error(`${name}: no handle ${track}`)
+    keys.forEach(([t], i) => { if (t < 0 || t > 1 || (i > 0 && t <= keys[i - 1][0])) throw new Error(`${name}: ${track}'s keys must climb from 0 to 1`) })
+    if (spec.loop && (keys[0][0] !== 0 || keys.at(-1)[0] !== 1 || JSON.stringify(keys[0][1]) !== JSON.stringify(keys.at(-1)[1]))) throw new Error(`${name}: ${track} does not close its loop`)
   }
-  return joints.map((j, k) => worldOf(j).clone().multiply(new THREE.Matrix4().fromArray(ibm, k * 16)))
+  return spec
 }
 
-// The bind pose must be the rig's rest: a held frog (no pose) is drawn as the mesh is.
-const restSkin = skinAt([], 0)
-const restErr = Math.max(...restSkin.map((m) => Math.max(...m.elements.map((e, i) => Math.abs(e - new THREE.Matrix4().elements[i])))))
-if (restErr > 1e-3) throw new Error(`the rig's rest pose is ${restErr} off its bind pose`)
+const ease = (keys, t) => easeAt(keys.map(([at, v]) => ({ t: at, v })), t)
 
-// --- the frame: feet on y = 0, centred over the origin ------------------------
-
-const box = new THREE.Box3().setFromArray(mesh.positions)
-const shift = new THREE.Vector3(-(box.min.x + box.max.x) / 2, -box.min.y, -(box.min.z + box.max.z) / 2)
-for (let i = 0; i < mesh.positions.length; i += 3) {
-  mesh.positions[i] += shift.x; mesh.positions[i + 1] += shift.y; mesh.positions[i + 2] += shift.z
+/** A leg's segments' angles at `t`: its own track, else its pair's, else at rest. */
+function legAt(spec, leg, side, t) {
+  const keys = spec.tracks[`${leg}.${side}`] ?? spec.tracks[leg]
+  if (!keys) return REST
+  const shapes = keys.map(([at, name]) => {
+    const shape = name === 'rest' ? REST : spec.shapes[name]
+    if (!shape) throw new Error(`no shape ${name}`)
+    return { at, shape }
+  })
+  return REST.map((r, seg) => r.map((_, a) => ease(shapes.map(({ at, shape }) => [at, shape[seg][a]]), t)))
 }
-const T = new THREE.Matrix4().makeTranslation(shift)
-const Tinv = new THREE.Matrix4().makeTranslation(shift.clone().negate())
+
+const turn = (pitch, splay, yaw) => new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(-splay * RAD, -yaw * RAD, pitch * RAD, 'YXZ'))
+/** `m` about the point `p`, which goes to `to`. */
+const about = (m, p, to = p) => new THREE.Matrix4().makeTranslation(...to).multiply(m).multiply(new THREE.Matrix4().makeTranslation(-p[0], -p[1], -p[2]))
+
+/** Each bone's delta from the bind pose with `spec` at `t`. */
+function poseAt(spec, t) {
+  const at = (handle) => (spec.tracks[handle] ? ease(spec.tracks[handle], t) : 0)
+  const bone = Object.fromEntries(BONES.map((b) => [b.name, b]))
+  const out = {}
+  // Skin alone swells: `frame` is the same bone unswollen, for what hangs from it.
+  const frame = {}
+  const [hx, hy, hz] = bone.Hips.at
+  const body = turn(at('pitch'), at('roll'), at('yaw'))
+  frame.Hips = about(body, bone.Hips.at, [hx + at('fore'), hy + at('lift'), hz])
+  frame.Chest = frame.Hips.clone().multiply(about(turn(at('chest.pitch'), at('chest.roll'), at('chest.yaw')), bone.Chest.at))
+  frame.Head = frame.Chest.clone().multiply(about(turn(at('head.pitch'), at('head.roll'), at('head.yaw')), bone.Head.at))
+  frame.Throat = frame.Chest
+  const swell = (k) => new THREE.Matrix4().makeScale(1 + k, 1 + k, 1 + k)
+  out.Hips = frame.Hips
+  out.Head = frame.Head
+  out.Chest = frame.Chest.clone().multiply(about(swell(at('belly')), [0.12, 0.42, 0]))
+  out.Throat = frame.Throat.clone().multiply(about(swell(at('throat')), bone.Throat.at))
+  for (const [leg, segments] of Object.entries(LEGS)) {
+    for (const side of ['R', 'L']) {
+      const angles = legAt(spec, leg, side, t)
+      const s = side === 'R' ? 1 : -1
+      segments.forEach((seg, k) => {
+        const b = bone[`${seg}.${side}`]
+        const joint = new THREE.Vector3(...b.at).applyMatrix4(frame[b.parent])
+        const [pitch, splay, yaw] = angles[k]
+        frame[b.name] = out[b.name] = about(body.clone().multiply(turn(pitch, s * splay, s * yaw)), b.at, joint.toArray())
+      })
+    }
+  }
+  return BONES.map((b) => out[b.name])
+}
 
 // --- the bake ---------------------------------------------------------------
 
-const header = { bones: nb, rows: 0, clips: [] }
+const header = { bones: BONES.length, rows: 0, clips: [] }
 const rowsOut = []
-for (const { name, fps } of CLIPS) {
-  const clip = json.animations.find((a) => a.name === name)
-  if (!clip) throw new Error(`${SRC}: no clip ${name}`)
-  const tracks = clip.channels.map((ch) => sampler(clip, ch))
-  const seconds = Math.max(...tracks.map((tr) => tr.times[tr.times.length - 1]))
-  const frames = Math.max(1, Math.round(seconds * fps))
-  header.clips.push({ name, base: header.rows, frames, seconds })
+for (const name of CLIPS) {
+  const spec = readSpec(name)
+  const frames = Math.round(spec.seconds * spec.fps)
+  header.clips.push({ name, base: header.rows, frames, seconds: spec.seconds })
   for (let f = 0; f <= frames; f++) {
-    for (const m of skinAt(tracks, (seconds * f) / frames)) {
-      const e = m.premultiply(T).multiply(Tinv).elements
-      rowsOut.push(e[0], e[4], e[8], e[12], e[1], e[5], e[9], e[13], e[2], e[6], e[10], e[14])
-    }
+    for (const { elements: e } of poseAt(spec, f / frames)) rowsOut.push(e[0], e[4], e[8], e[12], e[1], e[5], e[9], e[13], e[2], e[6], e[10], e[14])
   }
   header.rows += frames + 1
 }
@@ -137,7 +131,7 @@ head = Buffer.concat([head, Buffer.alloc((4 - (head.length % 4)) % 4, 0x20)])
 const len = Buffer.alloc(4)
 len.writeUInt32LE(head.length, 0)
 fs.writeFileSync(path.join(OUT, `${ID}-anim.bin`), Buffer.concat([len, head, Buffer.from(texels.buffer)]))
-console.log(`ship ${ID}-anim.bin: ${nb} bones x ${header.rows} rows, ${header.clips.map((c) => `${c.name} ${c.frames + 1} rows over ${c.seconds.toFixed(2)} s`).join(', ')}`)
+console.log(`ship ${ID}-anim.bin: ${header.bones} bones x ${header.rows} rows, ${header.clips.map((c) => `${c.name} ${c.frames + 1} rows over ${c.seconds.toFixed(2)} s`).join(', ')}`)
 
 // --- the colour map ---------------------------------------------------------
 
