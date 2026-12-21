@@ -28,15 +28,14 @@ import { fits } from '../src/v2/talk/caption.js'
 import { quirkLines, allQuirkLines } from '../src/v2/talk/quirks.js'
 import { ITEMS } from '../src/v2/items.js'
 import { CAPTION, captionRows } from '../src/v2/talk/caption.js'
+import { PACKABLE, stubPack } from './lib/stub-pack.mjs'
 import { walkTalks } from './lib/talk-walk.mjs'
-import { CastleChat, VIEW, WARD_TALK, allCastleLines, castleTemper, wardTier } from '../src/v2/talk/castle.js'
+import { wardTier } from '../src/v2/talk/castle.js'
 import { GIFT, GIFT_KINDS, allGiftLines, giftSays, offerable, planGifts } from '../src/v2/talk/castle-gifts.js'
-import { allCastleBodies, castleNews, tellCastle } from '../src/v2/talk/castle-news.js'
 import { maidSays, insideCast, outsideCast } from '../src/v2/render/castle-folk.js'
-import { places, route, steps, standing, hereName, roleName, shutEdges, townWay, bearing } from '../src/v2/talk/castle-ways.js'
+import { directions, hereName, route, standing, steps, townWay } from '../src/v2/talk/castle-ways.js'
 import { castleLayout } from '../src/v2/castles/layout.js'
 import { roomPlan } from '../src/v2/castles/furnish.js'
-import { COMMON } from '../src/v2/talk/gossip.js'
 import { mulberry32 } from '../src/sim/mathx.js'
 
 let failures = 0
@@ -64,24 +63,6 @@ const fakeKeeps = [{ site: 'k0', x: towns[0].x + 200, z: towns[0].z }]
 world.seatHideouts(hideouts(towns, fakeCaves, fakeKeeps))
 const EPOCH = 7
 const quests = questsFor(world, EPOCH)
-// A pack in the shape main.js's has: `have` counts by kind, `slots` the large slots in all. Like main.js's it throws on a
-// kind it cannot hold: the items, plus the roosts' eggs.
-const PACKABLE = new Set([...Object.keys(ITEMS), 'egg'])
-const LARGE_KINDS = new Set([...PACKABLE].filter((k) => k === 'egg' || !ITEMS[k].small))
-const stubPack = (have = {}, slots = 12) => {
-  const n = { ...have }
-  const known = (k) => { if (!PACKABLE.has(k)) throw new Error(`pack: no item ${k}`); return k }
-  for (const k of Object.keys(n)) known(k)
-  const used = () => Object.entries(n).filter(([k]) => LARGE_KINDS.has(k)).reduce((a, [, c]) => a + c, 0)
-  return {
-    n,
-    count: (k) => n[known(k)] ?? 0,
-    freeLarge: () => slots - used(),
-    held: () => null,
-    add(k, c = 1) { if (LARGE_KINDS.has(k) && slots - used() < c) return false; n[k] = (n[k] ?? 0) + c; return true },
-    remove(k, c = 1) { if ((n[k] ?? 0) < c) return false; n[k] -= c; return true },
-  }
-}
 const ctxAt = (from, more = {}) => ({ world, rapport: new Rapport(), quests, log: new QuestLog(), epoch: EPOCH, from, hour: 12, known: new Set(), pack: stubPack(), wants: null, inWorkshop: false, inShop: false, armed: false, wronged: false, yule: null, witness: null, trip: null, ...more })
 const fire = (t) => ({ x: t.town.x, z: t.town.z })
 // A mind with some traits pinned, for testing one lever at a time.
@@ -755,13 +736,13 @@ for (const [what, have, word] of lack) {
   const no = new Conversation(smith, inShop(pk)).say('shop:buy:sword')
   check(JSON.stringify(pk.n) === before && word.test(no.text) && no.moment === 'trade.short', `a sword sale with ${what} fails, says what is short and leaves the pack as it was`, no.text)
 }
-const full = stubPack({ coin: 50, lodestone: 12 }, 12)
+const full = stubPack({ coin: 60, lodestone: 11 }, 12)
 const fullBefore = JSON.stringify(full.n)
 const noRoom = new Conversation(smith, inShop(full)).say('shop:buy:pickaxe')
-check(JSON.stringify(full.n) === fullBefore && /room|space|slot|full|pack|hands/i.test(noRoom.text), 'a pickaxe sale with every large slot held fails, says there is no room, and changes nothing', noRoom.text)
-const tight = stubPack({ coin: 100, 'bog-iron': 3 }, 3)
+check(JSON.stringify(full.n) === fullBefore && /room|space|slot|full|pack|hands/i.test(noRoom.text), 'a pickaxe sale that leaves every cell held fails, says there is no room, and changes nothing', noRoom.text)
+const tight = stubPack({ coin: 160, 'bog-iron': 3 }, 5)
 const squeezed = new Conversation(smith, inShop(tight)).say('shop:buy:sword')
-check(tight.count('sword') === 1 && squeezed.moment === 'trade.done', 'the iron paid frees its slots, so a full pack of exactly the iron still buys a sword', JSON.stringify(tight.n))
+check(tight.count('sword') === 1 && squeezed.moment === 'trade.done', 'what she pays frees its cells, so a full pack of coins and iron still buys a sword', JSON.stringify(tight.n))
 const elsewhere = stubPack({ coin: 100, 'bog-iron': 3 })
 const elseBefore = JSON.stringify(elsewhere.n)
 const refused = new Conversation(smith, ctxAt(fire(smithTown), { pack: elsewhere })).say('shop:buy:sword')
@@ -896,13 +877,13 @@ for (const [what, have, word] of [['no coins', { firestone: 1 }, /coin/], ['no f
   const no = new Conversation(alch, inPotions(pk)).say('shop:buy:flare-charges')
   check(JSON.stringify(pk.n) === before && word.test(no.text) && no.moment === 'trade.short', `a flare-charge sale with ${what} fails, names what she lacks and changes nothing`, no.text)
 }
-const jarTight = stubPack({ coin: 40, firestone: 1, lodestone: 11 }, 12)
+const jarTight = stubPack({ coin: 60, firestone: 1, lodestone: 10 }, 12)
 const jarSqueezed = new Conversation(alch, inPotions(jarTight)).say('shop:buy:flare-charges')
-check(jarTight.count('flare-charges') === 1 && jarSqueezed.moment === 'trade.done', 'the firestone paid frees its slot, so a full pack still buys the jar', JSON.stringify(jarTight.n))
-const jarFull = stubPack({ coin: 40, firestone: 2, lodestone: 10 }, 12)
+check(jarTight.count('flare-charges') === 1 && jarSqueezed.moment === 'trade.done', 'the firestone paid frees its cell, so a full pack still buys the jar', JSON.stringify(jarTight.n))
+const jarFull = stubPack({ coin: 60, firestone: 2, lodestone: 9 }, 12)
 const jarFullBefore = JSON.stringify(jarFull.n)
 const jarFullSay = new Conversation(alch, inPotions(jarFull)).say('shop:buy:flare-charges')
-check(jarFull.count('flare-charges') === 1 && jarFullSay.moment === 'trade.done', 'with the firestone paid freeing a slot the jar fits', jarFullBefore)
+check(jarFull.count('flare-charges') === 1 && jarFullSay.moment === 'trade.done', 'with one of two firestones paid, the cell it frees takes the jar', jarFullBefore)
 const awayPack = stubPack({ coin: 40, firestone: 1 }), awayBefore = JSON.stringify(awayPack.n)
 const alchAway = new Conversation(alch, ctxAt(fire(alchTown), { pack: awayPack, hour: 12 })).opener()
 const alchAwayBuy = new Conversation(alch, ctxAt(fire(alchTown), { pack: awayPack, hour: 12 })).say('shop:buy:flare-charges')
@@ -1032,137 +1013,40 @@ check(walked.crow.length === 0, 'a crow or a second thought in the words is neve
 check(walked.home.length === 0, 'a traveller never voices the town as their home', walked.home.slice(0, 3).join(' || '))
 check(walked.refer.length === 0, 'sending her on to someone else is voiced as a referral', walked.refer.slice(0, 3).join(' || '))
 
-// Castle folk: every line fits, every sentence answers in a recorded moment, most press the summit's view, and the summit guard tells of the ghost.
+// Castle folk: the ward tiers, the maid's caption, the way about their castle, and their gifts. Their talk is check-dialogue's.
 {
-  const moments = JSON.parse(readFileSync('public/sounds/voice/moments.json', 'utf8')).human
-  const long = allCastleLines().filter((t) => captionRows(t) > CAPTION.rows)
-  const YAW = 0.7, wardsAt = (open, total, mask = (1 << open) - 1) => ({ open, total, mask })
-  const nearTowns = (lay) => world.towns.slice(0, 3).map((t) => ({ name: t.name, x: t.town.x, z: t.town.z }))
-  // The ways ctx for castle `lay` and the folk `who`: where that kind of person stands in it.
-  const waysFor = (lay, who) => {
-    const spec = [...insideCast(lay), ...outsideCast(lay, { yaw: YAW }, null)].find((q) => q.who === who) ?? { who: 'yard' }
-    return { lay, yaw: YAW, at: standing(lay, spec), name: 'the old castle', x: 0, z: 0, towns: nearTowns(lay) }
-  }
-  check(long.length === 0, `no castle line runs past the caption's ${CAPTION.rows} rows`, `${long.length}: ${long[0]}`)
-  const unvoiced = [], urged = new Set(), ghosts = []
-  for (const who of ['lord', 'steward', 'cook', 'maid', 'servant', 'guard', 'watch', 'gate', 'yard', 'traveller', 'lore']) for (let salt = 0; salt < 40; salt++) {
-    const id = `castle:1:${who}:${salt}`
-    const chat = new CastleChat({ id, name: who, who, castle: 1, ...castleTemper(who, id) }, { rooms: 17, wards: [wardsAt(0, 6), wardsAt(2, 6), wardsAt(4, 6), wardsAt(6, 6)][salt % 4], ways: waysFor(castleLayout(1), who) }, { approached: salt % 4 === 0, salt })
-    const lines = [chat.open()]
-    for (const { topic } of chat.menu()) if (!chat.ended) lines.push(chat.ask(chat.parting === null ? topic : NEXT.topic))
-    for (const l of lines) {
-      if (moments[l.moment] === undefined) unvoiced.push(`${who}: ${l.moment}`)
-      if (captionRows(l.text) > CAPTION.rows) unvoiced.push(`${who} too long: ${l.text}`)
-      if (VIEW.some((v) => l.text.includes(v))) urged.add(who)
-      if (who === 'lore' && l.text.includes('forlorn ghost')) ghosts.push(l.text)
-    }
-  }
-  const said = (wards, who, salt) => {
-    const id = `castle:2:${who}:${salt}`
-    const chat = new CastleChat({ id, name: who, who, castle: 2, ...castleTemper(who, id) }, { rooms: 17, wards: wardsAt(wards.open, wards.total), ways: waysFor(castleLayout(2), who) }, { approached: salt % 4 === 0, salt })
-    const lines = [chat.open()]
-    for (const { topic } of chat.menu()) if (!chat.ended) lines.push(chat.ask(chat.parting === null ? topic : NEXT.topic))
-    if (!chat.ended) lines.push(chat.ask('bye'))
-    return lines
-  }
-  const rude = []
-  for (const who of ['lord', 'steward', 'cook', 'maid', 'servant', 'guard', 'watch', 'gate', 'yard', 'traveller', 'lore']) for (const open of [0, 7]) for (let salt = 0; salt < 40; salt++) for (const l of said({ open, total: 7 }, who, salt)) {
-    const clips = l.only ?? [...new Set(moments[l.moment].map((c) => c.split('.')[0]))]
-    if (clips.some((c) => ['out-kitchen', 'dont-touch', 'no-time-no-time', 'lordship-busy', 'mind-manners', 'floor-wet', 'dont-go-down'].includes(c))) rude.push(`${who}: ${clips} over "${l.text}"`)
-    if (WARD_TALK.shut.greet.concat(WARD_TALK.shut.castle).includes(l.text) && l.moment !== 'worry.general') rude.push(`${who}: ${l.moment} over "${l.text}"`)
-  }
-  check(rude.length === 0, 'castle folk in a talk never sound like shooing her off, and sound worried when they speak of the sealed keep', rude[0])
   const tiersOf = { shut: { open: 0, total: 7 }, some: { open: 2, total: 7 }, most: { open: 4, total: 7 }, all: { open: 7, total: 7 } }
-  const owner = new Map()
-  for (const [tier, lists] of Object.entries(WARD_TALK)) for (const t of Object.values(lists).flat()) owner.set(t, [...(owner.get(t) ?? []), tier])
-  const heard = { shut: [], some: [], most: [], all: [] }, stray = []
-  for (const tier of Object.keys(tiersOf)) for (const who of ['lord', 'maid', 'guard', 'lore']) for (let salt = 0; salt < 40; salt++) for (const l of said(tiersOf[tier], who, salt)) {
-    const o = owner.get(l.text)
-    if (o === undefined) continue
-    if (!o.includes(tier)) stray.push(`${tier}: ${l.text}`)
-    else heard[tier].push(l.text)
-  }
   check(Object.entries(tiersOf).every(([t, w]) => wardTier(w.open, w.total) === t) && wardTier(3, 7) === 'some' && wardTier(4, 8) === 'most' && wardTier(7, 8) === 'most' && wardTier(1, 8) === 'some', 'wardTier is shut at none open, some under half, most from half up to all but one, all when every ward is open', '')
-  check(Object.values(heard).every((h) => h.length > 0) && stray.length === 0, 'castle folk speak the lines of the tier their opened wards earn, and never another tier\'s', `${Object.entries(heard).map(([t, h]) => `${t} ${h.length}`).join(', ')}; stray ${stray[0]}`)
-  check([...owner.values()].every((o) => o.length === 1), 'no ward line is shared between two tiers', [...owner].find(([, o]) => o.length > 1)?.[0])
-  check(WARD_TALK.shut.castle.some((t) => /grateful/.test(t)) && WARD_TALK.shut.castle.some((t) => /careful|mind yourself|take care/i.test(t)) && heard.shut.some((t) => /trapped|stuck|locked/.test(t)), 'while every ward is shut the folk are distressed, warn her of being trapped and promise gratitude', '')
-  check(WARD_TALK.some.greet.every((t) => /thank|bless/i.test(t)) && WARD_TALK.most.greet.every((t) => /thank|bless/i.test(t)) && WARD_TALK.all.greet.every((t) => /thank|debt|saved|saviour|did it/i.test(t)) && !Object.values(WARD_TALK.all).flat().some((t) => /trapped in the walls too|unknot this|take care/.test(t)), 'once wards are open the folk are thankful, and once all are open jubilant with nothing left to fear', '')
-  check(['some', 'most', 'all'].every((t) => WARD_TALK[t].bye.length > 0) && WARD_TALK.shut.bye.length === 0, 'folk say a warm goodbye once any ward is open and none while all are shut', '')
-  check(Object.values(WARD_TALK).flatMap((l) => Object.values(l).flat()).every((t) => captionRows(t) <= CAPTION.rows && !t.includes('\u2014')), 'every ward line fits the caption', '')
-  const lay = castleLayout(1)
-  check(maidSays(lay, false, true, 'shut').includes('locked down') && maidSays(lay, false, true, 'shut').includes('dungeons') && !maidSays(lay, false, true, 'all').includes('locked down') && /owe it all/.test(maidSays(lay, false, true, 'all')) && /Nearly the whole keep/.test(maidSays(lay, false, true, 'most')) && /Some of the wards/.test(maidSays(lay, false, true, 'some')), 'the kitchen maid tells of the keep by how many wards are open, and still tells her tale', '')
   let threw = false
-  try { new CastleChat({ id: 'castle:3:lord:0', name: 'x', who: 'lord', castle: 3, ...castleTemper('lord', 'castle:3:lord:0') }, { rooms: 17, ways: waysFor(castleLayout(3), 'lord') }) } catch { threw = true }
-  check(threw, 'a castle chat built without its wards fails explicitly', '')
-  threw = false
-  try { new CastleChat({ id: 'castle:3:lord:0', name: 'x', who: 'lord', castle: 3, ...castleTemper('lord', 'castle:3:lord:0') }, { rooms: 17, wards: wardsAt(1, 5) }) } catch { threw = true }
-  check(threw, 'a castle chat built without its ways fails explicitly', '')
-  threw = false
-  try { new CastleChat({ id: 'castle:3:lord:0', name: 'x', who: 'lord', castle: 3, ...castleTemper('lord', 'castle:3:lord:0') }, { rooms: 17, wards: { open: 1, total: 5 }, ways: waysFor(castleLayout(3), 'lord') }) } catch { threw = true }
-  check(threw, 'a castle chat whose wards carry no open mask fails explicitly', '')
-  threw = false
-
-  // Ways: where am I, and the way to a room, grounded in the real layout.
-  const sure = (id, ways, wards, salt = 0, accuracy = 1) => {
-    const mind = { id, name: 'x', who: 'guard', castle: 1, ...castleTemper('guard', id) }
-    mind.traits.accuracy = accuracy
-    mind.mood = 'plain'
-    return new CastleChat(mind, { rooms: 17, wards, ways }, { salt })
-  }
-  const SEED_WAY = 215679, wl = castleLayout(SEED_WAY), wplan = roomPlan(wl)
-  const hallRoom = wplan.chambers.find((c) => c.role === 'hall'), throneRoom = wplan.chambers.find((c) => c.role === 'throne')
-  const inHall = { lay: wl, yaw: YAW, at: { node: hallRoom.node, chamber: hallRoom }, name: 'the old castle', x: 0, z: 0, towns: nearTowns(wl) }
-  const open = wardsAt(wl.wards.length, wl.wards.length)
-  const menuTopics = sure('castle:1:guard:1', inHall, open).menu().map((c) => c.topic)
-  check(['where:here', 'way:throne', 'way:hall', 'way:chapel', 'way:library', 'way:bedchamber', 'way:dungeon', 'way:summit', 'way:court', 'way:gate', 'way:town:0', 'way:town:1', 'way:town:2'].filter((t) => !t.startsWith('way:chapel') && !t.startsWith('way:library') && !t.startsWith('way:bedchamber') || places(wl).some((p) => t === `way:${p.id}`)).every((t) => menuTopics.includes(t)) && menuTopics.at(-1) === 'bye', 'the castle menu offers where-am-I and a way to each room, door and nearby town the castle has, before goodbye', menuTopics.join(' '))
-  const hereSaid = sure('castle:1:guard:1', inHall, open).ask('where:here').text
-  check(hereSaid.includes('the hall and kitchen') && hereSaid.includes('the ground floor') && hereSaid.includes(nearTowns(wl)[0].name), `asked where she is in castle ${SEED_WAY}'s hall, an exact guard names the hall, its floor and the nearest town`, hereSaid)
-  const inThrone = { ...inHall, at: { node: throneRoom.node, chamber: throneRoom } }
-  const thereSaid = sure('castle:1:guard:1', inThrone, open).ask('where:here').text
-  check(thereSaid.includes('the throne room') && thereSaid.includes(throneRoom.k === 0 ? 'the ground floor' : hereName(wl, YAW, inThrone.at).split(', ')[1]), `and in the throne room, on the throne room's own storey`, thereSaid)
-  const path = route(wl, hallRoom.node, new Set([throneRoom.node]), shutEdges(wl, open.mask)), spoken = steps(YAW, path)
-  const way = sure('castle:1:guard:1', inHall, open).ask('way:throne').text
-  const net = spoken.reduce((n, s) => n + s.floors, 0)
-  check(way.startsWith('The throne room? Go ') && way.includes(spoken[0].text) && net === throneRoom.node.k - hallRoom.node.k && /\b(up|down) (one|two|three|four) floors?\b/.test(way), `from castle ${SEED_WAY}'s hall an exact guard names the throne room and gives its real first step and storey change`, `${way} | route ${spoken.map((s) => s.text).join(' | ')}`)
-  const muddled = sure('castle:1:guard:2', inHall, open, 0, 0.1).ask('way:throne').text
-  const unknown = Array.from({ length: 60 }, (_, salt) => sure('castle:1:guard:2', inHall, open, salt, 0).ask('way:throne').text).find((t) => !t.includes('Go '))
-  check(unknown !== undefined && unknown.startsWith('The throne room? '), 'a guard who knows nothing of the way says so instead of inventing a route', unknown)
-  check(muddled.startsWith('The throne room? ') && (muddled.includes('Go ') ? muddled.includes(spoken[0].text) : true), 'a muddled guard still starts with the real first step, never a made-up one', muddled)
-  const townSaid = sure('castle:1:guard:1', inHall, open).ask('way:town:0').text, t0 = nearTowns(wl)[0]
-  check(townSaid.startsWith(`${t0.name}? Go `) && townSaid.includes('out through the gate') && townSaid.includes(`Then it is ${townWay(inHall, t0)}.`), 'the way to a town leads out through the gate, then gives that town\'s real bearing and distance from the castle', townSaid)
-  let shutCase = null
-  for (let seed = 1; seed <= 200 && shutCase === null; seed++) {
-    const l = castleLayout(seed), cut = shutEdges(l, 0), pl = places(l), start = l.nodes.find((n) => n.kind === 'court')
-    if (l.wards === null) continue
-    const p = pl.find((q) => route(l, start, q.goals, new Set()) !== null && route(l, start, q.goals, cut) === null)
-    if (p !== undefined) shutCase = { l, p }
-  }
-  check(shutCase !== null, 'some castle has a room a shut ward cuts off from the court', '')
-  if (shutCase !== null) {
-    const { l, p } = shutCase, court = l.nodes.find((n) => n.kind === 'court')
-    const ctx = { lay: l, yaw: YAW, at: { node: court, chamber: null }, name: 'the old castle', x: 0, z: 0, towns: nearTowns(l) }
-    const blocked = sure('castle:1:guard:3', ctx, wardsAt(0, l.wards.length, 0)).ask(`way:${p.id}`).text
-    const cleared = sure('castle:1:guard:3', ctx, wardsAt(l.wards.length, l.wards.length)).ask(`way:${p.id}`).text
-    check(/ward/i.test(blocked) && blocked.includes('Break it first') && !blocked.includes('Go ') && cleared.includes('Go '), `with the wards shut, the way to ${p.label} in castle ${l.seed} is blocked by a ward; with them open it is a route`, `${blocked} || ${cleared}`)
-  }
-  const unfit = [], plain = []
-  for (let seed = 1; seed <= 60; seed++) for (const who of ['lord', 'steward', 'cook', 'maid', 'servant', 'guard', 'watch', 'gate', 'yard', 'traveller', 'lore']) {
-    const l = castleLayout(seed), ways = waysFor(l, who)
-    if (l.wards === null) continue
-    for (const acc of [0.05, 0.6, 1]) {
-      const fresh = () => sure(`castle:${seed}:${who}:${acc}`, ways, wardsAt(seed % 2 ? 0 : l.wards.length, l.wards.length), seed, acc)
-      for (const { topic } of fresh().menu()) {
-        if (!topic.startsWith('way:') && topic !== 'where:here') continue
-        const t = fresh().ask(topic).text
-        if (captionRows(t) > CAPTION.rows) unfit.push(`${seed} ${who} ${topic}: ${t}`)
-        if (/undefined|NaN|—/.test(t)) plain.push(`${seed} ${who} ${topic}: ${t}`)
-      }
-    }
-  }
-  check(unfit.length === 0, 'in 60 castles every folk\'s where-am-I and way answer fits the caption', `${unfit.length}: ${unfit[0]}`)
-  check(plain.length === 0, 'and none says "undefined", "NaN" or an em dash', plain[0])
   try { wardTier(8, 7) } catch { threw = true }
   check(threw, 'more wards open than there are fails explicitly', '')
+  const lay = castleLayout(1)
+  check(maidSays(lay, false, true, 'shut').includes('locked down') && maidSays(lay, false, true, 'shut').includes('dungeons') && !maidSays(lay, false, true, 'all').includes('locked down') && /owe it all/.test(maidSays(lay, false, true, 'all')) && /Nearly the whole keep/.test(maidSays(lay, false, true, 'most')) && /Some of the wards/.test(maidSays(lay, false, true, 'some')), 'the kitchen maid tells of the keep by how many wards are open, and still tells her tale', '')
+
+  // Ways: where they stand and the way to a room, over the real layout.
+  const YAW = 0.7, SEED_WAY = 215679, wl = castleLayout(SEED_WAY), chambers = roomPlan(wl).chambers, every = (l) => (1 << l.wards.length) - 1
+  const hall = chambers.find((c) => c.role === 'hall'), throne = chambers.find((c) => c.role === 'throne')
+  const two = { cook: { who: 'cook', room: hall }, lord: { who: 'lord', room: throne } }, told = directions(wl, YAW, two, 'cook', every(wl)), of = (d, id) => d.places.find((q) => q.id === id)
+  check(told.here.includes('the hall and kitchen') && told.here.includes('the ground floor') && of(told, 'hall').way === null, `in castle ${SEED_WAY}'s hall the cook names the hall and its floor, and is already there`, told.here)
+  check(told.people.lord === hereName(wl, YAW, standing(wl, two.lord)) && told.people.lord.includes('the throne room') && told.people.cook === undefined, 'and says which room the lord is in', told.people.lord)
+  const spoken = steps(YAW, route(wl, hall.node, new Set([throne.node]), new Set())), net = spoken.reduce((n, q) => n + q.floors, 0), way = of(told, 'throne').way
+  check(spoken.every((q, i) => way.indexOf(q.text) > (i === 0 ? -1 : way.indexOf(spoken[i - 1].text))) && net === throne.node.k - hall.node.k && /\b(up|down) (one|two|three|four) floors?\b/.test(way), "and gives a way to the throne room that climbs the storeys between them", way)
+  let barred = null
+  for (let seed = 1; seed <= 200 && barred === null; seed++) {
+    const l = castleLayout(seed), yard = { yard: { who: 'yard' } }, place = l.wards === null ? undefined : directions(l, YAW, yard, 'yard', 0).places.find((q) => q.way === 'shut')
+    if (place !== undefined) barred = { seed, place, open: of(directions(l, YAW, yard, 'yard', every(l)), place.id) }
+  }
+  check(barred !== null && barred.place.ward.startsWith('the ') && barred.open.ward === null && /^(up|down|across|out|over|north|south|east|west|along)/.test(barred.open.way), 'a room a shut ward cuts off is said to be shut, and where the ward is; with the wards open there is a way', JSON.stringify(barred))
+  const odd = []
+  for (let seed = 1; seed <= 60; seed++) {
+    const l = castleLayout(seed), folk = Object.fromEntries([...insideCast(l), ...outsideCast(l, { yaw: YAW }, null)].map((q, i) => [i, q]))
+    if (l.wards === null) continue
+    for (const id of Object.keys(folk)) for (const open of [0, every(l)]) {
+      const d = directions(l, YAW, folk, id, open)
+      for (const t of [d.here, ...d.places.map((q) => q.way ?? 'here'), ...Object.values(d.people).map((q) => q ?? 'here')]) if (t === '' || /undefined|NaN|\u2014/.test(t)) odd.push(`${seed} ${folk[id].who}: ${t}`)
+    }
+  }
+  check(odd.length === 0, 'in 60 castles everyone can say where they are, the way to every place, and where everyone else is', odd[0])
 
   // Gifts: who gives what, once.
   const roles = ['lord', 'steward', 'cook', 'maid', 'servant', 'servant', 'servant', 'guard']
@@ -1185,49 +1069,6 @@ check(walked.refer.length === 0, 'sending her on to someone else is voiced as a 
   const says = Object.keys(ITEMS).filter((k) => Object.values(GIFT_KINDS).flat().includes(k)).map((k) => giftSays(k, 12345))
   check(says.every((t) => captionRows(t) <= CAPTION.rows && /[a-z]/.test(t)) && allGiftLines().every((t) => captionRows(t) <= CAPTION.rows), 'every thanks a giver says fits the caption', allGiftLines().find((t) => captionRows(t) > CAPTION.rows))
   check(says.some((t) => t.includes('knife')) && says.some((t) => t.includes('flare recharge bottle')), 'the thanks names the thing held out', says[0])
-  check(unvoiced.length === 0, 'every castle line is voiced by a recorded moment and fits', unvoiced[0])
-  check(['lord', 'steward', 'cook', 'maid', 'servant', 'guard', 'watch', 'gate', 'yard', 'traveller'].every((w) => urged.has(w)) && !urged.has('lore'), 'everyone in a castle but the summit guard presses the view from the top of the highest tower', [...urged].join(' '))
-  check(ghosts.length > 0, "the summit guard tells of the dungeon's forlorn ghost", ghosts[0])
-
-  // Gossip: each castle has its own stories, and every teller puts the one all of them know their own way.
-  const newses = Array.from({ length: 20 }, (_, seed) => castleNews(seed + 1)), sets = new Set(newses.map((n) => JSON.stringify(n)))
-  check(sets.size === 20, 'castles have their own news, not one shared list', `${sets.size} distinct sets of news in 20 castles`)
-  check(newses.every((n) => ['key', 'hoard', 'summit', 'noise'].includes(n[0].kind)) && new Set(newses.map((n) => n[0].kind)).size === 4, "the story all a castle's folk know hints at the dungeon key, the dungeon chest, the summit chest or the dungeon itself", newses.map((n) => n[0].kind).join(' '))
-  const story = castleNews(1)[0], tellings = new Set(), tempers = new Set()
-  for (const who of ['lord', 'steward', 'cook', 'maid', 'servant', 'guard', 'watch', 'gate', 'yard', 'traveller', 'lore']) for (let i = 0; i < 4; i++) {
-    const id = `castle:1:${who}:${i}`, mind = { who, ...castleTemper(who, id) }
-    tempers.add(mind.mood)
-    tellings.add(tellCastle(story, mind, mulberry32(mind.h)))
-  }
-  check(tellings.size >= 30 && tempers.size === 4, 'one story is told in many ways across a castle, by folk of every mood', `${tellings.size} tellings of 44, moods ${[...tempers].join(' ')}: ${[...tellings].slice(0, 3).join(' || ')}`)
-  const owned = []
-  for (let seed = 1; seed < 60 && owned.length < 3; seed++) for (const s of castleNews(seed)) {
-    const party = ['lord', 'steward', 'cook', 'maid'].find((r) => s.parties.includes(r))
-    if (party === undefined || !['key', 'feud', 'pet', 'broke', 'sweet'].includes(s.kind)) continue
-    const id = `castle:${seed}:${party}`, text = tellCastle(s, { who: party, ...castleTemper(party, id) }, mulberry32(seed))
-    if (!/\b(I|my|My)\b/.test(text)) owned.push(`NOT OWNED ${party}: ${text}`)
-    else if (owned.length < 3) owned.push(text)
-  }
-  check(owned.length > 0 && owned.every((t) => !t.startsWith('NOT OWNED')), 'whoever a story is about tells it as their own', owned.join(' || '))
-  const noise = Array.from({ length: 200 }, (_, seed) => castleNews(seed)).flat().filter((x) => x.kind === 'noise')
-  const guardSays = noise.map((x) => tellCastle(x, { who: 'guard', ...castleTemper('guard', 'castle:9:guard') }, mulberry32(x.key)))
-  check(noise.length > 0 && guardSays.every((t) => /^On night watch I hear/.test(t)), 'a guard tells of noises in the dungeon as one who stands the night watch herself', guardSays[0])
-  const ends = new Map()
-  for (const x of noise) ends.set(x.f.sound, new Set([...(ends.get(x.f.sound) ?? []), tellCastle(x, { who: 'cook', ...castleTemper('cook', 'castle:9:cook') }, mulberry32(1)).split(/(?<=[.!?]) /).at(-1)]))
-  check(ends.size >= 4 && [...ends.values()].every((e) => e.size === 1) && new Set([...ends.values()].map((e) => [...e][0])).size === ends.size, 'each noise in the dungeon is followed by its own remark', [...ends].map(([k, e]) => `${k}: ${[...e][0]}`).join(' | '))
-  const bodies = allCastleBodies().filter((b) => !/^(I|My|On|Yes)\b/.test(b))
-  check(bodies.every((b) => COMMON.test(b)), 'every castle story opens on a word a run-in lead knows to lowercase', bodies.find((b) => !COMMON.test(b)))
-  const roll = mulberry32(3)
-  const told = Array.from({ length: 40 }, (_, seed) => castleNews(seed)).flat().flatMap((x) => ['cook', 'yard', 'traveller'].flatMap((who) => Array.from({ length: 6 }, (_, k) => [x, tellCastle(x, { who, ...castleTemper(who, `castle:${k}:${who}`) }, roll)])))
-  const hedged = told.filter(([, t]) => HEDGED.test(t))
-  const clumsy = told.find(([, t]) => CLUMSY.test(t) || /\ba [aeiou]/i.test(t))
-  check(hedged.length > 0 && clumsy === undefined && hedged.every(([x, t]) => hedgeTrue(x, t)), 'castle gossip never says "a owl", stacks two leads or hedges between a question and its answer, and a muddled teller\'s second thought names the true detail', clumsy?.[1] ?? hedged.find(([x, t]) => !hedgeTrue(x, t))?.[1] ?? hedged[0]?.[1])
-  const sent = new CastleChat({ id: 'castle:1:guard:7', name: 'guard', who: 'guard', castle: 1, ...castleTemper('guard', 'castle:1:guard:7') }, { rooms: 17, wards: wardsAt(5, 5), ways: waysFor(castleLayout(1), 'guard') }, { salt: 7 })
-  sent.open()
-  let pushed = null
-  for (let i = 0; i < 20 && sent.parting === null; i++) pushed = sent.ask(sent.menu().find((c) => c.topic !== 'bye').topic)
-  const sentMenu = sent.menu(), sentOff = sent.ask(NEXT.topic)
-  check(sent.parting !== null && !pushed.ended && pushed.alone > 0 && sentMenu.length === 1 && sentMenu[0] === NEXT && sentOff.ended && sentOff.moment === 'bye.curt' && !pushed.text.includes(sentOff.text), 'a castle guard pushed past patience answers, then sends her off on a page of its own', `${pushed.text} -> ${sentOff.text}`)
 }
 
 // Town gossip: each town's own happenings among its own folk, told from where each teller stands, with true places and hints in it.

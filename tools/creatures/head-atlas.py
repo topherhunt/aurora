@@ -1,11 +1,12 @@
 # The head-weighted colour atlas behind head-atlas.mjs (design/27-creature-pipeline.md, "the head atlas").
 #
 #   Blender --background --factory-startup --python tools/creatures/head-atlas.py -- \
-#     --glb anim-idle.glb --head Head,Jaw --px 512 --out <prefix> [--max-y Y] [--dense meshes/0.glb --tier meshes/0-lod1.glb]
+#     --glb anim-idle.glb --head Head,Jaw --px 512 --out <prefix> [--max-y Y] [--dense meshes/0.glb --tier meshes/0-lod1.glb [--far rig-far.glb --far-tier far.glb]]
 #
 # Keeps the rigged mesh's own UV islands, scales the head's by k about each island's centre, and repacks with
 # xatlas. Without --dense the atlas is resampled from the GLB's own colour map through the old UVs; with it, it is
-# baked from the dense TRELLIS source by remesh.py's bake. Writes <prefix>.png and <prefix>.json.
+# baked from the dense TRELLIS source by remesh.py's bake. --far lays a second, ready-made tier of the same rig on
+# the same map, its vertices and triangles after the first's. Writes <prefix>.png and <prefix>.json.
 
 import argparse, json, os, struct, sys, tempfile, zlib
 import numpy as np
@@ -21,6 +22,7 @@ NC = {'SCALAR': 1, 'VEC2': 2, 'VEC3': 3, 'VEC4': 4, 'MAT4': 16}
 K_MAX = 2.0  # the head's islands at most twice the side, four times the texels
 HEAD_UV_MAX = 0.5  # and never more than half the atlas, so a big-headed rig keeps a body
 K_MIN = 1.2  # below this the repack's gutters cost the body more than the head gains: the rig's layout stays
+FAR_SHARE = 0.5  # the far tier's texels a metre, against the near tier's body
 SS = 4  # resample: samples a texel side
 PAD = 4  # texels between islands at the 2048 a resampled map packs at
 PAD_DENSE = 1 / 128  # and as a share of a dense bake's side: 4 at 512, 2 at 256, whose islands 4 would starve
@@ -33,8 +35,11 @@ def args():
     p.add_argument('--px', type=int, required=True)
     p.add_argument('--out', required=True)
     p.add_argument('--max-y', type=float, help='head triangles whose bind-pose centroid is above this count as body')
+    p.add_argument('--k', type=float, default=K_MAX, help='the most the head may grow; 1 for a tier whose own layout already favours it')
     p.add_argument('--dense')
     p.add_argument('--tier', help='the sealed tier the rig was built from, which places the rig in --dense')
+    p.add_argument('--far', help='a coarser rig of the same skeleton to share the map; needs --dense')
+    p.add_argument('--far-tier', help='the unrigged mesh --far was built from')
     return p.parse_args(sys.argv[sys.argv.index('--') + 1:])
 
 
@@ -252,14 +257,30 @@ def main():
 
     uv_area = tri_area(UV, I)
     h = uv_area[head_tri].sum() / uv_area.sum()
-    k = min(K_MAX, float(np.sqrt(HEAD_UV_MAX / (1 - HEAD_UV_MAX) * (1 - h) / h)))
+    near = len(I)
+    if a.far:
+        if not a.dense: raise RuntimeError('--far is baked from --dense')
+        fj, fb = read_glb(a.far)
+        fp = fj['meshes'][0]['primitives'][0]
+        FP = acc(fj, fb, fp['attributes']['POSITION']).astype(np.float64)
+        FUV = acc(fj, fb, fp['attributes']['TEXCOORD_0']).astype(np.float64)
+        FI = acc(fj, fb, fp['indices']).astype(np.int64).reshape(-1, 3)
+        density = lambda uv, p, i: np.sqrt(tri_area(uv, i).sum() / tri_area(p, i).sum())
+        FUV *= FAR_SHARE * density(UV, P, I[~head_tri]) / density(FUV, FP, FI)
+        dense_P = np.concatenate([dense_positions(a.tier, P, I), dense_positions(a.far_tier, FP, FI)])
+        I = np.concatenate([I, FI + len(P)])
+        P, UV = np.concatenate([P, FP]), np.concatenate([UV, FUV])
+        head_tri = np.concatenate([head_tri, np.zeros(len(FI), bool)])
+    elif a.dense:
+        dense_P = dense_positions(a.tier, P, I)
+    k = min(a.k, float(np.sqrt(HEAD_UV_MAX / (1 - HEAD_UV_MAX) * (1 - h) / h)))
     # A remesh's islands were packed for its own map; Tripo's for the 2048 it hands back.
-    if k < K_MIN:
+    if k < K_MIN and not a.far:
         vmap, uv_new, index = np.arange(len(P)), UV.astype(np.float32), I
         img = colour_image(j, b)
     elif a.dense:
         vmap, uv_new, index = repack(UV, I, head_tri, k, a.px, round(a.px * PAD_DENSE))
-        img = bake_dense(a.dense, dense_positions(a.tier, P, I)[vmap], index, uv_new, a.px)
+        img = bake_dense(a.dense, dense_P[vmap], index, uv_new, a.px)
     else:
         vmap, uv_new, index = repack(UV, I, head_tri, k, 2048, PAD)
         img = resample(colour_image(j, b), I, UV, index, uv_new, a.px)
@@ -267,13 +288,15 @@ def main():
 
     # Texels per model unit at px, head and body, before and after.
     A3 = tri_area(P, I)
+    is_near = np.arange(len(I)) < near
     dens = lambda uvs, idx, sel: round(float(np.sqrt(tri_area(uvs * a.px, idx)[sel].sum() / A3[sel].sum())), 1)
     new_area = tri_area(uv_new, index)
     stats = {
-        'k': round(k, 2), 'kept': bool(k < K_MIN), 'headSurface': round(float(A3[head_tri].sum() / A3.sum()), 3),
+        'k': round(k, 2), 'kept': bool(k < K_MIN and not a.far), 'headSurface': round(float(A3[head_tri].sum() / A3[is_near].sum()), 3),
         'headUv': round(float(new_area[head_tri].sum() / new_area.sum()), 3),
         'head': [dens(UV, I, head_tri), dens(uv_new, index, head_tri)],
-        'body': [dens(UV, I, ~head_tri), dens(uv_new, index, ~head_tri)],
+        'body': [dens(UV, I, ~head_tri & is_near), dens(uv_new, index, ~head_tri & is_near)],
+        'far': dens(uv_new, index, ~is_near) if a.far else None,
         'verts': [int(len(P)), int(len(vmap))],
     }
     json.dump({'vmap': vmap.tolist(), 'uv': uv_new.ravel().tolist(), 'index': index.ravel().tolist(), 'stats': stats},

@@ -3,10 +3,10 @@
 //
 //   node scripts/check-dragons.mjs
 //
-// The shipped fen-dragon GLB is checked for shape first -- the halving ladder
-// over one skeleton, the wyvern clip library with `fly` in it, the wyvern
-// extras at the roster's size, a bind pose standing four-square on y = 0
-// facing +X -- because the world loads it by name and builds every puppet from
+// The shipped azure-dragon GLB is checked for shape first -- the near mesh and
+// the far one over one skeleton, the dragon clip library, the dragon extras at
+// the roster's size, a bind pose standing four-square on y = 0 facing +X --
+// because the world loads it by name and builds every puppet from
 // it. Then the roost: the fortress bank (a squashed plate, a ring of stones on
 // it, pebbles and logs inside, every tier its own LOD) and the scatter, which
 // seats one roost within SEAT_REACH of each spot it is given, the same twice,
@@ -23,9 +23,9 @@
 import * as THREE from 'three'
 import fs from 'node:fs'
 import {
-  Dragons, CLIPS, DRAGON_VIEWS, MAX, PUPPETS, SIZE_VARY, PATROL_MPS, DIVE_MPS, LAND_MPS, ACCEL, STRIDE_ACCEL,
+  Dragons, CLIPS, AIRBORNE, MAX, RUNGS, STEPS, SIZE_VARY, PATROL_MPS, DIVE_MPS, LAND_MPS, ACCEL, STRIDE_ACCEL,
   TURN_RATE, LAND_TURN_RATE, PITCH_RATE, BANK, ROLL_RATE, PATROL_M, MIN_AGL, LAND_M, LOITER_PACE, REST_S, FLIGHT_MIN_S, PERCH_S, EAT_S,
-  WAY, WALK_TURN_RATE, EAT_REACH, EASE_MPS, EASE_TURN, SPOT_AWAY, SPOT_SLOPE_DEG, SCALE_ROUGHNESS, measureFly, keyOf, GUARD_VIVID, MALE_VIVID, WALK_RING,
+  WAY, WALK_TURN_RATE, EAT_REACH, EASE_MPS, EASE_TURN, SPOT_AWAY, SPOT_SLOPE_DEG, SCALE_ROUGHNESS, measureFly, keyOf, BRIGHT, GUARD_BRIGHT, WALK_RING, RUN_RATE, LEAP_S, FLARE_M, LEVEL,
   HUNT_M, HUNT_MPS, STOOP_M, STOOP_AGL, STRIKE_AGL, MEAL_S,
   LURES, LURE, LURE_FORGET, MENACE_RUN, MENACE, ANCHOR_S, ANCHOR_STALE_S,
   SPOT_M, EYE_M, EYE_P, CIRCLE_M, LAND_SHORT, SPOT_S, CHARGE_MPS, BITE_M, HURT_M, BITE_HP, BITE_AT_S, CHOMP_S, GROWL_S, GIVE_UP_M, SPURN_S, AGGRO_ANCHOR_S, HER as HER_ID, DRAGON_HP, FLINCH,
@@ -42,7 +42,7 @@ import { LAYER, buildTextureArray } from '../src/textures.js'
 import { LOCOMOTION } from '../src/player.js'
 import { WALK } from '../src/v2/walk.js'
 import { propCull } from '../src/v2/render/gen-props.js'
-import { CARD_RUNGS, CRITTER_GLB, GLINT, LOD_RUNGS, lodReach } from '../src/v2/render/critters.js'
+import { CRITTER_GLB, GLINT } from '../src/v2/render/critters.js'
 import { CREATURES, shipTexPx } from '../tools/creatures/creature-roster.mjs'
 import { readAccessor, readGlb } from '../tools/creatures/apply-rig-edit.mjs'
 import { webpSize } from '../tools/tripo-pack.mjs'
@@ -62,53 +62,54 @@ const fmt = (v) => (typeof v === 'number' ? v.toFixed(2) : String(v))
 const url = CRITTER_GLB.dragon
 const file = new URL(`../public/${url}`, import.meta.url)
 if (!fs.existsSync(file)) {
-  console.log(` FAIL ${url} is shipped -- run tools/creatures/ship-wyvern.mjs\n\n1 failing -- the GLB must ship before the dragons can be checked`)
+  console.log(` FAIL ${url} is shipped -- run tools/creatures/ship-dragon.mjs\n\n1 failing -- the GLB must ship before the dragons can be checked`)
   process.exit(1)
 }
 const { json, bin } = readGlb(file)
 const id = url.replace(/^creatures\//, '').replace(/\.glb$/, '')
 const roster = CREATURES.find((c) => c.id === id)
-let wyvern = null
+let shipped = null
+let durs = null
 {
   const meshes = json.meshes ?? []
   const names = meshes.map((m) => m.name)
-  check(meshes.length === LOD_RUNGS && names.join(',') === [id, ...Array.from({ length: LOD_RUNGS - 1 }, (_, k) => `${id}-lod${k + 1}`)].join(','), `${id}: one mesh per rung of the ladder, the rig then lod1 up, in the one file`, names.join(','))
+  check(meshes.length === RUNGS && names.join(',') === [id, ...Array.from({ length: RUNGS - 1 }, (_, k) => `${id}-lod${k + 1}`)].join(','), `${id}: one mesh per rung of the ladder, the rig then lod1 up, in the one file`, names.join(','))
   const prim = meshes[0]?.primitives[0]
   const tris = meshes.map((m) => (m.primitives[0] ? json.accessors[m.primitives[0].indices].count / 3 : 0))
-  check(tris.every((t, k) => k === 0 || Math.abs(t - tris[k - 1] / 2) <= 2), `${id}: each rung is half the triangles of the one above, within a triangle or two`, tris.join('/'))
+  check(tris.every((t, k) => k === 0 || t * 8 === tris[k - 1]), `${id}: the far mesh is an eighth of the near one's triangles`, tris.join('/'))
   check(meshes.every((m) => m.primitives.length === 1 && m.primitives[0].attributes.JOINTS_0 !== undefined && m.primitives[0].attributes.WEIGHTS_0 !== undefined && m.primitives[0].attributes.NORMAL !== undefined && m.primitives[0].attributes.TEXCOORD_0 !== undefined && m.primitives[0].material === 0), `${id}: every rung is skinned, one primitive, on the one material`)
   const skinned = (json.nodes ?? []).filter((n) => n.skin !== undefined)
-  check(json.skins?.length === 1 && skinned.length === LOD_RUNGS && skinned.every((n) => n.skin === 0), `${id}: ONE skeleton, worn by every rung`, `${json.skins?.[0]?.joints.length} joints`)
+  check(json.skins?.length === 1 && skinned.length === RUNGS && skinned.every((n) => n.skin === 0), `${id}: ONE skeleton, worn by every rung`, `${json.skins?.[0]?.joints.length} joints`)
 
   const clips = (json.animations ?? []).map((a) => a.name)
-  const library = fs.readdirSync(new URL('../tools/creatures/anim/clips/wyvern/', import.meta.url)).filter((f) => f.endsWith('.json')).map((f) => f.replace(/\.json$/, '')).sort()
-  check(library.every((n) => clips.includes(n)) && clips.length === library.length, `${id}: the whole wyvern clip library, ${library.length} clips`, clips.join(' '))
+  const library = fs.readdirSync(new URL('../tools/creatures/anim/clips/dragon/', import.meta.url)).filter((f) => f.endsWith('.json')).map((f) => f.replace(/\.json$/, '')).sort()
+  check(library.every((n) => clips.includes(n)) && clips.length === library.length, `${id}: the whole dragon clip library, ${library.length} clips`, clips.join(' '))
   check(CLIPS.every((n) => clips.includes(n)) && CLIPS.includes('fly'), `${id}: including every clip the layer plays, fly among them`, CLIPS.join(' '))
   const joints = new Set(json.skins?.[0]?.joints ?? [])
   check((json.animations ?? []).every((a) => a.channels.every((ch) => joints.has(ch.target.node))), `${id}: every clip channel targets a joint of the skeleton`)
-  const durs = Object.fromEntries((json.animations ?? []).map((a) => [a.name, Math.max(...a.samplers.map((s) => json.accessors[s.input].max[0]))]))
+  durs = Object.fromEntries((json.animations ?? []).map((a) => [a.name, Math.max(...a.samplers.map((s) => json.accessors[s.input].max[0]))]))
   check((json.animations ?? []).every((a) => a.samplers.every((s) => json.accessors[s.input].min !== undefined)) && Object.values(durs).every((d) => d > 0.2), `${id}: every sampler carries min and max, and no clip is shorter than 0.2 s`, Object.entries(durs).map(([n, d]) => `${n} ${d.toFixed(2)}`).join(' '))
 
-  wyvern = json.scenes?.[json.scene ?? 0]?.extras?.wyvern
-  check(wyvern !== undefined && wyvern.span > 0 && wyvern.height > 0 && wyvern.width > 0 && wyvern.sizeM === roster.sizeM && wyvern.frame && Number.isFinite(wyvern.frame.yaw), `${id}: the scene carries the wyvern extras, at the roster's ${roster.sizeM} m`, wyvern && `span ${wyvern.span.toFixed(3)} width ${wyvern.width.toFixed(3)} height ${wyvern.height.toFixed(3)} yaw ${wyvern.frame.yaw.toFixed(3)}`)
-  check(wyvern && wyvern.gait.walk > 0 && wyvern.gait.run > wyvern.gait.walk && Object.keys(wyvern.gait).length === 2, `${id}: walk and run carry a ground speed each, walk under run, and nothing else does`, wyvern && Object.entries(wyvern.gait).map(([n, v]) => `${n} ${v.toFixed(3)}`).join(' '))
+  shipped = json.scenes?.[json.scene ?? 0]?.extras?.dragon
+  check(shipped !== undefined && shipped.span > 0 && shipped.height > 0 && shipped.width > 0 && shipped.sizeM === roster.sizeM && shipped.frame && Number.isFinite(shipped.frame.yaw), `${id}: the scene carries the dragon extras, at the roster's ${roster.sizeM} m`, shipped && `span ${shipped.span.toFixed(3)} width ${shipped.width.toFixed(3)} height ${shipped.height.toFixed(3)} yaw ${shipped.frame.yaw.toFixed(3)}`)
+  check(shipped && shipped.gait.walk > 0 && shipped.gait.run > shipped.gait.walk && Object.keys(shipped.gait).length === 2, `${id}: walk and run carry a ground speed each, walk under run, and nothing else does`, shipped && Object.entries(shipped.gait).map(([n, v]) => `${n} ${v.toFixed(3)}`).join(' '))
   const jointNames = new Set([...joints].map((j) => json.nodes[j].name))
-  check(wyvern?.legs?.length === 2 && wyvern.legs.every((l) => l.chain.length >= 3 && l.chain.every((n) => jointNames.has(n))), `${id}: two legs named, hip to foot, every joint of every chain one of the skeleton's -- the talons a kill hangs from are measured off their feet`, wyvern?.legs && wyvern.legs.map((l) => `${l.id} ${l.chain.join('>')}`).join(' '))
-  check(wyvern?.tail?.length >= 2 && wyvern.tail.every((n) => jointNames.has(n)), `${id}: the tail named root to tip, every joint one of the skeleton's -- its lag bends them`, wyvern?.tail?.join('>'))
+  check(shipped?.legs?.length === 4 && shipped.legs.filter((l) => l.id.startsWith('hind')).length === 2 && shipped.legs.every((l) => l.chain.length >= 3 && l.chain.every((n) => jointNames.has(n))), `${id}: four legs named, two of them hind, hip to foot, every joint of every chain one of the skeleton's -- the talons a kill hangs from are measured off their feet`, shipped?.legs && shipped.legs.map((l) => `${l.id} ${l.chain.join('>')}`).join(' '))
+  check(shipped?.tail?.length >= 2 && shipped.tail.every((n) => jointNames.has(n)), `${id}: the tail named root to tip, every joint one of the skeleton's -- its lag bends them`, shipped?.tail?.join('>'))
 
   // The bind pose IS the POSITION accessor, so the frame the root joint carries can be checked by applying it: the body stands on y = 0, centred, its length along +X.
-  if (wyvern && prim) {
+  if (shipped && prim) {
     const p = readAccessor(json, bin, prim.attributes.POSITION)
-    const c = Math.cos(wyvern.frame.yaw), s = Math.sin(wyvern.frame.yaw)
+    const c = Math.cos(shipped.frame.yaw), s = Math.sin(shipped.frame.yaw)
     const lo = [Infinity, Infinity, Infinity]
     const hi = [-Infinity, -Infinity, -Infinity]
     for (let i = 0; i < p.length; i += 3) {
-      const v = [c * p[i] + s * p[i + 2] + wyvern.frame.t[0], p[i + 1] + wyvern.frame.t[1], -s * p[i] + c * p[i + 2] + wyvern.frame.t[2]]
+      const v = [c * p[i] + s * p[i + 2] + shipped.frame.t[0], p[i + 1] + shipped.frame.t[1], -s * p[i] + c * p[i + 2] + shipped.frame.t[2]]
       for (let k = 0; k < 3; k++) { lo[k] = Math.min(lo[k], v[k]); hi[k] = Math.max(hi[k], v[k]) }
     }
     const ext = [hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]]
     check(Math.abs(lo[1]) < 1e-4 && Math.abs(lo[0] + hi[0]) < 1e-4 && Math.abs(lo[2] + hi[2]) < 1e-4, `${id}: framed, the bind pose stands on y = 0 with its feet under its middle`, `y from ${lo[1].toExponential(2)}, mid x ${((lo[0] + hi[0]) / 2).toExponential(2)} z ${((lo[2] + hi[2]) / 2).toExponential(2)}`)
-    check(Math.abs(ext[0] - wyvern.span) < 1e-4 && Math.abs(ext[1] - wyvern.height) < 1e-4 && Math.abs(ext[2] - wyvern.width) < 1e-4 && ext[0] > ext[2] && ext[2] > ext[1], `${id}: the extras are those extents, and the body is longer than it is wide and wider than it is tall -- it stands four-square, facing +X`, `${ext.map((e) => e.toFixed(3)).join(' x ')}`)
+    check(Math.abs(ext[0] - shipped.span) < 1e-4 && Math.abs(ext[1] - shipped.height) < 1e-4 && Math.abs(ext[2] - shipped.width) < 1e-4 && ext[2] > ext[0] && ext[0] > ext[1], `${id}: the extras are those extents, its bound wings spread wider than it is long and the body longer than it is tall -- it stands four-square, facing +X`, `${ext.map((e) => e.toFixed(3)).join(' x ')}`)
   }
 
   const image = json.images?.[0]
@@ -122,7 +123,7 @@ let wyvern = null
   const pbr = json.materials?.[0]?.pbrMetallicRoughness
   check(json.materials?.length === 1 && pbr?.metallicFactor === 0 && pbr.roughnessFactor === 1 && json.materials[0].normalTexture === undefined, `${id}: one matte material, colour only`)
 }
-if (!wyvern) {
+if (!shipped) {
   console.log(`\n${failures} failing -- the extras must ship before the dragons can be checked`)
   process.exit(1)
 }
@@ -602,11 +603,11 @@ console.log('\nroost egg taken')
 function makeAsset() {
   const root = new THREE.Bone(); root.name = 'Root'
   const spine = new THREE.Bone(); spine.name = 'Spine'; spine.position.set(0.2, 0.1, 0)
-  const { span, width, height } = wyvern
-  // Each leg a three-joint chain off the spine, as the foot IK wants: Leg, then Foot at the underside.
-  const legBones = ['Left', 'Right'].map((side, i) => {
-    const leg = new THREE.Bone(); leg.name = `${side}Leg`; leg.position.set(0, -0.05, (i ? -1 : 1) * width / 4)
-    const foot = new THREE.Bone(); foot.name = `${side}Foot`; foot.position.set(0, -0.05, 0)
+  const { span, width, height } = shipped
+  // Each leg a three-joint chain off the spine: Leg, then Foot at the underside, shipped as `Foot.HL` and loaded without the dot, as GLTFLoader does.
+  const legBones = ['HL', 'HR'].map((side, i) => {
+    const leg = new THREE.Bone(); leg.name = `Leg${side}`; leg.position.set(0, -0.05, (i ? -1 : 1) * width / 4)
+    const foot = new THREE.Bone(); foot.name = `Foot${side}`; foot.position.set(0, -0.05, 0)
     leg.add(foot); spine.add(leg)
     return [leg, foot]
   })
@@ -616,8 +617,8 @@ function makeAsset() {
   root.add(spine, tail); root.updateMatrixWorld(true)
   const bones = [root, spine, legBones[0][1], legBones[1][1], legBones[0][0], legBones[1][0], tail, tail1]
   const skeleton = new THREE.Skeleton(bones, bones.map((b) => b.matrixWorld.clone().invert()))
-  const tiers = Array.from({ length: LOD_RUNGS }, (_, k) => {
-    const g = new THREE.BoxGeometry(span, height, width, LOD_RUNGS - k, 1, 1).translate(0, height / 2, 0)
+  const tiers = Array.from({ length: RUNGS }, (_, k) => {
+    const g = new THREE.BoxGeometry(span, height, width, RUNGS - k, 1, 1).translate(0, height / 2, 0)
     const pos = g.getAttribute('position')
     const n = pos.count
     // Every vertex on the slab's underside belongs to the foot on its side; the rest to the spine.
@@ -630,14 +631,14 @@ function makeAsset() {
   // fly yaws the slab a quarter turn at its middle, so in the air it reaches wider across than its standing span, as spread wings do.
   const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI / 2)
   const clips = CLIPS.map((name) => {
-    const dur = name === 'fly' ? 0.9 : 3
+    const dur = durs[name]
     const tracks = name === 'fly'
       ? [new THREE.QuaternionKeyframeTrack('Spine.quaternion', [0, dur / 2, dur], [0, 0, 0, 1, q.x, q.y, q.z, q.w, 0, 0, 0, 1])]
       : [new THREE.QuaternionKeyframeTrack('Spine.quaternion', [0, dur], [0, 0, 0, 1, 0, 0, 0, 1])]
     return new THREE.AnimationClip(name, dur, tracks)
   })
-  const legs = [{ id: 'hindLeft', chain: ['Spine', 'LeftLeg', 'LeftFoot'] }, { id: 'hindRight', chain: ['Spine', 'RightLeg', 'RightFoot'] }]
-  return { root, skeleton, tiers, clips, map: null, sizeM: wyvern.sizeM, span, width, height, gait: { ...wyvern.gait }, legs, tail: ['Tail', 'Tail1'] }
+  const legs = [{ id: 'hindLeft', chain: ['Spine', 'Leg.HL', 'Foot.HL'] }, { id: 'hindRight', chain: ['Spine', 'Leg.HR', 'Foot.HR'] }]
+  return { root, skeleton, tiers, clips, map: null, sizeM: shipped.sizeM, span, width, height, gait: { ...shipped.gait }, legs, tail: ['Tail', 'Tail1'] }
 }
 
 /** A stand-in herd: `stags` the slots a dragon may roster, pose, kill, carry and drop, each standing still at its spawn, every call counted on the slot. */
@@ -677,7 +678,7 @@ const dry = { isSubmerged: () => false }
 class Solo extends Dragons { _spawn(site, guard, now) { return guard ? null : super._spawn(site, guard, now) } }
 const dragonsOn = (field, sites, herd, seed = 3, water = dry, Kind = Solo, ground = field) => {
   const hurt = [], frights = []
-  const d = new Kind(new THREE.Scene(), field, { seed, ground, roosts: roostOf(sites), wildlife: herd, water, harm: (n, why) => hurt.push([n, why]), fright: (key, x, z) => frights.push([key, x, z]), cards: new LitterCards(4096), asset: makeAsset() })
+  const d = new Kind(new THREE.Scene(), field, { seed, ground, roosts: roostOf(sites), wildlife: herd, water, harm: (n, why) => hurt.push([n, why]), fright: (key, x, z) => frights.push([key, x, z]), asset: makeAsset() })
   return Object.assign(d, { hurt, frights })
 }
 const DT = 1 / 60
@@ -691,16 +692,14 @@ console.log('\ndragons')
   check((() => { try { new Dragons(new THREE.Scene(), flat, { roosts: {}, wildlife: makeHerd([]), asset: makeAsset() }); return false } catch (e) { return /sites/.test(e.message) } })(), 'so is a roost layer with no sites()')
   check((() => { try { new Dragons(new THREE.Scene(), flat, { roosts: roostOf([]), wildlife: makeHerd([]), asset: makeAsset() }); return false } catch (e) { return /isSubmerged/.test(e.message) } })(), 'and a world with no water to ask, since a dragon must not alight in a lake')
   check((() => { try { new Dragons(new THREE.Scene(), flat, { roosts: roostOf([]), wildlife: makeHerd([]), water: dry, asset: makeAsset() }); return false } catch (e) { return /harm\(n, why\)/.test(e.message) } })(), 'and one with no harm or fright, since its bite must land on someone')
-  check((() => { try { new Dragons(new THREE.Scene(), flat, { roosts: roostOf([]), wildlife: makeHerd([]), water: dry, harm: () => {}, fright: () => {}, asset: makeAsset() }); return false } catch (e) { return /LitterCards/.test(e.message) } })(), 'and one with no card pool to draw its far bodies in')
 
   const d = dragonsOn(flat, [], makeHerd([]))
   const fly = measureFly(makeAsset())
-  check(fly.halfX > 0 && fly.halfZ > 0 && fly.maxY > fly.minY && fly.halfZ * 2 > wyvern.width && fly.halfX * 2 > wyvern.span, 'the fly pose is measured on the CPU, and it reaches wider than the standing body every way', `half ${fmt(fly.halfX)} x ${fmt(fly.halfZ)}, y ${fmt(fly.minY)} to ${fmt(fly.maxY)}, widest at ${fmt(fly.spreadAt)} s`)
-  check(fly.spreadAt > 0 && fly.spreadAt < 0.9, 'and the photograph is taken at the frame the wings reach widest, not the folded first one')
+  check(fly.halfX > 0 && fly.halfZ > 0 && fly.maxY > fly.minY && fly.halfZ * 2 > shipped.width && fly.halfX * 2 > shipped.span, 'the fly pose is measured on the CPU, and it reaches wider than the standing body every way', `half ${fmt(fly.halfX)} x ${fmt(fly.halfZ)}, y ${fmt(fly.minY)} to ${fmt(fly.maxY)}, widest at ${fmt(fly.spreadAt)} s`)
   check(Number.isFinite(fly.talons.x + fly.talons.y + fly.talons.z) && Math.abs(fly.talons.y - fly.minY) < 1e-6, 'the talons are the mean of the feet\'s vertices over the fly, here the slab\'s underside', `(${fmt(fly.talons.x)}, ${fmt(fly.talons.y)}, ${fmt(fly.talons.z)})`)
   check((() => { try { measureFly({ ...makeAsset(), legs: [] }); return false } catch (e) { return /talons/.test(e.message) } })(), 'an asset naming no legs is refused: nothing to hang a kill from')
-  check(d.bulk > 1 && Math.abs(d.bulk - Math.max(2 * fly.halfX, 2 * fly.halfZ, fly.maxY - fly.minY) / wyvern.span) < 1e-9, 'the ladder is sized by the flying body\'s largest extent over the shipped span, and so reaches farther than the standing body would', `bulk ${d.bulk.toFixed(3)}`)
-  check(d.materials.length === 2 * PUPPETS + 1 && d.materials[0] === d.plain, 'one settled material and a dissolving pair a puppet, all offered to the lighting', `${d.materials.length}`)
+  check(d.bulk > 1 && Math.abs(d.bulk - Math.max(2 * fly.halfX, 2 * fly.halfZ, fly.maxY - fly.minY) / shipped.span) < 1e-9, 'the ladder is sized by the flying body\'s largest extent over the shipped span, and so reaches farther than the standing body would', `bulk ${d.bulk.toFixed(3)}`)
+  check(d.materials.length === 2 * MAX + 1 && d.materials[0] === d.plain, 'one settled material and a dissolving pair a puppet, all offered to the lighting', `${d.materials.length}`)
   check(d.plain.customProgramCacheKey() === 'dragons' && d.puppetMats.every((m) => m.plain === d.plain && m.in.customProgramCacheKey() === 'dragons-fade'), 'every puppet draws its settled tiers through THE ONE material and dissolves through the one fade program')
   // The gleam: settled and fading alike a Standard at SCALE_ROUGHNESS, no metalness, the lobe scaled by GLINT; the card stays a photograph.
   const body = [d.plain, ...d.puppetMats.flatMap((m) => [m.in, m.out])]
@@ -710,18 +709,8 @@ console.log('\ndragons')
     const settled = compile(d.plain), fading = compile(d.puppetMats[0].in)
     check(settled.includes(`reflectedLight.directSpecular *= ${GLINT.toFixed(2)};`) && fading.includes(`reflectedLight.directSpecular *= ${GLINT.toFixed(2)};`) && fading.includes('uCut') && !settled.includes('uCut'), 'the glint is spliced into the settled program and the fade program, which keeps its cut')
   }
-  check(d.puppets.length === PUPPETS && d.freePuppets.length === PUPPETS && d.slots.length === MAX && d.free.length === MAX, `${PUPPETS} puppets and ${MAX} slots, all free`)
-  // The two pictures' quads, laid in the body's frame by their card frames: the pool's fixed quad stands in its XY plane at (cx, cy) with half extents (hw, hh).
-  const bb = new THREE.Box3()
-  const ups = d.pictures.map((pic, v) => {
-    const b = d.litterCards.box[pic]
-    for (const [sx, sy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) bb.expandByPoint(new THREE.Vector3(b.x + sx * b.z, b.y + sy * b.w, 0).applyMatrix4(d.cardFrames[v]))
-    return new THREE.Vector3(0, 1, 0).transformDirection(d.cardFrames[v])
-  })
-  check(d.pictures.length === 2 && d.pictures.every((pic) => d.litterCards.mode[pic].x === 2) && ups[0].distanceTo(new THREE.Vector3(0, 1, 0)) < 1e-9 && ups[1].distanceTo(new THREE.Vector3(0, 0, -1)) < 1e-9, 'the card is two fixed pool pictures, the side standing and the top laid flat with its picture\'s up along -Z: the instance matrix is the whole orientation')
-  check(bb.max.x >= fly.halfX && bb.min.x <= -fly.halfX && bb.max.z >= fly.halfZ && bb.min.z <= -fly.halfZ && bb.min.y <= fly.minY && bb.max.y >= fly.maxY && bb.min.y < 0, 'the quads bound the fly pose where it hangs, below the body\'s origin as a flying body does', `y ${fmt(bb.min.y)} to ${fmt(bb.max.y)}`)
-  check(d.batch.children.length === 0 && d.litterCards.owners.includes(`dragons:${Math.min(16, MAX * 2)}`) && Array.from({ length: MAX * 2 }, (_, i) => i).every((i) => !d.cardView.getVisibleAt(i) && d.cardView.layer[i] === d.pictures[i % 2]), 'the batch holds only the puppets it lends out, none yet; two pool ids a slot are claimed, each wearing its view\'s picture and none drawn')
-  check(DRAGON_VIEWS.join(',') === 'side,top', 'the two pictures are the side and the top', DRAGON_VIEWS.join(' '))
+  check(d.puppets.length === MAX && d.freePuppets.length === MAX && d.slots.length === MAX && d.free.length === MAX, `${MAX} puppets and ${MAX} slots, all free`)
+  check(d.batch.children.length === 0, 'the batch holds only the puppets in use')
   d.dispose()
 }
 
@@ -744,7 +733,7 @@ const samePose = (a, b) => a.x === b.x && a.y === b.y && a.z === b.z && a.headin
   const nest = dr.site
   check(dr && d.byKey.size === 1 && d.free.length === MAX - 1 && nest.key === site.key && Math.abs(Math.hypot(nest.x - site.x, nest.z - site.z) - 0.75 * site.r) < 1e-9 && nest.y === site.y, 'the frame a site is listed a dragon is born to it, keyed by the roost\'s tile, its own half of the floor three quarters of a radius off the centre')
   check(dr.state === 'roost' && Math.abs(dr.x - nest.x) < 1e-9 && Math.abs(dr.z - nest.z) < 1e-9 && dr.y === nest.y && dr.clip === 'idle', 'born on its half of the nest at the chapter\'s turn, standing on the floor, idling', `y ${fmt(dr.y)} over ${fmt(nest.y)}`)
-  check(Math.abs(dr.size / wyvern.sizeM - 1) <= SIZE_VARY && Math.abs(dr.k - dr.size / wyvern.span) < 1e-12 && Math.abs(dr.lodSize - dr.size * d.bulk) < 1e-12, `sized within ${SIZE_VARY * 100}% of the roster, the ladder sized by the flying bulk`, `${fmt(dr.size)} m, lod size ${fmt(dr.lodSize)}`)
+  check(Math.abs(dr.size / shipped.sizeM - 1) <= SIZE_VARY && Math.abs(dr.k - dr.size / shipped.span) < 1e-12, `sized within ${SIZE_VARY * 100}% of the roster`, `${fmt(dr.size)} m`)
   check(dr.lod === 0 && dr.puppet && dr.rec.tick === tickOf(t0), 'wearing a puppet with her beside the nest, stepped to the clock\'s tick')
   const twin = dragonsOn(flat, [site], makeHerd([]), 3)
   twin.update(HER.x, HER.y, HER.z, t0 + 250)
@@ -811,7 +800,7 @@ const samePose = (a, b) => a.x === b.x && a.y === b.y && a.z === b.z && a.headin
     worst.accel = Math.max(worst.accel, Math.abs(dr.speed - speedWas) / TICK_S)
     worst.move = Math.max(worst.move, Math.hypot(dr.x - dr.px, dr.y - dr.py, dr.z - dr.pz) / TICK_S)
     worst.banked = Math.max(worst.banked, Math.abs(dr.roll))
-    if (AIRBORNE.has(dr.state)) { worst.under = Math.min(worst.under, dr.y - GROUND); if (dr.y - GROUND > MIN_AGL) cruised++ }
+    if (AIRBORNE.has(dr.state)) { if (dr.clip !== 'takeoff') worst.under = Math.min(worst.under, dr.y - GROUND); if (dr.y - GROUND > MIN_AGL) cruised++ }
     worst.farFromHome = Math.max(worst.farFromHome, Math.hypot(dr.x - site.x, dr.z - site.z))
   }
   let speed = dr.speed
@@ -827,7 +816,7 @@ const samePose = (a, b) => a.x === b.x && a.y === b.y && a.z === b.z && a.headin
   check(worst.ticksPerFrame === 1 && worst.alphaOut === 0, 'at 60 Hz no frame runs more than one tick, and the frame\'s blend between ticks stays in [0, 1]')
   check(worst.turn <= Math.max(TURN_RATE, LAND_TURN_RATE, WALK_TURN_RATE) + EASE_TURN + 1e-6, 'no tick turned the body faster than its turn rate plus the ease\'s', `${fmt(worst.turn)} rad/s`)
   check(worst.pitch <= 2 * PITCH_RATE + 1e-6 && worst.roll <= 2 * ROLL_RATE + 1e-6, 'nor pitched or banked it faster than its rates plus the ease\'s', `pitch ${fmt(worst.pitch)} roll ${fmt(worst.roll)} rad/s`)
-  check(worst.accel <= Math.max(ACCEL, STRIDE_ACCEL * dr.k) + ACCEL + 1e-6, 'nor changed its speed faster than ACCEL, or STRIDE_ACCEL on foot, plus the ease\'s', `${fmt(worst.accel)} m/s per s`)
+  check(worst.accel <= Math.max(ACCEL, STRIDE_ACCEL * dr.size) + ACCEL + 1e-6, 'nor changed its speed faster than ACCEL, or STRIDE_ACCEL on foot, plus the ease\'s', `${fmt(worst.accel)} m/s per s`)
   check(worst.move <= PATROL_MPS + Math.sqrt(3) * EASE_MPS + 1e-6, 'nor moved it faster than the cruise plus the ease\'s pull', `${fmt(worst.move)} m/s`)
   check(worst.snap < 1 && worst.snapTurn < 0.2 && worst.snapSpeed < 1, 'at every phrase boundary the ease had the body within a metre, a fifth of a radian and a metre a second of the planned end, so the snap onto it is nothing the eye reads', `worst ${fmt(worst.snap)} m, ${fmt(worst.snapTurn)} rad, ${fmt(worst.snapSpeed)} m/s`)
   check(worst.under > 0.1 && cruised > 60 * 20, `in the air it was never under the ground and cruised above MIN_AGL ${MIN_AGL} m for most of its flying`, `lowest ${fmt(worst.under)} m, ${cruised} ticks high`)
@@ -1033,12 +1022,12 @@ const samePose = (a, b) => a.x === b.x && a.y === b.y && a.z === b.z && a.headin
   // The kill laid on the nest by hand, as the hunt will lay it.
   dr.cargo = stags[0]
   d._meal(dr)
-  const walkMps = wyvern.gait.walk * dr.k
+  const walkMps = shipped.gait.walk * dr.k
   const nest = { moved: 0, walkFast: 0, offFloor: 0, killMoved: 0, farthest: 0, headings: 0, eatAt: -1, ateAt: -1, eatFacing: Infinity, eatFrom: Infinity, clips: new Set() }
   let cargoFrames = 0, lastHeading = dr.heading, tick = dr.rec.tick
   step()
   const kill = { x: stags[0].x, z: stags[0].z }
-  const spot = dr.site, ahead = { x: spot.x + Math.cos(dr.home.heading) * EAT_REACH * dr.k, z: spot.z - Math.sin(dr.home.heading) * EAT_REACH * dr.k }
+  const spot = dr.site, ahead = { x: spot.x + Math.cos(dr.home.heading) * EAT_REACH * dr.size, z: spot.z - Math.sin(dr.home.heading) * EAT_REACH * dr.size }
   check(Math.hypot(kill.x - ahead.x, kill.z - ahead.z) < 1e-9 && Math.abs(stags[0].y - site.y) < 1e-6 && stags[0].lain === true, 'the kill is laid on the nest floor EAT_REACH ahead of the dragon\'s own spot, on its flank', `at (${fmt(kill.x)}, ${fmt(kill.z)})`)
   for (let i = 0; i < 60 * 240 && nest.ateAt < 0; i++) {
     step()
@@ -1065,7 +1054,7 @@ const samePose = (a, b) => a.x === b.x && a.y === b.y && a.z === b.z && a.headin
   check(nest.moved > 1.5 * site.r && nest.headings > Math.PI && nest.farthest < site.r, 'the circuit walked more than a radius and a half and turned more than a half turn, all of it on its half of the floor', `${fmt(nest.moved)} m, ${fmt(nest.headings)} rad, ${fmt(nest.farthest)} m out at most`)
   check(nest.walkFast === 0 && nest.offFloor === 0, 'and never moved faster than the shipped walk gait at its size nor left the floor plane', `walk ${fmt(walkMps)} m/s; ${nest.walkFast} fast ticks, ${nest.offFloor} off the floor`)
   check(nest.killMoved === 0, 'the kill lay where it was laid through the whole circuit: it does not follow the dragon round')
-  check(nest.eatFacing < 0.1 && Math.abs(nest.eatFrom - EAT_REACH * dr.k) < WAY * dr.k, `eating, it faces the kill with the kill ${fmt(EAT_REACH * dr.k)} m ahead, where the eat clip's snout plunges`, `off by ${fmt(nest.eatFacing)} rad, ${fmt(nest.eatFrom)} m`)
+  check(nest.eatFacing < 0.1 && Math.abs(nest.eatFrom - EAT_REACH * dr.size) < WAY * dr.size, `eating, it faces the kill with the kill ${fmt(EAT_REACH * dr.size)} m ahead, where the eat clip's snout plunges`, `off by ${fmt(nest.eatFacing)} rad, ${fmt(nest.eatFrom)} m`)
   check(nest.ateAt > 0 && nest.ateAt - nest.eatAt >= EAT_S[0] - 0.1 && nest.ateAt - nest.eatAt <= EAT_S[1] + 0.1 && stags[0].drops.join() === 'true' && dr.cargo === null && d.stats.carrying === 0, `after ${EAT_S[0]} to ${EAT_S[1]} s of eating the carcass is gone -- dropped to fade -- and the dragon carries nothing`, `ate for ${fmt(nest.ateAt - nest.eatAt)} s`)
   check(stags[0].carried === cargoFrames + 1 && cargoFrames > 60 && Math.abs(stags[0].carryDt - DT) < 1e-9, 'wildlife.carry was called on every frame it was cargo, with the frame', `${cargoFrames} frames`)
   check(stags[0].shownFrames === stags[0].carried && stags[0].lainFrames === stags[0].carried, 'and told the dragon was drawn on every one of them, the kill lying on its flank on every one')
@@ -1077,7 +1066,7 @@ const samePose = (a, b) => a.x === b.x && a.y === b.y && a.z === b.z && a.headin
     potter.clips.add(dr.clip)
     if (dr.rest === 'walk') potter.walked += DT
   }
-  check(dr.state === 'roost' && potter.clips.size >= 3 && potter.walked > 5 && !potter.clips.has('eat') && !potter.clips.has('fly'), 'and does not just stand there: three kinds of step at least, walking among them, and no eating with nothing to eat', [...potter.clips].join(' ') + `, walked ${fmt(potter.walked)} s`)
+  check(dr.state === 'roost' && potter.clips.size >= 3 && potter.walked > 5 && !potter.clips.has('eat') && ![...AIRBORNE].some((n) => potter.clips.has(n)), 'and does not just stand there: three kinds of step at least, walking among them, and no eating with nothing to eat', [...potter.clips].join(' ') + `, walked ${fmt(potter.walked)} s`)
   const listed = d.bodies([])
   check(listed.length === 1 && listed[0] === dr && typeof dr.cycle === 'number' && dr.cycle > 0, 'bodies() lists it for the ear with its clip\'s cycle')
   d.dispose()
@@ -1109,7 +1098,7 @@ const samePose = (a, b) => a.x === b.x && a.y === b.y && a.z === b.z && a.headin
   let now = visit.start
   d.update(HER.x, HER.y, HER.z, now)
   const dr = d.byKey.get(keyOf(site))
-  check(dr.state === 'land' && dr.clip === 'fly' && dr.dest.turf === true && Math.abs(dr.y - (GROUND + 30)) < 1e-6, 'born at the landing\'s start it is on the approach, flying, over the spot', `${dr.state} at ${fmt(dr.y - GROUND)} m up`)
+  check(dr.state === 'land' && AIRBORNE.has(dr.clip) && dr.dest.turf === true && Math.abs(dr.y - (GROUND + 30)) < 1e-6, 'born at the landing\'s start it is on the approach, flying, over the spot', `${dr.state} at ${fmt(dr.y - GROUND)} m up`)
   const perch = { clips: new Set(), walked: 0, offGround: 0, off: 0, at: -1 }
   for (let i = 0; i < 60 * (visit.phrase.dur + visit.perch.dur + 1); i++) {
     now += DT
@@ -1124,7 +1113,7 @@ const samePose = (a, b) => a.x === b.x && a.y === b.y && a.z === b.z && a.headin
   }
   check(perch.at > 0 && perch.at <= visit.phrase.dur + 0.1, 'it is down and perched when the landing\'s clock says', `perched at ${fmt(perch.at)} s of a ${fmt(visit.phrase.dur)} s landing`)
   check(perch.clips.size >= 2 && perch.walked > 2 && perch.offGround === 0 && perch.off < site.r, 'perched, it potters as at home -- walking about, standing on the ground itself -- and stays about the spot', `${[...perch.clips].join(' ')}, walked ${fmt(perch.walked)} s, ${fmt(perch.off)} m out at most`)
-  check(['explore', 'return'].includes(dr.state) && dr.clip === 'fly', 'and after the perch it flies on, or home if the flight has no more legs', dr.state)
+  check(['explore', 'return'].includes(dr.state) && AIRBORNE.has(dr.clip), 'and after the perch it flies on, or home if the flight has no more legs', dr.state)
   d.dispose()
 
   // The same landing with a boulder under the spot: the walker's ground stands STONE over the field's there, and the dragon perches and potters on its top.
@@ -1174,7 +1163,7 @@ const samePose = (a, b) => a.x === b.x && a.y === b.y && a.z === b.z && a.headin
   const c = stags[0]
   const u = c.x - site.x, v = c.z - site.z
   const normal = new THREE.Vector3(-gx, 1, -gz).normalize()
-  check(c.lain === true && Math.abs(Math.hypot(c.x - nest.x, c.z - nest.z) - EAT_REACH * dr.k) < 1e-9 && Math.abs(c.y - (site.y + gx * u + gz * v)) < 1e-9, 'a kill on this nest lies beside the dragon ON the tilted floor plane, at that plane\'s own height there, not at the centre\'s', `at (${fmt(u)}, ${fmt(v)}) off centre, y ${fmt(c.y)} for a floor of ${fmt(site.y + gx * u + gz * v)}`)
+  check(c.lain === true && Math.abs(Math.hypot(c.x - nest.x, c.z - nest.z) - EAT_REACH * dr.size) < 1e-9 && Math.abs(c.y - (site.y + gx * u + gz * v)) < 1e-9, 'a kill on this nest lies beside the dragon ON the tilted floor plane, at that plane\'s own height there, not at the centre\'s', `at (${fmt(u)}, ${fmt(v)}) off centre, y ${fmt(c.y)} for a floor of ${fmt(site.y + gx * u + gz * v)}`)
   check(c.up.distanceTo(normal) < 1e-9, 'and lies tilted with the floor, its up the nest plane\'s normal', `up (${fmt(c.up.x)}, ${fmt(c.up.y)}, ${fmt(c.up.z)})`)
   check((() => { try { dragonsOn(hill, [{ key: 32, x: 0, y: GROUND, z: 0, r: 4 }], makeHerd([])).update(0, 0, 0, t0); return false } catch (e) { return /floor plane/.test(e.message) } })(), 'a site with no floor plane is refused by name, not stood on at NaN')
   check((() => { try { d.update(0, 0, 0, NaN); return false } catch (e) { return /world time/.test(e.message) } })(), 'and a frame with no world time is refused: nothing about a dragon is timed from anything else')
@@ -1200,11 +1189,11 @@ const samePose = (a, b) => a.x === b.x && a.y === b.y && a.z === b.z && a.headin
   const tick = (lures) => { const t = dr.rec.tick; while (dr.rec.tick === t) frame(lures) }
   d.update(her.x, her.y, her.z, now)
   const dr = d.byKey.get(keyOf(site))
-  const reach = (EAT_REACH + MENACE) * dr.k
+  const reach = (EAT_REACH + MENACE) * dr.size
   const gap = (l) => Math.hypot(l.x - dr.x, l.z - dr.z)
   // Out of reach, or the wrong thing: the dragon rests on.
-  run(2, [hand('fish', dr.site.x + LURE * dr.k + 1)])
-  check(dr.state === 'roost' && dr.lure === null && dr.live === null, `a fish ${fmt(LURE * dr.k + 1)} m off is not noticed`)
+  run(2, [hand('fish', dr.site.x + LURE * dr.size + 1)])
+  check(dr.state === 'roost' && dr.lure === null && dr.live === null, `a fish ${fmt(LURE * dr.size + 1)} m off is not noticed`)
   run(2, [hand('carrot', dr.site.x + 2)])
   check(dr.state === 'roost' && dr.lure === null, 'nor is a carrot in reach', LURES.join(', '))
   // Eating its kill on the nest when the fish comes within reach: the kill is let go, and the dragon is up and alert.
@@ -1212,18 +1201,18 @@ const samePose = (a, b) => a.x === b.x && a.y === b.y && a.z === b.z && a.headin
   d._meal(dr)
   run(1, [])
   check(dr.state === 'roost' && dr.cargo === stags[0] && dr.queue.length > 0, 'settled on the nest with its kill, working through its circuit')
-  const fish = hand('fish', dr.site.x + LURE * dr.k - 0.5)
+  const fish = hand('fish', dr.site.x + LURE * dr.size - 0.5)
   tick([fish])
-  check(dr.state === 'menace' && dr.lure === fish && dr.live && dr.live.by === null && dr.cargo === null && stags[0].drops.join() === 'true' && dr.clip === 'alert' && dr.queue.length === 0, `a fish ${fmt(LURE * dr.k - 0.5)} m off has it drop the kill to fade and go LIVE to menace, alert, this client the authority`, `state ${dr.state}, clip ${dr.clip}, drops ${stags[0].drops.join()}`)
+  check(dr.state === 'menace' && dr.lure === fish && dr.live && dr.live.by === null && dr.cargo === null && stags[0].drops.join() === 'true' && dr.clip === 'alert' && dr.queue.length === 0, `a fish ${fmt(LURE * dr.size - 0.5)} m off has it drop the kill to fade and go LIVE to menace, alert, this client the authority`, `state ${dr.state}, clip ${dr.clip}, drops ${stags[0].drops.join()}`)
   // The stomp: at the walk gait inside MENACE_RUN, toward the hand, and stopped with its head at her, eating at her.
   turned = 0
   let walked = false
   let top = 0
   const x0 = dr.x
   run(6, [fish], () => { if (dr.clip === 'walk') walked = true; top = Math.max(top, dr.speed) })
-  check(walked && top > wyvern.gait.walk * dr.k * 0.9 && top <= wyvern.gait.walk * dr.k + 1e-9 && dr.x > x0 + 0.5, 'it walks at the hand at the walk gait', `top ${fmt(top)} of ${fmt(wyvern.gait.walk * dr.k)} m/s, ${fmt(dr.x - x0)} m east`)
+  check(walked && top > shipped.gait.walk * dr.k * 0.9 && top <= shipped.gait.walk * dr.k + 1e-9 && dr.x > x0 + 0.5, 'it walks at the hand at the walk gait', `top ${fmt(top)} of ${fmt(shipped.gait.walk * dr.k)} m/s, ${fmt(dr.x - x0)} m east`)
   // The stop is a deceleration at STRIDE_ACCEL from the walk, so the stance is that stopping distance short of reach.
-  const brake = (wyvern.gait.walk * dr.k) ** 2 / (2 * STRIDE_ACCEL * dr.k)
+  const brake = (shipped.gait.walk * dr.k) ** 2 / (2 * STRIDE_ACCEL * dr.size)
   const stops = (l) => gap(l) < reach + 0.05 && gap(l) > reach - brake - 0.05
   const facing = (l) => Math.abs(swing(dr.heading, Math.atan2(-(l.z - dr.z), l.x - dr.x))) < 0.05
   check(dr.clip === 'eat' && dr.speed < 0.05 && stops(fish) && facing(fish), `and stops eating at her, its head EAT_REACH + MENACE ${fmt(reach)} m short of the hand, facing it`, `clip ${dr.clip}, ${fmt(gap(fish))} m off, heading ${fmt(dr.heading)}`)
@@ -1232,34 +1221,34 @@ const samePose = (a, b) => a.x === b.x && a.y === b.y && a.z === b.z && a.headin
   const anchors = d.pending()
   check(anchors.length >= 6 && anchors.length <= 8 && anchors.every((a) => a[0] === keyOf(site) && a[7] === 'menace' && a[8] === null && Number.isFinite(a[9]) && a[1] > t0) && anchors.every((a, i) => i === 0 || a[1] - anchors[i - 1][1] >= ANCHOR_S - 1e-9), `seven seconds live, the authority owes the room one menace anchor a second, none sooner than ANCHOR_S ${ANCHOR_S} s after the last, each carrying its speed`, `${anchors.length} anchors`)
   // A step back holds it; MENACE back has it after her again; and off past MENACE_RUN it runs.
-  run(2, [hand('fish', fish.x + MENACE * dr.k * 0.5)])
+  run(2, [hand('fish', fish.x + MENACE * dr.size * 0.5)])
   check(dr.clip === 'eat', `a half step back and it eats on`)
-  const back = hand('fish', fish.x + MENACE * dr.k + brake + 0.3)
+  const back = hand('fish', fish.x + MENACE * dr.size + brake + 0.3)
   run(0.2, [back])
   check(dr.clip === 'walk', `MENACE back and it is walking after her again`, dr.clip)
   run(3, [back])
   check(dr.clip === 'eat' && stops(back), 'to stop at her again', `${fmt(gap(back))} m off`)
-  const far = hand('fish', dr.x + reach + MENACE_RUN * dr.k + 2)
+  const far = hand('fish', dr.x + reach + MENACE_RUN * dr.size + 2)
   let ran = false
   top = 0
   run(8, [far], () => { if (dr.clip === 'run') { ran = true; top = Math.max(top, dr.speed) } })
-  check(ran && top > wyvern.gait.run * dr.k * 0.9 && dr.state === 'menace', `the hand ${fmt(MENACE_RUN * dr.k + 2)} m past its head, it runs at the run gait`, `top ${fmt(top)} of ${fmt(wyvern.gait.run * dr.k)} m/s`)
+  check(ran && top > shipped.gait.run * RUN_RATE * dr.k * 0.9 && dr.state === 'menace', `the hand ${fmt(MENACE_RUN * dr.size + 2)} m past its head, it runs at the run gait`, `top ${fmt(top)} of ${fmt(shipped.gait.run * RUN_RATE * dr.k)} m/s`)
   check(dr.clip === 'eat' && stops(far) && Math.abs(dr.y - GROUND) < 1e-6, 'and is at her again, on the ground off the nest', `${fmt(gap(far))} m off, y ${fmt(dr.y)}`)
   // Carried off at a quarter again its walk: it stomps after her in rushes, run and stop, never far off.
   const walk = hand('fish', far.x)
   let worst = 0
   let rushes = 0
   let running = false
-  run(20, [walk], () => { walk.z -= 1.25 * wyvern.gait.walk * dr.k * DT; worst = Math.max(worst, gap(walk)); if (dr.clip === 'run') { if (!running) rushes++; running = true } else running = false })
-  check(worst < reach + MENACE_RUN * dr.k + 1 && rushes >= 2 && rushes <= 5 && gap(walk) < reach + MENACE_RUN * dr.k + 1, 'carried off at her walk it stomps after her in rushes, run and stop, never far off', `never more than ${fmt(worst)} m off, ${rushes} rushes in 20 s, ${fmt(gap(walk))} m at the end`)
+  run(20, [walk], () => { walk.z -= 1.25 * shipped.gait.walk * dr.k * DT; worst = Math.max(worst, gap(walk)); if (dr.clip === 'run') { if (!running) rushes++; running = true } else running = false })
+  check(worst < reach + MENACE_RUN * dr.size + 1 && rushes >= 2 && rushes <= 5 && gap(walk) < reach + MENACE_RUN * dr.size + 1, 'carried off at her walk it stomps after her in rushes, run and stop, never far off', `never more than ${fmt(worst)} m off, ${rushes} rushes in 20 s, ${fmt(gap(walk))} m at the end`)
   // Kept to LURE_FORGET, given up past it: the rejoin, a leg home from here.
-  tick([hand('fish', dr.x + LURE_FORGET * dr.k - 0.5, dr.z)])
-  check(dr.state === 'menace', `a fish ${fmt(LURE_FORGET * dr.k - 0.5)} m off is still menaced`)
+  tick([hand('fish', dr.x + LURE_FORGET * dr.size - 0.5, dr.z)])
+  check(dr.state === 'menace', `a fish ${fmt(LURE_FORGET * dr.size - 0.5)} m off is still menaced`)
   d.pending()
   const left = { x: dr.x, y: dr.y, z: dr.z }
-  tick([hand('fish', dr.x + LURE_FORGET * dr.k + 1, dr.z)])
+  tick([hand('fish', dr.x + LURE_FORGET * dr.size + 1, dr.z)])
   const rejoin = d.pending()
-  check(dr.state === 'rejoin' && dr.live === null && dr.lure === null && dr.clip === 'fly' && dr.dest === dr.site && dr.rejoin && dr.rejoin.phrases.map((p) => p.kind).join(' ').match(/^(fly )?fly land rest$/), `and one ${fmt(LURE_FORGET * dr.k + 1)} m off is given up: it is on its rejoin -- a leg out if it is too near the nest to come round, a leg home, a landing and a rest -- flying`, `state ${dr.state}`)
+  check(dr.state === 'rejoin' && dr.live === null && dr.lure === null && dr.clip === 'takeoff' && dr.dest === dr.site && dr.rejoin && dr.rejoin.phrases.map((p) => p.kind).join(' ').match(/^(fly )?fly land rest$/), `and one ${fmt(LURE_FORGET * dr.size + 1)} m off is given up: it is on its rejoin -- a leg out if it is too near the nest to come round, a leg home, a landing and a rest -- flying`, `state ${dr.state}`)
   check(rejoin.length === 1 && rejoin[0][7] === 'rejoin' && rejoin[0][8] === null && Math.hypot(rejoin[0][2] - left.x, rejoin[0][4] - left.z) < 1 && Math.abs(rejoin[0][1] - now) < TICK_S, 'the authority owes the room one rejoin anchor, from where the lure ended and when', JSON.stringify(rejoin[0]?.map((v) => (typeof v === 'number' ? +v.toFixed(2) : v))))
   let frames = 0
   while (dr.state !== 'roost' && frames++ < 60 * 120) frame([])
@@ -1290,7 +1279,7 @@ const samePose = (a, b) => a.x === b.x && a.y === b.y && a.z === b.z && a.headin
   B.update(her.x, her.y, her.z, now)
   const a = A.byKey.get(keyOf(site)), b = B.byKey.get(keyOf(site))
   // The same fish, in A's own hand and, to B, in a peer's.
-  const fish = { kind: 'fish', x: LURE * a.k - 0.5, y: GROUND + 1, z: 0 }
+  const fish = { kind: 'fish', x: LURE * a.size - 0.5, y: GROUND + 1, z: 0 }
   const peerFish = { ...fish, by: 'peerA' }
   const both = (s, la, lb) => { for (let i = 0; i < s * 60; i++) { now += DT; A.update(her.x, her.y, her.z, now, la); B.update(her.x, her.y, her.z, now, lb) } }
   both(5, [fish], [peerFish])
@@ -1353,7 +1342,7 @@ const samePose = (a, b) => a.x === b.x && a.y === b.y && a.z === b.z && a.headin
   const until = (ok, s) => { for (let i = 0; i < s * 60 && !ok(); i++) frame(); return ok() }
   d.update(her.x, her.y + 1.6, her.z, now)
   const dr = d.byKey.get(keyOf(site))
-  const snout = () => Math.hypot(her.x - dr.x - Math.cos(dr.heading) * EAT_REACH * dr.k, her.z - dr.z + Math.sin(dr.heading) * EAT_REACH * dr.k)
+  const snout = () => Math.hypot(her.x - dr.x - Math.cos(dr.heading) * EAT_REACH * dr.size, her.z - dr.z + Math.sin(dr.heading) * EAT_REACH * dr.size)
   run(2)
   check(dr.state === 'roost' && dr.live === null && dr.roarCue === 0, `her ${SPOT_M + 5} m off the resting dragon, it does not spot her`)
   her.x = spot.x + SPOT_M - 1
@@ -1364,7 +1353,7 @@ const samePose = (a, b) => a.x === b.x && a.y === b.y && a.z === b.z && a.headin
   until(() => dr.live !== null, 1)
   check(dr.state === 'aggro' && dr.live.phase === 'spot' && dr.live.prey === HER_ID && dr.live.by === null && dr.clip === 'alert' && dr.roarCue === 1, `her ${SPOT_M - 1} m off, it spots her: live, aggro, alert, one roar, this client steering`, `state ${dr.state}, phase ${dr.live?.phase}, roars ${dr.roarCue}`)
   until(() => dr.live.phase !== 'spot', SPOT_S + 0.1)
-  const rate = CHARGE_MPS / (wyvern.gait.walk * dr.k)
+  const rate = CHARGE_MPS / (shipped.gait.walk * dr.k)
   check(dr.live.phase === 'charge' && dr.clip === 'walk' && Math.abs(dr.rate - rate) < 1e-9 && Math.abs(dr.cycle - d.durations.walk / rate) < 1e-9, `SPOT_S ${SPOT_S} s later it charges, the walk sped to CHARGE_MPS`, `rate ${fmt(dr.rate)}`)
   let top = 0
   const x0 = dr.x
@@ -1390,7 +1379,7 @@ const samePose = (a, b) => a.x === b.x && a.y === b.y && a.z === b.z && a.headin
   // She runs off at half again its charge: it pursues, losing ground, and past GIVE_UP_M gives her up and flies home.
   let gained = 0
   until(() => { her.x += 1.5 * CHARGE_MPS * DT; gained = Math.max(gained, dr.speed); return dr.live === null }, 60)
-  check(gained > 0.9 * CHARGE_MPS && dr.state === 'rejoin' && dr.clip === 'fly' && Math.hypot(her.x - dr.x, her.z - dr.z) > GIVE_UP_M && Math.hypot(her.x - dr.x, her.z - dr.z) < GIVE_UP_M + 1, `she outruns it; once she is GIVE_UP_M ${GIVE_UP_M} m off it gives up and flies home on its rejoin`, `state ${dr.state}, ${fmt(Math.hypot(her.x - dr.x, her.z - dr.z))} m`)
+  check(gained > 0.9 * CHARGE_MPS && dr.state === 'rejoin' && dr.clip === 'takeoff' && Math.hypot(her.x - dr.x, her.z - dr.z) > GIVE_UP_M && Math.hypot(her.x - dr.x, her.z - dr.z) < GIVE_UP_M + 1, `she outruns it; once she is GIVE_UP_M ${GIVE_UP_M} m off it gives up and flies home on its rejoin`, `state ${dr.state}, ${fmt(Math.hypot(her.x - dr.x, her.z - dr.z))} m`)
   const rj = d.pending().filter((a) => a[7] === 'rejoin')
   check(rj.length === 1, 'owing the room its rejoin anchor', `${rj.length} rejoins`)
   Object.assign(her, { x: dr.x + 5, z: dr.z, open: true })
@@ -1431,8 +1420,8 @@ const samePose = (a, b) => a.x === b.x && a.y === b.y && a.z === b.z && a.headin
   check(pr.live?.phase === 'flinch' && pr.clip === 'flinch', 'and a peer\'s copy flinches with it, off the aggro anchor', `${pr.live?.phase} ${pr.clip}`)
   run(FLINCH.dur - 0.35)
   const back = -((dr.x - x0) * Math.cos(dr.heading) - (dr.z - z0) * Math.sin(dr.heading))
-  check(dr.live.phase === 'flinch' && d.hurt.length === 0 && Math.abs(back - FLINCH.back * dr.k) < 0.1 * FLINCH.back * dr.k, `it steps back FLINCH.back ${FLINCH.back} body units, the bite lost`, `${fmt(back)} m of ${fmt(FLINCH.back * dr.k)}, ${d.hurt.length} bites`)
-  check(Math.hypot(pr.x - dr.x, pr.z - dr.z) < 0.25 * FLINCH.back * dr.k, 'and the peer\'s copy steps back with it', `${fmt(Math.hypot(pr.x - dr.x, pr.z - dr.z))} m apart`)
+  check(dr.live.phase === 'flinch' && d.hurt.length === 0 && Math.abs(back - FLINCH.back * dr.size) < 0.1 * FLINCH.back * dr.size, `it steps back FLINCH.back ${FLINCH.back} body lengths, the bite lost`, `${fmt(back)} m of ${fmt(FLINCH.back * dr.size)}, ${d.hurt.length} bites`)
+  check(Math.hypot(pr.x - dr.x, pr.z - dr.z) < 0.25 * FLINCH.back * dr.size, 'and the peer\'s copy steps back with it', `${fmt(Math.hypot(pr.x - dr.x, pr.z - dr.z))} m apart`)
   run(0.1)
   check(dr.live.phase === 'chomp' || dr.live.phase === 'charge', `FLINCH.dur ${FLINCH.dur} s on it goes for her again`, dr.live.phase)
   d.wound(dr.key, SINGE.hp, now)
@@ -1462,7 +1451,7 @@ const samePose = (a, b) => a.x === b.x && a.y === b.y && a.z === b.z && a.headin
       return out
     },
   }
-  const d = new Dragons(new THREE.Scene(), flatField(GROUND), { seed: 5, roosts: roostOf([site]), wildlife: makeHerd([]), water: dry, harm: () => {}, fright: () => {}, cards: new LitterCards(4096), labyrinths, asset: makeAsset() })
+  const d = new Dragons(new THREE.Scene(), flatField(GROUND), { seed: 5, roosts: roostOf([site]), wildlife: makeHerd([]), water: dry, harm: () => {}, fright: () => {}, labyrinths, asset: makeAsset() })
   d.plan = restPlan(d)
   let now = chapterOf(1000, keyOf(site)).start
   const spot = d._born(site, false).site
@@ -1571,14 +1560,14 @@ const samePose = (a, b) => a.x === b.x && a.y === b.y && a.z === b.z && a.headin
   d.random = () => EYE_P - 0.01
   until(() => dr.live !== null, 60)
   const roars = dr.roarCue
-  check(dr.state === 'aggro' && dr.live.phase === 'swoop' && dr.clip === 'fly' && Math.hypot(her.x - dr.x, her.z - dr.z) <= EYE_M && dr.live.cx === her.x && roars === 1, `at ${EYE_P - 0.01} it eyes her within ${EYE_M} m, roars and swoops`, `phase ${dr.live?.phase}, roars ${roars}`)
+  check(dr.state === 'aggro' && dr.live.phase === 'swoop' && AIRBORNE.has(dr.clip) && Math.hypot(her.x - dr.x, her.z - dr.z) <= EYE_M && dr.live.cx === her.x && roars === 1, `at ${EYE_P - 0.01} it eyes her within ${EYE_M} m, roars and swoops`, `phase ${dr.live?.phase}, roars ${roars}`)
   let lowest = Infinity, widest = 0, circled = 0
   // Its last half turn, once it has flown in onto the circle from wherever it eyed her.
   until(() => { if (dr.live.phase === 'swoop') { lowest = Math.min(lowest, dr.y); if (dr.live.swept > Math.PI) widest = Math.max(widest, Math.abs(Math.hypot(dr.x - dr.live.cx, dr.z - dr.live.cz) - CIRCLE_M)); circled = dr.live.swept }; return dr.live.phase !== 'swoop' }, 40)
   check(dr.live.phase === 'land' && circled >= 2 * Math.PI - 0.05 && widest < 8 && lowest > GROUND + 5, `it circles where it saw her once round, about CIRCLE_M ${CIRCLE_M} m out, before it comes down`, `swept ${fmt(circled)} rad, off the circle by ${fmt(widest)} m at worst, lowest ${fmt(lowest - GROUND)} m up`)
   const thuds = dr.thudCue
   until(() => dr.live.phase !== 'land', 25)
-  check(dr.live.phase === 'spot' && dr.thudCue === thuds + 1 && dr.roarCue === roars && dr.clip === 'alert' && dr.y - GROUND < 4 && Math.abs(Math.hypot(her.x - dr.x, her.z - dr.z) - LAND_SHORT) < 6, `it lands about LAND_SHORT ${LAND_SHORT} m short of her with a thud, no second roar, and stands to find her`, `${fmt(Math.hypot(her.x - dr.x, her.z - dr.z))} m off, ${fmt(dr.y - GROUND)} m up`)
+  check(dr.live.phase === 'spot' && dr.thudCue === thuds + 1 && dr.roarCue === roars && dr.clip === 'land' && dr.y - GROUND < 4 && Math.abs(Math.hypot(her.x - dr.x, her.z - dr.z) - LAND_SHORT) < 6, `it lands about LAND_SHORT ${LAND_SHORT} m short of her with a thud, no second roar, and stands to find her`, `${fmt(Math.hypot(her.x - dr.x, her.z - dr.z))} m off, ${fmt(dr.y - GROUND)} m up`)
   until(() => dr.live.phase !== 'spot', SPOT_S + 0.1)
   check(dr.live.phase === 'charge', 'then charges her', dr.live.phase)
   // A strider in sight of the chase: it turns on the strider, which bolts, and charges after it.
@@ -1669,7 +1658,7 @@ const samePose = (a, b) => a.x === b.x && a.y === b.y && a.z === b.z && a.headin
   both()
   check(dr.phrase.kind === 'fly' && stags[0].carried === 1, 'a dragon in the air with a kill in its talons')
   d.place()
-  check(stags[0].drops.join() === 'false' && d.byKey.size === 0 && d.free.length === MAX && d.freePuppets.length === PUPPETS && d.fading.length === 0 && d.slots.every((s) => !s.carded) && Array.from({ length: MAX * 2 }, (_, i) => i).every((i) => !d.cardView.getVisibleAt(i)), 'a relief edit puts every dragon away at once: the kill dropped with NO fade, every slot, puppet and pool card free, nothing dissolving')
+  check(stags[0].drops.join() === 'false' && d.byKey.size === 0 && d.free.length === MAX && d.freePuppets.length === MAX && d.fading.length === 0, 'a relief edit puts every dragon away at once: the kill dropped with NO fade, every slot and puppet free, nothing dissolving')
   both()
   dr = d.byKey.get(keyOf(site))
   check(d.byKey.size === 1 && dr.phrase.kind === 'fly', 'and the next frame the roost has its dragon again, in the air on the same leg')
@@ -1708,7 +1697,44 @@ const samePose = (a, b) => a.x === b.x && a.y === b.y && a.z === b.z && a.headin
   check(Math.abs(localBend(a)) < 1e-9 && Math.abs(tipZ()) < 1e-9, 'reset forgets the turn: a puppet handed to another dragon starts straight')
 }
 
-// --- the rungs: puppet near, two fixed cards far, nothing past that, simulated throughout, drawn between ticks --
+// --- the wings: every clip cut where its frame meets the next one's, off the ground by takeoff, onto it by land ---
+{
+  const flat = flatField(GROUND)
+  const site = homeSite(21)
+  const d = dragonsOn(flat, [site], makeHerd([]))
+  const t0 = chapterOf(1000, keyOf(site)).start
+  d.update(HER.x, HER.y, HER.z, t0)
+  const dr = d.byKey.get(keyOf(site))
+  const JOINS = { fly: 'fly', glide: 'fly', alert: 'alert' }
+  let was = { clip: dr.clip, t: dr.t, cue: dr.cue, y: dr.y }
+  const cuts = new Map(), bad = [], takeoffs = [], lands = []
+  let slid = 0, stooped = 0, divebeats = 0, airTicks = 0
+  for (let i = 1; i <= 20 * 3 * CHAPTER_S; i++) {
+    d.update(HER.x, HER.y, HER.z, t0 + i * TICK_S)
+    const air = AIRBORNE.has(dr.clip)
+    if (dr.cue !== was.cue) {
+      cuts.set(`${was.clip}>${dr.clip}`, (cuts.get(`${was.clip}>${dr.clip}`) ?? 0) + 1)
+      const left = (durs[was.clip] - was.t % durs[was.clip]) % durs[was.clip]
+      const mid = Math.min(left, durs[was.clip] - left) > 2 * TICK_S
+      // The gaits end where the point is reached, and a stoop or a landing takes the wings as they are.
+      if (mid && AIRBORNE.has(was.clip) && dr.clip !== 'land') bad.push(`${was.clip}>${dr.clip} at ${fmt(was.t)}`)
+      if (mid && ['sit', 'lie', 'eat', 'alert'].includes(was.clip)) bad.push(`${was.clip}>${dr.clip} at ${fmt(was.t)}`)
+      if (dr.clip === 'takeoff') takeoffs.push({ was: was.clip, y: dr.y - dr.ground })
+      if (dr.clip === 'land') lands.push(dr.y - (dr.dest?.y ?? 0))
+    }
+    if (dr.clip === 'takeoff' && dr.t > TICK_S && dr.t < LEAP_S - TICK_S) slid = Math.max(slid, Math.hypot(dr.x - dr.px, dr.z - dr.pz))
+    if (air) airTicks++
+    if (dr.state === 'stoop') stooped++
+    was = { clip: dr.clip, t: dr.t, cue: dr.cue, y: dr.y }
+  }
+  check(airTicks > 1000 && bad.length === 0, 'through three chapters no wingbeat, glide, rest or meal is cut off mid-loop', bad.slice(0, 4).join('; ') || [...cuts].map(([k, n]) => `${k} ${n}`).join(', '))
+  check(takeoffs.length > 0 && takeoffs.every((t) => t.y < 1) && slid < 0.05, `every flight from the floor opens on takeoff, its feet planted for LEAP_S ${LEAP_S} s`, `${takeoffs.length} takeoffs, slid ${fmt(slid)} m a tick`)
+  check(lands.length > 0 && lands.every((y) => y <= FLARE_M && y > FLARE_M - 2), `every landing plays land from FLARE_M ${FLARE_M} m up`, lands.map(fmt).join(' '))
+  check(cuts.has('fly>glide') && cuts.has('glide>fly') && cuts.has('takeoff>fly'), 'in the air it beats and glides by turns')
+  d.dispose()
+}
+
+// --- the rungs: the near mesh, then the far one, nothing past that, simulated throughout, drawn between ticks --
 {
   const flat = flatField(GROUND)
   const site = homeSite(9)
@@ -1717,10 +1743,10 @@ const samePose = (a, b) => a.x === b.x && a.y === b.y && a.z === b.z && a.headin
   let now = t0
   d.update(HER.x, HER.y, HER.z, now)
   const dr = d.byKey.get(keyOf(site))
-  const reach = (k) => lodReach(dr.lodSize, k)
+  const reach = (k) => dr.reach * STEPS[k]
   const at = (dist, frames = 90) => { for (let i = 0; i < frames; i++) { now += DT; d.update(site.x + dist, HER.y, site.z, now) } return dr.lod }
   check(at(reach(0) * 0.9) === 0 && dr.puppet && dr.puppet.tier === 0, `inside ${reach(0).toFixed(0)} m it is a puppet on the top tier`)
-  const m = new THREE.Matrix4(), p = new THREE.Vector3(), q = new THREE.Quaternion(), s = new THREE.Vector3()
+  const p = new THREE.Vector3(), q = new THREE.Quaternion(), s = new THREE.Vector3()
   // Drawn between its last two ticks: the puppet stands at the blend of them by the frame's alpha.
   {
     let checked = 0, off = 0
@@ -1736,28 +1762,18 @@ const samePose = (a, b) => a.x === b.x && a.y === b.y && a.z === b.z && a.headin
     }
     check(checked > 20 && off === 0 && d.batch.children.includes(dr.puppet.group), 'the puppet\'s matrix is the dragon\'s between its last two ticks, blended by the frame\'s alpha, at its size, and in the batch', `${checked} frames between ticks`)
   }
-  check(at(reach(LOD_RUNGS - 1) * 0.9) === LOD_RUNGS - 1 && dr.puppet && dr.puppet.tier === LOD_RUNGS - 1, `at ${(reach(LOD_RUNGS - 1) * 0.9).toFixed(0)} m it is on the bottom mesh tier, still a puppet`)
   // A kill in its talons for the rest of the walk out, to see what it is told about the dragon's own rung.
   const kill = stag(0, 0)
   dr.cargo = kill
-  check(at(reach(LOD_RUNGS) * 0.9) === LOD_RUNGS && !dr.puppet && dr.carded && dr.cardDrawn === d.frame && d.slots.filter((s) => s.carded).length === 1 && [0, 1].every((v) => d.cardView.getVisibleAt(dr.id * 2 + v)) && d.freePuppets.length === PUPPETS, `at ${(reach(LOD_RUNGS) * 0.9).toFixed(0)} m the puppet is given back and the two cards drawn instead`)
-  check(kill.carried > 0 && kill.shown === true, 'and the kill it carries is told the dragon is drawn, so its card holds under the dragon\'s')
-  // The side picture's frame only drops the quad to the fly pose's floor; undone, the instance is the body's matrix.
-  d.cardView.getMatrixAt(dr.id * 2, m).multiply(d.cardFrames[0].clone().invert())
-  m.decompose(p, q, s)
-  const e = new THREE.Euler().setFromQuaternion(q, 'YZX')
-  const al = dr.rec.alpha
-  const blend = (a, b) => a + (b - a) * al
-  check(Math.abs(p.x - blend(dr.px, dr.x)) < 1e-6 && Math.abs(p.y - blend(dr.py, dr.y)) < 1e-6 && Math.abs(p.z - blend(dr.pz, dr.z)) < 1e-6 && Math.abs(s.x - dr.k) < 1e-6, 'the card instance stands where the dragon is between its ticks, at its size')
-  check(Math.abs(swing(e.y, dr.pheading + swing(dr.pheading, dr.heading) * al)) < 1e-6 && Math.abs(e.z - blend(dr.ppitch, dr.pitch)) < 1e-6 && Math.abs(e.x - blend(dr.proll, dr.roll)) < 1e-6, 'and carries its whole orientation -- heading, pitch AND roll -- since a fixed pair of quads is turned by its matrix and by nothing else', `yaw ${fmt(e.y)} pitch ${fmt(e.z)} roll ${fmt(e.x)}`)
-  check(d.cardView.fade[dr.id * 2] === 1 && d.cardView.fade[dr.id * 2 + 1] === 1, 'settled: both quads whole, no dither left', `fade ${d.cardView.fade[dr.id * 2]}`)
-  check(at(reach(LOD_RUNGS) * 4) === CARD_RUNGS && !dr.carded && !d.cardView.getVisibleAt(dr.id * 2) && !d.cardView.getVisibleAt(dr.id * 2 + 1) && !dr.puppet && d.byKey.size === 1, `four times the card's reach, it is drawn as nothing at all -- and is still alive`)
+  check(at(RADIUS_M) === 1 && dr.puppet && dr.puppet.tier === 1 && reach(1) > RADIUS_M, `at the roosts' own RADIUS_M ${RADIUS_M} m it is still a body with beating wings, on the far mesh`, `drawn to ${reach(1).toFixed(0)} m`)
+  check(kill.carried > 0 && kill.shown === true, 'and the kill it carries is told the dragon is drawn')
+  check(at(reach(1) * 1.5) === RUNGS && !dr.puppet && d.freePuppets.length === MAX && d.byKey.size === 1, 'past the far mesh\'s reach it is drawn as nothing at all, its puppet given back -- and is still alive')
   check(kill.shown === false, 'and the kill is told so, and goes with it')
   dr.cargo = null
   const before = { x: dr.x, z: dr.z, state: dr.state, tick: dr.rec.tick }
-  for (let i = 0; i < 60 * 120; i++) { now += DT; d.update(site.x + reach(LOD_RUNGS) * 4, HER.y, site.z, now) }
+  for (let i = 0; i < 60 * 120; i++) { now += DT; d.update(site.x + reach(1) * 1.5, HER.y, site.z, now) }
   check(dr.rec.tick === tickOf(now) && dr.rec.tick - before.tick === 120 * 20 && (dr.state !== before.state || dr.x !== before.x || dr.z !== before.z), 'and still simulated out of sight: two minutes on, every tick of it is run and it has been about its score', `now ${dr.state} at (${fmt(dr.x)}, ${fmt(dr.z)})`)
-  check(d.stats.alive === 1 && d.stats.lod.length === LOD_RUNGS && d.stats.cards === 0 && typeof d.stats.states === 'object' && d.stats.starved === 0 && d.stats.overflow === 0 && d.stats.live === 0 && d.stats.behind === 0, 'the stats read alive, a row a mesh rung, the cards, the states and the counters', JSON.stringify(d.stats))
+  check(d.stats.alive === 1 && d.stats.lod.length === RUNGS && typeof d.stats.states === 'object' && d.stats.starved === 0 && d.stats.overflow === 0 && d.stats.live === 0 && d.stats.behind === 0, 'the stats read alive, a row a mesh rung, the states and the counters', JSON.stringify(d.stats))
   d.dispose()
 }
 
@@ -1793,21 +1809,19 @@ const samePose = (a, b) => a.x === b.x && a.y === b.y && a.z === b.z && a.headin
     gFar = Math.max(gFar, Math.hypot(g.x - g.site.x, g.z - g.site.z))
     if (d.stats.behind) throw new Error(`the pair fell behind the clock at frame ${i}`)
   }
-  check(states.g.size === 1 && states.g.has('roost') && gFar <= WALK_RING * site.r + WAY * g.k, 'flown through a chapter the guard never leaves the nest, pottering about its own spot', `${[...states.g].join(' ')}, ${fmt(gFar)} m out at most`)
+  check(states.g.size === 1 && states.g.has('roost') && gFar <= WALK_RING * site.r + WAY * g.size, 'flown through a chapter the guard never leaves the nest, pottering about its own spot', `${[...states.g].join(' ')}, ${fmt(gFar)} m out at most`)
   check(states.m.has('patrol') || states.m.has('explore'), 'while the male flies out', [...states.m].join(' '))
   d.dispose()
 
-  // Colour: the roost's key rolls it, so every client paints the same pair, and the guard is the vivid one.
-  const chroma = (c) => Math.max(c.r, c.g, c.b) - Math.min(c.r, c.g, c.b)
+  // Colour: the dragon's key rolls its hue, so every client paints the same pair, and the guard is the bright one.
   const sites = Array.from({ length: 12 }, (_, k) => ({ ...homeSite(500 + k), x: k * 40 }))
   const many = dragonsOn(flat, sites, makeHerd([]), 3, dry, Dragons), twin = dragonsOn(flat, sites, makeHerd([]), 3, dry, Dragons)
   many.update(HER.x, HER.y, HER.z, t0); twin.update(HER.x, HER.y, HER.z, t0 + 77)
   const all = [...many.byKey.values()]
-  check(all.length === 24 && all.every((dr) => dr.tint.equals(twin.byKey.get(dr.key).tint)), 'every dragon\'s tint is a function of its key: another instance paints the same 24')
-  const lead = new Set(all.map((dr) => ['r', 'g', 'b'].reduce((a, c) => (dr.tint[c] > dr.tint[a] ? c : a))))
-  check(lead.size === 3, 'across a dozen roosts the hues run red, green and blue', [...lead].join(''))
-  const mean = (guard) => all.filter((dr) => dr.guard === guard).reduce((sum, dr) => sum + chroma(dr.tint), 0) / 12
-  check(mean(true) > mean(false) * 1.2, `the guards, pushed ${GUARD_VIVID} from grey where the males are held to ${MALE_VIVID}, are the more vivid`, `${fmt(mean(true))} over ${fmt(mean(false))}`)
+  check(all.length === 24 && all.every((dr) => dr.hue === twin.byKey.get(dr.key).hue), 'every dragon\'s hue is a function of its key: another instance paints the same 24')
+  const sixths = new Set(all.map((dr) => Math.floor(dr.hue / (Math.PI / 3))))
+  check(sixths.size === 6, 'across a dozen roosts the hues fall in every sixth of the wheel', [...sixths].sort().join(''))
+  check(all.every((dr) => dr.tint.r === (dr.guard ? BRIGHT * GUARD_BRIGHT : BRIGHT) && dr.tint.g === dr.tint.r && dr.tint.b === dr.tint.r), `and each is drawn at BRIGHT ${BRIGHT}, the guards ${GUARD_BRIGHT} times brighter`)
   many.dispose(); twin.dispose()
 }
 
@@ -1816,7 +1830,7 @@ const samePose = (a, b) => a.x === b.x && a.y === b.y && a.z === b.z && a.headin
   const flat = flatField(GROUND)
   const sites = [{ key: 1, x: 0, y: GROUND, z: 0, r: 4, gx: 0, gz: 0 }]
   const roosts = roostOf(sites)
-  const d = new Dragons(new THREE.Scene(), flat, { seed: 2, roosts, wildlife: makeHerd([]), water: dry, harm: () => {}, fright: () => {}, cards: new LitterCards(4096), asset: makeAsset() })
+  const d = new Dragons(new THREE.Scene(), flat, { seed: 2, roosts, wildlife: makeHerd([]), water: dry, harm: () => {}, fright: () => {}, asset: makeAsset() })
   let now = chapterOf(1000, keyOf(sites[0])).start
   const step = () => { now += DT; d.update(HER.x, HER.y, HER.z, now) }
   step()
@@ -1824,19 +1838,20 @@ const samePose = (a, b) => a.x === b.x && a.y === b.y && a.z === b.z && a.headin
   check(d.byKey.size === 2 && dr.puppet && gd.puppet, 'a roost is a pair, and with her beside the nest both wear puppets')
   sites.length = 0
   step()
-  check(d.byKey.size === 0 && d.free.length === MAX && dr.site === null && gd.site === null && d.fading.length === 2 && d.freePuppets.length === PUPPETS - 2, 'the frame its roost goes the pair are retired and their bodies left to dissolve')
+  check(d.byKey.size === 0 && d.free.length === MAX && dr.site === null && gd.site === null && d.fading.length === 2 && d.freePuppets.length === MAX - 2, 'the frame its roost goes the pair are retired and their bodies left to dissolve')
   for (let i = 0; i < 60 * 3; i++) step()
-  check(d.fading.length === 0 && d.freePuppets.length === PUPPETS, 'and the puppet is back in the pool once the dissolve is done')
+  check(d.fading.length === 0 && d.freePuppets.length === MAX, 'and the puppet is back in the pool once the dissolve is done')
 
   for (let k = 0; k < MAX / 2 + 1; k++) sites.push({ key: 100 + k, x: k * 8, y: GROUND, z: 0, r: 4, gx: 0, gz: 0 })
   step()
   check(d.byKey.size === MAX && d.stats.overflow === 2 && d.free.length === 0, `${MAX / 2 + 1} roosts in range is one more pair than there are slots: ${MAX} fly and the overflow is counted`)
-  check(d.stats.puppets === PUPPETS && d.stats.starved > 0 && Array.from(d.byKey.values()).filter((x) => x.puppet).length === PUPPETS, `all of them at her feet, ${PUPPETS} wear puppets and the rest are counted starved rather than drawn wrong`, `starved ${d.stats.starved}`)
+  for (let i = 0; i < 60 * 3; i++) step()
+  check(d.stats.puppets === MAX && Array.from(d.byKey.values()).every((x) => x.puppet), 'and every one of them is drawn: a puppet a slot')
   sites.length = 0
   step()
-  check(d.byKey.size === 0 && d.free.length === MAX && d.fading.length === PUPPETS, 'every roost gone, every dragon retired, the puppets they wore dissolving')
+  check(d.byKey.size === 0 && d.free.length === MAX && d.fading.length === MAX, 'every roost gone, every dragon retired, the puppets they wore dissolving')
   d.dispose()
-  check(d.batch.parent === null && d.freePuppets.length === PUPPETS, 'disposed, the batch is out of the scene and every puppet parked')
+  check(d.batch.parent === null && d.freePuppets.length === MAX, 'disposed, the batch is out of the scene and every puppet parked')
 }
 
 // --- hurt: DRAGON_HP, each blow owed on the dragon's own hurt key, the fall where it stands, its gems' word, never born again ---

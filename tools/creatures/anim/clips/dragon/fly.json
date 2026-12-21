@@ -1,0 +1,38 @@
+{
+  "note": "Flapping flight. The wings go down spread and come up half shut (wingFlex), the tips a little behind the shoulders both ways. u 0 is the downstroke passing level, fully spread: the frame glide, takeoff and land join.",
+  "duration": 1.2,
+  "samples": 36,
+  "airborne": true,
+  "stride": 0,
+  "duty": 1,
+  "stepHeight": 0,
+  "toeOff": 0,
+  "crouch": 0,
+  "legHold": {
+    "frontLeft": { "fore": -0.12, "lift": 0.34, "pitch": 1.2 },
+    "frontRight": { "fore": -0.12, "lift": 0.34, "pitch": 1.2 },
+    "hindLeft": { "fore": -0.45, "lift": 0.32, "pitch": 2.4 },
+    "hindRight": { "fore": -0.45, "lift": 0.32, "pitch": 2.4 }
+  },
+  "limits": { "fold": 2.6, "hipLimit": 1.6, "straighten": 0.9 },
+  "bodyBob": 0.07,
+  "bobFreq": 1,
+  "bobPhase": 4.64,
+  "wingShape": { "fly": 1 },
+  "wingFlex": { "to": "flex", "amount": 0.7, "peak": 0.02 },
+  "wingBeat": 0.95,
+  "wingSpread": 0.16,
+  "wingTwist": 0.3,
+  "wingPhase": 0.58,
+  "tailLift": 0.05,
+  "tailSway": 0.08,
+  "joints": {
+    "Neck": { "pitch": 0.54 },
+    "Neck1": { "pitch": 0.19 },
+    "Neck2": { "pitch": -0.72 },
+    "Head": { "pitch": -0.2 },
+    "Tail": { "pitch": 0.35 },
+    "Tail1": { "pitch": 0.14 },
+    "Tail3": { "pitch": -0.28 }
+  }
+}

@@ -29,7 +29,7 @@ Collision: each ward is a 0.25 m slab box just inside the gem side's wall face, 
 Drawing: `render/castle-wards.js` `WardSet` draws, as children of the interior mesh:
 - the membrane, near opaque, with banded noise, a dissolve and a white flash;
 - the octahedral gem, 0.45 m out on the gem side;
-- the books: two glowing pages bearing black rune cells cut from the world's own far cards (`render/rune-atlas.js`; the frog, which has no card, is photographed through the same baker), hovering 1.2-1.45 m up and turned to her. A room's book draws in the castle's `WardSet` while she is inside; a tower top's in a second `WardSet` on the full exterior (`Castles._roofBooks`), since a player on a roof is outside the interior. Either binds the atlas once the far cards have baked (`_lateRunes`): until then pages are blank and the rune panel throws.
+- the books: two glowing pages bearing black rune cells cut from the world's own far cards (`render/rune-atlas.js`; the dragon, which has no card, is photographed through the same baker), hovering 1.2-1.45 m up and turned to her. A room's book draws in the castle's `WardSet` while she is inside; a tower top's in a second `WardSet` on the full exterior (`Castles._roofBooks`), since a player on a roof is outside the interior. Either binds the atlas once the far cards have baked (`_lateRunes`): until then pages are blank and the rune panel throws.
 
 Interaction: the trigger or a click on a gem opens `ui/rune-panel.js`, but only from the gem's side of the membrane (`CastleWards.gemOn`), as the search assumes. It has three slots over the ten runes, plus Clear and Close. The third rune either opens the ward on the first unspent book with that code, or bursts the ward and does 10 damage (main.js `pressRunes`).
 
@@ -39,7 +39,7 @@ Folk: while wards are shut, folk warn her and ask her to unknot them, and warm a
 
 ## Gratitude and gifts
 
-Folk warm with progress, by `wardTier(open, total)` (`talk/castle.js`): `shut` none open (distress, as above), `some` under half (thankful, hopeful), `most` half up to all but one (warm, effusive), `all` (jubilant). `WARD_TALK` holds each tier's greeting, castle-topic and goodbye lines (no goodbye while shut); `maidSays` opens by tier. Lines ride existing voice moments (`give.thanks`, `bye.warm`, `castle.*`), so no recording is needed. `CastleChat` takes `wards: { open, total }` and throws without it.
+Folk warm with progress, by `wardTier(open, total)` (`talk/castle.js`): `shut` none open (distress, as above), `some` under half (thankful, hopeful), `most` half up to all but one (warm, effusive), `all` (jubilant). The dialogue book's castle leads read the tier as `world.wards` (`dialogue/book/leads.js` `wards`, `freed`); `maidSays` opens by tier. Lines ride existing voice moments (`castle.*`), so no recording is needed.
 
 Once every ward is open, `CastleFolk.gifts` sends up to 3 givers (`talk/castle-gifts.js` `planGifts`, by role: lord, guard, cook, steward, servant, maid) to her, unasked, when she is free, on their level and within `comeM`. The giver walks to `giftM` from her, speaks `giftSays`, and the gift is laid as a loot-ledger spot at hand height `giftReach` in front of them, taken with the trigger like any item. It is withdrawn if she is talking to them when it ends, walks off, or waits `giftWaitS`; it is offered again `giftAgainS` later until taken.
 

@@ -1,4 +1,4 @@
-// One conversation as she lives it (_notes/conversation-and-quests.md, "A conversation"): whether they will talk at
+// One conversation as she lives it (_notes/conversation-and-quests.md, "How a leafkin answers"): whether they will talk at
 // all, how long they will put up with her, and when they send her off. Words come from speak.js; this decides when.
 // Three-free.
 

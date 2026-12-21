@@ -14,7 +14,7 @@ const TRADE = { herbalist: 'herbalist', thief: 'traveller', guard: 'town guard',
 const SHOPS = { potions: { id: 'potions', name: 'the potion shop', look: 'the shelf of jars' }, inn: { id: 'inn', name: 'the inn', look: 'the biggest door' }, farm: { id: 'farm', name: 'the farm', look: 'the fence and the pumpkins' } }
 // Castle folk (render/castle-folk.js `who`), the guard, watch and gate being all one part in the book.
 const KEEP = { lord: 'lord', steward: 'steward', cook: 'cook', maid: 'maid', servant: 'servant', guard: 'sentry', watch: 'sentry', gate: 'sentry', lore: 'lore', yard: 'yard', traveller: 'rover' }
-// The tempers each of them may have: a keep needs all sorts, and castleTemper's leanings make nearly everyone gruff.
+// The tempers each of them may have, by post: a keep needs all sorts.
 const KEEP_TEMPER = {
   lord: ['proud', 'boastful', 'jolly', 'kind'], steward: ['proud', 'gruff', 'shy'], cook: ['gruff', 'jolly', 'kind', 'proud'], maid: ['shy', 'jolly', 'kind'], servant: ['shy', 'jolly', 'kind', 'gruff'],
   sentry: ['gruff', 'proud', 'jolly', 'boastful', 'kind', 'shy'], lore: ['boastful', 'kind', 'gruff'], yard: ['jolly', 'kind', 'shy'], rover: ['jolly', 'gruff', 'boastful', 'kind'],
@@ -143,6 +143,8 @@ export class Cast {
     Object.assign(this, data)
     /** Where a person truly stands now, `(id) => { x, z } | null` (null: not in town), or null to go by the hour (the mock-up). */
     this.live = null
+    /** What castle person `id` can tell of the way about it by its wards' tier (castle-ways.js directions), `(id, wards)`; null in a town. */
+    this.guide = data.guides === undefined ? null : (id, wards) => data.guides[id][wards === 'all' ? 'all' : 'shut']
     this.byRole = {}
     for (const p of Object.values(this.people)) if (!p.guest) this.byRole[p.role] ??= p.id
     for (const p of Object.values(this.people)) this.byRole[p.role] ??= p.id

@@ -1,63 +1,49 @@
 // The storage chest panel, opened on an inn's chest (design/38-town-interiors.md, The inn's storage chest): what she carries on the
-// left (the purse's row over the backpack's slots), the chest's CHEST.cols x CHEST.rows slots on the right, and a close button. One
+// left (the backpack's cells), the chest's CHEST.cols x CHEST.rows slots on the right, and a close button. One
 // canvas plane for the frames, labels and counts, and one mesh of quads over a render target of item photographs, as the backpack view.
 // A press on a thing moves it to the other side; the chest is one store shared by every inn and saved with her.
 import THREE from '../../three-instance.js'
+import { PACK, PACK_SLOTS, countOf, roomFor, stow } from '../backpack.js'
+import { SMALL, itemSlot, stackOf } from '../items.js'
 
 export const CHEST = { cols: 6, rows: 8 }
 export const CHEST_SLOTS = CHEST.cols * CHEST.rows
-export const CHEST_PANEL = { pad: 0.03, title: 0.07, purse: 0.08, slot: 0.1, cell: 0.08, split: 0.05, pxPerM: 800, photoPx: 128, photoCols: 10, ahead: 0.85, below: 0.2, leave: 3, order: 1005 }
+export const CHEST_PANEL = { pad: 0.03, title: 0.07, slot: 0.1, cell: 0.08, split: 0.05, pxPerM: 800, photoPx: 128, photoCols: 10, ahead: 0.85, below: 0.2, leave: 3, order: 1005 }
 
-/**
- * Store `s` ({ backpack, purse, chest, small, slot(kind, count) }) with `cell` of the carried side moved into the chest: a backpack slot to
- * the chest's first free slot, the purse's whole count of a kind onto the chest's stack of it or a free slot. 'full' when it has no room.
- */
-export function intoChest(s, cell) {
-  if (cell.area === 'pack') {
-    const slot = s.backpack[cell.i]
-    if (slot === null) return 'empty'
-    const j = s.chest.indexOf(null)
-    if (j < 0) return 'full'
-    s.chest[j] = slot
-    s.backpack[cell.i] = null
-    return 'moved'
-  }
-  if (cell.area !== 'purse') throw new Error(`intoChest: a ${cell.area} cell`)
-  const n = s.purse[cell.kind]
-  if (n === 0) return 'empty'
-  const stack = s.chest.findIndex((c) => c !== null && c.kind === cell.kind)
-  if (stack >= 0) s.chest[stack] = { ...s.chest[stack], count: s.chest[stack].count + n }
-  else {
-    const j = s.chest.indexOf(null)
-    if (j < 0) return 'full'
-    s.chest[j] = s.slot(cell.kind, n)
-  }
-  s.purse[cell.kind] = 0
+/** `slot` into the `chest`: a stack onto the chest's one stack of its kind, however tall, anything else to its first free slot. False when it has no room. */
+export function stowInChest(chest, slot) {
+  const stack = stackOf(slot.kind) > 1 ? chest.find((c) => c !== null && c.kind === slot.kind) : undefined
+  if (stack !== undefined) { stack.count += countOf(slot); return true }
+  const j = chest.indexOf(null)
+  if (j < 0) return false
+  chest[j] = slot
+  return true
+}
+
+/** Store `s` ({ backpack, chest }) with backpack cell `i` moved into the chest. 'full' when it has no room. */
+export function intoChest(s, i) {
+  const slot = s.backpack[i]
+  if (slot === null) return 'empty'
+  if (!stowInChest(s.chest, slot)) return 'full'
+  s.backpack[i] = null
   return 'moved'
 }
 
-/** Store `s` with chest slot `j` moved onto her: a small kind's count into the purse, anything else to the backpack's first free slot. */
+/** Store `s` with chest slot `j` moved into her backpack: of a stack, as much as fits. */
 export function outOfChest(s, j) {
   const slot = s.chest[j]
   if (slot === null) return 'empty'
-  if (s.small.includes(slot.kind)) {
-    if (!Number.isInteger(slot.count) || slot.count < 1) throw new Error(`outOfChest: a ${slot.kind} with a count of ${slot.count}`)
-    s.purse[slot.kind] += slot.count
-  } else {
-    const i = s.backpack.indexOf(null)
-    if (i < 0) return 'full'
-    s.backpack[i] = slot
-  }
-  s.chest[j] = null
+  const n = countOf(slot), fit = Math.min(n, roomFor(s.backpack, slot.kind))
+  if (fit === 0) return 'full'
+  if (fit === n) { stow(s.backpack, slot); s.chest[j] = null } else { stow(s.backpack, { ...slot, count: fit }); slot.count -= fit }
   return 'moved'
 }
 
-/** The panel's cells in metres from its top-left corner, each a square `side` at centre (x, y): purse, then backpack, then chest, then close. */
-export function chestCells(small, backpackSlots, backpackCols) {
+/** The panel's cells in metres from its top-left corner, each a square `side` at centre (x, y): backpack, then chest, then close. */
+export function chestCells() {
   const P = CHEST_PANEL, cells = []
-  const left = backpackCols * P.slot, top = P.pad + P.title
-  small.forEach((kind, c) => cells.push({ area: 'purse', kind, side: Math.min(P.purse, left / small.length) - 0.008, x: P.pad + (left / small.length) * (c + 0.5), y: top + P.purse / 2 }))
-  for (let i = 0; i < backpackSlots; i++) cells.push({ area: 'pack', i, side: P.slot - 0.01, x: P.pad + (i % backpackCols + 0.5) * P.slot, y: top + P.purse + 0.03 + (Math.floor(i / backpackCols) + 0.5) * P.slot })
+  const left = PACK.cols * P.slot, top = P.pad + P.title
+  for (let i = 0; i < PACK_SLOTS; i++) cells.push({ area: 'pack', i, side: P.slot - 0.01, x: P.pad + (i % PACK.cols + 0.5) * P.slot, y: top + (Math.floor(i / PACK.cols) + 0.5) * P.slot })
   const x0 = P.pad + left + P.split
   for (let j = 0; j < CHEST_SLOTS; j++) cells.push({ area: 'chest', i: j, side: P.cell - 0.008, x: x0 + (j % CHEST.cols + 0.5) * P.cell, y: top + (Math.floor(j / CHEST.cols) + 0.5) * P.cell })
   const w = x0 + CHEST.cols * P.cell + P.pad
@@ -68,14 +54,14 @@ export function chestCells(small, backpackSlots, backpackCols) {
 export class ChestPanel {
   /**
    * `store` as intoChest's; `photograph(slot, target, rect)` as Hands.photograph on the renderer, true once the shot is taken;
-   * `upload(texture)` as for the dialog panel; `backpackCols` the backpack view's columns.
+   * `upload(texture)` as for the dialog panel.
    */
-  constructor(scene, store, { photograph, upload, backpackCols }) {
+  constructor(scene, store, { photograph, upload }) {
     const P = CHEST_PANEL
     this.store = store
     this.photograph = photograph
     this.upload = upload
-    const { cells, w, h } = chestCells(store.small, store.backpack.length, backpackCols)
+    const { cells, w, h } = chestCells()
     this.cells = cells
     this.w = w
     this.h = h
@@ -117,7 +103,7 @@ export class ChestPanel {
     this.shots = shots
     this.shot = new Array(shots.length).fill(null)
     // One unchanging slot of each small kind, so a stack is photographed once whatever its count.
-    this.one = Object.fromEntries(store.small.map((k) => [k, store.slot(k, 1)]))
+    this.one = Object.fromEntries(SMALL.map((k) => [k, itemSlot(k)]))
     this.group = new THREE.Group()
     this.group.visible = false
     this.group.add(this.mesh, this.quads)
@@ -148,7 +134,7 @@ export class ChestPanel {
   /** A press on `cell`: what moved where, 'full', 'empty', 'close' or 'none'. The caller repaints her backpack and plays the sound. */
   press(cell) {
     if (cell.area === 'close' || cell.area === 'none') return cell.area
-    const r = cell.area === 'chest' ? outOfChest(this.store, cell.i) : intoChest(this.store, cell)
+    const r = cell.area === 'chest' ? outOfChest(this.store, cell.i) : intoChest(this.store, cell.i)
     this.note = r === 'full' ? (cell.area === 'chest' ? 'Your backpack is full' : 'The chest is full') : ''
     this.paint()
     return r
@@ -167,7 +153,7 @@ export class ChestPanel {
   }
 
   paint() {
-    const s = this.store, P = CHEST_PANEL, px = P.pxPerM, g = this.canvas.getContext('2d')
+    const P = CHEST_PANEL, px = P.pxPerM, g = this.canvas.getContext('2d')
     g.clearRect(0, 0, this.canvas.width, this.canvas.height)
     g.fillStyle = 'rgba(9, 19, 33, 0.94)'
     g.beginPath()
@@ -191,10 +177,10 @@ export class ChestPanel {
       const x = (c.x - c.side / 2) * px, y = (c.y - c.side / 2) * px, a = c.side * px
       g.beginPath()
       g.roundRect(x, y, a, a, 0.012 * px)
-      g.fillStyle = c.area === 'purse' ? '#3d2a17' : c.area === 'close' ? '#3a1b22' : '#173154'
+      g.fillStyle = c.area === 'close' ? '#3a1b22' : '#173154'
       g.fill()
       g.lineWidth = 3
-      g.strokeStyle = c.area === 'purse' ? '#8a6234' : c.area === 'close' ? '#b0505f' : c.area === 'chest' ? '#6d5a3a' : '#2f5f95'
+      g.strokeStyle = c.area === 'close' ? '#b0505f' : c.area === 'chest' ? '#6d5a3a' : '#2f5f95'
       g.stroke()
       if (c.area === 'close') {
         g.strokeStyle = '#ffd0d6'
@@ -203,13 +189,13 @@ export class ChestPanel {
         g.beginPath(); g.moveTo(x + m, y + m); g.lineTo(x + a - m, y + a - m); g.moveTo(x + a - m, y + m); g.lineTo(x + m, y + a - m); g.stroke()
         return
       }
-      const count = c.area === 'purse' ? s.purse[c.kind] : c.area === 'chest' && s.chest[c.i] !== null && s.small.includes(s.chest[c.i].kind) ? s.chest[c.i].count : 0
-      if (count > 0) {
+      const slot = this._slot(c)
+      if (slot !== null && stackOf(slot.kind) > 1) {
         g.fillStyle = '#ffe9c0'
         g.font = serif(0.018)
         g.textAlign = 'right'
         g.textBaseline = 'bottom'
-        g.fillText(String(count), x + a - 0.006 * px, y + a - 0.002 * px)
+        g.fillText(String(slot.count), x + a - 0.006 * px, y + a - 0.002 * px)
       }
     })
     this.shots.forEach((c, n) => {
@@ -221,10 +207,10 @@ export class ChestPanel {
     this.upload(this.texture)
   }
 
+  _slot(c) { return (c.area === 'pack' ? this.store.backpack : this.store.chest)[c.i] }
+
   _shown(c) {
-    const s = this.store
-    if (c.area === 'purse') return s.purse[c.kind] > 0 ? this.one[c.kind] : null
-    const slot = c.area === 'pack' ? s.backpack[c.i] : s.chest[c.i]
-    return slot !== null && s.small.includes(slot.kind) ? this.one[slot.kind] : slot
+    const slot = this._slot(c)
+    return slot !== null && stackOf(slot.kind) > 1 ? this.one[slot.kind] : slot
   }
 }

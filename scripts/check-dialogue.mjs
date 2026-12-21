@@ -6,10 +6,13 @@ import { hash32 } from '../src/sim/score.js'
 import { fits } from '../src/v2/talk/caption.js'
 import { TEMPERS, REGARD } from '../src/v2/dialogue/temper.js'
 import { Cast } from '../src/v2/dialogue/cast.js'
-import { Talk, newMemory, person, setRegard, nextDay, placesFor, leadsFor, insultsFor, everything } from '../src/v2/dialogue/talk.js'
-import { overhear, subjectsFor } from '../src/v2/dialogue/chatter.js'
+import { Talk, Pocket, newMemory, person, setRegard, nextDay, placesFor, leadsFor, insultsFor, everything } from '../src/v2/dialogue/talk.js'
+import { seedOf } from '../src/v2/dialogue/game.js'
+import { hear, overhear, subjectsFor } from '../src/v2/dialogue/chatter.js'
 import { SCENARIOS, CLEAR, setUp, setIn, fitsCast } from '../src/v2/dialogue/scenarios.js'
 import { LEADS, CAUGHT, GRUDGE } from '../src/v2/dialogue/book/leads.js'
+import { ERRANDS } from '../src/v2/dialogue/book/errands.js'
+import { MESSAGES, GHOST_WORDS } from '../src/v2/talk/quests.js'
 import { TOPICS, SMALL } from '../src/v2/dialogue/book/topics.js'
 import { SUBJECTS } from '../src/v2/dialogue/book/chatter.js'
 import { ITEMS, WARES } from '../src/v2/dialogue/book/goods.js'
@@ -50,7 +53,7 @@ const walk = (v, path) => {
   else if (v instanceof RegExp || typeof v === 'function' || v === null) return
   else if (typeof v === 'object') for (const [k, x] of Object.entries(v)) if (!['real', 'who', 'where', 'then', 'notFor', 'notWith', 'title', 'id', 'expert', 'worth', 'buyers', 'needs', 'gives', 'when', 'with', 'local', 'of', 'byWorld'].includes(k)) walk(x, `${path}.${k}`)
 }
-for (const [n, m] of Object.entries({ LEADS, CAUGHT, GRUDGE, SUBJECTS, ...MOMENTS, ...TOPIC_BOOK, ...GOODS })) walk(m, n)
+for (const [n, m] of Object.entries({ LEADS, ERRANDS, CAUGHT, GRUDGE, SUBJECTS, ...MOMENTS, ...TOPIC_BOOK, ...GOODS })) walk(m, n)
 
 // What no player could ever go and find. A creature or relation goes off this list when the game has it.
 const ABSENT = /\b(goats?|cows?|goose|geese|pony|ponies|pigs?|hens?|sheep|dogs?|cats?|horses?|cockerels?|mules?|livestock|weaver|baker|priest|brothers?|sisters?|husband|wife|cousins?|aunt|uncle|daughters?|grandmother)\b/i
@@ -68,12 +71,12 @@ check('one answer about Yule gives away one step at most', told.flatMap((x) => {
 check('people and places are slots, never written into a line', strings.filter(([, t]) => t.search(NAMES) >= 0).map(([p, t]) => `${p}: ${t}`))
 check('no em dashes', strings.filter(([, t]) => t.includes('\u2014')).map(([p]) => p))
 
-const reals = [...Object.entries({ ...LEADS, CAUGHT, GRUDGE }), ...Object.entries(TOPICS), ...Object.entries(SUBJECTS)]
+const reals = [...Object.entries({ ...LEADS, ...ERRANDS, CAUGHT, GRUDGE }), ...Object.entries(TOPICS), ...Object.entries(SUBJECTS)]
 check('every subject points at something in the game', reals.filter(([, x]) => !x.real?.what || !existsSync(resolve(root, x.real.file))).map(([id, x]) => `${id}: ${x.real?.file}`))
 
 const landOf = (r, t) => r.land[t] ?? r.land.any
 const badLand = []
-for (const [id, l] of Object.entries({ ...LEADS, CAUGHT, GRUDGE })) {
+for (const [id, l] of Object.entries({ ...LEADS, ...ERRANDS, CAUGHT, GRUDGE }).filter(([, x]) => x.replies)) {
   for (const t of tempers) {
     const lands = l.replies.filter((r) => !r.needs).map((r) => landOf(r, t))
     if (lands.some((x) => ![-1, 0, 1].includes(x))) badLand.push(`${id}: a reply does not say how it lands on someone ${t}`)
@@ -90,7 +93,7 @@ check('everyone has something real to hold against you', casts.flatMap((c) => c.
 
 // --- whole talks ---
 
-const WORLDS = [{}, { missing: true }, { tree: 'bare' }, { tree: 'grand', dragon: true }, { strider: true, trespass: true, wards: 'some' }, { wards: 'all', unlocked: true }]
+const WORLDS = [{}, { missing: true }, { tree: 'bare' }, { tree: 'grand', dragon: true }, { strider: true, carved: true, trespass: true, wards: 'some' }, { wards: 'all', unlocked: true }]
 const ITEM_IDS = Object.keys(ITEMS)
 const clips = JSON.parse(readFileSync(resolve(root, 'public/sounds/voice/moments.json'), 'utf8')).human, voiced = new Set()
 const long = [], mute = [], wide = [], dead = [], untrue = [], wrong = [], unsold = [], stuck = [], crowded = [], lies = []
@@ -118,7 +121,7 @@ function audit(talk, s, from = 0) {
     if (l.clip) voiced.add(l.clip)
     if (l.who !== 'you' && (l.clip === undefined || (l.clip !== null && !clips[l.clip]?.length))) mute.push(`${l.id}: ${l.clip}`)
     if (l.who !== 'them') continue
-    for (const [n] of l.text.matchAll(NAMES)) if (!here.has(n)) untrue.push(`there is no ${n} in ${s.cast.name}: ${l.text}`)
+    for (const [n] of l.text.matchAll(NAMES)) if (!here.has(n) && !s.errand?.names.includes(n)) untrue.push(`there is no ${n} in ${s.cast.name}: ${l.text}`)
     if (new RegExp(`\\b${s.cast.person(s.who).name}\\b`).test(l.text) && !/newcomer/.test(l.id)) wrong.push(`${s.who} names themselves: ${l.text}`)
     const w = s.world
     if (!w.missing && /missing|didn't come back|isn't home/.test(l.text)) untrue.push(`nobody is missing: ${l.text}`)
@@ -127,8 +130,8 @@ function audit(talk, s, from = 0) {
   }
 }
 
-function play(s, mem, rand) {
-  const talk = new Talk(s, mem, s.cast)
+function play(s, mem, rand, bag = new Pocket(mem)) {
+  const talk = new Talk(s, mem, s.cast, bag)
   talks++
   let steps = 0
   while (!talk.over) {
@@ -188,11 +191,38 @@ for (const [id, l] of Object.entries(LEADS)) {
       setRegard(mem, cast, who, temper, l.friend ? 3 : 0, k)
       mem.carry = ['chanterelle']
       person(mem, who).met = false
-      const world = { ...CLEAR.world, tree: id === 'trimtree' ? 'bare' : 'none', missing: id === 'missing', dragon: id === 'dragon', strider: true, trespass: true, wards: id === 'freed' ? ['some', 'most', 'all'][k % 3] : 'shut' }
+      const world = { ...CLEAR.world, tree: id === 'trimtree' ? 'bare' : 'none', missing: id === 'missing', dragon: id === 'dragon', strider: true, carved: true, trespass: true, wards: id === 'freed' ? ['some', 'most', 'all'][k % 3] : 'shut' }
       play({ ...CLEAR, cast, who, temper, place, world, hurt: id === 'hurt', lead: id, seed: seed++ }, mem, rand)
     }
   }
 }
+
+// What the skald makes of you goes round the town: the skald's own line once, the next day, and a few neighbours after that.
+const spread = [], leadless = []
+for (const cast of casts.filter((c) => c.kind === 'town' && c.who('skald') !== null)) for (const verse of LEADS.saga.replies.map((r) => r.verse).filter(Boolean)) for (let k = 0; k < 4; k++) {
+  const mem = newMemory(), skald = cast.who('skald'), others = cast.grown().filter((id) => id !== skald)
+  person(mem, skald).verse = { text: verse, day: mem.day, told: false, heard: [] }
+  const greeted = (who) => {
+    const s = { ...CLEAR, cast, who, start: 'you', place: placesFor(cast, who).find((p) => p !== 'home'), seed: seed++ }, t = new Talk(s, mem, cast)
+    audit(t, s)
+    return t.log.some((l) => l.who === 'them' && l.text.includes(verse))
+  }
+  if ([skald, ...others].some(greeted)) spread.push(`${cast.name}: heard the same day`)
+  mem.day++
+  const round = others.filter(greeted).length
+  if (round !== Math.min(3, others.length)) spread.push(`${cast.name}: ${round} of ${others.length} neighbours have heard it`)
+  if (!greeted(skald) || greeted(skald)) spread.push(`${cast.name}: the skald says it other than once`)
+}
+check("the skald's verse about you goes round the town the next day", spread)
+
+// A lead about the world is raised only while it is so.
+for (const cast of casts) for (const who of cast.grown()) {
+  const raised = (over, id) => leadsFor({ cast, who, temper: 'kind', place: 'street', hour: 'day', weather: 'clear', hurt: false, world: CLEAR.world, carry: [], mem: person(newMemory(), who), ...over }).includes(id)
+  for (const hour of HOURS) if (raised({ hour }, 'fox') !== (cast.foxes[who] !== undefined && ['morning', 'day'].includes(hour))) leadless.push(`${cast.name}, ${who}: the fox, ${hour}`)
+  if (raised({}, 'pumpkin')) leadless.push(`${cast.name}, ${who}: a carved pumpkin nobody carved`)
+}
+if (!casts.some((c) => c.grown().some((who) => c.foxes[who]))) leadless.push('no farmer has a fox')
+check('nobody looks for a fox that is at the fence, or a carved pumpkin that is not there', leadless)
 
 // Every topic, asked of everyone in every temper and world, until they have said all they know.
 for (const role of roles) for (const temper of tempers) for (const over of WORLDS) for (const k of [...Object.keys(TOPICS), '@child', '@parent', '@trade']) {
@@ -218,6 +248,43 @@ for (const role of roles) for (const temper of tempers) for (const over of WORLD
     audit(t, s)
   }
 }
+
+// Every errand between you and anyone it could be with, taken up, put off and got wrong.
+const errands = []
+for (const [id, e] of Object.entries(ERRANDS)) for (const role of id === 'childback' ? ['parent'] : roles) for (const temper of tempers) for (let k = 0; k < 8; k++) {
+  const found = someone(role, (c) => c.kind === 'town' && (id !== 'childback' || c.child))
+  if (found === null) continue
+  const [cast, who] = found, other = casts[(casts.indexOf(cast) + 1) % towns.length], strangers = other.grown().map((g) => other.person(g)).filter((g) => g.name !== cast.person(who).name), them = strangers[k % strangers.length]
+  const set = id === 'ghostword' ? GHOST_WORDS : MESSAGES, words = set[k % set.length], [name, town] = id === 'ghostword' ? ['Lady Ysolde', null] : [them.name, other.name]
+  const more = id === 'childback' ? {} : { to: name, 'to.town': town, 'to.he': them.p.he, 'to.He': them.p.he === 'he' ? 'He' : 'She', bond: 'an old friend', from: name, 'from.town': town, 'from.he': them.p.he, 'from.He': them.p.he === 'he' ? 'He' : 'She', 'from.him': them.p.him, words: words[0] }
+  const said = [], mem = newMemory()
+  const s = { ...CLEAR, cast, who, temper, start: k % 2 ? 'you' : 'them', place: 'street', seed: seed++, errand: { id, key: `test:${k}`, more, names: [name, town], ...(e.replies ? {} : { words: words.map((w, i) => [w, i === 0]) }) }, did: (what) => said.push(what) }
+  const talk = new Talk(s, mem, cast)
+  talks++
+  // Brought up by them at once, or by you on the open floor.
+  while (!talk.over && !said.includes(`${id}.say`)) talk.choose((talk.choices().find((c) => c.id === 'errand') ?? talk.choices()[0]).id)
+  if (!said.includes(`${id}.say`)) { if (talk.over !== 'walked' && talk.over !== 'left') errands.push(`${id}: ${role} ${temper} never came to it: ${talk.over}`); continue }
+  const all = talk.choices()
+  for (const c of all) if (c.text.length > BUTTON) wide.push(`${id}.${c.id} (${c.text.length}): ${c.text}`)
+  if (all.length < 3) errands.push(`${id}: only ${all.length} replies for ${role} ${temper}`)
+  talk.choose(all[k % all.length].id)
+  audit(talk, s)
+  if (id === 'askword' && !said.includes('askword.yes') && !talk.over) {
+    const late = talk.choices().find((c) => c.id === 'errand')
+    if (late) { talk.choose('errand'); audit(talk, s) }
+    if (late && !said.includes('askword.yes')) errands.push('a message put off cannot be taken after all')
+  }
+}
+check('every errand can be taken up, done and thanked for', errands)
+
+// A shop with your hands and pack full, and a town that has no smith to have carved the pumpkin.
+for (const role of Object.keys(WARES)) for (let k = 0; k < 12; k++) {
+  const [cast, who] = someone(role), mem = newMemory()
+  const t = new Talk({ ...CLEAR, who, start: 'you', place: 'work', seed: seed++ }, mem, cast, Object.assign(new Pocket(mem), { trade: () => 'full' }))
+  for (const c of ['shop', `buy-${WARES[role][0].id}`, 'take']) t.choose(c)
+  audit(t, { ...CLEAR, cast, who })
+}
+for (const cast of casts) if (cast.kind === 'town' && cast.byRole.farmer && !cast.byRole.smith) for (const temper of tempers) for (let k = 0; k < 12; k++) play({ ...CLEAR, cast, who: cast.byRole.farmer, temper, start: 'them', place: 'street', lead: 'pumpkin', seed: seed++ }, newMemory(), rand)
 
 // You walk up to two people you were listening to.
 for (const role of roles) for (const temper of tempers) for (const overheard of ['you', 'other']) for (let k = 0; k < 4; k++) {
@@ -270,7 +337,8 @@ for (const base of SCENARIOS) {
     const sc = { ...setIn(base, cast), cast }, mem = setUp(sc, k, cast), { temper } = cast.person(sc.who)
     if (!placesFor(cast, sc.who).includes(sc.place)) dead.push(`scenario ${sc.id}: ${sc.who} is never at ${sc.place}`)
     if (sc.lead && !leadsFor({ ...sc, from: cast.places.square ?? cast.places.castle, more: {}, temper, mem: person(mem, sc.who) }).includes(sc.lead)) dead.push(`scenario ${sc.id}: its lead ${sc.lead} is not one ${sc.who} could raise there`)
-    const overheard = sc.chatter && overhear({ a: sc.chatter[0], b: sc.chatter[1], subject: sc.chatter[2] === 'you' ? 'you' : null, world: sc.world, seed: k }, mem, cast).about
+    const o = sc.chatter && overhear({ a: sc.chatter[0], b: sc.chatter[1], subject: sc.chatter[2] === 'you' ? 'you' : null, world: sc.world, seed: k }, mem, cast), overheard = o?.about
+    for (const l of o?.lines ?? []) hear(l, mem, cast)
     play({ ...sc, overheard, seed: k + 1 }, mem, rand)
   }
 }
@@ -285,6 +353,7 @@ for (const cast of casts) {
     for (const subject of subjectsFor(a, b, world, mem, cast)) {
       const o = overhear({ a, b, subject, world, seed: seed++ }, mem, cast)
       audit({ log: o.lines.map((l) => ({ ...l, who: 'chat' })) }, { cast, who: a, world })
+      for (const l of o.lines) hear(l, mem, cast)
       for (const l of o.lines) if (l.text.includes(cast.person(l.who).name)) wrong.push(`${l.who} names themselves: ${l.text}`)
     }
   }
@@ -307,5 +376,6 @@ const said = [...seen.values()]
 const book = strings.filter(([p]) => /\.\d+(\.say)?$/.test(p) && !/slots|SORRY|WARES/.test(p))
 const unsaid = book.filter(([, t]) => { const re = new RegExp(`^${t.split(/\{[^}]+\}/).map((x) => x.replace(/[.*+?^$()|[\]\\]/g, '\\$&')).join('.+')}$`); return !said.some((s) => re.test(s)) })
 check('every line in the book can be reached', unsaid.map(([p, t]) => `${p}: ${t}`))
+check('a seed is never negative, so it can index a list', Array.from({ length: 200 }, (_, k) => seedOf('t0:1', k)).filter((s) => !(Number.isInteger(s) && s >= 0)))
 console.log(`     ${talks} talks, ${lines} lines, all ${book.length - unsaid.length} of ${book.length} in the book; ends ${JSON.stringify(ends)}`)
 process.exit(failed ? 1 : 0)

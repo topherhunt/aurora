@@ -24,6 +24,8 @@ export class Coats {
     // Entry id -> the keys it names, and all of them together.
     this.named = new Map()
     this.plain = new Set()
+    // Key -> the layer of an animal whose coat is told of, and so is not drawn for: a farm's fox.
+    this.fixed = new Map()
     store.on('f', (id, data) => {
       const was = this.plain
       if (data === null) this.named.delete(id)
@@ -41,10 +43,13 @@ export class Coats {
     this.first.clear()
   }
 
+  /** The animal keyed `key` wears `skin` on every client. */
+  fix(key, skin) { this.fixed.set(key, skin) }
+
   /** An animal nobody has tamed woke near her. */
   woke(species, key) {
     const n = this.first.get(species) ?? 0
-    if (!(species in SKINS) || n >= FIRST || this._mine(key).includes(key)) return
+    if (!(species in SKINS) || this.fixed.has(key) || n >= FIRST || this._mine(key).includes(key)) return
     this.first.set(species, n + 1)
     this._name(key)
   }
@@ -68,7 +73,7 @@ export class Coats {
   isPlain(key) { return this.plain.has(key) }
 
   /** The array layer + 1 of the coat the animal wears, 0 the plain one. */
-  of(species, key) { return this.plain.has(key) ? 0 : skinOf(species, key) }
+  of(species, key) { return this.fixed.get(key) ?? (this.plain.has(key) ? 0 : skinOf(species, key)) }
 
   /** Whether the stag keyed `key` has the red nose. */
   redNosed(key) { return this.of('stag', key) === 1 }

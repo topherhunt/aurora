@@ -3,11 +3,12 @@
 import { newMemory, setRegard, insultsFor, everything } from './talk.js'
 import { gossip } from './chatter.js'
 
-export const CLEAR = { place: 'street', hour: 'day', weather: 'clear', sword: false, hurt: false, regard: 0, start: 'them', lead: null, carry: [], coins: 60, chatter: null, world: { tree: 'none', missing: false, dragon: false, strider: false, trespass: false, wards: 'shut', unlocked: false } }
+export const CLEAR = { place: 'street', hour: 'day', weather: 'clear', sword: false, hurt: false, regard: 0, start: 'them', lead: null, carry: [], coins: 60, chatter: null, world: { tree: 'none', missing: false, dragon: false, strider: false, carved: false, trespass: false, wards: 'shut', unlocked: false } }
 const scene = (id, title, blurb, over) => ({ id, title, blurb, ...CLEAR, ...over, world: { ...CLEAR.world, ...over.world } })
 
 export const SCENARIOS = [
-  scene('fox', 'The fox at the fence', 'A kind stranger stops you about someone who is late for supper.', { who: 'farmer', lead: 'fox', carry: ['fish', 'carrot'] }),
+  scene('fox', 'The fox at the fence', 'A kind stranger stops you about someone whose supper is ready.', { who: 'farmer', lead: 'fox', carry: ['fish', 'carrot'] }),
+  scene('pumpkin', 'A face in the pumpkin patch', 'Somebody has been at the crop with a knife.', { who: 'farmer', lead: 'pumpkin', world: { carved: true } }),
   scene('smith', 'The gruff smith', 'He wants iron. He does not want conversation.', { who: 'smith', place: 'work', lead: 'iron', carry: ['bogiron'], coins: 120 }),
   scene('hated', 'The smith hates you', 'You insulted him, and you still need a pickaxe.', { who: 'smith', place: 'work', start: 'you', regard: -4, carry: ['bogiron', 'ruby'], coins: 120 }),
   scene('boast', "The skald's dragon", 'He is boasting, he knows it, and he is watching your face.', { who: 'skald', place: 'fire', hour: 'evening', lead: 'boast' }),

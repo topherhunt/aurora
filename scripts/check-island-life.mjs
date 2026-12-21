@@ -11,12 +11,14 @@ import { townsOccupyAt } from '../src/v2/layers/towns.js'
 import { CRAB_ANIM_URL, parseCrabAnim } from '../src/v2/render/crab-anim.js'
 import { Crabs } from '../src/v2/render/crabs.js'
 import { Entrances, SCREEN_POOL, mouthBankFrom } from '../src/v2/render/entrances.js'
+import { atFence, farmFoxes, foxGround } from '../src/v2/render/farm-foxes.js'
 import { Fish } from '../src/v2/render/fish.js'
 import { LeafkinGround } from '../src/v2/render/leafkin-ground.js'
 import { LitterCards } from '../src/v2/render/litter-cards.js'
 import { Rocks } from '../src/v2/render/rocks.js'
 import { SEAWEED_SCATTER, weedSites } from '../src/v2/render/seaweed-scatter.js'
 import { Trees } from '../src/v2/render/trees.js'
+import { MAX_SLOPE } from '../src/v2/render/wildlife.js'
 import { WaterSurfaces } from '../src/v2/render/water-surfaces.js'
 import { readShippedLadder } from './lib/gen-prop-node.mjs'
 import { planShipped } from './lib/island.mjs'
@@ -88,6 +90,27 @@ console.log('\nthe glades')
     keys.push(...mouths.map((m) => m.key))
   }
   check(blind.length === 0, 'every glade spot holds one boulder with a mouth in it', blind.length ? blind.join(' ') : keys.join(' '))
+}
+
+console.log('\nthe farms\' foxes')
+{
+  const towns = world.townPlan.towns
+  const farms = towns.flatMap((t) => t.buildings.filter((b) => b.trade === 'farm'))
+  const foxes = farmFoxes(towns)
+  const ground = (x, z) => !water.isSubmerged(x, z, field.heightAt(x, z))
+  const flat = (x, z) => Math.acos(Math.min(1, field.normalAt(x, z, undefined, new THREE.Vector3()).y)) <= MAX_SLOPE
+  const stands = (x, z) => ground(x, z) && flat(x, z) && !townsOccupyAt(towns, x, z, 0)
+  const near = (x, z) => towns.some((t) => t.buildings.some((b) => Math.hypot(x - b.box.x, z - b.box.z) < 20 + Math.hypot(b.box.hx, b.box.hz)))
+  const wild = (x, z) => stands(x, z) && !near(x, z)
+  const bad = []
+  const where = []
+  let far = 0
+  for (const f of foxes) {
+    try { const g = foxGround(f, stands, wild); far = Math.max(far, Math.min(...f.sides.map((s) => (g.fence.x - s.x) * s.out[0] + (g.fence.z - s.z) * s.out[1]).filter((d) => d > 0))); where.push(f.sides.findIndex((s) => Math.hypot(g.fence.x - s.x, g.fence.z - s.z) < 5)) } catch (e) { bad.push(e.message) }
+  }
+  check(foxes.length === farms.length && farms.length > 0 && bad.length === 0, 'every farm on the island has a fox with a seat by its fence and a clear way home', bad.join('; ') || `${foxes.length} farms, ${where.filter((i) => i === 0).length} by the gate, ${far.toFixed(1)} m off the fence at most`)
+  check(new Set(foxes.map((f) => f.name)).size === foxes.length, 'no two of one name', foxes.map((f) => f.name).join(' '))
+  check([18, 20, 21].every(atFence) && [0, 6, 12, 17, 22].every((h) => !atFence(h)), 'and they are there in the evening only')
 }
 
 console.log('\nthe pools')

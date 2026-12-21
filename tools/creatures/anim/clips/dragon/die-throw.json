@@ -1,0 +1,49 @@
+{
+  "kind": "pose",
+  "note": "Rears and topples: struck in the chest, it goes up on its hind legs pawing the air, hangs past its balance and crashes down on its right side, any rider still in the saddle.",
+  "flow": true,
+  "samples": 74,
+  "loops": false,
+  "floor": false,
+  "fit": {
+    "limp": [
+      1.2,
+      1.9
+    ]
+  },
+  "crouch": 0.025,
+  "limits": {
+    "hipLimit": 1.7,
+    "fold": 2.9,
+    "give": false
+  },
+  "unweighted": [
+    "frontLeft",
+    "frontRight",
+    "hindLeft",
+    "hindRight"
+  ],
+  "joins": {
+    "start": "idle",
+    "over": 0.25
+  },
+  "keys": [
+    {"t": 0, "pose": {"tail": {"pitch": 0.14}, "wings": {"shape": {"fly": 0, "flex": 0, "fold": 1}}}},
+    {"t": 0.12, "pose": {"root": {"lift": -0.12, "fore": -0.08, "pitch": -0.04}, "spine": {"pitch": 0.1}, "head": {"pitch": 0.25, "yaw": 0.2}, "tail": {"pitch": 0.3}}},
+    {"t": 0.2, "pose": {"legs": {"frontLeft": {"fore": 0, "lift": 0, "lat": 0}, "frontRight": {"fore": 0, "lift": 0, "lat": 0}, "hindLeft": {"fore": 0, "lift": 0, "lat": 0}, "hindRight": {"fore": 0, "lift": 0, "lat": 0}}}},
+    {"t": 0.4, "pose": {"wings": {"shape": {"fly": 0.6, "flex": 0.3, "fold": 0.1}}}},
+    {"t": 0.5, "pose": {"root": {"lift": 0.26, "fore": -0.2, "pitch": -0.95, "roll": 0.03}, "spine": {"pitch": -0.28}, "head": {"pitch": -0.15, "yaw": 0.1}, "tail": {"pitch": 1.35}, "legs": {"frontLeft": {"fore": -0.1, "lift": 1.35}, "frontRight": {"fore": -0.2, "lift": 1.05}}}},
+    {"t": 0.66, "pose": {"legs": {"frontLeft": {"fore": -0.25, "lift": 1.1}, "frontRight": {"fore": 0, "lift": 1.4}}}},
+    {"t": 0.8, "pose": {"wings": {"shape": {"fly": 0.8, "flex": 0.1, "fold": 0.1}}}},
+    {"t": 0.82, "pose": {"root": {"lift": 0.24, "fore": -0.32, "pitch": -1.12, "roll": 0.22, "lat": -0.02}, "spine": {"pitch": -0.3}, "head": {"pitch": -0.5, "yaw": -0.2}, "legs": {"frontLeft": {"fore": -0.2, "lift": 1.35, "lat": 0.1}, "frontRight": {"fore": -0.25, "lift": 1.2, "lat": 0}, "hindLeft": {"fore": 0, "lift": 0, "lat": 0}, "hindRight": {"fore": 0, "lift": 0, "lat": 0}}}},
+    {"t": 1.24, "hit": true, "pose": {"root": {"lift": -0.44, "fore": -0.3, "pitch": -0.3, "roll": 1.42, "lat": -0.3}, "legs": {"hindLeft": {"fore": 0.2, "lat": 0.45, "lift": 0.45}, "hindRight": {"fore": 0.1, "lat": 0.45, "lift": 0.14}, "frontLeft": {"fore": 0.05, "lat": 0.35, "lift": 0.65}, "frontRight": {"fore": -0.1, "lat": 0.4, "lift": 0.25}}}},
+    {"t": 1.3, "hit": true, "pose": {"head": {"pitch": 0.15, "yaw": -0.1}}},
+    {"t": 1.36, "pose": {"root": {"lift": -0.41, "roll": 1.38}}},
+    {"t": 1.4, "pose": {"wings": {"shape": {"fly": 0.35, "flex": 0.45, "fold": 0.2}}}},
+    {"t": 1.42, "pose": {"head": {"pitch": 0.05}}},
+    {"t": 1.52, "hit": true, "pose": {"root": {"lift": -0.445, "roll": 1.45}, "head": {"pitch": 0.5, "yaw": 0}}},
+    {"t": 1.55, "pose": {"tail": {"pitch": 1.5}}},
+    {"t": 1.62, "hit": true, "pose": {"legs": {"frontLeft": {"fore": 0.12, "lat": 0.6, "lift": 0.2}, "hindLeft": {"fore": 0.3, "lat": 0.68, "lift": 0.2}, "frontRight": {"lat": 0.5, "lift": 0.06}, "hindRight": {"lat": 0.5, "lift": 0.08}}}},
+    {"t": 2.1, "pose": {"root": {"lift": -0.445, "roll": 1.46}, "legs": {"frontLeft": {"fore": 0.15, "lat": 0.62, "lift": 0.18}, "hindLeft": {"fore": 0.34, "lat": 0.7, "lift": 0.16}}}}
+  ]
+}

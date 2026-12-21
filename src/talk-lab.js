@@ -1,6 +1,6 @@
 // /talk-lab: the dialogue mock-up (design/51-dialogue.md). Pick a scene, talk, and comment on any line. The rules and the words are in src/v2/dialogue; this only draws them.
 import { Talk, nextDay, person, placesFor, leadsFor } from './v2/dialogue/talk.js'
-import { overhear, subjectsFor } from './v2/dialogue/chatter.js'
+import { hear, overhear, subjectsFor } from './v2/dialogue/chatter.js'
 import { SCENARIOS, setUp, setIn, fitsCast } from './v2/dialogue/scenarios.js'
 import { TEMPERS, REGARD } from './v2/dialogue/temper.js'
 import { Cast } from './v2/dialogue/cast.js'
@@ -81,7 +81,7 @@ function listen(a, b, subject) {
   talk = null
   lines.push({ who: 'stage', text: `${cast.person(a).name} and ${cast.person(b).name} are talking, and have not seen you.` })
   for (const l of o.lines) lines.push({ who: 'them', name: cast.person(l.who).name, role: l.who, id: l.id, text: l.text, clip: l.clip, note: `${SUBJECTS[o.subject].title}. In the game: ${SUBJECTS[o.subject].real.file}, ${SUBJECTS[o.subject].real.what}.` })
-  lines.push(...o.learned)
+  for (const l of o.lines) lines.push(...hear(l, mem, cast))
   pendingChat = { a, b, about: o.about }
   draw()
 }
@@ -248,6 +248,7 @@ function drawPickers() {
       ...(cast.child === null ? [] : [check(`${cast.person(cast.child).name} is missing`, 'missing', scene.world.missing, (v) => { scene.world.missing = v })]),
       check('A dragon came down', 'dragon', scene.world.dragon, (v) => { scene.world.dragon = v }),
       check('A wild strider by the road', 'strider', scene.world.strider, (v) => { scene.world.strider = v }),
+      check('A carved pumpkin left in town', 'carved', scene.world.carved, (v) => { scene.world.carved = v }),
       check("You are in the lord's rooms", 'trespass', scene.world.trespass, (v) => { scene.world.trespass = v }),
       ...(cast.kind === 'castle' ? [select('Wards', 'wards', [['shut', 'All shut'], ['some', 'Some open'], ['most', 'Most open'], ['all', 'All open']], scene.world.wards, (v) => { scene.world.wards = v }), check('The dungeon is open', 'unlocked', scene.world.unlocked, (v) => { scene.world.unlocked = v })] : []),
     ]),

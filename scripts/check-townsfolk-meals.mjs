@@ -29,7 +29,7 @@ function standing() {
   T.outbox = []
   T.offer = { lure: null, c: null, t: 0 }
   T._shove = () => {}
-  const c = { id: 7, fedKey: '2:7', grow: 1, red: false, body: 0, k: 1, size: 1.7, pace: 1, graph: null, x: 0, z: 0, y: 0, px: 0, pz: 0, py: 0, heading: 0, ph: 0, hop: 0, phop: 0, mount: null, job: null, state: 'stand', hidden: false, clip: 'idle', cue: 1, from: -1, speed: 0, greet: null, lag: false, flee: null, scream: 0, saddle: null, cool: 0, gcue: 0, shove: { x: 0, z: 0 }, side: 1, stuck: 0, pose: { x: 0, y: 0, z: 0, heading: 0, hop: 0 } }
+  const c = { id: 7, fedKey: '2:7', grow: 1, red: false, body: 0, k: 1, size: 1.7, pace: 1, graph: null, x: 0, z: 0, y: 0, px: 0, pz: 0, py: 0, heading: 0, ph: 0, hop: 0, phop: 0, mount: null, job: null, state: 'stand', hidden: false, clip: 'idle', cue: 1, from: -1, speed: 0, greet: null, storm: null, lag: false, flee: null, scream: 0, saddle: null, cool: 0, gcue: 0, shove: { x: 0, z: 0 }, side: 1, stuck: 0, pose: { x: 0, y: 0, z: 0, heading: 0, hop: 0 } }
   const far = { x: 100, z: 100 }
   const frame = (t, dt = 1 / 30) => { T.now = t; T._pose(c, 1, far, t, dt) }
   return { T, c, frame }

@@ -190,24 +190,20 @@ export function shipSkinned(id, { plan, gaits, key, generator, fractions = TIER_
   // candidate rather than of the mesh Tripo's rigger handed back -- which is
   // exactly what the fox's was. skin-ladder.mjs carries JOINTS_0 and WEIGHTS_0
   // through; nothing else about the rig changes.
-  const jointsAttr = readAccessor(base.json, base.bin, prim.attributes.JOINTS_0)
-  const rigged = {
-    positions: readAccessor(base.json, base.bin, prim.attributes.POSITION),
-    normals: readAccessor(base.json, base.bin, prim.attributes.NORMAL),
-    uvs: readAccessor(base.json, base.bin, prim.attributes.TEXCOORD_0),
-    indices: readAccessor(base.json, base.bin, prim.indices),
-    joints: jointsAttr,
-    weights: readAccessor(base.json, base.bin, prim.attributes.WEIGHTS_0),
-  }
+  const rigged = arraysOf(base)
+  const jointsAttr = rigged.joints
+  const far = map.far ? farRig(id, map.far.rig, base) : null
+  if (far && !atlased) throw new Error(`${id}: a ready-made far tier shares the head atlas, and this body ships without one`)
   // Same triangles in the same order (so `tackFrom` still splits them), more vertices where the neck became a seam.
   const texPx = shipTexPx(meta)
-  const atlas = atlased ? headAtlas(id, base.file, base.json, rigged, map, texPx, meta)
+  const atlas = atlased ? headAtlas(id, base.file, base.json, rigged, map, texPx, meta, far)
     : { mesh: rigged, image: tripoColourJpeg(base.file, base.json, base.bin, prim.material), line: 'own uv layout, no head atlas' }
   const whole = atlas.mesh
   // A rig with removable tack (the map's `tackFrom`, an index count) decimates the body and the tack apart, so every tier still draws bare over its first `tackFrom` indices.
   const tack = map.tackFrom ?? null
   if (tack !== null && !(tack > 0 && tack < whole.indices.length && tack % 3 === 0)) throw new Error(`${id}: tackFrom ${tack} does not split ${whole.indices.length} indices`)
-  const tiers = tack === null ? skinnedLadder(whole, fractions, { hold })
+  // A rig map that names a `far` rig ships those two tiers as they are, in place of a decimated ladder.
+  const tiers = far ? [whole, atlas.far] : tack === null ? skinnedLadder(whole, fractions, { hold })
     : zipTiers(skinnedLadder(partOf(whole, 0, tack), fractions, { hold }), skinnedLadder(partOf(whole, tack, whole.indices.length), fractions, { hold }))
   // The tiers take the nodes below the joints, so the skeleton starts past them.
   const { nodes, index, byName, root, rootName, lifted } = skeletonNodes(base.file, base.json, frame, tiers.length)
@@ -352,6 +348,26 @@ export function shipSkinned(id, { plan, gaits, key, generator, fractions = TIER_
   console.log(`ship ${id}.glb: ${(fs.statSync(out).size / 1024).toFixed(0)} KB, tiers ${ladderLine(tiers)} tris, ${skins[0].joints.length} joints,`
     + ` clips ${clips.join(' ')}, texture ${texPx}px ${(fs.statSync(path.join(OUT, texture)).size / 1024).toFixed(0)} KB\n  ${atlas.line}`)
   return { out, tris, joints: skins[0].joints.length, clips, gait }
+}
+
+/** The one primitive of a rig GLB as flat arrays. */
+function arraysOf({ json, bin }) {
+  const { attributes, indices } = json.meshes[0].primitives[0]
+  const read = (i) => readAccessor(json, bin, i)
+  return {
+    positions: read(attributes.POSITION), normals: read(attributes.NORMAL), uvs: read(attributes.TEXCOORD_0),
+    indices: read(indices), joints: read(attributes.JOINTS_0), weights: read(attributes.WEIGHTS_0),
+  }
+}
+
+/** The far tier `name` as arrays, checked to hang on the very skeleton `base` does: the file ships one. */
+function farRig(id, name, base) {
+  const rig = readGlb(path.join(workDir(id), name))
+  const skeleton = ({ json, bin }) => JSON.stringify([json.skins[0].joints.map((n) => [json.nodes[n].name, json.nodes[n].translation, json.nodes[n].rotation]), [...readAccessor(json, bin, json.skins[0].inverseBindMatrices)]])
+  if (skeleton(rig) !== skeleton(base)) throw new Error(`${id}: ${name} hangs on another skeleton -- rig both tiers together`)
+  const far = arraysOf(rig)
+  if (far.joints.constructor !== arraysOf(base).joints.constructor) throw new Error(`${id}: ${name} numbers its joints in another type`)
+  return far
 }
 
 /** `chain` as shipped, every name checked against the skeleton: a map naming a joint the rig lost is a shipping bug. */

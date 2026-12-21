@@ -117,17 +117,21 @@ import { Trust } from './trust.js'
 import { Loot, place } from './loot.js'
 import { Lasting } from './lasting.js'
 import { Coats } from './coats.js'
+import { atFence, farmFoxes, foxGround } from './render/farm-foxes.js'
 import { SKIN_GLOW } from './render/skins.js'
 import { ALTAR, LABYRINTH, altarY, entranceOf, labyrinthAt, timeLimit } from './layers/labyrinths.js'
 import { mulberry32 } from '../sim/mathx.js'
 import { SAVE_WORLD, migrateSave } from './saves.js'
-import { ITEMS, SMALL, Items, buildBauble, buildBough, itemUrl } from './items.js'
+import { ITEMS, SMALL, Items, buildBauble, buildBough, itemUrl, stackOf } from './items.js'
+import { PACK, PACK_SLOTS, countIn, countOf, fits, roomFor, sortPack, stow, takeOut } from './backpack.js'
 import { Christmas, PLANT_ROOM } from './christmas.js'
 import { hearthPot } from './kettles.js'
 import { SINGE, SWORD, landed, recut, shielded, touches } from './singe.js'
 import { Her } from './keep-up.js'
 import { Conversations } from './conversations.js'
 import { Rapport } from './talk/rapport.js'
+import { newMemory } from './dialogue/talk.js'
+import { Sightings, loadTalk, saveTalk } from './dialogue/game.js'
 import { QuestLog, hideouts as townHideouts } from './talk/quests.js'
 import { toWorld as castleToWorld } from './layers/castles.js'
 import { Hobs } from './render/hobs.js'
@@ -890,18 +894,14 @@ let questBackpackSlots = null
 
 // --- backpack ----------------------------------------------------------------
 
-// The large slots, each null or what her hand put there, packed (hands.pack):
+// The cells (backpack.js), each null or what her hand put there, packed (hands.pack):
 // the record without its geometry and material, which its source dresses it in
-// again on the way out; and the purse, a count of each small kind (items.js
-// SMALL), the brown row over them. Both saved with her position; see saveGame.
-const BACKPACK_SLOTS = 12
-const backpack = new Array(BACKPACK_SLOTS).fill(null)
-const purse = Object.fromEntries(SMALL.map((k) => [k, 0]))
+// again on the way out. Saved with her position; see saveGame.
+const backpack = new Array(PACK_SLOTS).fill(null)
 // The inns' storage chest, one store for every inn (ui/chest-panel.js): CHEST_SLOTS packed slots or null, a small kind's as one stack with its count.
 const chest = new Array(CHEST_SLOTS).fill(null)
-// The photograph of each cell, in pixels a side, in one render target of BACKPACK_PHOTO_COLS columns.
+// The photograph of a thing in a cell, in pixels a side, in one render target of PACK.cols columns.
 const BACKPACK_PHOTO_PX = 192
-const BACKPACK_PHOTO_COLS = 5
 
 // --- settings ----------------------------------------------------------------
 
@@ -928,9 +928,11 @@ const loot = new Loot()
 // The trees felled and raised, what hangs on them, the sleighs, hives, wreaths and kettles (lasting.js, design/50-christmas.md); a new game keeps them, as the world does. `netplay` is read only once it stands.
 const lasting = new Lasting(() => Date.now() + netplay.offsetMs)
 const coats = new Coats(lasting)
-// What the talk has given her (conversations.js): the topics she has heard of, saved; how each person stands with her and the quests she has taken, for the session.
+// What the talk has given her (conversations.js): what people think of her and what she knows, the topics leafkin have told her, and the quests she has taken, saved; how each leafkin stands with her, for the session.
+const talkMem = newMemory()
 const talkKnown = new Set()
 const talkRapport = new Rapport()
+const dragonSights = new Sightings()
 // The glade she wronged (trust.js 'hob-fed'), for the talk: whether it is furious and which villager saw.
 const HOB_WITNESS_M = 20
 const talkWrongs ={ wronged: () => villagers !== null && trust.wronged(villageSeed()), witness: () => (villagers === null ? null : trust.witness(villageSeed())) }
@@ -1010,7 +1012,6 @@ function saveGame(bed = null) {
     rigYaw: 2 * Math.atan2(q.y, q.w),
     camYaw: camera.rotation.y, camPitch: camera.rotation.x,
     backpack: backpack.slice(),
-    purse: { ...purse },
     chest: chest.slice(),
     loot: loot.save(),
     held: {},
@@ -1028,7 +1029,7 @@ function saveGame(bed = null) {
     lasting: lasting.save(),
     // Her size, as the mushrooms left it; their timed effects are not saved.
     size: effects.size,
-    talk: { topics: [...talkKnown] },
+    talk: saveTalk(talkKnown, talkMem, talkLog),
     drumsStilled: [...drumsStilled],
     boneFriends: [...boneFriends],
     pets: { ...Object.fromEntries(petsIn), ...(wildlife ? { [petRoom]: wildlife.pets() } : {}) },
@@ -1056,11 +1057,10 @@ function applySave(doc) {
   rig.rotation.set(0, doc.rigYaw, 0)
   // In XR the headset owns the camera's rotation and overwrites it every frame.
   if (!renderer.xr.isPresenting) camera.rotation.set(doc.camPitch, doc.camYaw, 0)
-  if (doc.backpack.length !== BACKPACK_SLOTS) throw new Error(`v2: a save with ${doc.backpack.length} backpack slots`)
+  if (doc.backpack.length !== PACK_SLOTS) throw new Error(`v2: a save with ${doc.backpack.length} backpack slots`)
   if (!(doc.hp > 0 && doc.hp <= MAX_HP)) throw new Error(`v2: a save with ${doc.hp} HP`)
   health.hp = doc.hp
-  backpack.splice(0, BACKPACK_SLOTS, ...doc.backpack)
-  for (const k of SMALL) purse[k] = doc.purse[k]
+  backpack.splice(0, PACK_SLOTS, ...doc.backpack)
   if (doc.chest.length !== CHEST_SLOTS) throw new Error(`v2: a save with ${doc.chest.length} chest slots`)
   chest.splice(0, CHEST_SLOTS, ...doc.chest)
   loot.load(doc.loot)
@@ -1082,9 +1082,8 @@ function applySave(doc) {
   coats.begin()
   // A save from before eating has no `size`: she is her own.
   effects.setSize(doc.size ?? 1)
-  // A save from before talk has heard of nothing.
-  talkKnown.clear()
-  if (doc.talk !== undefined) for (const t of doc.talk.topics) talkKnown.add(t)
+  // A save from before talk has met nobody.
+  loadTalk(doc.talk ?? null, talkKnown, talkMem, talkLog)
   drumsStilled.clear()
   if (doc.drumsStilled !== undefined) for (const k of doc.drumsStilled) drumsStilled.add(k)
   boneFriends.clear()
@@ -1126,9 +1125,7 @@ function giveFlareGun() {
     const rec = hands.holding(key)
     if (rec !== null && rec.kind === FLAREGUN) return
   }
-  const free = backpack.indexOf(null)
-  if (free < 0) { console.warn('[v2] no free backpack slot for the flare gun'); return }
-  backpack[free] = flareGuns.slot()
+  if (!stow(backpack, flareGuns.slot())) { console.warn('[v2] no free backpack slot for the flare gun'); return }
   paintBackpack()
 }
 
@@ -1139,9 +1136,7 @@ function giveFlint() {
     const rec = hands.holding(key)
     if (rec !== null && rec.kind === FLINT) return
   }
-  const free = backpack.indexOf(null)
-  if (free < 0) { console.warn('[v2] no free backpack slot for the flint & steel'); return }
-  backpack[free] = flints.slot()
+  if (!stow(backpack, flints.slot())) { console.warn('[v2] no free backpack slot for the flint & steel'); return }
   paintBackpack()
 }
 
@@ -1205,15 +1200,13 @@ function newGame() {
     else hands.drop(key, handsHead())
   }
   backpack.fill(null)
-  for (const k of SMALL) purse[k] = 0
   chest.fill(null)
   if (chestPanel.open) closeChest()
   flares.clear()
   chalk.clear()
   trust.clear()
-  talkKnown.clear()
+  loadTalk(null, talkKnown, talkMem, talkLog)
   talkRapport.of.clear()
-  talkLog.of.clear()
   drumsStilled.clear()
   boneFriends.clear()
   coats.begin()
@@ -2189,16 +2182,12 @@ const QUEST_SETTING_GAP = 0.10
 const QUEST_SETTING_ROW_H = 0.34
 const QUEST_SETTING_BTN_H = 0.26
 const QUEST_SETTING_TOP = 0.78
-// The backpack view: the purse's 5 brown cells in a row as wide as the 4
-// columns of large slots under it, all on one canvas plane from the view's top
-// with half a gap of margin over the row.
-const QUEST_SLOT = 0.40
-const QUEST_SLOT_GAP = 0.08
-const QUEST_SLOT_COLS = 4
-const QUEST_PURSE_SLOT = (QUEST_SLOT_COLS * (QUEST_SLOT + QUEST_SLOT_GAP)) / SMALL.length - QUEST_SLOT_GAP
-const QUEST_SLOTS_H = QUEST_PURSE_SLOT + QUEST_SLOT_GAP + (BACKPACK_SLOTS / QUEST_SLOT_COLS) * (QUEST_SLOT + QUEST_SLOT_GAP)
+// The backpack view: PACK's cells on one canvas plane from the view's top, with half a gap of margin over them.
+const QUEST_SLOT = 0.36
+const QUEST_SLOT_GAP = 0.06
+const QUEST_SLOTS_H = PACK.rows * (QUEST_SLOT + QUEST_SLOT_GAP)
 const QUEST_SLOTS_TOP = QUEST_VIEW_TOP
-// The name over a pointed-at brown cell.
+// The name over a pointed-at stack.
 const QUEST_TAG_W = 0.40
 const QUEST_TAG_H = 0.10
 // The help view: one canvas plane of text, QUEST_HELP_H tall, from QUEST_VIEW_TOP.
@@ -2512,35 +2501,24 @@ function paintQuestTag(ctx, w, h, text, size) {
   ctx.fillText(text, w / 2, h / 2)
 }
 
-// The backpack's cells, top to bottom: the purse's brown row, each with its
-// `kind`, then the large slots, each with its backpack index `i`; centres and
-// sides in panel metres.
+// The backpack's cells in reading order, each with its backpack index `i` and centre in panel metres.
 function backpackCells() {
-  const cells = []
-  const pitch = QUEST_PURSE_SLOT + QUEST_SLOT_GAP
-  SMALL.forEach((kind, c) => cells.push({ kind, i: -1, side: QUEST_PURSE_SLOT, x: (c - (SMALL.length - 1) / 2) * pitch, y: QUEST_SLOTS_TOP - pitch / 2 }))
-  const big = QUEST_SLOT + QUEST_SLOT_GAP
-  for (let i = 0; i < BACKPACK_SLOTS; i++) {
-    const col = i % QUEST_SLOT_COLS
-    const row = Math.floor(i / QUEST_SLOT_COLS)
-    cells.push({ kind: null, i, side: QUEST_SLOT, x: (col - (QUEST_SLOT_COLS - 1) / 2) * big, y: QUEST_SLOTS_TOP - pitch - row * big - big / 2 })
-  }
-  return cells
+  const pitch = QUEST_SLOT + QUEST_SLOT_GAP
+  return backpack.map((_, i) => ({ i, x: (i % PACK.cols - (PACK.cols - 1) / 2) * pitch, y: QUEST_SLOTS_TOP - (Math.floor(i / PACK.cols) + 0.5) * pitch }))
 }
 
 // The slots are rounded squares, so they are drawn on one canvas plane rather
 // than built as quads. Over each sits a quad of the thing in it, photographed
 // by hands.js into one render target -- the quads are one mesh on that one
 // texture, as buildQuestGrid's are on its atlas -- and a press on a cell is
-// the thing back in her hand. A brown cell shows one of its kind and the count.
+// the thing back in her hand. A stack shows one of its kind over the count.
 function buildBackpackView() {
   if (!hands) throw new Error('buildBackpackView: the hands are not built, and the slots are their photographs')
   const group = new THREE.Group()
   group.add(buildQuestPlate(QUEST_BACKPACK_BOTTOM))
   const { canvas, ctx, texture } = questCanvasTexture(Math.round(PANEL_W * QUEST_PX_PER_M), Math.round(QUEST_SLOTS_H * QUEST_PX_PER_M))
   const cells = backpackCells()
-  const cols = BACKPACK_PHOTO_COLS
-  const rows = Math.ceil(cells.length / cols)
+  const { cols, rows } = PACK
   const px = QUEST_PX_PER_M
   const PX = BACKPACK_PHOTO_PX
   const photos = new THREE.WebGLRenderTarget(cols * PX, rows * PX, {
@@ -2549,36 +2527,50 @@ function buildBackpackView() {
   })
   // Row 0 is the top row, and the target's rows run upward from its bottom.
   const rectOf = (n) => ({ x: (n % cols) * PX, y: (rows - 1 - Math.floor(n / cols)) * PX, w: PX, h: PX })
-  // One unchanging slot a small kind, so a brown cell is photographed once.
+  // One unchanging slot a small kind, so a stack is photographed once whatever its count.
   const one = Object.fromEntries(SMALL.map((k) => [k, items.slot(k, 1)]))
-  const shown = (cell) => (cell.kind === null ? backpack[cell.i] : purse[cell.kind] > 0 ? one[cell.kind] : null)
-  // The packed slot each cell is a photograph of, so a repaint photographs only what changed -- and a slot whose source has not landed its asset stays unshot until the next paint.
+  const stacked = (slot) => slot !== null && stackOf(slot.kind) > 1
+  // The quads: one loose quad a cell, just inside the frame, over the target as an atlas; a stack's over its count, an empty cell's shut.
+  const seatOf = (cell, half, up) => ({ x: cell.x, y: cell.y + up * QUEST_SLOT, z: 0.03, half: half * QUEST_SLOT })
+  const pop = new SlotPop(cells.map((cell) => seatOf(cell, 0, 0)))
+  const uv = new THREE.BufferAttribute(new Float32Array(cells.length * 4 * 2), 2)
+  // What each tile of the target is a photograph of. A cell shows whichever tile has its thing, so a sort takes no new pictures; a slot whose source has not landed its asset stays unshot until the next paint.
   const shot = new Array(cells.length).fill(null)
   paintBackpack = () => {
     ctx.clearRect(0, 0, canvas.width, canvas.height)
+    const faces = backpack.map((slot) => (stacked(slot) ? one[slot.kind] : slot))
+    for (const face of new Set(faces)) {
+      if (face === null || shot.includes(face)) continue
+      const n = shot.findIndex((f) => f === null || !faces.includes(f))
+      shot[n] = hands.photograph(renderer, face, photos, rectOf(n)) ? face : null
+    }
     cells.forEach((cell, n) => {
-      const x = canvas.width / 2 + (cell.x - cell.side / 2) * px
-      const y = (QUEST_SLOTS_TOP - cell.y - cell.side / 2) * px
+      const side = QUEST_SLOT * px
+      const x = canvas.width / 2 + cell.x * px - side / 2
+      const y = (QUEST_SLOTS_TOP - cell.y) * px - side / 2
       ctx.beginPath()
-      ctx.roundRect(x, y, cell.side * px, cell.side * px, 0.08 * px)
-      ctx.fillStyle = cell.kind === null ? '#173154' : '#3d2a17'
+      ctx.roundRect(x, y, side, side, 0.08 * px)
+      ctx.fillStyle = '#173154'
       ctx.fill()
       ctx.lineWidth = 4
-      ctx.strokeStyle = cell.kind === null ? '#2f5f95' : '#8a6234'
+      ctx.strokeStyle = '#2f5f95'
       ctx.stroke()
-      const slot = shown(cell)
-      if (shot[n] !== slot) {
-        const taken = hands.photograph(renderer, slot, photos, rectOf(n))
-        shot[n] = taken || slot === null ? slot : null
+      const count = stacked(backpack[n])
+      const tile = faces[n] === null ? -1 : shot.indexOf(faces[n])
+      pop.seat(n, tile < 0 ? seatOf(cell, 0, 0) : count ? seatOf(cell, 0.39, 0.09) : seatOf(cell, 0.46, 0))
+      if (tile >= 0) {
+        const u0 = (tile % cols) / cols, v1 = 1 - Math.floor(tile / cols) / rows
+        const u1 = u0 + 1 / cols, v0 = v1 - 1 / rows
+        uv.array.set([u0, v0, u1, v0, u1, v1, u0, v1], n * 8)
       }
-      if (cell.kind !== null && purse[cell.kind] > 0) {
-        setQuestFont(ctx, QUEST_SERIF(26))
-        ctx.textAlign = 'center'
-        ctx.textBaseline = 'bottom'
-        ctx.fillStyle = '#ffe9c0'
-        ctx.fillText(String(purse[cell.kind]), x + (cell.side * px) / 2, y + cell.side * px - 4)
-      }
+      if (!count) return
+      setQuestFont(ctx, QUEST_SERIF(34))
+      ctx.textAlign = 'center'
+      ctx.textBaseline = 'bottom'
+      ctx.fillStyle = '#ffe9c0'
+      ctx.fillText(String(backpack[n].count), x + side / 2, y + side - 4)
     })
+    uv.needsUpdate = true
     uploadQuestTexture(texture)
   }
   paintBackpack()
@@ -2586,24 +2578,11 @@ function buildBackpackView() {
   slots.position.set(0, QUEST_SLOTS_TOP - QUEST_SLOTS_H / 2, 0.02)
   group.add(slots)
 
-  // The photograph quads: one loose quad a cell, just inside the frame, over the target as an atlas; a brown cell's over its count.
-  const pop = new SlotPop(cells.map((cell) => ({
-    x: cell.x, y: cell.kind === null ? cell.y : cell.y + cell.side * 0.09, z: 0.03, half: cell.side * (cell.kind === null ? 0.46 : 0.39),
-  })))
-  const uvs = new Float32Array(cells.length * 4 * 2)
   const indices = new Uint16Array(cells.length * 6)
-  cells.forEach((cell, n) => {
-    const col = n % cols
-    const row = Math.floor(n / cols)
-    const u0 = col / cols, u1 = (col + 1) / cols
-    const v1 = 1 - row / rows, v0 = 1 - (row + 1) / rows
-    uvs.set([u0, v0, u1, v0, u1, v1, u0, v1], n * 8)
-    const v = n * 4
-    indices.set([v, v + 1, v + 2, v + 2, v + 3, v], n * 6)
-  })
+  cells.forEach((_, n) => indices.set([0, 1, 2, 2, 3, 0].map((v) => n * 4 + v), n * 6))
   const geometry = new THREE.BufferGeometry()
   geometry.setAttribute('position', pop.position)
-  geometry.setAttribute('uv', new THREE.BufferAttribute(uvs, 2))
+  geometry.setAttribute('uv', uv)
   geometry.setIndex(new THREE.BufferAttribute(indices, 1))
   group.add(new THREE.Mesh(geometry, questCanvasMaterial(photos.texture)))
 
@@ -2615,12 +2594,12 @@ function buildBackpackView() {
   group.add(name)
   let named = null
   const nameCell = (cell) => {
-    name.visible = cell !== null && cell.kind !== null && purse[cell.kind] > 0
+    name.visible = cell !== null && stacked(backpack[cell.i])
     if (!name.visible) return
     name.position.x = cell.x
-    name.position.y = cell.y + cell.side / 2 + QUEST_TAG_H / 2 + 0.02
-    if (named === cell.kind) return
-    named = cell.kind
+    name.position.y = cell.y + QUEST_SLOT / 2 + QUEST_TAG_H / 2 + 0.02
+    if (named === backpack[cell.i].kind) return
+    named = backpack[cell.i].kind
     const { width, height } = tag.canvas
     paintQuestTag(tag.ctx, width, height, ITEMS[named].name[0].toUpperCase() + ITEMS[named].name.slice(1), 34)
     uploadQuestTexture(tag.texture)
@@ -2631,9 +2610,9 @@ function buildBackpackView() {
     cellAt(hit) {
       if (!hit || hit.object !== slots) return null
       const x = (hit.uv.x - 0.5) * PANEL_W, y = QUEST_SLOTS_TOP - (1 - hit.uv.y) * QUEST_SLOTS_H
-      return cells.find((c) => Math.abs(x - c.x) <= c.side / 2 && Math.abs(y - c.y) <= c.side / 2) ?? null
+      return cells.find((c) => Math.abs(x - c.x) <= QUEST_SLOT / 2 && Math.abs(y - c.y) <= QUEST_SLOT / 2) ?? null
     },
-    /** Each frame: `hot`, the cell pointed at or null, popped out and, a small kind's, named. */
+    /** Each frame: `hot`, the cell pointed at or null, popped out and, a stack's, named. */
     step: (dt, hot) => { pop.step(dt, cells.indexOf(hot)); nameCell(hot) },
   }
   return group
@@ -2641,54 +2620,47 @@ function buildBackpackView() {
 
 const pressKey = () => (renderer.xr.isPresenting ? (questPointerHand === leftHand ? 'left' : 'right') : 'desk')
 
-/** A packed or held small thing's count into the purse; false for anything else. */
-function intoPurse(slot) {
-  if (!SMALL.includes(slot.kind)) return false
-  if (!Number.isInteger(slot.count) || slot.count < 1) throw new Error(`v2: a ${slot.kind} with a count of ${slot.count}`)
-  purse[slot.kind] += slot.count
-  return true
-}
-
-// A press on a large slot by the hand that pressed -- the pointing controller
-// in the headset, the desk's hand otherwise. An empty hand takes what is in
-// the slot; a full hand puts what it holds there (a fistful into the purse),
-// with the bag's closing voice, and takes what the slot held, if anything.
+// A press on cell `i`, which holds no stack, by the hand that pressed -- the
+// pointing controller in the headset, the desk's hand otherwise. An empty hand
+// takes what is in the cell; a full hand puts what it holds there (a fistful
+// onto its stacks), with the bag's closing voice, and takes what the cell held.
 function pressBackpackSlot(i) {
   const was = backpack[i]
   const key = pressKey()
+  const held = hands.holding(key)
   if (was !== null && hands.dressed(was) === null) { console.warn(`[v2] backpack: the ${was.kind} has not landed its asset yet`); return }
-  if (hands.holding(key)) {
-    const slot = hands.put(key)
-    if (slot === null) { console.warn('[v2] backpack: what the hand holds is too big for a slot'); return }
-    backpack[i] = intoPurse(slot) ? null : slot
+  if (held === null && was === null) return
+  if (held !== null && !held.stowable) { console.warn('[v2] backpack: what the hand holds is too big for a slot'); return }
+  backpack[i] = null
+  if (held !== null) {
+    if (roomFor(backpack, held.kind) < countOf(held)) { backpack[i] = was; console.warn(`[v2] backpack: no room for the ${held.kind} the hand holds`); return }
+    if (stackOf(held.kind) > 1) stow(backpack, hands.put(key))
+    else backpack[i] = hands.put(key)
     playStow()
-  } else {
-    if (was === null) return
-    backpack[i] = null
   }
   if (was !== null) { hands.give(key, was, handsHead()); playPick() }
   paintBackpack()
 }
 
-/** One of a small kind from the purse into a hand: onto the fistful of it there, or in place of a large thing, which goes to a free slot. False when it cannot be. */
-function takeSmall(key, kind) {
-  const held = hands.holding(key)
-  if (purse[kind] === 0) return false
+/** One off the stack in cell `i` into a hand: onto the fistful of it there, or in place of a large thing, which goes to a free cell. False when it cannot be. */
+function takeSmall(key, i) {
+  const stack = backpack[i]
+  if (stack === null) return false
+  const { kind } = stack, held = hands.holding(key), adding = held !== null && held.kind === kind
   if (items.dress({ kind }) === null) { console.warn(`[v2] backpack: the ${kind} has not landed its asset yet`); return false }
-  if (held !== null && held.kind === kind) {
+  if (held !== null && !adding) {
+    if (!held.stowable) { console.warn('[v2] backpack: what the hand holds is too big for a slot'); return false }
+    if (stack.count > 1 && !backpack.includes(null)) { console.warn('[v2] backpack: no free slot for what the hand holds'); return false }
+  }
+  if (stack.count > 1) stack.count--
+  else backpack[i] = null
+  if (adding) {
     held.count++
     hands.rehold(key)
   } else {
-    if (held !== null) {
-      if (backpack.indexOf(null) < 0) { console.warn('[v2] backpack: no free slot for what the hand holds'); return false }
-      const slot = hands.put(key)
-      if (slot === null) { console.warn('[v2] backpack: what the hand holds is too big for a slot'); return false }
-      backpack[backpack.indexOf(null)] = slot
-      playStow()
-    }
+    if (held !== null) { stow(backpack, hands.put(key)); playStow() }
     hands.give(key, items.slot(kind, 1), handsHead())
   }
-  purse[kind]--
   playPick()
   paintBackpack()
   return true
@@ -2705,27 +2677,32 @@ const fistful = new Fistful({
   stow(key) {
     // Let go of since the press.
     if (smallIn(key) === null) return
-    intoPurse(hands.put(key))
+    const { kind, count } = hands.holding(key)
+    if (roomFor(backpack, kind) < count) { console.warn(`[v2] backpack: no room for the ${count} ${kind} the hand holds`); return }
+    stow(backpack, hands.put(key))
     playStow()
     paintBackpack()
   },
 })
-const pressPurse = (kind) => fistful.press(pressKey(), kind, smallIn(pressKey()), purse[kind])
+/** Whether a press on cell `i` is the fistful's, acted on as it goes down so that it can be held: a stack, or small things to an empty cell. */
+const fistCell = (i) => (backpack[i] === null ? smallIn(pressKey()) !== null : stackOf(backpack[i].kind) > 1)
+function pressCell(i) {
+  if (fistCell(i)) fistful.press(pressKey(), i, smallIn(pressKey()), backpack[i]?.kind ?? null)
+  else pressBackpackSlot(i)
+}
 
 // The roosts' eggs are a hands kind of their own (hands.addSource(roosts, 'egg')), large, outside ITEMS.
 const PACKABLE = new Set([...Object.keys(ITEMS), 'egg'])
-/** What she carries, for the talk to trade against (conversations ctx.pack): the purse, the large slots and both hands. */
+/** What she carries, for the talk to trade against (conversations ctx.pack): the backpack and both hands. */
 const pack = {
   count(kind) {
     if (!PACKABLE.has(kind)) throw new Error(`pack.count: no item ${kind}`)
-    let n = SMALL.includes(kind) ? purse[kind] : backpack.filter((s) => s !== null && s.kind === kind).length
-    for (const key of HAND_KEYS) {
-      const rec = hands.holding(key)
-      if (rec !== null && rec.kind === kind) n += SMALL.includes(kind) ? rec.count : 1
-    }
-    return n
+    return countIn([...backpack, ...HAND_KEYS.map((key) => hands.holding(key))], kind)
   },
-  freeLarge() { return backpack.filter((s) => s === null).length },
+  /** Whether `give` fits in the backpack once `take` is out of it, both `{ [kind]: n }`. */
+  fits: (take, give) => fits(backpack, take, give),
+  /** Everything in the backpack and her hands, one `{ kind, name, n }` a cell or hand. */
+  carried: () => [...backpack, ...HAND_KEYS.map((key) => hands.holding(key))].filter((s) => s !== null).map((s) => ({ kind: s.kind, name: s.name, n: countOf(s) })),
   held() {
     for (const key of HAND_KEYS) {
       const rec = hands.holding(key)
@@ -2736,36 +2713,45 @@ const pack = {
   holds(kind) { return HAND_KEYS.some((key) => hands.holding(key)?.kind === kind) },
   add(kind, n = 1) {
     if (!ITEMS[kind] || !Number.isInteger(n) || n < 1) throw new Error(`pack.add: ${n} of ${kind}`)
-    if (SMALL.includes(kind)) purse[kind] += n
-    else {
-      if (pack.freeLarge() < n) return false
-      for (let k = 0; k < n; k++) backpack[backpack.indexOf(null)] = items.slot(kind)
+    if (roomFor(backpack, kind) < n) return false
+    if (stackOf(kind) > 1) stow(backpack, items.slot(kind, n))
+    else for (let k = 0; k < n; k++) stow(backpack, items.slot(kind))
+    paintBackpack()
+    return true
+  },
+  /** From the backpack first, then from a hand. */
+  remove(kind, n = 1) {
+    if (!Number.isInteger(n) || n < 1) throw new Error(`pack.remove: ${n} of ${kind}`)
+    if (pack.count(kind) < n) return false
+    let left = n - takeOut(backpack, kind, n)
+    for (const key of HAND_KEYS) {
+      const rec = hands.holding(key)
+      if (left === 0 || rec === null || rec.kind !== kind) continue
+      const here = countOf(rec)
+      if (here > left) { rec.count -= left; left = 0; hands.rehold(key) } else { left -= here; hands.empty(key) }
     }
     paintBackpack()
     return true
   },
-  /** From the purse and slots first, then from a hand. */
-  remove(kind, n = 1) {
-    if (!Number.isInteger(n) || n < 1) throw new Error(`pack.remove: ${n} of ${kind}`)
-    if (pack.count(kind) < n) return false
-    if (SMALL.includes(kind)) {
-      const fromPurse = Math.min(n, purse[kind])
-      purse[kind] -= fromPurse
-      let left = n - fromPurse
-      for (const key of HAND_KEYS) {
-        const rec = hands.holding(key)
-        if (left === 0 || rec === null || rec.kind !== kind) continue
-        if (rec.count > left) { rec.count -= left; left = 0; hands.rehold(key) } else { left -= rec.count; hands.put(key) }
-      }
-    } else {
-      let left = n
-      for (let i = 0; i < BACKPACK_SLOTS && left > 0; i++) if (backpack[i] !== null && backpack[i].kind === kind) { backpack[i] = null; left-- }
-      for (const key of HAND_KEYS) {
-        const rec = hands.holding(key)
-        if (left > 0 && rec !== null && rec.kind === kind) { hands.put(key); left-- }
-      }
-    }
+  /** One thing that isn't in ITEMS (a fish, a carrot, a mushroom by its `name`) gone, from a hand first, else the backpack. */
+  drop(kind, name = null) {
+    const is = (s) => s !== null && s.kind === kind && (name === null || s.name === name)
+    const key = HAND_KEYS.find((k) => is(hands.holding(k)))
+    if (key !== undefined) { hands.empty(key); return }
+    const i = backpack.findIndex(is)
+    if (i < 0) throw new Error(`pack.drop: she carries no ${name ?? kind}`)
+    backpack[i] = null
     paintBackpack()
+  },
+  /** A sword in a hand into the backpack: false while one is still in her hand, for want of room. */
+  stowSword() {
+    for (const key of HAND_KEYS) {
+      if (hands.holding(key)?.kind !== 'sword') continue
+      if (roomFor(backpack, 'sword') < 1) return false
+      stow(backpack, hands.put(key))
+      playStow()
+      paintBackpack()
+    }
     return true
   },
 }
@@ -2807,7 +2793,7 @@ function stepKnock() {
   if (ambience) sound.play('door', { bus: 'near', gain: 0.3 })
   const slot = treats.slot(kind)
   if (hands.holding(key) === null) hands.give(key, slot, handsHead())
-  else if (backpack.indexOf(null) >= 0) { backpack[backpack.indexOf(null)] = slot; paintBackpack() }
+  else if (stow(backpack, slot)) paintBackpack()
   else { console.warn(`[v2] trick-or-treat: no free hand or backpack slot for the ${kind}`); return }
   playPick()
 }
@@ -3202,7 +3188,7 @@ function updatePicks(dt) {
 /** Vein `v` pried loose by the pick in hand `key`: taken in the ledger, gone from the wall, into her other hand if it is free, else the backpack; left in the wall when neither has room. */
 function mineVein(key, v) {
   const free = (renderer.xr.isPresenting ? ['left', 'right'] : ['desk']).find((k) => k !== key && hands.holding(k) === null && items.dress({ kind: v.kind }) !== null)
-  if (free === undefined && !SMALL.includes(v.kind) && backpack.indexOf(null) < 0) { console.warn(`[v2] pickaxe: no free hand or backpack slot for the ${v.kind}; it stays in the wall`); return }
+  if (free === undefined && roomFor(backpack, v.kind) < 1) { console.warn(`[v2] pickaxe: no free hand or backpack slot for the ${v.kind}; it stays in the wall`); return }
   const { sys, room } = caveBuild
   if (loot.take(place('c', sys.seed), caveBuild.veins.indexOf(v))) {
     if (free !== undefined) hands.give(free, items.slot(v.kind), handsHead())
@@ -3697,7 +3683,7 @@ function buildQuestPanel() {
   questPanelGroup.add(questTabs.mesh)
 
   questViewGroups = { backpack: buildBackpackView(), settings: buildSettingsView(), debug: buildDebugView(), help: buildHelpView() }
-  chestPanel = new ChestPanel(scene, { backpack, purse, chest, small: SMALL, slot: (kind, count) => items.slot(kind, count) }, { photograph: (slot, target, rect) => hands.photograph(renderer, slot, target, rect), upload: uploadQuestTexture, backpackCols: QUEST_SLOT_COLS })
+  chestPanel = new ChestPanel(scene, { backpack, chest }, { photograph: (slot, target, rect) => hands.photograph(renderer, slot, target, rect), upload: uploadQuestTexture })
   for (const group of Object.values(questViewGroups)) questPanelGroup.add(group)
   // THE MENU DRAWS OVER THE WORLD, never through it: opened in a cave or
   // against a hillside it would otherwise be cut by the terrain, and in the
@@ -3825,8 +3811,8 @@ function buildQuestPanel() {
     downX = e.clientX; downY = e.clientY
     if (e.button !== 0 || !hands || renderer.xr.isPresenting) return
     const cell = questPanelGroup === null ? null : hotBackpackCell()
-    deskPress = { at: performance.now(), food: edible(hands.holding('desk')), purse: cell !== null && cell.kind !== null }
-    if (deskPress.purse) pressPurse(cell.kind)
+    deskPress = { at: performance.now(), food: edible(hands.holding('desk')), fist: cell !== null && fistCell(cell.i) }
+    if (deskPress.fist) pressCell(cell.i)
   })
   window.addEventListener('pointerup', (e) => {
     const press = e.button === 0 ? deskPress : null
@@ -3845,8 +3831,8 @@ function buildQuestPanel() {
     // click on empty ground would toggle whatever button happened to be behind
     // it. Same reason the hover loop below bails, and why questHitMeshes lists
     // only the open view's grid.
-    // A brown cell was pressed on the way down.
-    if (press !== null && press.purse) return
+    // A fistful's press was acted on as it went down.
+    if (press !== null && press.fist) return
     if (questPanelGroup.visible) {
       const act = questActionAt(raycaster.intersectObjects(questHitMeshes)[0])
       if (act) act()
@@ -4125,7 +4111,7 @@ function questActionAt(hit) {
   const t = questTabs.indexAt(hit)
   if (t >= 0) return () => setQuestView(QUEST_VIEWS[t])
   const cell = questBackpackSlots.cellAt(hit)
-  if (cell !== null) return cell.kind === null ? () => pressBackpackSlot(cell.i) : () => pressPurse(cell.kind)
+  if (cell !== null) return () => pressCell(cell.i)
   const s = questSettingsGrid.indexAt(hit)
   if (s >= 0) return () => activateQuestButton(QUEST_SETTING_ROWS[s].key)
   const d = questDebugGrid.indexAt(hit)
@@ -4253,7 +4239,7 @@ function toggleQuestPanel() {
   if (open) { if (ambience) sound.play('uiOpen', { bus: 'near', rate: THREE.MathUtils.randFloat(RATE[0], RATE[1]), gain: 0.5 }) } else playStow()
   // The stats are drawn only while the debug view is up, and a slot whose
   // source had not landed its asset when it was filled is photographed now.
-  if (open) { updateQuestStats(); paintBackpack() }
+  if (open) { updateQuestStats(); paintBackpack() } else sortPack(backpack)
   // Either way the pointer and the dot follow the menu's state this frame rather than next: a red dot hanging in
   // mid air pointing at a menu that is no longer there reads as a bug.
   updateQuestPointer()
@@ -4283,7 +4269,7 @@ function updateQuestPanel(dt) {
   updateQuestPointer()
   const hot = hotBackpackCell()
   questBackpackSlots.step(dt, hot)
-  fistful.step(dt, renderer.xr.isPresenting ? xrHands.some((h) => h.key === pressKey() && h.triggerWas) : deskPress !== null, hot === null ? null : hot.kind)
+  fistful.step(dt, renderer.xr.isPresenting ? xrHands.some((h) => h.key === pressKey() && h.triggerWas) : deskPress !== null, hot === null ? null : hot.i)
 }
 
 // WHETHER BatchedMesh IS ONE DRAW CALL OR N OF THEM, which is a property of the
@@ -4646,6 +4632,15 @@ let leafkin = null
 let villagers = null
 // Talk with the room's townsfolk or villagers (conversations.js), null in a room with neither.
 let conversations = null
+// The island's towns and cave mouths, for the castle folk to speak of; null until its people are up.
+let talkRegion = null
+const TALK_STRIDER_M = 120, TALK_DRAGON_M = 150
+/** What those talking at `at` can see round them (conversations.js `around`). */
+function talkAround(at) {
+  const wet = precip.intensity > 0.05, snow = height.heightAt(at.x, at.z) > height.snowLineAt(at.x, at.z), near = []
+  if (wildStriders) wildStriders.prey(near)
+  return { weather: wet ? (snow ? 'snow' : 'rain') : 'clear', hurt: health.hp < MAX_HP * 0.6, strider: near.some((s) => Math.hypot(s.x - at.x, s.z - at.z) < TALK_STRIDER_M) }
+}
 let hobs = null
 let hands = null
 let handsNet = null
@@ -5361,7 +5356,7 @@ function disposeRoom() {
     if (Array.isArray(layer.meshes)) for (const m of layer.meshes) m.removeFromParent()
   }
   if (ambience) { ambience.dispose(); ambience = null; window.v2ambience = null }
-  if (conversations) { conversations.dispose(); conversations = null }
+  if (conversations) { conversations.dispose(); conversations = talkRegion = null }
   if (christmas) { christmas.dispose(); christmas = window.v2christmas = null }
   if (towns) { towns.dispose(); towns = null }
   if (townsfolk) { townsfolk.dispose(); townsfolk = null; townHearths = null; sheets.dispose(); sheets = null }
@@ -6295,12 +6290,13 @@ function stepChimeskinks(dt, t) {
   hands.toss(slot, head.x, head.y - 0.5, head.z, 0, 1, 0)
 }
 
-/** A gem in her hand to a Chimeskink or the Rumpus: one of the stack taken, the rest back in her purse. */
+/** A gem in her hand to a Chimeskink or the Rumpus: one of the stack taken, the rest back in her backpack, or let fall with no room there. */
 function handGem(lure, eater) {
   const rec = hands.eatLure(lure, eater)
   if (rec !== null && rec.count > 1) {
-    intoPurse(items.slot(rec.kind, rec.count - 1))
-    paintBackpack()
+    const rest = items.slot(rec.kind, rec.count - 1), head = handsHead()
+    if (stow(backpack, rest)) paintBackpack()
+    else hands.toss(rest, head.x, head.y - 0.5, head.z, 0, 1, 0)
   }
   return rec
 }
@@ -6800,7 +6796,7 @@ async function buildRoom(room, at) {
     castles.update(spawn, fireNow(), lampNight(), dayness)
     window.v2castles = castles // console: `v2castles.stats`
     runePanel = new RunePanel(scene, runeAtlas, uploadQuestTexture)
-    castleFolk = new CastleFolk(scene, { castles, people: () => townsfolk, ground: (x, z) => walk.heightAt(x, z), patch: (m, cacheKey) => lighting.patch(m, { mode: 'vertex', cacheKey }), tint: roomLight.tint, trails: castleTrails, wards: (site) => castleWards(site), gifts: { open: (site) => { const w = castleWards(site); return w.open === w.total }, taken: (site, bit) => loot.taken(place('k', castleKey(site)), bit) } })
+    castleFolk = new CastleFolk(scene, { castles, people: () => townsfolk, ground: (x, z) => walk.heightAt(x, z), patch: (m, cacheKey) => lighting.patch(m, { mode: 'vertex', cacheKey }), tint: roomLight.tint, trails: castleTrails, wards: (site) => castleWards(site), gifts: { open: (site) => { const w = castleWards(site); return w.open === w.total }, taken: (site, bit) => loot.taken(place('k', castleKey(site)), bit) }, region: () => talkRegion })
     window.v2castleFolk = castleFolk
   }
 
@@ -7189,7 +7185,8 @@ async function buildRoom(room, at) {
   await bootStep('wildlife')
   // Nothing wild spawns by a town's buildings or in a labyrinth (DESIGN.md §41).
   const wildAvoid = towns || palisades ? (x, z, pet = false) => (towns !== null && (pet ? towns.occupiesAt(x, z, 0) : towns.nearBuildingAt(x, z, 20))) || (palisades !== null && palisades.labyrinths.keepOutAt(x, z, 2)) || layers.castles.occupiesAt(x, z, 2) : null
-  wildlife = new Wildlife(scene, height, waterSurfaces, { seed, walk, cards: litterCards, dayness: (s) => clock.daynessAt(s), species: room.village ? ['fox', 'hare'] : null, avoid: wildAvoid, eat: (lure, sp) => hands.eatLure(lure, sp), harm, butt: (key, hp, x, z, now) => dragons.butted(key, hp, x, z, now), smallTreeNear: room.village ? null : (x, z) => trees.smallTreeNear(x, z, SMALL_TREE_M), coats })
+  const farmPosts = towns ? farmFoxes(towns.towns).map((f) => ({ x: f.x, z: f.z, skin: f.skin, ground: (stands, wild) => foxGround(f, stands, wild) })) : []
+  wildlife = new Wildlife(scene, height, waterSurfaces, { seed, walk, posts: farmPosts, atPost: (s) => atFence(clock.hourAt(s)), cards: litterCards, dayness: (s) => clock.daynessAt(s), species: room.village ? ['fox', 'hare'] : null, avoid: wildAvoid, eat: (lure, sp) => hands.eatLure(lure, sp), harm, butt: (key, hp, x, z, now) => dragons.butted(key, hp, x, z, now), smallTreeNear: room.village ? null : (x, z) => trees.smallTreeNear(x, z, SMALL_TREE_M), coats })
   wildlife.her = her
   petRoom = roomKey(room.id, room.village ? cameInBy : null)
   if (petsIn.has(petRoom)) { wildlife.restorePets(petsIn.get(petRoom), clock.seconds); petsIn.delete(petRoom) }
@@ -7256,6 +7253,7 @@ async function buildRoom(room, at) {
   }
   if (wildStriders) creatureNet.add(wildStriders, ['ws'])
   if (townsfolk) creatureNet.add(townsfolk, ['ts'])
+  if (castleFolk) creatureNet.add(castleFolk, ['kf'])
   window.v2snowmen = snowmen
   // The bone drakes asleep on half the dry skeleton sites (render/bone-drakes.js).
   drakeWorld = drakeOverworld(bones, height, waterSurfaces, walk)
@@ -7277,13 +7275,10 @@ async function buildRoom(room, at) {
     water: waterSurfaces,
     haptic: questPulse,
     stow: (rec) => {
-      if (!intoPurse(rec)) {
-        const slot = backpack.indexOf(null)
-        if (slot < 0) return false
-        // A stowed torch goes out.
-        rec.lit = false
-        backpack[slot] = hands.pack(rec)
-      }
+      if (roomFor(backpack, rec.kind) < countOf(rec)) return false
+      // A stowed torch goes out.
+      rec.lit = false
+      stow(backpack, hands.pack(rec))
       paintBackpack()
       playStow()
       return true
@@ -7396,12 +7391,12 @@ async function buildRoom(room, at) {
   if (!room.village) {
     walk.addStone(roosts)
     hands.addSource(roosts, 'egg')
-    dragons = new Dragons(scene, height, { seed, ground: walk, roosts, wildlife, water: waterSurfaces, cards: litterCards, labyrinths: biome.labyrinths, harm, fright: (key, x, z) => wildStriders.fright(key, x, z) })
+    dragons = new Dragons(scene, height, { seed, ground: walk, roosts, wildlife, water: waterSurfaces, labyrinths: biome.labyrinths, harm, fright: (key, x, z) => wildStriders.fright(key, x, z) })
     dragons.births = 1
     for (const m of dragons.materials) lighting.patch(m, { mode: 'vertex', cacheKey: 'v2-dragons' })
     dragons.ready.then(() => {
       if (build !== roomBuild) return
-      dragons.bakeCards(renderer)
+      dragons.photographRune(renderer)
       console.log(`[v2] dragons: fly pose ${(2 * dragons.fly.halfZ * dragons.asset.sizeM / dragons.asset.span).toFixed(1)} m across`)
     })
     window.v2dragons = dragons
@@ -7458,7 +7453,8 @@ async function buildRoom(room, at) {
     const caves = caveSites ? caveSites.mouths.map((m, mouth) => ({ system: m.system, mouth, x: m.x, z: m.z })) : []
     const keeps = layers.castles.list.map((site) => { const [x, z] = castleToWorld(site, site.gate[0], site.gate[1]); return { site: site.id, x, z } })
     const hideouts = townsfolk ? townHideouts(townsfolk.towns, caves, keeps) : null
-    conversations = new Conversations(scene, { seed: SEED, towns: townsfolk ? townsfolk.towns : [], townsfolk, villagers, villageSeed: villagers ? villageSeed() : 0, known: talkKnown, rapport: talkRapport, log: talkLog, upload: uploadQuestTexture, engine: () => sound, pack, roosts, wrongs: talkWrongs, heard: heardAt, hideouts, castle: () => castleFolk, yule: (t) => (christmas === null ? null : christmas.yule(t)) })
+    if (townsfolk) talkRegion = { towns: townsfolk.towns, caves }
+    conversations = new Conversations(scene, { seed: SEED, towns: townsfolk ? townsfolk.towns : [], townsfolk, villagers, villageSeed: villagers ? villageSeed() : 0, mem: talkMem, known: talkKnown, rapport: talkRapport, log: talkLog, upload: uploadQuestTexture, engine: () => sound, pack, roosts, wrongs: talkWrongs, heard: heardAt, caves, castles: keeps, hideouts, castle: () => castleFolk, yule: (t) => (christmas === null ? null : christmas.yule(t)), around: talkAround, sights: dragonSights, lanterns: () => hands.loose.filter((i) => i.rec.kind === LANTERN), unlocked: (site) => loot.taken(place('k', castleKey(site)), DUNGEON_BITS.unlocked), putOut: () => { if (indoors !== null && !doorBusy) leaveHouse().catch(reportRuntimeError) } })
   }
   window.v2conversations = conversations
   if (!room.village) christmas = window.v2christmas = new Christmas(christmasWorld())
@@ -7605,9 +7601,7 @@ function restoreHeld(held) {
     if (!(key in held)) continue
     const slot = held[key]
     if (hands.dressed(slot) !== null) { hands.give(key, slot, handsHead()); continue }
-    if (intoPurse(slot)) continue
-    const free = backpack.indexOf(null)
-    if (free >= 0) { backpack[free] = slot; console.warn(`[v2] the ${slot.kind} in the ${key} hand is not dressed yet, put in slot ${free}`) }
+    if (stow(backpack, slot)) console.warn(`[v2] the ${slot.kind} in the ${key} hand is not dressed yet, put in the backpack`)
     else console.warn(`[v2] the ${slot.kind} in the ${key} hand is not dressed yet and the backpack is full; lost`)
   }
   paintBackpack()
@@ -9989,6 +9983,7 @@ function stepOverworld(dt, now) {
   // The wildlife runs on the room's clock (sim/score.js), last frame's reading, the same on every client; its night rest reads the clock's dayness at the planned hour, not this frame's.
   wildlife.blades = blades
   wildlife.foes = dragons ? dragons.grounded(dragonFoes) : dragonFoes
+  if (dragons && townsfolk) for (const d of dragons.byKey.values()) if (d.fell === null) dragonSights.see('dragon', d.x, d.z, townsfolk.towns, TALK_DRAGON_M, clock.seconds)
   wildlife.swimming = player.swimming
   wildlife.indoors = indoors !== null || inCastle !== null
   wildlife.petters = pettersNow()
@@ -10028,10 +10023,6 @@ function stepOverworld(dt, now) {
     if (conversations !== null) for (const b of castleFolk.barks(headTmp, FOLK.near * herScale(), clock.seconds)) {
       if (b.moment !== null) conversations.bark(b.mind, b.moment, b.mouth, headTmp)
       if (b.who === 'maid') conversations.say('Kitchen maid', maidSays(castleFolk.inside.lay, conversations.ghostOf(inCastle.site.id) !== null, loot.taken(place('k', castleKey(inCastle.site)), DUNGEON_BITS.unlocked), b.tier), b.feet)
-    }
-    if (conversations !== null) for (const t of castleFolk.chatter(headTmp, clock.seconds)) {
-      const [moment, ids] = t.step.split(': ')
-      conversations.bark(t.mind, moment, t.mouth, headTmp, { only: ids === undefined ? null : ids.split(' ') })
     }
     if (conversations !== null) for (const e of castleFolk.gifts(clock.seconds, conversations.idle())) {
       if (e.type === 'end') items.unlay(place('k', castleKey(e.site)), e.bit)

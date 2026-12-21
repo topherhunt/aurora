@@ -1,0 +1,22 @@
+{
+  "note": "A lateral-sequence walk with the wings folded, shoulders rolling, the tail swinging against the hips.",
+  "duration": 1.3,
+  "samples": 32,
+  "stride": 0.54,
+  "stepHeight": 0.14,
+  "duty": 0.65,
+  "crouch": 0.05,
+  "toeOff": 0.175,
+  "phases": { "hindLeft": 0, "frontLeft": 0.25, "hindRight": 0.5, "frontRight": 0.75 },
+  "bodyBob": 0.015,
+  "bodySway": 0.02,
+  "spineYaw": 0.16,
+  "spineRoll": 0.05,
+  "headPitch": 0.1,
+  "headBob": 0.06,
+  "headYaw": 0.08,
+  "tailPitch": 0.2,
+  "tailSway": 0.5,
+  "tailLift": 0.05,
+  "wingShape": { "fold": 1 }
+}

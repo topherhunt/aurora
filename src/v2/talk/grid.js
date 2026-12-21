@@ -1,4 +1,4 @@
-// The dialog grid (_notes/conversation-and-quests.md, "The dialog grid"): her sentence built a fragment at a time
+// The dialog grid (_notes/conversation-and-quests.md, "In the headset"): her sentence built a fragment at a time
 // from a 4x4 of buttons. Cell 0 steps back a fragment; the rest are the fragments that may come next, the menu's
 // chip paths (speak.js `menu`) read as a tree. A fragment that ends a path is punctuated and sends it. No preview of
 // the sentence so far is shown. Three-free.

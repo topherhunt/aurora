@@ -22,6 +22,7 @@ import {
   qAxisAngle, qBetween, qConj, qMul, qRotate, scale, sub, xformDir,
 } from './skeleton.mjs'
 import { armSetup, isJointed, poseArm } from './arm.mjs'
+import { shapedWings, shapeWings } from './wing.mjs'
 
 const TAU = Math.PI * 2
 const IDENTITY = [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0]
@@ -429,7 +430,12 @@ const DEFAULTS = {
   // "roll the left one +0.6 and the right one -0.6". The map's `side` carries
   // the sign, so a spec never has to know which way round the rig is built.
   // `wingTuck` is pose.mjs's `tuck`: a roll about forward after the sweep.
-  wingSpread: 0, wingSweep: 0, wingTuck: 0, wingBeat: 0, wingTwist: 0, wingFreq: 1,
+  // `wingPhase` starts the beat, twist and flex that fraction of a cycle in.
+  wingSpread: 0, wingSweep: 0, wingTuck: 0, wingBeat: 0, wingTwist: 0, wingFreq: 1, wingPhase: 0,
+  // A wing whose map carries shapes (see wing.mjs) starts from `wingShape`, a mix of
+  // them by share, and `wingFlex: { to, amount, peak }` slides it toward the shape
+  // `to` and back once a beat, fullest at `peak` of the cycle: the upstroke's half-shut wing.
+  wingShape: null, wingFlex: null,
   armPitch: 0, armSpread: 0, armSwing: 0,
   // A jointed arm (see arm.mjs) takes its carriage at the shoulder and elbow
   // instead of along the chain, and swings against the leg on its own side:
@@ -507,9 +513,11 @@ export function solveClip(rigFile, map, rawSpec) {
   const head = named(map.head)
   const tail = named(map.tail)
   const wings = pairsOf(map, 'wings', named)
+  const shaped = shapedWings(map, byName)
+  if (shaped.length && !spec.wingShape) throw new Error('this rig\'s wings carry shapes, so a clip must name a wingShape')
   const arms = armsOf(map, skel, byName, named)
   const driven = [...spine, ...head, ...tail, ...legs.flatMap((l) => l.chain),
-    ...wings.flatMap((w) => w.chain), ...arms.plain.flatMap((a) => a.chain),
+    ...wings.flatMap((w) => w.chain), ...shaped.flatMap((w) => w.joints), ...arms.plain.flatMap((a) => a.chain),
     ...arms.jointed.flatMap((a) => a.chain), ...namedJoints(byName, [...new Set([...Object.keys(spec.joints), ...Object.keys(spec.jointSwell)])])]
   // A jointed arm swings in step with the opposite leg, which is the same as
   // saying it is half a cycle off the leg on its own side: at that leg's
@@ -538,6 +546,12 @@ export function solveClip(rigFile, map, rawSpec) {
     const body = add(scale(up, bob), scale(lat, sway))
     pose.setOffset(body)
 
+    if (shaped.length) {
+      const flex = spec.wingFlex ? spec.wingFlex.amount * ((1 + Math.cos(TAU * (u * spec.wingFreq + spec.wingPhase - spec.wingFlex.peak))) / 2) ** 2 : 0
+      const shares = Object.fromEntries(Object.entries(spec.wingShape).map(([name, share]) => [name, share * (1 - flex)]))
+      if (flex) shares[spec.wingFlex.to] = (shares[spec.wingFlex.to] ?? 0) + flex
+      shapeWings(pose, shaped, shares)
+    }
     turnJoints(pose, byName, map.frame, spec.joints)
     turnJoints(pose, byName, map.frame, spec.jointSwell, (1 - Math.cos(TAU * u)) / 2)
 
@@ -578,8 +592,8 @@ export function solveClip(rigFile, map, rawSpec) {
       bend(pose, w.chain, fwd, spec.wingSpread * w.side)
       bend(pose, w.chain, up, spec.wingSweep * w.side)
       bend(pose, w.chain, fwd, spec.wingTuck * w.side)
-      wave(w.chain, spec.wingBeat * w.side, fwd, spec.wingFreq, 0.7)
-      wave(w.chain, spec.wingTwist, lat, spec.wingFreq, 0.5, Math.PI / 2)
+      wave(w.chain, spec.wingBeat * w.side, fwd, spec.wingFreq, 0.7, TAU * spec.wingPhase)
+      wave(w.chain, spec.wingTwist, lat, spec.wingFreq, 0.5, TAU * spec.wingPhase + Math.PI / 2)
     }
     for (const a of arms.plain) {
       bend(pose, a.chain, lat, spec.armPitch)

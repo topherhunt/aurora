@@ -5,23 +5,7 @@ import { villageMinds } from '../../src/v2/talk/mind.js'
 import { Rapport } from '../../src/v2/talk/rapport.js'
 import { QuestLog, questsFor } from '../../src/v2/talk/quests.js'
 import { Chat } from '../../src/v2/talk/chat.js'
-import { ITEMS } from '../../src/v2/items.js'
-
-// What her pack may hold (main.js PACKABLE): a stub that throws on any other kind, as the real pack does.
-export const PACKABLE = [...Object.keys(ITEMS), 'egg']
-export const stubPack = (have) => {
-  const n = { ...have }
-  const known = (k) => { if (!PACKABLE.includes(k)) throw new Error(`pack: no item ${k}`); return k }
-  return {
-    n,
-    count: (k) => n[known(k)] ?? 0,
-    freeLarge: () => 6,
-    held: () => null,
-    holds: () => false,
-    add(k, c = 1) { n[known(k)] = (n[k] ?? 0) + c; return true },
-    remove(k, c = 1) { if ((n[known(k)] ?? 0) < c) return false; n[k] -= c; return true },
-  }
-}
+import { PACKABLE, stubPack } from './stub-pack.mjs'
 
 /** Walks `n` conversations in `world` from seed `seed`, calling `hear(mind, who, topic, line)` per line (`topic` null for the opener). A throw is passed on with `who` in its message. */
 export function walkTalks(world, seed, n, hear) {
@@ -44,7 +28,7 @@ export function walkTalks(world, seed, n, hear) {
     const trip = !isLeaf && mind.cls !== 'child' && rand() < 0.3 ? { to: (mind.town + 1) % world.towns.length, arrived: rand() < 0.3 } : null
     const ctx = {
       world, rapport, quests: questsFor(world, epoch), log: new QuestLog(), epoch, from: town ? { x: town.x + 400 * (trip === null ? 0 : 1), z: town.z } : { x: 0, z: 0 }, hour, known: new Set(),
-      pack: stubPack(have), wants: held, inWorkshop: rand() < 0.5, inShop: rand() < 0.5, armed: false, wronged: false, yule: null, witness: null, trip,
+      pack: stubPack(have, 200), wants: held, inWorkshop: rand() < 0.5, inShop: rand() < 0.5, armed: false, wronged: false, yule: null, witness: null, trip,
     }
     const who = `${mind.name} the ${mind.body}${town ? ` of ${world.townOf(mind).name}` : ''} (${isLeaf ? 'leafkin' : mind.quirk.need ?? mind.quirk.kind}; ${hour}h${ctx.inWorkshop ? ' workshop' : ''}${ctx.inShop ? ' shop' : ''}${held ? ` holding ${held}` : ''}${trip ? ' on the road' : ''})`
     try {

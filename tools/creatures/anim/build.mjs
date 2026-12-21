@@ -24,7 +24,9 @@ import { fileURLToPath } from 'node:url'
 import { bakeClip } from './bake.mjs'
 import { diagnose, solveClip } from './gait.mjs'
 import { readRigMap, workDir } from './rig-map.mjs'
+import { fitClip } from './fit.mjs'
 import { poseClip } from './pose.mjs'
+import { qConj, qMul, qNorm } from './skeleton.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const ROOT = path.resolve(HERE, '../../..')
@@ -81,13 +83,37 @@ export function tunedSpec(name, map) {
   return { ...spec, ...((map.clipTweaks ?? {})[name] ?? {}) }
 }
 
+/** A gait spec places feet and solves IK; a pose spec interpolates hand-authored keyframes. Sitting has no footfall cycle, so it cannot come from a gait. One with a `fit` is then laid onto this creature's own body. */
+const solve = (source, map, spec) => (spec.kind !== 'pose' ? solveClip : spec.fit ? fitClip : poseClip)(source, map, spec)
+
+/**
+ * `joins: { start, end, over }` names the clips this one is cut from and to: its first and last frames become the opening frame of each,
+ * the difference easing away over `over` seconds. Baked puppets cannot crossfade, so a clip that skips this pops at the cut.
+ */
+export function joinClip(solved, source, map, { start, end, over = 0.3 }) {
+  const last = solved.times.length - 1
+  for (const [clip, at] of [[start, 0], [end, last]]) {
+    if (!clip) continue
+    const to = solve(source, map, tunedSpec(clip, map))
+    const share = solved.times.map((t) => { const u = Math.max(0, 1 - Math.abs(t - solved.times[at]) / over); return u * u * (3 - 2 * u) })
+    for (const [joint, q] of solved.tracks) {
+      const target = to.tracks.get(joint)
+      if (!target) throw new Error(`joins "${clip}", which does not move ${solved.skel.name(joint)}`)
+      let turn = qMul(target.slice(0, 4), qConj(q.slice(at * 4, at * 4 + 4)))
+      if (turn[3] < 0) turn = turn.map((v) => -v)
+      share.forEach((s, i) => { if (s > 0) q.splice(i * 4, 4, ...qMul(qNorm([turn[0] * s, turn[1] * s, turn[2] * s, 1 - s + turn[3] * s]), q.slice(i * 4, i * 4 + 4))) })
+    }
+    const move = [0, 1, 2].map((k) => to.rootTranslations[k] - solved.rootTranslations[at * 3 + k])
+    share.forEach((s, i) => { for (let k = 0; k < 3; k++) solved.rootTranslations[i * 3 + k] += move[k] * s })
+  }
+}
+
 export function buildClip(id, name) {
   const map = readRigMap(id)
   const spec = tunedSpec(name, map)
   const source = rigFile(id)
-  // A gait spec places feet and solves IK; a pose spec interpolates hand-authored
-  // keyframes. Sitting has no footfall cycle, so it cannot come from a gait.
-  const solved = spec.kind === 'pose' ? poseClip(source, map, spec) : solveClip(source, map, spec)
+  const solved = solve(source, map, spec)
+  if (spec.joins) joinClip(solved, source, map, spec.joins)
   const out = path.join(workDir(id), `anim-${name}.glb`)
   const baked = bakeClip({
     source, out, name,

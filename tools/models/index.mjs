@@ -16,11 +16,11 @@ const RUNG = /-lod(\d+)\.glb$/
 const NPCS = new Set(JSON.parse(fs.readFileSync(new URL('../characters/characters.json', import.meta.url), 'utf8')).characters.map((c) => c.id))
 
 // The far card each model's layer bakes: wildlife.js, striders.js, frogs.js and bone-drakes.js 'heading'; crabs.js and spiders.js a
-// top-down 'top'; dragons.js a side and a top; carrots.js and the skull of bones.js 'spun'; deadwood.js's log, bones.js's skeleton and
+// top-down 'top'; carrots.js and the skull of bones.js 'spun'; deadwood.js's log, bones.js's skeleton and
 // rowboats.js 'axial'; entrances.js 'fixed'. A model a layer starts baking a card for joins this table.
 const CARDS = {
   'moor-stag': 'heading', 'red-fox': 'heading', 'snow-hare': 'heading', 'frost-strider': 'heading', bogpip: 'heading', 'bone-drake': 'heading',
-  'shore-crab': 'top', 'birch-spider': 'top', 'fen-dragon': 'side+top',
+  'shore-crab': 'top', 'birch-spider': 'top',
   carrot: 'spun', 'stump-rotting': 'spun', 'skull-elk': 'spun',
   'log-fallen': 'axial', 'skeleton-deer': 'axial', 'rowboat-viking': 'axial',
   'cave-mouth': 'fixed',

@@ -1,4 +1,4 @@
-// A leafkin's pidgin (_notes/conversation-and-quests.md, "Leafkin speak a pidgin"): every line has several wordings,
+// A leafkin's pidgin (_notes/conversation-and-quests.md, "How a leafkin answers"): every line has several wordings,
 // picked per conversation and question (speak.js `_lk`), so the same question asked again is seldom answered alike.
 // No "I", no articles. `{name}` is the speaker; the other slots are the caller's. Three-free.
 

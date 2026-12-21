@@ -1,0 +1,41 @@
+{
+  "kind": "pose",
+  "note": "Down on its belly and curled up on its left like a cat, neck and tail laid round to meet; breathes, and gets up.",
+  "samples": 68,
+  "floor": false,
+  "crouch": 0.025,
+  "limits": {
+    "hipLimit": 1.7,
+    "fold": 2.9,
+    "give": false
+  },
+  "fit": {
+    "limp": [
+      0.8,
+      2.2,
+      4.6,
+      6.0
+    ],
+    "awake": true
+  },
+  "unweighted": [
+    "frontLeft",
+    "frontRight",
+    "hindLeft",
+    "hindRight"
+  ],
+  "joins": {
+    "start": "idle",
+    "end": "idle",
+    "over": 0.25
+  },
+  "keys": [
+    {"t": 0, "pose": {"tail": {"pitch": 0.14}, "wings": {"shape": {"fold": 1}}}},
+    {"t": 1.0, "pose": {"root": {"lift": -0.2, "pitch": 0.08}, "spine": {"yaw": 0.35}, "head": {"yaw": 0.8, "pitch": 0.3}, "tail": {"pitch": 0.2, "yaw": -1.2}, "legs": {"frontLeft": {"under": 0.7, "fore": 0.05, "lat": 0.1}, "frontRight": {"under": 0.7, "fore": 0.08, "lat": 0.12}, "hindLeft": {"fore": 0.1, "lat": 0.04}, "hindRight": {"fore": 0.1}}, "wings": {"shape": {"fold": 1}, "right": {"sweep": 0.15, "tuck": 0.15}}}},
+    {"t": 2.2, "pose": {"root": {"lift": -0.4, "roll": 0.08}, "spine": {"yaw": 0.9}, "head": {"yaw": 2.2, "pitch": 0.3}, "tail": {"yaw": -3.6}, "legs": {"frontLeft": {"under": 1, "fore": 0.12, "lat": 0.3}, "frontRight": {"under": 1, "fore": 0.22, "lat": 0.35}, "hindLeft": {"fore": 0.3, "lat": 0.12}, "hindRight": {"fore": 0.3, "lat": 0.0}}, "wings": {"shape": {"fold": 1}, "left": {"sweep": 0.15, "tuck": 0.3}, "right": {"sweep": 0.45, "tuck": 0.5}}}},
+    {"t": 3.4, "pose": {"root": {"lift": -0.4, "roll": 0.08}, "spine": {"yaw": 0.9, "pitch": -0.04}, "head": {"yaw": 2.2, "pitch": 0.3}, "tail": {"yaw": -3.6}, "legs": {"frontLeft": {"under": 1, "fore": 0.12, "lat": 0.3}, "frontRight": {"under": 1, "fore": 0.22, "lat": 0.35}, "hindLeft": {"fore": 0.3, "lat": 0.12}, "hindRight": {"fore": 0.3, "lat": 0.0}}, "wings": {"shape": {"fold": 1}, "left": {"sweep": 0.15, "tuck": 0.3}, "right": {"sweep": 0.45, "tuck": 0.5}}}},
+    {"t": 4.6, "pose": {"root": {"lift": -0.4, "roll": 0.08}, "spine": {"yaw": 0.9}, "head": {"yaw": 2.2, "pitch": 0.3}, "tail": {"yaw": -3.6}, "legs": {"frontLeft": {"under": 1, "fore": 0.12, "lat": 0.3}, "frontRight": {"under": 1, "fore": 0.22, "lat": 0.35}, "hindLeft": {"fore": 0.3, "lat": 0.12}, "hindRight": {"fore": 0.3, "lat": 0.0}}, "wings": {"shape": {"fold": 1}, "left": {"sweep": 0.15, "tuck": 0.3}, "right": {"sweep": 0.45, "tuck": 0.5}}}},
+    {"t": 5.8, "pose": {"root": {"lift": -0.2, "pitch": 0.08}, "spine": {"yaw": 0.35}, "head": {"yaw": 0.8, "pitch": 0.3}, "tail": {"pitch": 0.2, "yaw": -1.2}, "legs": {"frontLeft": {"under": 0.7, "fore": 0.05, "lat": 0.1}, "frontRight": {"under": 0.7, "fore": 0.08, "lat": 0.12}, "hindLeft": {"fore": 0.1, "lat": 0.04}, "hindRight": {"fore": 0.1}}, "wings": {"shape": {"fold": 1}, "right": {"sweep": 0.15, "tuck": 0.15}}}},
+    {"t": 6.8, "pose": {"tail": {"pitch": 0.14}, "wings": {"shape": {"fold": 1}}}}
+  ]
+}

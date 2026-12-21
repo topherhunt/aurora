@@ -1,0 +1,38 @@
+{
+  "note": "Wings held out flat, tips lifting a little, the tail steering. Cut from and to fly at a whole loop.",
+  "duration": 4,
+  "samples": 48,
+  "airborne": true,
+  "stride": 0,
+  "duty": 1,
+  "stepHeight": 0,
+  "toeOff": 0,
+  "crouch": 0,
+  "legHold": {
+    "frontLeft": { "fore": -0.12, "lift": 0.34, "pitch": 1.2 },
+    "frontRight": { "fore": -0.12, "lift": 0.34, "pitch": 1.2 },
+    "hindLeft": { "fore": -0.45, "lift": 0.32, "pitch": 2.4 },
+    "hindRight": { "fore": -0.45, "lift": 0.32, "pitch": 2.4 }
+  },
+  "limits": { "fold": 2.6, "hipLimit": 1.6, "straighten": 0.9 },
+  "bodyBob": 0.015,
+  "bobFreq": 1,
+  "bobPhase": 0,
+  "wingShape": { "fly": 1 },
+  "wingBeat": 0.05,
+  "wingSpread": 0.2,
+  "wingTwist": 0.03,
+  "tailLift": 0.03,
+  "tailSway": 0.22,
+  "joints": {
+    "Neck": { "pitch": 0.54 },
+    "Neck1": { "pitch": 0.19 },
+    "Neck2": { "pitch": -0.72 },
+    "Head": { "pitch": -0.2 },
+    "Tail": { "pitch": 0.35 },
+    "Tail1": { "pitch": 0.14 },
+    "Tail3": { "pitch": -0.28 }
+  },
+  "headYaw": 0.12,
+  "joins": { "start": "fly", "end": "fly", "over": 0.6 }
+}

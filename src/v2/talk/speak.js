@@ -1,4 +1,4 @@
-// The conversation engine (_notes/conversation-and-quests.md, "How an answer is made"): a topic becomes a fact, the fact passes through what the speaker knows, will share, will admit and gets right, and comes out as a short line in their voice. Lies are rolled per (speaker, fact, epoch) so they hold steady and every client hears the same one; muddles are rolled per ask, so they drift. Three-free.
+// The conversation engine (_notes/conversation-and-quests.md, "How a leafkin answers"): a topic becomes a fact, the fact passes through what the speaker knows, will share, will admit and gets right, and comes out as a short line in their voice. Lies are rolled per (speaker, fact, epoch) so they hold steady and every client hears the same one; muddles are rolled per ask, so they drift. Three-free.
 
 import { mulberry32 } from '../../sim/mathx.js'
 import { hash32 } from '../../sim/score.js'
@@ -117,10 +117,10 @@ const pickBy = (r, list) => list[Math.min(list.length - 1, (r * list.length) | 0
 
 /** A conversation between her and one person: `menu()` lists the chips, `say(topic)` and `tell(belief)` return lines. */
 export class Conversation {
-  /** `ctx`: `{ world, rapport, quests (Map id -> quest), log (QuestLog), epoch, from: { x, z }, hour, known (Set of what she has heard of, from anyone: lore topics, and `person:<id>`), pack (count/freeLarge/add/remove/held), wants (the kind of her held item they want, or null), inWorkshop (the smith is at his forge), inShop (the alchemist is at his shop), armed (she holds a sword in a town), wronged (a glade she wronged, trust.js), yule (yule.js yuleState, or null where no Christmas world is built), witness (the leafkin id who saw it, or null), trip (`{ to, arrived }` for one away from home: the town index they are bound for, and whether they have reached it; else null) }`, `from` where the speaker stands, `hour` the clock's 0..24. `salt` tells this talk from her others with them. */
+  /** `ctx`: `{ world, rapport, quests (Map id -> quest), log (QuestLog), epoch, from: { x, z }, hour, known (Set of what she has heard of, from anyone: lore topics, and `person:<id>`), pack (count/fits/add/remove/held), wants (the kind of her held item they want, or null), inWorkshop (the smith is at his forge), inShop (the alchemist is at his shop), armed (she holds a sword in a town), wronged (a glade she wronged, trust.js), yule (yule.js yuleState, or null where no Christmas world is built), witness (the leafkin id who saw it, or null), trip (`{ to, arrived }` for one away from home: the town index they are bound for, and whether they have reached it; else null) }`, `from` where the speaker stands, `hour` the clock's 0..24. `salt` tells this talk from her others with them. */
   constructor(mind, ctx, salt = 0) {
     if (typeof ctx.hour !== 'number') throw new Error('Conversation: ctx.hour is required')
-    for (const m of ['count', 'freeLarge', 'add', 'remove', 'held']) if (typeof ctx.pack?.[m] !== 'function') throw new Error(`Conversation: ctx.pack.${m} is required`)
+    for (const m of ['count', 'fits', 'add', 'remove', 'held']) if (typeof ctx.pack?.[m] !== 'function') throw new Error(`Conversation: ctx.pack.${m} is required`)
     if (ctx.wants !== null && typeof ctx.wants !== 'string') throw new Error('Conversation: ctx.wants must be an item kind or null')
     for (const k of ['inWorkshop', 'inShop', 'armed']) if (typeof ctx[k] !== 'boolean') throw new Error(`Conversation: ctx.${k} must be a boolean`)
     if (ctx.yule !== null) {

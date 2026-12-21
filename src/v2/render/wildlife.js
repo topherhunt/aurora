@@ -219,6 +219,11 @@ export const SAMPLE_M = 1
 const MIN_WALK_TICKS = 20
 // Seconds the chapter's way home is planned with to spare, and a rejoin's walk: the stand that follows either is at least this less a tick, which is more than an about-face takes.
 const HOME_PAD_S = 3
+// The animals with a post (the constructor's `posts`): the first index of their keys, past any a tile rolls, and what one does at its fence.
+const POST_I = 1000
+const POST_ACTS = [['sit', 7], ['stand', 2], ['notice', 1]]
+// The seconds it stays sat, over the clip's own sitting down and getting up.
+const SIT_S = [15, 45]
 const REJOIN_PAD_S = 3
 // Frames between an animal's GROUND WORK -- the height under its feet and the
 // normal it stands on -- by the rung it is drawn at, staggered across the
@@ -404,6 +409,10 @@ function rockBetween(cave, head, x, y, z) {
 /** Seconds on the tick grid: every phrase and step is a whole number of ticks, so a walk's length in ticks is a count and not a rounding. */
 const ticksOf = (s) => Math.round(s * TICK_HZ)
 const onGrid = (s) => ticksOf(s) * TICK_S
+/** Whether the animal is sat still, `t` seconds into a `sit` step longer than its clip: the clip waits at its middle, and its getting up ends the step. */
+const isSat = (c, t) => c.clip === 'sit' && t > c.cycle / 2 && t < c.dur - c.cycle / 2
+/** Where a one-shot is `t` seconds into its step, any sitting still left out. */
+const satAt = (c, t) => c.clip === 'sit' && t > c.cycle / 2 ? Math.max(c.cycle / 2, t - (c.dur - c.cycle)) : t
 const WHITE = new THREE.Color(1, 1, 1)
 
 /** The coat and tint a baked puppet taken for the animal keyed `key` wears: its skin (`coats`, coats.js; plain where no skin array has loaded) and its per-animal tint, held in by that skin's share of it. */
@@ -411,7 +420,7 @@ function dress(p, key, sp, coats) {
   tintFor(p, key, sp.tint)
   if (!p.baked) return
   p.skin = sp.asset.skins ? coats.of(sp.key, key) : 0
-  const hold = skinTint(sp.key, p.skin)
+  const hold = coats.fixed.has(key) ? 0 : skinTint(sp.key, p.skin)
   if (hold < 1) p.tint.lerp(WHITE, 1 - hold)
 }
 
@@ -486,9 +495,10 @@ export class Wildlife {
    * @param opts.harm  (n, why) => her hurt by a maddened animal's strike (MAD)
    * @param opts.butt  (dragon key, hp, x, z, now) => whether the dragon a pet stag at (x, z) butts snaps back (BUTT)
    * @param opts.smallTreeNear  (x, z) => { x, z } of the nearest small tree, or null: what a tame red-nosed stag turns to face (RED_NOSE); none, and it does not
+   * @param opts.posts  animals with a place of their own, `{ x, z, skin, ground }` each: farm-foxes.js, whose foxGround `ground` is; and `atPost`, (seconds) => whether they are at it
    * @param opts.cards  the shared LitterCards the card rung is drawn by
    */
-  constructor(scene, height, water, { seed = 1, walk, dayness = null, assets = null, species = null, avoid = null, eat = null, harm = null, butt = null, smallTreeNear = null, coats = new Coats(new Lasting(() => 1)), cards } = {}) {
+  constructor(scene, height, water, { seed = 1, walk, posts = [], atPost = null, dayness = null, assets = null, species = null, avoid = null, eat = null, harm = null, butt = null, smallTreeNear = null, coats = new Coats(new Lasting(() => 1)), cards } = {}) {
     if (!cards || typeof cards.claim !== 'function') throw new Error('Wildlife needs the LitterCards its card rung is drawn by')
     if (!height || typeof height.heightAt !== 'function' || typeof height.normalAt !== 'function' || typeof height.snowLineAt !== 'function') {
       throw new Error('Wildlife needs a height field with heightAt, normalAt and snowLineAt')
@@ -500,8 +510,11 @@ export class Wildlife {
     if (eat !== null && typeof eat !== 'function') throw new Error('Wildlife: eat must be a function of a lure')
     if (harm !== null && typeof harm !== 'function') throw new Error('Wildlife: harm must be a function of (n, why)')
     if (butt !== null && typeof butt !== 'function') throw new Error('Wildlife: butt must be a function of (dragon key, hp, x, z, now)')
+    if (posts.length > 0 && typeof atPost !== 'function') throw new Error('Wildlife: posts need atPost, a function of world time')
     if (smallTreeNear !== null && typeof smallTreeNear !== 'function') throw new Error('Wildlife: smallTreeNear must be a function of (x, z)')
     this.smallTreeNear = smallTreeNear
+    this.posts = posts
+    this.atPost = atPost
     this.coats = coats
     this.recount = false
     coats.changed = (key) => { const c = this.byKey.get(key); if (c && c.puppet) dress(c.puppet, key, c.sp, coats) }
@@ -750,15 +763,15 @@ export class Wildlife {
   /**
    * The ground at (x, z) an animal may stand on, or null: the height field,
    * gentle, dry, below the cold and not avoided. Pure in position -- see the header -- so
-   * every client plans the same walk. A `pet` goes where she does: up into the snow and between the houses.
+   * every client plans the same walk. A `pet` goes where she does: up into the snow and between the houses. `snow`: whether it goes into the snow.
    * The normal there goes into `_norm`.
    */
-  seat(x, z, pet = false) {
+  seat(x, z, pet = false, snow = pet) {
     if (this._in !== null) return this._caveSeat(x, z)
     if (this.avoid !== null && this.avoid(x, z, pet)) return null
     const y = this.height.heightAt(x, z)
     if (this.water.isSubmerged(x, z, y)) return null
-    if (!pet && y > this.height.snowLineAt(x, z) - SNOW_MARGIN) return null
+    if (!snow && y > this.height.snowLineAt(x, z) - SNOW_MARGIN) return null
     this.height.normalAt(x, z, undefined, _norm)
     if (Math.acos(Math.min(1, _norm.y)) > MAX_SLOPE) return null
     return y
@@ -828,11 +841,32 @@ export class Wildlife {
           // Where the mesh gives way to the card, where the card gives way to nothing, and where the placement stops being worth remembering.
           cull: cullRange(lodSize), card: cullRange(lodSize, CARD_RUNGS), forget: forgetRange(lodSize, CARD_RUNGS),
           // Struck by a dragon: not woken until the world time its chapter turns.
-          lodSize, slot: null, deadUntil: 0,
+          lodSize, slot: null, deadUntil: 0, post: null,
         })
       }
     }
+    this.posts.forEach((p, k) => { if (Math.floor(p.x / TILE) === tx && Math.floor(p.z / TILE) === tz) t.spawns.push(this._posted(p, `${tx},${tz}:${POST_I + k}`)) })
     return t
+  }
+
+  /** The spawn of post `p` (the constructor's `posts`): a fox of its own, living at its den and at its place by the fence while atPost says so (_planPost). */
+  _posted(p, at) {
+    const sp = this.species.find((s) => s.key === 'fox')
+    const { fence, den } = p.ground((x, z) => this.seat(x, z, true) !== null, (x, z) => this.seat(x, z, false, true) !== null)
+    // A town may lie in the snow, and its foxes with it.
+    den.snow = true
+    const y = this.seat(fence.x, fence.z, true)
+    const size = sp.asset.sizeM * sp.scale
+    const lodSize = size * sp.bulk
+    const key = `${sp.prefix}:${at}`
+    this.coats.fix(key, p.skin)
+    const s = {
+      sp, key, x: fence.x, y, z: fence.z, nx: _norm.x, ny: _norm.y, nz: _norm.z, size, heading: fence.heading, home: fence,
+      cull: cullRange(lodSize), card: cullRange(lodSize, CARD_RUNGS), forget: forgetRange(lodSize, CARD_RUNGS), lodSize, slot: null, deadUntil: 0, post: { fence, den, walkS: 0 },
+    }
+    const who = { sp, k: size / sp.asset.span }
+    s.post.walkS = Math.ceil(this._travel(who, { ...den, heading: fence.heading }, fence, 'trot') + Math.PI / TURN_RATE + 2 * HOME_PAD_S)
+    return s
   }
 
   /** The tile becoming resident: the roll the dragons may already have asked for, else a fresh one. */
@@ -874,7 +908,7 @@ export class Wildlife {
     const c = this.byKey.get(key)
     if (c) return c
     const s = this._spawnOf(key)
-    return { key, home: s.home, sp: s.sp, size: s.size, k: s.size / s.sp.asset.span }
+    return { key, home: s.home, sp: s.sp, size: s.size, k: s.size / s.sp.asset.span, spawn: s }
   }
 
   /** A spawn woken into a live animal at world time `now`, placed where the room's anchor or its score has it, or null when the pool is out of slots. */
@@ -1361,6 +1395,7 @@ export class Wildlife {
         const clip = rand() < 0.5 ? 'sit' : 'lie'
         return [[clip, onGrid(d[clip])]]
       }
+      case 'sit': return [['sit', onGrid(d.sit + between(rand, SIT_S))]]
       case 'dig': return [['dig', onGrid(between(rand, DIG_S))], ['alert', onGrid(between(rand, ALERT_S))]]
       case 'notice': return [['alert', onGrid(d.alert)]]
       case 'startle': return [['alert', onGrid(STARTLE_S)]]
@@ -1392,7 +1427,7 @@ export class Wildlife {
 
   /** Whether (x, z) is ground an animal from `home` may walk: a seat, inside the tether. */
   _walkable(x, z, home) {
-    return Math.hypot(x - home.x, z - home.z) <= TETHER_M && this.seat(x, z) !== null
+    return Math.hypot(x - home.x, z - home.z) <= TETHER_M && this.seat(x, z, false, home.snow) !== null
   }
 
   /** How many of `walkTicks` straight ticks from `from` along `aim` at `mps` stay on walkable ground that has a walkable straight line home: sampled every SAMPLE_M, clipped SAMPLE_M short of the first failure. */
@@ -1440,10 +1475,9 @@ export class Wildlife {
   }
 
   /** The walk from `from` to `to` at the species' pace, or null when it is already there: as many ticks as reach it, and the ease and the snap take up the last centimetres. */
-  _walkTo(c, from, to) {
+  _walkTo(c, from, to, gait = c.sp.gaits[0][0]) {
     const dist = Math.hypot(to.x - from.x, to.z - from.z)
     if (dist < 1e-3) return null
-    const gait = c.sp.gaits[0][0]
     const mps = this._mps(c, gait)
     const ph = this._walkPhrase('roam', from, bearing(from, to), gait, mps, Math.ceil(dist / (mps * TICK_S) - 1e-9))
     ph.to.x = to.x
@@ -1455,10 +1489,10 @@ export class Wildlife {
   _mps(c, gait) { return c.sp.asset.gait[gait] * c.sp.paces[gait] * c.k }
 
   /** Seconds from `from` to `to` at the species' pace: the pivot and the straight. */
-  _travel(c, from, to) {
+  _travel(c, from, to, gait = c.sp.gaits[0][0]) {
     const dist = Math.hypot(to.x - from.x, to.z - from.z)
     if (dist < 1e-3) return 0
-    const mps = this._mps(c, c.sp.gaits[0][0])
+    const mps = this._mps(c, gait)
     return turnTicks(swing(from.heading, bearing(from, to))) * TICK_S + dist / mps
   }
 
@@ -1509,7 +1543,50 @@ export class Wildlife {
   _planFree(key, chapter, rand) {
     const c = this._whoOf(key)
     const chapterS = this.score.chapterS
+    if (c.spawn.post !== null) return this._planPost(c, chapter * chapterS + (keyHash(key) % chapterS), rand)
     return this._fill(c, chapter * chapterS + (keyHash(key) % chapterS), [], 0, c.home, rand)
+  }
+
+  /**
+   * The chapter from `start` of an animal with a post: about its den, and at its place by the fence while atPost says so, setting out as that turns.
+   * A turn within a walk of the chapter's end waits for the next chapter, which begins with the walk, so a chapter's ends are always at one place or the other.
+   */
+  _planPost(c, start, rand) {
+    const { fence, den, walkS } = c.spawn.post
+    const chapterS = this.score.chapterS
+    const place = (t) => (this.atPost(start + Math.min(t, chapterS - walkS)) ? fence : den)
+    const phrases = []
+    let t = 0
+    let pose = place(-walkS)
+    let at = pose
+    while (t < chapterS) {
+      const to = place(t)
+      if (to !== at) {
+        const walk = this._walkTo(c, pose, to, 'trot')
+        phrases.push(walk)
+        t += walk.dur
+        pose = walk.to
+        at = to
+      }
+      let end = Math.ceil(t)
+      while (end < chapterS && place(end) === at) end++
+      // About the den it lives as any other does; at the fence it stands, sits and looks about, and does not stray.
+      const who = { key: c.key, home: at, sp: c.sp, size: c.size, k: c.k }
+      for (;;) {
+        const act = weighted(rand, at === fence ? POST_ACTS : c.sp.acts)
+        const ph = act === 'roam' ? this._roam(who, pose, rand) : this._still(act, pose, this._steps(c.sp, act, rand), at === fence ? at.heading : pose.heading)
+        if (t + ph.dur + this._travel(c, ph.to, at) + HOME_PAD_S > end) break
+        phrases.push(ph)
+        t += ph.dur
+        pose = ph.to
+      }
+      const back = this._walkTo(c, pose, at)
+      if (back) { phrases.push(back); t += back.dur; pose = back.to }
+      if (end > t) phrases.push(this._still('stand', pose, [['idle', end - t]], at.heading))
+      pose = at
+      t = end
+    }
+    return phrases
   }
 
   /** `phrases` (`t` seconds of the chapter from `start`, ending at `pose`) filled to the chapter's end: phrases by the species' weights, the night's thumb on the resting one, a hunter's chases where it sights prey, while the way home still fits; then the walk home and a stand at the home pose to the chapter's end. */
@@ -1612,7 +1689,7 @@ export class Wildlife {
     for (let tx = Math.floor((s.x - R) / TILE); tx <= Math.floor((s.x + R) / TILE); tx++) {
       for (let tz = Math.floor((s.z - R) / TILE); tz <= Math.floor((s.z + R) / TILE); tz++) {
         for (const f of this._tileOf(tx, tz).spawns) {
-          if (!f.sp.preys?.includes(s.sp.key) || Math.hypot(f.x - s.x, f.z - s.z) > R) continue
+          if (f.post !== null || !f.sp.preys?.includes(s.sp.key) || Math.hypot(f.x - s.x, f.z - s.z) > R) continue
           const h = hash32(keyHash(f.key), keyHash(s.key), index)
           if (h < bestH) { bestH = h; best = f.key }
         }
@@ -1784,10 +1861,11 @@ export class Wildlife {
       if (act === 'eat') {
         if (this.eat === null) throw new Error('Wildlife: a carrot of hers at its face, and no eat() to take it with')
         if (this.eat(c.lure, c.sp.key)) {
-          c.live.mode = 'tame'
+          // One with a post is nobody's pet: it eats, and _lureTick lets it back to its evening.
+          if (c.spawn.post === null) c.live.mode = 'tame'
           c.live.by = null
           c.lure = null
-          this._fed(c)
+          if (c.spawn.post === null) this._fed(c)
           // The room hears it tame on this tick, not a second on.
           c.live.sendTick = tickOf(now)
           this._say(c)
@@ -1852,7 +1930,7 @@ export class Wildlife {
   _walkLive(c, k) {
     if (k % LIVE_PROBE_TICKS === 0) {
       const ahead = c.size * AHEAD
-      if (this.seat(c.sx + Math.cos(c.sh) * ahead, c.sz - Math.sin(c.sh) * ahead, PET_MODES.has(c.live.mode)) === null) {
+      if (this.seat(c.sx + Math.cos(c.sh) * ahead, c.sz - Math.sin(c.sh) * ahead, c.spawn.post !== null || PET_MODES.has(c.live.mode)) === null) {
         this._turnAway(c)
         c.detour = ticksOf(DETOUR_S)
       }
@@ -1908,6 +1986,8 @@ export class Wildlife {
   /** What her size and nearness set this animal on its score to (FEAR): 'flee', 'look', 'hunt', or null. */
   _fear(c, now) {
     const sp = c.sp
+    // One with a post is used to people: it looks up at anyone, and no more.
+    if (c.spawn.post !== null) return this._startled(c) && now - c.lookedT >= FEAR.againS ? 'look' : null
     const H = FEAR.hunt
     if (sp.hunts && atMost(this.size, H.fits)) {
       const h = this.head
@@ -2018,6 +2098,10 @@ export class Wildlife {
     const live = c.live
     const lure = this._lure(c)
     const fresh = live.anchor !== null && now - live.anchor[1] < ANCHOR_STALE_S
+    if (c.act === 'eat' && live.by === null && (k < c.stepEndTick || c.queue.length > 0)) {
+      if (k >= c.stepEndTick) this._next(c, now)
+      return true
+    }
     if (lure === null && !fresh) { this._unlive(c, now); return false }
     if (lure !== null) {
       c.lure = c.goal = lure
@@ -2660,7 +2744,7 @@ export class Wildlife {
       dress(p, c.key, sp, this.coats)
       this.batch.add(p.group)
       // Joined where the step already is, so an animal that walks into range is not caught halfway through bowing into a graze it began a minute ago; a one-shot holds its last frame rather than wrapping.
-      p.play(c.clip, c.cue, ONE_SHOT.has(c.clip) ? Math.min(offset, c.cycle - 1e-3) : offset * c.pace)
+      p.play(c.clip, c.cue, ONE_SHOT.has(c.clip) ? Math.min(satAt(c, offset), c.cycle - 1e-3) : offset * c.pace)
     }
     return c.puppet
   }
@@ -2952,7 +3036,8 @@ export class Wildlife {
         puppet.play(c.clip, c.cue)
         if (c.afloat) puppet.unplant()
         else groundFeet(puppet, c, ground, PLANTED, probing)
-        puppet.mixer.timeScale = c.pace
+        // Held once the clip itself is all the way down: dropped frames leave it behind the step's clock.
+        puppet.mixer.timeScale = isSat(c, now - c.stepStart) && puppet.current.time >= c.cycle / 2 - 1e-3 ? 0 : c.pace
         puppet.step(dt)
         // Every frame, whether or not it re-posed: a held puppet slides on in the pose its bone texture holds (puppet.js POSE_EVERY).
         puppet.group.matrix.copy(_mat)

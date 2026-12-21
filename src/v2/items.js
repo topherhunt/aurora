@@ -4,34 +4,46 @@ import { GRIP as KNIFE_GRIP } from './knife.js'
 
 // The valuables and the smith's tools (design/42-valuables.md): one Hands source for every kind in ITEMS, each
 // wearing its shipped mesh (public/gen-props/items/<kind>.glb, design/43 "Adaptive collapse"), or a `built` one's mesh made in code. Small kinds stack: a record
-// of one carries `count`, a fistful, and the backpack keeps them as counts in its brown row (main.js purse). Loot
+// of one carries `count`, in a hand a fistful of any size, in a backpack cell (backpack.js) up to its `stack`. Loot
 // lying in the world -- a plinth's gem, a roost's hoard, a dead dragon's gems -- is a spot laid here against a
 // place in the loot ledger (loot.js), drawn while the ledger says it is still there.
 
-// `size` is the longest side in metres; `pile` is how many meshes a spot of `count` small things is drawn as.
+// `size` is the longest side in metres; `stack` how many share one backpack cell.
 export const ITEMS = {
-  coin: { name: 'coin', small: true, size: 0.04 },
-  jade: { name: 'jade', small: true, size: 0.05 },
-  ruby: { name: 'ruby', small: true, size: 0.05 },
-  sapphire: { name: 'sapphire', small: true, size: 0.05 },
-  diamond: { name: 'diamond', small: true, size: 0.05 },
-  bauble: { name: 'bauble', small: true, size: 0.07, built: true },
-  candle: { name: 'beeswax candle', small: true, size: 0.12 },
-  beehive: { name: 'beehive', small: false, size: 0.36 },
-  bough: { name: 'pine bough', small: true, size: 0.34, built: true },
-  wreath: { name: 'wreath', small: false, size: 0.7 },
-  'bog-iron': { name: 'bog iron', small: false, size: 0.16 },
-  lodestone: { name: 'lodestone', small: false, size: 0.16 },
-  rimesilver: { name: 'rimesilver', small: false, size: 0.16 },
-  firestone: { name: 'firestone', small: false, size: 0.16 },
-  pickaxe: { name: 'pickaxe', small: false, size: 0.6 },
-  sword: { name: 'sword', small: false, size: 0.9 },
-  shield: { name: 'shield', small: false, size: 0.6 },
-  'flare-charges': { name: 'flare charges', small: false, size: 0.2 },
-  knife: { name: 'knife', small: false, size: 0.26 },
-  key: { name: 'iron key', small: false, size: 0.14, built: true },
+  coin: { name: 'coin', stack: 100, size: 0.04 },
+  jade: { name: 'jade', stack: 20, size: 0.05 },
+  ruby: { name: 'ruby', stack: 20, size: 0.05 },
+  sapphire: { name: 'sapphire', stack: 20, size: 0.05 },
+  diamond: { name: 'diamond', stack: 20, size: 0.05 },
+  bauble: { name: 'bauble', stack: 20, size: 0.07, built: true },
+  candle: { name: 'beeswax candle', stack: 20, size: 0.12 },
+  beehive: { name: 'beehive', stack: 1, size: 0.36 },
+  bough: { name: 'pine bough', stack: 20, size: 0.34, built: true },
+  wreath: { name: 'wreath', stack: 1, size: 0.7 },
+  'bog-iron': { name: 'bog iron', stack: 1, size: 0.16 },
+  lodestone: { name: 'lodestone', stack: 1, size: 0.16 },
+  rimesilver: { name: 'rimesilver', stack: 1, size: 0.16 },
+  firestone: { name: 'firestone', stack: 1, size: 0.16 },
+  pickaxe: { name: 'pickaxe', stack: 1, size: 0.6 },
+  sword: { name: 'sword', stack: 1, size: 0.9 },
+  shield: { name: 'shield', stack: 1, size: 0.6 },
+  'flare-charges': { name: 'flare charges', stack: 1, size: 0.2 },
+  knife: { name: 'knife', stack: 1, size: 0.26 },
+  key: { name: 'iron key', stack: 1, size: 0.14, built: true },
 }
-export const SMALL = Object.keys(ITEMS).filter((k) => ITEMS[k].small)
+/** How many of `kind` share a backpack cell: 1 for what doesn't stack, and for everything outside ITEMS. */
+export const stackOf = (kind) => (kind in ITEMS ? ITEMS[kind].stack : 1)
+export const SMALL = Object.keys(ITEMS).filter((k) => ITEMS[k].stack > 1)
+
+/** `count` of `kind`, packed for a cell or a hand. */
+export function itemSlot(kind, count = 1) {
+  const def = ITEMS[kind]
+  if (!def) throw new Error(`itemSlot: no item ${kind}`)
+  const s = { kind, name: def.name, size: def.size, scale: [1, 1, 1], color: null, stowable: true, attrs: {} }
+  if (def.stack > 1) s.count = count
+  else if (count !== 1) throw new Error(`itemSlot: ${count} of a ${kind}, which does not stack`)
+  return s
+}
 
 // How a tool sits in a controller's grip (hands.js addSource `holds`): `at` the point of it, in its own frame, in the fist, and
 // `q` its turn in the grip frame. The grip's -Z runs up the controller's handle, about 40 deg above where a Touch controller
@@ -208,7 +220,7 @@ export class Items {
   lay(place, bit, kind, x, y, z, count = 1) {
     const def = ITEMS[kind]
     if (!def) throw new Error(`Items.lay: no item ${kind}`)
-    if (!Number.isInteger(count) || count < 1 || (!def.small && count !== 1)) throw new Error(`Items.lay: ${count} of a ${kind}`)
+    if (!Number.isInteger(count) || count < 1 || (def.stack === 1 && count !== 1)) throw new Error(`Items.lay: ${count} of a ${kind}`)
     if (this.loot.taken(place, bit)) return
     if (this.spots.some((s) => s.place === place && s.bit === bit)) return
     const spot = { place, bit, kind, count, x, y, z, yaw: ((bit * 2.39996) % 1) * Math.PI * 2, mesh: null }
@@ -232,14 +244,14 @@ export class Items {
 
   _draw(spot) {
     const { geometry, material } = this.worn.get(spot.kind)
-    const n = ITEMS[spot.kind].small ? Math.min(PILE_MAX, Math.ceil(spot.count / 10)) : 1
+    const n = ITEMS[spot.kind].stack > 1 ? Math.min(PILE_MAX, Math.ceil(spot.count / 10)) : 1
     const mesh = new THREE.InstancedMesh(geometry, material, n)
     mesh.name = `v2-item-${spot.kind}`
     const r = ITEMS[spot.kind].size
     for (let i = 0; i < n; i++) {
       const a = spot.yaw + i * 2.39996
       const d = i === 0 ? 0 : r * 0.9 * Math.sqrt(i)
-      _q.setFromEuler(_e.set(ITEMS[spot.kind].small ? Math.PI / 2 : 0, a, 0))
+      _q.setFromEuler(_e.set(ITEMS[spot.kind].stack > 1 ? Math.PI / 2 : 0, a, 0))
       _m.compose(new THREE.Vector3(spot.x + Math.cos(a) * d, spot.y + geometry.boundingBox.max.y, spot.z + Math.sin(a) * d), _q, new THREE.Vector3(1, 1, 1))
       mesh.setMatrixAt(i, _m)
     }
@@ -304,13 +316,5 @@ export class Items {
     return this.worn.has(slot.kind) ? this.worn.get(slot.kind) : null
   }
 
-  /** `count` of `kind`, packed for a slot or a hand. */
-  slot(kind, count = 1) {
-    const def = ITEMS[kind]
-    if (!def) throw new Error(`Items.slot: no item ${kind}`)
-    const s = { kind, name: def.name, size: def.size, scale: [1, 1, 1], color: null, stowable: true, attrs: {} }
-    if (def.small) s.count = count
-    else if (count !== 1) throw new Error(`Items.slot: ${count} of a ${kind}, which does not stack`)
-    return s
-  }
+  slot(kind, count = 1) { return itemSlot(kind, count) }
 }

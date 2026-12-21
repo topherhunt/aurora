@@ -23,6 +23,7 @@ const farM = span(FAR), nearM = span(FAR - 1)
 /** A layer with one live town holding one walker `c` on the far rung, its baked puppet a recorder. */
 function town() {
   const T = Object.create(Townsfolk.prototype)
+  T.talking = new Set()
   T.fed = new Map()
   T.offer = { lure: null, c: null, t: 0 }
   T.loaded = true
@@ -47,7 +48,7 @@ function town() {
     feet: [], planted: false, plantHeading: 0, show(t) { this.to = t }, play() {}, plant() {}, unplant() {}, step() {},
     glide(...v) { glides.push(v) },
   }
-  const c = ({ id: 0, body: 0, k: 1, size: 1.7, pace: 1, x: 0.07, y: 0, z: 0, px: 0, py: 0, pz: 0, heading: 0.2, ph: 0, hop: 0, phop: 0, mount: null, job: null, state: 'walk', hidden: false, missing: false, clip: 'walk', cue: 1, from: -1, speed: 1.4, lod: FAR, puppet, greet: null, lag: false, flee: null, fedKey: null, grow: 1, red: false, scream: 0, saddle: null, cool: Infinity, gcue: 0, shove: { x: 0, z: 0 }, side: 1, stuck: 0, coast: -1, coasting: false, gliding: false, sim: null, pose: { x: 0, y: 0, z: 0, heading: 0, k: 1, speed: 0, clip: 'idle', hop: 0 } })
+  const c = ({ id: 0, body: 0, k: 1, size: 1.7, pace: 1, x: 0.07, y: 0, z: 0, px: 0, py: 0, pz: 0, heading: 0.2, ph: 0, hop: 0, phop: 0, mount: null, job: null, state: 'walk', hidden: false, missing: false, clip: 'walk', cue: 1, from: -1, speed: 1.4, lod: FAR, puppet, greet: null, storm: null, lag: false, flee: null, fedKey: null, grow: 1, red: false, scream: 0, saddle: null, cool: Infinity, gcue: 0, shove: { x: 0, z: 0 }, side: 1, stuck: 0, coast: -1, coasting: false, gliding: false, sim: null, pose: { x: 0, y: 0, z: 0, heading: 0, k: 1, speed: 0, clip: 'idle', hop: 0 } })
   const life = { caught: true, all: [c], mounts: [], tick: 10, alpha: 0.2 }
   T.alive = new Map([[0, { life, hearth: { group: {}, flames: { group: {} } }, forge: null }]])
   const head = { x: farM, y: 0, z: 0 }

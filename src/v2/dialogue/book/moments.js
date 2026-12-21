@@ -101,6 +101,8 @@ export const OVERHEARD = {
 
 // The skald, the next day, to someone who gave him a line. {verse} is what it was.
 export const VERSE = { any: ["Here they are, the stranger {verse}! It's coming along. I only need four more lines and a tune.", "Ah! The one {verse}! I've sung it to a wall. The wall was moved."] }
+// From the skald's neighbours, who have had it from {skald}.
+export const HEARD = { any: ["You're the one {verse}! {skald} told me. {skald} tells everyone.", "Oh, it's you, the stranger {verse}. It's a good line. I've had it from {skald} twice.", "Aren't you the one {verse}? You're famous, at least as far as the well."] }
 
 export const SHUT = {
   proud: ["I do not speak to you. Consider that the end of our correspondence.", "No. Whatever it is, no."],
@@ -279,6 +281,13 @@ export const WHERE = {
   road: { any: ["{Who}? Out on the road between here and {next}. That's {next.way}. Try the fire, of an evening."] },
   here: { any: ["{Who}? Look around you. {who.He}'s somewhere right here."] },
   out: { any: ["{Who}? {Way}, out in the open. I saw {who.him} just now.", "{Who} is about. {Way}, last I looked."], gruff: ["{Way}. Walking about."] },
+  // In a castle (castle-ways.js): {room} is where someone stands, "in the chapel, one floor up, in the keep", and {way} a route, "up two floors by the keep stair, then north through the keep".
+  room: { any: ["You're {room}."], gruff: ["You're {room}. Anything else?"], shy: ["We're {room}. I had to learn it too."], jolly: ["You're {room}. I know, because I was here first."] },
+  route: { any: ["{What}? Go {way}."], gruff: ["{Way}."], kind: ["Go {way}, dear."] },
+  inside: { any: ["{What}? You're there already. Look around you."], gruff: ["You're in it."] },
+  near: { any: ["{What}? It's on this floor, only a door or two away."], gruff: ["This floor. Next door or so."] },
+  shut: { any: ["{What}? You can't get there yet. There's a ward shut across the way, by {ward}.", "Not until somebody opens the ward by {ward}. You can't get round it."], gruff: ["Can't. There's a ward shut by {ward}."] },
+  post: { any: ["{Who}? You'll find {who.him} {room}."], gruff: ["{Who}'s {room}."] },
   lost: {
     any: ["Nobody knows. That's the trouble. {Who} went off toward {hide.place}, {hide.way}, and hasn't come back."],
     parent: ["If I knew that, I wouldn't be standing here. {who.He} went toward {hide.place}, {hide.way}. That's all I have."],

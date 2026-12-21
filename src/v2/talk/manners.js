@@ -1,4 +1,4 @@
-// Kind words (_notes/conversation-and-quests.md, "Manners"): pleasantries that warm nearly everyone, some more than
+// Kind words (_notes/conversation-and-quests.md): pleasantries that warm nearly everyone, some more than
 // others. A move's warmth is its base times how much this person cares for that kind of consideration, never below
 // MANNERS.floor, so nothing considerate backfires on a first saying; repetition, fawning and the per-day cap are what
 // stop it being spammed. Three-free.

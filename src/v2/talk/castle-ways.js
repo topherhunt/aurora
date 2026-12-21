@@ -1,5 +1,5 @@
 // How castle folk point the way (design/44-castles.md §Garrison, Ways): a route over a layout's walkable edges, from the node they
-// stand in to a room role, the summit, the court, the gate or a town, said in at most MAX_STEPS spoken steps. Three-free.
+// stand in to a room role, the summit, the court, the gate or a town, said in at most WAYS.maxSteps spoken steps. Three-free.
 
 import { compass, band } from './world.js'
 import { roomPlan, courtProps } from '../castles/furnish.js'
@@ -156,6 +156,29 @@ export function steps(yaw, path) {
     list.splice(list.indexOf(level.reduce((a, b) => (b.m < a.m ? b : a))), 1)
   }
   return list
+}
+
+/**
+ * What person `id` of castle `lay` (its gate turned by `yaw`) can tell her of the way about it, with the wards of bitmask `open` opened; `specs` is every person's castle-folk.js spec, by id.
+ * `{ here, places, people }`: `here` where they stand, `places` `[{ id, name, way, ward }]` with `way` null when they stand in it, 'near' for a room a door or two away, and `ward` the section a shut ward
+ * bars the way in, else null; `people` where each other person's post is, null for one beside them.
+ */
+export function directions(lay, yaw, specs, id, open) {
+  const at = standing(lay, specs[id]), shut = shutEdges(lay, open), beside = (q) => q.node === at.node && q.chamber === at.chamber
+  const to = places(lay).map(({ id: place, label, goals }) => {
+    const here = { id: place, name: label, way: null, ward: null }
+    if (goals.has(at.node)) return at.chamber !== null && at.chamber.role !== place ? { ...here, way: 'near' } : here
+    const path = route(lay, at.node, goals, shut)
+    if (path !== null) {
+      // Every step under WAYS.hopM: the next room or so.
+      const said = steps(yaw, path).map((s) => s.text)
+      return { ...here, way: said.length === 0 ? 'near' : said.length === 1 ? said[0] : `${said.slice(0, -1).join(', ')}, then ${said.at(-1)}` }
+    }
+    const free = route(lay, at.node, goals, new Set())
+    return { ...here, way: 'shut', ward: sectionName(yaw, free.nodes[free.edges.findIndex((e) => shut.has(e))]) }
+  })
+  const people = Object.fromEntries(Object.entries(specs).filter(([who]) => who !== id).map(([who, spec]) => { const q = standing(lay, spec); return [who, beside(q) ? null : hereName(lay, yaw, q)] }))
+  return { here: hereName(lay, yaw, at), places: to, people }
 }
 
 /** The words for a town `to` ({ x, z }) from the castle at `from`: 'a long walk to the south-east'. */

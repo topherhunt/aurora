@@ -70,12 +70,12 @@ The intended order of discovery falls out of who needs what tool:
 
 ## Carrying
 
-The backpack view has two kinds of slot.
+The backpack is one grid of 5 x 4 blue cells (`src/v2/backpack.js` PACK), and everything she carries takes a cell of it. Twenty cells is the cap on a haul, so a rich cave means choosing what to carry home, or coming back.
 
-- **Blue slots, large things.** The 8 slots there today (`main.js` BACKPACK_SLOTS), in 4 columns, one thing a slot: tools, eggs, every ore and metal. Eight slots is the cap on a haul, so a rich cave means choosing what to carry home, or coming back.
-- **Brown slots, small things.** A row of 5 above the blue grid, one for each of jade, ruby, sapphire, diamond and coin, sized so the 5 columns span the same width as the 4 blue ones. Each holds a count with no ceiling; its picture is the thing with the count over it. Only these five stack.
+- **What stacks** is each kind's `stack` in `items.js`: 100 coins to a cell; 20 of a gem, a bauble, a candle or a pine bough; one of anything else (tools, eggs, every ore and metal). Past the cap another cell opens, and with no cell free the pack refuses more. A stack's cell shows the thing with its count under it.
+- **Closing the menu sorts it** (`sortPack`): coins, gems, everything else from the smallest up by `size`, then ores, which go last though they are small. Part stacks of a kind join.
 
-**A fistful.** A press on a brown slot puts one of its kind in the hand, and held down it takes one more every 0.2 s (`ui/fistful.js` FIST), so the hand holds a fistful of N of one kind, N shown at its corner while the menu is open. With a fistful in hand, a press on any brown slot puts it back in its own, and a hold on its own slot adds to it. A press on a blue slot puts it back too, and takes what is there. Pointed at, a brown slot with anything in it is named. Stowed over the shoulder, a fistful goes back whole. Handed to a peer, it goes whole (the hands already carry a `hold` that is given, hands.js THE ROOM SEES IT), which is how a room divides its takings.
+**A fistful.** A press on a stack puts one of its kind in the hand, and held down it takes one more every 0.2 s (`ui/fistful.js` FIST), so the hand holds a fistful of N of one kind, N shown at its corner while the menu is open. With a fistful in hand, a press on any stack or free cell puts it back, and a hold on a stack of its own kind adds to it. A press on a thing that does not stack puts it back too, and takes that thing. What does not fit stays in the hand. Pointed at, a stack is named. Stowed over the shoulder, a fistful goes back whole. Handed to a peer, it goes whole (the hands already carry a `hold` that is given, hands.js THE ROOM SEES IT), which is how a room divides its takings.
 
 ## The loot ledger
 
@@ -88,6 +88,6 @@ What she takes must stay taken across reloads, or a roost could be farmed by wal
 
 ## Open
 
-- Flint is a pebble but, by the rule above, a large thing taking a whole blue slot. If flint & steel wears its chip, carrying spares costs a slot each. Either flint joins the brown row as a sixth small thing, or the wear is slow enough that one spare lasts.
+- Flint does not stack. If flint & steel wears its chip, carrying spares costs a cell each. Either flint stacks, or the wear is slow enough that one spare lasts.
 - What a fistful does let go of in the open world: scatter where it falls (and lie loose like any dropped thing), or not be let go of at all except into the backpack or a peer's hand.
 - Whether a looted place also regrows after a long in-game time (a roost lays again after some days), or only by eviction.

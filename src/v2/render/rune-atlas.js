@@ -1,4 +1,4 @@
-// The ward runes' ten silhouettes (design/46-castle-wards.md), cut from the far cards the world already bakes: white where a card is
+// The ward runes' ten silhouettes (design/46-castle-wards.md), cut from the far cards the world already bakes, and from a photograph of the dragon, which has no card: white where a picture is
 // opaque, clear elsewhere. A consumer tints them -- the runebook pages draw them black, the rune panel white.
 import THREE from '../../three-instance.js'
 import { LAYER, TEX_SIZE } from '../../textures.js'
@@ -32,7 +32,7 @@ function sources({ litterCards, propTextures, frogs, crabs, wildlife, wildStride
     rabbit: () => wild('hare'),
     deer: () => wild('stag'),
     fox: () => wild('fox'),
-    dragon: () => { const { pictures } = need(dragons, 'dragons'); return pictures === null ? null : pooled('dragon', litterCards, pictures[0]) },
+    dragon: () => { const { runePicture } = need(dragons, 'dragons'); return runePicture === null ? null : { name: 'dragon', size: TEX_SIZE, px: runePicture } },
     pine: () => layer('pine', LAYER.IMPOSTOR_PINE),
     rock: () => layer('rock', ROCK_IMPOSTOR_LAYERS.boulder),
     castle: () => pooled('castle', litterCards, need(castles, 'castles').cardPicture),

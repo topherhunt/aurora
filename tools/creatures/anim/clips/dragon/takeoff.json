@@ -1,0 +1,178 @@
+{
+  "kind": "pose",
+  "note": "Off the ground from the idle stance: it crouches with its wings thrown open and up, leaps on the first downstroke at 0.5 s (dragons.js LEAP_S), and comes round to fly's opening frame mid-downstroke. The last key lies past the end so the wings are still moving at the cut.",
+  "loops": false,
+  "duration": 1.4,
+  "samples": 42,
+  "crouch": 0,
+  "limits": { "fold": 2.6, "hipLimit": 1.6, "straighten": 0.9 },
+  "keys": [
+    {
+      "t": 0,
+      "pose": {
+        "root": { "lift": -0.025 },
+        "tail": { "pitch": 0.14 },
+        "wings": {
+          "shape": { "fold": 1 },
+          "spread": 0,
+          "sweep": 0
+        },
+        "joints": {
+          "Neck": { "pitch": 0.0 },
+          "Neck1": { "pitch": 0.0 },
+          "Neck2": { "pitch": -0.0 },
+          "Head": { "pitch": -0.0 },
+          "Tail": { "pitch": 0.0 },
+          "Tail1": { "pitch": 0.0 },
+          "Tail3": { "pitch": -0.0 }
+        },
+        "legs": {
+          "frontLeft": { "fore": -0.0, "lift": 0.0, "pitch": 0.0 },
+          "frontRight": { "fore": -0.0, "lift": 0.0, "pitch": 0.0 },
+          "hindLeft": { "fore": -0.0, "lift": 0.0, "pitch": 0.0 },
+          "hindRight": { "fore": -0.0, "lift": 0.0, "pitch": 0.0 }
+        }
+      }
+    },
+    {
+      "t": 0.22,
+      "pose": {
+        "root": { "lift": -0.2, "pitch": 0.04 },
+        "head": { "pitch": 0.25 },
+        "tail": { "pitch": 0.3 },
+        "wings": {
+          "shape": { "fold": 0.45, "flex": 0.55 },
+          "spread": 0.35,
+          "sweep": 0
+        },
+        "joints": {
+          "Neck": { "pitch": 0.0 },
+          "Neck1": { "pitch": 0.0 },
+          "Neck2": { "pitch": -0.0 },
+          "Head": { "pitch": -0.0 },
+          "Tail": { "pitch": 0.0 },
+          "Tail1": { "pitch": 0.0 },
+          "Tail3": { "pitch": -0.0 }
+        },
+        "legs": {
+          "frontLeft": { "fore": -0.0, "lift": 0.0, "pitch": 0.0 },
+          "frontRight": { "fore": -0.0, "lift": 0.0, "pitch": 0.0 },
+          "hindLeft": { "fore": -0.0, "lift": 0.0, "pitch": 0.0 },
+          "hindRight": { "fore": -0.0, "lift": 0.0, "pitch": 0.0 }
+        }
+      }
+    },
+    {
+      "t": 0.46,
+      "pose": {
+        "root": { "lift": -0.2, "pitch": -0.18 },
+        "head": { "pitch": -0.05 },
+        "tail": { "pitch": 0.3 },
+        "wings": {
+          "shape": { "fly": 1 },
+          "spread": 1.05,
+          "sweep": 0
+        },
+        "joints": {
+          "Neck": { "pitch": 0.0 },
+          "Neck1": { "pitch": 0.0 },
+          "Neck2": { "pitch": -0.0 },
+          "Head": { "pitch": -0.0 },
+          "Tail": { "pitch": 0.42 },
+          "Tail1": { "pitch": 0.147 },
+          "Tail3": { "pitch": -0.0 }
+        },
+        "legs": {
+          "frontLeft": { "fore": -0.0, "lift": 0.0, "pitch": 0.0 },
+          "frontRight": { "fore": -0.0, "lift": 0.0, "pitch": 0.0 },
+          "hindLeft": { "fore": -0.0, "lift": 0.0, "pitch": 0.0 },
+          "hindRight": { "fore": -0.0, "lift": 0.0, "pitch": 0.0 }
+        }
+      }
+    },
+    {
+      "t": 0.82,
+      "pose": {
+        "root": { "lift": 0.3, "pitch": -0.42 },
+        "spine": { "pitch": -0.05 },
+        "head": { "pitch": 0.2 },
+        "tail": { "pitch": 0.1 },
+        "wings": {
+          "shape": { "fly": 1 },
+          "spread": -0.62,
+          "sweep": 0
+        },
+        "joints": {
+          "Neck": { "pitch": 0.378 },
+          "Neck1": { "pitch": 0.133 },
+          "Neck2": { "pitch": -0.504 },
+          "Head": { "pitch": -0.14 },
+          "Tail": { "pitch": 0.545 },
+          "Tail1": { "pitch": 0.203 },
+          "Tail3": { "pitch": -0.196 }
+        },
+        "legs": {
+          "frontLeft": { "fore": -0.084, "lift": 0.238, "pitch": 0.84 },
+          "frontRight": { "fore": -0.084, "lift": 0.238, "pitch": 0.84 },
+          "hindLeft": { "fore": -0.315, "lift": 0.224, "pitch": 1.68 },
+          "hindRight": { "fore": -0.315, "lift": 0.224, "pitch": 1.68 }
+        }
+      }
+    },
+    {
+      "t": 1.12,
+      "pose": {
+        "root": { "lift": 0.12, "pitch": -0.2 },
+        "tail": { "pitch": 0.05 },
+        "wings": {
+          "shape": { "flex": 0.7, "fly": 0.3 },
+          "spread": 0.95,
+          "sweep": 0
+        },
+        "joints": {
+          "Neck": { "pitch": 0.54 },
+          "Neck1": { "pitch": 0.19 },
+          "Neck2": { "pitch": -0.72 },
+          "Head": { "pitch": -0.2 },
+          "Tail": { "pitch": 0.35 },
+          "Tail1": { "pitch": 0.14 },
+          "Tail3": { "pitch": -0.28 }
+        },
+        "legs": {
+          "frontLeft": { "fore": -0.12, "lift": 0.34, "pitch": 1.2 },
+          "frontRight": { "fore": -0.12, "lift": 0.34, "pitch": 1.2 },
+          "hindLeft": { "fore": -0.45, "lift": 0.32, "pitch": 2.4 },
+          "hindRight": { "fore": -0.45, "lift": 0.32, "pitch": 2.4 }
+        }
+      }
+    },
+    {
+      "t": 1.7,
+      "pose": {
+        "root": { "lift": 0 },
+        "tail": { "pitch": 0.05 },
+        "wings": {
+          "shape": { "fly": 1 },
+          "spread": -0.65,
+          "sweep": 0
+        },
+        "joints": {
+          "Neck": { "pitch": 0.54 },
+          "Neck1": { "pitch": 0.19 },
+          "Neck2": { "pitch": -0.72 },
+          "Head": { "pitch": -0.2 },
+          "Tail": { "pitch": 0.35 },
+          "Tail1": { "pitch": 0.14 },
+          "Tail3": { "pitch": -0.28 }
+        },
+        "legs": {
+          "frontLeft": { "fore": -0.12, "lift": 0.34, "pitch": 1.2 },
+          "frontRight": { "fore": -0.12, "lift": 0.34, "pitch": 1.2 },
+          "hindLeft": { "fore": -0.45, "lift": 0.32, "pitch": 2.4 },
+          "hindRight": { "fore": -0.45, "lift": 0.32, "pitch": 2.4 }
+        }
+      }
+    }
+  ],
+  "joins": { "start": "idle", "end": "fly", "over": 0.25 }
+}

@@ -1,4 +1,4 @@
-// What someone away from home has to say (_notes/conversation-and-quests.md, "On the road"): where they are from and bound, what lies around, where she might go, and the tall tales of the road. Called with their Conversation, like trade.js. Three-free.
+// What someone away from home has to say (_notes/conversation-and-quests.md): where they are from and bound, what lies around, where she might go, and the tall tales of the road. Called with their Conversation, like trade.js. Three-free.
 
 import { cap, nothingMore, NEWS_CLIPS } from './gossip.js'
 import { fits } from './caption.js'

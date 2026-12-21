@@ -1,0 +1,23 @@
+{
+  "note": "A heavy gallop: hind feet land one after the other, then the fore, then a moment with none down. The back flexes and the body rises once a stride, the neck reaching ahead and the tail out level.",
+  "duration": 0.7,
+  "samples": 28,
+  "stride": 0.7,
+  "stepHeight": 0.2,
+  "duty": 0.36,
+  "crouch": 0.11,
+  "toeOff": 0.25,
+  "phases": { "hindLeft": 0, "hindRight": 0.16, "frontLeft": 0.5, "frontRight": 0.66 },
+  "limits": { "fold": 2.2, "hipLimit": 1.3 },
+  "bodyBob": 0.035,
+  "bobFreq": 1,
+  "spineFlex": 0.22,
+  "spineRoll": 0.04,
+  "headPitch": 0.22,
+  "headBob": 0.1,
+  "tailPitch": 0.42,
+  "tailSway": 0.15,
+  "tailLift": 0.2,
+  "wingShape": { "fold": 0.92, "flex": 0.08 },
+  "wingSpread": 0.05
+}

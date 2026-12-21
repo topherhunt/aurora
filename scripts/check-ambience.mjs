@@ -34,7 +34,7 @@ import {
 } from '../src/v2/audio/sound-engine.js'
 import { Voices } from '../src/v2/audio/voices.js'
 import { WorldSense, SENSE_HZ, SHORE_REACH, FROG_REACH } from '../src/v2/audio/sense.js'
-import { Ambience, SOUNDS, RULES, RATE, FOOTFALLS, HEARD_FEET } from '../src/v2/audio/ambience.js'
+import { Ambience, SOUNDS, RULES, RATE, FOOTFALLS, HEARD_FEET, WINGBEATS } from '../src/v2/audio/ambience.js'
 import { SLEET_BAND_M } from '../src/v2/render/precip.js'
 import { mulberry32 } from '../src/sim/mathx.js'
 
@@ -1270,17 +1270,17 @@ for (const rule of ['voice', 'villagerVoice']) {
   const W = RULES.wingbeat, R = RULES.roar, G = RULES.growl
   const FLY = 0.9
   // Each with a key of its own: a roar is on the score, which is a chain rolled from that key. The flights at her ears' height, so a body's distance is its x.
-  const nearFly = { key: 'wyvern:near', x: 10, y: HEAD.y, z: 0, state: 'patrol', clip: 'fly', cycle: FLY, speed: 12 }
-  const midFly = { key: 'wyvern:mid', x: 100, y: HEAD.y, z: 0, state: 'hunt', clip: 'fly', cycle: FLY, speed: 16 }
-  const farFly = { key: 'wyvern:far', x: 200, y: HEAD.y, z: 0, state: 'patrol', clip: 'fly', cycle: FLY, speed: 12 }
-  const goneFly = { key: 'wyvern:gone', x: R.reach + 20, y: HEAD.y, z: 0, state: 'patrol', clip: 'fly', cycle: FLY, speed: 12 }
-  const nest = { key: 'wyvern:nest', x: 0, y: GROUND + 1.6, z: 5, state: 'roost', clip: 'idle', cycle: 4, speed: 0 }
-  const farNest = { key: 'wyvern:farnest', x: 0, y: GROUND + 1.6, z: G.reach + 5, state: 'roost', clip: 'alert', cycle: 2, speed: 0 }
+  const nearFly = { key: 'dragon:near', x: 10, y: HEAD.y, z: 0, state: 'patrol', clip: 'fly', cycle: FLY, speed: 12 }
+  const midFly = { key: 'dragon:mid', x: 100, y: HEAD.y, z: 0, state: 'hunt', clip: 'fly', cycle: FLY, speed: 16 }
+  const farFly = { key: 'dragon:far', x: 200, y: HEAD.y, z: 0, state: 'patrol', clip: 'fly', cycle: FLY, speed: 12 }
+  const goneFly = { key: 'dragon:gone', x: R.reach + 20, y: HEAD.y, z: 0, state: 'patrol', clip: 'fly', cycle: FLY, speed: 12 }
+  const nest = { key: 'dragon:nest', x: 0, y: GROUND + 1.6, z: 5, state: 'roost', clip: 'idle', cycle: 4, speed: 0 }
+  const farNest = { key: 'dragon:farnest', x: 0, y: GROUND + 1.6, z: G.reach + 5, state: 'roost', clip: 'alert', cycle: 2, speed: 0 }
   // One potters on a perch 20 m off at the shipped walk's cycle, one past the tread's reach, and one's speed is still dying under the idle its walk ended on.
-  const T = RULES.tread, WALK = 1.24
-  const walker = { key: 'wyvern:walker', x: 20, y: HEAD.y, z: 0, state: 'perch', clip: 'walk', cycle: WALK, speed: 1.2 }
-  const farWalker = { key: 'wyvern:farwalker', x: T.reach + 10, y: HEAD.y, z: 0, state: 'roost', clip: 'walk', cycle: WALK, speed: 1.2 }
-  const slowing = { key: 'wyvern:slowing', x: 0, y: HEAD.y, z: -8, state: 'perch', clip: 'idle', cycle: 4, speed: 0.3 }
+  const T = RULES.tread, WALK = 1.3
+  const walker = { key: 'dragon:walker', x: 20, y: HEAD.y, z: 0, state: 'perch', clip: 'walk', cycle: WALK, speed: 1.2 }
+  const farWalker = { key: 'dragon:farwalker', x: T.reach + 10, y: HEAD.y, z: 0, state: 'roost', clip: 'walk', cycle: WALK, speed: 1.2 }
+  const slowing = { key: 'dragon:slowing', x: 0, y: HEAD.y, z: -8, state: 'perch', clip: 'idle', cycle: 4, speed: 0.3 }
   const dragons = { bodies(into) { into.push(nearFly, midFly, farFly, goneFly, nest, farNest, walker, farWalker, slowing); return into } }
   const engine = fakeEngine(), sense = scripted()
   sense.s.aboveSnow = -200
@@ -1288,7 +1288,7 @@ for (const rule of ['voice', 'villagerVoice']) {
   run(amb, 600, {})
   const treads = engine.plays.filter((p) => p.name === 'tread')
   check(treads.length > 0 && treads.every((p) => p.at.x === 20), `only the dragon walking within ${T.reach} m is heard treading; one slowing to a stand on its idle lands none`, `${treads.length} treads`)
-  check(Math.abs(treads.length - (600 / WALK) * FOOTFALLS.wyvern.walk.length) <= 3, `a tread per foot, two a cycle of the ${WALK} s walk clip`, `${treads.length} in 600 s`)
+  check(Math.abs(treads.length - (600 / WALK) * FOOTFALLS.dragon.walk.length) <= 3, `a tread per front foot, two a cycle of the ${WALK} s walk clip`, `${treads.length} in 600 s`)
   check(treads.every((p) => within(p.gain, T.level * (T.near / 20) * T.gain[0], T.level * (T.near / 20) * T.gain[1]) && p.distance === 20 && within(p.rate, RATE[0], RATE[1])), 'a tread plays at its level for 20 m, at its distance, in the one-shot rate band')
   check(!amb.wings.has(slowing) && !amb.wings.has(farWalker), 'a dragon slowing on its idle, or walking past the reach, is not kept')
   const beats = engine.plays.filter((p) => p.name === 'wingbeat')
@@ -1329,6 +1329,13 @@ for (const rule of ['voice', 'villagerVoice']) {
   const n = e2.plays.length
   for (let i = 0; i < 60; i++) step(a2, 1 / 60, {})
   check(e2.plays.slice(n).every((p) => p.name !== 'growl') && e2.plays.slice(n).some((p) => p.name === 'wingbeat'), 'taken off, a dragon stops growling and starts beating')
+  // One stroke each to a takeoff and a landing, however long its end is held, and none to a glide.
+  for (const [clip, cycle, want] of [['glide', 4, 0], ['takeoff', 1.4, 1], ['land', 1.8, 1]]) {
+    nest.clip = clip; nest.cycle = cycle
+    const at = []
+    for (let i = 0; i < 60 * 3; i++) { const m = e2.plays.length; step(a2, 1 / 60, {}); if (e2.plays.slice(m).some((p) => p.name === 'wingbeat')) at.push(i / 60 / cycle) }
+    check(at.length === want && at.every((t) => Math.abs(t - WINGBEATS[clip]) < W.jitter + 0.02), `a dragon's ${clip} is heard as ${want} wingbeat${want === 1 ? ', on its stroke' : 's'}`, at.map((t) => t.toFixed(2)).join(' '))
+  }
   nest.state = 'roost'; nest.clip = 'idle'
   // The fish in her hand: the frame it comes after her it roars, and every R.menace seconds after; put away, the roaring stops with the growls back.
   for (let i = 0; i < 60; i++) step(a2, 1 / 60, {})
@@ -1350,7 +1357,7 @@ for (const rule of ['voice', 'villagerVoice']) {
   check(e2.plays.slice(back).every((p) => p.name !== 'roar') && e2.plays.slice(back).some((p) => p.name === 'growl'), 'the fish put away and the dragon home, it roars no more and growls again')
   // Two clients hear the one dragon roar at the one world second: the roar is on the score (sim/score.js), a chain of gaps rolled from the dragon's key, rather than a timer each started when it first walked into earshot.
   {
-    const bird = { key: 'wyvern:scored', x: 10, y: HEAD.y, z: 0, state: 'patrol', clip: 'fly', cycle: 0.9, speed: 12 }
+    const bird = { key: 'dragon:scored', x: 10, y: HEAD.y, z: 0, state: 'patrol', clip: 'fly', cycle: 0.9, speed: 12 }
     const layer = { bodies(into) { into.push(bird); return into } }
     // Each roar heard, as the world second it was heard at and the scored second it belongs to -- the start of the gap playing then, which is the boundary the roar lands on.
     const listen = (seed, from, to, dt, stutter = 0) => {

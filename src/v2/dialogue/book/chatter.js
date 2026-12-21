@@ -63,7 +63,7 @@ export const SUBJECTS = {
     last: ["We'll leave the candle lit tonight, then.", "It's stayed down there so far. That's all I ask."],
   },
   wards: {
-    title: 'The wards', of: 'castle', real: { file: 'src/v2/talk/castle.js', what: 'the sealed doors, and the people the wards caught inside' },
+    title: 'The wards', of: 'castle', real: { file: 'src/v2/castles/wards.js', what: 'the sealed doors, and the people the wards caught inside' },
     byWorld: (w) => (w.wards === 'all' ? 'open' : 'shut'),
     open: {
       shut: ["I walked past the sealed door again. I put my ear to it.", "I keep counting us at supper. We always come up short."],

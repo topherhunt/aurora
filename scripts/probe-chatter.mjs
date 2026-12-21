@@ -11,7 +11,7 @@ import { LinePicker } from '../src/v2/talk/lines.js'
 import { Rapport } from '../src/v2/talk/rapport.js'
 import { QuestLog, questsFor } from '../src/v2/talk/quests.js'
 import { HUMAN } from '../tools/voice/atoms.js'
-import { stubPack } from './lib/talk-walk.mjs'
+import { stubPack } from './lib/stub-pack.mjs'
 
 const arg = (k, d) => { const i = process.argv.indexOf(k); return i < 0 ? d : Number(process.argv[i + 1]) }
 const { world: { townPlan: { towns } } } = await planShipped({ apply: false })

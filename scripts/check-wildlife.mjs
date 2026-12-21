@@ -233,8 +233,8 @@ const assets = () => Object.fromEntries(SPECIES.map((sp) => [sp.key, makeAsset(s
 const scene = new THREE.Scene()
 // `eat` is hands.js eatLure: whether her carrot was hers to give.
 // Each species gets a stand-in pool picture, as bakeCards() would, so its cards are drawn without a renderer.
-const make = (seed, world = { walk, water, height }, dayness = null, eat = () => true) => {
-  const w = new Wildlife(scene, world.height ?? fieldOf(world.walk), world.water, { seed, walk: world.walk, dayness, eat, assets: assets(), cards: new LitterCards(4096) })
+const make = (seed, world = { walk, water, height }, dayness = null, eat = () => true, opts = {}) => {
+  const w = new Wildlife(scene, world.height ?? fieldOf(world.walk), world.water, { seed, walk: world.walk, dayness, eat, assets: assets(), cards: new LitterCards(4096), ...opts })
   for (const sp of w.species) sp.picture = w.litterCards.addPicture(cardPicture('heading', { halfX: sp.asset.span / 2, halfZ: sp.asset.width / 2, height: sp.asset.height }))
   return w
 }
@@ -1023,6 +1023,75 @@ const differ = (p, q) => {
   }
   check(fx.live?.mode === 'tame' && foxEaten[0] === hers && g.meals.get(fx.key) === 1, 'a fish of hers at a fox\'s face, it eats it and is her pet', `${fx.live?.mode} ${fx.act}/${fx.clip}`)
   g.dispose()
+}
+
+// --- a farm's fox keeps its evenings ---------------------------------------------------
+{
+  const fence = { x: 5, z: 5, heading: 1 }, den = { x: 50, z: 5, heading: 0 }
+  const EVENING = [600, 840], DAY = 1440
+  const evening = (t) => { const h = ((t % DAY) + DAY) % DAY; return h >= EVENING[0] && h < EVENING[1] }
+  // Buildings about (-5, 5): only a pet, or a fox with a post, walks nearer than 20 m.
+  const opts = { posts: [{ x: 4, z: 5, skin: 4, ground: () => ({ fence, den }) }], atPost: evening, avoid: (x, z, pet) => !pet && Math.hypot(x + 5, z - 5) < 20 }
+  const farm = (eat) => make(7, { walk: plain, water: noWater }, null, eat, opts)
+  const k = farm(), other = farm()
+  const spawn = k._tileOf(0, 0).spawns.find((s) => s.post !== null)
+  const { key } = spawn
+  const wild = make(7, { walk: plain, water: noWater })._tileOf(0, 0).spawns.map((s) => s.key)
+  check(k._tileOf(0, 0).spawns.filter((s) => s.post === null).every((s, i) => s.key === wild[i]) && !wild.includes(key), 'a farm fox is one more in its tile, and moves none of the others', key)
+  let missed = 0, strayed = 0, apart = 0, jumps = 0, near = 0, prev = null
+  for (let t = 0; t < DAY * 10; t += 0.5) {
+    const at = k.poseAt(key, t)
+    const off = Math.hypot(at.x - fence.x, at.z - fence.z)
+    if (evening(t) && evening(t - spawn.post.walkS * 2)) { near++; if (off > 1e-6) missed++ }
+    if (!evening(t) && !evening(t - spawn.post.walkS * 2) && Math.hypot(at.x - den.x, at.z - den.z) > TETHER_M + 1e-6) strayed++
+    if (prev !== null && Math.hypot(at.x - prev.x, at.z - prev.z) > 4) jumps++
+    prev = at
+    if (t % 97 === 0) { const b = other.poseAt(key, t, { x: 0, y: 0, z: 0, heading: 0 }); if (b.x !== at.x || b.z !== at.z || b.heading !== at.heading) apart++ }
+  }
+  check(near > 1000 && missed === 0, 'it is at its fence all evening, every evening, but for its walk there', `${missed} of ${near} half seconds, a walk ${spawn.post.walkS} s at most`)
+  check(strayed === 0, 'and about its den the rest of the day', `${strayed}`)
+  check(jumps === 0 && apart === 0, 'walking between the two, and in the same place for every player', `${jumps} jumps, ${apart} apart`)
+  let bad = 0
+  for (let n = 0; n < 40; n++) { const sum = k._plan(key, n, Math.random).reduce((a, p) => a + p.dur, 0); if (Math.abs(sum - CHAPTER_S) > 1e-6) bad++ }
+  check(bad === 0, 'its chapters are whole', `${bad}`)
+  check(k.coats.of('fox', key) === 4, "it wears its farm's coat")
+
+  // The evening she comes with a fish: awake at the fence, she walks up to it at full size.
+  const eaten = []
+  const e = farm((l) => { eaten.push(l); return true })
+  jump(e, DAY + EVENING[0] + 90)
+  e.place(0, 0)
+  const run = (s, x, z, lures, into = new Set()) => { for (let f = 0; f < s * 30; f++) { step(e, x, GROUND + 1.6, z, 1 / 30, lures); into.add(`${e.byKey.get(key).live?.mode}/${e.byKey.get(key).act}`) } return into }
+  step(e, 0, GROUND + 1.6, 0, 0)
+  const c = e.byKey.get(key)
+  check(c !== undefined && Math.hypot(c.x - fence.x, c.z - fence.z) < 1e-6 && !e.coats.isPlain(key), 'she finds it at the fence of an evening, and it is not one of the first ten')
+  let seen = run(8, 3, 5)
+  check(seen.has('look/look') && ![...seen].some((s) => s.startsWith('flee')) && Math.hypot(c.x - fence.x, c.z - fence.z) < 0.5, 'at its side it looks up and does not run', [...seen].join(' '))
+  const fish = { kind: 'fish', x: 2, y: GROUND + 0.5, z: 5, by: null }
+  seen = run(6, 1, 5, [fish])
+  check([...seen].some((s) => s === 'lure/follow') && Math.hypot(c.x - fish.x, c.z - fish.z) < 2.5, 'a fish held out brings it to her, by the houses though it is', `${Math.hypot(c.x - fish.x, c.z - fish.z).toFixed(2)} m`)
+  for (let f = 0; f < 30 * 6 && eaten.length === 0; f++) {
+    fish.x = c.sx + Math.cos(c.sh) * c.size * 0.5; fish.z = c.sz - Math.sin(c.sh) * c.size * 0.5; fish.y = c.y + c.size * 0.3
+    run(1 / 30, 1, 5, [fish])
+  }
+  check(eaten.length === 1 && c.act === 'eat', 'at its face, it eats it', `${eaten.length}`)
+  seen = run(1, 1, 5)
+  check(seen.size === 1 && seen.has('lure/eat'), 'to the last bite')
+  run(25, 20, 20)
+  check(c.live === null && e.pets().length === 0 && (e.meals.get(key) ?? 0) === 0 && Math.hypot(c.x - fence.x, c.z - fence.z) < 1e-6, 'and goes back to its fence, no pet of hers', `${c.live?.mode} ${Math.hypot(c.x - fence.x, c.z - fence.z).toFixed(2)} m`)
+  // Two frames a second: the clip runs far behind the clock, and must still get all the way down before it holds.
+  const slow = farm()
+  jump(slow, DAY + EVENING[0] + 90)
+  slow.place(0, 0)
+  let sat = 0, half = 0
+  for (let f = 0; f < 280; f++) {
+    const now = step(slow, 5, GROUND + 1.6, 12, 0.5), s = slow.byKey.get(key)
+    if (s?.clip !== 'sit' || !s.puppet || now - s.stepStart < s.cycle * 6 || now - s.stepStart > s.dur - s.cycle) continue
+    sat++
+    if (Math.abs(s.puppet.current.time - s.cycle / 2) > 0.11) half++
+  }
+  check(sat > 20 && half === 0, 'and sits right down, however few frames there are to do it in', `${half} of ${sat} half down`)
+  k.dispose(); other.dispose(); e.dispose(); slow.dispose()
 }
 
 // --- and the room sees it -----------------------------------------------------------

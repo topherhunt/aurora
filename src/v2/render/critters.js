@@ -35,8 +35,8 @@ export const CRITTER_GLB = {
   leafkin: 'creatures/leafkin.glb',
   // The hand-rigged skeleton (tools/creatures/rig-skeleton.mjs), the human library. See render/skeletons.js.
   boneFriend: 'creatures/bone-friend.glb',
-  // The wyvern (tools/creatures/ship-wyvern.mjs): the same shape, with the wyvern clip library. See render/dragons.js.
-  dragon: 'creatures/fen-dragon.glb',
+  // The four-legged dragon (tools/creatures/ship-dragon.mjs), on its own dragon clip library. See render/dragons.js.
+  dragon: 'creatures/azure-dragon.glb',
   // The cave's sleeping boulder (tools/creatures/ship-lithian.mjs), on its own lithian clip library. See render/lithians.js.
   lithian: 'creatures/lithian.glb',
   // The crystal lizard (tools/creatures/ship-chimeskink.mjs), on the lizard clip library. See render/chimeskinks.js.

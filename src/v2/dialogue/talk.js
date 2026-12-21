@@ -5,6 +5,7 @@ import { hash32 } from '../../sim/score.js'
 import { TEMPERS, REGARD, band } from './temper.js'
 import * as M from './book/moments.js'
 import { LEADS, CAUGHT, GRUDGE } from './book/leads.js'
+import { ERRANDS } from './book/errands.js'
 import { TOPICS, ABOUT_TRADE, ABOUT_PARENT, ABOUT_TEMPER, ABOUT_CHILD, SMALL } from './book/topics.js'
 import { ITEMS, WARES, SHOP_SAY, DEAL, GIFT } from './book/goods.js'
 import { clipFor } from './book/clips.js'
@@ -13,20 +14,40 @@ import { clipFor } from './book/clips.js'
 const MAX_CHOICES = 6, MAX_LIST = 8
 const cap = (s) => s[0].toUpperCase() + s.slice(1)
 const land = (map, temper) => map[temper] ?? map.any
-const WORDS = { 0: 'no', 1: 'one', 3: 'three', 5: 'five', 15: 'fifteen', 30: 'thirty', 40: 'forty', 50: 'fifty', 60: 'sixty', 100: 'a hundred' }
+const WORDS = { 0: 'no', 1: 'one', 3: 'three', 5: 'five', 15: 'fifteen', 25: 'twenty-five', 30: 'thirty', 40: 'forty', 50: 'fifty', 60: 'sixty', 75: 'seventy-five', 100: 'a hundred', 150: 'a hundred and fifty', 200: 'two hundred' }
 const coins = (n) => `${WORDS[n]} coins`
 const priceOf = (w) => coins(w.coins) + (w.bogiron ? ` and ${WORDS[w.bogiron]} lumps of bog iron` : '') + (w.firestone ? ' and a firestone' : '')
 
 // --- what is remembered -------------------------------------------------------------------------------------------------------
 
-/** All that one player's talks leave behind. `knows` holds topic ids, `@<id>` for people they have heard of and `fox@<id>` for the fox of that person's farm. */
+/** All that one player's talks leave behind. `knows` holds topic ids, `@<id>` for people they have heard of and `fox@<id>` for the fox of that person's farm. `coins` and `carry` are the mock-up's (Pocket). */
 export const newMemory = () => ({ day: 1, coins: 60, carry: [], knows: ['striders', 'caves', 'yule'], people: {} })
+
+/** What the player carries, as a talk needs it: the mock-up's, kept in the memory beside the rest. The game's is its pack (game.js PackBag). */
+export class Pocket {
+  constructor(mem) { this.mem = mem }
+  get coins() { return this.mem.coins }
+  /** The goods.js ITEMS carried, one id apiece. */
+  items() { return this.mem.carry }
+  /** Hands over `take` for `give`, each of ids and 'coin' to counts, all or nothing: null once done, else 'short' of what it takes or 'full'. */
+  trade(take, give) {
+    const { mem } = this
+    const has = (k) => (k === 'coin' ? mem.coins : mem.carry.filter((x) => x === k).length)
+    if (Object.entries(take).some(([k, n]) => has(k) < n)) return 'short'
+    for (const [k, n] of Object.entries(take)) if (k === 'coin') mem.coins -= n; else for (let i = 0; i < n; i++) mem.carry.splice(mem.carry.indexOf(k), 1)
+    for (const [k, n] of Object.entries(give)) if (k === 'coin') mem.coins += n; else if (ITEMS[k]) for (let i = 0; i < n; i++) mem.carry.push(k)
+    return null
+  }
+}
 
 /** What person `id` holds about the player. */
 export function person(mem, id) {
   mem.people[id] ??= { regard: 0, met: false, used: [], leads: [], grudges: [], deeds: [], verse: null }
   return mem.people[id]
 }
+
+// How many of the skald's neighbours greet you with your verse.
+const HEARERS = 3
 
 /** Every id `mem.knows` can hold among the people of `cast`. */
 export const everything = (cast) => [...Object.keys(TOPICS).filter((k) => k !== 'fox'), ...Object.keys(cast.foxes).map((id) => `fox@${id}`), ...Object.keys(cast.people).map((id) => `@${id}`)]
@@ -107,14 +128,17 @@ const ROAD = { x: 120, z: -500 }
 
 /**
  * `cast` (cast.js) is who and what is really here. `scene`: { who: a person's id, temper?, start: 'them' | 'you', place: one of placesFor's, at?: { x, z } where they stand, hour, weather, sword, hurt,
- * world: { tree, missing, dragon, strider, trespass, and of a castle wards (talk/castle.js wardTier), unlocked (its dungeon) }, lead?: a LEADS id, overheard?: 'you' | 'other', seed }.
+ * world: { tree, missing, dragon, strider, carved (a carved pumpkin lies about the town), trespass, and of a castle wards (talk/castle.js wardTier), unlocked (its dungeon) }, lead?: a LEADS id, overheard?: 'you' | 'other', seed }.
+ * `errand` is what is between you and them today, or null: { id: one of ERRANDS, key: the quest's, more: the slots it fills, words?: the ways you might say the message, [text, right] }.
+ * `did(what)` is told each reply as `<lead>.<reply>`, and each ERRANDS record as they raise it, `<errand>.say`.
  * `log` holds { who: 'them' | 'you' | 'stage' | 'learn', text, id?, note?, clip? }: `id` names the line in the book, `clip` is the voice moment it is said with (null: silent), and `note` says why it was said, which only the mock-up shows.
  * `over` is null, or how it ended: 'bye' | 'left' (had to go) | 'walked' (insulted) | 'thrown' (out of the house) | 'shut' | 'avoid'.
  */
 export class Talk {
-  constructor(scene, mem, cast) {
+  constructor(scene, mem, cast, bag = new Pocket(mem)) {
     this.scene = scene
     this.mem = mem
+    this.bag = bag
     this.cast = cast
     this.who = scene.who
     this.p = cast.person(scene.who)
@@ -131,18 +155,19 @@ export class Talk {
     this.answers = 0
     this.warned = false
     this.lead = null
+    this.errand = scene.errand ? this.errandOf(scene.errand) : null
     // A shopkeeper in their own shop serves anyone, so they never walk off and never refuse a sale.
     this.counter = this.p.shop === true && scene.place === 'work'
     this.hereId = scene.at ? cast.placeAt(scene.at) : { work: this.p.at, home: this.p.home, inn: 'inn', castle: 'castle', road: null }[scene.place] ?? (scene.place === 'road' ? null : 'square')
     this.from = scene.at ?? (this.hereId ? cast.places[this.hereId] : { x: cast.places.square.x + ROAD.x, z: cast.places.square.z + ROAD.z })
     const { he, him, his } = this.p.p
-    this.more = { self: this.p.name, 'self.trade': this.p.trade, 'self.he': he, 'self.him': him, 'self.his': his }
+    this.more = { self: this.p.name, 'self.trade': this.p.trade, 'self.he': he, 'self.him': him, 'self.his': his, ...(scene.errand && scene.errand.more) }
     this.begin()
   }
 
   get ctx() {
     const { who, temper, me } = this, { place, hour, weather, hurt, world } = this.scene
-    return { cast: this.cast, who, temper, place, from: this.from, more: this.more, hour, weather, hurt, world, carry: this.mem.carry, mem: me }
+    return { cast: this.cast, who, temper, place, from: this.from, more: this.more, hour, weather, hurt, world, carry: this.bag.items(), mem: me }
   }
   get shopOnly() { return this.counter && this.me.regard <= REGARD.shut }
 
@@ -192,6 +217,8 @@ export class Talk {
     return this.me.regard === was ? `${why} Regard stays ${was}.` : `${why} Regard ${was} to ${this.me.regard}.`
   }
 
+  did(what) { if (this.scene.did) this.scene.did(what) }
+
   end(how) { this.over = how; this.options = [] }
 
   // --- opening ---
@@ -222,6 +249,8 @@ export class Talk {
     }
     if (missing) return this.raise('missing', LEADS.missing)
     if (this.shopOnly) { this.them(M.SHOP_ONLY, 'SHOP_ONLY', `Regard ${me.regard}: trade is all that is left.`); return this.floor() }
+    // Thanks come first of all; a favour is asked once, and never of someone they dislike.
+    if (this.errand && !shut && (!this.errand.lead.ask || (this.errand.id === 'askword' && me.regard >= 0 && !me.leads.includes(this.errand.key)))) return this.raise(this.errand.id, this.errand.lead)
     if (scene.start === 'them') {
       if (me.regard < 0 && (shut || !me.grudges.length)) { this.stage(`${name} sees you coming, and crosses over to be somewhere else.`); return this.end('avoid') }
       if (me.regard < 0) return this.raise('grudge', GRUDGE, { grudge: me.grudges.at(-1).text })
@@ -230,6 +259,13 @@ export class Talk {
     }
     if (shut) { this.them(M.SHUT, 'SHUT', `Regard ${me.regard}: they will not talk to you.`); return this.end('shut') }
     this.greet(met)
+  }
+
+  /** ERRANDS record `id` with today's names in it, and for a message you bring, your four ways of saying it as its replies. */
+  errandOf({ id, key, words }) {
+    const e = ERRANDS[id]
+    const replies = words ? words.map(([say, right], i) => ({ id: right ? 'right' : `wrong${i}`, say, land: { any: right ? 1 : 0 }, settles: true, good: e.good, flat: e.flat })) : e.replies
+    return { id, key, lead: { ...e, replies } }
   }
 
   chooseLead() {
@@ -248,10 +284,17 @@ export class Talk {
     const about = `Regard ${me.regard}${met ? '' : ', first meeting'}, ${this.temper}.`
     const when = scene.hurt ? 'hurt' : outdoors && scene.weather !== 'clear' ? scene.weather : scene.hour === 'night' ? 'night' : null
     if (scene.overheard) this.them(M.OVERHEARD[scene.overheard], `OVERHEARD.${scene.overheard}`, 'You were listening in.')
-    else if (me.verse && me.verse.day < this.mem.day && me.regard >= 0) { this.them(M.VERSE, 'VERSE', 'You gave him this line on another day.', { verse: me.verse.text }); me.verse = null }
+    else if (me.verse && !me.verse.told && me.verse.day < this.mem.day && me.regard >= 0) { this.them(M.VERSE, 'VERSE', 'You gave them this line on another day.', { verse: me.verse.text }); me.verse.told = true }
+    else if (this.heardVerse() !== null && me.regard >= 0) { const v = this.heardVerse(); this.them(M.HEARD, 'HEARD', 'You gave the skald this line on another day.', { verse: v.text }); v.heard.push(scene.who) }
     else if (when && b !== 'cold' && this.chance(when === 'hurt' ? 0.8 : 0.4)) this.them(M.GREET_WHEN[when], `GREET_WHEN.${when}`, `${about} Said because of: ${when}.`)
     else this.them(M.GREET[b], `GREET.${b}`, about)
     this.floor()
+  }
+
+  /** The verse the skald here has made of you, if this neighbour may greet you with it, else null. */
+  heardVerse() {
+    const skald = this.cast.who('skald'), v = skald === null || skald === this.who ? null : this.mem.people[skald]?.verse
+    return v && v.day < this.mem.day && v.heard.length < HEARERS && !v.heard.includes(this.who) ? v : null
   }
 
   // --- their topic, and what you say to it ---
@@ -259,9 +302,11 @@ export class Talk {
   raise(id, lead, more = {}) {
     this.lead = { id, lead }
     if (LEADS[id]) this.me.leads.push(id)
+    else if (ERRANDS[id]) this.me.leads.push(this.errand.key)
     Object.assign(this.more, lead.with?.(this.ctx))
     if (this.scene.start === 'them' && id !== 'caught') this.stage(`${this.p.name} comes up to you.`)
-    const said = this.them(lead.say, `${id}.say`, `${lead.title}. In the game: ${lead.real.file}, ${lead.real.what}.${lead.real.build ? ` Needs building: ${lead.real.build}.` : ''}`, more)
+    const said = this.them(lead.say, `${id}.say`, `${lead.title}. In the game: ${lead.real.file}, ${lead.real.what}.${lead.real.build ? ` Needs building: ${lead.real.build}.` : ''}${lead.earns ? ` ${this.move(lead.earns, 'You earned this.')}` : ''}`, more)
+    if (ERRANDS[id]) this.did(`${id}.say`)
     this.show(this.replies(lead, said).map((r) => ({ id: r.id, text: this.mine(r.say), hint: this.hint(r.land), run: () => this.reply(r, id, more) })))
   }
 
@@ -281,11 +326,13 @@ export class Talk {
 
   reply(r, path, more = {}) {
     this.you(this.mine(r.say ?? r.ask), `${path}.${r.id}`)
+    this.did(`${path}.${r.id}`)
+    if (r.settles) this.asked.add('errand')
     const l = land(r.land, this.temper)
     // An answer to being told off, or an apology made in words of the book.
     if (r.sorry === true) return this.lateSorry(l)
     this.queue.unshift(...(l < 0 ? [] : (r.then ?? []).filter((id) => !this.asked.has(id)).map((id) => ({ id, ...this.lead.lead.follow[id] }))))
-    if (r.verse && l >= 0) this.me.verse = { text: r.verse, day: this.mem.day }
+    if (r.verse && l >= 0) this.me.verse = { text: r.verse, day: this.mem.day, told: false, heard: [] }
     if (l < 0) return this.insult(r, path, more)
     if (l > 0) this.please(r, path, more)
     else this.them(r.flat, `${path}.${r.id}.flat`, `Neither pleases nor insults someone ${this.temper}.`, more)
@@ -358,21 +405,30 @@ export class Talk {
   }
 
   floor() {
-    const { me, mem } = this
+    const { me, errand } = this
     const open = (f, i, a) => !this.asked.has(f.id) && a.findIndex((x) => x.id === f.id) === i
     const back = { id: 'bye', text: 'Goodbye.', run: () => this.goodbye() }
     const shop = WARES[this.role] && this.counter ? [{ id: 'shop', text: 'What do you sell?', run: () => { this.you('What do you sell?'); this.shop() } }] : []
-    const give = mem.carry.length ? [{ id: 'give', text: this.shopOnly ? 'I have something to sell.' : 'I have something for you...', run: () => this.giveMenu() }] : []
+    const give = this.bag.items().length ? [{ id: 'give', text: this.shopOnly ? 'I have something to sell.' : 'I have something for you...', run: () => this.giveMenu() }] : []
     if (this.shopOnly) return this.show([...shop, ...give, back])
     const sorry = me.regard < 0 && !this.asked.has('apology') && me.grudges.length ? [{ id: 'apology', text: 'I owe you an apology.', run: () => this.showSorry() }] : []
     const menus = [{ id: 'where', text: 'Where is...', run: () => this.whereMenu() }, { id: 'about', text: 'Tell me about...', run: () => this.aboutMenu() }]
-    const room = Math.min(2, MAX_CHOICES - 1 - menus.length - shop.length - give.length - sorry.length)
+    const word = errand?.lead.ask && !this.asked.has('errand') && (errand.id !== 'askword' || me.regard >= 0) ? [{ id: 'errand', text: this.mine(errand.lead.ask), run: () => this.takeUp() }] : []
+    const room = Math.min(2 - word.length, MAX_CHOICES - 1 - word.length - menus.length - shop.length - give.length - sorry.length)
     // Small talk fills what the follow-ups leave, one that would please them first in line, so you can always choose to be nice.
     const queue = this.queue.filter(open).filter((f) => this.fits(f)).slice(0, room), small = this.shuffle(smallFor(this.cast, this.who).filter((f) => (!f.when || f.when(this.ctx)) && this.fits(f)).filter(open))
     small.sort((a, b) => (land(b.land, this.temper) > 0) - (land(a.land, this.temper) > 0))
     const follow = [...queue, ...this.shuffle(small.slice(0, room - queue.length))]
       .map((f) => ({ id: `ask-${f.id}`, text: this.mine(f.ask), hint: f.land && this.hint(f.land), run: () => this.followUp(f) }))
-    this.show([...shop, ...follow, ...menus, ...give, ...sorry, back])
+    this.show([...shop, ...word, ...follow, ...menus, ...give, ...sorry, back])
+  }
+
+  /** The errand brought up by you: a message you have for them, or one you'd said you wouldn't take. */
+  takeUp() {
+    const { id, lead } = this.errand
+    if (id === 'askword') { this.lead = this.errand; return this.reply(lead.replies.find((r) => r.id === 'yes'), id) }
+    this.you(this.mine(lead.ask), `${id}.ask`)
+    this.raise(id, lead)
   }
 
   followUp(f) {
@@ -430,14 +486,33 @@ export class Talk {
 
   whereMenu() {
     const places = ['smithy', 'potions', 'inn', 'farm', 'cave', 'castle', 'next'].filter((id) => this.cast.places[id] && id !== this.hereId)
-    const people = this.known('@').filter((id) => id !== this.who)
+    const people = this.known('@').filter((id) => id !== this.who), rooms = this.guide === null ? [] : this.guide.places
     this.list([
+      ...(this.guide === null ? [] : [{ id: 'room-here', text: 'Where are we now?', run: () => this.whereHere() }]),
+      ...rooms.map((r) => ({ id: `room-${r.id}`, text: `${cap(r.name)}?`, run: () => this.whereRoom(r) })),
       ...people.map((id) => ({ id: `who-${id}`, text: `${this.cast.person(id).name}?`, run: () => this.wherePerson(id) })),
       ...places.map((id) => ({ id: `place-${id}`, text: `${cap(this.cast.places[id].name)}?`, run: () => this.wherePlace(id) })),
     ].filter((o) => !this.asked.has(o.id)))
   }
   /** Whom of this cast you have heard of (`kind` '@'), or whose foxes ('fox@'), newest first. */
   known(kind) { return this.mem.knows.filter((k) => k.startsWith(kind) && this.cast.people[k.slice(kind.length)]).map((k) => k.slice(kind.length)).reverse() }
+  /** What they can tell you of the way about their castle, or null in a town. */
+  get guide() { return this.cast.guide === null ? null : this.cast.guide(this.who, this.scene.world.wards) }
+  whereHere() {
+    this.asked.add('room-here')
+    this.you('Where are we now?', 'where.here')
+    if (this.refuses()) return
+    this.them(M.WHERE.room, 'WHERE.room', 'The room they stand in.', { room: this.guide.here })
+    this.answered()
+  }
+  whereRoom({ id, name, way, ward }) {
+    this.asked.add(`room-${id}`)
+    this.you(`How do I get to ${name}?`, `where.${id}`)
+    if (this.refuses()) return
+    const kind = way === null ? 'inside' : way === 'near' ? 'near' : way === 'shut' ? 'shut' : 'route'
+    this.them(M.WHERE[kind], `WHERE.${kind}`, ward === null ? "Walked out over the castle's real rooms and stairs." : 'A shut ward really bars the way.', { What: cap(name), ...(way && { way, Way: cap(way) }), ...(ward && { ward }) })
+    this.answered()
+  }
   wherePlace(id) {
     const { name, look } = this.cast.places[id], { text } = this.cast.way(this.from, this.cast.places[id])
     this.asked.add(`place-${id}`)
@@ -455,7 +530,10 @@ export class Talk {
     const more = { 'role:who': id, Who: name }, at = lost ? null : cast.locate(id, this.scene.hour)
     if (lost) this.them(this.who === cast.parent ? M.WHERE.lost.parent : M.WHERE.lost.any, `WHERE.lost.${this.who === cast.parent ? 'parent' : 'any'}`, `${cap(p.he)} is really gone, and really there.`, more)
     else if (at === null) this.them(M.WHERE.road, 'WHERE.road', `${name} is not in town.`, more)
-    else if ((at.id !== null && at.id === this.hereId) || Math.hypot(at.x - this.from.x, at.z - this.from.z) < 12) this.them(M.WHERE.here, 'WHERE.here', `${name} is here at this hour.`, more)
+    else if (this.guide !== null) {
+      const room = this.guide.people[id]
+      this.them(room === null ? M.WHERE.here : M.WHERE.post, room === null ? 'WHERE.here' : 'WHERE.post', `Where ${name} is posted.`, { ...more, ...(room && { room }) })
+    } else if ((at.id !== null && at.id === this.hereId) || Math.hypot(at.x - this.from.x, at.z - this.from.z) < 12) this.them(M.WHERE.here, 'WHERE.here', `${name} is here at this hour.`, more)
     else {
       const { text } = cast.way(this.from, at), way = { way: text, Way: cap(text) }
       if (at.id === null) this.them(M.WHERE.out, 'WHERE.out', `Where ${name} really is.`, { ...more, ...way })
@@ -519,12 +597,11 @@ export class Talk {
   // --- I have something for you... ---
 
   giveMenu() {
-    const { carry } = this.mem
+    const carry = this.bag.items()
     const buys = (i) => ITEMS[i].buyers?.includes(this.role)
     const items = [...new Set(carry)].filter((i) => !this.shopOnly || buys(i))
     this.list(items.map((i) => ({ id: `give-${i}`, text: cap(ITEMS[i].name) + (carry.filter((x) => x === i).length > 1 ? ` (you have ${carry.filter((x) => x === i).length})` : ''), run: () => this.hand(i) })))
   }
-  drop(i) { this.mem.carry.splice(this.mem.carry.indexOf(i), 1) }
   hand(i) {
     const it = ITEMS[i]
     this.stage(`You hold out ${it.name}.`)
@@ -535,17 +612,22 @@ export class Talk {
     else this.them(DEAL.later, 'DEAL.later', 'Buys only in their own shop.', price)
     const say = (k, run) => ({ id: k, text: DEAL.replies[k], run: () => { this.you(DEAL.replies[k], `DEAL.${k}`); run() } })
     this.show([
-      ...(inShop ? [say('deal', () => { this.drop(i); this.mem.coins += it.price; this.them(DEAL.done, 'DEAL.done', `You have ${this.mem.coins} coins.`); this.floor() })] : []),
+      ...(inShop ? [say('deal', () => { this.hands({ [i]: 1 }, { coin: it.price }); this.them(DEAL.done, 'DEAL.done', `You have ${this.bag.coins} coins.`); this.floor() })] : []),
       ...(this.shopOnly ? [] : [say('gift', () => this.gift(i))]),
       say('no', () => { this.them(DEAL.no, 'DEAL.no', 'No hard feelings.'); this.floor() }),
     ])
+  }
+  /** Hands over what they were just shown to have. */
+  hands(take, give = {}) {
+    const why = this.bag.trade(take, give)
+    if (why) throw new Error(`dialogue: ${why} of ${JSON.stringify(take)}, which was just held out`)
   }
   gift(i) {
     const { worth } = ITEMS[i], { me } = this
     const things = GIFT.things[i]
     const role = things?.[this.role]
     const welcome = worth === 'odd' ? (i === 'spider' ? Boolean(things[this.temper]) : Boolean(role)) : true
-    this.drop(i)
+    this.hands({ [i]: 1 })
     const by = !welcome ? 0 : worth === 'rare' ? REGARD.rare : REGARD.common
     const again = this.gifts > 0
     const cold = me.regard < 0
@@ -563,7 +645,7 @@ export class Talk {
 
   shop() {
     const rude = this.me.regard < 0
-    this.them(rude ? SHOP_SAY.offerRude : SHOP_SAY.offer, rude ? 'SHOP.offerRude' : 'SHOP.offer', `You have ${this.mem.coins} coins. They serve you whatever they think of you.`)
+    this.them(rude ? SHOP_SAY.offerRude : SHOP_SAY.offer, rude ? 'SHOP.offerRude' : 'SHOP.offer', `You have ${this.bag.coins} coins. They serve you whatever they think of you.`)
     this.show([
       ...WARES[this.role].map((w) => ({ id: `buy-${w.id}`, text: w.ask, run: () => this.price(w, rude) })),
       { id: 'nothing', text: 'Nothing today.', run: () => { this.you('Nothing today.'); this.them(SHOP_SAY.nothing, 'SHOP.nothing'); this.floor() } },
@@ -581,17 +663,12 @@ export class Talk {
     ])
   }
   buy(w, rude) {
-    const { mem } = this
-    const has = (i) => mem.carry.filter((x) => x === i).length
     this.you("I'll take it.", `buy.${w.id}`)
-    if (mem.coins < w.coins || has('bogiron') < (w.bogiron ?? 0) || has('firestone') < (w.firestone ?? 0)) this.them(SHOP_SAY.short, 'SHOP.short', `You have ${mem.coins} coins, ${has('bogiron')} bog iron, ${has('firestone')} firestone.`, { price: priceOf(w) })
-    else {
-      mem.coins -= w.coins
-      for (let k = 0; k < (w.bogiron ?? 0); k++) this.drop('bogiron')
-      for (let k = 0; k < (w.firestone ?? 0); k++) this.drop('firestone')
-      if (w.gives) mem.carry.push(w.gives)
-      this.them(rude ? SHOP_SAY.soldRude : SHOP_SAY.sold, rude ? 'SHOP.soldRude' : 'SHOP.sold', `You have ${mem.coins} coins.`)
-    }
+    const take = { coin: w.coins, ...(w.bogiron && { bogiron: w.bogiron }), ...(w.firestone && { firestone: w.firestone }) }
+    const why = this.bag.trade(take, { [w.id]: 1 }), note = `You have ${this.bag.coins} coins.`
+    if (why === 'short') this.them(SHOP_SAY.short, 'SHOP.short', note, { price: priceOf(w) })
+    else if (why === 'full') this.them(SHOP_SAY.full, 'SHOP.full', note)
+    else this.them(rude ? SHOP_SAY.soldRude : SHOP_SAY.sold, rude ? 'SHOP.soldRude' : 'SHOP.sold', note)
     this.floor()
   }
 }

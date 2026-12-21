@@ -44,14 +44,18 @@ export function headJoints(json, whole, map) {
  * `whole` (shipSkinned's tier-0 arrays) re-laid onto the head atlas, the atlas as a PNG, and a line for the log.
  * A creature picked from a sealed remesh is baked from its dense source; any other is resampled from the colour
  * map in `file`, the rig GLB `json` was read from. A rig that cut its tier and moved it names the cut one as the map's `tier`. `meta` is the creature's roster entry.
+ * `far`, the arrays of the ready-made far tier the rig map names (`far: { rig, tier }`), is laid on the same map and comes back as `far`.
  */
-export function headAtlas(id, file, json, whole, map, texPx, meta) {
+export function headAtlas(id, file, json, whole, map, texPx, meta, far = null) {
   const override = meta.headAtlas ?? {}
   const head = override.joints ?? headJoints(json, whole, map)
   const args = ['--glb', file, '--head', head.join(','), '--px', String(texPx)]
   if (override.maxY !== undefined) args.push('--max-y', String(override.maxY))
+  if (override.k !== undefined) args.push('--k', String(override.k))
   const dense = denseSource(id)
   if (dense) args.push('--dense', dense.dense, '--tier', map.tier ? path.join(workDir(id), map.tier) : dense.tier)
+  if (far && !dense) throw new Error(`${id}: a ready-made far tier is baked from the dense source, and this pick has none`)
+  if (far) args.push('--far', path.join(workDir(id), map.far.rig), '--far-tier', path.join(workDir(id), map.far.tier))
 
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'head-atlas-'))
   try {
@@ -62,22 +66,31 @@ export function headAtlas(id, file, json, whole, map, texPx, meta) {
       throw new Error(`${id}: head-atlas.py failed\n${e.stderr?.toString() ?? e.message}`)
     }
     const { vmap, uv, index, stats } = JSON.parse(fs.readFileSync(`${out}.json`, 'utf8'))
-    for (let t = 0; t < index.length; t++) {
-      if (vmap[index[t]] !== whole.indices[t]) throw new Error(`${id}: the head atlas lost corner ${t} -- head-atlas.py reordered the mesh`)
-    }
-    const pick = (arr, k) => {
-      const o = new arr.constructor(vmap.length * k)
-      vmap.forEach((v, n) => { for (let j = 0; j < k; j++) o[n * k + j] = arr[v * k + j] })
-      return o
+    /** `src`'s triangles, which start at corner `first` and vertex `base` of the atlas mesh, in their new layout. */
+    const relaid = (src, first, base) => {
+      const own = [], renumber = new Map()
+      const indices = src.indices.map((was, t) => {
+        const n = index[first + t]
+        if (vmap[n] - base !== was) throw new Error(`${id}: the head atlas lost corner ${first + t} -- head-atlas.py reordered the mesh`)
+        if (!renumber.has(n)) { renumber.set(n, own.length); own.push(n) }
+        return renumber.get(n)
+      })
+      const pick = (arr, k) => {
+        const o = new arr.constructor(own.length * k)
+        own.forEach((n, i) => { for (let j = 0; j < k; j++) o[i * k + j] = arr[(vmap[n] - base) * k + j] })
+        return o
+      }
+      return {
+        positions: pick(src.positions, 3), normals: pick(src.normals, 3), uvs: Float32Array.from(own.flatMap((n) => [uv[n * 2], uv[n * 2 + 1]])),
+        indices: Uint32Array.from(indices), joints: pick(src.joints, 4), weights: pick(src.weights, 4),
+      }
     }
     return {
-      mesh: {
-        positions: pick(whole.positions, 3), normals: pick(whole.normals, 3), uvs: Float32Array.from(uv),
-        indices: Uint32Array.from(index), joints: pick(whole.joints, 4), weights: pick(whole.weights, 4),
-      },
+      mesh: relaid(whole, 0, 0),
+      far: far && relaid(far, whole.indices.length, whole.positions.length / 3),
       image: dense && !stats.kept && meta.paletteSnap ? snapPng(`${out}.png`, meta.paletteSnap) : fs.readFileSync(`${out}.png`),
       line: `head ${head.join('+')} x${stats.k}${stats.kept ? ', under the floor: layout kept' : dense ? ' baked' : ''}: ${(stats.headSurface * 100).toFixed(1)}% of the surface takes ${(stats.headUv * 100).toFixed(0)}% of the map,`
-        + ` head ${stats.head[0]}->${stats.head[1]} body ${stats.body[0]}->${stats.body[1]} texels/unit`,
+        + ` head ${stats.head[0]}->${stats.head[1]} body ${stats.body[0]}->${stats.body[1]}${far ? ` far ${stats.far}` : ''} texels/unit`,
     }
   } finally {
     fs.rmSync(dir, { recursive: true, force: true })

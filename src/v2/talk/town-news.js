@@ -1,4 +1,4 @@
-// A town's gossip (_notes/conversation-and-quests.md §Gossip): a few happenings among its real folk, rolled from the seed, each
+// A town's gossip (_notes/conversation-and-quests.md): a few happenings among its real folk, rolled from the seed, each
 // told its own way by every teller (gossip.js), whose ties to those it is about pick the side they take. The first, which all
 // know, gives away somewhere near: the next town, the dragon roost or the town's hideout, by its true direction. Most of the
 // rest are true hints at how things work, wrapped in a story. Three-free.

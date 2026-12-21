@@ -6,15 +6,15 @@
 export const LEADS = {
   fox: {
     title: 'The fox at the fence',
-    who: ['farmer', 'shepherd'], where: ['street', 'work', 'inn'], when: (c) => c.cast.foxes[c.who] !== undefined,
+    who: ['farmer', 'shepherd'], where: ['street', 'work', 'inn'], when: (c) => c.cast.foxes[c.who] !== undefined && (c.hour === 'morning' || c.hour === 'day'),
     real: { file: 'src/v2/render/wildlife.js', what: "a fox at every farm's fence each evening, that takes a fish from your hand" },
     with: (c) => { const f = c.cast.foxes[c.who]; return { fox: f.name, mark: f.mark, markSmall: f.small, markRight: f.mark, markWrong: f.wrong } },
     say: {
       any: [
         "There's a fox that sits by my fence every evening. {mark}, terribly good manners. I call him {fox}. Have you seen him?",
-        "You've come in off the hills. Did you pass a fox? {mark}. He's called {fox}, and he's late for his supper.",
+        "You've come in off the hills. Did you pass a fox? {mark}. He's called {fox}, and his supper is all ready for him.",
       ],
-      gruff: ["Fox. {mark}. Comes to my fence of an evening. Hasn't come yet. Seen him?"],
+      gruff: ["Fox. {mark}. Comes to my fence of an evening. Goes who knows where by day. Seen him?"],
       proud: ["I am looking for a fox. {mark}. I've spent all autumn teaching him manners, and I won't have it wasted. Have you seen him?"],
       jolly: ["You haven't seen a gentleman in a fur coat? {mark}, sits by my fence? He's a fox. I should have started with that."],
       shy: ["Um, sorry. This is silly. There's a fox who visits me. {mark}. You haven't... seen him, have you?"],
@@ -44,12 +44,12 @@ export const LEADS = {
 
   pumpkin: {
     title: 'A face in the pumpkin patch',
-    who: ['farmer', 'shepherd'], where: ['street', 'work', 'inn'],
-    real: { file: 'src/v2/render/pumpkins.js', what: "pumpkins in every town field, carved with the smith's knife", build: 'one carved pumpkin left in the field when nobody has carved any' },
+    who: ['farmer', 'shepherd'], where: ['street', 'work', 'inn'], when: (c) => c.world.carved,
+    real: { file: 'src/v2/render/pumpkins.js', what: "a pumpkin somebody carved with the smith's knife and left lying in the town" },
     say: {
-      any: ["Somebody has carved a face into one of my pumpkins. I wouldn't mind, but it looks like me.", "One of my pumpkins has a face this morning. A big, toothy one. That wasn't you, was it?"],
+      any: ["Somebody has carved a face into one of my pumpkins. I wouldn't mind, but it looks like me.", "One of my pumpkins has a face. It hadn't when I grew it. That wasn't you, was it?"],
       gruff: ["Someone's cut a face in my pumpkin. Was it you?"],
-      proud: ["Someone has carved a face into my best pumpkin. Badly. One eye is higher than the other. Do you know who did it?"],
+      proud: ["Someone has carved a face into my best pumpkin. I could have done it better with a spoon. Do you know who did it?"],
       jolly: ["One of my pumpkins grew a face! It's grinning at me. I grinned back. I don't know how to stop."],
     },
     replies: [
@@ -166,7 +166,7 @@ export const LEADS = {
   saga: {
     title: 'A saga about you',
     who: ['skald'], where: null,
-    real: { file: 'src/v2/dialogue/talk.js', what: 'the skald repeats what you told him the next time you meet', build: 'other people in town having heard the verse' },
+    real: { file: 'src/v2/dialogue/talk.js', what: 'the skald repeats what you told him the next day, and some of the town have heard it' },
     say: {
       any: ["I need one true thing about you. I'm making a verse, and at the moment you're only 'a stranger with muddy boots'.", "Quick, tell me something you've done. I've a verse with a hole in it exactly your size."],
       gruff: ["I make verses. I need a fact about you. One. Go."],
@@ -687,7 +687,7 @@ export const LEADS = {
   view: {
     title: 'Up for the view',
     who: ['rover', 'lore', 'yard'], where: ['castle'],
-    real: { file: 'src/v2/talk/castle.js', what: "the lookout at the top of every castle, with the best view of the country round it" },
+    real: { file: 'src/v2/castles/layout.js', what: "the lookout at the top of every castle, with the best view of the country round it" },
     say: {
       any: ["Have you been up to the top yet? You can see {next} from there, on a clear day.", "There's a lookout, right at the top. I always tell people. Nobody ever goes. They look at the stairs, and they remember something."],
       gruff: ["Go up to the top. Look out. It's worth it."],

@@ -6,7 +6,6 @@ import { baubleDeal } from './yule.js'
 
 export const GEMS = ['jade', 'ruby', 'sapphire', 'diamond']
 export const ORES = ['bog-iron', 'lodestone', 'firestone', 'rimesilver']
-export const LARGE = new Set([...ORES, 'egg', 'pickaxe', 'sword', 'shield', 'knife', 'flare-charges'])
 
 // Coins a human pays for one. Rimesilver and eggs have no table price (a rare ore, a thief's prize): these are set here.
 export const PRICE = { 'bog-iron': 5, lodestone: 25, firestone: 30, jade: 40, ruby: 60, sapphire: 75, diamond: 100, rimesilver: 200, egg: 150 }
@@ -100,10 +99,8 @@ export const dealPath = (d) => (d.id.startsWith('stolen:') ? ['Buy', count(...Ob
  * `{ short: [{ kind, have, need }], full: boolean }`. A pack that disagrees with its own counts throws.
  */
 export function swap(pack, take, give) {
-  const freed = Object.entries(take).filter(([k]) => LARGE.has(k)).reduce((s, [, n]) => s + n, 0)
-  const got = Object.entries(give).filter(([k]) => LARGE.has(k)).reduce((s, [, n]) => s + n, 0)
   const short = Object.entries(take).filter(([k, n]) => pack.count(k) < n).map(([k, n]) => ({ kind: k, have: pack.count(k), need: n }))
-  const full = pack.freeLarge() + freed < got
+  const full = !pack.fits(take, give)
   if (short.length > 0 || full) return { short, full }
   const done = []
   const undo = () => { for (const [k, n] of done.reverse()) if (!pack.add(k, n)) throw new Error(`trade: could not restore ${n} ${k}`) }
@@ -125,7 +122,7 @@ export function swap(pack, take, give) {
 
 const MISSING = (m) => {
   const parts = m.short.map((s) => `${count(s.kind, s.need)} (you have ${s.have})`)
-  if (m.full) parts.push('a free large slot')
+  if (m.full) parts.push('room in your pack')
   return list(parts)
 }
 

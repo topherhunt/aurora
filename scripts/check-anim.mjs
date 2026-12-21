@@ -51,7 +51,7 @@ import { readGlb, writeGlb } from '../tools/creatures/apply-rig-edit.mjs'
 import { bakeClip, readClip } from '../tools/creatures/anim/bake.mjs'
 import { bend, diagnose, footAt, limbSetup, poser, solveClip, solveLimb } from '../tools/creatures/anim/gait.mjs'
 import { poseClip } from '../tools/creatures/anim/pose.mjs'
-import { buildClip, clipNames, planOf, plans, readSpec } from '../tools/creatures/anim/build.mjs'
+import { buildClip, clipNames, joinClip, planOf, plans, readSpec } from '../tools/creatures/anim/build.mjs'
 import { loadSkeleton, dot, len, sub } from '../tools/creatures/anim/skeleton.mjs'
 import { buildRigMap, readRigMap, workDir } from '../tools/creatures/anim/rig-map.mjs'
 
@@ -182,6 +182,21 @@ const INSECT_MAP = {
 // And as a flightless bird: the wyvern without its arms.
 const BIRD_MAP = { ...WYVERN_MAP, arms: [] }
 
+// A dragon stands on all four, and its clips name a longer neck and a tail root. Its wings carry shapes (anim/wing.mjs): turns enough to tell apart.
+const DRAGON_JOINTS = { ...JOINTS, Neck1: [0, 0.67, 0.34], Neck2: [0, 0.68, 0.37], Tail: [0, 0.59, -0.03] }
+const DRAGON_CHILDREN = { ...CHILDREN, Back: CHILDREN.Back.map((n) => (n === 'Tail1' ? 'Tail' : n)), Tail: ['Tail1'], Neck: ['Neck1'], Neck1: ['Neck2'], Neck2: ['Head'] }
+const DRAGON_MAP = {
+  ...MAP,
+  plan: 'dragon',
+  head: ['Neck', 'Neck1', 'Neck2', 'Head'],
+  tail: ['Tail', ...MAP.tail],
+  wings: WYVERN_MAP.wings.map((w) => ({
+    ...w,
+    joints: w.chain,
+    shapes: Object.fromEntries([['fly', 0], ['flex', 0.5], ['fold', 1.2]].map(([shape, a]) => [shape, w.chain.map(() => [0, w.side * Math.sin(a / 2), 0, Math.cos(a / 2)])])),
+  })),
+}
+
 // A biped is not a reading of that skeleton: it has toes, a pelvis both legs
 // share, and arms that hang off the chest through a clavicle. So it gets its
 // own, +Z forward again, with a small forward crease at each knee and elbow so
@@ -231,7 +246,7 @@ const HUMAN_MAP = {
   ],
 }
 
-const FIXTURES = { quadruped: MAP, lizard: MAP, rumpus: MAP, lithian: MAP, wyvern: WYVERN_MAP, spider: SPIDER_MAP, insect: INSECT_MAP, human: HUMAN_MAP, bird: BIRD_MAP }
+const FIXTURES = { quadruped: MAP, lizard: MAP, rumpus: MAP, lithian: MAP, wyvern: WYVERN_MAP, spider: SPIDER_MAP, insect: INSECT_MAP, human: HUMAN_MAP, bird: BIRD_MAP, dragon: DRAGON_MAP }
 
 /** The handle groups a pose key may name -- and so the ones `scale` may dial. */
 const GROUPS = new Set(['root', 'spine', 'head', 'tail', 'wings', 'arms', 'legs', 'joints'])
@@ -302,8 +317,9 @@ function writeFixture(name, joints, children) {
 
 const FIXTURE = writeFixture('fixture', JOINTS, CHILDREN)
 const HUMAN_FIXTURE = writeFixture('human', HUMAN_JOINTS, HUMAN_CHILDREN)
+const DRAGON_FIXTURE = writeFixture('dragon', DRAGON_JOINTS, DRAGON_CHILDREN)
 /** The skeleton a plan's specs are solved on. */
-const SKELETON_OF = { human: HUMAN_FIXTURE }
+const SKELETON_OF = { human: HUMAN_FIXTURE, dragon: DRAGON_FIXTURE }
 const skeletonOf = (plan) => SKELETON_OF[plan] ?? FIXTURE
 const skel = loadSkeleton(FIXTURE)
 const byName = new Map(skel.joints.map((j) => [skel.name(j), j]))
@@ -730,6 +746,27 @@ for (const plan of plans()) {
     check(samePose(spec.keys.at(-1).pose, next.keys[0].pose),
       `${plan}/${name} hands off to ${plan}/${spec.chainsTo} at the same pose`,
       `${stable(spec.keys.at(-1).pose)} then ${stable(next.keys[0].pose)}`)
+  }
+
+  // `joins` is the same contract for clips cut together with no crossfade: the frame at the seam is the named clip's opening one.
+  for (const name of names) {
+    const spec = readSpec(name, plan)
+    if (!spec.joins) continue
+    const file = skeletonOf(plan)
+    const solve = (s) => (s.kind === 'pose' ? poseClip(file, map, s) : solveClip(file, map, s))
+    const solved = solve(spec)
+    joinClip(solved, file, map, spec.joins)
+    for (const end of ['start', 'end']) {
+      const to = spec.joins[end]
+      if (!to) continue
+      if (!names.includes(to)) { check(false, `${plan}/${name} joins a clip that exists`, to); continue }
+      const next = solve(readSpec(to, plan))
+      const at = end === 'start' ? 0 : solved.times.length - 1
+      let gap = 0
+      for (const [j, q] of solved.tracks) gap = Math.max(gap, 1 - Math.abs([0, 1, 2, 3].reduce((sum, k) => sum + q[at * 4 + k] * next.tracks.get(j)[k], 0)))
+      for (let k = 0; k < 3; k++) gap = Math.max(gap, Math.abs(solved.rootTranslations[at * 3 + k] - next.rootTranslations[k]))
+      check(gap < 1e-6, `${plan}/${name} ${end === 'start' ? 'starts from' : 'ends on'} ${plan}/${to}'s opening pose`, `off by ${gap.toExponential(1)}`)
+    }
   }
 }
 

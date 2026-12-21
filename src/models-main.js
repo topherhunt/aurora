@@ -242,7 +242,7 @@ async function origBody(m) {
 
 // --- the far card: photographed by the game's own bake (critters.js), as the game's layer photographs this model -----------------------
 
-const CARD_VIEWS = { heading: SPUN_VIEWS, spun: SPUN_VIEWS, fixed: SPUN_VIEWS, top: ['top'], 'side+top': ['side', 'top'], axial: AXIS_VIEWS }
+const CARD_VIEWS = { heading: SPUN_VIEWS, spun: SPUN_VIEWS, fixed: SPUN_VIEWS, top: ['top'], axial: AXIS_VIEWS }
 
 async function cardBody(m) {
   const gltf = await loadGlb(m.glb, m.layers)

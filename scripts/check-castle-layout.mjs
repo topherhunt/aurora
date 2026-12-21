@@ -24,7 +24,7 @@ import { dungeonPlan } from '../src/v2/castles/dungeon.js'
 import { dungeonGeometry } from '../src/v2/castles/dungeon-mesh.js'
 import { courtProps, dungeonProps, roofFrame, roofProps, roomPlan, roomProps } from '../src/v2/castles/furnish.js'
 import { courtGlow, GLOW } from '../src/v2/castles/glow.js'
-import { FOLK_CHAT, FOLK_SAYS, folkMoment, insideCast, maidSays, outsideCast } from '../src/v2/render/castle-folk.js'
+import { FOLK_SAYS, folkMoment, insideCast, maidSays, outsideCast } from '../src/v2/render/castle-folk.js'
 import { fits } from '../src/v2/talk/caption.js'
 
 let failures = 0
@@ -551,11 +551,6 @@ for (const l of good) {
   if (!inside.some((p) => p.who === 'maid') || ![true, false].every((h) => fits(maidSays(l, h, false)))) noMaid.push(l.seed)
   for (const p of [...inside, ...outside]) {
     if (FOLK_SAYS[p.who] === undefined || FOLK_SAYS[p.who].flat().some((m) => !(m in voiced) || voiced[m].length === 0)) unvoiced.add(p.who)
-    if (FOLK_CHAT[p.who] === undefined) { unvoiced.add(`${p.who} chat`); continue }
-    for (const step of FOLK_CHAT[p.who].flat()) {
-      const [m, ids] = step.split(': '), have = new Set((voiced[m] ?? []).map((l) => l.slice(0, l.indexOf('.'))))
-      if (have.size === 0 || (ids !== undefined && ids.split(' ').some((id) => !have.has(id)))) unvoiced.add(`${p.who} ${step}`)
-    }
   }
   for (const p of inside) {
     const n = interiorSpans(it, p.x, p.z, p.y + 0.5)

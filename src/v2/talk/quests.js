@@ -18,24 +18,24 @@ export const QUESTS = {
   message: 0.6,
 }
 
-// Each message with its near-misses: the first is what was said, the rest what a careless memory makes of it.
+// Each message with its near-misses: the first is what was said, the rest what a careless memory makes of it. Private words between two people: none may claim a thing or event she could go and look for (design/51-dialogue.md).
 export const MESSAGES = [
   ['The debt is forgiven.', 'The debt is forgotten.', 'The debt is due.', 'The debt is doubled.'],
-  ['The wedding is on for midsummer.', 'The wedding is off.', 'The wedding is on for midwinter.', 'The wedding is moved to spring.'],
-  ['The boat is sold.', 'The boat is sunk.', 'The boat is yours.', 'The goat is sold.'],
+  ['I found your old knife.', 'I lost your old knife.', 'I want my old knife back.', 'I found an old knife.'],
+  ['Come and stay for Yule.', 'Come and stay after Yule.', "Don't come for Yule.", 'I came to stay for Yule.'],
   ['Come home before the snow.', 'Come home after the snow.', 'Stay put until the snow.', 'Come home before the thaw.'],
-  ['The north field is yours.', 'The north field is ours.', 'The south field is yours.', 'The north field is sold.'],
+  ['I still have your coat.', 'I still want your coat.', 'I sold your coat.', 'I still have your hat.'],
   ['The quarrel is over.', 'The quarrel is not over.', 'The quarrel is yours to end.', 'The quarrel has just begun.'],
-  ['The mare has foaled.', 'The mare has bolted.', 'The mare has died.', 'The cow has calved.'],
-  ['Bring the axe back by the full moon.', 'Keep the axe till the full moon.', 'Bring the axe back by the new moon.', 'Bring the saw back by the full moon.'],
+  ['You were right about the soup.', 'You were wrong about the soup.', 'You were right about the soap.', 'I was right about the soup.'],
+  ['Bring my axe back by the full moon.', 'Keep my axe until the full moon.', 'Bring my axe back by the new moon.', 'Bring my saw back by the full moon.'],
 ]
 const BONDS = ['an old friend', 'my cousin', 'my old partner', 'someone I owe']
 
 // A castle ghost's word for the last of its line in the town below, with its near-misses as MESSAGES.
 export const GHOST_WORDS = [
-  ['The ring is under the third stair.', 'The ring is under the third stone.', 'The ring is over the third stair.', 'The rope is under the third stair.'],
+  ['Be kinder than I was.', 'Be kinder than I am.', 'Be wiser than I was.', 'Be kind, as I was.'],
   ['I was never angry with you.', 'I was always angry with you.', 'I was never afraid of you.', 'I was never angry with him.'],
-  ['Plant the apple tree by the well.', 'Plant the pear tree by the well.', 'Fell the apple tree by the well.', 'Plant the apple tree by the wall.'],
+  ['Light a candle for me at Yule.', 'Light a candle for me after Yule.', 'Light no candle for me at Yule.', 'Light a fire for me at Yule.'],
   ['The old song ends on a high note.', 'The old song ends on a low note.', 'The old song starts on a high note.', 'The old song ends on a sad note.'],
 ]
 const GHOSTS = [
@@ -127,15 +127,17 @@ export function message(world, townIndex, epoch) {
   const rand = mulberry32(hash32(world.seed, SALT_MESSAGE, townIndex, epoch))
   if (rand() >= QUESTS.message) return null
   const givers = t.minds.filter((m) => m.cls !== 'child')
-  const near = world.nearestTown(t.town.x, t.town.z, townIndex)
-  const takers = near.minds.filter((m) => m.cls !== 'child')
-  if (givers.length === 0 || takers.length === 0) return null
+  if (givers.length === 0) return null
+  const giver = pick(rand, givers)
+  // Never to a namesake: "word for Esben", from Esben, reads as a mistake.
+  const takers = world.nearestTown(t.town.x, t.town.z, townIndex).minds.filter((m) => m.cls !== 'child' && m.name !== giver.name)
+  if (takers.length === 0) return null
   const choices = shuffled(rand)
   return {
     id: `msg:${t.town.id}:${epoch}`,
     kind: 'message',
     town: townIndex,
-    giver: pick(rand, givers).id,
+    giver: giver.id,
     ghost: null,
     to: pick(rand, takers).id,
     bond: pick(rand, BONDS),

@@ -10,7 +10,7 @@ import { Conversation } from '../src/v2/talk/speak.js'
 import { fits } from '../src/v2/talk/caption.js'
 import { LinePicker } from '../src/v2/talk/lines.js'
 import { HUMAN } from '../tools/voice/atoms.js'
-import { ITEMS } from '../src/v2/items.js'
+import { stubPack } from './lib/stub-pack.mjs'
 import { ADVICE, DRESS, REMARKS, STAGES, yuleState, treeStage, stagesNow, stageFor, knows, noIdea, remark, admiration, wreathGoal, baubleDeal } from '../src/v2/talk/yule.js'
 import { BOUGHS_PER_WREATH, VARIANTS, WREATH, canMake, doorFor, hangPlace, parseWreathId, variantFor, wreathData, wreathId } from '../src/v2/wreaths-door.js'
 import { HELP, chooseHelpers, helpersNeeded, placeAt } from '../src/v2/town-help.js'
@@ -31,24 +31,6 @@ const fakeKeeps = [{ site: 'k0', x: towns[0].x + 200, z: towns[0].z }]
 world.seatHideouts(hideouts(towns, fakeCaves, fakeKeeps))
 const EPOCH = 7
 const quests = questsFor(world, EPOCH)
-// A pack in the shape main.js's has: `have` counts by kind, `slots` the large slots in all. Like main.js's it throws on a
-// kind it cannot hold: the items, plus the roosts' eggs.
-const PACKABLE = new Set([...Object.keys(ITEMS), 'egg'])
-const LARGE_KINDS = new Set([...PACKABLE].filter((k) => k === 'egg' || !ITEMS[k].small))
-const stubPack = (have = {}, slots = 12) => {
-  const n = { ...have }
-  const known = (k) => { if (!PACKABLE.has(k)) throw new Error(`pack: no item ${k}`); return k }
-  for (const k of Object.keys(n)) known(k)
-  const used = () => Object.entries(n).filter(([k]) => LARGE_KINDS.has(k)).reduce((a, [, c]) => a + c, 0)
-  return {
-    n,
-    count: (k) => n[known(k)] ?? 0,
-    freeLarge: () => slots - used(),
-    held: () => null,
-    add(k, c = 1) { if (LARGE_KINDS.has(k) && slots - used() < c) return false; n[k] = (n[k] ?? 0) + c; return true },
-    remove(k, c = 1) { if ((n[k] ?? 0) < c) return false; n[k] -= c; return true },
-  }
-}
 
 // -- state -------------------------------------------------------------------------------------------------
 const base = { townTree: false, wreaths: 0, doors: 9, hasDeer: false, hasSleigh: false, hasFelled: false, hung: 0, baubles: 0, candles: 0, gems: 0 }

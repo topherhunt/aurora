@@ -9,16 +9,21 @@ export const ITEMS = {
   chanterelle: { name: 'a chanterelle', worth: 'odd' },
   spider: { name: 'a spider', worth: 'odd' },
   bogiron: { name: 'a lump of bog iron', worth: 'common', price: 5, buyers: ['smith', 'inn', 'skald', 'trapper', 'miner', 'thane', 'thief'] },
-  firestone: { name: 'a firestone', worth: 'common', price: 30, buyers: ['potion', 'inn', 'skald', 'trapper', 'miner', 'thane', 'thief'] },
+  firestone: { name: 'a firestone', worth: 'common', price: 30, buyers: ['smith', 'potion', 'inn', 'skald', 'trapper', 'miner', 'thane', 'thief'] },
   jade: { name: 'a piece of jade', worth: 'rare', price: 40, buyers: ['potion', 'inn', 'skald', 'trapper', 'miner', 'thane', 'thief'] },
   ruby: { name: 'a ruby', worth: 'rare', price: 60, buyers: ['potion', 'inn', 'skald', 'trapper', 'miner', 'thane', 'thief'] },
+  sapphire: { name: 'a sapphire', worth: 'rare', price: 75, buyers: ['potion', 'inn', 'skald', 'trapper', 'miner', 'thane', 'thief'] },
+  diamond: { name: 'a diamond', worth: 'rare', price: 100, buyers: ['potion', 'inn', 'skald', 'trapper', 'miner', 'thane', 'thief'] },
+  lodestone: { name: 'a lodestone', worth: 'common', price: 25, buyers: ['smith', 'inn', 'skald', 'trapper', 'miner', 'thane', 'thief'] },
+  rimesilver: { name: 'a lump of rimesilver', worth: 'rare', price: 200, buyers: ['smith', 'inn', 'skald', 'trapper', 'miner', 'thane', 'thief'] },
+  egg: { name: "a dragon's egg", worth: 'rare', price: 150, buyers: ['thief'] },
   knife: { name: 'a small knife', worth: 'rare' },
 }
 
 export const WARES = {
   smith: [
     { id: 'sword', ask: 'Do you have any swords?', coins: 100, bogiron: 3 }, { id: 'shield', ask: 'Do you have any shields?', coins: 100, bogiron: 3 },
-    { id: 'pickaxe', ask: 'Do you have any pickaxes?', coins: 50 }, { id: 'knife', ask: 'Do you have a small knife?', coins: 15, gives: 'knife' },
+    { id: 'pickaxe', ask: 'Do you have any pickaxes?', coins: 50 }, { id: 'knife', ask: 'Do you have a small knife?', coins: 15 },
   ],
   potion: [{ id: 'flares', ask: 'Do you have any flare charges?', coins: 40, firestone: 1 }],
 }
@@ -37,6 +42,7 @@ export const SHOP_SAY = {
   sold: { any: ["Done. Look after it.", "Yours. Mind your fingers."], gruff: ["Done."], jolly: ["Sold! To the one with the muddy knees!"], proud: ["A good choice. Treat it better than you treat your boots."] },
   soldRude: { any: ["There. Now go.", "Done. Don't thank me. I mean it."] },
   short: { any: ["You're short. It's {price}.", "That's not enough. It costs {price}."], kind: ["Oh, dear. You haven't quite got it. It's {price}."], jolly: ["It's {price}! And you've pockets full of nothing!"] },
+  full: { any: ["And where will you put it? Your bag is full. Make some room first.", "You can't carry it. Your bag is stuffed. Empty something out, then come back."] },
   nothing: { any: ["As you like.", "Another day, then."] },
 }
 

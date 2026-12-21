@@ -10,7 +10,7 @@
 
 import THREE from '../../three-instance.js'
 import { Puppet, cloneBones, lodFadeS, poseSphere } from './puppet.js'
-import { TIER_TINTS, tierTintOn } from './critters.js'
+import { HUE_FRAGMENT, TIER_TINTS, tierTintOn } from './critters.js'
 import { mulberry32 } from '../../sim/mathx.js'
 import { hash32, keyHash } from '../../sim/score.js'
 
@@ -340,7 +340,7 @@ function rowsAt(clip, time, out) {
 // patch and all. USE_SKINNING is never defined, so skinIndex and skinWeight
 // are declared here.
 // ---------------------------------------------------------------------------
-// aClip: first row, n, duration, 1 for a one-shot. aClock: anchor second (hi, lo), clip time there, rate. aGlide: m/s and rad/s about y from aGlideAt (hi, lo); aGlideAt.z is the coat: 0 the material's own map, n layer n-1 of its skin array (setSkins).
+// aClip: first row, n, duration, 1 for a one-shot. aClock: anchor second (hi, lo), clip time there, rate. aGlide: m/s and rad/s about y from aGlideAt (hi, lo); aGlideAt.z is the coat: 0 the material's own map, n layer n-1 of its skin array (setSkins), or on a hued material the turn of its map in radians (setHued).
 const VAT_PARS = /* glsl */ `
 uniform highp sampler2D uVat;
 uniform vec2 uVatT;
@@ -409,7 +409,7 @@ const VAT_SKIN = /* glsl */ `
  * (cut, side) from `aFade`. An unlit material compiles its normal chunks only
  * under USE_ENVMAP, so `lit` false fetches the bones at the skinning instead.
  */
-function vatSplice(shader, uVat, fade, lit = true, skins = null) {
+function vatSplice(shader, uVat, fade, lit = true, skins = null, hued = false) {
   shader.uniforms.uVat = uVat
   shader.uniforms.uVatT = uVatT
   const swap = (src, chunk, by) => {
@@ -418,8 +418,9 @@ function vatSplice(shader, uVat, fade, lit = true, skins = null) {
   }
   let vs = shader.vertexShader
   vs = swap(vs, '#include <common>', `#include <common>\n${VAT_PARS}${fade ? 'attribute vec2 aFade;\nvarying vec2 vFade;\n' : ''}`)
-  vs = swap(vs, 'void main() {', `void main() {\nvatInstance = vatGlide();${skins ? '\nvSkin = aGlideAt.z;' : ''}`)
+  vs = swap(vs, 'void main() {', `void main() {\nvatInstance = vatGlide();${skins ? '\nvSkin = aGlideAt.z;' : ''}${hued ? '\nvHue = aGlideAt.z;' : ''}`)
   if (skins) vs = swap(vs, '#include <common>', '#include <common>\nflat varying float vSkin;')
+  if (hued) vs = swap(vs, '#include <common>', '#include <common>\nflat varying float vHue;')
   vs = swap(vs, '#include <skinbase_vertex>', lit ? VAT_BASE : '')
   vs = swap(vs, '#include <skinnormal_vertex>', lit ? VAT_NORMAL : '')
   vs = swap(vs, '#include <skinning_vertex>', (lit ? '' : VAT_BASE) + VAT_SKIN + (fade ? 'vFade = aFade;\n' : ''))
@@ -433,6 +434,10 @@ function vatSplice(shader, uVat, fade, lit = true, skins = null) {
     fs = swap(fs, '#include <map_fragment>', SKIN_MAP)
     fs = swap(fs, '#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * ( uSkinGlow * skinGlow );')
     shader.fragmentShader = fs
+  }
+  if (hued) {
+    const fs = swap(shader.fragmentShader, '#include <common>', '#include <common>\nflat varying float vHue;')
+    shader.fragmentShader = swap(fs, '#include <map_fragment>', `#include <map_fragment>\n${HUE_FRAGMENT}`)
   }
   if (fade) {
     let fs = shader.fragmentShader
@@ -474,7 +479,17 @@ const skinArrays = new WeakMap() // plain material -> { array, glow }: its DataA
 /** Give the settled material `plain` a skin array (a sampler2DArray, sRGB): its baked bodies may then wear layer `puppet.skin - 1` in place of its map, in the same draw. */
 export function setSkins(plain, array, glow) {
   if (!array.isDataArrayTexture) throw new Error('BakedPuppet: setSkins wants a DataArrayTexture')
+  if (huedMats.has(plain)) throw new Error('BakedPuppet: a material has skins or a hue, not both')
   skinArrays.set(plain, { array, glow })
+  plain.needsUpdate = true
+}
+
+const huedMats = new WeakSet() // plain materials whose bodies turn their map's hue
+
+/** The baked bodies on the settled material `plain` each turn its map's hue by `puppet.skin` radians, in the same draw. Not with setSkins: the two ride one float. */
+export function setHued(plain) {
+  if (skinArrays.has(plain)) throw new Error('BakedPuppet: a material has skins or a hue, not both')
+  huedMats.add(plain)
   plain.needsUpdate = true
 }
 
@@ -484,9 +499,9 @@ function twin(plain, vat, fade) {
   m.color.set(0xffffff)
   m.onBeforeCompile = (shader, renderer) => {
     plain.onBeforeCompile(shader, renderer)
-    vatSplice(shader, vat.uVat, fade, true, skinArrays.get(plain) ?? null)
+    vatSplice(shader, vat.uVat, fade, true, skinArrays.get(plain) ?? null, huedMats.has(plain))
   }
-  m.customProgramCacheKey = () => `${plain.customProgramCacheKey()}|vat${fade ? '-fade' : ''}${skinArrays.has(plain) ? '-skins' : ''}`
+  m.customProgramCacheKey = () => `${plain.customProgramCacheKey()}|vat${fade ? '-fade' : ''}${skinArrays.has(plain) ? '-skins' : ''}${huedMats.has(plain) ? '-hued' : ''}`
   return m
 }
 
@@ -846,7 +861,7 @@ export class BakedPuppet {
     this._clock4 = new Float32Array(4)
     this._glide = new Float32Array(4)
     this._glideAt = new Float32Array(3)
-    /** The coat: 0 the material's own map, n layer n-1 of its skin array (setSkins). */
+    /** The coat: 0 the material's own map, n layer n-1 of its skin array (setSkins); radians of hue on a hued one (setHued). */
     this.skin = 0
     this._glideSet = -1
     this._world = new Float32Array(16)

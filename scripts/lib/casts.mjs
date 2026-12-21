@@ -6,6 +6,7 @@ import { castleCast, townCast } from '../../src/v2/dialogue/cast.js'
 import { keyChamber } from '../../src/v2/castles/furnish.js'
 import { castleLayout } from '../../src/v2/castles/layout.js'
 import { insideCast, outsideCast } from '../../src/v2/render/castle-folk.js'
+import { directions } from '../../src/v2/talk/castle-ways.js'
 import { toWorld } from '../../src/v2/layers/castles.js'
 import { planShipped } from './island.mjs'
 
@@ -31,7 +32,9 @@ export function castsOf(plan) {
     castles: sites.map((site) => {
       // The way in is a stub: only who walks it matters here.
       const lay = castleLayout(site.seed)
-      return castleCast(site, [...insideCast(lay).map((s, i) => ({ group: INSIDE, i, spec: s })), ...outsideCast(lay, site, [[site.x, site.y, site.z, 1]]).map((s, i) => ({ group: OUTSIDE, i, spec: s }))], { towns, caves, key: keyChamber(lay).c.role })
+      const folk = [...insideCast(lay).map((s, i) => ({ group: INSIDE, i, spec: s })), ...outsideCast(lay, site, [[site.x, site.y, site.z, 1]]).map((s, i) => ({ group: OUTSIDE, i, spec: s }))]
+      const cast = castleCast(site, folk, { towns, caves, key: keyChamber(lay).c.role }), specs = Object.fromEntries(Object.keys(cast.people).map((id, i) => [id, folk[i].spec])), every = (1 << lay.wards.length) - 1
+      return { ...cast, guides: Object.fromEntries(Object.keys(specs).map((id) => [id, { shut: directions(lay, site.yaw, specs, id, 0), all: directions(lay, site.yaw, specs, id, every) }])) }
     }),
   }
 }

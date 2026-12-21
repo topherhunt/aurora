@@ -1,0 +1,21 @@
+{
+  "note": "Standing tall and scanning: neck up, head sweeping a full arc over a still body, the wings lifted off the flanks.",
+  "duration": 4.2,
+  "samples": 42,
+  "stride": 0,
+  "duty": 1,
+  "stepHeight": 0,
+  "toeOff": 0,
+  "crouch": 0.02,
+  "bodyBob": 0.006,
+  "bobFreq": 2,
+  "spinePitch": -0.1,
+  "headPitch": -0.2,
+  "headYaw": 0.55,
+  "headBob": 0.03,
+  "tailPitch": 0.24,
+  "tailSway": 0.3,
+  "wingShape": { "fold": 0.9, "flex": 0.1 },
+  "wingSpread": 0.16,
+  "joins": { "start": "idle", "end": "idle", "over": 0.5 }
+}

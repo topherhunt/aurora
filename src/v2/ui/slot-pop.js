@@ -26,6 +26,13 @@ export class SlotPop {
     }
   }
 
+  /** Quad `n` rests at `quad` from now on; a `half` of 0 hides it. */
+  seat(n, quad) {
+    this.quads[n] = quad
+    this._place(n)
+    this.position.needsUpdate = true
+  }
+
   _place(n) {
     const { x, y, z, half } = this.quads[n]
     const t = this.at[n], k = t * t * (3 - 2 * t)

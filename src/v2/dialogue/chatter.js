@@ -28,7 +28,14 @@ export function subjectsFor(a, b, world, mem, cast) {
   })
 }
 
-/** The talk between `a` and `b`: { subject, lines: [{ who, id, text }], learned: [log entries], about: 'you' | 'other' }. `subject` may be null for any that fits. */
+/** What hearing `line` (one of overhear's) teaches you, as log entries. */
+export function hear(line, mem, cast) {
+  const log = []
+  learn(mem, cast, line.text, line.heard, log)
+  return log
+}
+
+/** The talk between `a` and `b`: { subject, lines: [{ who, id, text, clip, heard }], about: 'you' | 'other' }, `heard` whom the line names (hear()). `subject` may be null for any that fits; the words depend only on the subject, the seed and the day unless it is gossip. */
 export function overhear({ a, b, subject = null, world, seed }, mem, cast) {
   const rand = mulberry32(hash32(seed, mem.day, 9))
   const one = (list) => list[Math.floor(rand() * list.length)]
@@ -57,7 +64,7 @@ export function overhear({ a, b, subject = null, world, seed }, mem, cast) {
     from = `.${t}`
     pools = { open: s.open[t], answer: s.answer, more: s.more[t], last: s.last }
   }
-  const lines = [], learned = []
+  const lines = []
   // Nobody names themselves, or the one they are talking to, as if they were someone else.
   const named = (text) => [...text.matchAll(/\{([a-z]+)(?:\.(\w+))?\}/gi)].some(([, k, part]) => !['way', 'dir', 'place'].includes(part) && more[k] === undefined && [a, b].includes(cast.who(k, more)))
   const say = (who, part, list) => {
@@ -67,12 +74,11 @@ export function overhear({ a, b, subject = null, world, seed }, mem, cast) {
     const l = one(ok), heard = new Set()
     const text = cast.fill(l.text, { speaker: who, from: at, more, heard })
     const line = `chatter.${id}.${part}${from}${part === 'answer' ? `.${temper}` : ''}.${l.i}`
-    lines.push({ who, id: line, text, clip: clipFor(line, text, cast.person(who).temper) })
-    learn(mem, cast, text, heard, learned)
+    lines.push({ who, id: line, text, clip: clipFor(line, text, cast.person(who).temper), heard })
   }
   say(a, 'open', pools.open)
   say(b, 'answer', pools.answer[cast.person(b).temper])
   say(a, 'more', pools.more)
   say(b, 'last', pools.last)
-  return { subject: id, lines, learned, about: s.needs === 'gossip' ? 'you' : 'other' }
+  return { subject: id, lines, about: s.needs === 'gossip' ? 'you' : 'other' }
 }

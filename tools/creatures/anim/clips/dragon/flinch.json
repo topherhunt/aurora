@@ -1,0 +1,186 @@
+{
+  "kind": "pose",
+  "note": "Struck: it rears off the blow with its head thrown up and aside and its wings flared, steps back right hind foot then left, and drops onto its forefeet at the alert stance. The game moves the dragon back 0.3 wheelbase (dragons.js FLINCH.back) on a smoothstep over t 0.1-0.55, and a planted foot's `fore` here advances by exactly that, so in the world it stays put.",
+  "loops": false,
+  "samples": 36,
+  "crouch": 0.02,
+  "limits": { "hipLimit": 1.4, "fold": 2.4 },
+  "keys": [
+    {
+      "t": 0,
+      "pose": {
+        "spine": { "pitch": -0.1 },
+        "head": { "pitch": -0.2 },
+        "tail": { "pitch": 0.24 },
+        "wings": {
+          "shape": { "fold": 0.9, "flex": 0.1 },
+          "spread": 0.16,
+          "sweep": 0
+        },
+        "legs": {
+          "hindLeft": { "fore": 0, "lift": 0 },
+          "hindRight": { "fore": 0, "lift": 0 },
+          "frontLeft": { "fore": 0, "lift": 0 },
+          "frontRight": { "fore": 0.0, "lift": 0.0 }
+        },
+        "joints": {}
+      }
+    },
+    {
+      "t": 0.12,
+      "pose": {
+        "root": { "lift": 0.02, "pitch": -0.2 },
+        "spine": { "pitch": -0.12, "yaw": 0.1 },
+        "head": { "pitch": -0.5, "yaw": 0.35, "roll": 0.25 },
+        "tail": { "pitch": 0.4, "yaw": -0.4 },
+        "wings": {
+          "shape": { "fold": 0.4, "flex": 0.6 },
+          "spread": 0.6,
+          "sweep": 0
+        },
+        "legs": {
+          "hindLeft": { "fore": 0.002, "lift": 0 },
+          "hindRight": { "fore": -0.02, "lift": 0.07 },
+          "frontLeft": { "fore": 0.12, "lift": 0.2 },
+          "frontRight": { "fore": 0.08399999999999999, "lift": 0.16000000000000003 }
+        },
+        "joints": {
+          "Tail": { "pitch": 0.2 },
+          "Tail1": { "pitch": 0.07 }
+        }
+      }
+    },
+    {
+      "t": 0.25,
+      "pose": {
+        "root": { "lift": 0.02, "pitch": -0.3 },
+        "spine": { "pitch": -0.12, "yaw": 0.08 },
+        "head": { "pitch": -0.35, "yaw": 0.3, "roll": 0.2 },
+        "tail": { "pitch": 0.5, "yaw": -0.1 },
+        "wings": {
+          "shape": { "flex": 1 },
+          "spread": 0.75,
+          "sweep": 0
+        },
+        "legs": {
+          "hindLeft": { "fore": 0.078, "lift": 0 },
+          "hindRight": { "fore": -0.222, "lift": 0 },
+          "frontLeft": { "fore": 0.2, "lift": 0.3 },
+          "frontRight": { "fore": 0.13999999999999999, "lift": 0.24 }
+        },
+        "joints": {
+          "Tail": { "pitch": 0.32 },
+          "Tail1": { "pitch": 0.112 }
+        }
+      }
+    },
+    {
+      "t": 0.35,
+      "pose": {
+        "root": { "lift": 0, "pitch": -0.24 },
+        "spine": { "pitch": -0.1, "yaw": 0.05 },
+        "head": { "pitch": -0.2, "yaw": 0.2, "roll": 0.1 },
+        "tail": { "pitch": 0.5, "yaw": 0.2 },
+        "wings": {
+          "shape": { "fold": 0.15, "flex": 0.85 },
+          "spread": 0.65,
+          "sweep": 0
+        },
+        "legs": {
+          "hindLeft": { "fore": 0.176, "lift": 0 },
+          "hindRight": { "fore": -0.124, "lift": 0 },
+          "frontLeft": { "fore": 0.18, "lift": 0.24 },
+          "frontRight": { "fore": 0.126, "lift": 0.192 }
+        },
+        "joints": {
+          "Tail": { "pitch": 0.22 },
+          "Tail1": { "pitch": 0.077 }
+        }
+      }
+    },
+    {
+      "t": 0.45,
+      "pose": {
+        "root": { "lift": -0.03, "pitch": -0.1 },
+        "spine": { "pitch": -0.08 },
+        "head": { "pitch": -0.05, "yaw": 0.1 },
+        "tail": { "pitch": 0.4, "yaw": 0.12 },
+        "wings": {
+          "shape": { "fold": 0.4, "flex": 0.6 },
+          "spread": 0.45,
+          "sweep": 0
+        },
+        "legs": {
+          "hindLeft": { "fore": 0.06, "lift": 0.1 },
+          "hindRight": { "fore": -0.038, "lift": 0 },
+          "frontLeft": { "fore": 0.08, "lift": 0.1 },
+          "frontRight": { "fore": 0.055999999999999994, "lift": 0.08000000000000002 }
+        },
+        "joints": {}
+      }
+    },
+    {
+      "t": 0.55,
+      "pose": {
+        "root": { "lift": -0.09, "pitch": 0.03 },
+        "spine": { "pitch": -0.05 },
+        "head": { "pitch": 0.05, "yaw": 0.05 },
+        "tail": { "pitch": 0.32 },
+        "wings": {
+          "shape": { "fold": 0.6, "flex": 0.4 },
+          "spread": 0.3,
+          "sweep": 0
+        },
+        "legs": {
+          "hindLeft": { "fore": 0, "lift": 0 },
+          "hindRight": { "fore": 0, "lift": 0 },
+          "frontLeft": { "fore": 0, "lift": 0 },
+          "frontRight": { "fore": 0.0, "lift": 0.0 }
+        },
+        "joints": {}
+      }
+    },
+    {
+      "t": 0.75,
+      "pose": {
+        "root": { "lift": -0.02 },
+        "spine": { "pitch": -0.09 },
+        "head": { "pitch": -0.15 },
+        "tail": { "pitch": 0.26 },
+        "wings": {
+          "shape": { "fold": 0.82, "flex": 0.18 },
+          "spread": 0.2,
+          "sweep": 0
+        },
+        "legs": {
+          "hindLeft": { "fore": 0, "lift": 0 },
+          "hindRight": { "fore": 0, "lift": 0 },
+          "frontLeft": { "fore": 0, "lift": 0 },
+          "frontRight": { "fore": 0.0, "lift": 0.0 }
+        },
+        "joints": {}
+      }
+    },
+    {
+      "t": 1,
+      "pose": {
+        "spine": { "pitch": -0.1 },
+        "head": { "pitch": -0.2 },
+        "tail": { "pitch": 0.24 },
+        "wings": {
+          "shape": { "fold": 0.9, "flex": 0.1 },
+          "spread": 0.16,
+          "sweep": 0
+        },
+        "legs": {
+          "hindLeft": { "fore": 0, "lift": 0 },
+          "hindRight": { "fore": 0, "lift": 0 },
+          "frontLeft": { "fore": 0, "lift": 0 },
+          "frontRight": { "fore": 0.0, "lift": 0.0 }
+        },
+        "joints": {}
+      }
+    }
+  ],
+  "joins": { "start": "alert", "end": "alert", "over": 0.12 }
+}

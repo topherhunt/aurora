@@ -1,4 +1,4 @@
-// Telling a story of local news (castle-news.js, town-news.js) in one teller's way: their temper's lead-in, their side in a
+// Telling a story of local news (town-news.js) in one teller's way: their temper's lead-in, their side in a
 // quarrel (a friend's or a rival's, else a side they always take), a detail a spacey one gets wrong, and the first person from
 // whoever the story is about or their kin. A story has no sign-off: leaving is its own line (chat.js `parting`). Three-free.
 

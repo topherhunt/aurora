@@ -164,8 +164,10 @@ export const TOWNSFOLK = {
   stand: [4, 12],
   sit: [25, 70],
   homing: 60,
-  // `mouth` is where a talker's voice comes from, of its height.
-  talk: { m: 2.2, s: [8, 20], cool: 45, chatter: [1.5, 3], everyTicks: 10, mouth: 0.9 },
+  // Two talking take turns, one every `turnS`. `mouth` is where a talker's voice comes from, of its height.
+  talk: { m: 2.2, s: [15, 22], cool: 45, turnS: 3.3, everyTicks: 10, mouth: 0.9 },
+  // One who has had enough of her walks off for `s` seconds at `pace` times their walk.
+  storm: { s: 5, pace: 1.35 },
   // Each class's errands (TRADES.roles): a guard patrols the ways, a traveller sits at the fire and minds the striders, a child runs between the doors. A child's pace is `childPace` times its own.
   errands: {
     folk: [['visit', 0.25], ['home', 0.15], ['sit', 0.3], ['wander', 0.3], ['lead', 0.06]],
@@ -227,6 +229,10 @@ const LOAD_LEAD_M = 200
 const SHY_WIRE = 'ts:'
 // A meal's wire, `ts:f<town>,<id>`; a startle's is `ts:<town>:<id>`.
 const FED_WIRE = 'ts:f'
+// A conversation's wire: `ts:h<town>,<id>` for one of a town's people, `ts:r<journey>:<member>` for one on the road.
+const HOME_WIRE = 'ts:h'
+const ROAD_WIRE = 'ts:r'
+const TALK_MODES = ['come', 'hold', 'storm', 'free']
 // What a townsperson takes from her hand (eating.js edible), by its lure's kind.
 const MEAL_KINDS = new Set(['carrot', 'fish', 'candy', 'mushroom', 'ghostcap', 'cavecap'])
 const SHY_PHASES = ['run', 'wait', 'back', 'turn']
@@ -434,7 +440,7 @@ export class TownLife {
     this.tick = null
     // The doors' one-shots of the last advance, each `{ sound, x, y, z, house }`, `house` the building's index.
     this.calls = []
-    // The talkers' turns of the last advance, each `{ id, partner, x, y, z }`, for conversations.js to voice.
+    // The talkers' turns of the last advance, each `{ id, partner, chat, turn, x, y, z }`, for conversations.js to voice: `chat` the tick the two began at, `turn` counted from it.
     this.chatter = []
     this.voicing = false
     this.turnTick = 0
@@ -819,9 +825,11 @@ export class TownLife {
     const hold = between(a.rand, TOWNSFOLK.talk.s)
     for (const [c, other, first] of [[a, b, true], [b, a, false]]) {
       c.state = 'talk'
+      c.chat = this.tick
+      c.turn = first ? 0 : 1
       c.partner = other
       c.hold = hold
-      c.voice = first ? 0.2 : between(c.rand, TOWNSFOLK.talk.chatter) / 2
+      c.voice = 0.2 + c.turn * TOWNSFOLK.talk.turnS
       c.aim = this._toward(c, other.x, other.z)
       c.route.length = 0
       c.wp = 0
@@ -1250,10 +1258,11 @@ export class TownLife {
         this._turn(c, dt)
         c.voice -= dt
         if (c.voice <= 0) {
-          c.voice = between(c.rand, TOWNSFOLK.talk.chatter)
+          c.voice += 2 * TOWNSFOLK.talk.turnS
           const gesture = TALKS[(c.rand() * TALKS.length) | 0]
           this._play(c, gesture, this.bodies[c.body].durations[gesture] / c.pace)
-          if (this.voicing) this.chatter.push({ id: c.id, partner: c.partner.id, x: c.x, y: c.y + c.size * TOWNSFOLK.talk.mouth, z: c.z })
+          if (this.voicing) this.chatter.push({ id: c.id, partner: c.partner.id, chat: c.chat, turn: c.turn, x: c.x, y: c.y + c.size * TOWNSFOLK.talk.mouth, z: c.z })
+          c.turn += 2
         }
         if (c.hold <= 0) this._untalk(c)
         break
@@ -1358,6 +1367,8 @@ export class Townsfolk {
     this.now = 0
     this.feet = null
     this.outbox = []
+    // Those she is talking with or being come to by, told to the room (_tellTalks).
+    this.talking = new Set()
     // Every town's hearth draws this one, built at boot on level ground (hearth.js hearthKit).
     this.kit = hearthKit(bank, hash32(seed, 0x4ea7), () => 0, textures, patch, { decimate: false })
     this.hearthOpts = { field, bank, textures, patch, kit: this.kit }
@@ -1488,7 +1499,7 @@ export class Townsfolk {
 
   /** `graph` is its town's (townGraph), null for a traveller off the road. */
   _entity(c, graph = null) {
-    return Object.assign(c, { graph, pose: { x: 0, y: 0, z: 0, heading: 0, k: c.k, speed: 0, clip: 'idle', hop: 0, held: -1 }, lod: LOD_TIERS, puppet: null, greet: null, lag: false, flee: null, scream: 0, saddle: null, cool: 0, gcue: 0, shove: { x: 0, z: 0 }, side: 1, stuck: 0, coast: -1, coasting: false, gliding: false, sim: null, fedKey: null, grow: 1, red: false })
+    return Object.assign(c, { graph, pose: { x: 0, y: 0, z: 0, heading: 0, k: c.k, speed: 0, clip: 'idle', hop: 0, held: -1 }, lod: LOD_TIERS, puppet: null, greet: null, storm: null, wire: null, told: null, tellAt: 0, lag: false, flee: null, scream: 0, saddle: null, cool: 0, gcue: 0, shove: { x: 0, z: 0 }, side: 1, stuck: 0, coast: -1, coasting: false, gliding: false, sim: null, fedKey: null, grow: 1, red: false })
   }
 
   _wake(i) {
@@ -1502,6 +1513,7 @@ export class Townsfolk {
       this._entity(c, life.graph)
       c.missing = this.missing.has(`${i}:${c.id}`)
       c.fedKey = `${i}:${c.id}`
+      c.wire = `${HOME_WIRE}${i},${c.id}`
     }
     for (const m of life.mounts) {
       const key = `town:${i}:${m.id}`
@@ -1626,6 +1638,7 @@ export class Townsfolk {
     this.shown.length = 0
     for (const c of drawn) if (c.puppet) this.shown.push(c)
     this._offer(lures, dt)
+    this._tellTalks(seconds)
     this._tools()
     if (this.striders) this.striders.end()
   }
@@ -1663,7 +1676,7 @@ export class Townsfolk {
     return into
   }
 
-  /** The talkers' turns since the last step, each `{ town, id, partner, x, y, z }` (`town` its index), drained. */
+  /** The talkers' turns since the last step, each `{ town, id, partner, chat, turn, x, y, z }` (`town` its index), drained. */
   chatter(into) {
     for (const [town, { life }] of this.alive) {
       for (const v of life.chatter) if (!life.all[v.id].missing && !life.all[v.partner].missing) into.push({ town, ...v })
@@ -1682,6 +1695,13 @@ export class Townsfolk {
   hold(c, seconds) {
     c.greet = { until: Infinity, at: seconds, clip: 'idle' }
     c.gcue++
+    c.tellAt = 0
+    this.talking.add(c)
+    this._rein(c)
+  }
+
+  /** A rider stopped in its saddle. */
+  _rein(c) {
     const m = c.mount
     if (c.saddle === null && m !== null && m.state === 'ridden' && c.hop >= 1) {
       c.saddle = m
@@ -1696,6 +1716,7 @@ export class Townsfolk {
     c.greet.at = seconds
     c.greet.toward = toward
     c.gcue++
+    c.tellAt = 0
   }
 
   /** `c` comes to her unasked from `seconds`: walks up to `come` m, waves, and waits, held as hold() holds. */
@@ -1703,6 +1724,47 @@ export class Townsfolk {
     c.greet = { until: Infinity, at: Infinity, clip: 'wave', come }
     c.stuck = 0
     c.gcue++
+    c.tellAt = 0
+    this.talking.add(c)
+  }
+
+  /** `c` turns its back on her at `from` {x, z} and stalks off for TOWNSFOLK.storm.s, then goes back to its sim; a rider only rides on. */
+  storm(c, seconds, from) {
+    if (c.saddle !== null) { this.release(c, seconds); return }
+    this._tell(c, 'storm', seconds)
+    this.talking.delete(c)
+    this._stormOff(c, seconds, from)
+  }
+
+  _stormOff(c, seconds, from) {
+    const dx = c.pose.x - from.x, dz = c.pose.z - from.z, d = Math.max(1e-3, Math.hypot(dx, dz))
+    c.greet = null
+    c.lag = true
+    c.stuck = 0
+    c.gcue++
+    c.storm = { until: seconds + TOWNSFOLK.storm.s, hx: dx / d, hz: dz / d }
+  }
+
+  /** Its stalking off (storm()) posed, whether it is. */
+  _stormPose(c, seconds, dt) {
+    const s = c.storm, pose = c.pose
+    if (s === null) return false
+    if (seconds >= s.until) {
+      c.storm = null
+      c.stuck = 0
+      c.cool = seconds + TOWNSFOLK.greet.cool
+      return false
+    }
+    const v = this.bodies[c.body].gait.walk * c.k * c.pace * TOWNSFOLK.storm.pace, h = this._stepOpen(c, s.hx, s.hz, v * dt)
+    if (h === null) { this._wait(c); return true }
+    const turn = swing(pose.heading, h)
+    pose.heading += Math.sign(turn) * Math.min(Math.abs(turn), TURN_RATE * dt)
+    pose.clip = 'walk'
+    pose.speed = v
+    pose.cue = 1e6 + c.gcue * 2
+    pose.from = -1
+    pose.scale = TOWNSFOLK.storm.pace
+    return true
   }
 
   /** Whether `c`'s body has the heave clip. */
@@ -1877,11 +1939,13 @@ export class Townsfolk {
    * that peer's has it, or put out to it, its run away along `aim`; a rejoin
    * puts it back at its rail. One startled here keeps its own unless the
    * peer's startled first (`since`). A meal's anchor (FED_WIRE, `_offer`) feeds
-   * that townsperson here as the peer fed it.
+   * that townsperson here as the peer fed it, and a conversation's (`_tell`)
+   * has them come to that peer, stand with them and leave as they do there.
    */
   apply(anchor, now) {
     const [wire, T, x, y, z, h, , mode, by, since, left, wait, t, aim] = anchor
     if (by === null) return
+    if (wire.startsWith(HOME_WIRE) || wire.startsWith(ROAD_WIRE)) { this._hearTalk(anchor, now); return }
     if (wire.startsWith(FED_WIRE)) {
       const [town, id] = wire.slice(FED_WIRE.length).split(',')
       this._ate(`${town}:${id}`, T, { size: anchor[9], react: mode === 'none' ? null : mode, hurt: anchor[10] === 1 }, { x, y, z }, now)
@@ -1916,11 +1980,72 @@ export class Townsfolk {
     }
   }
 
-  /** The startle anchors this client owes the room since the last call, moved into `into`. */
+  /** The startles, meals and conversations this client owes the room since the last call, moved into `into`. */
   pending(into = []) {
     for (const a of this.outbox) into.push(a)
     this.outbox.length = 0
     return into
+  }
+
+  /** What she and `c` are doing, for the room: `[wire, T, x, y, z, heading, -1, mode, null, her x, her z, clip, since, toward x, toward z, come]`, `clip` of CLIPS. */
+  _tell(c, mode, seconds) {
+    const p = c.pose, g = c.greet, to = g !== null && g.toward ? g.toward : null
+    const said = g === null || g.at === Infinity ? [0, null, null, null, g === null ? 0 : g.come] : [CLIPS.indexOf(g.clip), snap(g.at), to && snap(to.x), to && snap(to.z), 0]
+    this.outbox.push([c.wire, snap(seconds), snap(p.x), snap(p.y), snap(p.z), snap(p.heading), -1, mode, null, snap(this.feet.x), snap(this.feet.z), ...said])
+    if (this.outbox.length > 64) this.outbox.shift()
+  }
+
+  /** Each of her conversations told to the room as it changes and every ANCHOR_S, and that it is over once it is. */
+  _tellTalks(seconds) {
+    for (const c of this.talking) {
+      const g = c.greet
+      if (g === null || g.until !== Infinity) {
+        this._tell(c, 'free', seconds)
+        c.told = null
+        this.talking.delete(c)
+        continue
+      }
+      const mode = g.at === Infinity ? 'come' : 'hold'
+      if (mode === c.told && seconds < c.tellAt) continue
+      this._tell(c, mode, seconds)
+      c.told = mode
+      c.tellAt = seconds + ANCHOR_S
+    }
+  }
+
+  _hearTalk(anchor, now) {
+    const [wire, T, x, y, z, , , mode, by, hx, hz, clip, at, tx, tz, come] = anchor
+    if (!TALK_MODES.includes(mode) || ![T, x, y, z, hx, hz].every(Number.isFinite) || CLIPS[clip] === undefined) throw new Error(`Townsfolk: no such conversation: ${JSON.stringify(anchor)}`)
+    if (now - T > ANCHOR_STALE_S) return
+    let c = null
+    if (wire.startsWith(ROAD_WIRE)) c = this.road.get(wire.slice(ROAD_WIRE.length))?.c ?? null
+    else {
+      const [town, id] = wire.slice(HOME_WIRE.length).split(',')
+      c = this.alive.get(+town)?.life.all.find((o) => o.id === +id) ?? null
+    }
+    // Her own talk with them comes first here, as does what they are lifting, and whoever spoke to them first.
+    if (c === null || this.talking.has(c) || (c.greet !== null && (c.greet.spot !== undefined || (c.greet.by !== undefined && c.greet.by !== by)))) return
+    const old = c.greet !== null && c.greet.by === by ? c.greet : null
+    if (mode === 'free') { if (old !== null) this.release(c, now); return }
+    if (mode === 'storm') { this._stormOff(c, now, { x: hx, z: hz }); return }
+    const g = { until: Infinity, at: mode === 'come' ? Infinity : at, clip: mode === 'come' ? 'wave' : CLIPS[clip], toward: tx === null ? null : { x: tx, z: tz }, come, by, her: { x: hx, z: hz }, put: { x, y, z }, heard: now }
+    // Already up to that peer here, a step before the peer's own client has it there.
+    if (mode === 'come' && old !== null) g.at = old.at
+    if (old === null || old.at !== g.at || old.clip !== g.clip) c.gcue++
+    if (old === null) { c.stuck = 0; c.storm = null }
+    c.greet = g
+    if (mode === 'hold' && c.saddle === null) this._rein(c)
+  }
+
+  /** One in a peer's conversation eased to where the peer's client has it stand, and let go once the room has gone quiet about it. */
+  _follow(c, seconds, dt) {
+    const g = c.greet, pose = c.pose
+    if (g.until === Infinity && seconds - g.heard > ANCHOR_STALE_S) this.release(c, seconds)
+    if (g.at === Infinity || c.saddle !== null) return
+    const dx = g.put.x - pose.x, dz = g.put.z - pose.z, f = Math.hypot(dx, dz) > TOWNSFOLK.shySnap ? 1 : 1 - Math.exp(-dt / (CORRECT_S / 3))
+    pose.x += dx * f
+    pose.z += dz * f
+    pose.y = f === 1 ? g.put.y : this._ground(c, pose.x, pose.z, pose.y)
   }
 
   /** The tied strider keyed `key` in a town alive and caught up here, or null. */
@@ -2068,7 +2193,10 @@ export class Townsfolk {
         j.members.forEach((member, k) => {
           const key = `${j.id}:${k}`
           keep.add(key)
-          if (!this.road.has(key)) this.road.set(key, this._traveller(j, k, member))
+          if (this.road.has(key)) return
+          const r = this._traveller(j, k, member)
+          r.c.wire = ROAD_WIRE + key
+          this.road.set(key, r)
         })
       }
       for (const [key, r] of this.road) if (!keep.has(key) && r.c.greet === null && Math.hypot(r.c.pose.x - head.x, r.c.pose.z - head.z) > R.m) this._drop(key, r)
@@ -2159,7 +2287,8 @@ export class Townsfolk {
     const sx = c.px + (c.x - c.px) * a, sy = c.py + (c.y - c.py) * a, sz = c.pz + (c.z - c.pz) * a
     pose.hop = c.phop + (c.hop - c.phop) * a
     const G = TOWNSFOLK.greet
-    if (this._flee(c, seconds, dt) || this._fedPose(c, seconds, dt)) return
+    if (this._flee(c, seconds, dt) || this._fedPose(c, seconds, dt) || this._stormPose(c, seconds, dt)) return
+    if (c.greet !== null && c.greet.by !== undefined) this._follow(c, seconds, dt)
     if (c.greet === null && !c.lag && !c.hidden && c.job === null && seconds >= c.cool && (c.state === 'walk' || c.state === 'stand' || c.state === 'talk') && Math.hypot(pose.x - feet.x, pose.z - feet.z) < G.m) {
       c.cool = seconds + G.cool
       if (Math.random() >= G.ignore) {
@@ -2171,7 +2300,7 @@ export class Townsfolk {
     if (c.greet !== null) {
       // Coming to her (approach): walked up to `come` m, and only there the wave begins.
       if (c.greet.at === Infinity && seconds < c.greet.until) {
-        const goal = c.greet.spot ?? feet
+        const goal = c.greet.spot ?? c.greet.her ?? feet
         const dx = goal.x - pose.x, dz = goal.z - pose.z, d = Math.hypot(dx, dz)
         const m = this.bodies[c.body].gait.walk * c.k * c.pace * dt
         // Boxed in short of her, it waits a while, then waves from where it is. One with a place to get to walks straight there once it has come no nearer for that long, since beside a wall it can always sidestep.
@@ -2201,7 +2330,7 @@ export class Townsfolk {
         c.gcue++
       }
       if (c.greet.clip === 'heave') return this._heave(c, seconds, dt)
-      const look = c.greet.toward && (c.greet.spot !== undefined || seconds - c.greet.at < this.bodies[c.body].durations[c.greet.clip]) ? c.greet.toward : feet
+      const look = c.greet.toward && (c.greet.spot !== undefined || seconds - c.greet.at < this.bodies[c.body].durations[c.greet.clip]) ? c.greet.toward : c.greet.her ?? feet
       const want = Math.atan2(-(look.z - pose.z), look.x - pose.x), s = swing(pose.heading, want)
       pose.heading += Math.sign(s) * Math.min(Math.abs(s), TURN_RATE * dt)
       pose.from = -1

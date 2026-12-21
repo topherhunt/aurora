@@ -1,4 +1,4 @@
-// What people say about the world (_notes/conversation-and-quests.md, "Lore"): hints, misinformation and tall tales,
+// What people say about the world (_notes/conversation-and-quests.md, "How a leafkin answers"): hints, misinformation and tall tales,
 // each fact told through the answer pipeline (speak.js `_answer`) so who knows it, who lies and who boasts is the
 // speaker's temperament. A gated topic has no button until someone mentions it to her (`unlocks`); what she has heard
 // of is kept in her save. Truths are true of the game as built; facts about the trade that is not built yet are

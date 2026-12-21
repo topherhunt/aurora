@@ -135,6 +135,8 @@ const ANIMALS = [
     rigType: 'quadruped',
     sizeM: 9,
     texPx: TEX_PX_MAX,
+    // The adaptive tier's layout already gives the head twice the body's texels.
+    headAtlas: { k: 1 },
     description:
       'a slim four-legged dragon with a long neck and four strong walking legs, all four feet planted flat, plus one pair of very large ' +
       'membrane wings growing from the shoulder blades and held open. A long wedge-shaped reptilian snout with slit nostrils at its tip, ' +

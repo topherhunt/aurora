@@ -299,6 +299,14 @@ export class TownResidents {
     else this._choose(r, false)
   }
 
+  /** Done with her, it walks off to the cell of its floor furthest from `from` (world). */
+  storm(r, from) {
+    r.her = null
+    this._unpair(r)
+    this._release(r)
+    this._away(r, from)
+  }
+
   _unpair(r) {
     if (r.partner) { r.partner.partner = null; r.partner = null }
   }
@@ -446,14 +454,21 @@ export class TownResidents {
     return true
   }
 
-  /** A scream, and a run to the cell of its floor furthest from `from` (world), to turn and face it. */
+  /** A scream, and a run from `from` (world). */
   _scare(r, from) {
-    const g = this.group.position, fx = from.x - g.x, fz = from.z - g.z
+    const g = this.group.position
     const cries = SCREAMS[VOICE[TOWNSFOLK.bodies[r.kind]]]
     this.calls.push({ sound: cries[Math.floor(Math.random() * cries.length)], x: g.x + r.x, y: g.y + r.y + r.size * 0.9, z: g.z + r.z })
     r.her = null
     this._unpair(r)
     this._release(r)
+    this._away(r, from)
+    this._play(r, 'run', Infinity)
+  }
+
+  /** On its way to the cell of its floor furthest from `from` (world), to turn and face it. */
+  _away(r, from) {
+    const g = this.group.position, fx = from.x - g.x, fz = from.z - g.z
     const n = this.room.nav, reach = n.reach[r.level]
     let x = r.x, z = r.z, far = -1
     for (let c = 0; c < reach.length; c++) {
@@ -462,7 +477,6 @@ export class TownResidents {
       if (d > far) { far = d; x = cx; z = cz }
     }
     this._goTo(r, { kind: 'wander', x, z, lookX: fx - x, lookZ: fz - z, level: r.level }, false)
-    this._play(r, 'run', Infinity)
   }
 
   _len(r) {
