@@ -233,6 +233,7 @@ const SECTIONS = [
   ['check-v2-quadtree.mjs', 'quadtree -- split rule, depth ladder, slot pool high-water mark'],
   ['check-v2-terrain.mjs', 'streaming -- key packing, dirty-rect invalidation, fallback walks, eviction'],
   ['check-v2-far-tiles.mjs', 'far tiles -- bake/replay, the file, the staleness key, the TIN chunk, what a change marks stale'],
+  ['check-v2-skyline.mjs', 'skyline -- the compass, the file, where a lake\'s vertices look in it'],
   ['check-v2-surfaces.mjs', 'surfaces -- lake discs and river ribbons against the carved ground, roads flattened into it'],
   ['check-v2-pick.mjs', 'pick -- the terrain raymarch, naming the prop under the cursor'],
 ]

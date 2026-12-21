@@ -2,7 +2,7 @@
  * A jointed arm: shoulder, elbow, wrist, hand, each posed on its own.
  *
  * The mirrored `arms` pair in gait.mjs takes one angle and spreads it along the
- * whole chain, which is right for a forelimb tucked under a wyvern and useless
+ * whole chain, which is right for a spider's chelicerae and useless
  * for a human: a wave is a raised upper arm, a bent elbow and a hand that flaps,
  * and no single number along seven joints produces that. So a rig map may
  * annotate an arm with `shoulder`, `elbow` and `wrist` (joint names inside its

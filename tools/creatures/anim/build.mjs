@@ -4,9 +4,9 @@
  *   node tools/creatures/anim/build.mjs <id> [clip ...] [--sheet] [--view side]
  *
  * Clips are JSON specs in ./clips/<plan>, `plan` being the body plan the rig map
- * names -- `quadruped`, `wyvern`. A fox and a two-legged dragon do not share a
+ * names -- `quadruped`, `bird`. A fox and a flightless bird do not share a
  * walk: one lands four feet in a lateral sequence, the other alternates two and
- * counterweights with its tail, and a wyvern additionally flies. Each spec
+ * counterweights with its tail. Each spec
  * becomes `anim-<name>.glb` in the creature's work dir, which is exactly what
  * the /gen-creature bench globs, so a rebuilt clip shows up in the dropdown with
  * no bench change.

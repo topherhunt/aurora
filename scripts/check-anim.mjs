@@ -90,7 +90,7 @@ const JOINTS = {
   // solve has to flatten.
   'HindUpper.L': [0.08, 0.58, -0.02], 'HindKnee.L': [0.08, 0.38, 0.07], 'HindHock.L': [0.08, 0.18, -0.04], 'HindFoot.L': [0.08, 0.02, 0.02],
   'HindUpper.R': [-0.08, 0.58, -0.02], 'HindKnee.R': [-0.08, 0.38, 0.07], 'HindHock.R': [-0.08, 0.18, -0.04], 'HindFoot.R': [-0.08, 0.02, 0.02],
-  // Wings, for the wyvern reading of the same skeleton. The quadruped map does
+  // Wings, for the bird and dragon readings of the same skeleton. The quadruped map does
   // not name them, so they hang inert off the chest and the four-legged checks
   // above are unaffected.
   'WingUpper.L': [0.06, 0.64, 0.20], 'WingMid.L': [0.20, 0.70, 0.14], 'WingTip.L': [0.34, 0.74, 0.06],
@@ -138,23 +138,16 @@ const MAP = {
   ],
 }
 
-// The same skeleton read as a wyvern: it stands on the hind pair, the front pair
-// becomes arms it cannot walk on, and the wings are driven as a mirrored pair.
-// A body plan is a reading of a rig, not a different rig, and gating both off one
+const WINGS = [
+  { id: 'wingLeft', side: 1, chain: ['WingUpper.L', 'WingMid.L', 'WingTip.L'] },
+  { id: 'wingRight', side: -1, chain: ['WingUpper.R', 'WingMid.R', 'WingTip.R'] },
+]
+
+// The same skeleton read as a flightless bird: it stands on the hind pair, the
+// front pair hangs inert, and the wings are driven as a mirrored pair. A body
+// plan is a reading of a rig, not a different rig, and gating them off one
 // fixture is what keeps that honest.
-const WYVERN_MAP = {
-  ...MAP,
-  wheelbase: 0.25,
-  legs: MAP.legs.filter((l) => l.id.startsWith('hind')),
-  arms: [
-    { id: 'armLeft', side: 1, chain: ['FrontUpper.L', 'FrontLower.L', 'FrontFoot.L'] },
-    { id: 'armRight', side: -1, chain: ['FrontUpper.R', 'FrontLower.R', 'FrontFoot.R'] },
-  ],
-  wings: [
-    { id: 'wingLeft', side: 1, chain: ['WingUpper.L', 'WingMid.L', 'WingTip.L'] },
-    { id: 'wingRight', side: -1, chain: ['WingUpper.R', 'WingMid.R', 'WingTip.R'] },
-  ],
-}
+const BIRD_MAP = { ...MAP, wheelbase: 0.25, legs: MAP.legs.filter((l) => l.id.startsWith('hind')), wings: WINGS }
 
 // And as a spider: the front and hind pairs are legs I and IV, the two mid pairs
 // II and III, the tail is the abdomen, and the wing chains stand in for the
@@ -169,7 +162,7 @@ const SPIDER_MAP = {
     { id: 'leg3Right', foot: 'MidBFoot.R', attach: 'Back', chain: ['MidBUpper.R', 'MidBKnee.R', 'MidBHock.R', 'MidBFoot.R'] },
     ...MAP.legs.filter((l) => l.id.startsWith('hind')).map((l) => ({ ...l, id: l.id === 'hindLeft' ? 'leg4Left' : 'leg4Right' })),
   ],
-  arms: WYVERN_MAP.wings,
+  arms: WINGS,
 }
 
 // And as an insect: the spider's legs I, II and IV, with no tail and no arms.
@@ -179,9 +172,6 @@ const INSECT_MAP = {
   legs: SPIDER_MAP.legs.filter((l) => !l.id.startsWith('leg3')).map((l) => ({ ...l, id: l.id.replace('leg4', 'leg3') })),
 }
 
-// And as a flightless bird: the wyvern without its arms.
-const BIRD_MAP = { ...WYVERN_MAP, arms: [] }
-
 // A dragon stands on all four, and its clips name a longer neck and a tail root. Its wings carry shapes (anim/wing.mjs): turns enough to tell apart.
 const DRAGON_JOINTS = { ...JOINTS, Neck1: [0, 0.67, 0.34], Neck2: [0, 0.68, 0.37], Tail: [0, 0.59, -0.03] }
 const DRAGON_CHILDREN = { ...CHILDREN, Back: CHILDREN.Back.map((n) => (n === 'Tail1' ? 'Tail' : n)), Tail: ['Tail1'], Neck: ['Neck1'], Neck1: ['Neck2'], Neck2: ['Head'] }
@@ -190,7 +180,7 @@ const DRAGON_MAP = {
   plan: 'dragon',
   head: ['Neck', 'Neck1', 'Neck2', 'Head'],
   tail: ['Tail', ...MAP.tail],
-  wings: WYVERN_MAP.wings.map((w) => ({
+  wings: WINGS.map((w) => ({
     ...w,
     joints: w.chain,
     shapes: Object.fromEntries([['fly', 0], ['flex', 0.5], ['fold', 1.2]].map(([shape, a]) => [shape, w.chain.map(() => [0, w.side * Math.sin(a / 2), 0, Math.cos(a / 2)])])),
@@ -246,7 +236,7 @@ const HUMAN_MAP = {
   ],
 }
 
-const FIXTURES = { quadruped: MAP, lizard: MAP, rumpus: MAP, lithian: MAP, wyvern: WYVERN_MAP, spider: SPIDER_MAP, insect: INSECT_MAP, human: HUMAN_MAP, bird: BIRD_MAP, dragon: DRAGON_MAP }
+const FIXTURES = { quadruped: MAP, lizard: MAP, rumpus: MAP, lithian: MAP, spider: SPIDER_MAP, insect: INSECT_MAP, human: HUMAN_MAP, bird: BIRD_MAP, dragon: DRAGON_MAP }
 
 /** The handle groups a pose key may name -- and so the ones `scale` may dial. */
 const GROUPS = new Set(['root', 'spine', 'head', 'tail', 'wings', 'arms', 'legs', 'joints'])

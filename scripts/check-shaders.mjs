@@ -20,6 +20,8 @@ import * as THREE from 'three'
 import { createPropMaterial, createImpostorBakeMaterial } from '../src/material.js'
 import { farTownMaterial, windowGlow, windowUniforms } from '../src/v2/render/towns.js'
 import { Water } from '../src/water.js'
+import { MirrorWater } from '../src/v2/render/mirror-water.js'
+import { Skyline } from '../src/v2/render/skyline.js'
 import { Sky } from '../src/sky.js'
 import { WorldLighting } from '../src/lighting.js'
 import { AZIMUTHS } from '../src/sim/horizon.js'
@@ -604,6 +606,10 @@ for (const [label, material, opts, marks] of PROP_VARIANTS) {
     // move between branches, which is exactly what this check is for.
     CROSS_STAGE.push([`water.js ${label}`, vert, cubes + frag])
   }
+  const mirror = new MirrorWater({ water, skyline: new Skyline() })
+  const mirrorVert = finish(mirror.material.vertexShader), mirrorFrag = finish(mirror.material.fragmentShader)
+  SHADERS.push(['mirror-water   VERT', 'vert', V_PRE + FOG, mirrorVert], ['mirror-water   FRAG', 'frag', F_PRE + GLSL1_OUT + FOG + COLOR_FNS + '\n', mirrorFrag])
+  CROSS_STAGE.push(['mirror-water', mirrorVert, mirrorFrag])
 }
 
 // --- src/lighting.js: the terrain's fragment patch ---------------------------

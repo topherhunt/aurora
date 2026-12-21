@@ -6683,6 +6683,7 @@ async function buildRoom(room, at) {
   if (kept !== null) {
     waterSurfaces = kept.waterSurfaces
     waterSurfaces.attach()
+    waterSurfaces.wear(worldWater())
   } else {
     waterSurfaces = new WaterSurfaces({ water, layers, field: height, material: worldWater() })
     const built = waterSurfaces.rebuild(null, bakedShores)

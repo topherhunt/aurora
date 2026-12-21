@@ -156,6 +156,8 @@ const FRAGMENT = /* glsl */ `
   ${SKY_GLSL}
   ${SKYLINE_GLSL}
   ${LAND_GLSL}
+  // The sun's strength through the cloud cover, as skyRadiance dims its disc; uMoon.y carries the moon's.
+  float sunOut() { return uSunFade * ( 1.0 - uCloud.x * uCloud.x ); }
   // The land's own aerial fog (lighting.js), for a linear colour at 'dist' metres.
   vec3 waterAir( vec3 color, float dist ) {
     vec3 air = mix( uAirNear, uAirFar, 1.0 - exp( - dist * ${AIR_FALL.toExponential()} ) );
@@ -170,7 +172,7 @@ const FRAGMENT = /* glsl */ `
     T = T.xzy;
     vec4 land = landAlong( T, 0.4 * sqrt( var ) );
     vec3 above = mix( skyRadiance( T, 0.0 ), land.rgb, land.a );
-    if ( uSunFade > 0.0 ) above += vec3( 1.0, 0.94, 0.82 ) * ( 2.5 * pow( max( dot( T, uSunDir ), 0.0 ), 350.0 ) * uSunFade * lightSeen( uSunDir ) );
+    if ( uSunFade > 0.0 ) above += vec3( 1.0, 0.94, 0.82 ) * ( 2.5 * pow( max( dot( T, uSunDir ), 0.0 ), 350.0 ) * sunOut() * lightSeen( uSunDir ) );
     above *= uUnder.x;
     float lean = clamp( 0.5 - dot( g, V.xz ) * 6.0, 0.0, 1.0 );
     vec3 sheen = mix( uMurk, above, uTir.y ) * mix( 1.0, uTir.x, lean );
@@ -230,7 +232,7 @@ const FRAGMENT = /* glsl */ `
     vec3 refl = mix( skyRadiance( R, 0.0 ) * uReflTint, land.rgb, land.a );
 
     float al = var + 0.0004;
-    if ( uSunFade > 0.0 ) refl += vec3( 1.0, 0.94, 0.82 ) * ( lobe( uSunDir, Vt, N, nv, al ) * GAIN * uSunFade * lightSeen( uSunDir ) );
+    if ( uSunFade > 0.0 ) refl += vec3( 1.0, 0.94, 0.82 ) * ( lobe( uSunDir, Vt, N, nv, al ) * GAIN * sunOut() * lightSeen( uSunDir ) );
     if ( uMoon.y > 0.0 ) refl += vec3( 0.86, 0.91, 1.0 ) * ( lobe( uMoonDir, Vt, N, nv, al ) * GAIN * 1.7 * uMoon.y * lightSeen( uMoonDir ) );
 
     float x = 1.0 - nv;

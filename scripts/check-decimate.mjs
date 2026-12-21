@@ -244,8 +244,8 @@ function leafedBall({ rings = 10, segs = 16, leaves = 6, rows = 4, len = 0.6 } =
 }
 
 /**
- * A body with detached tetrahedra scattered around it: the fen-dragon in
- * miniature, whose crest is 42 loose four-face spines that no edge collapse can
+ * A body with detached tetrahedra scattered around it: a Tripo dragon in
+ * miniature, its crest 42 loose four-face spines that no edge collapse can
  * shrink. Each entry of `pieces` is `{ size, at }`; the body is an icosahedron
  * of the given radius. No UVs, so the geometry is all that is under test.
  */

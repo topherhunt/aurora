@@ -85,51 +85,6 @@ const ANIMALS = [
       'polished hooves, alert and standing at full height',
   },
   {
-    id: 'fen-dragon',
-    label: 'Fen Dragon',
-    rigType: 'quadruped',
-    // Body length, nose to tail: the bind pose's X extent is drawn at sizeM.
-    sizeM: 9,
-    texPx: TEX_PX_MAX,
-    // Wings, but rigType stays quadruped: Tripo's RIG_TYPES has no draconic
-    // skeleton, so the preset rigs the four legs and the wings ride along as
-    // unweighted geometry until they get a hand-built hinge.
-    //
-    // Two things are deliberately absent, both of which produced a reared dragon.
-    // "Heraldic" NAMES the rampant pose -- every picture captioned with it is up
-    // on its hind legs. And spread wings cannot be shown from side-on, so asking
-    // for them rotates the animal front-on, where a quadruped resolves as an
-    // upright torso with dangling forelimbs; folded wings cost nothing, since
-    // Tripo's quadruped preset never weights them anyway.
-    //
-    // No real animal is named. Naming one held the stance but dragged the whole
-    // surface along with it, so what carries the pose now is repeated positive
-    // geometry: weight down, feet flat, body horizontal, head no higher than the
-    // shoulders, tail along the ground. That leaves the hide, skull and eyes free
-    // to go strange. "One" tail is load-bearing too -- the generator grows a
-    // second one otherwise.
-    //
-    // The build is held between two failures that are both one adjective away:
-    // "slender" comes back lanky and dog-legged, "heavy" comes back fat. So the
-    // bulk is described as muscle definition rather than as mass, and the legs
-    // are kept short by what they are FOR (holding the body low and level) rather
-    // than by calling them stout.
-    description:
-      'a large four-legged dragon at rest, standing four-square and settled with its whole weight down on all four ' +
-      'feet, each foot planted flat, the long body carried horizontal and low. Lean and hard-muscled rather than ' +
-      'bulky: a deep but narrow chest, long ropes of muscle across the shoulders and haunches, the flanks drawn in ' +
-      'tight so the ribs and hip bones show through the hide, four powerful legs short enough to hold the body level ' +
-      'and low, ending in long grasping talons, and one long heavy tapering tail lying straight out along the ground ' +
-      'behind it. The hide is a close armour of small interlocking plates in matte peat-brown and bog-green under a faint ' +
-      'oil-slick iridescence, crusted with pale grey lichen along the spine and shoulders and going soft and cream ' +
-      'down the underbelly. A narrow elongated skull carried level on a short thick neck, no higher than the ' +
-      'shoulders, crowned with a swept-back fan of thin ridged horns, a fringe of drooping barbels hanging beneath ' +
-      'the jaw, no visible ears, and small pale eyes that glow faintly and show no pupil. A crest of dark quill-like ' +
-      'spines runs from the back of the skull to the tail tip. A pair of large ribbed membrane wings folded shut ' +
-      'along its back like a resting bat, the folded wing arms peaking above the shoulders and the membranes ' +
-      'gathered in against the back, well clear of the legs',
-  },
-  {
     id: 'azure-dragon',
     label: 'Azure Dragon',
     rigType: 'quadruped',

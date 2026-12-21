@@ -1,16 +1,37 @@
 ## 11. Water
 
 > **Covers:** lakes, rivers, and the water shader.
-> **Read this when:** touching water. Note that the world currently ships fully drained (§2).
+> **Read this when:** touching water. The overworld's water is the first section; the live-cube water below it is drawn only by the `water trace`.
+
+### The overworld's water: a baked skyline
+
+`WaterSurfaces` wears `render/mirror-water.js`: one opaque material that reflects a **baked skyline** instead of a live cube. Nothing is captured while she plays. What it is for: from a mountaintop, a lake gleams softly toward the sun and still shows a faithful silhouette of the mountains behind it; at her feet it is crisp ripples.
+
+- **What is baked** (`scripts/bake-skyline.mjs`, `skyline-file.js`): a grid of probes over each of the island's 44 sheets of water, 20 cm above it. For each compass direction a probe holds one texel: the land's colour, how high it rises, and for the far volume how far off it is. Two 3D textures, with the compass as the depth axis: `near` (4 to 170 m, 128 directions, a probe every 15 m, 80 m at sea) and `far` (170 m to 4 km, 512 directions, every 30 m, 100 m at sea). `world/skyline.bin` is 2.9 MB to download and 12.2 MB on the GPU, and Vite bakes it like the far tiles, keyed on its inputs.
+- **What is in it:** the ground, the trees and the buildings. Boulders, bridges, leafkin huts, dead wood, woodpiles and the village's planted trees are left out, and so is everything that moves.
+- **Colour is lit live.** The bake stores unlit colour, so the shader lights it with this hour's sun and sky and hazes it by its distance. Snow is not in the colour: a 64 x 64 map of the snow line's height decides it per pixel, which is why a peak reflects white over grey rock with one texel per direction.
+- **No glint where the sun is hidden.** The sun's and moon's gleam is multiplied by `lightSeen`, whether the light stands above the baked skyline from that patch of water, and by the cloud over the sun.
+- **Two roughnesses, by choice.** The waves come from one mipmapped tile of the old water's noise in the old water's five layers. What a pixel cannot resolve turns into roughness, which widens the sun's gleam with distance (`CRISP` 40 m to `MATTE` 400 m). The picture of the land takes only `BLUR` (5%) of it, or a far mountain smears away.
+- **From below** (`ceiling()`): the world above, skyline included, squeezed into a wide cone overhead and bent by the waves; outside it, a mirror of the murk. From above the water is opaque.
+- **Where a patch looks** is the vertex attribute `aSky`, written by `Skyline.place`. A lake moved or reshaped since the bake, any river, and every room but the overworld (the leafkin village's pond) reflect the sky alone. The island has no rivers.
+- **Not reflected:** the aurora and the stars.
+
+**The `water trace`** (debug panel, `WATER_SUITE` in `perf-suite.js`) prices it against the live-cube water: baked, live, baked, live, baked, 5 s to settle before each. It is the only time the live cubes are captured in the overworld (`bakedWater` off). Stand on a shore with a lot of water in view and hold still. No headset run yet; the open question is what 3D texture fetches cost on the Adreno, since these are the game's first.
+
+Cave and dungeon pools are separate: they have their own surfaces and each still captures its own cube while she is within 30 m of the water (`cave-room.js`, `castles.js`).
+
+`check-v2-skyline.mjs` gates the compass, the file format, the staleness key and `aSky`; `check-shaders.mjs` compiles the shader.
+
+### Shapes
 
 From the Phase A hydrology (§2):
 
 - **Lakes:** one flat plane per body, at the spill elevation from priority-flood. Built and shipping -- greedy-merged horizontal runs, one mesh per 64-cell tile so frustum culling has something to cull, and the mask dilated one cell so the polygon edge is buried and the shoreline comes from full-resolution terrain crossing the plane rather than from the sim grid's staircase.
 - **Rivers and streams:** ~~ribbon mesh extruded along the splined flow paths~~ **built, measured, removed.** The ribbons read as paint rather than water, and the reason is not fixable in the renderer: Phase A routes flow over the *carved* surface, and the chunk mesher renders the *raw* one. On the rendered surface **47.4% of river segments run uphill** (0.26% on the carved surface), evenly across every size band, and steepest-descent tracing on the rendered surface pits out after a median of 39 m. A ribbon can be made to sit flush -- fixed 10 m resampling took buried vertices from 14.9% to 36 of 36,527, worst 4.5 m -- but a flush ribbon climbing a valley wall is still wrong, and it is wrong about the one thing rivers are for. **Rivers become possible when the generator produces a surface that drains, i.e. fluvial erosion at generation time (§2), not before.** The three measurements are recorded in `src/water.js`'s header so this is not re-attempted blind.
 
-#### PINNED: `2026-0827-badass-cubemap-v1`
+### The live-cube water, drawn only by the `water trace`
 
-This is the reflection approach as of 2026-08-27, recorded so it can be returned to rather than reconstructed from memory. Everything below in this section describes it; this block is the parameter set and the shape, in one place.
+`src/water.js`'s own material, `2026-0827-badass-cubemap-v1`. Everything down to Underwater describes it; this block is the parameter set and the shape, in one place.
 
 **Shape.** Reflected sky is analytic (`skyRadiance` along R, shared with the dome). The aurora is added from a 64 px additive cube (`sky-probe.js`, `{size: 64, everyNFrames: 2, gain: 1.0}`), stars and sky deliberately excluded from it. The land -- trees, bank, buildings, rock -- comes from a 128 px RGBA half-float cube of the ordinary scene (`world-probe.js`), whose **alpha is coverage**. `worldSilhouette()` takes `max(horizonMap, captureAlpha)` and `mix(uSilTint, captureRGB, coverage)`, and is called by both the top face and the underside so the two sides of one surface cannot disagree. Fresnel mixes body against reflection; no quantisation anywhere; no screen-space anything.
 
@@ -31,8 +52,6 @@ Rotations 13/41/97/152/206, headings 17/74/131/168/214, offsets `[148.2,402.7] [
 **Reflection tint.** `reflTint 0xc2d4ee`, `reflDim 0.8`. **Underside.** `skyGain 0.6`, `distort 2.5`, `window 0.78/0.3`, `veil 0.18`, `underFog 0.45`, `tir 1.4`. **Surface.** Fully opaque -- `WATER.clarity` did not exist yet; setting it to `0` restores that.
 
 **Diverged since, deliberately, and these three are the whole list.** `WATER.clarity 0.1` makes the top face see-through where she looks steeply down into it (below); `UNDERWATER.underFog` is gone, the underside now taking the bed's full murk fade rather than a 0.45 share of it; and `UNDERWATER.tirLit 0.4` lights the mirror outside Snell's window instead of painting it flat murk. Nothing about the reflection itself -- the cubes, the alpha-as-coverage, the silhouette, the Fresnel mix -- has moved.
-
-Not yet tagged in git -- to pin it there too, `git tag 2026-0827-badass-cubemap-v1` on the commit that carries this.
 
 Shading -- **built, and it is a mirror rather than a blue plane.** Only about a quarter its own colour at normal incidence; the rest is sky, and some of that quarter is now the bed (`clarity`, below). What was planned above and what shipped differ in two places, both because something already in the world turned out to answer the question better:
 
@@ -102,7 +121,7 @@ Shading -- **built, and it is a mirror rather than a blue plane.** Only about a 
 
 ### Underwater
 
-Her head goes under a v2 lake or river and the world changes -- **built**, and the striking thing about it is how little of it is shader work. `UNDERWATER` in `water.js` is the whole knob table; `applySubmersion` in `v2/main.js` is the whole of the plumbing, one function called last in `applySky`. Checked by `check-underwater.mjs`, and the water shader now compiles under `check-shaders.mjs` alongside everything else.
+Her head goes under a v2 lake or river and the world changes -- **built**, and the striking thing about it is how little of it is shader work. `UNDERWATER` in `water.js` is the whole knob table; `applySubmersion` in `v2/main.js` is the whole of the plumbing, one function called last in `applySky`. Checked by `check-underwater.mjs`. The bullets on the underside's window, mirror, distortion and ridges, and on the capture taken in air, describe the live-cube surface; the overworld's is `ceiling()`, above, which takes the same `UNDERWATER` knobs for the murk and the sheen.
 
 - **The tint, the darkening and the 20 m ceiling are the aerial-perspective model told a different story, not a post-process.** §8's chunk already replaces `#include <fog_fragment>` on every material in the scene and already fades each surface toward `uAirNear`/`uAirFar` at a rate of `scene.fog.density`. Underwater is that same machinery given one colour at *both* ends of the ramp instead of two, and an extinction two orders of magnitude faster. Terrain, trees, rocks, grass, litter, mushrooms and buildings all follow without knowing anything happened, at no cost at all, and -- because it is per surface rather than screen-space -- identically in both eyes.
 

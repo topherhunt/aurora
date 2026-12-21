@@ -1,7 +1,7 @@
 // ---------------------------------------------------------------------------
 // The one shipper behind every animated creature: an id and its body plan in,
 // one GLB into public/creatures/ out. ship-quadruped.mjs, ship-biped.mjs and
-// ship-wyvern.mjs are each a roster, a plan check and a gait list over
+// ship-dragon.mjs are each a roster, a plan check and a gait list over
 // `shipSkinned`; the file they write is the shape src/v2/render/puppet.js reads.
 //
 // Each file carries Tripo's skinned mesh AND ITS LADDER -- the mesh decimated

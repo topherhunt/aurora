@@ -1,5 +1,7 @@
 /**
  * WORLD PROBE -- the land, captured so the water can reflect and refract it.
+ * Cave and dungeon pools run one each; the overworld's runs only during the
+ * `water trace`, since its water reflects a baked skyline (§11).
  *
  * WHAT THIS IS FOR, AND WHY IT IS A SEPARATE THING FROM sky-probe.js
  *

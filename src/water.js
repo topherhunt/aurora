@@ -9,7 +9,10 @@ import { paletteAt } from './clock.js'
 import { RAISE_SLOPE, RAISE_EYE, RAISE_EYE_LIFT } from './v2/render/river-raise.js'
 
 /**
- * Lake surfaces (§11), built from Phase A's lake mask.
+ * Lake surfaces (§11), built from Phase A's lake mask, and the live-cube water
+ * material. The overworld draws v2/render/mirror-water.js instead and wears this
+ * one only during the `water trace`; that material shares this one's uniforms,
+ * waves and lift, so Water.update and Water.setSubmerged drive both.
  *
  * WHY A MASK AND NOT A PLANE PER BODY. A lake is not a disc: filling a basin to
  * its outlet gives a shape with arms up every tributary, and a box or a radius
@@ -26,18 +29,14 @@ import { RAISE_SLOPE, RAISE_EYE, RAISE_EYE_LIFT } from './v2/render/river-raise.
  * WHAT THE SURFACE IS: a mirror, not a blue plane. Opaque, only slightly blue,
  * and almost all of what you see in it is sky coming back dimmer and bluer,
  * reflected about a normal four drifting layers of gradient noise keep bending.
- * No cubemap and no second pass -- sky-glsl.js computes sky colour from a
- * direction, so the water calls the same function along the reflected ray and is
- * correct at every hour, sunset included, with nothing to keep in step.
+ * sky-glsl.js computes sky colour from a direction, so the water calls the same
+ * function along the reflected ray and is correct at every hour. The aurora and
+ * the trees come from two live cubes (sky-probe.js, world-probe.js).
  *
  * Mountains come from the horizon map (§8), which already stores how high the
  * ground rises for every point and 16 compass directions: asking it along the
  * reflected ray says whether that ray escapes to sky or hits a ridge, for two
  * texture reads the terrain was already paying for.
- *
- * NOT reflected: the aurora and the stars, both separate additive meshes rather
- * than functions of direction, so there is nothing to call. The aurora is the
- * one that will be missed and it is not cheap to fix -- see §11.
  *
  * THERE ARE NO RIVERS, AND THAT IS A MEASURED DECISION. Flow is routed on the
  * CARVED surface, which has ~12,000 breach channels cut through ridges so the

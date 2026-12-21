@@ -227,7 +227,7 @@ export function pivotOnToe(leg, target, pitch, axis) {
  * gait asks for: each pass the hip spends the correction on re-aiming and only
  * the residual reaches the hinges. The shorter the chain the worse it is -- a
  * fox's four-joint leg is inside a tenth of a millimetre in forty passes where
- * the fen dragon's three-joint one is still skating four millimetres. So
+ * a three-joint one is still skating four millimetres. So
  * `iterations` is a ceiling, not a count: the loop exits as soon as the foot
  * lands or a pass stops moving it, and a hard frame is free to spend what it
  * needs.
@@ -663,7 +663,7 @@ export function diagnose(solved) {
 
   // Height is measured against each leg's OWN rest contact, not against one
   // ground plane. A foot joint sits wherever the rigger put it inside the paw --
-  // half a metre up, on the fen dragon -- so "how far off the floor" is not a
+  // half a metre up, on a big animal -- so "how far off the floor" is not a
   // question the joint can answer, while "did this foot leave the height it
   // plants at" is, on any rig. Read at the toe where the map names one: a
   // toe-off lifts the ankle by design and the toe is what must not move. A pose

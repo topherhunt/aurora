@@ -150,14 +150,14 @@ Pre-flight: header says **Pose Mode**, the Dope Sheet channel list shows **bone 
 
 Dope Sheet header > mode dropdown > **Action Editor** > **New**, name it `walk`. Then click the **shield icon** (Fake User) -- an action with no user is deleted on save-and-reload, and that's the most common way to lose a clip.
 
-**Blender 5 slots.** An Action is the *animation*; a Slot is *which data-block it drives*. So the slot name stays the **same in every action** -- it's the armature object's name, not the clip's. Blender auto-assigns a slot on action switch by matching its identifier (a type prefix plus the name, e.g. `OBfen-dragon`) against the last-used one, so inconsistent slot names leave the slot unassigned and **the action plays nothing**.
+**Blender 5 slots.** An Action is the *animation*; a Slot is *which data-block it drives*. So the slot name stays the **same in every action** -- it's the armature object's name, not the clip's. Blender auto-assigns a slot on action switch by matching its identifier (a type prefix plus the name, e.g. `OBazure-dragon`) against the last-used one, so inconsistent slot names leave the slot unassigned and **the action plays nothing**.
 
 Imported rigs inherit junk names like `Tripo Node <uuid>`. Rename the **armature object** in the Outliner to the creature id, then check each action's slot matches. Object names become node names in the exported GLB, so this is worth doing anyway.
 
 | Layer | Name |
 | --- | --- |
-| Armature object | `fen-dragon` |
-| Slot | `fen-dragon` -- identical in every action |
+| Armature object | `azure-dragon` |
+| Slot | `azure-dragon` -- identical in every action |
 | Action | `walk`, `idle`, `run` |
 | Export file | `anim-walk.glb` |
 

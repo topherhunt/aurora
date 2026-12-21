@@ -1,5 +1,6 @@
 /**
- * SKY PROBE -- the aurora, captured so the water can reflect it.
+ * SKY PROBE -- the aurora, captured so the live-cube water can reflect it. It runs
+ * only during the `water trace` (§11).
  *
  * WHY THIS EXISTS AND WHAT IT DELIBERATELY DOES NOT CAPTURE
  *

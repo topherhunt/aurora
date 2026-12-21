@@ -51,7 +51,7 @@
 // shared unlocked points, `piecesOf` -- is deleted outright when that is cheaper
 // than the next collapse (`dropIslands`). A Tripo mesh carries dozens of
 // detached four-face tetrahedra and crests of "pillows", two faces back to back
-// on three points chained by shared vertices; the fen-dragon has 46 pieces on a
+// on three points chained by shared vertices; one such dragon had 46 pieces on a
 // few percent of its surface, and a coarse tier that keeps every one of them has
 // nothing left for the body. A pillow has one vertex opposite its base edge,
 // not two, and the link condition allows that so its tip can fold in; the only
