@@ -330,6 +330,15 @@ function panelsOf(rig, part, P, own, bone) {
 }
 
 /** Photographs one species' parts; returns its table rows. `size` is its longest side, in file units. */
+/** One quad's row of the table, as marionettes.js's shader reads it. */
+function rowOf(A, jA, B, jB, ref, mode, rects, picture, len, bias) {
+  const r = new Float32Array(COLS * 4)
+  r.set([A.x, A.y, A.z, jA, B.x, B.y, B.z, jB, ref.x, ref.y, ref.z, mode])
+  rects.forEach((q, i) => r.set(q, 12 + i * 4))
+  r.set([picture, len, bias, 0], 28)
+  return r
+}
+
 function buildSpecies(studio, geo, rig, size) {
   const src = geo.attributes
   const n = src.position.count, p0 = new THREE.Vector3()
@@ -364,13 +373,7 @@ function buildSpecies(studio, geo, rig, size) {
   // The parts between each part and the root.
   const above = parts.map((p, i) => { const set = new Set(); for (let j = p.joints[0]; j >= 0; j = rig.joints[j].parent) if (partOf[j] !== i) set.add(partOf[j]); return set })
   const rows = []
-  const row = (A, jA, B, jB, ref, mode, rects, picture, len, bias) => {
-    const r = new Float32Array(COLS * 4)
-    r.set([A.x, A.y, A.z, jA, B.x, B.y, B.z, jB, ref.x, ref.y, ref.z, mode])
-    rects.forEach((q, i) => r.set(q, 12 + i * 4))
-    r.set([picture, len, bias, 0], 28)
-    rows.push(r)
-  }
+  const row = (...cells) => rows.push(rowOf(...cells))
   const cut = parts.map((p, i) => {
     const tri = []
     for (let t = 0; t < idx.length; t += 3) {
@@ -492,11 +495,38 @@ export function bakePoses(asset, rig, name, js) {
 // Where a row names a bone. A PANEL names two more.
 const jointCells = (r) => (r[11] === PANEL ? [3, 7, 15, 19] : [3, 7])
 
-/** `asset` (puppet.js loadSkinnedAsset) cut up before `studio`: `{ head, rows, poses }` of the file marionettes.js `parse` reads, its pictures left in the studio: a set of them for each of the studio's coats (`Studio.wear`), one after another. Every clip is baked; only the bones the rows hang on are kept. */
+// A still body's two views are each cut into this many pieces along it and across, so a picture holds a third of its length and not all of it.
+const STILL_ALONG = 3, STILL_ACROSS = 2
+
+/** The rows of a body with no bones, facing +X with its feet at 0: its profile stood up its middle and its plan laid through it at mid height, each seen from both sides. */
+function stillRows(studio, geo) {
+  const { min, max } = geo.boundingBox, mid = min.clone().add(max).multiplyScalar(0.5)
+  const ahead = new THREE.Vector3(1, 0, 0), tip = mid.clone().add(ahead), rows = []
+  for (const n of [new THREE.Vector3(0, 0, 1), new THREE.Vector3(0, 1, 0)]) {
+    const long = (max.x - min.x) / STILL_ALONG, wide = (n.z ? max.y - min.y : max.z - min.z) / STILL_ACROSS
+    for (let i = 0; i < STILL_ALONG; i++) for (let j = 0; j < STILL_ACROSS; j++) {
+      const t = (i - STILL_ALONG / 2) * long, s = (j - STILL_ACROSS / 2) * wide, picture = studio.tiles.length
+      const rects = [studio.shoot(geo, mid, n, ahead, [t, t + long, s, s + wide], true), studio.shoot(geo, mid, n.clone().negate(), ahead, [t, t + long, -s - wide, -s], true)]
+      rows.push(rowOf(mid, 0, tip, 0, n, FLAT, rects, picture, 1, 0))
+    }
+  }
+  return rows
+}
+
+/** What `cut` makes of a body with no bones: one joint that never moves, in one clip, `still`. */
+function cutStill(geo, studio) {
+  const list = stillRows(studio, geo), rows = new Float32Array(list.length * COLS * 4)
+  list.forEach((r, i) => rows.set(r, i * COLS * 4))
+  const poses = Uint16Array.from([0, 0, 0, 1, 0, 0, 0, 0], (v) => THREE.DataUtils.toHalfFloat(v))
+  return { head: { rows: list.length, joints: 1, texels: 2, pictures: studio.tiles.length, skins: 1, clips: [{ name: 'still', start: 0, frames: 1, seconds: 1 }] }, rows, poses }
+}
+
+/** `asset` (puppet.js loadSkinnedAsset, or `skeleton` null for a body with no bones) cut up before `studio`: `{ head, rows, poses }` of the file marionettes.js `parse` reads, its pictures left in the studio: a set of them for each of the studio's coats (`Studio.wear`), one after another. Every clip is baked; only the bones the rows hang on are kept. */
 export function cut(asset, studio) {
-  const rig = rigOf(asset.skeleton.bones, asset.skeleton.boneInverses, asset.extras)
   const geo = asset.tiers[0]
   geo.computeBoundingBox()
+  if (asset.skeleton === null) return cutStill(geo, studio)
+  const rig = rigOf(asset.skeleton.bones, asset.skeleton.boneInverses, asset.extras)
   const box = geo.boundingBox.clone().applyMatrix4(rig.square)
   const tall = asset.extras === null ? box.max.y - box.min.y : asset.extras.height
   const size = Math.max(tall, asset.extras === null ? Math.max(box.max.x - box.min.x, box.max.z - box.min.z) : asset.extras.span)

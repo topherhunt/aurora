@@ -34,6 +34,8 @@ export const SPECIES = ROSTER.map(({ url, extras }) => {
 SPECIES.push({ ...SPECIES.find((s) => s.url === STRIDER.url), id: BARE_MARIONETTE, body: (asset) => bareStrider(strider(asset)) })
 // The frog's bones and clips are in `anim`, not its mesh's file: frog-body.js makes its asset of the two.
 SPECIES.push({ id: marionetteId(CRITTER_GLB.frog), url: CRITTER_GLB.frog, anim: FROG_ANIM_URL, extras: null, coats: 0, strip: null, body: (asset) => asset })
+// No bones and no clips: one picture of it at rest (marionette-cut.js cutStill).
+SPECIES.push({ id: marionetteId(CRITTER_GLB.grasshopper), url: CRITTER_GLB.grasshopper, still: true, extras: null, coats: 0, strip: null, body: (asset) => asset })
 export { SKIN_PX }
 
 /** The files under public/ whose pixels a species' pictures are taken from. */

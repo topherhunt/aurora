@@ -21,7 +21,7 @@ const NPCS = new Set(JSON.parse(fs.readFileSync(new URL('../characters/character
 // top-down 'top'; carrots.js and the skull of bones.js 'spun'; deadwood.js's log, bones.js's skeleton and
 // rowboats.js 'axial'; entrances.js 'fixed'. A model a layer starts baking a card for joins this table.
 const CARDS = {
-  'shore-crab': 'top', 'birch-spider': 'top', 'meadow-grasshopper': 'crossed',
+  'shore-crab': 'top', 'birch-spider': 'top',
   carrot: 'spun', 'stump-rotting': 'spun', 'skull-elk': 'spun',
   'log-fallen': 'axial', 'skeleton-deer': 'axial', 'rowboat-viking': 'axial',
   'cave-mouth': 'fixed',

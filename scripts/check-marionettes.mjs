@@ -27,19 +27,19 @@ const bytesOf = (path) => { const b = readFileSync(path); return b.buffer.slice(
 const farthest = (a, b, of = (x) => x) => { let w = a.length === b.length ? 0 : Infinity; for (let i = 0; i < a.length && w < Infinity; i++) w = Math.max(w, Math.abs(of(a[i]) - of(b[i]))); return w }
 
 const files = []
-for (const spec of SPECIES) {
-  console.log(spec.id)
-  const gltf = await picturelessGlb(spec.url)
-  const meshes = []
-  gltf.scene.traverse((o) => { if (o.isMesh) meshes.push(o) })
-  meshes.sort((a, b) => b.geometry.index.count - a.geometry.index.count)
-  const { skeleton: shipped, geometry } = meshes[0]
-  const asset = spec.body(spec.anim
-    ? frogBody(geometry, null, parseFrogAnim(bytesOf(`public/${spec.anim}`)))
-    : { root: shipped.bones.find((b) => !b.parent?.isBone), skeleton: shipped, tiers: [geometry], clips: gltf.animations, extras: spec.extras === null ? null : gltf.scene.userData[spec.extras] })
+/** A body with no bones: its geometry as loadCritterGlb (critters.js) hands it to the bake, centred over its feet. */
+const stillBody = (spec, mesh) => {
+  mesh.updateWorldMatrix(true, false)
+  const g = mesh.geometry.clone().applyMatrix4(mesh.matrixWorld)
+  g.computeBoundingBox()
+  const { min, max } = g.boundingBox
+  g.translate(-(min.x + max.x) / 2, -min.y, -(min.z + max.z) / 2)
+  return spec.body({ skeleton: null, tiers: [g], map: null })
+}
+/** Its skeleton and clips against the poses the cutter bakes of them; returns its size. */
+const checkRig = (spec, asset, geometry) => {
   const { skeleton, extras } = asset
   const rig = rigOf(skeleton.bones, skeleton.boneInverses, extras)
-
   const parts = partsOf(rig)
   const carried = parts.flatMap((p) => p.joints).sort((a, b) => a - b)
   check(carried.length === rig.joints.length && carried.every((j, i) => j === i), 'every bone is in exactly one part', `${carried.length} of ${rig.joints.length}, ${parts.length} parts`)
@@ -71,6 +71,19 @@ for (const spec of SPECIES) {
     }
   }
   check(worst < 0.01 * big, `its baked poses put its skin where the skeleton does, on all ${asset.clips.length} clips`, `worst ${worst.toFixed(4)} of ${big.toFixed(2)}, ${off}`)
+  return big
+}
+for (const spec of SPECIES) {
+  console.log(spec.id)
+  const gltf = await picturelessGlb(spec.url)
+  const meshes = []
+  gltf.scene.traverse((o) => { if (o.isMesh) meshes.push(o) })
+  meshes.sort((a, b) => b.geometry.index.count - a.geometry.index.count)
+  const { skeleton: shipped, geometry } = meshes[0]
+  const asset = spec.still ? stillBody(spec, meshes[0]) : spec.body(spec.anim
+    ? frogBody(geometry, null, parseFrogAnim(bytesOf(`public/${spec.anim}`)))
+    : { root: shipped.bones.find((b) => !b.parent?.isBone), skeleton: shipped, tiers: [geometry], clips: gltf.animations, extras: spec.extras === null ? null : gltf.scene.userData[spec.extras] })
+  const big = spec.still ? 1 : checkRig(spec, asset, geometry)
 
   // The shipped file against the same cut made here, and against the skin its pictures were taken from.
   const file = parse(spec.id, bytesOf(`${DIR}/${spec.id}.bin`)), made = cut(asset, new BlindStudio(1 + spec.coats))
@@ -82,8 +95,9 @@ for (const spec of SPECIES) {
   check(same && rows < 1e-3 * Math.max(1, big) && poses < 2e-3 * Math.max(1, big), 'its shipped file is what its mesh and clips cut to today (else: node tools/marionettes/bake.mjs)', `${head.rows} quads, ${head.pictures} pictures; rows off by ${rows.toExponential(1)}, poses by ${poses.toExponential(1)}${same ? '' : ', heads differ'}`)
   const hash = createHash('sha1')
   for (const f of skinFiles(spec)) hash.update(readFileSync(`public/${f}`))
+  if (spec.still) check(head.joints === 1 && head.clips.length === 1 && head.clips[0].name === 'still' && head.clips[0].frames === 1, 'it has one pose, in one clip, still')
   const caps = Array.from({ length: head.rows }, (_, i) => file.rows.subarray(i * COLS * 4, (i + 1) * COLS * 4)).filter((r) => r[11] === HEAD_END)
-  check(caps.length === 1 && caps[0][20] === 0 && caps[0][21] === 0, 'its head seen from above or below is at the middle of its head')
+  if (!spec.still) check(caps.length === 1 && caps[0][20] === 0 && caps[0][21] === 0, 'its head seen from above or below is at the middle of its head')
   check(skin === hash.digest('hex'), 'and its pictures were taken from the skins it ships')
   check(file.rows.every(Number.isFinite) && file.poses.every((h) => Number.isFinite(half(h))), 'and every number in it is one')
 }

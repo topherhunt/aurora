@@ -10,7 +10,6 @@ import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js'
 import { cullTripoBackfaces } from './tripo-culling.js'
 import { AXIS_VIEWS, SPUN_VIEWS, bakeCritterCard, setCritterCard, spunBounds } from './v2/render/critters.js'
 import { facingNormal } from './material.js'
-import { GRASSHOPPER_VIEWS } from './v2/render/grasshoppers.js'
 import { TEX_SIZE } from './textures.js'
 import { loadBaked } from './model-baked.js'
 import { loadItemSkins } from './v2/items.js'
@@ -306,7 +305,7 @@ async function origBody(m) {
 
 // --- the far card: photographed by the game's own bake (critters.js), as the game's layer photographs this model -----------------------
 
-const CARD_VIEWS = { spun: SPUN_VIEWS, fixed: SPUN_VIEWS, top: ['top'], axial: AXIS_VIEWS, crossed: GRASSHOPPER_VIEWS }
+const CARD_VIEWS = { spun: SPUN_VIEWS, fixed: SPUN_VIEWS, top: ['top'], axial: AXIS_VIEWS }
 
 /** Lit as the card pool lights its cards (litter-cards.js _material): the same normal for the whole picture, up turned toward the eye. */
 function cardMaterial(map) {

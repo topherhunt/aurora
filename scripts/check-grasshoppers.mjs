@@ -35,6 +35,7 @@ import fs from 'node:fs'
 import {
   APEX_MAX, CROUCH_S, CROUCH_SQUASH, DENSITY, dropKey, FALL_G, Grasshoppers, GRAVITY, HOP_M, LAND_S, LAND_SQUASH, LAUNCH_DEG, LENGTH_M, MAX, MAX_SLOPE_DEG, NIGHT_DAY, RADIUS, REST_S, RISE_FRAC, SHADE, SHOW_M, SNOW_MARGIN, TETHER, TILE, TINT_BROWN, TINT_GREEN,
 } from '../src/v2/render/grasshoppers.js'
+import { marionetteId } from '../src/v2/render/marionettes.js'
 import { GRID_S, keyHash } from '../src/sim/score.js'
 import { taken } from '../src/v2/taken.js'
 import { CRITTER_GLB, tileKey } from '../src/v2/render/critters.js'
@@ -126,26 +127,16 @@ const boxAsset = () => {
 
 // --- construction ----------------------------------------------------------------
 const scene = new THREE.Scene()
-const make = (seed = 7) => {
-  const f = new Grasshoppers(scene, height, water, { seed, walk, assets: boxAsset() })
-  f.setPictures(new THREE.Texture())
-  return f
+const make = (seed = 7) => new Grasshoppers(scene, height, water, { seed, walk, assets: boxAsset() })
+// What a flock puts in the marionette pool.
+const putsOf = (f) => {
+  const puts = []
+  f._putFar({ kind: (id) => id, put: (kind, clip, matrix, seconds, fade, tint) => puts.push({ kind, clip, seconds, fade, m: matrix.clone().elements, tint: tint.toArray() }) })
+  return puts
 }
 const flock = make()
-check(flock.loaded && flock.mesh.parent === flock.batch && Math.abs(flock.length - 1) < 1e-6, 'asset set: visible in the batch, length 1', `length ${flock.length}`)
-check(flock.mesh.isInstancedMesh && flock.mesh.instanceMatrix.count === MAX && flock.batch.children.length === 1, 'one InstancedMesh of MAX slots: every shown grasshopper is one draw call')
-check(flock.material.isMeshLambertMaterial && flock.material.alphaTest === 0.5 && flock.material.side === THREE.DoubleSide && !flock.material.transparent, 'a cutout Lambert seen from both sides, no glint')
-check(flock.mesh.geometry.index.count === 12 && flock.held.geometry.index.count === boxAsset().idx.length, 'the pool draws the still marionette, four triangles; the mesh is kept for the hand')
-{
-  const f = new Grasshoppers(scene, height, water, { seed: 7, walk, assets: boxAsset() })
-  f.place(0, 0)
-  f.update(0, 1.6, 0, 1, 1)
-  check(f.mesh.count > 0 && !f.mesh.visible, 'nothing is drawn before the pictures are taken')
-  f.setPictures(new THREE.Texture())
-  check(f.mesh.visible, 'and they show as soon as they are')
-  f.dispose()
-}
-check(!flock.mesh.frustumCulled && flock.rows.usage === THREE.DynamicDrawUsage && flock.mesh.geometry.getAttribute('aRow') === flock.rows, 'never frustum culled, the plan-table rows dynamic')
+check(flock.loaded && Math.abs(flock.length - 1) < 1e-6 && flock.held.geometry.index.count === boxAsset().idx.length, 'asset set: length 1, the mesh kept for the hand', `length ${flock.length}`)
+check(flock.batch.parent === scene && flock.batch.children.length === 0, 'the layer draws nothing of its own: every shown grasshopper is in the marionettes\' one draw')
 
 // --- placement -----------------------------------------------------------------
 const alive = (of = flock) => of.slots.filter((g) => g.tile !== null)
@@ -171,8 +162,9 @@ flock.place(0, 0)
   check(onStone.length > 0 && onStone.every((g) => g.y > groundAt(g.x, g.z)), 'the ones on the boulder sit on its dome, not the field under it', `${onStone.length} on the stone`)
   // Seated up along the slope: the field rises 0.05 in x, so the normal leans -x.
   flock.update(0, 11, 0, 0)
-  check(flock.mesh.visible && flock.mesh.count > 0, 'a drawn flock is visible')
-  const mats = flock.shown.map((g) => flock.matrixOf(g).elements)
+  const puts = putsOf(flock)
+  check(puts.length > 0 && puts.length === flock.shown.length && puts.every((p) => p.kind === marionetteId(CRITTER_GLB.grasshopper) && p.clip === 'still' && p.fade === 1), 'each shown one is put once in the marionette pool, still and whole', `${puts.length} of ${flock.shown.length}`)
+  const mats = puts.map((p) => p.m)
   let leaning = 0, scaled = 0, seated = 0
   for (let k = 0; k < mats.length; k++) {
     const m = mats[k]
@@ -188,10 +180,8 @@ flock.place(0, 0)
   check(seated > 0 && leaning === seated, 'every written instance on the ground stands up along the slope', `${leaning} of ${seated}`)
   check(scaled === mats.length, 'and is drawn at its length over the mesh\'s X extent', `${scaled} of ${mats.length}`)
   // The tint: each written instance's colour is a mix of the two ends by a shade, and the meadow holds greener and browner ones.
-  const tint = flock.mesh.instanceColor.array
   let inGamut = 0, greener = 0, browner = 0
-  for (let k = 0; k < flock.mesh.count; k++) {
-    const c = [tint[k * 3], tint[k * 3 + 1], tint[k * 3 + 2]]
+  for (const { tint: c } of puts) {
     // The red-to-green ratio is free of the shade, so it gives the mix; the shade is then what green is over the mix's.
     const D = TINT_BROWN.map((v, i) => v - TINT_GREEN[i])
     const mix = (c[0] * TINT_GREEN[1] - c[1] * TINT_GREEN[0]) / (c[1] * D[0] - c[0] * D[1])
@@ -201,9 +191,8 @@ flock.place(0, 0)
     if (c[1] > c[0]) greener++
     if (c[0] > c[1]) browner++
   }
-  check(inGamut === flock.mesh.count, 'every written tint is a mix of TINT_GREEN and TINT_BROWN by a SHADE', `${inGamut} of ${flock.mesh.count}`)
-  check(greener > 0 && browner > 0, 'some are greener than the map and some browner', `${greener} greener, ${browner} browner of ${flock.mesh.count}`)
-  check(flock.mesh.instanceColor.usage === THREE.DynamicDrawUsage, 'the tints are dynamic')
+  check(inGamut === puts.length, 'every written tint is a mix of TINT_GREEN and TINT_BROWN by a SHADE', `${inGamut} of ${puts.length}`)
+  check(greener > 0 && browner > 0, 'some are greener than the map and some browner', `${greener} greener, ${browner} browner of ${puts.length}`)
 }
 {
   const cold = make()
@@ -229,8 +218,8 @@ const drive = (of, { from = 0, secs, dt = 1 / 72, x = 0, y = 11, z = 0, dayness 
   const end = from + secs
   while (now < end) {
     of.update(x, y, z, now, dayness)
-    // The GPU poses the flock; the CPU poses it for a hand and the ambience only when asked, so the driver asks every frame.
-    of._refresh(0)
+    // Posed when the draw, a hand or the ambience asks, so the driver asks every frame.
+    of._refresh()
     each?.(now)
     now += dt
   }
@@ -454,7 +443,7 @@ const drive = (of, { from = 0, secs, dt = 1 / 72, x = 0, y = 11, z = 0, dayness 
   const near = () => alive(far).filter((g) => Math.hypot(g.x, g.y - 11, g.z) <= SHOW_M)
   far.update(0, 11, 0, 300)
   const listed = far.bodies([])
-  check(far.mesh.count >= near().length && far.mesh.count < alive(far).length && listed.length === near().length && listed.every((g) => Math.hypot(g.x, g.y - 11, g.z) <= SHOW_M), `only the ones within ${SHOW_M} m are listed, and only those that can come that near are drawn`, `${far.mesh.count} drawn, ${listed.length} listed of ${alive(far).length}`)
+  check(near().length > 0 && putsOf(far).length === near().length && near().length < alive(far).length && listed.length === near().length && listed.every((g) => Math.hypot(g.x, g.y - 11, g.z) <= SHOW_M), `only the ones within ${SHOW_M} m are listed and drawn`, `${listed.length} listed of ${alive(far).length}`)
   // One past SHOW_M: a minute of world time later it has not moved and has planned nothing.
   const held = alive(far).find((g) => Math.hypot(g.x, g.z) > SHOW_M + 1)
   const was = { x: held.x, z: held.z }
@@ -482,7 +471,7 @@ const drive = (of, { from = 0, secs, dt = 1 / 72, x = 0, y = 11, z = 0, dayness 
   const home = { x: g.homeX, z: g.homeZ }
   const tile = g.tile
   const rec = f.take(hit)
-  check(rec.kind === 'grasshopper' && rec.name === 'grasshopper' && rec.size === g.len && rec.geometry === f.held.geometry && rec.geometry !== f.mesh.geometry && rec.material === f.heldMaterial && rec.material.onBeforeCompile === THREE.Material.prototype.onBeforeCompile && rec.material.map !== f.material.map && rec.stowable === true, 'take: a stowable grasshopper on the shared geometry, on a material with no motion splice (hands.js draws it instanced, which would pose it from another\'s plan-table row)')
+  check(rec.kind === 'grasshopper' && rec.name === 'grasshopper' && rec.size === g.len && rec.geometry === f.held.geometry && rec.material === f.heldMaterial && rec.stowable === true, 'take: a stowable grasshopper on the shared geometry and the held material')
   check(Math.abs(rec.scale[0] - g.len / f.length) < 1e-9 && rec.scale[1] === rec.scale[0] && rec.scale[2] === rec.scale[0] && rec.color.length === 3, 'scaled by its length over the asset, tinted', JSON.stringify(rec.scale))
   check(g.tile === null && !tile.flock.includes(g) && f.free.includes(g) && !f.shown.includes(g) && alive(f).length === were - 1, 'its slot is back in the pool, out of its flock and off the shown list')
   check(taken.has('grasshopper', home.x, home.z), 'its home is recorded taken')
@@ -514,7 +503,7 @@ const drive = (of, { from = 0, secs, dt = 1 / 72, x = 0, y = 11, z = 0, dayness 
   const rel = f.release(rec, 3, groundAt(3, 5), 5)
   const seated = alive(f).find((h) => h.homeX === 3 && h.homeZ === 5)
   check(rel === true && seated && seated.x === 3 && seated.z === 5 && seated.y === walk.heightAt(3, 5) && seated.len === rec.size && seated.tile === f.tiles.get(tileKey(Math.floor(3 / TILE), Math.floor(5 / TILE))), 'release seats it on the ground at the drop, in the tile under it')
-  check(seated && seated.r === rec.color[0] && seated.g === rec.color[1] && seated.b === rec.color[2] && seated.seg !== null, 'in its own tint, its plan already in the table')
+  check(seated && seated.r === rec.color[0] && seated.g === rec.color[1] && seated.b === rec.color[2] && f.shown.includes(seated) && seated.seg !== null, 'in its own tint, shown and planned at once')
   check(seated.key === dropKey(3, 5) && seated.offset === keyHash(seated.key) % GRID_S, 'its key is the drop point, so a peer told the same point plans the same life', seated.key)
   drive(f, { from: 700, secs: 2 * GRID_S, y: groundAt(0, 0) + 1.6 })
   check(seated.x !== 3 || seated.z !== 5, 'and it hops off')

@@ -84,7 +84,7 @@ await poll('the page', async () => {
 
 const pct = (v) => String(Math.round(100 * v)).padStart(4)
 if (scoring) console.log(`${'percent'.padEnd(20)} heading, 0 ahead and 90 its side: ${Array.from({ length: 13 }, (_, i) => i * 15).join(' ')}`)
-for (const s of scoring ? species : []) {
+for (const s of scoring ? species.filter((s) => !s.still) : []) { // score.js poses a skeleton
   const { outline, colour, light, sheet } = await evaluate(`score(${JSON.stringify(s.id)})`)
   mkdirSync('tmp/marionette-score', { recursive: true })
   writeFileSync(`tmp/marionette-score/${s.id}.png`, Buffer.from(sheet, 'base64'))

@@ -33,7 +33,6 @@ import { Fish } from '../src/v2/render/fish.js'
 import { GLINT, glint, hueVary } from '../src/v2/render/critters.js'
 import { LitterCards } from '../src/v2/render/litter-cards.js'
 import { createGenPropMaterial } from '../src/v2/render/gen-props.js'
-import { Grasshoppers } from '../src/v2/render/grasshoppers.js'
 import { Pumpkins } from '../src/v2/render/pumpkins.js'
 import { Crabs } from '../src/v2/render/crabs.js'
 import { Frogs, LOD_TIERS } from '../src/v2/render/frogs.js'
@@ -991,30 +990,6 @@ for (const wind of [true, false]) for (const instancedFade of [false, true]) {
   if (!frag.includes('texture( uCardPics, vec3( vCardUv, vCardLayer ) )')) MISSING_MARKS.push(`${label} frag: the picture`)
   if (!frag.includes('uTierTint.w > 0.5 && ( uCreaturePics[')) MISSING_MARKS.push(`${label} frag: the tier tint, on creatures' pictures alone`)
   if (frag.includes('hueK')) MISSING_MARKS.push(`${label} frag: a hue turn the pool no longer carries`)
-}
-
-// The grasshoppers (grasshoppers.js): the still marionette's cutout Lambert under a per-instance tint, the plan table's motion and the lighting patch.
-{
-  const stub = { heightAt: () => 0, heightAndSlopeAt: () => ({ h: 0, tan: 0, gx: 0, gz: 0 }), snowLineAt: () => 100 }
-  const box = new THREE.BoxGeometry(1, 0.5, 0.7).translate(0, 0.25, 0)
-  const asset = { pos: box.getAttribute('position').array, nrm: box.getAttribute('normal').array, uv: box.getAttribute('uv').array, idx: Array.from(box.index.array), map: null }
-  const material = new Grasshoppers(new THREE.Scene(), stub, { levelAt: () => null }, { walk: stub, assets: asset }).material
-  new WorldLighting().patch(material, { mode: 'vertex', cacheKey: 'check-grasshopper' })
-  const lib = THREE.ShaderLib.lambert
-  const shader = {
-    uniforms: THREE.UniformsUtils.clone(lib.uniforms),
-    vertexShader: lib.vertexShader,
-    fragmentShader: lib.fragmentShader,
-    defines: {},
-  }
-  material.onBeforeCompile(shader, { capabilities: { isWebGL2: true } })
-  const defines = ['#define USE_INSTANCING', '#define USE_INSTANCING_COLOR', '#define USE_MAP', '#define MAP_UV uv', '#define USE_ALPHATEST', '#define DOUBLE_SIDED', '#define USE_FOG', '#define FOG_EXP2']
-  const label = 'grasshopper          '
-  const vert = finish(shader.vertexShader)
-  const frag = finish(shader.fragmentShader)
-  SHADERS.push([`${label}  vert`, 'vert', builtinPrologue('vert', defines), vert])
-  SHADERS.push([`${label}  frag`, 'frag', builtinPrologue('frag', defines), frag])
-  CROSS_STAGE.push([label, vert, frag])
 }
 
 // The jack-o'-lantern (pumpkins.js): its own carve and flame splices under the vertex-mode lighting patch, which a held lantern needs to be lit in a cave.

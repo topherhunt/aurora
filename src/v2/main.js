@@ -4977,7 +4977,7 @@ function cycleTreeLook() {
 }
 const patchMarionettes = (m) => lighting.patch(m, { mode: 'vertex', cacheKey: 'v2-marionette', torchFlat: true })
 // Every far creature of whichever room she is in, one draw (render/marionettes.js): the wildlife's put by stepAnimals, the rest by the puppets' flush (render/far-bodies.js).
-const marionettes = new Marionettes({ max: 1024, ids: [...ROSTER.filter((s) => s.url !== CRITTER_GLB.spider).map((s) => marionetteId(s.url)), BARE_MARIONETTE, marionetteId(CRITTER_GLB.frog)] })
+const marionettes = new Marionettes({ max: 1024, ids: [...ROSTER.filter((s) => s.url !== CRITTER_GLB.spider).map((s) => marionetteId(s.url)), BARE_MARIONETTE, marionetteId(CRITTER_GLB.frog), marionetteId(CRITTER_GLB.grasshopper)] })
 setFarPool(marionettes)
 patchMarionettes(marionettes.mesh.material)
 scene.add(marionettes.mesh)
@@ -7314,14 +7314,11 @@ async function buildRoom(room, at) {
   window.v2butterflies = butterflies
 
   // The grasshoppers on the grass and the forest floor (render/grasshoppers.js):
-  // one instanced low-poly mesh, seated on the walk surface, so after the rocks.
-  // The GLB lands after boot; until it does the mesh stays hidden.
+  // seated on the walk surface, so after the rocks, and drawn in the marionettes' pool.
   await bootStep('grasshoppers')
   grasshoppers = new Grasshoppers(scene, height, waterSurfaces, { seed, walk, clock })
-  lighting.patch(grasshoppers.material, { mode: 'vertex', cacheKey: 'v2-grasshoppers' })
   lighting.patch(grasshoppers.heldMaterial, { mode: 'vertex', cacheKey: 'v2-grasshoppers-held' })
   grasshoppers.place(spawn.x, spawn.z)
-  grasshoppers.ready.then(() => { if (build === roomBuild) grasshoppers.bakeCard(renderer) })
   console.log(`[v2] grasshoppers ${grasshoppers.stats.alive} on ${grasshoppers.stats.tiles} tiles at boot`)
   window.v2grasshoppers = grasshoppers
 
