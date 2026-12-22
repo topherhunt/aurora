@@ -4977,7 +4977,7 @@ function cycleTreeLook() {
 }
 const patchMarionettes = (m) => lighting.patch(m, { mode: 'vertex', cacheKey: 'v2-marionette', torchFlat: true })
 // Every far creature of whichever room she is in, one draw (render/marionettes.js): the wildlife's put by stepAnimals, the rest by the puppets' flush (render/far-bodies.js).
-const marionettes = new Marionettes({ max: 1024, ids: [...ROSTER.filter((s) => s.url !== CRITTER_GLB.spider).map((s) => marionetteId(s.url)), BARE_MARIONETTE] })
+const marionettes = new Marionettes({ max: 1024, ids: [...ROSTER.filter((s) => s.url !== CRITTER_GLB.spider).map((s) => marionetteId(s.url)), BARE_MARIONETTE, marionetteId(CRITTER_GLB.frog)] })
 setFarPool(marionettes)
 patchMarionettes(marionettes.mesh.material)
 scene.add(marionettes.mesh)
@@ -7287,8 +7287,8 @@ async function buildRoom(room, at) {
   // The frogs on the banks and the crabs on the lake boulders (render/frogs.js,
   // render/crabs.js). Both are tile scatters that ask the rocks, so after them.
   await bootStep('frogs')
-  frogs = new Frogs(scene, height, waterSurfaces, { seed, rocks, ground: terrain, cards: litterCards, eat: (lure) => hands.eatLure(lure, 'frog') })
-  frogs.ready.then(() => { if (build === roomBuild) frogs.bakeCard(renderer) })
+  frogs = new Frogs(scene, height, waterSurfaces, { seed, rocks, ground: terrain, eat: (lure) => hands.eatLure(lure, 'frog') })
+  frogs.ready.then(() => { if (build === roomBuild) frogs.photographRune(renderer) })
   frogs.her = her
   lighting.patch(frogs.material, { mode: 'vertex', cacheKey: 'v2-frogs' })
   frogs.place(spawn.x, spawn.z)
@@ -7321,6 +7321,7 @@ async function buildRoom(room, at) {
   lighting.patch(grasshoppers.material, { mode: 'vertex', cacheKey: 'v2-grasshoppers' })
   lighting.patch(grasshoppers.heldMaterial, { mode: 'vertex', cacheKey: 'v2-grasshoppers-held' })
   grasshoppers.place(spawn.x, spawn.z)
+  grasshoppers.ready.then(() => { if (build === roomBuild) grasshoppers.bakeCard(renderer) })
   console.log(`[v2] grasshoppers ${grasshoppers.stats.alive} on ${grasshoppers.stats.tiles} tiles at boot`)
   window.v2grasshoppers = grasshoppers
 

@@ -1,11 +1,11 @@
 // ---------------------------------------------------------------------------
-// Grasshoppers: the shipped Tripo pick (public/creatures/meadow-grasshopper.glb,
-// tools/creatures/ship.mjs; 281 triangles on a 128 px map) on the grass and
-// the forest floor below the snow line. Each TILE-metre tile around her rolls
-// its own from its seed (critters.js tileSeed) at DENSITY, and a grasshopper
-// is a slot in ONE InstancedMesh: every shown one is one draw call, whatever
-// their number. No LOD ladder: past SHOW_M nothing is drawn, and within it a
-// 300-triangle body at a few dozen instances is cheaper than a second program.
+// Grasshoppers on the grass and the forest floor below the snow line. Each
+// TILE-metre tile around her rolls its own from its seed (critters.js tileSeed)
+// at DENSITY, and a grasshopper is a slot in ONE InstancedMesh: every shown one
+// is one draw call, whatever their number. What is drawn is a still marionette
+// (GRASSHOPPER_VIEWS): two crossed pictures of the shipped mesh
+// (public/creatures/meadow-grasshopper.glb), four triangles, at every distance
+// out to SHOW_M. The mesh itself is drawn only in a hand or a pack (take, dress).
 // The head is +X, like every shipped critter (the roster's faceTurnDeg), and
 // the loader puts the feet on y = 0 (critters.js loadCritterGlb).
 //
@@ -75,11 +75,14 @@ import THREE from '../../three-instance.js'
 import { mulberry32 } from '../../sim/mathx.js'
 import { GRID_S, keyHash, phraseRand } from '../../sim/score.js'
 import { DROP, dropWire, snap } from '../creature-net.js'
-import { CRITTER_GLB, loadCritterGlb, setCritterAsset, tierTintSplice, tileKey, tileSeed, TileQueue, walkTiles } from './critters.js'
+import { facingNormal } from '../../material.js'
+import { CARD_TIER, CRITTER_GLB, bakeCritterCard, loadCritterGlb, setCritterAsset, setCritterCard, tierTintSplice, tileKey, tileSeed, TileQueue, walkTiles } from './critters.js'
 import { taken, TOLERANCE_M } from '../taken.js'
 import { PhraseTable, motionSplice } from './gpu-motion.js'
 
 export const TILE = 8
+// The still marionette's pictures: its profile stood up its middle and its plan laid through it.
+export const GRASSHOPPER_VIEWS = ['side', 'top']
 // Within this of her head a grasshopper is stepped and drawn.
 export const SHOW_M = 8
 // Tiles whose centre lies within this are resident: SHOW_M plus a tile's half diagonal, so every point she can see one at is on a rolled tile.
@@ -231,20 +234,22 @@ export class Grasshoppers {
     this.seed = seed
 
     // Dry chitin: Lambert, no glint. The tint rides three's own instanceColor.
-    this.material = new THREE.MeshLambertMaterial({ color: 0xffffff })
+    this.material = new THREE.MeshLambertMaterial({ color: 0xffffff, alphaTest: 0.5, side: THREE.DoubleSide })
     // The plan table: each shown grasshopper's segment, posed in the vertex shader (gpu-motion.js).
     this.table = new PhraseTable(MAX)
     this.material.onBeforeCompile = (shader) => {
-      tierTintSplice(shader, 0)
+      tierTintSplice(shader, CARD_TIER)
       motionSplice(shader, this.table, MOTION_GLSL)
+      shader.fragmentShader = shader.fragmentShader.replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>\n${facingNormal('1.0')}`)
     }
     this.material.customProgramCacheKey = () => 'grasshoppers'
     // A held or packed one: hands.js draws it instanced too, so on the motion material it would pose from a plan-table row that is not its own, and be lost.
     this.heldMaterial = new THREE.MeshLambertMaterial({ color: 0xffffff })
+    this.held = new THREE.Mesh(new THREE.BufferGeometry(), this.heldMaterial)
     this.mesh = new THREE.InstancedMesh(new THREE.BufferGeometry(), this.material, MAX)
     this.mesh.name = 'v2-grasshoppers'
     this.mesh.count = 0
-    // Hidden, not merely empty, until the asset lands: the boot's scene census throws on a visible mesh with no geometry.
+    // Hidden, not merely empty, until the pictures are taken: the boot's scene census throws on a visible mesh with no geometry.
     this.mesh.visible = false
     this.mesh.frustumCulled = false
     // The row of the plan table each instance poses from.
@@ -313,18 +318,32 @@ export class Grasshoppers {
     }
   }
 
+  /** Photograph the loaded mesh for the marionettes. Once, after `ready`. */
+  bakeCard(renderer) {
+    if (!this.loaded) throw new Error('Grasshoppers.bakeCard: the asset has not landed')
+    const texture = bakeCritterCard(renderer, this.held.geometry, this.heldMaterial.map, this.bounds, GRASSHOPPER_VIEWS)
+    texture.generateMipmaps = true
+    texture.minFilter = THREE.LinearMipmapLinearFilter
+    this.setPictures(texture)
+  }
+
+  /** Start drawing them, wearing `texture`: GRASSHOPPER_VIEWS side by side. */
+  setPictures(texture) {
+    this.material.map = texture
+    this.material.needsUpdate = true
+    this.mesh.visible = this.mesh.count > 0
+  }
+
   async load() {
     this.setAsset(await loadCritterGlb(CRITTER_GLB.grasshopper))
     return true
   }
 
   setAsset(asset) {
-    const bounds = setCritterAsset(this.mesh, this.material, asset, 'grasshoppers')
-    this.length = bounds.halfX * 2
-    this.heldMaterial.map = this.material.map
-    this.heldMaterial.needsUpdate = true
+    this.bounds = setCritterAsset(this.held, this.heldMaterial, asset, 'grasshoppers')
+    this.length = this.bounds.halfX * 2
+    setCritterCard(this.mesh, this.bounds, GRASSHOPPER_VIEWS)
     this.loaded = true
-    this.mesh.visible = false
     this.listDirty = true
     for (const g of this.slots) g.rowSeg = null
   }
@@ -464,7 +483,7 @@ export class Grasshoppers {
       kind: 'grasshopper',
       name: 'grasshopper',
       size: g.len,
-      geometry: this.mesh.geometry,
+      geometry: this.held.geometry,
       material: this.heldMaterial,
       color: [g.r, g.g, g.b],
       scale: [k, k, k],
@@ -493,7 +512,7 @@ export class Grasshoppers {
   dress(slot) {
     if (slot.kind !== 'grasshopper') throw new Error(`Grasshoppers.dress: not a grasshopper, ${slot.kind}`)
     if (!this.loaded) return null
-    return { geometry: this.mesh.geometry, material: this.heldMaterial }
+    return { geometry: this.held.geometry, material: this.heldMaterial }
   }
 
   /**
@@ -886,7 +905,7 @@ export class Grasshoppers {
       this.listed = next
       this.next = prev
     }
-    this.mesh.visible = this.mesh.count > 0
+    this.mesh.visible = this.mesh.count > 0 && this.material.map !== null
   }
 
   /** A phrase as the plan table's row takes it (gpu-motion.js). */
@@ -920,7 +939,9 @@ export class Grasshoppers {
   dispose() {
     this.batch.parent?.remove(this.batch)
     this.mesh.geometry.dispose()
+    this.held.geometry.dispose()
     this.material.map?.dispose()
+    this.heldMaterial.map?.dispose()
     this.material.dispose()
     this.heldMaterial.dispose()
     this.table.dispose()

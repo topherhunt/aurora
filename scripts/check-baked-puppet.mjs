@@ -6,10 +6,12 @@
 
 import * as THREE from 'three'
 import { BakedPuppet, GLIDE_S, advanceBakedClock, bakedBatches, bakedRoot, cullBakedTo, flushBaked, makePuppet, puppetMode, rollTint, setPuppetMode, setSkins, solverStub, tintFor, tintRange } from '../src/v2/render/baked-puppet.js'
-import { Puppet, makePuppetMaterials, makeSettledMaterial, poseSphere } from '../src/v2/render/puppet.js'
+import { Puppet, cloneBones, makePuppetMaterials, makeSettledMaterial, poseSphere } from '../src/v2/render/puppet.js'
 import { TIER_TINTS, setTierTint } from '../src/v2/render/critters.js'
 import { mulberry32 } from '../src/sim/mathx.js'
 import { SHAKE, paddleHz, striderClips } from '../src/v2/render/strider-clips.js'
+import { SPECIES } from '../tools/marionettes/species.mjs'
+import { picturelessGlb } from './lib/people-rigs.mjs'
 
 let failures = 0
 const check = (ok, label, detail = '') => {
@@ -441,6 +443,20 @@ console.log('the strider clips')
   const thighs = ['L', 'R'].map((s) => at(track(paddle, `Thigh${s}`), 10))
   check(Math.abs(paddleHz(clips[1]) - 1.5) < 1e-9 && thighs[0].angleTo(thighs[1]) > 0.5, 'the paddle strokes 6 times over a 4 s idle, the legs half a stroke apart (a quarter stroke in)', `${paddleHz(clips[1])} Hz, legs ${thighs[0].angleTo(thighs[1]).toFixed(2)} rad apart`)
   check(track(paddle, 'Neck').values.join() === clips[1].tracks[0].values.join(), 'and keeps the idle\'s own track on the bones it leaves alone')
+  // The shipped bird's foot through one stroke: its height integrated over its forward travel, positive when it goes forward high and backward low, as in its walk.
+  const spec = SPECIES.find((s) => s.id === 'frost-strider'), gltf = await picturelessGlb(spec.url)
+  let skin = null
+  gltf.scene.traverse((o) => { if (o.isSkinnedMesh) skin ??= o })
+  const real = spec.body({ root: skin.skeleton.bones.find((b) => !b.parent?.isBone), skeleton: skin.skeleton, tiers: [skin.geometry], clips: gltf.animations, extras: gltf.scene.userData[spec.extras] })
+  const push = ['walk', 'paddle'].map((name) => {
+    const c = real.clips.find((c) => c.name === name), copies = new Map(), root = cloneBones(real.root, copies), mixer = new THREE.AnimationMixer(root)
+    const foot = copies.get(skin.skeleton.bones.find((b) => b.name === THREE.PropertyBinding.sanitizeNodeName(real.legs[0].chain.at(-1))))
+    mixer.clipAction(c).play()
+    const stroke = name === 'walk' ? c.duration : 1 / paddleHz(real.clips.find((c) => c.name === 'idle'))
+    const path = Array.from({ length: 81 }, (_, i) => { mixer.setTime((i / 80) * stroke); root.updateMatrixWorld(true); return new THREE.Vector3().setFromMatrixPosition(foot.matrixWorld) })
+    return path.slice(1).reduce((sum, b, i) => sum + ((b.y + path[i].y) / 2) * (b.x - path[i].x), 0)
+  })
+  check(push[0] > 0.002 && push[1] > 0.01, 'afloat its feet stroke backward while they are low, as they do in its walk', push.map((a) => a.toFixed(4)).join(' and '))
   const p = new BakedPuppet({ ...asset, root: hips, skeleton, clips: out, legs: bird.legs, tiers: asset.tiers.map((g) => g.clone()) }, mats())
   check(!throws(() => { p.play('paddle'); p.play('fidget') }), 'a baked body plays both')
 }

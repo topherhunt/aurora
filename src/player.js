@@ -66,11 +66,11 @@ export const LOCOMOTION = {
   // Controls are Minecraft's, because that is the muscle memory she already
   // has: hold space to rise, hold shift to sink, either combined freely with
   // WASD, double-tap space to drop back to walking.
-  // Speed scales with HEIGHT ABOVE GROUND, not with a fixed rate, because the
+  // Speed scales with DISTANCE TO THE NEAREST TERRAIN (flySpeedAt), because the
   // two things fly mode is used for want opposite speeds. Down among the rocks
   // you are inspecting a cliff face or a treeline and 29 m/s overshoots
   // everything; up at survey altitude you are crossing a 16 km world and 29 m/s
-  // is a four-minute commute. Tying it to altitude means the gesture that says
+  // is a four-minute commute. Tying it to distance means the gesture that says
   // "I want to look at the big picture" -- climbing -- is the same gesture that
   // makes crossing it quick, with no extra control to learn.
   //
@@ -80,10 +80,12 @@ export const LOCOMOTION = {
   // that matter (at 30 m it gives 96 m/s against linear's 66), which is the
   // opposite of what "10 m/s when I'm two metres off the ground" is asking for.
   // Linear keeps the slow end slow and puts the whole 100x into the climb.
-  flyLowAlt: 2,
+  flyLowAlt: 2, // metres from the nearest terrain, as flyHighAlt
   flyLowSpeed: 10,
   flyHighAlt: 500,
   flyHighSpeed: 1000,
+  flyReadS: 1 / 6, // seconds between searches for the nearest terrain (_flyTopSpeed)
+  flyEaseTau: 0.1, // easing her top speed as the nearest terrain changes
   flyClearance: 2.0, // stay this far above ground, so she cannot fly inside a mountain
   caveFlySpeed: 20, // the caves' one fly speed (flySpeedAt)
   caveFlyClearance: 0.5, // over a cave or room floor, where 2 m would put her head in the roof of most passages
@@ -145,6 +147,9 @@ const PUSH_DROP = 0.5
 // pathFrom's fan: bearings round her (half a degree: 3 cm wide at the 6 m teleport), and how far her feet may drift before it is walked again.
 const FAN_BEARINGS = 720
 const FAN_SLOP = 0.05
+// _findNearest's rings: bearings on each, and how much wider each is than the last. Speed lands within about 2% of a dense search's on average, 15% at worst but one in a hundred.
+const GAP_DIRS = 8
+const GAP_GROWTH = 1.5
 // Fraction of her pace she sidles along a trunk or a wall she walks straight
 // into, rather than stopping dead at it (_along).
 const SIDLE = 0.3
@@ -191,6 +196,10 @@ export class Player {
     this._fallTop = null
     this.fell = 0
     this.flying = false
+    // Her flight's top speed, eased, the nearest terrain it is taken from and how long ago that was found (_flyTopSpeed).
+    this._nearest = new THREE.Vector3()
+    this._flyTop = 0
+    this._flyAge = Infinity
     // Held where she is (hold): no ground under her until she walks, flies or is placed.
     this.held = false
     this.travel = null // non-null while a double-click flight is in progress
@@ -600,7 +609,9 @@ export class Player {
       this.held = false
     }
 
-    const top = this.flying ? this.flySpeedAt(origin) : (input.instant ? L.deskSpeed : L.maxSpeed) * this.scale * this.pace
+    const flies = this.flying && drive > 0
+    if (!flies) this._flyAge = Infinity
+    const top = flies ? this._flyTopSpeed(origin, dt) : (input.instant ? L.deskSpeed : L.maxSpeed) * this.scale * this.pace
     if (drive <= 0) {
       this.speed = 0 // instant stop on release (§12)
     } else if (input.instant) {
@@ -748,18 +759,59 @@ export class Player {
     return true
   }
 
-  // Fly speed at a given locomotion origin, from height above the ground
-  // directly below. The HUD already shows both halves of this -- `agl` and
-  // `speed` on the position block -- which is what makes a speed that changes on
-  // its own legible rather than mysterious. Where floors stack (solidAt, the
+  /**
+   * The top speed for this frame of a flight under way. The nearest terrain is searched for as she sets off and then every flyReadS, up to about a hundred
+   * ground heights a time; between searches the distance to the point found is taken afresh each frame, so she slows into a wall, and the speed is eased.
+   */
+  _flyTopSpeed(origin, dt) {
+    const L = LOCOMOTION
+    const fresh = this._flyAge === Infinity
+    this._flyAge += dt
+    const search = this._flyAge >= L.flyReadS
+    if (search) this._flyAge = 0
+    const top = this.flySpeedAt(origin, search)
+    this._flyTop = fresh ? top : this._flyTop + (top - this._flyTop) * (1 - Math.exp(-dt / L.flyEaseTau))
+    return this._flyTop
+  }
+
+  // Fly speed at a given locomotion origin, from the distance to the nearest
+  // terrain on any side, so a canyon's wall slows her as its floor does; to the
+  // point last found when not to `search`. Where floors stack (solidAt, the
   // caves) it is a steady caveFlySpeed: a speed that follows the floors and
   // roofs she passes over and through is too jumpy in a cave.
-  flySpeedAt(origin) {
+  flySpeedAt(origin, search = true) {
     const L = LOCOMOTION
     if (typeof this.th.solidAt === 'function') return L.caveFlySpeed * this.scale
-    const alt = (origin.y - this.th.heightAt(origin.x, origin.z)) / this.scale
-    const t = THREE.MathUtils.clamp((alt - L.flyLowAlt) / (L.flyHighAlt - L.flyLowAlt), 0, 1)
+    if (search) this._findNearest(origin)
+    const n = this._nearest
+    const gap = Math.hypot(origin.x - n.x, Math.max(0, origin.y - n.y), origin.z - n.z) / this.scale
+    const t = THREE.MathUtils.clamp((gap - L.flyLowAlt) / (L.flyHighAlt - L.flyLowAlt), 0, 1)
     return (L.flyLowSpeed + (L.flyHighSpeed - L.flyLowSpeed) * t) * this.scale
+  }
+
+  /**
+   * The nearest terrain to `origin` into _nearest, y the ground's top there. What is straight below counts whole, stone and roofs too; to the sides it is
+   * the bare ground (WalkSurface.field), read on widening rings that stop at the nearest found, so a thin spire between samples can be missed.
+   */
+  _findNearest(origin) {
+    const { x, y, z } = origin, th = this.th, n = this._nearest
+    const bare = this.capsule === null ? th : th.field
+    n.set(x, th.heightAt(x, z), z)
+    let gap = Math.max(0, y - n.y)
+    const far = LOCOMOTION.flyHighAlt * this.scale
+    let turn = 0
+    for (let r = LOCOMOTION.flyLowAlt * this.scale; r < gap && r < far; r *= GAP_GROWTH) {
+      for (let k = 0; k < GAP_DIRS; k++) {
+        const a = ((k + turn) * 2 * Math.PI) / GAP_DIRS
+        const px = x + Math.cos(a) * r, pz = z + Math.sin(a) * r
+        const h = bare.heightAt(px, pz)
+        const d = Math.hypot(r, Math.max(0, y - h))
+        if (d >= gap) continue
+        gap = d
+        n.set(px, h, pz)
+      }
+      turn = 0.5 - turn // alternate rings sit half a step round
+    }
   }
 
   // Free flight. The keys go like a helicopter: forward and strafe are level

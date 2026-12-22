@@ -1,4 +1,4 @@
-// The ward runes' ten silhouettes (design/46-castle-wards.md), cut from the far cards the world already bakes, and from photographs of the dragon, the stag, the fox and the hare, which have no card: white where a picture is
+// The ward runes' ten silhouettes (design/46-castle-wards.md), cut from the far cards the world already bakes, and from photographs of the dragon, the stag, the fox, the hare and the frog, which have no card: white where a picture is
 // opaque, clear elsewhere. A consumer tints them -- the runebook pages draw them black, the rune panel white.
 import THREE from '../../three-instance.js'
 import { LAYER, TEX_SIZE } from '../../textures.js'
@@ -24,14 +24,10 @@ function sources({ litterCards, propTextures, frogs, crabs, wildlife, wildStride
     return photographed(key, sp.runePicture)
   }
   const layer = (name, l) => ({ name, size: TEX_SIZE, px: propTextures.image.data.subarray(l * TEX_SIZE * TEX_SIZE * 4, (l + 1) * TEX_SIZE * TEX_SIZE * 4) })
-  const frog = () => {
-    const f = need(frogs, 'frogs')
-    return f.cardReady ? pooled('frog', litterCards, f.cardPicture) : null
-  }
   const byRune = {
     strider: () => pooled('strider', litterCards, need(wildStriders, 'striders').inner.picture),
     crab: () => pooled('crab', litterCards, need(crabs, 'crabs').cardPicture),
-    frog,
+    frog: () => photographed('frog', need(frogs, 'frogs').runePicture),
     rabbit: () => wild('hare'),
     deer: () => wild('stag'),
     fox: () => wild('fox'),

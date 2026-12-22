@@ -12,6 +12,8 @@ export const ROUND = 1, END = 2, FLAT = 3, HEAD_END = 4, HEAD = 5, PANEL = 6
 export const TILE = 32
 // Clear texels round each picture, so the mips the shader is held to (MAX_LOD) never blend two pictures.
 export const GUTTER = 2
+// How much coarser the pictures of which way the surface faces are.
+export const BUMP = 2
 const MAX_LOD = 3
 const SHEET = 256 // px square, one array layer
 export const ACROSS = SHEET / TILE
@@ -39,17 +41,24 @@ export async function loadMarionette(id) {
   if (!res.ok) throw new Error(`marionettes: "${id}" answered ${res.status}`)
   const file = parse(id, await res.arrayBuffer())
   const sheet = await createImageBitmap(new Blob([file.webp], { type: 'image/webp' }), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' })
-  const { width, height } = sheet, ctx = new OffscreenCanvas(width, height).getContext('2d', { willReadFrequently: true })
+  const { width } = sheet, height = Math.ceil(file.head.pictures / ACROSS) * TILE
+  if (sheet.height !== height + height / BUMP) throw new Error(`marionettes: "${id}" has a sheet ${sheet.height} px high for ${file.head.pictures} pictures`)
+  const ctx = new OffscreenCanvas(width, sheet.height).getContext('2d', { willReadFrequently: true })
   ctx.drawImage(sheet, 0, 0)
+  const { data } = ctx.getImageData(0, 0, width, sheet.height)
   sheet.close()
-  const { data } = ctx.getImageData(0, 0, width, height)
-  // Colour on the left half, coverage on the right.
+  // Colour on the left half, coverage on the right, and under them how far the surface faces right, then up.
   const rgba = new Uint8Array(SHEET * height * 4)
   for (let y = 0; y < height; y++) for (let x = 0; x < SHEET; x++) {
     const from = (y * width + x) * 4, to = (y * SHEET + x) * 4
     rgba[to] = data[from]; rgba[to + 1] = data[from + 1]; rgba[to + 2] = data[from + 2]; rgba[to + 3] = data[from + SHEET * 4]
   }
-  return { ...file, rgba }
+  const w = SHEET / BUMP, facing = new Uint8Array(w * (height / BUMP) * 2)
+  for (let y = 0; y < height / BUMP; y++) for (let x = 0; x < w; x++) {
+    const from = ((height + y) * width + x) * 4, to = (y * w + x) * 2
+    facing[to] = data[from]; facing[to + 1] = data[from + w * 4]
+  }
+  return { ...file, rgba, facing }
 }
 
 // ---- the pool -------------------------------------------------------------------------------------
@@ -61,6 +70,7 @@ const VERT = /* glsl */ `
   attribute vec4 aKind; // which species, signed dissolve, its coat's first picture past the plain one's, radians of hue
   varying vec2 vMUv;
   flat varying vec3 vMLayer; // and the dissolve and hue
+  flat varying vec3 vMUp; // the picture's upright, in view space
   ${HEAD_EYE_DECL}
   vec4 mTexel( float i ) { int n = int( i + 0.5 ); return texelFetch( uPose, ivec2( n % ${POSE_W}, n / ${POSE_W} ), 0 ); }
   vec3 mRot( vec4 q, vec3 v ) { vec3 t = 2.0 * cross( q.xyz, v ); return v + q.w * t + cross( q.xyz, t ); }
@@ -76,7 +86,8 @@ const VERT = /* glsl */ `
 `
 const BODY = /* glsl */ `
   vec3 mFront = vec3( 0.0 );
-  vec3 mP = vec3( 0.0 ), flatN = vec3( 0.0 );
+  vec3 mP = vec3( 0.0 );
+  vMUp = vec3( 0.0, 1.0, 0.0 );
   vMUv = vec2( 0.0 ); vMLayer = vec3( 0.0, aKind.y, aKind.w );
   vec4 m0 = mRow( 0 ), m1 = mRow( 1 ), m2 = mRow( 2 ), m7 = mRow( 7 );
   vec2 c = position.xy; // 0..1 across and along
@@ -111,7 +122,7 @@ const BODY = /* glsl */ `
       r = mRow( 3 + int( view ) );
       vec4 ln = mRow( 5 );
       mP = A + ax * mix( ln.x, ln.y, 0.5 + 0.3 * f ) + up * mix( r.x, r.y, c.y ) + right * mix( r.z, r.w, c.x );
-      if ( abs( f ) < ( m2.w > 3.5 ? 0.75 : 0.55 ) ) mP = A;
+      if ( abs( f ) < ( m2.w > 3.5 ? 0.75 : ln.z ) ) mP = A;
     } else if ( m2.w > 5.5 ) { // PANEL: four corners, each on its own bone; the picture is where they lay at rest
       vec4 m3 = mRow( 3 ), m4 = mRow( 4 ), qC, qD; vec3 tC, tD;
       mBone( m3.w, qC, tC );
@@ -125,7 +136,8 @@ const BODY = /* glsl */ `
       vec2 on = vec2( dot( rest - m0.xyz, cross( up, m2.xyz ) ), dot( rest - m0.xyz, up ) );
       at01 = ( on - r.zx ) / ( r.wy - r.zx );
       if ( view > 0.5 ) at01.x = 1.0 - at01.x;
-      flatN = view < 0.5 ? n : - n;
+      n = view < 0.5 ? n : - n;
+      up = mRot( qA, up ); up = normalize( up - n * dot( up, n ) );
     } else { // FLAT: stays at its bones' own angle, each edge on its own bone
       vec3 nA = mRot( qA, m2.xyz );
       view = dot( eye - A, nA ) >= 0.0 ? 0.0 : 1.0;
@@ -133,15 +145,15 @@ const BODY = /* glsl */ `
       vec3 up0 = m1.xyz - m0.xyz, n0 = view < 0.5 ? m2.xyz : - m2.xyz;
       vec3 rest = m0.xyz + up0 * mix( r.x, r.y, c.y ) + cross( up0, n0 ) * mix( r.z, r.w, c.x );
       mP = c.y < 0.5 ? mRot( qA, rest ) + tA : mRot( qB, rest ) + tB;
-      flatN = view < 0.5 ? nA : - nA;
+      n = view < 0.5 ? nA : - nA;
+      up = mRot( qA, up0 ); up = normalize( up - n * dot( up, n ) );
     }
-    // Lit as one body: the normal depends on where the point is, not on whose part it is, so overlapping parts match and no seam shows.
-    float tall = fract( m7.x ) / 0.99 * m7.w;
-    vec3 mid = vec3( 0.0, tall * 0.5, 0.0 );
-    objectNormal = normalize( normalize( eye - mid ) * 0.55 + ( mP - mid ) / vec3( m7.w, tall, m7.w ) * vec3( 1.6, 1.0, 1.6 ) + vec3( 0.0, 0.25, 0.0 ) + flatN * 0.7 );
+    // The frame its photographed directions are in: the quad's own, as it is drawn.
+    objectNormal = n;
+    vMUp = normalize( normalMatrix * im * up );
     mFront = mP + normalize( eye - mP ) * m7.z;
     vec2 sz = vec2( r.w - r.z, r.y - r.x );
-    float pic = floor( m7.x ) + aKind.z + view, cell = mod( pic, ${PER_SHEET}.0 );
+    float pic = m7.x + aKind.z + view, cell = mod( pic, ${PER_SHEET}.0 );
     vec2 inTile = 0.5 + ( at01 - 0.5 ) * sz / max( sz.x, sz.y ) * ${((TILE - 2 * GUTTER) / TILE).toFixed(6)};
     vMUv = ( vec2( mod( cell, ${ACROSS}.0 ), floor( cell / ${ACROSS}.0 ) ) + inTile ) / ${ACROSS}.0;
     vMLayer.x = floor( pic / ${PER_SHEET}.0 );
@@ -149,8 +161,11 @@ const BODY = /* glsl */ `
 `
 const FRAG_COMMON = /* glsl */ `
   uniform highp sampler2DArray uPics;
+  uniform mediump sampler2DArray uFacing;
   varying vec2 vMUv;
   flat varying vec3 vMLayer;
+  flat varying vec3 vMUp;
+  float mLod;
   vec4 mPicture() {
     // The same screen-space noise as the puppets' (puppet.js), so the two halves of a hand-over tile: a positive dissolve keeps its low side, a negative one its high.
     if ( abs( vMLayer.y ) < 1.0 ) {
@@ -158,9 +173,13 @@ const FRAG_COMMON = /* glsl */ `
       if ( abs( vMLayer.y ) <= ( vMLayer.y < 0.0 ? 1.0 - ign : ign ) ) discard;
     }
     vec2 dx = dFdx( vMUv ) * ${SHEET}.0, dy = dFdy( vMUv ) * ${SHEET}.0;
-    float lod = 0.5 * log2( max( max( dot( dx, dx ), dot( dy, dy ) ), 1e-8 ) );
-    vec4 pic = textureLod( uPics, vec3( vMUv, vMLayer.x ), clamp( lod, 0.0, ${MAX_LOD}.0 ) );
-    return pic;
+    mLod = 0.5 * log2( max( max( dot( dx, dx ), dot( dy, dy ) ), 1e-8 ) );
+    return textureLod( uPics, vec3( vMUv, vMLayer.x ), clamp( mLod, 0.0, ${MAX_LOD}.0 ) );
+  }
+  // Which way the surface there faces, in view space, on a quad facing n; mPicture first.
+  vec3 mFacing( vec3 n ) {
+    vec2 b = ( textureLod( uFacing, vec3( vMUv, vMLayer.x ), clamp( mLod - ${Math.log2(BUMP)}.0, 0.0, ${MAX_LOD - Math.log2(BUMP)}.0 ) ).xy * 255.0 - 128.0 ) / 127.0;
+    return normalize( cross( vMUp, n ) * b.x + vMUp * b.y + n * sqrt( max( 0.0, 1.0 - dot( b, b ) ) ) );
   }
 `
 
@@ -182,7 +201,7 @@ export class Marionettes {
     this.files = []
     this.texels = this.pictures = this.n = this.direct = 0
     this.owner = null
-    this.uniforms = { uPose: { value: null }, uTable: { value: null }, uPics: { value: null } }
+    this.uniforms = { uPose: { value: null }, uTable: { value: null }, uPics: { value: null }, uFacing: { value: null } }
     const g = new THREE.BufferGeometry(), pos = [], ix = []
     for (let q = 0; q < QUADS; q++) { pos.push(0, 0, q, 1, 0, q, 1, 1, q, 0, 1, q); const b = q * 4; ix.push(b, b + 1, b + 2, b, b + 2, b + 3) }
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
@@ -202,7 +221,7 @@ export class Marionettes {
       s.fragmentShader = s.fragmentShader
         .replace('#include <common>', `#include <common>\n${FRAG_COMMON}`)
         .replace('#include <map_fragment>', `diffuseColor *= mPicture();\nif ( vMLayer.z != 0.0 ) { float vHue = vMLayer.z; ${HUE_FRAGMENT} }`)
-        .replace('#include <normal_fragment_begin>', 'vec3 normal = normalize( vNormal );\nvec3 nonPerturbedNormal = normal;')
+        .replace('#include <normal_fragment_begin>', 'vec3 normal = mFacing( normalize( vNormal ) );\nvec3 nonPerturbedNormal = normal;')
       tierTintSplice(s, CARD_TIER)
     }
     material.customProgramCacheKey = () => 'marionette'
@@ -253,23 +272,30 @@ export class Marionettes {
     const table = new Float32Array(this.files.length * QUADS * COLS * 4)
     const pose = new Uint16Array(POSE_W * Math.ceil(this.texels / POSE_W) * 4)
     const sheets = Math.ceil(this.pictures / PER_SHEET), pics = new Uint8Array(sheets * SHEET * SHEET * 4)
+    const turned = new Uint8Array(sheets * (SHEET / BUMP) ** 2 * 2)
     this.files.forEach(({ file, texel, picture }, i) => {
       const o = i * QUADS * COLS * 4
       table.set(file.rows, o)
       for (let r = 0; r < file.head.rows; r++) table[o + r * COLS * 4 + 28] += picture
       pose.set(file.poses, texel * 4)
       pics.set(file.rgba, picture * TILE * TILE * 4)
+      turned.set(file.facing, picture * (TILE / BUMP) ** 2 * 2)
     })
     const data = (px, w, type) => { const t = new THREE.DataTexture(px, w, px.length / 4 / w, THREE.RGBAFormat, type); t.needsUpdate = true; return t }
     this.uniforms.uTable.value = data(table, COLS, THREE.FloatType)
     this.uniforms.uPose.value = data(pose, POSE_W, THREE.HalfFloatType)
-    const t = new THREE.DataArrayTexture(pics, SHEET, SHEET, sheets)
-    t.colorSpace = THREE.SRGBColorSpace
-    t.minFilter = THREE.LinearMipmapLinearFilter
-    t.magFilter = THREE.LinearFilter
-    t.generateMipmaps = true
-    t.needsUpdate = true
-    this.uniforms.uPics.value = t
+    const array = (px, w, format, colorSpace) => {
+      const t = new THREE.DataArrayTexture(px, w, w, sheets)
+      t.format = format
+      t.colorSpace = colorSpace
+      t.minFilter = THREE.LinearMipmapLinearFilter
+      t.magFilter = THREE.LinearFilter
+      t.generateMipmaps = true
+      t.needsUpdate = true
+      return t
+    }
+    this.uniforms.uPics.value = array(pics, SHEET, THREE.RGBAFormat, THREE.SRGBColorSpace)
+    this.uniforms.uFacing.value = array(turned, SHEET / BUMP, THREE.RGFormat, THREE.NoColorSpace)
     this.files = null
   }
 

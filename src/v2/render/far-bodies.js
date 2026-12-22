@@ -5,6 +5,8 @@ import { FAR } from './critters.js'
 let pool = null
 // The skinned puppets (puppet.js) on the far rung or leaving it; the baked ones are baked-puppet.js's own.
 const skinned = new Set()
+// `{ group, put }`: the layers that pose their far bodies themselves, having no puppets (farLayer).
+const layers = new Set()
 // Puppets whose every clip is known to be in their marionette.
 const whole = new WeakSet()
 const WHITE = new THREE.Color(1, 1, 1)
@@ -31,6 +33,13 @@ export const onFar = (p) => p.to === FAR || (p.from === FAR && p.fade < 1)
 export function trackFar(p) {
   if (onFar(p)) skinned.add(p)
   else skinned.delete(p)
+}
+
+/** Has `put(pool)` called at every flush in which `group` is drawn, to put a layer's far bodies; returns what ends it. */
+export function farLayer(group, put) {
+  const layer = { group, put }
+  layers.add(layer)
+  return () => layers.delete(layer)
 }
 
 /** Starts a flush: back to what the wildlife put itself this frame, or to nothing while its layer is hidden. False with no pool to draw in. */
@@ -60,8 +69,9 @@ export function putFar(p, { skin = 0, hue = 0, glide = null, seconds = 0 } = {})
   pool.put(kind, clip, at, p.clipTime, fade, _color.copy(p.mats.plain.color).multiply(p.farTint ?? p.tint ?? WHITE), skin, hue)
 }
 
-/** Ends a flush: the skinned puppets, then the upload. */
+/** Ends a flush: the skinned puppets, the layers without any, then the upload. */
 export function endFar() {
+  for (const { group, put } of layers) if (drawn(group)) put(pool)
   for (const p of skinned) {
     if (!drawn(p.group)) continue
     p.group.updateWorldMatrix(true, false)

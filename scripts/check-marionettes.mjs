@@ -9,9 +9,11 @@ import * as THREE from 'three'
 import { createHash } from 'node:crypto'
 import { readFileSync, readdirSync } from 'node:fs'
 import { BlindStudio, bakePoses, cut, partsOf, rigOf } from '../src/v2/render/marionette-cut.js'
-import { Marionettes, TILE, parse } from '../src/v2/render/marionettes.js'
+import { BUMP, COLS, HEAD_END, Marionettes, TILE, parse } from '../src/v2/render/marionettes.js'
 import { COUNT, FAR_M, NEAR_M, ROSTER, layLoops } from '../src/v2/render/marionette-trial.js'
+import { parseFrogAnim } from '../src/v2/render/frog-anim.js'
 import { cloneBones } from '../src/v2/render/puppet.js'
+import { frogBody } from '../tools/marionettes/frog-body.js'
 import { SPECIES, skinFiles } from '../tools/marionettes/species.mjs'
 import { picturelessGlb } from './lib/people-rigs.mjs'
 
@@ -29,11 +31,13 @@ for (const spec of SPECIES) {
   console.log(spec.id)
   const gltf = await picturelessGlb(spec.url)
   const meshes = []
-  gltf.scene.traverse((o) => { if (o.isSkinnedMesh) meshes.push(o) })
+  gltf.scene.traverse((o) => { if (o.isMesh) meshes.push(o) })
   meshes.sort((a, b) => b.geometry.index.count - a.geometry.index.count)
-  const { skeleton, geometry } = meshes[0]
-  const extras = spec.extras === null ? null : gltf.scene.userData[spec.extras]
-  const asset = spec.body({ root: skeleton.bones.find((b) => !b.parent?.isBone), skeleton, tiers: [geometry], clips: gltf.animations, extras })
+  const { skeleton: shipped, geometry } = meshes[0]
+  const asset = spec.body(spec.anim
+    ? frogBody(geometry, null, parseFrogAnim(bytesOf(`public/${spec.anim}`)))
+    : { root: shipped.bones.find((b) => !b.parent?.isBone), skeleton: shipped, tiers: [geometry], clips: gltf.animations, extras: spec.extras === null ? null : gltf.scene.userData[spec.extras] })
+  const { skeleton, extras } = asset
   const rig = rigOf(skeleton.bones, skeleton.boneInverses, extras)
 
   const parts = partsOf(rig)
@@ -45,7 +49,7 @@ for (const spec of SPECIES) {
   const size = box.getSize(new THREE.Vector3()), big = Math.max(size.x, size.y)
   const at = (n) => rig.joints.find((j) => j.name === n).at
   check(Math.abs(box.min.y) < 0.03 * big, 'at rest its feet are on the ground', `lowest ${box.min.y.toFixed(3)}`)
-  if (!ROSTER.find((r) => r.url === spec.url).tall) check(at(rig.head.at(-1)).x > at(rig.spine[0]).x, 'its head is ahead of its hips, along +X')
+  if (!ROSTER.find((r) => r.url === spec.url)?.tall) check(at(rig.head.at(-1)).x > at(rig.spine[0]).x, 'its head is ahead of its hips, along +X')
 
   // Each clip through the table's poses against the same clip through three's own skeleton, a third of the way in.
   let worst = 0, off = ''
@@ -78,6 +82,8 @@ for (const spec of SPECIES) {
   check(same && rows < 1e-3 * Math.max(1, big) && poses < 2e-3 * Math.max(1, big), 'its shipped file is what its mesh and clips cut to today (else: node tools/marionettes/bake.mjs)', `${head.rows} quads, ${head.pictures} pictures; rows off by ${rows.toExponential(1)}, poses by ${poses.toExponential(1)}${same ? '' : ', heads differ'}`)
   const hash = createHash('sha1')
   for (const f of skinFiles(spec)) hash.update(readFileSync(`public/${f}`))
+  const caps = Array.from({ length: head.rows }, (_, i) => file.rows.subarray(i * COLS * 4, (i + 1) * COLS * 4)).filter((r) => r[11] === HEAD_END)
+  check(caps.length === 1 && caps[0][20] === 0 && caps[0][21] === 0, 'its head seen from above or below is at the middle of its head')
   check(skin === hash.digest('hex'), 'and its pictures were taken from the skins it ships')
   check(file.rows.every(Number.isFinite) && file.poses.every((h) => Number.isFinite(half(h))), 'and every number in it is one')
 }
@@ -85,7 +91,7 @@ check(readdirSync(DIR).filter((f) => f.endsWith('.bin')).sort().join() === SPECI
 
 console.log('the pool')
 const pool = new Marionettes({ max: 4 })
-for (const f of files) pool.add({ ...f, rgba: new Uint8Array(f.head.pictures * TILE * TILE * 4) })
+for (const f of files) pool.add({ ...f, rgba: new Uint8Array(f.head.pictures * TILE * TILE * 4), facing: new Uint8Array(f.head.pictures * (TILE / BUMP) ** 2 * 2) })
 pool.finish()
 {
   const { image } = pool.uniforms.uPics.value

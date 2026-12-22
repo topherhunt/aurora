@@ -993,9 +993,7 @@ for (const wind of [true, false]) for (const instancedFade of [false, true]) {
   if (frag.includes('hueK')) MISSING_MARKS.push(`${label} frag: a hue turn the pool no longer carries`)
 }
 
-// The grasshoppers (grasshoppers.js): a plain Lambert under a per-instance
-// tint, compiled here so the lighting patch is proven on a material that
-// brings no onBeforeCompile of its own.
+// The grasshoppers (grasshoppers.js): the still marionette's cutout Lambert under a per-instance tint, the plan table's motion and the lighting patch.
 {
   const stub = { heightAt: () => 0, heightAndSlopeAt: () => ({ h: 0, tan: 0, gx: 0, gz: 0 }), snowLineAt: () => 100 }
   const box = new THREE.BoxGeometry(1, 0.5, 0.7).translate(0, 0.25, 0)
@@ -1010,8 +1008,8 @@ for (const wind of [true, false]) for (const instancedFade of [false, true]) {
     defines: {},
   }
   material.onBeforeCompile(shader, { capabilities: { isWebGL2: true } })
-  const defines = ['#define USE_INSTANCING', '#define USE_INSTANCING_COLOR', '#define USE_MAP', '#define MAP_UV uv', '#define USE_FOG', '#define FOG_EXP2']
-  const label = 'grasshopper mesh     '
+  const defines = ['#define USE_INSTANCING', '#define USE_INSTANCING_COLOR', '#define USE_MAP', '#define MAP_UV uv', '#define USE_ALPHATEST', '#define DOUBLE_SIDED', '#define USE_FOG', '#define FOG_EXP2']
+  const label = 'grasshopper          '
   const vert = finish(shader.vertexShader)
   const frag = finish(shader.fragmentShader)
   SHADERS.push([`${label}  vert`, 'vert', builtinPrologue('vert', defines), vert])

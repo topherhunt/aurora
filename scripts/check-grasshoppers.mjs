@@ -126,11 +126,25 @@ const boxAsset = () => {
 
 // --- construction ----------------------------------------------------------------
 const scene = new THREE.Scene()
-const make = (seed = 7) => new Grasshoppers(scene, height, water, { seed, walk, assets: boxAsset() })
+const make = (seed = 7) => {
+  const f = new Grasshoppers(scene, height, water, { seed, walk, assets: boxAsset() })
+  f.setPictures(new THREE.Texture())
+  return f
+}
 const flock = make()
 check(flock.loaded && flock.mesh.parent === flock.batch && Math.abs(flock.length - 1) < 1e-6, 'asset set: visible in the batch, length 1', `length ${flock.length}`)
 check(flock.mesh.isInstancedMesh && flock.mesh.instanceMatrix.count === MAX && flock.batch.children.length === 1, 'one InstancedMesh of MAX slots: every shown grasshopper is one draw call')
-check(flock.material.isMeshLambertMaterial && flock.material.alphaTest === 0 && flock.material.side === THREE.FrontSide && !flock.material.transparent, 'a plain single-sided Lambert: no cutout, no glint')
+check(flock.material.isMeshLambertMaterial && flock.material.alphaTest === 0.5 && flock.material.side === THREE.DoubleSide && !flock.material.transparent, 'a cutout Lambert seen from both sides, no glint')
+check(flock.mesh.geometry.index.count === 12 && flock.held.geometry.index.count === boxAsset().idx.length, 'the pool draws the still marionette, four triangles; the mesh is kept for the hand')
+{
+  const f = new Grasshoppers(scene, height, water, { seed: 7, walk, assets: boxAsset() })
+  f.place(0, 0)
+  f.update(0, 1.6, 0, 1, 1)
+  check(f.mesh.count > 0 && !f.mesh.visible, 'nothing is drawn before the pictures are taken')
+  f.setPictures(new THREE.Texture())
+  check(f.mesh.visible, 'and they show as soon as they are')
+  f.dispose()
+}
 check(!flock.mesh.frustumCulled && flock.rows.usage === THREE.DynamicDrawUsage && flock.mesh.geometry.getAttribute('aRow') === flock.rows, 'never frustum culled, the plan-table rows dynamic')
 
 // --- placement -----------------------------------------------------------------
@@ -468,13 +482,13 @@ const drive = (of, { from = 0, secs, dt = 1 / 72, x = 0, y = 11, z = 0, dayness 
   const home = { x: g.homeX, z: g.homeZ }
   const tile = g.tile
   const rec = f.take(hit)
-  check(rec.kind === 'grasshopper' && rec.name === 'grasshopper' && rec.size === g.len && rec.geometry === f.mesh.geometry && rec.material === f.heldMaterial && rec.material.onBeforeCompile === THREE.Material.prototype.onBeforeCompile && rec.material.map === f.material.map && rec.stowable === true, 'take: a stowable grasshopper on the shared geometry, on a material with no motion splice (hands.js draws it instanced, which would pose it from another\'s plan-table row)')
+  check(rec.kind === 'grasshopper' && rec.name === 'grasshopper' && rec.size === g.len && rec.geometry === f.held.geometry && rec.geometry !== f.mesh.geometry && rec.material === f.heldMaterial && rec.material.onBeforeCompile === THREE.Material.prototype.onBeforeCompile && rec.material.map !== f.material.map && rec.stowable === true, 'take: a stowable grasshopper on the shared geometry, on a material with no motion splice (hands.js draws it instanced, which would pose it from another\'s plan-table row)')
   check(Math.abs(rec.scale[0] - g.len / f.length) < 1e-9 && rec.scale[1] === rec.scale[0] && rec.scale[2] === rec.scale[0] && rec.color.length === 3, 'scaled by its length over the asset, tinted', JSON.stringify(rec.scale))
   check(g.tile === null && !tile.flock.includes(g) && f.free.includes(g) && !f.shown.includes(g) && alive(f).length === were - 1, 'its slot is back in the pool, out of its flock and off the shown list')
   check(taken.has('grasshopper', home.x, home.z), 'its home is recorded taken')
   check(f.pickAt(g.x, g.y + g.len * 0.5, g.z, 0.3)?.g !== g, 'and it cannot be taken twice')
   const d = f.dress({ kind: 'grasshopper' })
-  check(d.geometry === f.mesh.geometry && d.material === f.heldMaterial, 'dress: the shared geometry, on the held material')
+  check(d.geometry === f.held.geometry && d.material === f.heldMaterial, 'dress: the mesh, on the held material')
   let threw = false
   try { f.dress({ kind: 'crab' }) } catch { threw = true }
   check(threw, 'dress throws on another kind')

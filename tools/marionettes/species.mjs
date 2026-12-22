@@ -4,6 +4,7 @@ import { ROSTER } from '../../src/v2/render/marionette-trial.js'
 import { SKINS, SKIN_FILES, SKIN_PX } from '../../src/v2/render/skins.js'
 import { TRADES } from '../../src/v2/layers/trades.js'
 import { CRITTER_GLB } from '../../src/v2/render/critters.js'
+import { FROG_ANIM_URL } from '../../src/v2/render/frog-anim.js'
 import { folkClips, giftClips, leafkinClips } from '../../src/v2/render/arm-clips.js'
 import { striderClips } from '../../src/v2/render/strider-clips.js'
 import { BARE_MARIONETTE, STRIDER, bareStrider } from '../../src/v2/render/striders.js'
@@ -25,12 +26,14 @@ const BODY = {
   [STRIDER.url]: strider,
 }
 
-/** `[{ id, url, extras, coats, strip, body }]`: `strip` the url of its `coats` extra ones, null for none; `body` the asset (puppet.js) it is cut from, given the one loaded. */
+/** `[{ id, url, extras, coats, strip, body }]`: `strip` the url of its `coats` extra ones, null for none; `body` the asset (puppet.js) it is cut from, given the one loaded (load.js). */
 export const SPECIES = ROSTER.map(({ url, extras }) => {
   const id = marionetteId(url), coats = COATS.get(id) ?? 0
   return { id, url, extras, coats, strip: coats ? `creatures/skins/${id}.webp` : null, body: BODY[url] ?? ((asset) => asset) }
 })
 SPECIES.push({ ...SPECIES.find((s) => s.url === STRIDER.url), id: BARE_MARIONETTE, body: (asset) => bareStrider(strider(asset)) })
+// The frog's bones and clips are in `anim`, not its mesh's file: frog-body.js makes its asset of the two.
+SPECIES.push({ id: marionetteId(CRITTER_GLB.frog), url: CRITTER_GLB.frog, anim: FROG_ANIM_URL, extras: null, coats: 0, strip: null, body: (asset) => asset })
 export { SKIN_PX }
 
 /** The files under public/ whose pixels a species' pictures are taken from. */

@@ -36,14 +36,14 @@
 
 import * as THREE from 'three'
 import fs from 'node:fs'
-import { Frogs, DENSITY, TILE, SHORE_M, SIZE_M, MAX, TETHER_M, BREATH_S, BREATH_AMP, SINK, BOB_S, BOB_AMP, SIT_S, WALK, LEAP, HOPS_MAX, WET_PAUSE_S, WADE_M, WET_ROUGHNESS, MORPHS, LOD_TIERS, LOD_LEVELS, LOD_STEPS, CARD, RUNGS, frogTier, LURES, LURE_M, LURE_FORGET_M, CHASE, ORBIT_M, NOTICE_S, REJOIN_MIN_S, GROW, CROAK_S, CROAK_P, KICK_M, KICK_S, bedKey, keyOf } from '../src/v2/render/frogs.js'
+import { Frogs, DENSITY, TILE, SHORE_M, SIZE_M, MAX, TETHER_M, BREATH_S, BREATH_AMP, SINK, BOB_S, BOB_AMP, SIT_S, WALK, LEAP, HOPS_MAX, WET_PAUSE_S, WADE_M, WET_ROUGHNESS, MORPHS, LOD_TIERS, LOD_LEVELS, LURES, LURE_M, LURE_FORGET_M, CHASE, ORBIT_M, NOTICE_S, REJOIN_MIN_S, GROW, CROAK_S, CROAK_P, KICK_M, KICK_S, bedKey, keyOf } from '../src/v2/render/frogs.js'
 import { MEAL } from '../src/v2/eating.js'
 import { PET } from '../src/v2/petting.js'
-import { LitterCards } from '../src/v2/render/litter-cards.js'
+import { beginFar, endFar, setFarPool } from '../src/v2/render/far-bodies.js'
 import { taken } from '../src/v2/taken.js'
 import { GRID_S, keyHash } from '../src/sim/score.js'
 import { FROG_ANIM_URL, FROG_CLIPS, SHADER_CLIPS, idleWeight, parseFrogAnim } from '../src/v2/render/frog-anim.js'
-import { CRITTER_GLB, GLINT, LOD_DEG, LOD_HYSTERESIS, TIER_TINTS, critterLodUrl, cullRange, hueTurnTint, distAt, setTierTint } from '../src/v2/render/critters.js'
+import { CRITTER_GLB, FAR, GLINT, LOD_HYSTERESIS, LOD_RUNGS, TIER_TINTS, critterLodUrl, cullRange, nearReach, setTierTint } from '../src/v2/render/critters.js'
 import { TEX_PX_MAX, TEX_PX_SMALL } from '../tools/creatures/creature-roster.mjs'
 import { webpSize } from '../tools/tripo-pack.mjs'
 
@@ -196,7 +196,7 @@ const ANIM = readAnim()
 
 // --- construction and the shader hook -----------------------------------------
 const scene = new THREE.Scene()
-const frogs = new Frogs(scene, height, water, { seed: 7, rocks, ground, assets: asset, anim: ANIM, cards: new LitterCards(4096) })
+const frogs = new Frogs(scene, height, water, { seed: 7, rocks, ground, assets: asset, anim: ANIM })
 check(frogs.loaded && frogs.tiers.length === LOD_TIERS && frogs.tiers.every((t) => t.visible && t.parent === frogs.batch) && Math.abs(frogs.span - 1) < 1e-6, 'assets set: every tier visible in the batch, span 1', `span ${frogs.span}`)
 // The stand-in is half as tall as it is long, so a floating frog's feet sit SINK of that under the surface, per metre of size.
 check(Math.abs(frogs.sink - SINK * 0.5) < 1e-6 && SINK === 0.5, 'a floating frog sinks half its height', `sink ${frogs.sink} per metre of size`)
@@ -222,7 +222,7 @@ check(frogs.tiers.every((t, k) => t.geometry.getAttribute('aHue') === frogs.hues
   check(shader.fragmentShader.includes(`reflectedLight.directSpecular *= ${GLINT.toFixed(2)};`) && GLINT > 0 && GLINT < 1, 'the glint is scaled down after lights_fragment_end', `GLINT ${GLINT}`)
 }
 check(idleWeight(0, 2) === 0 && idleWeight(2, 2) === 0 && idleWeight(1, 2) === 1 && idleWeight(5, Infinity) === 1 && idleWeight(5, 0) === 1, 'a sit\'s idle fades in and out at its ends, and in only when its end is not known')
-// The tint row (critters.js TIER_TINTS): two tiers on one material cannot each wear a uniform, so each tier's mesh is swapped onto the flat colour of the rung it ships as on the next update, and back.
+// The tint row (critters.js TIER_TINTS): each tier's mesh is swapped onto the flat colour of the rung it ships as on the next update, and back.
 {
   setTierTint(true)
   frogs.update(0, GROUND + 1.6, 0, 0)
@@ -420,14 +420,15 @@ check(onRock === 0, 'no frog sits on the boulder', `${onRock} frames`)
 check(strayed === 0, `no frog ever rests more than ${TETHER_M} m and a leap from home`, `furthest ${maxStray.toFixed(2)} m`)
 check(alive().every((f) => (f.state === 'sit' && !f.wet && Math.abs(f.y - (GROUND + 0.05)) < 1e-6) || (f.state === 'sit' && f.wet && Math.abs(f.y - afloatY(f)) < 1e-6) || f.state === 'hop' || (f.state === 'swim' && f.wet)), 'a frog at rest is on the ground, or afloat at its level')
 check(ms < 1.5, 'a frame costs well under a scatter', `${ms.toFixed(3)} ms/frame with ${alive().length} frogs`)
-check(!frogs.cardReady && drawnCount() === alive().filter((f) => f.lod < RUNGS).length && drawnCount() > 0, 'with no card baked, the tiers\' instance counts are the live frogs in view', `${drawnCount()} of ${alive().length} alive`)
+check(drawnCount() === alive().filter((f) => f.lod < FAR).length && drawnCount() > 0, 'the mesh\'s instance count is the live frogs near her', `${drawnCount()} of ${alive().length} alive`)
 
 // --- the room: two clients on different frames, and one joining late, have every frog in the same place ----
 const poseOf = (f) => [f.key, f.x, f.y, f.z, f.yaw, f.nx, f.ny, f.nz, f.state, f.wet, f.u]
 const poses = (layer) => layer.slots.filter((f) => f.tile !== null).map(poseOf).sort((a, b) => (a[0] < b[0] ? -1 : 1))
 const same = (a, b) => a.length === b.length && a.every((p, i) => p.every((v, k) => (typeof v === 'number' ? Math.abs(v - b[i][k]) < 1e-9 : v === b[i][k])))
 {
-  const twin = new Frogs(new THREE.Scene(), height, water, { seed: 7, rocks, ground, assets: asset, anim: ANIM, cards: new LitterCards(4096) })
+  const twin = new Frogs(new THREE.Scene(), height, water, { seed: 7, rocks, ground, assets: asset, anim: ANIM })
+  twin.setShown(false)
   twin.place(0, 0)
   // A client that has run since before the bed was grown, on a rougher, uneven frame.
   let t = T0 - 100
@@ -436,7 +437,8 @@ const same = (a, b) => a.length === b.length && a.every((p, i) => p.every((v, k)
   twin.update(...HEAD, T0 + SECONDS)
   check(same(poses(frogs), poses(twin)) && alive().length > 20, 'two clients on different frames have every frog in one pose', `${alive().length} frogs`)
   // And one that joins now, with no history, mid-segment for nearly every frog.
-  const late = new Frogs(new THREE.Scene(), height, water, { seed: 7, rocks, ground, assets: asset, anim: ANIM, cards: new LitterCards(4096) })
+  const late = new Frogs(new THREE.Scene(), height, water, { seed: 7, rocks, ground, assets: asset, anim: ANIM })
+  late.setShown(false)
   late.place(0, 0)
   late.update(...HEAD, T0 + SECONDS)
   check(same(poses(frogs), poses(late)), 'a client joining mid-segment has every frog where the others do')
@@ -452,7 +454,8 @@ let NOW = T0 + SECONDS + 10
 
 // --- croaks: two clients on different frames hear the same calls from the same spots, each as its throat starts to work ----
 {
-  const other = new Frogs(new THREE.Scene(), height, water, { seed: 7, rocks, ground, assets: asset, anim: ANIM, cards: new LitterCards(4096) })
+  const other = new Frogs(new THREE.Scene(), height, water, { seed: 7, rocks, ground, assets: asset, anim: ANIM })
+  other.setShown(false)
   other.place(0, 0)
   const hear = (layer, dt, late) => {
     const out = []
@@ -583,35 +586,26 @@ let NOW = T0 + SECONDS + 10
   check(sitters.every((f) => Math.abs(f.y - (GROUND + 0.05)) < 1e-6), 'and back again when it drops')
 }
 
-// --- the ladder: two mesh tiers and the far card, each rung its distance in its own body lengths ----
+// --- the ladder: the mesh, then the marionette ----
 {
-  const span = (SIZE_M[0] + SIZE_M[1]) / 2
-  const rungs = LOD_STEPS.map((k) => distAt(span, LOD_DEG) * k)
-  check(LOD_TIERS === 2 && LOD_LEVELS.join() === '0,2' && CARD === 2 && RUNGS === 3 && Math.abs(rungs[CARD] - cullRange(span)) < 1e-9, 'the pick, LOD2 and the card, the card reaching the world ladder\'s mesh cull', `${rungs.map((d) => d.toFixed(1)).join(' / ')} m for a ${span.toFixed(2)} m frog`)
-  // frogTier on its own: the pick near, each rung one step down, nothing past the cull, and hysteresis both ways round a threshold.
-  const ladder = rungs.map((d) => frogTier(span, d * 0.99, -1))
-  check(ladder.every((t, k) => t === k) && frogTier(span, 0.1, -1) === 0 && frogTier(span, 1000, -1) === RUNGS, 'frogTier steps a frog with no rung yet down the ladder by its distance and off its foot', ladder.join(', '))
-  // Around the pick / LOD2 threshold.
-  const edge = rungs[0]
   const H = LOD_HYSTERESIS
-  const stayUp = frogTier(span, edge * (1 + H * 0.5), 0), stayDown = frogTier(span, edge * (1 - H * 0.5), 1)
-  const goUp = frogTier(span, edge * (1 - H * 1.5), 1), goDown = frogTier(span, edge * (1 + H * 1.5), 0)
-  check(stayUp === 0 && stayDown === 1 && goUp === 0 && goDown === 1, 'a frog just over a threshold keeps its rung until it is well over', `stay ${stayUp}/${stayDown}, go ${goUp}/${goDown}`)
-  check(frogTier(span, 1000, CARD) === RUNGS && frogTier(span, cullRange(span) * 1.05, RUNGS) === RUNGS, 'a frog past the cull is not drawn, and one just back inside it not drawn yet either')
-
-  // In the scatter, no card baked yet: her head on the bank, every drawn frog is on the mesh tier its size over its distance calls for (the card rung drawn as LOD2), and every frog past its cull is undrawn.
+  check(LOD_TIERS === 1 && LOD_LEVELS.join() === '0', 'the pick is the one mesh a frog is drawn as')
+  // A stand-in for the marionette pool, holding what is put in it each flush.
+  const puts = []
+  const clips = new Map(FROG_CLIPS.map((c) => [c, { seconds: ANIM[c].seconds }]))
+  setFarPool({ ready: true, owner: null, rewind() { puts.length = 0 }, kind: (id) => ({ id, clips }), put(kind, clip, m, seconds, fade, color, skin, hue) { puts.push({ id: kind.id, clip, e: m.elements.slice(), seconds, fade, c: color.toArray(), hue }) }, end() {} })
+  const flush = () => { beginFar(); endFar() }
+  const look = (head, now) => { frogs.update(...head, now); flush() }
   frogs.place(0, 0)
-  frogs.update(...HEAD, NOW)
-  frogs.update(...HEAD, NOW)
+  look(HEAD, NOW)
+  look(HEAD, NOW)
+  const away = (f, head = HEAD) => Math.hypot(f.x - head[0], f.y - head[1], f.z - head[2])
   const list = drawn(HEAD)
-  check(list.length > 0 && list.every((d) => d.f), 'every instance stands on some live frog\'s seat', `${list.length} drawn`)
-  const tiersUsed = new Set(list.map((d) => d.tier))
-  check(tiersUsed.size === LOD_TIERS && list.some((d) => d.f.lod === CARD), 'the bank in view spans both tiers and the card rung', `tiers ${[...tiersUsed].sort().join(', ')}`)
-  const right = list.filter((d) => d.f && Math.min(frogTier(d.f.size, d.dist, -1), LOD_TIERS - 1) === d.tier).length
-  check(right === list.length, 'each is drawn as the tier its distance calls for', `${right} of ${list.length}`)
-  const away = (f) => Math.hypot(f.x - HEAD[0], f.y - HEAD[1], f.z - HEAD[2])
-  const hidden = alive().filter((f) => f.lod === RUNGS)
-  check(hidden.length > 0 && hidden.every((f) => away(f) > cullRange(f.size) * (1 - H)) && list.every((d) => d.dist <= cullRange(d.f.size) * (1 + H)), 'the frogs past their own cull are not drawn, and every drawn one is inside it', `${hidden.length} hidden of ${alive().length}`)
+  const far = alive().filter((f) => f.lod === FAR), hidden = alive().filter((f) => f.lod === LOD_RUNGS)
+  check(list.length > 0 && far.length > 0 && hidden.length > 0, 'the bank in view holds near frogs, far ones and ones past their cull', `${list.length}, ${far.length}, ${hidden.length}`)
+  check(list.every((d) => d.f && d.dist <= nearReach(d.f.size) * (1 + H)), 'every mesh stands on a live frog\'s seat, within the reach of its mesh')
+  check(far.every((f) => away(f) >= nearReach(f.size) * (1 - H) && away(f) <= cullRange(f.size) * (1 + H)), 'the far ones are between that and their cull')
+  check(hidden.every((f) => away(f) > cullRange(f.size) * (1 - H)), 'and the undrawn ones past it')
   // A tier instance is its frog: same size (the matrix's scale up to the breath), same tint and hue. The buffers are float32.
   let matched = 0
   for (const d of list) {
@@ -623,49 +617,51 @@ let NOW = T0 + SECONDS + 10
     if (Math.abs(sx / d.f.size - 1) < 0.3 && tint && Math.abs(frogs.hues[d.tier].array[d.i] - d.f.hue) < 1e-6) matched++
   }
   check(matched === list.length, 'each instance carries its frog\'s own matrix, tint and hue', `${matched} of ${list.length}`)
-  // Her head swaying on a threshold, the clock held so the frog stays put: a frog there changes tier at most once, not every frame.
-  const target = alive().find((f) => f.state === 'sit' && f.lod >= 0 && f.lod < LOD_TIERS - 1)
-  if (!target) throw new Error('check-frogs: no drawn sitting frog with a rung below it to sway across')
-  const dist0 = Math.hypot(target.x - HEAD[0], target.y - HEAD[1], target.z - HEAD[2])
-  const edgeD = distAt(target.size, LOD_DEG) * LOD_STEPS[target.lod]
+
+  // Over half a minute, moving on without another sweep's say: each far frog is one marionette, where it is and doing what it does, and no mesh.
+  const PLAYS = { hop: 'hop', swim: 'swim', held: 'held' }
+  let bad = '', seen = new Set()
+  for (let i = 0; i < 400 && !bad; i++) {
+    const now = NOW + i * 0.075
+    look(HEAD, now)
+    const on = alive().filter((f) => f.lod === FAR), meshed = new Set(drawn(HEAD).map((d) => d.f))
+    if (puts.length !== on.length) bad = `${puts.length} puts for ${on.length} far frogs`
+    for (const f of on) {
+      const p = puts.find((q) => Math.abs(q.e[12] - f.x) < 1e-6 && Math.abs(q.e[14] - f.z) < 1e-6)
+      const clip = PLAYS[f.state] ?? (f.ph.call === undefined ? 'idle' : 'croak')
+      seen.add(clip)
+      if (!p || p.id !== 'bogpip' || p.clip !== clip || !(p.seconds >= 0 && p.seconds <= clips.get(clip).seconds) || Math.abs(p.e[13] - f.y) > 2 * BOB_AMP) bad = `${f.key} ${clip}: ${JSON.stringify(p)}`
+      else if (p.hue !== f.hue || p.c.join() !== [f.r, f.g, f.b].join() || Math.abs(Math.hypot(p.e[0], p.e[1], p.e[2]) * frogs.span / f.size - 1) > 0.1) bad = `${f.key}: its size, tint or hue`
+      else if (meshed.has(f)) bad = `${f.key} is a mesh as well`
+    }
+  }
+  check(!bad && ['idle', 'croak', 'hop'].every((c) => seen.has(c)), 'each far frog is one marionette where it is, in its own size and colours, playing what it does', bad || [...seen].join(', '))
+  frogs.setShown(false)
+  flush()
+  const whileOff = puts.length
+  frogs.setShown(true)
+  check(whileOff === 0, 'with the layer switched off no marionette is left')
+  // Her head swaying on the threshold, the clock held so the frog stays put.
+  frogs.update(...HEAD, NOW)
+  const target = alive().find((f) => f.state === 'sit' && f.lod === 0)
+  if (!target) throw new Error('check-frogs: no near sitting frog to sway across')
+  const dist0 = away(target), edge = nearReach(target.size)
   let changes = 0, prev = target.lod
   for (let i = 0; i < 200; i++) {
-    // Along the line from her head to the frog, so the distance is exactly the threshold plus a sway of half the hysteresis.
-    const sway = edgeD * (1 + Math.sin(i * 0.7) * H * 0.4)
-    const t = 1 - sway / dist0
+    const t = 1 - (edge * (1 + Math.sin(i * 0.7) * H * 0.4)) / dist0
     frogs.update(HEAD[0] + (target.x - HEAD[0]) * t, HEAD[1] + (target.y - HEAD[1]) * t, HEAD[2] + (target.z - HEAD[2]) * t, NOW)
     if (target.lod !== prev) { changes++; prev = target.lod }
   }
-  check(changes <= 1, 'a frog on a threshold does not flicker between tiers as her head sways', `${changes} tier changes over 200 frames`)
-  // Walk her out to the far bank: what was undrawn is the pick.
-  frogs.update(-HALF - 2, GROUND + 1.6, 40, NOW)
-  frogs.update(-HALF - 2, GROUND + 1.6, 40, NOW)
-  // Tier 0 reaches a few metres for a frog, so what says she has moved is which frogs are drawn at all, not which are on the near rung.
-  const near = drawn([-HALF - 2, GROUND + 1.6, 40])
-  check(near.length > 0 && near.every((d) => Math.hypot(d.p[0] - HEAD[0], d.p[2] - HEAD[2]) > 20), 'the frogs drawn are the ones by the bank she walked to, not the ones she left', `${near.length} drawn, none within 20 m of where she stood`)
-
-  // The card baked (a stand-in mean colour; the photograph needs a renderer): a bed frog on the card rung is its card, standing where it sits in its own tint, and on no mesh tier.
-  frogs.cardMean = { r: 0.2, g: 0.35, b: 0.1 }
-  frogs.cardReady = true
-  frogs.listDirty = true
-  frogs.update(...HEAD, NOW)
-  const onCard = alive().filter((f) => f.gpu && f.lod === CARD)
-  const meshed = new Set(drawn(HEAD).map((d) => d.f))
-  const _c = new THREE.Color(), _w = new THREE.Color()
-  const carded = onCard.filter((f) => {
-    const e = frogs.cards.getMatrixAt(f.id, new THREE.Matrix4()).elements
-    const t = hueTurnTint(frogs.cardMean, f.hue, _w)
-    const c = frogs.cards.getColorAt(f.id, _c)
-    return f.cardOn && frogs.cards.getVisibleAt(f.id) && !meshed.has(f) && Math.abs(e[12] - f.x) < 1e-4 && Math.abs(e[13] - f.y) < 1e-4 && Math.abs(e[14] - f.z) < 1e-4 &&
-      Math.abs(c.r - t.r * f.r) < 1e-3 && Math.abs(c.g - t.g * f.g) < 1e-3 && Math.abs(c.b - t.b * f.b) < 1e-3
-  })
-  check(onCard.length > 0 && carded.length === onCard.length && frogs.carded.size === onCard.length, 'each far bed frog is its card, where it sits, in its own tint, and off the meshes', `${carded.length} of ${onCard.length} on the card rung`)
-  check(drawnCount() + frogs.carded.size === alive().filter((f) => f.lod < RUNGS).length, 'the meshes and the cards together are the live frogs in view')
-  // She walks off: the cards of the frogs she left are put away.
-  frogs.update(-HALF - 2, GROUND + 1.6, 400, NOW)
-  check(frogs.carded.size === 0 && onCard.every((f) => !f.cardOn && !frogs.cards.getVisibleAt(f.id)), 'out of sight, no card is left standing')
-  frogs.cardReady = false
-  frogs.cardMean = null
+  check(changes <= 1, 'a frog on the threshold does not flicker as her head sways', `${changes} changes over 200 frames`)
+  // Walk her out along the bank: what is drawn is what is there.
+  const out = [-HALF - 2, GROUND + 1.6, 40]
+  look(out, NOW)
+  look(out, NOW)
+  const near = drawn(out)
+  check(near.length > 0 && near.every((d) => Math.hypot(d.p[0] - HEAD[0], d.p[2] - HEAD[2]) > 20) && puts.length > 0 && puts.every((p) => Math.hypot(p.e[12] - out[0], p.e[14] - out[2]) < 20), 'the frogs drawn are the ones by the bank she walked to, not the ones she left', `${near.length} near, ${puts.length} far`)
+  look([-HALF - 2, GROUND + 1.6, 400], NOW)
+  check(!puts.some((p) => Math.abs(p.e[14] - 400) > 20), 'out of sight, none is left standing')
+  setFarPool(null)
   frogs.update(...HEAD, NOW)
 }
 
@@ -675,7 +671,7 @@ let NOW = T0 + SECONDS + 10
   const GX = 0.4
   const SEAM = HALF + 2
   const slope = { ...height, heightAndSlopeAt: (x) => (x > SEAM ? { h: GROUND, tan: GX, gx: GX, gz: 0 } : { h: GROUND, tan: 0, gx: 0, gz: 0 }) }
-  const tilted = new Frogs(new THREE.Scene(), slope, water, { seed: 7, rocks, ground, assets: asset, anim: ANIM, cards: new LitterCards(4096) })
+  const tilted = new Frogs(new THREE.Scene(), slope, water, { seed: 7, rocks, ground, assets: asset, anim: ANIM })
   tilted.place(0, 0)
   tilted.update(0, GROUND + 1.6, 0, NOW)
   const want = [-GX, 1, 0].map((c) => c / Math.hypot(GX, 1))
@@ -721,7 +717,8 @@ let NOW = T0 + SECONDS + 10
 {
   frogs.place(0, 0)
   // A twin client with no lure in it, to say where the frog would be on its plan.
-  const twin = new Frogs(new THREE.Scene(), height, water, { seed: 7, rocks, ground, assets: asset, anim: ANIM, cards: new LitterCards(4096) })
+  const twin = new Frogs(new THREE.Scene(), height, water, { seed: 7, rocks, ground, assets: asset, anim: ANIM })
+  twin.setShown(false)
   twin.place(0, 0)
   const step = (head, lures) => { NOW += DT; frogs.update(...head, NOW, lures); twin.update(...head, NOW) }
   // A frog sitting on the east bank with a clear run north along it.
@@ -830,8 +827,8 @@ let NOW = T0 + SECONDS + 10
 // --- her hands: a frog taken, let go, and fed, and a peer's client told of each --------
 {
   const eaten = []
-  const me = new Frogs(new THREE.Scene(), height, water, { seed: 7, rocks, ground, assets: asset, anim: ANIM, cards: new LitterCards(4096), eat: (l) => { eaten.push(l); return true } })
-  const peer = new Frogs(new THREE.Scene(), height, water, { seed: 7, rocks, ground, assets: asset, anim: ANIM, cards: new LitterCards(4096) })
+  const me = new Frogs(new THREE.Scene(), height, water, { seed: 7, rocks, ground, assets: asset, anim: ANIM, eat: (l) => { eaten.push(l); return true } })
+  const peer = new Frogs(new THREE.Scene(), height, water, { seed: 7, rocks, ground, assets: asset, anim: ANIM })
   const mine = () => me.slots.filter((g) => g.tile !== null)
   const heard = (a) => { const b = a.slice(); b[8] = 7; return b }
   let head = [HALF + 1, GROUND + 1.6, 0]
@@ -933,7 +930,8 @@ let NOW = T0 + SECONDS + 10
   check(petCroaks(peer) === 1 && pg.pet.by === 7, "the peer's client hears it croak, still the feeder's pet")
   const againPat = stroke(2)
   check(againPat === 0 && !me.pending([]).some((a) => a[7] === 'pat'), `petted again inside ${PET.coolS} s, nothing`, `${againPat} croaks`)
-  const late = new Frogs(new THREE.Scene(), height, water, { seed: 7, rocks, ground, assets: asset, anim: ANIM, cards: new LitterCards(4096) })
+  const late = new Frogs(new THREE.Scene(), height, water, { seed: 7, rocks, ground, assets: asset, anim: ANIM })
+  late.setShown(false)
   late.place(0, 0)
   late.update(...head, NOW)
   late.apply(heard(pats[0]), NOW)

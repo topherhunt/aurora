@@ -155,11 +155,20 @@ try {
   await send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: r.x, y: r.y, deltaX: 0, deltaY: 200 })
   const z1 = await zoom()
   check(z1 !== z0, 'the wheel zooms over the focused cell')
+  // A point of the model's middle plane, taken from under the cursor, is under it still after the zoom.
+  const spot = `(() => { const v = window.__models.detailViews[0], b = document.querySelector('.qa-clip').getBoundingClientRect(); return { v, x: 80 / b.width, y: 60 / b.height, w: b.width / 2, h: b.height / 2 } })()`
+  await sleep(200)
+  await ev(`(() => { const { v, x, y } = ${spot}, c = v.body.frame.center; window.__held = c.clone().set(x, y, c.clone().project(v.camera).z).unproject(v.camera) })()`)
+  await send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: r.x + 40, y: r.y - 30, deltaX: 0, deltaY: -400 })
+  await sleep(300)
+  const slid = await ev(`(() => { const { v, x, y, w, h } = ${spot}, p = window.__held.clone().project(v.camera); return Math.hypot((p.x - x) * w, (p.y - y) * h) })()`)
+  check(await zoom() < z1 && slid < 1, 'zooming in keeps what is under the cursor under it', `it slid ${slid} px`)
+  const z2 = await zoom()
   const r2 = await ev(`(() => { const r = document.querySelectorAll('.qa-clip')[1].getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 } })()`)
   const y0 = await ev(`document.querySelector('#detail').scrollTop`)
   await send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: r2.x, y: r2.y, deltaX: 0, deltaY: 200 })
   await sleep(300)
-  check(await zoom() === z1 && (await ev(`document.querySelector('#detail').scrollTop`)) > y0, 'the wheel over another cell scrolls the page')
+  check(await zoom() === z2 && (await ev(`document.querySelector('#detail').scrollTop`)) > y0, 'the wheel over another cell scrolls the page')
   await ev(`document.querySelector('#detail').scrollTop = 0`)
 
   await ev(`document.querySelector('.qa-lod-orig').click()`)
@@ -202,7 +211,8 @@ try {
   for (const m of index.filter((x) => x.baked)) {
     await ev(`location.hash = ${JSON.stringify(m.id)}`)
     for (const key of ['LOD0', ...m.rungs.map((r) => `LOD${r.n}`)]) {
-      if (key !== 'LOD0') await ev(`document.querySelector('.qa-lod-${key}').click()`)
+      await until(`${m.id}'s ${key} button`, async () => (await ev(`document.querySelector('.qa-head .dim').textContent.startsWith(${JSON.stringify(m.id)})`)) && (await count(`.qa-lod-${key}`)) === 1)
+      await ev(`document.querySelector('.qa-lod-${key}').click()`)
       await until(`${m.id} at ${key}`, async () => (await ev('window.__models.mode')) === key && (await count('.qa-clip')) === m.clips.length && (await ev(`document.querySelector('.qa-stats').textContent.startsWith('${key}:')`)))
       const poses = () => ev(`window.__models.detailViews.map((v) => v.body.baked.at.toArray().join())`)
       const first = await poses(), moved = new Set()
@@ -211,6 +221,25 @@ try {
       if (key === 'LOD0') await shot(`models-${m.id}.png`)
     }
   }
+
+  // Stepping through the list keeps the picked tier: a model without it shows LOD0, and the next one with it has it again.
+  const steps = (await ev(`[...document.querySelectorAll('.qa-tile')].map((t) => t.dataset.id)`)).map((id) => index.find((m) => m.id === id))
+  const from = steps.findIndex((m, i) => m.marionette && steps[i + 1] && !steps[i + 1].marionette)
+  const back = steps.findIndex((m, i) => i > from + 1 && m.marionette)
+  if (from < 0 || back < 0) throw new Error('the creature list has no model without a marionette between two that have one')
+  const settled = (id) => until(`${id}'s page`, async () => (await ev('location.hash')) === `#${id}` && (await ev(`document.querySelector('.qa-head .dim').textContent.startsWith(${JSON.stringify(id)})`)) && (await count('.qa-clip')) > 0)
+  await ev(`location.hash = ${JSON.stringify(steps[from].id)}`)
+  await settled(steps[from].id)
+  await ev(`document.querySelector('.qa-lod-marionette').click()`)
+  await until('its marionette', async () => (await ev('window.__models.mode')) === 'marionette')
+  const kept = []
+  for (let i = from + 1; i <= back; i++) {
+    await ev(`document.querySelector('.qa-next').click()`)
+    await settled(steps[i].id)
+    kept.push(`${steps[i].id}:${await ev('window.__models.mode')}`)
+  }
+  check(kept.join() === steps.slice(from + 1, back + 1).map((m) => `${m.id}:${m.marionette ? 'marionette' : 'LOD0'}`).join(), 'Next keeps the far marionette picked, past a model that has none', kept.join())
+  await ev(`document.querySelector('.qa-lod-LOD0').click()`)
 
   // A pool of clips: one cell that plays them in turn, opened by a click into a page of each.
   await ev(`location.hash = 'azure-dragon'`)

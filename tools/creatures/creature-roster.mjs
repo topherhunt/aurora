@@ -162,18 +162,6 @@ const ANIMALS = [
       'translucent fins edged in gold like stained glass',
   },
   {
-    id: 'marsh-frog',
-    label: 'Marsh Frog',
-    rigType: 'none',
-    sizeM: 0.09,
-    texPx: TEX_PX_SMALL,
-    faceTurnDeg: -48,
-    description:
-      'a plump marsh frog crouched low, damp mottled green and olive skin with darker blotches and a pale cream ' +
-      'throat, a bright ridge line down each side of the back, long folded hind legs, splayed webbed feet, ' +
-      'large round gold-flecked eyes bulging above a wide mouth',
-  },
-  {
     id: 'meadow-butterfly',
     label: 'Meadow Butterfly',
     rigType: 'none',

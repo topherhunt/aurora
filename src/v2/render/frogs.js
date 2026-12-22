@@ -80,10 +80,8 @@
 // frame's only, so nothing said while the ambience is not listening is heard
 // late.
 //
-// A frog is drawn on the rung of its ladder its apparent size calls for
-// (frogTier): the pick or LOD2, one InstancedMesh each under one material, or
-// a bed frog's far card (an instance of the shared litter quad, written by the
-// sweep), and not at all under the last rung.
+// A frog is drawn as its mesh up to nearReach (critters.js) and as its
+// marionette past it (far-bodies.js farLayer), and not at all past its cull.
 // ---------------------------------------------------------------------------
 
 import THREE from '../../three-instance.js'
@@ -92,11 +90,10 @@ import { GRID_S, hash32, keyHash, phraseRand } from '../../sim/score.js'
 import { DROP, dropWire, snap } from '../creature-net.js'
 import { taken, TOLERANCE_M } from '../taken.js'
 import {
-  CRITTER_GLB, LOD_DEG, TIER_TINTS, critterLodUrl, distAt, glint, hueTurnTint, hueVary, ladderTier, loadCritterGlb, makeHueAttribute, setCritterAsset, tierTintOn, tileSeed, TileQueue, walkTiles,
+  CRITTER_GLB, FAR, LOD_RUNGS, SPUN_VIEWS, TIER_TINTS, critterLodUrl, critterTexels, critterTier, glint, hueVary, loadCritterGlb, makeHueAttribute, setCritterAsset, spunBounds, tierTintOn, tileSeed, TileQueue, walkTiles,
 } from './critters.js'
-import { CARD_DRIFT_S, cardPicture } from './litter-cards.js'
-import { PropArena } from './prop-arena.js'
-import { getPropClock } from '../../material.js'
+import { farLayer } from './far-bodies.js'
+import { marionetteId } from './marionettes.js'
 import { MEAL } from '../eating.js'
 import { KEEP_UP, headway } from '../keep-up.js'
 import { PET, Strokes, petCounts } from '../petting.js'
@@ -108,14 +105,10 @@ export const DENSITY = 0.025
 export const TILE = 8
 // Tiles whose centre is within this of her are grown; the biggest frog is under the last rung past twenty metres.
 export const RADIUS = 48
-// The ladder (critters.js ladderTier): the mesh tiers, the pick and the shipped -lod2 (LOD_LEVELS), then the CARD rung; rung k reaches LOD_STEPS[k] times the world ladder's first. A 0.36 m frog steps down at 3.2 and 6.5 m and is gone past 12.9.
-export const LOD_TIERS = 2
-export const LOD_LEVELS = [0, 2]
-export const LOD_STEPS = [2, 4, 8]
-export const CARD = LOD_TIERS
-export const RUNGS = LOD_TIERS + 1
-/** The rung a frog of `size` at `dist` is drawn on, given the one it was on; RUNGS is not drawn. */
-export const frogTier = (size, dist, prev) => ladderTier(distAt(size, LOD_DEG), LOD_STEPS, RUNGS, dist, prev)
+// The mesh tiers and the shipped levels they draw: the pick alone, the marionette standing for it past nearReach. A 0.36 m frog changes at 6.5 m and is gone past 12.9.
+export const LOD_TIERS = 1
+export const LOD_LEVELS = [0]
+const FAR_KIND = marionetteId(CRITTER_GLB.frog)
 // How far from the waterline a frog may sit, on the dry side.
 export const SHORE_M = 5
 // The ground a frog will not sit on: steeper than this (a tangent), or within SNOW_MARGIN metres of the snow line, which is the cold the brief excludes.
@@ -326,11 +319,9 @@ export class Frogs {
    * @param opts.ground  TerrainV2 or null: the drawn surface to seat on, falling back to the field
    * @param opts.assets  parsed assets (critters.js shape, skinned) for a gate; the world fetches the GLBs
    * @param opts.anim    the parsed animation (frog-anim.js) that goes with `assets`
-   * @param opts.cards   the shared LitterCards: the far bed frogs are its instances, one per slot
    * @param opts.eat     (lure) => true once her hand holding it has lost it (hands.js eatLure)
    */
-  constructor(scene, height, water, { seed = 1, rocks, ground = null, assets = null, anim = null, cards = null, eat = () => false } = {}) {
-    if (!cards || typeof cards.claim !== 'function') throw new Error('Frogs needs the LitterCards its far card is drawn by')
+  constructor(scene, height, water, { seed = 1, rocks, ground = null, assets = null, anim = null, eat = () => false } = {}) {
     if (!height || typeof height.heightAt !== 'function' || typeof height.heightAndSlopeAt !== 'function' || typeof height.snowLineAt !== 'function') {
       throw new Error('Frogs needs a height field with heightAt, heightAndSlopeAt and snowLineAt')
     }
@@ -420,27 +411,17 @@ export class Frogs {
     this.batch.name = 'v2-frogs'
     this.batch.add(...this.tiers)
     scene.add(this.batch)
-    // The far bed frogs, one litter-card instance per slot (a slot's id is its card's), drawn once the picture is baked (bakeCard); until then the card rung draws LOD2. `carded` holds the slots with a card on.
-    const cardBudget = cards.claim('frogs', MAX)
-    this.litterCards = cards
-    this.cardPicture = -1
-    this.cardReady = false
-    this.cardMean = null
-    this.cards = PropArena.over(cards.meshes, MAX, 'v2-frogs-card', { budget: cardBudget })
-    for (let i = 0; i < MAX; i++) {
-      this.cards.addInstance(0)
-      this.cards.setVisibleAt(i, false)
-    }
-    this.carded = new Set()
-    this.sweepNo = 0
+    // Past nearReach a frog is its marionette, put at each flush: the far ones on their plans, as last swept, and the far ones posed here this frame. `runePicture`: the frog's silhouette for its ward rune, null until photographRune.
+    this.farPlanned = []
+    this.farPosed = []
+    this.endFar = farLayer(this.batch, (pool) => this._putFar(pool))
+    this.runePicture = null
 
     this.slots = []
     for (let i = 0; i < MAX; i++) {
       this.slots.push(new Frog(this, {
         id: i, tile: null, key: '', index: 0, offset: 0,
-        x: 0, y: 0, z: 0, homeX: 0, homeZ: 0, bed: null, yaw: 0, size: 0.36, breath: 0, r: 1, g: 1, b: 1, hue: 0, lod: RUNGS,
-        // Its far card: shown, the phrase it was written at, and the sweep that last kept it.
-        cardOn: false, cardPh: null, cardStamp: -1,
+        x: 0, y: 0, z: 0, homeX: 0, homeZ: 0, bed: null, yaw: 0, size: 0.36, breath: 0, r: 1, g: 1, b: 1, hue: 0, lod: LOD_RUNGS,
         // The ground normal the frog sits along.
         nx: 0, ny: 1, nz: 0,
         // The phrase playing -- a 'sit' at a spot (with a `call`, the croak it is as long as), or a 'hop' or a 'swim' between two -- `t` seconds into it, `wet` when the frog is afloat; `u` the fraction of the hop or the swim done.
@@ -549,67 +530,42 @@ export class Frogs {
       this.tiers[k].geometry.setAttribute('skinIndex', new THREE.BufferAttribute(Float32Array.from(asset.skinIndex), 4))
       this.tiers[k].geometry.setAttribute('skinWeight', new THREE.BufferAttribute(Float32Array.from(asset.skinWeight), 4))
     }
-    if (this.cardPicture < 0) {
-      this.cardPicture = this.litterCards.addPicture({ ...cardPicture('heading', this.bounds), creature: true })
-      for (let i = 0; i < MAX; i++) this.cards.setLayerShiftAt(i, this.cardPicture)
-    }
     this.loaded = true
     this._relay()
   }
 
-  /** Photograph the pick, sitting in its bind pose, onto the far card and start drawing the far bed frogs as cards. Once, after `ready`. Each card's hue turn is a tint on the picture's mean linear colour (critters.js hueTurnTint). */
-  bakeCard(renderer) {
-    if (!this.loaded) throw new Error('Frogs.bakeCard: the asset has not landed')
-    this.litterCards.bake(renderer, this.cardPicture, this.mesh.geometry, this.material.map, this.bounds, 'heading')
-    const px = this.litterCards.pixels(this.cardPicture)
-    const mean = { r: 0, g: 0, b: 0 }
-    let n = 0
-    for (let i = 0; i < px.length; i += 4) {
-      if (px[i + 3] < 128) continue
-      _tint.setRGB(px[i] / 255, px[i + 1] / 255, px[i + 2] / 255, THREE.SRGBColorSpace)
-      mean.r += _tint.r; mean.g += _tint.g; mean.b += _tint.b
-      n++
-    }
-    if (n === 0) throw new Error('Frogs.bakeCard: the card picture is empty')
-    this.cardMean = { r: mean.r / n, g: mean.g / n, b: mean.b / n }
-    this.cardReady = true
-    this.listDirty = true
+  /** Photograph the frog's side, sitting in its bind pose, into `runePicture`: the silhouette of its ward rune (rune-atlas.js). */
+  photographRune(renderer) {
+    if (!this.loaded) throw new Error('Frogs.photographRune: the asset has not landed')
+    this.runePicture = critterTexels(renderer, this.mesh.geometry, this.material.map, spunBounds(this.bounds), SPUN_VIEWS)
   }
 
-  /** Draw the whole layer or none of it; the far cards are shared instances, so the batch's `visible` alone would leave them. */
+  /** Draw the whole layer or none of it. */
   setShown(shown) {
     this.batch.visible = shown
-    this.cards.setShown(shown)
   }
 
-  /** Bed frog `f`'s far card, kept by this sweep: written when new, at a new phrase, and at every sweep of a hop or a swim, gliding on a drift to its landing that reaches it by its end or one drift, whichever is later, so it never overshoots before the next sweep. */
-  _card(f) {
-    f.cardStamp = this.sweepNo
-    const moving = f.state !== 'sit'
-    if (f.cardOn && f.cardPh === f.ph && !moving) return
-    f.cardPh = f.ph
-    _quat.setFromAxisAngle(UP, f.yaw)
-    _tilt.setFromUnitVectors(UP, _nrm.set(f.nx, f.ny, f.nz))
-    _quat.premultiply(_tilt)
-    _mat.compose(_pos.set(f._x, f._y, f._z), _quat, _scl.setScalar(f.size / this.span))
-    this.cards.setMatrixAt(f.id, _mat)
-    hueTurnTint(this.cardMean, f.hue, _tint)
-    this.cards.setColorAt(f.id, _tint.setRGB(_tint.r * f.r, _tint.g * f.g, _tint.b * f.b))
-    const s = moving ? Math.max((1 - f.u) * f.ph.dur, CARD_DRIFT_S) : 1
-    const to = moving ? f.ph.to : { x: f._x, y: f._y, z: f._z }
-    this.cards.setDriftAt(f.id, (to.x - f._x) / s, (to.y - f._y) / s, (to.z - f._z) / s, getPropClock())
-    if (!f.cardOn) {
-      this.cards.setVisibleAt(f.id, true)
-      f.cardOn = true
-      this.carded.add(f)
+  /** Every far frog into the marionette pool, where it is and doing what it does this instant. */
+  _putFar(pool) {
+    if (!this.loaded) return
+    const kind = pool.kind(FAR_KIND)
+    for (const f of this.farPlanned) {
+      if (!f.gpu) continue
+      if (f.sat !== this.now) this._sync(f)
+      this._putOne(pool, kind, f)
     }
+    for (const f of this.farPosed) this._putOne(pool, kind, f)
   }
 
-  _uncard(f) {
-    this.cards.setVisibleAt(f.id, false)
-    f.cardOn = false
-    f.cardPh = null
-    this.carded.delete(f)
+  _putOne(pool, kind, f) {
+    const clip = f.state === 'held' ? 'held' : f.state === 'hop' ? 'hop' : f.state === 'swim' ? 'swim' : f.ph.call !== undefined ? 'croak' : 'idle'
+    const { seconds } = kind.clips.get(clip)
+    const at = clip === 'held' ? ((this.now + f.breath) % seconds) / seconds
+      : clip === 'hop' ? f.u
+        : clip === 'swim' ? (f.u * f.ph.kicks) % 1
+          : clip === 'croak' ? Math.min(1, f.t / f.ph.dur)
+            : (this.uIdle.value + f.breath / (2 * Math.PI)) % 1
+    pool.put(kind, clip, this._place(f, _mat), at * seconds, 1, _tint.setRGB(f.r, f.g, f.b), 0, f.hue)
   }
 
   /** Every bed frog's row is laid again at the next wake: its scale or its landings changed. */
@@ -769,7 +725,7 @@ export class Frogs {
       f.hue = hue
       f.yaw = 0
       f.breath = breath
-      f.lod = RUNGS
+      f.lod = LOD_RUNGS
       f.state = 'sit'
       f.ph = null
       f.wet = false
@@ -1265,7 +1221,7 @@ export class Frogs {
     let best = null
     let bestD = reach
     const consider = (f) => {
-      if (f.size >= maxSize || f.lod === RUNGS || f.caught !== null) return
+      if (f.size >= maxSize || f.lod === LOD_RUNGS || f.caught !== null) return
       const d = Math.hypot(f.x - x, f.y - y, f.z - z) - f.size * 0.5
       if (d < bestD) { bestD = d; best = { dist: Math.max(0, d), f, size: f.size, x: f.x, y: f.y, z: f.z } }
     }
@@ -1358,7 +1314,7 @@ export class Frogs {
     if (!f) { this.overflow++; return null }
     const key = dropKey(drop.x, drop.z, drop.yaw)
     Object.assign(f, { tile: null, key, index: -1, offset: 0, homeX: from.x, homeZ: from.z, size: look.size, hue: look.hue, r: look.color[0], g: look.color[1], b: look.color[2] })
-    Object.assign(f, { breath: (keyHash(key) % 628) / 100, lod: RUNGS, seg: null, lured: false, lure: null, caught: null, calm: -Infinity, pet: null, bed: null, drop, under: this.cave !== null && from.y < this.cave.apron.y - 100 })
+    Object.assign(f, { breath: (keyHash(key) % 628) / 100, lod: LOD_RUNGS, seg: null, lured: false, lure: null, caught: null, calm: -Infinity, pet: null, bed: null, drop, under: this.cave !== null && from.y < this.cave.apron.y - 100 })
     f.rand = mulberry32(hash32(keyHash(key), 0x1e))
     this.drops.add(key)
     this._in = f.under ? this.cave.walk : null
@@ -1548,8 +1504,9 @@ export class Frogs {
     return true
   }
 
-  /** Frog `f` into its tier's next instance, `counts` the instances written per tier, unless too small to be drawn from (hx, hy, hz). */
-  _draw(f, counts, breath, bob, hx, hy, hz) {
+  /** Where frog `f` is drawn this frame, breathing or riding the water, into `out`. */
+  _place(f, out) {
+    const { x: breath, y: bob } = this.uPhase.value
     let sy = 1
     let sx = 1
     let sz = 1
@@ -1565,18 +1522,22 @@ export class Frogs {
         sx = sz = 1 + s * 0.4
       }
     } else if (f.state === 'swim') lift = BOB_AMP * swimBob(f.u) * Math.sin(bob + f.breath)
-    // The rung its apparent size calls for; past the ladder's foot it is not drawn, and on the card rung a frog this layer poses is LOD2 (only the sweep writes cards).
-    f.lod = frogTier(f.size, Math.hypot(f.x - hx, f.y - hy, f.z - hz), f.lod)
-    if (f.lod === RUNGS) return
-    const t = Math.min(f.lod, LOD_TIERS - 1)
     const k = f.size / this.span
-    _pos.set(f.x, f.y + lift, f.z)
+    _pos.set(f._x, f._y + lift, f._z)
     // Yaw about the world up, then that up tilted onto the ground's normal.
     _quat.setFromAxisAngle(UP, f.yaw)
     _tilt.setFromUnitVectors(UP, _nrm.set(f.nx, f.ny, f.nz))
     _quat.premultiply(_tilt)
-    _scl.set(k * sx, k * sy, k * sz)
-    _mat.compose(_pos, _quat, _scl)
+    return out.compose(_pos, _quat, _scl.set(k * sx, k * sy, k * sz))
+  }
+
+  /** Frog `f` into the mesh's next instance, `counts` the instances written per tier, or the far list, or neither if too small to be seen from (hx, hy, hz). */
+  _draw(f, counts, hx, hy, hz) {
+    f.lod = critterTier(f.size, Math.hypot(f.x - hx, f.y - hy, f.z - hz), f.lod)
+    if (f.lod === LOD_RUNGS) return
+    if (f.lod === FAR) { this.farPosed.push(f); return }
+    const t = f.lod
+    this._place(f, _mat)
     const tier = this.tiers[t]
     const w = this.gpuCounts[t] + counts[t]++
     _mat.toArray(tier.instanceMatrix.array, w * 16)
@@ -1694,7 +1655,7 @@ export class Frogs {
     }
     if (on) {
       this.cpu.clear()
-      for (const f of this.carded) this._uncard(f)
+      this.farPlanned.length = 0
       for (let k = 0; k < LOD_TIERS; k++) {
         this.rowAttrs[k].array.fill(0, 0, this.gpuCounts[k])
         this.rowAttrs[k].needsUpdate = true
@@ -1747,9 +1708,9 @@ export class Frogs {
     }
   }
 
-  /** The bed frogs on their plans sorted onto the rungs their apparent size calls for: each mesh tier's head of the arrays (row, tint, hue, breath) rewritten if the list changed, and the cards kept (_card) or put away. */
+  /** The bed frogs on their plans sorted onto the rungs their apparent size calls for: each mesh tier's head of the arrays (row, tint, hue, breath) rewritten if the list changed, and the far ones listed. */
   _sweep(hx, hy, hz, now) {
-    this.sweepNo++
+    this.farPlanned.length = 0
     this.sweptAt = now
     this.sweptHead.x = hx; this.sweptHead.y = hy; this.sweptHead.z = hz
     this.hopped = false
@@ -1762,10 +1723,10 @@ export class Frogs {
       for (const f of t.frogs) {
         if (!f.gpu) continue
         if (f.sat !== now) this._sync(f)
-        f.lod = frogTier(f.size, Math.hypot(f._x - hx, f._y - hy, f._z - hz), f.lod)
-        if (f.lod === RUNGS) continue
-        if (f.lod === CARD && this.cardReady) { this._card(f); continue }
-        const k = Math.min(f.lod, LOD_TIERS - 1)
+        f.lod = critterTier(f.size, Math.hypot(f._x - hx, f._y - hy, f._z - hz), f.lod)
+        if (f.lod === LOD_RUNGS) continue
+        if (f.lod === FAR) { this.farPlanned.push(f); continue }
+        const k = f.lod
         const i = counts[k]++
         const rows = this.rowAttrs[k].array
         if (force || rows[i] !== f.id + 1) {
@@ -1789,7 +1750,6 @@ export class Frogs {
       }
       this.gpuCounts[k] = counts[k]
     }
-    for (const f of this.carded) if (f.cardStamp !== this.sweepNo) this._uncard(f)
   }
 
   /** The matrix the shader draws instance `i` of tier `k` with, in doubles from the texels it reads: the JS twin of MOTION_GLSL, for the gates. A CPU row gives the tier's own matrix, an emptied row a zero scale. */
@@ -1882,13 +1842,14 @@ export class Frogs {
     // Frogs are planned and stepped while the asset loads; they are drawn only once it has landed.
     if (this.anim !== null) this.uIdle.value = (now / this.anim.idle.seconds) % 1
     const counts = this.tiers.map(() => 0)
+    this.farPosed.length = 0
 
     if (this.cpuAll) {
       for (const t of this.tiles.values()) {
         // Backwards, because a frog whose home has turned to stone leaves the list mid-walk.
         for (let i = t.frogs.length - 1; i >= 0; i--) {
           const f = t.frogs[i]
-          if (this._step(f, lures, claims, now, mates, hx, hy, hz)) this._draw(f, counts, breath, bob, hx, hy, hz)
+          if (this._step(f, lures, claims, now, mates, hx, hy, hz)) this._draw(f, counts, hx, hy, hz)
         }
         this._owe(t, now)
       }
@@ -1906,7 +1867,7 @@ export class Frogs {
       if (now >= this.nextWake) this._wake(now, false, hx, hy, hz)
       const sh = this.sweptHead
       if (this.listDirty || rewound || Math.hypot(hx - sh.x, hy - sh.y, hz - sh.z) >= SWEEP_M || (this.hopped && now - this.sweptAt >= SWEEP_S)) this._sweep(hx, hy, hz, now)
-      for (const f of this.cpu) this._draw(f, counts, breath, bob, hx, hy, hz)
+      for (const f of this.cpu) this._draw(f, counts, hx, hy, hz)
       for (const t of this.oweTiles) {
         this._owe(t, now)
         if (t.luredSent === '' && !t.frogs.some((f) => f.lured)) this.oweTiles.delete(t)
@@ -1932,7 +1893,7 @@ export class Frogs {
         f.live = { ph: { kind: 'sit', dur: 0, at: this._spot(f, to.x, to.z, this.seat(to.x, to.z, false), bearing(to, this.me)) }, at: now, queue: null, until: Infinity }
         this._pose(f, f.live.ph, 0)
       }
-      this._draw(f, counts, breath, bob, hx, hy, hz)
+      this._draw(f, counts, hx, hy, hz)
     }
     this._in = null
     this.me.x = hx; this.me.y = hy; this.me.z = hz
@@ -1956,7 +1917,7 @@ export class Frogs {
 
   dispose() {
     this.batch.parent?.remove(this.batch)
-    for (const f of this.carded) this._uncard(f)
+    this.endFar()
     for (const tier of this.tiers) tier.geometry.dispose()
     this.material.map?.dispose()
     this.material.dispose()

@@ -276,7 +276,7 @@ function findSpawn() {
 
 // --- locomotion --------------------------------------------------------------
 //
-// The game's own Player (src/player.js): walking with its slope limiter and contour slide, and its survey flight -- space to take off and hold to climb, shift to sink, speed rising with height above the ground, double-tap space to land. The ground it is handed is the island clamped to sea level, so the sea surface is a floor she walks on and cannot fly under.
+// The game's own Player (src/player.js): walking with its slope limiter and contour slide, and its survey flight -- space to take off and hold to climb, shift to sink, speed rising with distance from the nearest terrain, double-tap space to land. The ground it is handed is the island clamped to sea level, so the sea surface is a floor she walks on and cannot fly under.
 
 let ready = false
 let player = null

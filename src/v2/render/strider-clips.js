@@ -94,7 +94,7 @@ export function striderClips(asset) {
   })
   const idle = clip('idle'), w = 2 * Math.PI * paddleHz(idle)
   const paddle = layOver(rig, rest, idle, 'paddle', paddled.map((x) => x.b), (i, t) => paddled.map(({ leg, j }) =>
-    new THREE.Quaternion().setFromAxisAngle(Z, (j === 0 ? P.trail : 0) + P.swing[Math.min(j, P.swing.length - 1)] * Math.sin(w * t + leg * Math.PI - j * P.lag))))
+    new THREE.Quaternion().setFromAxisAngle(Z, (j === 0 ? P.trail : 0) + P.swing[Math.min(j, P.swing.length - 1)] * Math.sin(leg * Math.PI - w * t - j * P.lag))))
   return [...asset.clips.filter((c) => c !== fidget), shake, paddle]
 }
 

@@ -1,20 +1,24 @@
 <!doctype html>
 <meta charset="utf-8">
 <title>marionette bake</title>
+<base href="/">
 <script type="module">
 // The browser half of bake.mjs: `bake(id, skin)` gives one species' file, base64.
-import THREE from '../../src/three-instance.js'
-import { Studio, cut, pack } from '../../src/v2/render/marionette-cut.js'
-import { loadSkinnedAsset } from '../../src/v2/render/puppet.js'
-import { loadStrip } from '../../src/v2/render/skins.js'
-import { SKIN_PX, SPECIES } from './species.mjs'
+import THREE from '/src/three-instance.js'
+import { Studio, cut, pack } from '/src/v2/render/marionette-cut.js'
+import { loadStrip } from '/src/v2/render/skins.js'
+import { SKIN_PX, SPECIES } from '/tools/marionettes/species.mjs'
+import { loadBody } from '/tools/marionettes/load.js'
+import { score } from '/tools/marionettes/score.js'
 
 const renderer = new THREE.WebGLRenderer()
 const QUALITY = 0.92
 
+window.score = (id, end, suns) => score(renderer, SPECIES.find((s) => s.id === id), end, suns)
+
 window.bake = async (id, skin) => {
-  const { url, extras, coats, strip, body } = SPECIES.find((s) => s.id === id)
-  const asset = body(await loadSkinnedAsset(`/${url}`, { extras }))
+  const spec = SPECIES.find((s) => s.id === id), { coats, strip } = spec
+  const asset = await loadBody(spec)
   const studio = new Studio(renderer)
   studio.wear([asset.map, ...(strip ? (await loadStrip(`/${strip}`, SKIN_PX, coats)).maps : [])])
   const made = cut(asset, studio)

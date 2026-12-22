@@ -146,19 +146,6 @@ export const HUE_FRAGMENT = /* glsl */ `
     diffuseColor.rgb = max( vec3( 0.0 ), diffuseColor.rgb * hueC + cross( hueK, diffuseColor.rgb ) * hueS + hueK * dot( hueK, diffuseColor.rgb ) * ( 1.0 - hueC ) );
   }`
 
-/** The per-channel multiply that takes linear `mean` where HUE_FRAGMENT's turn by `radians` would: exact for that one colour, near it for a picture of one hue. For a card in a pool that carries instanceColor and no aHue. */
-export function hueTurnTint(mean, radians, out) {
-  if (!(mean.r > 0 && mean.g > 0 && mean.b > 0)) throw new Error(`hueTurnTint: a mean channel is 0 (${mean.r}, ${mean.g}, ${mean.b})`)
-  const c = Math.cos(radians)
-  const s = Math.sin(radians) * 0.57735027
-  const grey = ((mean.r + mean.g + mean.b) / 3) * (1 - c)
-  return out.setRGB(
-    Math.max(0, mean.r * c + (mean.b - mean.g) * s + grey) / mean.r,
-    Math.max(0, mean.g * c + (mean.r - mean.b) * s + grey) / mean.g,
-    Math.max(0, mean.b * c + (mean.g - mean.r) * s + grey) / mean.b
-  )
-}
-
 /**
  * Splice the hue turn into a material's shaders, from its onBeforeCompile. The
  * turn is PER INSTANCE and the mesh must carry an `aHue` instanced attribute:
@@ -238,6 +225,8 @@ export const LOD_STEP = 2
 export const CULL_REACH = 8
 export const WIDE_REACH = 16
 // Where the marionette takes over: NEAR.m metres whatever the body, plus NEAR.sizes of its own lengths, so a hare is a mesh for longer than its arc alone would have it and a dragon not for the whole valley. Never past NEAR.max metres, nor half way to its cull. `dial` scales it, for judging it in the headset.
+// OPTION, not adopted: Math.min(Math.sqrt(400 * size), cull / 2), one number in place of these four. Topher is iffy about it and is sticking with the rule here for now, though it is the harder one to hold in the head.
+// It swaps every body where it looks equally flat (stereo depth goes as size / distance^2), but big ones while they cover more pixels: hare 14 m, person 26, stag 30, 3 m yeti 35, 5 m giant 45, dragon 81 to 94. Judge it on a dragon first.
 export const NEAR = { m: 8, sizes: 12, max: 140, dial: 1 }
 // How far past a rung a creature must go before it leaves it, and how far short before it comes back.
 export const LOD_HYSTERESIS = 0.1

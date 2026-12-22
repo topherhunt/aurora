@@ -9,6 +9,8 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js'
 import { cullTripoBackfaces } from './tripo-culling.js'
 import { AXIS_VIEWS, SPUN_VIEWS, bakeCritterCard, setCritterCard, spunBounds } from './v2/render/critters.js'
+import { facingNormal } from './material.js'
+import { GRASSHOPPER_VIEWS } from './v2/render/grasshoppers.js'
 import { TEX_SIZE } from './textures.js'
 import { loadBaked } from './model-baked.js'
 import { loadItemSkins } from './v2/items.js'
@@ -304,7 +306,16 @@ async function origBody(m) {
 
 // --- the far card: photographed by the game's own bake (critters.js), as the game's layer photographs this model -----------------------
 
-const CARD_VIEWS = { heading: SPUN_VIEWS, spun: SPUN_VIEWS, fixed: SPUN_VIEWS, top: ['top'], axial: AXIS_VIEWS }
+const CARD_VIEWS = { spun: SPUN_VIEWS, fixed: SPUN_VIEWS, top: ['top'], axial: AXIS_VIEWS, crossed: GRASSHOPPER_VIEWS }
+
+/** Lit as the card pool lights its cards (litter-cards.js _material): the same normal for the whole picture, up turned toward the eye. */
+function cardMaterial(map) {
+  const material = new THREE.MeshLambertMaterial({ map, alphaTest: 0.5, side: THREE.DoubleSide })
+  material.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>\n${facingNormal('1.0')}`)
+  }
+  return material
+}
 
 async function cardBody(m) {
   const gltf = await loadGlb(m.glb, m.layers)
@@ -313,34 +324,34 @@ async function cardBody(m) {
     if (o.isMesh) o.material = new THREE.MeshBasicMaterial({ map: o.material.map, color: o.material.color, vertexColors: o.material.vertexColors, side: o.material.side, toneMapped: false, alphaTest: 0.5 })
   })
   if (gltf.animations.length) poser(subject, [gltf.animations.find((c) => c.name === 'idle') ?? gltf.animations[0]])(0)
-  const box = boxOf(subject)
+  // Stood on the ground and centred, as the game's loader stands it (critters.js loadCritterGlb) and the bake expects.
+  const box = boxOf(subject), whole = box.getSize(new THREE.Vector3()), foot = box.getCenter(new THREE.Vector3()).setY(box.min.y)
   // The bake's cameras stand 10 m out with a 20 m far plane, so the subject is photographed at unit size and the quad scaled back up.
-  const size = Math.max(-box.min.x, box.max.x, -box.min.z, box.max.z, box.max.y)
-  const unit = { halfX: Math.max(-box.min.x, box.max.x) / size, halfZ: Math.max(-box.min.z, box.max.z) / size, height: box.max.y / size }
-  // A spun or heading card stands in for every side, so it is as wide as the widest (litter-cards.js `bake`).
-  const turning = m.card === 'spun' || m.card === 'heading'
+  const size = Math.max(whole.x / 2, whole.y, whole.z / 2)
+  const unit = { halfX: whole.x / 2 / size, halfZ: whole.z / 2 / size, height: whole.y / size }
+  // A spun card stands in for every side, so it is as wide as the widest (litter-cards.js `bake`).
+  const turning = m.card === 'spun'
   const bounds = turning ? spunBounds(unit) : unit
   const views = CARD_VIEWS[m.card]
   subject.scale.setScalar(1 / size)
+  subject.position.copy(foot).multiplyScalar(-1 / size)
   const texture = bakeCritterCard(renderer, subject, null, bounds, views)
-  // Unlit, so the picture reads as baked; the game shades it with its own light.
-  const quad = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ map: texture, alphaTest: 0.5, side: THREE.DoubleSide }))
+  const quad = new THREE.Mesh(new THREE.BufferGeometry(), cardMaterial(texture))
   setCritterCard(quad, bounds, views)
   const root = new THREE.Group().add(quad)
   root.scale.setScalar(size)
+  root.position.copy(foot)
   const eye = new THREE.Vector3()
-  // A spun card turns all the way to the eye, a heading card at most 45 degrees off its body's side (critters.js HEADING_CARD_VERTEX).
+  // A spun card turns all the way to the eye.
   const face = turning ? (camera) => {
     root.updateMatrixWorld()
     root.worldToLocal(eye.copy(camera.position))
-    let yaw = Math.atan2(eye.x, eye.z)
-    if (m.card === 'heading') yaw = THREE.MathUtils.clamp(Math.atan(Math.tan(yaw)), -Math.PI / 4, Math.PI / 4)
-    quad.rotation.y = yaw
+    quad.rotation.y = Math.atan2(eye.x, eye.z)
   } : null
   return {
     root, tick() {}, face, frame: tierFrame(gltf, 'LOD0'),
     stats: `far card, ${m.card}: ${2 * views.length} triangles · picture ${TEX_SIZE * views.length}×${TEX_SIZE}`,
-    dispose: () => { texture.dispose(); quad.geometry.dispose() },
+    dispose: () => { texture.dispose(); quad.geometry.dispose(); quad.material.dispose() },
   }
 }
 
@@ -507,6 +518,8 @@ applyFilters()
 
 const modeLabel = (k) => (k === 'marionette' ? 'far marionette' : k === 'card' ? 'far card' : k === 'orig' ? 'original' : k === 'bb' ? 'billboard' : k)
 let mode = 'LOD0'
+// The tier last picked, kept from model to model: one without it shows its LOD0.
+let wantedMode = 'LOD0'
 
 const detailOrbit = orbitOf('three')
 let detailViews = []
@@ -547,7 +560,7 @@ async function openDetail(id, pool, sameModel = false) {
   detailOpen = true
   $('#detail').classList.add('open')
   document.body.style.overflow = 'hidden'
-  if (!sameModel) { $('#detail').scrollTop = 0; Object.assign(detailOrbit, orbitOf('three')); mode = 'LOD0' }
+  if (!sameModel) { $('#detail').scrollTop = 0; Object.assign(detailOrbit, orbitOf('three')) }
   const m = byId.get(id)
   $('.qa-crumb-name').textContent = m ? m.name : id
   $('.qa-prev').hidden = $('.qa-next').hidden = pool !== null
@@ -566,10 +579,10 @@ async function openDetail(id, pool, sameModel = false) {
   const tiers = await tiersOf(m)
   if (token !== openToken) return
   const keys = [...tiers.map((t) => t.key), ...(m.marionette && !pool ? ['marionette'] : []), ...(m.card && !pool ? ['card'] : []), ...(m.orig && !pool ? ['orig'] : [])]
-  if (!keys.includes(mode)) mode = 'LOD0'
+  mode = keys.includes(wantedMode) ? wantedMode : 'LOD0'
   for (const k of keys) {
     const b = h('button', `qa-lod qa-lod-${k}${k === mode ? ' on' : ''}`, modeLabel(k))
-    b.addEventListener('click', () => { mode = k; openDetail(id, pool, true) })
+    b.addEventListener('click', () => { wantedMode = k; openDetail(id, pool, true) })
     $('.qa-lods').append(b)
   }
 
@@ -737,7 +750,7 @@ function draw(nowMs) {
 }
 requestAnimationFrame(draw)
 
-// Every detail view shares one orbit: a drag turns, a shift-drag pans and the wheel zooms them all. The wheel zooms only over the cell
+// Every detail view shares one orbit: a drag turns, a shift-drag pans and the wheel zooms them all toward the cursor. The wheel zooms only over the cell
 // last clicked, so it still scrolls the page everywhere else.
 let drag = null
 let dragged = 0 // how far the last press on a view moved, px: short of CLICK_PX it was a click
@@ -770,9 +783,16 @@ $('#clips').addEventListener('click', (e) => {
   route()
 })
 $('#clips').addEventListener('wheel', (e) => {
-  if (!e.target.closest('.cell.focus .view')) return
+  const view = e.target.closest('.cell.focus .view')
+  if (!view) return
   e.preventDefault()
-  detailOrbit.zoom = THREE.MathUtils.clamp(detailOrbit.zoom * Math.exp(e.deltaY * 0.001), 0.05, 4)
+  const zoom = THREE.MathUtils.clamp(detailOrbit.zoom * Math.exp(e.deltaY * 0.001), 0.05, 4)
+  // What is under the cursor stays there: the pan, in view heights like the cursor's offset from the middle, grows about it.
+  const r = view.getBoundingClientRect(), k = detailOrbit.zoom / zoom
+  const x = (e.clientX - r.left - r.width / 2) / r.height, y = (e.clientY - r.top - r.height / 2) / r.height
+  detailOrbit.panX = x + (detailOrbit.panX - x) * k
+  detailOrbit.panY = y + (detailOrbit.panY - y) * k
+  detailOrbit.zoom = zoom
 }, { passive: false })
 $('#clips').addEventListener('dblclick', () => Object.assign(detailOrbit, orbitOf('three')))
 for (const b of document.querySelectorAll('[data-view]')) b.addEventListener('click', () => Object.assign(detailOrbit, orbitOf(b.dataset.view)))

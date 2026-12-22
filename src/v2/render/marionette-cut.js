@@ -1,12 +1,18 @@
 // Cuts a creature into its marionette (marionettes.js, design/56-marionettes.md): which bones make which quad, a photograph of each part, and its clips as bone poses, packed into the one file a species ships as. Only the baker (tools/marionettes/) and the gate load this; the game reads the files.
 import THREE from '../../three-instance.js'
 import { cloneBones } from './puppet.js'
-import { ACROSS, COLS, END, FLAT, GUTTER, HEAD, HEAD_END, PANEL, QUADS, ROUND, TILE } from './marionettes.js'
+import { ACROSS, BUMP, COLS, END, FLAT, GUTTER, HEAD, HEAD_END, PANEL, QUADS, ROUND, TILE } from './marionettes.js'
 
 const SS = 4 // supersampling of the photographs
+// Averages are taken in linear light, by table from the photograph's bytes.
+const LINEAR = Float64Array.from({ length: 256 }, (_, i) => { const c = i / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4 })
+const toByte = (l) => Math.round(255 * (l <= 0.0031308 ? 12.92 * l : 1.055 * l ** (1 / 2.4) - 0.055))
+const MOSTLY = 0.25 // the share of a picture's outline its outside must fill for the inside to be painted over and not left out
 const REACH = 0.3 // of a part's length, how far its picture may run up past its joint
 const CORE_HOLD = 0.25 // the torso's share of a vertex past which it is flank, not leg
 const FLAT_RATIO = 0.3 // thinnest spread over the middle one, under which a part is one flat quad
+// How end-on the torso must be seen before its rump or chest picture shows: the cosine of the angle off its axis.
+const END_FROM = 0.9
 // Poses a second. The shader blends between frames, so only a quick clip needs the finer grain.
 const FPS = 24, SLOW_FPS = 12, SLOW_S = 1.5
 
@@ -48,7 +54,7 @@ export function rigOf(bones, inverses, extras) {
     if (next.length && chain.length !== 4) throw new Error(`marionettes: the fingered wing "${j.name}" is not a root, arm, forearm and hand`)
     wings.push({ chain: chain.map((b) => b.name), fingers: next.map((b) => b.name) })
   }
-  return { joints, square, ...groups, wings }
+  return { joints, square, ...groups, wings, squats: extras?.squats === true }
 }
 
 /** `[{ name, joints, A, jA, B, jB, kind, order, ends }]` from a rig's groupings; every joint is in exactly one part, a loose one in its nearest grouped ancestor's. */
@@ -79,7 +85,7 @@ export function partsOf(rig) {
   if (cutAt > 0) add('neck', head.slice(0, cutAt), at(head[cutAt]), null, { order: 2, kind: 'turns' })
   add('head', head.slice(cutAt), null, null, { order: 3, kind: 'head' })
   if (tail.length) chain('tail', tail, tail.length > 2 ? [0, Math.ceil(tail.length / 2)] : [0], { order: 0 })
-  legs.forEach((c, i) => chain(`leg${i}.`, c, c.length === 4 && legs.length >= 6 ? [0, 2] : c.length > 1 ? [0, 1] : [0], { order: 1.5, flanked: legs.length >= 4 }))
+  legs.forEach((c, i) => chain(`leg${i}.`, c, c.length === 4 && legs.length >= 6 ? [0, 2] : c.length > 1 ? [0, 1] : [0], { order: 1.5, flanked: legs.length >= 4 && !rig.squats }))
   arms.forEach((c, i) => chain(`arm${i}.`, c, c.length > 1 ? [0, 1] : [0], { order: 2 }))
   wings.forEach(({ chain: c, fingers }, i) => {
     if (fingers.length) add(`wing${i}`, [...c, ...fingers], null, null, { kind: 'fan', order: 0.5 })
@@ -148,14 +154,19 @@ export class Studio {
   constructor(renderer) {
     this.r = renderer
     this.tiles = []
+    this.bumps = []
     this.coats = []
     this.rt = new THREE.WebGLRenderTarget(TILE * SS, TILE * SS, { colorSpace: THREE.SRGBColorSpace, generateMipmaps: false })
     this.scene = new THREE.Scene()
-    this.material = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, toneMapped: false })
+    this.material = new THREE.MeshBasicMaterial({ toneMapped: false })
+    // Which way the surface faces, in the picture's own frame: right, up, toward the viewer.
+    this.facingRt = new THREE.WebGLRenderTarget(TILE * SS, TILE * SS, { generateMipmaps: false })
+    this.facing = new THREE.MeshNormalMaterial({ toneMapped: false })
     this.mesh = new THREE.Mesh(new THREE.BufferGeometry(), this.material)
     this.mesh.frustumCulled = false
     this.scene.add(this.mesh)
     this.raw = new Uint8Array((TILE * SS) ** 2 * 4)
+    this.whole = new Uint8Array(this.raw.length)
   }
 
   /** The coats `cut` photographs, the plain one first. */
@@ -169,8 +180,8 @@ export class Studio {
     this.material.needsUpdate = true
   }
 
-  /** One picture of `geometry` looking along -n with `up` upward, about origin `o`: pushes a tile, returns its rectangle. */
-  shoot(geometry, o, n, up, rect = rectOf(geometry, o, n, up)) {
+  /** One picture of `geometry` looking along -n with `up` upward, about origin `o`: pushes a tile, returns its rectangle. Its outline is all of the part, but only a `thin` one shows its back faces: elsewhere they are the inside of a body cut open (a rump's skin seen through the chest), and take their colour from the outside next to them, or are left out of a picture that is mostly they. */
+  shoot(geometry, o, n, up, rect = rectOf(geometry, o, n, up), thin = false) {
     const right = new THREE.Vector3().crossVectors(up, n)
     // Square texels: the rectangle sits centred inside the gutter, and the shader reads only its share.
     const half = (Math.max(rect[1] - rect[0], rect[3] - rect[2]) / 2) * (TILE / (TILE - 2 * GUTTER))
@@ -180,63 +191,102 @@ export class Studio {
     cam.matrix.makeBasis(right, up, n).setPosition(cam.position)
     cam.updateMatrixWorld(true)
     this.mesh.geometry = geometry
-    const { r, rt } = this
+    this._photograph(this.rt, this.material, cam, THREE.DoubleSide, this.whole)
+    const side = thin ? THREE.DoubleSide : THREE.FrontSide
+    this._photograph(this.rt, this.material, cam, side, this.raw)
+    let out = 0, all = 0
+    for (let i = 3; i < this.raw.length; i += 4) { if (this.raw[i] > 127) out++; if (this.whole[i] > 127) all++ }
+    if (out < MOSTLY * all) this.whole.set(this.raw)
+    this.tiles.push(this._shrink())
+    this._photograph(this.facingRt, this.facing, cam, side, this.raw)
+    this.bumps.push(this._shrinkFacing())
+    return rect
+  }
+
+  _photograph(rt, material, cam, side, into) {
+    const { r } = this
+    material.side = side
+    this.mesh.material = material
     r.setRenderTarget(rt)
     r.setClearColor(0, 0)
     r.clear()
     r.render(this.scene, cam)
-    r.readRenderTargetPixels(rt, 0, 0, TILE * SS, TILE * SS, this.raw)
-    this.tiles.push(this._shrink())
-    return rect
+    r.readRenderTargetPixels(rt, 0, 0, TILE * SS, TILE * SS, into)
   }
 
-  /** Box-filter the supersampled shot, colour by coverage, then spread colour over every clear texel so mips never darken. */
+  /** The facing shot box-filtered, spread as the colours are: a tile of (right, up) as bytes, 128 for none; toward the viewer is what is left of a unit length. */
+  _shrinkFacing() {
+    const { raw } = this, px = TILE / BUMP, step = SS * BUMP, big = TILE * SS, out = new Uint8Array(px * px * 4), have = new Uint8Array(px * px)
+    for (let y = 0; y < px; y++) for (let x = 0; x < px; x++) {
+      const sum = [0, 0, 0]
+      let a = 0
+      for (let j = 0; j < step; j++) for (let i = 0; i < step; i++) { const k = ((y * step + j) * big + x * step + i) * 4; if (raw[k + 3] > 127) { for (let c = 0; c < 3; c++) sum[c] += raw[k + c] / 127.5 - 1; a++ } }
+      if (!a) continue
+      const len = Math.hypot(...sum) || 1
+      for (let c = 0; c < 2; c++) out[(y * px + x) * 4 + c] = Math.round((sum[c] / len) * 127 + 128)
+      have[y * px + x] = 1
+    }
+    return spread(out, have, px, [128, 128, 0])
+  }
+
+  /** Box-filter the supersampled shot in linear light, colour by coverage, then spread colour over every clear texel so mips never darken. */
   _shrink() {
-    const px = TILE, { raw } = this, out = new Uint8Array(px * px * 4), big = px * SS
+    const px = TILE, { raw, whole } = this, out = new Uint8Array(px * px * 4), big = px * SS
     const have = new Uint8Array(px * px)
     const mean = [0, 0, 0]
     let seen = 0
     for (let y = 0; y < px; y++) for (let x = 0; x < px; x++) {
-      let r = 0, g = 0, b = 0, a = 0
-      for (let j = 0; j < SS; j++) for (let i = 0; i < SS; i++) { const k = ((y * SS + j) * big + x * SS + i) * 4; if (raw[k + 3] > 127) { r += raw[k]; g += raw[k + 1]; b += raw[k + 2]; a++ } }
+      let r = 0, g = 0, b = 0, a = 0, covered = 0
+      for (let j = 0; j < SS; j++) for (let i = 0; i < SS; i++) { const k = ((y * SS + j) * big + x * SS + i) * 4; if (whole[k + 3] > 127) covered++; if (raw[k + 3] > 127) { r += LINEAR[raw[k]]; g += LINEAR[raw[k + 1]]; b += LINEAR[raw[k + 2]]; a++ } }
       const o = (y * px + x) * 4
-      if (a) { out[o] = r / a; out[o + 1] = g / a; out[o + 2] = b / a; have[y * px + x] = 1; mean[0] += r; mean[1] += g; mean[2] += b; seen += a }
-      out[o + 3] = Math.min(1, (a / (SS * SS)) * 1.5) * 255 // a leg half a texel wide must survive the alpha test
+      if (a) { out[o] = toByte(r / a); out[o + 1] = toByte(g / a); out[o + 2] = toByte(b / a); have[y * px + x] = 1; mean[0] += r; mean[1] += g; mean[2] += b; seen += a }
+      out[o + 3] = Math.min(1, (covered / (SS * SS)) * 1.5) * 255 // a leg half a texel wide must survive the alpha test
     }
-    for (let pass = 0; pass < 6; pass++) {
-      const add = []
-      for (let y = 0; y < px; y++) for (let x = 0; x < px; x++) {
-        if (have[y * px + x]) continue
-        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-          const X = x + dx, Y = y + dy
-          if (X < 0 || Y < 0 || X >= px || Y >= px || !have[Y * px + X]) continue
-          add.push([y * px + x, Y * px + X]); break
-        }
-      }
-      for (const [to, from] of add) out.set(out.subarray(from * 4, from * 4 + 3), to * 4)
-      for (const [to] of add) have[to] = 1
-    }
-    if (seen) for (let i = 0; i < px * px; i++) if (!have[i]) for (let k = 0; k < 3; k++) out[i * 4 + k] = mean[k] / seen
-    return out
+    return spread(out, have, px, seen ? mean.map((c) => toByte(c / seen)) : [0, 0, 0])
   }
 
-  /** Every tile as one image for the file, ACROSS to a row and as the array layers hold them (row 0 is the bottom of a view): colour on the left half, coverage as grey on the right, since a lossy image spoils the colour under a clear texel. */
+  /** Every tile as one image for the file, ACROSS to a row and as the array layers hold them (row 0 is the bottom of a view): colour on the left half, coverage as grey on the right, since a lossy image spoils the colour under a clear texel; under them the facing tiles at their own size, right and then up, each as grey. */
   sheet() {
-    const w = ACROSS * TILE, h = Math.ceil(this.tiles.length / ACROSS) * TILE, data = new Uint8ClampedArray(w * 2 * h * 4).fill(255)
+    const w = ACROSS * TILE, h = Math.ceil(this.tiles.length / ACROSS) * TILE, px = TILE / BUMP, data = new Uint8ClampedArray(w * 2 * (h + h / BUMP) * 4).fill(255)
     this.tiles.forEach((tile, i) => {
       const x0 = (i % ACROSS) * TILE, y0 = Math.floor(i / ACROSS) * TILE
       for (let y = 0; y < TILE; y++) for (let x = 0; x < TILE; x++) {
         const from = (y * TILE + x) * 4, to = ((y0 + y) * w * 2 + x0 + x) * 4
         for (let k = 0; k < 3; k++) { data[to + k] = tile[from + k]; data[to + w * 4 + k] = tile[from + 3] }
       }
+      for (let y = 0; y < px; y++) for (let x = 0; x < px; x++) {
+        const from = (y * px + x) * 4, to = ((h + y0 / BUMP + y) * w * 2 + x0 / BUMP + x) * 4
+        for (let k = 0; k < 3; k++) { data[to + k] = this.bumps[i][from]; data[to + (w / BUMP) * 4 + k] = this.bumps[i][from + 1] }
+      }
     })
-    return new ImageData(data, w * 2, h)
+    return new ImageData(data, w * 2, h + h / BUMP)
   }
 
   dispose() {
     this.rt.dispose()
+    this.facingRt.dispose()
     this.material.dispose()
+    this.facing.dispose()
   }
+}
+
+/** Spreads `px` square `out`'s colour from the texels it `have`s over the clear ones, `rest` past that, so mips never blend toward nothing. */
+function spread(out, have, px, rest) {
+  for (let pass = 0; pass < px / 2; pass++) {
+    const add = []
+    for (let y = 0; y < px; y++) for (let x = 0; x < px; x++) {
+      if (have[y * px + x]) continue
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const X = x + dx, Y = y + dy
+        if (X < 0 || Y < 0 || X >= px || Y >= px || !have[Y * px + X]) continue
+        add.push([y * px + x, Y * px + X]); break
+      }
+    }
+    for (const [to, from] of add) out.set(out.subarray(from * 4, from * 4 + 3), to * 4)
+    for (const [to] of add) have[to] = 1
+  }
+  for (let i = 0; i < px * px; i++) if (!have[i]) out.set(rest, i * 4)
+  return out
 }
 
 const orth = (v, a) => v.clone().addScaledVector(a, -v.dot(a)).normalize()
@@ -279,13 +329,16 @@ function panelsOf(rig, part, P, own, bone) {
   return panels
 }
 
-/** Photographs one species' parts; returns its table rows. `size` is its longest side and `tall` its height, both in file units. */
-function buildSpecies(studio, geo, rig, size, tall) {
+/** Photographs one species' parts; returns its table rows. `size` is its longest side, in file units. */
+function buildSpecies(studio, geo, rig, size) {
   const src = geo.attributes
   const n = src.position.count, p0 = new THREE.Vector3()
   const P = new Float32Array(n * 3)
   for (let v = 0; v < n; v++) p0.fromBufferAttribute(src.position, v).applyMatrix4(rig.square).toArray(P, v * 3)
   const position = new THREE.BufferAttribute(P, 3)
+  const N = new Float32Array(n * 3), turn = new THREE.Matrix3().setFromMatrix4(rig.square)
+  for (let v = 0; v < n; v++) p0.fromBufferAttribute(src.normal, v).applyMatrix3(turn).toArray(N, v * 3)
+  const facing = new THREE.BufferAttribute(N, 3)
   const idx = geo.index.array
   const parts = partsOf(rig)
   const partOf = new Int16Array(rig.joints.length)
@@ -315,8 +368,7 @@ function buildSpecies(studio, geo, rig, size, tall) {
     const r = new Float32Array(COLS * 4)
     r.set([A.x, A.y, A.z, jA, B.x, B.y, B.z, jB, ref.x, ref.y, ref.z, mode])
     rects.forEach((q, i) => r.set(q, 12 + i * 4))
-    // The height rides as a share of the size, under the picture's whole number.
-    r.set([picture + 0.99 * Math.min(1, tall / size), len, bias, size], 28)
+    r.set([picture, len, bias, 0], 28)
     rows.push(r)
   }
   const cut = parts.map((p, i) => {
@@ -336,6 +388,7 @@ function buildSpecies(studio, geo, rig, size, tall) {
     const flat = p.limb !== null ? parts.some((o, k) => o.limb === p.limb && cut[k].ratio < 0.4) : p.kind === 'round' && ratio < FLAT_RATIO
     const part = new THREE.BufferGeometry()
     part.setAttribute('position', position)
+    part.setAttribute('normal', facing)
     part.setAttribute('uv', src.uv)
     part.setIndex(tri)
     if (p.kind === 'fan') {
@@ -345,8 +398,8 @@ function buildSpecies(studio, geo, rig, size, tall) {
         const ts = corners.map((c) => c.at.clone().sub(o.at).dot(u)), ss = corners.map((c) => c.at.clone().sub(o.at).dot(right))
         const rect = [Math.min(...ts), Math.max(...ts), Math.min(...ss), Math.max(...ss)]
         const picture = studio.tiles.length
-        studio.shoot(part, o.at, normal, u, rect)
-        studio.shoot(part, o.at, normal.clone().negate(), u, [rect[0], rect[1], -rect[3], -rect[2]])
+        studio.shoot(part, o.at, normal, u, rect, true)
+        studio.shoot(part, o.at, normal.clone().negate(), u, [rect[0], rect[1], -rect[3], -rect[2]], true)
         const [c0, c1, c2, c3] = corners
         row(c0.at, c0.j, c1.at, c1.j, normal, PANEL, [[...c2.at, c2.j], [...c3.at, c3.j], [...u, 0], rect], picture, 1, p.order * 0.004 * size)
       }
@@ -368,7 +421,7 @@ function buildSpecies(studio, geo, rig, size, tall) {
     let picture = studio.tiles.length
     if (flat) {
       const nn = orth(normal, a)
-      const rects = [studio.shoot(part, p.A, nn, a), studio.shoot(part, p.A, nn.clone().negate(), a)]
+      const rects = [nn, nn.clone().negate()].map((d) => studio.shoot(part, p.A, d, a, undefined, true))
       row(p.A, p.jA, p.A.clone().add(a), p.jB, nn, FLAT, rects, picture, 1, bias)
     } else if (isHead) {
       // A head turns about its own upright, not its snout, from 8 sides, with its top and underside for steep views.
@@ -384,7 +437,7 @@ function buildSpecies(studio, geo, rig, size, tall) {
       row(o, p.jA, top, p.jA, fwd, HEAD, [rect], picture, 1, bias)
       picture = studio.tiles.length
       const e = [studio.shoot(part, o, up, fwd), studio.shoot(part, o, up.clone().negate(), fwd)]
-      row(o, p.jA, top, p.jA, fwd, HEAD_END, [...e, [-0.5, -0.5, 0, 0]], picture, 1, bias)
+      row(o, p.jA, top, p.jA, fwd, HEAD_END, [...e, [0, 0, 0, 0]], picture, 1, bias)
     } else {
       const ref = Math.abs(a.z) < 0.9 ? orth(new THREE.Vector3(0, 0, 1), a) : orth(new THREE.Vector3(1, 0, 0), a)
       const ref2 = new THREE.Vector3().crossVectors(a, ref)
@@ -394,7 +447,7 @@ function buildSpecies(studio, geo, rig, size, tall) {
         const up = Math.abs(a.y) < 0.8 ? orth(new THREE.Vector3(0, 1, 0), a) : orth(new THREE.Vector3(1, 0, 0), a)
         picture = studio.tiles.length
         const e = [studio.shoot(part, p.A, a, up), studio.shoot(part, p.A, a.clone().negate(), up)]
-        row(p.A, p.jA, p.B, p.jB, up, END, [...e, [rects[0][0], rects[0][1], 0, 0]], picture, len, bias)
+        row(p.A, p.jA, p.B, p.jB, up, END, [...e, [rects[0][0], rects[0][1], END_FROM, 0]], picture, len, bias)
       }
     }
     part.dispose()
@@ -447,8 +500,8 @@ export function cut(asset, studio) {
   const box = geo.boundingBox.clone().applyMatrix4(rig.square)
   const tall = asset.extras === null ? box.max.y - box.min.y : asset.extras.height
   const size = Math.max(tall, asset.extras === null ? Math.max(box.max.x - box.min.x, box.max.z - box.min.z) : asset.extras.span)
-  const list = buildSpecies(studio, geo, rig, size, tall), one = studio.tiles.length
-  for (let k = 1; k < studio.coats.length; k++) { studio.put(k); buildSpecies(studio, geo, rig, size, tall) }
+  const list = buildSpecies(studio, geo, rig, size), one = studio.tiles.length
+  for (let k = 1; k < studio.coats.length; k++) { studio.put(k); buildSpecies(studio, geo, rig, size) }
   if (studio.tiles.length !== one * studio.coats.length) throw new Error('marionettes: a coat took a different number of pictures')
   const js = [...new Set(list.flatMap((r) => jointCells(r).map((c) => r[c])))].sort((a, b) => a - b)
   for (const r of list) for (const c of jointCells(r)) r[c] = js.indexOf(r[c])

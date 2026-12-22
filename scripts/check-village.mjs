@@ -1137,7 +1137,7 @@ console.log('\nthe creatures')
     hoppers.place(room.clearing.x, room.clearing.z)
     const crabs = new Crabs(scene, field, water, { seed, rocks, cards: new LitterCards(4096), assets: crabAsset, anim: crabAnim })
     crabs.place(room.lake.x, room.lake.z)
-    const frogs = new Frogs(scene, field, water, { seed, rocks, ground: null, assets: frogAssets, anim: frogAnim, cards: new LitterCards(4096) })
+    const frogs = new Frogs(scene, field, water, { seed, rocks, ground: null, assets: frogAssets, anim: frogAnim })
     frogs.place(room.lake.x, room.lake.z)
     let seated = 0
     for (const t of frogs.tiles.values()) seated += t.frogs.length

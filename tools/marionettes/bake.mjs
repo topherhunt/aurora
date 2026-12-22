@@ -1,6 +1,7 @@
 // Bakes the marionettes (design/56-marionettes.md) into public/creatures/marionettes/, one file a species, in headless Chrome on the real GPU. Re-run after a creature's mesh, skin or clips change, or marionette-cut.js does; scripts/check-marionettes.mjs fails on a stale file.
 //
 //   node tools/marionettes/bake.mjs [id ...]      all of species.mjs by default
+//   node tools/marionettes/bake.mjs --score [id ...]      bakes nothing: how far each shipped marionette is from its mesh, by heading and by where the sun is (score.js), with both pictured in tmp/marionette-score
 
 import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
@@ -17,7 +18,8 @@ const CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 const PROFILE = '/tmp/aurora-bake-marionettes-profile'
 const OUT = resolve(ROOT, 'public/creatures/marionettes')
 
-const wanted = process.argv.slice(2)
+const scoring = process.argv.includes('--score')
+const wanted = process.argv.slice(2).filter((a) => a !== '--score')
 for (const id of wanted) if (!SPECIES.some((s) => s.id === id)) throw new Error(`bake: no species "${id}" in species.mjs`)
 const species = SPECIES.filter((s) => !wanted.length || wanted.includes(s.id))
 
@@ -80,7 +82,17 @@ await poll('the page', async () => {
   return evaluate('typeof window.bake === "function"')
 })
 
-for (const s of species) {
+const pct = (v) => String(Math.round(100 * v)).padStart(4)
+if (scoring) console.log(`${'percent'.padEnd(20)} heading, 0 ahead and 90 its side: ${Array.from({ length: 13 }, (_, i) => i * 15).join(' ')}`)
+for (const s of scoring ? species : []) {
+  const { outline, colour, light, sheet } = await evaluate(`score(${JSON.stringify(s.id)})`)
+  mkdirSync('tmp/marionette-score', { recursive: true })
+  writeFileSync(`tmp/marionette-score/${s.id}.png`, Buffer.from(sheet, 'base64'))
+  // Its two sides alike, so a heading and its mirror are one.
+  const half = (v) => Array.from({ length: 13 }, (_, i) => (v[i] + v[(24 - i) % 24]) / 2)
+  console.log(`${s.id.padEnd(20)} outline ${half(outline).map(pct).join('')}\n${''.padEnd(20)} colour  ${half(colour).map(pct).join('')}\n${''.padEnd(20)} light   ${Object.entries(light).map(([k, v]) => `${k} ${pct(v).trim()}`).join(', ')}`)
+}
+for (const s of scoring ? [] : species) {
   const hash = createHash('sha1')
   for (const f of skinFiles(s)) hash.update(readFileSync(resolve(ROOT, 'public', f)))
   const skin = hash.digest('hex')

@@ -1,4 +1,4 @@
-// Gate for fly mode's keys (player.js _fly): level moves whatever the camera's pitch, space and shift the only climb, and the headset's pointing hand followed pitch and all.
+// Gate for fly mode's keys (player.js _fly): level moves whatever the camera's pitch, space and shift the only climb, and the headset's pointing hand followed pitch and all; and for its speed, set by the nearest terrain on any side (flySpeedAt).
 //
 //   node scripts/check-fly.mjs
 import * as THREE from 'three'
@@ -39,6 +39,61 @@ const up = fly({ lift: 1 }, -1), down = fly({ lift: -1 }, 1)
 check(up.y > 1 && down.y < -1 && Math.hypot(up.x, up.z, down.x, down.z) < 1e-6, 'space goes straight up and shift straight down, wherever she looks', `${show(up)} and ${show(down)}`)
 const hand = fly({ move: 1, flyDirection: new THREE.Vector3(0, -0.6, -0.8) }, 0)
 check(near(hand.y / hand.z, 0.75), 'the headset\'s hand steers up and down as well', show(hand))
+
+/** The fly speed at (x, y, z) over a ground of `heightAt`, at her `scale`. */
+function speedAt(heightAt, x, y, z = 0, scale = 1) {
+  const walk = new WalkSurface({ heightAt }, { columnAt: () => 0, blockTopAt: () => -Infinity }, { trunkAt: () => null }, { scale })
+  return new Player(new THREE.Group(), new THREE.PerspectiveCamera(), walk, { scale }).flySpeedAt(new THREE.Vector3(x, y, z))
+}
+const flat = () => 0
+const flatAt = (d) => speedAt(flat, 0, d)
+// A mesa with a sheer 300 m drop at x = 0, its top at 0.
+const mesa = (x) => (x < 0 ? 0 : -300)
+check(near(flatAt(2), LOCOMOTION.flyLowSpeed) && near(flatAt(500), LOCOMOTION.flyHighSpeed) && flatAt(100) > flatAt(50), 'over flat ground the speed still follows her height', `${flatAt(2).toFixed(0)}, ${flatAt(100).toFixed(0)}, ${flatAt(500).toFixed(0)} m/s`)
+const rim = speedAt(mesa, -1, 10), past = speedAt(mesa, 1, 10)
+check(Math.abs(past - rim) < 0.1 * rim, 'crossing the rim of a 300 m cliff hardly changes her speed', `${rim.toFixed(1)} then ${past.toFixed(1)} m/s`)
+// A canyon 60 m wide and 300 m deep, along z.
+const canyon = (x) => (Math.abs(x) < 30 ? -300 : 0)
+const mid = speedAt(canyon, 0, -50)
+check(mid >= flatAt(30) * 0.99 && mid < flatAt(30) * 1.15, 'midway between canyon walls 30 m off she flies as she would 30 m up', `${mid.toFixed(1)} against ${flatAt(30).toFixed(1)} m/s`)
+check(near(speedAt((x) => canyon(x * 2) / 2, 0, -25, 0, 0.5), mid / 2), 'at half size in a canyon half as big she flies half as fast')
+
+/** A flight of `seconds` at 60 Hz with `inputAt(frame)`, from (x, y, 0) over `heightAt`: the searches made for the nearest terrain, each frame's speed and x, the least height over the ground, and where she ends. */
+function flight(heightAt, x, y, seconds, inputAt) {
+  const rig = new THREE.Group(), camera = new THREE.PerspectiveCamera()
+  camera.position.y = LOCOMOTION.eyeHeight
+  rig.add(camera)
+  const player = new Player(rig, camera, new WalkSurface({ heightAt }, { columnAt: () => 0, blockTopAt: () => -Infinity }, { trunkAt: () => null }))
+  player.spawnAt(x, 0)
+  player.setFlying(true)
+  rig.position.y = y
+  rig.updateMatrixWorld(true)
+  let reads = 0, low = Infinity
+  const read = player._findNearest.bind(player), speeds = [], xs = []
+  player._findNearest = (o) => { reads++; read(o) }
+  for (let f = 0; f < seconds * 60; f++) {
+    player.update(1 / 60, { move: 0, strafe: 0, lift: 0, turn: 0, instant: true, ...inputAt(f) })
+    rig.updateMatrixWorld(true)
+    speeds.push(player.speed)
+    xs.push(rig.position.x)
+    low = Math.min(low, rig.position.y - heightAt(rig.position.x, rig.position.z))
+  }
+  return { reads, speeds, xs, low, end: rig.position.clone() }
+}
+const hover = flight(flat, 0, 100, 2, () => ({}))
+check(hover.reads === 0, 'hovering searches no terrain', `${hover.reads} searches in 2 s`)
+const cruise = flight(flat, 0, 100, 2, () => ({ strafe: 1 }))
+check(cruise.reads >= 11 && cruise.reads <= 13, 'flying searches it about 6 times a second', `${cruise.reads} searches in 2 s`)
+const off = flight(flat, 0, 100, 1, (f) => (f < 30 ? {} : { strafe: 1 }))
+check(near(off.speeds[30], flatAt(100)), 'she sets off from a hover at full speed', `${off.speeds[30].toFixed(0)} m/s`)
+// At a sheer wall 300 m high from 200 m off, 150 m up its face.
+const wall = flight((x) => (x < 200 ? 0 : 300), 0, 150, 1.5, () => ({ strafe: 1 }))
+const drops = wall.speeds.slice(1).map((v, i) => Math.abs(v - wall.speeds[i]) / wall.speeds[i])
+const met = wall.speeds[wall.xs.findIndex((x) => x >= 200)]
+check(met < 0.1 * wall.speeds[0], 'flown at a cliff she has slowed by nine tenths when she meets it', `${wall.speeds[0].toFixed(0)} to ${met?.toFixed(0)} m/s`)
+check(Math.max(...drops) < 0.15, 'and with no sudden step in her speed', `${(100 * Math.max(...drops)).toFixed(1)}% at most in a frame`)
+const slope = flight((x) => Math.max(0, x), -300, 100, 5, () => ({ strafe: 1 }))
+check(slope.low >= LOCOMOTION.flyClearance - 1e-6 && slope.end.x > 100, 'and into a rising slope, she never dips under her clearance', `${slope.low.toFixed(2)} m at the least`)
 
 if (failures > 0) {
   console.log(`\n${failures} FAILED`)
