@@ -23,7 +23,7 @@
 import * as THREE from 'three'
 import fs from 'node:fs'
 import {
-  Dragons, CLIPS, DEATHS, AIRBORNE, MAX, RUNGS, STEPS, SIZE_VARY, PATROL_MPS, DIVE_MPS, LAND_MPS, ACCEL, STRIDE_ACCEL,
+  Dragons, CLIPS, DEATHS, AIRBORNE, MAX, REACH as DRAW_REACH, SIZE_VARY, PATROL_MPS, DIVE_MPS, LAND_MPS, ACCEL, STRIDE_ACCEL,
   TURN_RATE, LAND_TURN_RATE, PITCH_RATE, BANK, ROLL_RATE, PATROL_M, MIN_AGL, LAND_M, LOITER_PACE, REST_S, FLIGHT_MIN_S, PERCH_S, EAT_S,
   WAY, WALK_TURN_RATE, EAT_REACH, EASE_MPS, EASE_TURN, SPOT_AWAY, SPOT_SLOPE_DEG, SCALE_ROUGHNESS, measureFly, keyOf, BRIGHT, GUARD_BRIGHT, WALK_RING, RUN_RATE, LEAP_S, FLARE_M, LEVEL,
   HUNT_M, HUNT_MPS, STOOP_M, STOOP_AGL, STRIKE_AGL, MEAL_S,
@@ -44,7 +44,7 @@ import { LAYER, buildTextureArray } from '../src/textures.js'
 import { LOCOMOTION } from '../src/player.js'
 import { WALK } from '../src/v2/walk.js'
 import { propCull } from '../src/v2/render/gen-props.js'
-import { CRITTER_GLB, GLINT } from '../src/v2/render/critters.js'
+import { CRITTER_GLB, FAR, GLINT, LOD_RUNGS, cullRange, nearReach } from '../src/v2/render/critters.js'
 import { CREATURES, shipTexPx } from '../tools/creatures/creature-roster.mjs'
 import { readAccessor, readGlb } from '../tools/creatures/apply-rig-edit.mjs'
 import { webpSize } from '../tools/tripo-pack.mjs'
@@ -75,13 +75,13 @@ let durs = null
 {
   const meshes = json.meshes ?? []
   const names = meshes.map((m) => m.name)
-  check(meshes.length === RUNGS && names.join(',') === [id, ...Array.from({ length: RUNGS - 1 }, (_, k) => `${id}-lod${k + 1}`)].join(','), `${id}: one mesh per rung of the ladder, the rig then lod1 up, in the one file`, names.join(','))
+  check(names.join(',') === [id, `${id}-lod1`].join(','), `${id}: its mesh, and the far one kept beside it that the world does not draw, in the one file`, names.join(','))
   const prim = meshes[0]?.primitives[0]
   const tris = meshes.map((m) => (m.primitives[0] ? json.accessors[m.primitives[0].indices].count / 3 : 0))
   check(tris.every((t, k) => k === 0 || t * 8 === tris[k - 1]), `${id}: the far mesh is an eighth of the near one's triangles`, tris.join('/'))
   check(meshes.every((m) => m.primitives.length === 1 && m.primitives[0].attributes.JOINTS_0 !== undefined && m.primitives[0].attributes.WEIGHTS_0 !== undefined && m.primitives[0].attributes.NORMAL !== undefined && m.primitives[0].attributes.TEXCOORD_0 !== undefined && m.primitives[0].material === 0), `${id}: every rung is skinned, one primitive, on the one material`)
   const skinned = (json.nodes ?? []).filter((n) => n.skin !== undefined)
-  check(json.skins?.length === 1 && skinned.length === RUNGS && skinned.every((n) => n.skin === 0), `${id}: ONE skeleton, worn by every rung`, `${json.skins?.[0]?.joints.length} joints`)
+  check(json.skins?.length === 1 && skinned.length === meshes.length && skinned.every((n) => n.skin === 0), `${id}: ONE skeleton, worn by every rung`, `${json.skins?.[0]?.joints.length} joints`)
 
   const clips = (json.animations ?? []).map((a) => a.name)
   const library = fs.readdirSync(new URL('../tools/creatures/anim/clips/dragon/', import.meta.url)).filter((f) => f.endsWith('.json')).map((f) => f.replace(/\.json$/, '')).sort()
@@ -619,8 +619,8 @@ function makeAsset() {
   root.add(spine, tail); root.updateMatrixWorld(true)
   const bones = [root, spine, legBones[0][1], legBones[1][1], legBones[0][0], legBones[1][0], tail, tail1]
   const skeleton = new THREE.Skeleton(bones, bones.map((b) => b.matrixWorld.clone().invert()))
-  const tiers = Array.from({ length: RUNGS }, (_, k) => {
-    const g = new THREE.BoxGeometry(span, height, width, RUNGS - k, 1, 1).translate(0, height / 2, 0)
+  const tiers = [(() => {
+    const g = new THREE.BoxGeometry(span, height, width).translate(0, height / 2, 0)
     const pos = g.getAttribute('position')
     const n = pos.count
     // Every vertex on the slab's underside belongs to the foot on its side; the rest to the spine.
@@ -629,7 +629,7 @@ function makeAsset() {
     g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(new Uint16Array(n * 4).map((_, i) => (i % 4 === 0 ? joint(i >> 2) : 0)), 4))
     g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(new Float32Array(n * 4).map((_, i) => (i % 4 === 0 ? 1 : 0)), 4))
     return g
-  })
+  })()]
   // fly yaws the slab a quarter turn at its middle, so in the air it reaches wider across than its standing span, as spread wings do.
   const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI / 2)
   const clips = CLIPS.map((name) => {
@@ -1860,16 +1860,16 @@ const samePose = (a, b) => a.x === b.x && a.y === b.y && a.z === b.z && a.headin
   let now = t0
   d.update(HER.x, HER.y, HER.z, now)
   const dr = d.byKey.get(keyOf(site))
-  const reach = (k) => dr.reach * STEPS[k]
+  const cull = cullRange(dr.span, DRAW_REACH), near = nearReach(dr.span, cull)
   const at = (dist, frames = 90) => { for (let i = 0; i < frames; i++) { now += DT; d.update(site.x + dist, HER.y, site.z, now) } return dr.lod }
-  check(at(reach(0) * 0.9) === 0 && dr.puppet && dr.puppet.tier === 0, `inside ${reach(0).toFixed(0)} m it is a puppet on the top tier`)
+  check(at(near * 0.6) === 0 && dr.puppet && dr.puppet.to === 0, `inside ${near.toFixed(0)} m it is a puppet on its mesh`)
   const p = new THREE.Vector3(), q = new THREE.Quaternion(), s = new THREE.Vector3()
   // Drawn between its last two ticks: the puppet stands at the blend of them by the frame's alpha.
   {
     let checked = 0, off = 0
     for (let i = 0; i < 60; i++) {
       now += DT
-      d.update(site.x + reach(0) * 0.9, HER.y, site.z, now)
+      d.update(site.x + near * 0.6, HER.y, site.z, now)
       const al = dr.rec.alpha
       if (al <= 0.05 || al >= 0.95) continue
       dr.puppet.group.matrix.decompose(p, q, s)
@@ -1882,15 +1882,15 @@ const samePose = (a, b) => a.x === b.x && a.y === b.y && a.z === b.z && a.headin
   // A kill in its talons for the rest of the walk out, to see what it is told about the dragon's own rung.
   const kill = stag(0, 0)
   dr.cargo = kill
-  check(at(RADIUS_M) === 1 && dr.puppet && dr.puppet.tier === 1 && reach(1) > RADIUS_M, `at the roosts' own RADIUS_M ${RADIUS_M} m it is still a body with beating wings, on the far mesh`, `drawn to ${reach(1).toFixed(0)} m`)
+  check(at(RADIUS_M) === FAR && dr.puppet && dr.puppet.to === FAR && cull > RADIUS_M, `at the roosts' own RADIUS_M ${RADIUS_M} m it is still a body with beating wings, its marionette`, `drawn to ${cull.toFixed(0)} m`)
   check(kill.carried > 0 && kill.shown === true, 'and the kill it carries is told the dragon is drawn')
-  check(at(reach(1) * 1.5) === RUNGS && !dr.puppet && d.freePuppets.length === MAX && d.byKey.size === 1, 'past the far mesh\'s reach it is drawn as nothing at all, its puppet given back -- and is still alive')
+  check(at(cull * 1.5) === LOD_RUNGS && !dr.puppet && d.freePuppets.length === MAX && d.byKey.size === 1, 'past its cull it is drawn as nothing at all, its puppet given back -- and is still alive')
   check(kill.shown === false, 'and the kill is told so, and goes with it')
   dr.cargo = null
   const before = { x: dr.x, z: dr.z, state: dr.state, tick: dr.rec.tick }
-  for (let i = 0; i < 60 * 120; i++) { now += DT; d.update(site.x + reach(1) * 1.5, HER.y, site.z, now) }
+  for (let i = 0; i < 60 * 120; i++) { now += DT; d.update(site.x + cull * 1.5, HER.y, site.z, now) }
   check(dr.rec.tick === tickOf(now) && dr.rec.tick - before.tick === 120 * 20 && (dr.state !== before.state || dr.x !== before.x || dr.z !== before.z), 'and still simulated out of sight: two minutes on, every tick of it is run and it has been about its score', `now ${dr.state} at (${fmt(dr.x)}, ${fmt(dr.z)})`)
-  check(d.stats.alive === 1 && d.stats.lod.length === RUNGS && typeof d.stats.states === 'object' && d.stats.starved === 0 && d.stats.overflow === 0 && d.stats.live === 0 && d.stats.behind === 0, 'the stats read alive, a row a mesh rung, the states and the counters', JSON.stringify(d.stats))
+  check(d.stats.alive === 1 && d.stats.meshes.n === 0 && d.stats.cards === 0 && typeof d.stats.states === 'object' && d.stats.starved === 0 && d.stats.overflow === 0 && d.stats.live === 0 && d.stats.behind === 0, 'the stats read alive, the meshes and marionettes drawn, the states and the counters', JSON.stringify(d.stats))
   d.dispose()
 }
 

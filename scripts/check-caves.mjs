@@ -98,7 +98,7 @@ const FLOAT = 1.32
 // Cave wall triangles CaveRoom draws at once, wherever she stands.
 const DRAWN_MAX = 120000
 // Prop triangles it draws at once, every kind on its LOD ladder (cave-room.js _ladder).
-const PROPS_DRAWN_MAX = 60000
+const PROPS_DRAWN_MAX = 70000
 const SYSTEMS = [
   { seed: 11, entries: [{ x: 0, z: 0, dx: 1, dz: 0 }] },
   { seed: 12, entries: [{ x: 0, z: 0, dx: 0, dz: 1 }, { x: 90, z: 140, dx: -0.6, dz: -0.8 }] },

@@ -2,16 +2,12 @@
 // THE PUPPET: one animated creature drawn near, shared by every layer that
 // draws one -- the wildlife, the spiders, and the village NPCs when they come.
 //
-// A shipped animated GLB (tools/creatures/ship-quadruped.mjs, ship-spider.mjs)
-// is N SKINNED TIERS OVER ONE SKELETON AND ONE SET OF CLIPS: the tiers are the
-// decimation ladder, every one of them carrying the same JOINTS_0 and
-// WEIGHTS_0 through (tools/creatures/skin-ladder.mjs), so stepping down the
-// ladder is choosing which geometry is visible and nothing else. A puppet
-// clones the bone tree once, binds every tier to that one clone, and runs one
-// mixer. THE COST OF A TIER IS ITS TRIANGLES AND NOT ITS BONES: three uploads
-// a skeleton's bone texture once a frame whichever tier is drawn from it, so
-// the ladder buys triangles and draw distance and buys nothing at all on the
-// skinning.
+// A shipped animated GLB (tools/creatures/ship-quadruped.mjs) is one skinned
+// mesh over a skeleton and its clips. A puppet clones the bone tree once, binds
+// the mesh to that clone, and runs one mixer. Rung 0 is that mesh; the rung
+// past it, FAR, is the body's marionette, which far-bodies.js draws from the
+// puppet's clip, time and place. (The spiders draw four meshes of their own,
+// all over one skeleton: `tiers`.)
 //
 // NOTHING POPS. Appearing, vanishing and every step of the ladder is a
 // DISSOLVE: over LOD_FADE_S the incoming tier keeps a growing share of its
@@ -51,6 +47,8 @@ import THREE from '../../three-instance.js'
 import { cullTripoBackfaces } from '../../tripo-culling.js'
 import { TIER_TINTS, glint, gltfLoader, tierTintOn } from './critters.js'
 import { dissolvesOn } from '../../material.js'
+import { trackFar } from './far-bodies.js'
+import { marionetteId } from './marionettes.js'
 
 // How long a tier change, an appearance or a vanishing takes. Long enough that
 // the eye reads a dissolve rather than a flicker, short enough that a creature
@@ -70,34 +68,20 @@ export function stepLodFade(p, dt) {
 const IDENTITY = new THREE.Matrix4()
 
 // ---------------------------------------------------------------------------
-// HOW OFTEN A PUPPET RE-POSES, BY THE RUNG IT DRAWS ON: every frame on the top
-// rung, then every second, third and sixth frame -- 72, 36, 24 and 12 Hz in a
-// headset. A pose is the mixer, every bone's matrix, the leg IK and the rig's
-// world pass, then the bone texture's upload, and a crowd's posing is most of
-// what the wildlife costs a frame; the top rung is the one where a held frame
-// is visible, and the rungs below it hold the animal at a size where it is
-// not. This is the one lever the
-// ladder does NOT give us -- three uploads a skeleton's bone texture once a
-// frame per skeleton drawn, whichever tier that is, so a rung-3 stag costs the
-// same skinning as a rung-0 one. Skipping the pose is what makes a distant
-// animal cheap: no mixer, no bone composed, no bone texture re-uploaded.
+// HOW OFTEN A PUPPET RE-POSES: every frame as a mesh, every sixth on the far
+// rung, where its marionette reads only the clip's time and the layers read a
+// bone now and then. A pose is the mixer, every bone's matrix, the leg IK and
+// the rig's world pass, then the bone texture's upload.
 //
 // The mixer's dt is BANKED and spent in one go, so a clip plays at its own
-// speed however coarsely it is sampled -- this is a lower sample rate, not a
-// slower animation.
-//
-// WHAT A HELD FRAME LOOKS LIKE: the body slides on smoothly in the pose it
-// last took. The rig is DETACHED -- the bones hang under no scene node, so
-// their world matrices are creature-space, the bone texture holds the pose
-// alone, and the group's matrix is what places it. A layer writes the group
-// every frame, which costs the group and its tier meshes a multiply each and
-// never touches the bones; had the rig hung under the group (an attached
-// bind), the bone texture would hold world matrices, a stale one would draw
-// the body frozen where it stood, and the animal would cross the ground in
-// hops of its own cadence.
+// speed however coarsely it is sampled. On a held frame the body slides on in
+// the pose it last took: the rig is DETACHED, so its bones' world matrices are
+// creature-space and the group's matrix, which a layer writes every frame, is
+// what places them. Under an attached bind a held body would cross the ground
+// in hops of its own cadence.
 // ---------------------------------------------------------------------------
-export const POSE_EVERY = [1, 2, 3, 6]
-const poseEvery = (tier) => (tier < 0 ? POSE_EVERY[POSE_EVERY.length - 1] : POSE_EVERY[Math.min(tier, POSE_EVERY.length - 1)])
+export const POSE_EVERY = [1, 6]
+const poseEvery = (tier) => POSE_EVERY[tier === 0 ? 0 : 1]
 // Puppets built one after another start their count on different frames, so a
 // herd re-poses a few bodies a frame instead of all of them on every fourth.
 let posePhase = 0
@@ -122,23 +106,23 @@ export function poseSphere(tiers) {
 
 /**
  * A shipped animated GLB as the parts a puppet is built from: the skeleton's
- * root bone and Skeleton, one geometry per tier in ladder order (most triangles
- * first), the clips, the colour map, and whatever the shipper hung on the
+ * root bone and Skeleton, the geometries drawn near (most triangles first), its
+ * marionette's name, the clips, the colour map, and whatever the shipper hung on the
  * scene's userData.
  *
- * `tiers` is the number of tiers the file must carry, `clips` the names it must
+ * `tiers` is how many of the file's meshes to keep, `clips` the names it must
  * carry, and `extras` the userData key the caller needs -- all three throw
  * rather than degrade, because a file missing any of them is a shipping bug and
  * not a runtime condition.
  */
-export async function loadSkinnedAsset(url, { tiers = 0, clips = [], extras = null } = {}) {
+export async function loadSkinnedAsset(url, { tiers = 1, clips = [], extras = null } = {}) {
   const loader = await gltfLoader()
   const gltf = await loader.loadAsync(url)
   cullTripoBackfaces(gltf.scene)
   const meshes = []
   gltf.scene.traverse((o) => { if (o.isSkinnedMesh) meshes.push(o) })
   if (!meshes.length) throw new Error(`${url}: carries no skinned mesh`)
-  if (tiers && meshes.length !== tiers) throw new Error(`${url}: expected ${tiers} skinned tiers, found ${meshes.length}`)
+  if (meshes.length < tiers) throw new Error(`${url}: expected ${tiers} skinned tiers, found ${meshes.length}`)
   meshes.sort((a, b) => b.geometry.index.count - a.geometry.index.count)
   const skeleton = meshes[0].skeleton
   for (const m of meshes) {
@@ -160,7 +144,7 @@ export async function loadSkinnedAsset(url, { tiers = 0, clips = [], extras = nu
   for (const m of new Set(meshes.map((m) => m.material))) m.dispose()
   const extra = extras ? gltf.scene.userData[extras] : null
   if (extras && !extra) throw new Error(`${url}: no ${extras} extras -- re-ship it`)
-  return { root, skeleton, tiers: meshes.map((m) => m.geometry), clips: gltf.animations, map, extras: extra }
+  return { root, skeleton, tiers: meshes.slice(0, tiers).map((m) => m.geometry), marionette: marionetteId(url), clips: gltf.animations, map, extras: extra }
 }
 
 /** A bone tree copied bone by bone, `map` filled with source -> copy. */
@@ -565,6 +549,8 @@ export class Puppet {
       return m
     })
     this.mats = mats
+    this.marionette = asset.marionette
+    this.restClip = asset.clips[0].name
     this.tinted = false
     this.clipFade = clipFade
     this.mixer = new THREE.AnimationMixer(this.rig)
@@ -612,6 +598,14 @@ export class Puppet {
 
   /** True once it has faded out and is drawing nothing -- the pool's signal to take it back. */
   get done() { return this.to === -1 && this.fade >= 1 }
+
+  /** Seconds into the current clip, the banked frames counted. */
+  get clipTime() {
+    const a = this.current
+    if (!a) return 0
+    const t = a.time + this.held * a.timeScale * this.mixer.timeScale, d = a.getClip().duration
+    return a.loop === THREE.LoopOnce ? Math.min(t, d) : ((t % d) + d) % d
+  }
 
   /** `name` from `at` seconds in, or faded to from whatever plays. `cue` changing is what says this is a new step and not the same one still running. */
   play(name, cue = 0, at = -1) {
@@ -697,11 +691,12 @@ export class Puppet {
   }
 
   /**
-   * Which tiers are visible, through which material, at what cut. Under the
+   * Which tiers are visible, through which material, at what cut; the far rung is far-bodies.js's to draw. Under the
    * tint row (critters.js TIER_TINTS) a fade draws only the tier it is fading
    * TO, so two colours never overlap and the frame she reads is unambiguous.
    */
   _apply() {
+    trackFar(this)
     const settled = this.fade >= 1
     const tint = (this.tinted = tierTintOn())
     this.mats.uCut.value = settled ? 1 : this.fade

@@ -31,12 +31,12 @@
 import * as THREE from 'three'
 import fs from 'node:fs'
 import {
-  Snowmen, CLIPS, SNOWMAN_CLIPS, PLANTED, TILE, RADIUS, DENSITY, LOD_TIERS, MAX, PUPPETS, SIZE_M, MAX_SLOPE, FOLLOW_SLOPE,
+  Snowmen, CLIPS, SNOWMAN_CLIPS, PLANTED, TILE, RADIUS, DENSITY, MAX, PUPPETS, SIZE_M, MAX_SLOPE, FOLLOW_SLOPE,
   NOTICE_M, AWAY_M, STANDOFF_M, RESUME_M, RUN_M, FORGET_M, HOME_M, TURN_RATE, ANCHOR_S, ANCHOR_STALE_S, COWER_ACTS, WATCH_ACTS,
   DREAD_M, DREAD_RUN_M, ANCHOR_LEN, GEM_KINDS, GEM_RAMP_S, GIVE_AFTER_S, SPIN_S, BACK_S, HOLD_S, SPIN_ANGLE,
 } from '../src/v2/render/snowmen.js'
 import { CATCH_UP_TICKS, CHAPTER_S, TICK_HZ, TICK_S, chapterOf, tickOf } from '../src/sim/score.js'
-import { CRITTER_GLB, LOD_HYSTERESIS, critterTier, cullRange, lodReach } from '../src/v2/render/critters.js'
+import { CRITTER_GLB, FAR, LOD_HYSTERESIS, LOD_RUNGS, critterTier, cullRange, nearReach } from '../src/v2/render/critters.js'
 import { LOD_FADE_S, REPLANT } from '../src/v2/render/puppet.js'
 import { CREATURES, shipTexPx } from '../tools/creatures/creature-roster.mjs'
 import { clipNames } from '../tools/creatures/anim/build.mjs'
@@ -118,13 +118,11 @@ let biped = null
 {
   const meshes = json.meshes ?? []
   const names = meshes.map((m) => m.name)
-  check(meshes.length === LOD_TIERS && names.join(',') === [id, ...Array.from({ length: LOD_TIERS - 1 }, (_, k) => `${id}-lod${k + 1}`)].join(','), `${id}: one mesh per rung of the ladder, the rig then lod1 up, in the one file`, names.join(','))
+  check(names.join(',') === id, `${id}: its one mesh, the rig`, names.join(','))
   const prim = meshes[0]?.primitives[0]
-  const tris = meshes.map((m) => (m.primitives[0] ? json.accessors[m.primitives[0].indices].count / 3 : 0))
-  check(tris.every((t, k) => k === 0 || Math.abs(t - tris[k - 1] / 2) <= 1), `${id}: each rung is half the triangles of the one above`, tris.join('/'))
-  check(meshes.every((m) => m.primitives.length === 1 && m.primitives[0].attributes.JOINTS_0 !== undefined && m.primitives[0].attributes.WEIGHTS_0 !== undefined && m.primitives[0].attributes.NORMAL !== undefined && m.primitives[0].attributes.TEXCOORD_0 !== undefined && m.primitives[0].material === 0), `${id}: every rung is skinned, one primitive, on the one material`)
+  check(meshes.every((m) => m.primitives.length === 1 && m.primitives[0].attributes.JOINTS_0 !== undefined && m.primitives[0].attributes.WEIGHTS_0 !== undefined && m.primitives[0].attributes.NORMAL !== undefined && m.primitives[0].attributes.TEXCOORD_0 !== undefined && m.primitives[0].material === 0), `${id}: skinned, one primitive, on the one material`)
   const skinned = (json.nodes ?? []).filter((n) => n.skin !== undefined)
-  check(json.skins?.length === 1 && skinned.length === LOD_TIERS && skinned.every((n) => n.skin === 0), `${id}: ONE skeleton, worn by every rung`, `${json.skins?.[0]?.joints.length} joints`)
+  check(json.skins?.length === 1 && skinned.length === 1, `${id}: on one skeleton`, `${json.skins?.[0]?.joints.length} joints`)
 
   const clips = (json.animations ?? []).map((a) => a.name)
   const human = clipNames('human', id)
@@ -203,14 +201,14 @@ function makeAsset() {
   }
   root.updateMatrixWorld(true)
   const skeleton = new THREE.Skeleton(bones, bones.map((b) => b.matrixWorld.clone().invert()))
-  const tiers = Array.from({ length: LOD_TIERS }, (_, k) => {
-    const g = new THREE.BoxGeometry(biped.span, biped.height, biped.width, LOD_TIERS - k, 1, 1).translate(0, biped.height / 2, 0)
+  const tiers = [(() => {
+    const g = new THREE.BoxGeometry(biped.span, biped.height, biped.width).translate(0, biped.height / 2, 0)
     const n = g.getAttribute('position').count
     g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(n * 2), 2))
     g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(new Uint16Array(n * 4), 4))
     g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(new Float32Array(n * 4).map((_, i) => (i % 4 === 0 ? 1 : 0)), 4))
     return g
-  })
+  })()]
   const clips = json.animations.map((a) => {
     const dur = Math.max(...a.samplers.map((s) => json.accessors[s.input].max[0]))
     return new THREE.AnimationClip(a.name, dur, [new THREE.QuaternionKeyframeTrack('Spine.quaternion', [0, dur], [0, 0, 0, 1, 0, 0, 0, 1])])
@@ -230,7 +228,7 @@ check(w.materials.length === PUPPETS * 2 + 1, 'ONE settled material between them
 check(w.puppetMats.every((m) => m.plain === w.plain) && w.puppetMats.length === PUPPETS, 'every snowman standing draws through THE ONE material, so a drawn crowd is one material change a frame and not one a snowman')
 check(w.puppetMats.every((m) => m.plain.customProgramCacheKey() === 'snowmen' && m.in.customProgramCacheKey() === 'snowmen-fade' && m.out.customProgramCacheKey() === 'snowmen-fade') && new Set(w.materials.map((m) => m.customProgramCacheKey())).size === 2, 'two programs and not one a puppet')
 check(w.batch.name === 'v2-snowmen' && w.batch.children.length === 0, 'nothing is in the batch but the puppets it lends out')
-check(w.puppets.every((p) => p.skeleton !== w.asset.skeleton && p.skeleton.bones.length === STAND_IN_BONES && p.meshes.length === LOD_TIERS && p.meshes.every((m) => m.skeleton === p.skeleton && !m.visible) && !p.group.matrixAutoUpdate && p.actions.size === json.animations.length), 'each puppet has its own copy of the skeleton, every shared tier bound to it, none shown, and an action per clip')
+check(w.puppets.every((p) => p.skeleton !== w.asset.skeleton && p.skeleton.bones.length === STAND_IN_BONES && p.meshes.length === 1 && p.meshes[0].skeleton === p.skeleton && !p.meshes[0].visible && !p.group.matrixAutoUpdate && p.actions.size === json.animations.length), 'each puppet has its own copy of the skeleton, the shared mesh bound to it, not shown, and an action per clip')
 check(w.puppets.every((p) => [...p.actions].every(([, a]) => a.loop === THREE.LoopRepeat)), 'every clip cycles -- the human library is round trips, so a gesture is played whole by its own length instead')
 for (const bad of [[{ snowLineAt: null }, water, walk], [height, {}, walk], [height, water, { heightAt: walk.heightAt }]]) {
   let threw = false
@@ -762,30 +760,25 @@ const chainOf = (k, c, table, from, to) => {
   k.dispose()
 }
 
-// --- the ladder: four rungs doubling in distance, as a ratio of its own height ---
+// --- the ladder: its mesh, its marionette, nothing ---
 {
-  const size = SIZE_M[0]
-  const rungs = Array.from({ length: LOD_TIERS }, (_, k) => lodReach(size, k))
-  check(LOD_TIERS === 4 && rungs.every((d, k) => k === 0 || Math.abs(d / rungs[k - 1] - 2) < 1e-12), `four rungs, each reaching twice as far as the one above it`, `a ${size} m snowman: ${rungs.map((d) => d.toFixed(0)).join(' / ')} m`)
-  const fresh = rungs.map((m) => [critterTier(size, m - 0.01, -1, LOD_TIERS), critterTier(size, m + 0.01, -1, LOD_TIERS)])
-  check(fresh.every(([a, b], i) => a === i && b === i + 1) && critterTier(size, 0, -1, LOD_TIERS) === 0 && critterTier(size, 1e4, -1, LOD_TIERS) === LOD_TIERS, 'each rung holds up to its reach and hands over the next, and past the last there is no rung', fresh.map((f) => f.join('>')).join(' '))
   const h = LOD_HYSTERESIS
-  const e = rungs[0]
-  check(critterTier(size, e * (1 + h) - 0.01, 0, LOD_TIERS) === 0 && critterTier(size, e * (1 + h) + 0.01, 0, LOD_TIERS) === 1 && critterTier(size, e * (1 - h) + 0.01, 1, LOD_TIERS) === 1 && critterTier(size, e * (1 - h) - 0.01, 1, LOD_TIERS) === 0, `a rung is left only ${h * 100}% past its edge, going either way`)
-  const cull = cullRange(size)
-  check(critterTier(size, cull * (1 + h) - 0.01, LOD_TIERS - 1, LOD_TIERS) === LOD_TIERS - 1 && critterTier(size, cull * (1 + h) + 0.01, LOD_TIERS - 1, LOD_TIERS) === LOD_TIERS, 'so one vanishes a little past its cull and comes back a little inside it, never both on the one spot', `culled past ${cull.toFixed(0)} m`)
-  // Size IS in it: three times the snowman, three times every distance on the ladder.
+  for (const size of SIZE_M) {
+    const cull = cullRange(size), near = nearReach(size, cull)
+    const fresh = [near, cull].map((m) => [critterTier(size, m - 0.01, -1), critterTier(size, m + 0.01, -1)])
+    check(fresh.join() === `0,${FAR},${FAR},${LOD_RUNGS}`, `a ${size} m snowman is its mesh to ${near.toFixed(0)} m, its marionette to ${cull.toFixed(0)} m, then nothing`, fresh.map((f) => f.join('>')).join(' '))
+    check(critterTier(size, near * (1 + h) - 0.01, 0) === 0 && critterTier(size, near * (1 + h) + 0.01, 0) === FAR && critterTier(size, near * (1 - h) + 0.01, FAR) === FAR && critterTier(size, near * (1 - h) - 0.01, FAR) === 0, `left only ${h * 100}% past the edge, going either way`)
+    check(critterTier(size, cull * (1 + h) - 0.01, FAR) === FAR && critterTier(size, cull * (1 + h) + 0.01, FAR) === LOD_RUNGS, 'and so at its cull, never both on the one spot')
+  }
   const { k, c } = lone(3)
   const walkOut = (m) => {
     c.size = m
     c.k = m / k.asset.height
-    c.lod = LOD_TIERS
-    // Just inside each rung and just outside it, as a FRACTION of the rung -- clear of the hysteresis at either size, which a fixed metre is not.
-    const step = LOD_HYSTERESIS * 2
-    return Array.from({ length: LOD_TIERS }, (_, i) => lodReach(m, i)).flatMap((d) => [d * (1 - step), d * (1 + step)]).map((d) => { for (let f = 0; f < 3; f++) frame(k, c.x, c.y + d, c.z, 0); return c.lod })
+    c.lod = LOD_RUNGS
+    const step = h * 2, cull = cullRange(m)
+    return [nearReach(m, cull), cull].flatMap((d) => [d * (1 - step), d * (1 + step)]).map((d) => { for (let f = 0; f < 3; f++) frame(k, c.x, c.y + d, c.z, 0); return c.lod })
   }
-  const [small, big] = [walkOut(SIZE_M[0]), walkOut(SIZE_M[1])]
-  check(small.join() === big.join() && small.join() === '0,1,1,2,2,3,3,4', `a ${SIZE_M[0]} m and a ${SIZE_M[1]} m snowman walk the same ladder, one at ${SIZE_M[1] / SIZE_M[0]}x the other's distances`, `${lodReach(SIZE_M[0], 0).toFixed(0)} m against ${lodReach(SIZE_M[1], 0).toFixed(0)} m for the top rung`)
+  check(SIZE_M.every((m) => walkOut(m).join() === `0,${FAR},${FAR},${LOD_RUNGS}`), 'and the layer walks a small one and a big one down it, each at its own distances')
   k.dispose()
 }
 
@@ -795,11 +788,11 @@ const chainOf = (k, c, table, from, to) => {
   const at = (d, frames = 2, step = 0) => { for (let f = 0; f < frames; f++) frame(k, c.x, c.y + d, c.z, step); return c.lod }
   const settle = (d) => at(d, Math.ceil(LOD_FADE_S * 64) + 2, dt)
   // Read off its own height, because that is what the ladder is a ratio of.
-  const expect = (d) => critterTier(c.size, d, -1, LOD_TIERS)
-  const close = lodReach(c.size, 0) / 2
-  const out = lodReach(c.size, LOD_TIERS - 1) * 0.9
+  const expect = (d) => critterTier(c.size, d, -1)
+  const close = nearReach(c.size, cullRange(c.size)) / 2
+  const out = cullRange(c.size) * 0.9
   const near = settle(close)
-  check(near === 0 && expect(close) === 0 && c.puppet && k.batch.children.includes(c.puppet.group), `${close.toFixed(0)} metres over it -- half of what the top rung holds -- the snowman is a puppet in the scene, on the top rung`)
+  check(near === 0 && expect(close) === 0 && c.puppet && k.batch.children.includes(c.puppet.group), `${close.toFixed(0)} metres over it -- half its mesh's reach -- the snowman is a puppet in the scene, on its mesh`)
   check(c.puppet.current.getClip().name === c.clip && c.puppet.current.isRunning(), 'playing what it is doing', c.clip)
   {
     const p = new THREE.Vector3(), q = new THREE.Quaternion(), s = new THREE.Vector3()
@@ -808,19 +801,20 @@ const chainOf = (k, c, table, from, to) => {
     check(p.distanceTo(new THREE.Vector3(c.x, c.y, c.z)) < 1e-6 && Math.abs(s.x - c.k) < 1e-9 && Math.abs(q.dot(want)) > 1 - 1e-9, 'standing where it is, at its own size, facing its heading about the world vertical', `scale ${s.x.toFixed(3)}`)
   }
   const gone = settle(400)
-  check(gone === LOD_TIERS && expect(400) === LOD_TIERS && !c.puppet && k.freePuppets.length === PUPPETS, 'four hundred metres off it is not drawn at all, and the pool is whole')
+  check(gone === LOD_RUNGS && expect(400) === LOD_RUNGS && !c.puppet && k.freePuppets.length === PUPPETS, 'four hundred metres off it is not drawn at all, and the pool is whole')
   const before = { clip: c.clip, start: c.stepStart }
   at(400, 64 * 30, dt)
   check(c.rec.tick === tickOf(k.t) && (c.clip !== before.clip || c.stepStart !== before.start), 'and undrawn, it is minded all the same: half a minute on it is on another gesture', `${before.clip} then ${c.clip}`)
   at(close, 40, dt)
   const p = c.puppet
-  check(p && p.meshes[0].visible && p.meshes[0].material === p.mats.plain && p.mats.uCut.value === 1, 'settled on a rung it draws that tier through the plain material')
+  check(p && p.meshes[0].visible && p.meshes[0].material === p.mats.plain && p.mats.uCut.value === 1, 'settled near it draws its mesh through the plain material')
   at(out, 1, dt)
-  const vis = () => p.meshes.map((m, i) => (m.visible ? i : -1)).filter((i) => i >= 0)
-  const both = vis()
-  check(both.length === 2 && p.meshes[both[0]].material === p.mats.out && p.meshes[both[1]].material === p.mats.in && p.mats.uCut.value > 0 && p.mats.uCut.value < 1, 'a step down the ladder draws both rungs at once, the old one masked out and the new one in', `tiers ${both.join(' and ')}`)
+  const mesh = p.meshes[0]
+  check(c.lod === FAR && p.from === 0 && p.to === FAR && mesh.visible && mesh.material === p.mats.out && p.mats.uCut.value > 0 && p.mats.uCut.value < 1, 'stepping out, the mesh is masked away while the marionette (far-bodies.js) comes in')
+  settle(out)
+  check(!mesh.visible && p.fade >= 1 && k.batch.children.includes(p.group), 'and settled there the mesh is not drawn at all, the marionette alone')
   at(400, 1, dt)
-  check(c.lod === LOD_TIERS && c.puppet === p && vis().length >= 1 && p.mats.uCut.value < 1, 'past the last rung it is not switched off but dissolved')
+  check(c.lod === LOD_RUNGS && c.puppet === p && p.from === FAR && p.to === -1 && p.fade < 1, 'past its cull it is not switched off but dissolved')
   let frames = 1
   while (c.puppet && frames < 120) { at(400, 1, dt); frames++ }
   check(!c.puppet && Math.abs(frames / 64 - LOD_FADE_S) < 3 / 64, 'a vanishing takes LOD_FADE_S however far the step was', `${(frames / 64).toFixed(3)} s`)
@@ -830,24 +824,24 @@ const chainOf = (k, c, table, from, to) => {
 // --- a tile that unloads under a drawn snowman does not take it with it ------------------
 {
   const { k, c } = lone(3)
-  // The biggest of them, whose last rung reaches well past its tile's horizon: that is the only one that can still be drawn once its tile has gone.
+  // The biggest of them, whose marionette reaches well past its tile's horizon: that is the only one that can still be drawn once its tile has gone.
   c.size = SIZE_M[1]
   c.k = c.size / k.asset.height
-  const close = lodReach(c.size, 0) / 2
+  const close = nearReach(c.size, cullRange(c.size)) / 2
   const tile = c.tile
   const [tcx, tcz] = [(tile.tx + 0.5) * TILE, (tile.tz + 0.5) * TILE]
-  // Standing 15 m from its tile's centre, toward her: the tile can unload with it still well inside the last rung.
-  k._place(c, tcx + 15, tcz, c.heading)
+  // Standing at its tile's centre: the tile can unload with it still well inside its cull.
+  k._place(c, tcx, tcz, c.heading)
   for (let f = 0; f < 30; f++) frame(k, c.x, c.y + close, c.z)
   const p = c.puppet
-  check(p && c.lod === 0 && p.mats.uCut.value === 1, 'settled on the top rung over its tile')
+  check(p && c.lod === 0 && p.mats.uCut.value === 1, 'settled on its mesh over its tile')
   frame(k, tcx + 97, GROUND + HEAD, tcz)
-  check(!k.tiles.has([...k.tiles.keys()].find((kk) => k.tiles.get(kk) === tile)) && c.tile === null && c.loose && c.state === 'cower', 'her 97 m from the tile centre unloads the tile, and the cowering snowman 82 m off is loose', `${k.stats.loose} loose`)
-  check(c.puppet === p && k.batch.children.includes(p.group) && p.from === 0 && p.to > p.from && p.to < LOD_TIERS && p.mats.uCut.value < 1, 'and still drawn, stepping down the ladder through a dissolve rather than switched off', `tier ${p.from} to ${p.to}`)
+  check(!k.tiles.has([...k.tiles.keys()].find((kk) => k.tiles.get(kk) === tile)) && c.tile === null && c.loose && c.state === 'cower', 'her 97 m from the tile centre unloads the tile, and the cowering snowman on it is loose', `${k.stats.loose} loose`)
+  check(c.puppet === p && k.batch.children.includes(p.group) && p.from === 0 && p.to === FAR && p.mats.uCut.value < 1, 'and still drawn, stepping to its marionette through a dissolve rather than switched off', `tier ${p.from} to ${p.to}`)
   for (let f = 0; f < 3; f++) frame(k, c.x, c.y + close, c.z)
   const back = [...k.tiles.values()].find((t) => t.tx === tile.tx && t.tz === tile.tz)
   check(back && c.tile === back && !c.loose && !k.loose.includes(c) && alive(k).filter((a) => a.key === c.key).length === 1 && c.puppet === p, 'she comes back and the tile takes it back, the one puppet on it throughout', `${alive(k).filter((a) => a.key === c.key).length} with its key`)
-  // Out past its cull but not past the tile horizon -- which only the SMALLEST can be, a big one's last rung reaching further than any tile of it is loaded. So it shrinks to be the other case.
+  // Out past its cull but not past the tile horizon -- which only the SMALLEST can be, a big one's marionette reaching further than any tile of it is loaded. So it shrinks to be the other case.
   c.size = SIZE_M[0]
   c.k = c.size / k.asset.height
   const small = cullRange(c.size)

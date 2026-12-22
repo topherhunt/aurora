@@ -3,7 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { clamp, mulberry32 } from '../../sim/mathx.js'
 import { JOURNEYS } from './journeys.js'
 import { CHAPTER_S, TICK_HZ, TICK_S, chapterOf, hash32, swing, tickAfter, tickOf } from '../../sim/score.js'
-import { LOD_RUNGS, critterTier } from './critters.js'
+import { FAR, LOD_RUNGS, critterTier } from './critters.js'
 import { HEARTH, Hearth, hearthKit } from './hearth.js'
 import { lodFadeS, cloneBones, groundFeet, makePuppetMaterials, makeSettledMaterial } from './puppet.js'
 import { makePuppet, setSkins, tintFor } from './baked-puppet.js'
@@ -18,7 +18,7 @@ import { lazyLoad } from '../lazy-load.js'
 import { TRADES, smithyLayout, toWorld, wearOf } from '../layers/trades.js'
 import { RISER, TREAD } from '../layers/towns.js'
 import { CAMPFIRE, Flames } from './fire.js'
-import { ARM_CLIPS, armClip } from './arm-clips.js'
+import { folkClips } from './arm-clips.js'
 import { DOOR_FADE_S, NIGHT, PLANTED, SEAT_M, SIT, SIT_CUT, TALKS, TURN_RATE, dijkstra, nightPull, pathTo } from './villagers.js'
 
 // The towns' people (DESIGN.md §32): a campfire and stools in each clearing (hearth.js, grown to a human seat), and townsfolk walking the town's ways between the doors, the fire and the roads, stopping to chat, and turning to greet her. Each town's day is a deterministic sim over the room's clock, replayed from its chapter's start when the town comes alive; the greeting is this client's alone.
@@ -168,7 +168,6 @@ export const TOWNSFOLK = {
 
 export const CLIPS = ['idle', 'walk', 'run', 'sit', 'idle-sit', 'wave', 'beckon', 'ride', 'ride-idle', 'gather', 'strike', ...TALKS, 'take', 'munch']
 
-const LOD_TIERS = LOD_RUNGS
 // The scream each body's voice gives as it flees a dragon (ambience.js SOUNDS).
 export const VOICE = {
   blacksmith: 'man', shepherd: 'man', woodcutter: 'man', hunter: 'man', miner: 'man', trapper: 'man', skald: 'man', guard: 'man', jarlsthane: 'man',
@@ -1275,7 +1274,6 @@ export class Townsfolk {
    * @param opts.field     V2Height: heightAt, for the hearths
    * @param opts.bank      buildRockBank()'s answer, for the fire ring
    * @param opts.textures  the prop atlas
-   * @param opts.cards     the shared LitterCards the far striders are drawn by
    * @param opts.patch     (material, cacheKey) => material, the lighting patch
    * @param opts.seed      the world's seed
    * @param opts.journeys  journeys.js Journeys over the roads, if any: the striders at the rails and the travellers
@@ -1287,7 +1285,7 @@ export class Townsfolk {
    * @param opts.harm      (n, why) => her hurt by a maddened tied strider (_fury)
    * @param opts.hourAt    (seconds) => the hour of day at a room time (clock.js WorldClock.hourAt), for the evening's fire and the night's homes
    */
-  constructor(scene, { towns, walk, field, bank, textures, cards, patch, seed = 1, journeys = null, bond = { trusted: new Set(), grown: new Map() }, tamed = (key) => bond.trusted.has(key), tell = () => {}, eat = () => false, feed = () => null, harm = () => {}, hourAt } = {}) {
+  constructor(scene, { towns, walk, field, bank, textures, patch, seed = 1, journeys = null, bond = { trusted: new Set(), grown: new Map() }, tamed = (key) => bond.trusted.has(key), tell = () => {}, eat = () => false, feed = () => null, harm = () => {}, hourAt } = {}) {
     if (!Array.isArray(towns)) throw new Error('Townsfolk: needs the towns')
     this.tamed = tamed
     this.tell = tell
@@ -1359,7 +1357,7 @@ export class Townsfolk {
       return [name, { geometry, meshes }]
     }))
     // Its materials are the caller's to light, as these are.
-    this.striders = journeys ? new Striders(scene, { walk, cards }) : null
+    this.striders = journeys ? new Striders(scene, { walk }) : null
     this.bodies = null
     this.hearthScale = 1
     // The perf trace's split of the layer (main.js townsPeople, townsStriders, townsFires): a part off is neither stepped nor drawn.
@@ -1392,11 +1390,6 @@ export class Townsfolk {
     return true
   }
 
-  /** Photograph the striders' card (Striders.bakeCards); after `ready`. */
-  bakeCards(renderer) {
-    if (this.striders) this.striders.bakeCards(renderer)
-  }
-
   /** `assets` and `wear` (people.js loadWear) a mesh each, in TOWNSFOLK.meshes order. */
   setAssets(assets, wear, strider = null) {
     if (!this.striders !== !strider) throw new Error('Townsfolk: the strider asset comes with the journeys')
@@ -1406,7 +1399,7 @@ export class Townsfolk {
       const left = asset.arms && asset.arms.find((a) => a.side === 1)
       if (!right || !left) throw new Error(`Townsfolk: ${TOWNSFOLK.meshes[i]} names no pair of arms -- re-ship it`)
       // Before any puppet is made, so a baked one bakes it.
-      for (const name of Object.keys(ARM_CLIPS)) asset.clips.push(armClip(asset, name))
+      folkClips(asset)
       if (!(asset.gait.run > 0)) throw new Error(`Townsfolk: ${TOWNSFOLK.meshes[i]} has no run gait`)
       for (const name of CLIPS) if (!asset.clips.some((c) => c.name === name)) throw new Error(`Townsfolk: ${TOWNSFOLK.meshes[i]} has no ${name} clip`)
       const durations = Object.fromEntries(asset.clips.map((c) => [c.name, c.duration]))
@@ -1456,7 +1449,7 @@ export class Townsfolk {
 
   /** `graph` is its town's (townGraph), null for a traveller off the road. */
   _entity(c, graph = null) {
-    return Object.assign(c, { graph, pose: { x: 0, y: 0, z: 0, heading: 0, k: c.k, speed: 0, clip: 'idle', hop: 0, held: -1 }, lod: LOD_TIERS, puppet: null, greet: null, hand: null, storm: null, wire: null, told: null, tellAt: 0, lag: false, flee: null, scream: 0, saddle: null, cool: 0, gcue: 0, shove: { x: 0, z: 0 }, side: 1, stuck: 0, coast: -1, coasting: false, gliding: false, sim: null, fedKey: null, grow: 1, red: false })
+    return Object.assign(c, { graph, pose: { x: 0, y: 0, z: 0, heading: 0, k: c.k, speed: 0, clip: 'idle', hop: 0, held: -1 }, lod: LOD_RUNGS, puppet: null, greet: null, hand: null, storm: null, wire: null, told: null, tellAt: 0, lag: false, flee: null, scream: 0, saddle: null, cool: 0, gcue: 0, shove: { x: 0, z: 0 }, side: 1, stuck: 0, coast: -1, coasting: false, gliding: false, sim: null, fedKey: null, grow: 1, red: false })
   }
 
   /** Town `i` woken a stage at a time, a yield between each, and alive after the last. */
@@ -1560,9 +1553,9 @@ export class Townsfolk {
         }
         if (c.hidden && !c.puppet && !c.greet && !c.lag) continue
         // Past the ladder with no puppet there is nothing to pose or draw; the sim's own position is enough to know when she comes back into range.
-        if (c.lod === LOD_TIERS && !c.puppet && c.greet === null && !c.lag) {
-          c.lod =critterTier(c.size, Math.hypot(c.x - head.x, c.y - head.y, c.z - head.z), c.lod, LOD_TIERS)
-          if (c.lod === LOD_TIERS) continue
+        if (c.lod === LOD_RUNGS && !c.puppet && c.greet === null && !c.lag) {
+          c.lod = critterTier(c.size, Math.hypot(c.x - head.x, c.y - head.y, c.z - head.z), c.lod)
+          if (c.lod === LOD_RUNGS) continue
         }
         // A coasting body (_glide) is carried by the shader between its sim's ticks: posed and drawn again only when the tick turns.
         c.coasting = c.coast === life.tick && life.alpha < 1 && c.greet === null && !c.lag && !c.hidden
@@ -1603,7 +1596,6 @@ export class Townsfolk {
     this._offer(lures, dt)
     this._tellTalks(seconds)
     this._tools()
-    if (this.striders) this.striders.end()
   }
 
   /** A town or a traveller within LOAD_LEAD_M of waking, checked as often as the road is: time to fetch the bodies before anyone needs one. */
@@ -2604,13 +2596,13 @@ export class Townsfolk {
   _draw(c, dt) {
     const pose = c.pose
     pose.k = c.k
-    c.lod = critterTier(c.size, c.dist, c.lod, LOD_TIERS)
+    c.lod = critterTier(c.size, c.dist, c.lod)
     const gone = c.hidden && c.greet === null && !c.lag
     // A traveller wears its journey member's trade for the chapter, perhaps on the other mesh.
     const body = this.bodies[c.body]
     if (c.puppet && c.puppet.pool !== body.pool) this._release(c)
     // Past its body's pool in nearness, a holder fades out and frees its puppet for someone nearer.
-    const want = gone || c.lod === LOD_TIERS || this.ranks[c.body]++ >= TOWNSFOLK.puppets ? -1 : c.lod
+    const want = gone || c.lod === LOD_RUNGS || this.ranks[c.body]++ >= TOWNSFOLK.puppets ? -1 : c.lod
     if (c.coasting) {
       if (want === c.puppet.to) return
       this._pose(c, c.sim.alpha, this.feet, this.now, dt)
@@ -2659,7 +2651,7 @@ export class Townsfolk {
     c.sim = null
     c.coast = -1
     if (!p.baked) return
-    if (life && want === LOD_TIERS - 1 && p.fade >= 1 && life.alpha < 1 && c.greet === null && !c.lag && !c.hidden && c.saddle === null && c.flee === null && c.job === null && c.pose.hop === 0 && Math.abs(s.x) + Math.abs(s.z) < 1e-4) {
+    if (life && want === FAR && p.fade >= 1 && life.alpha < 1 && c.greet === null && !c.lag && !c.hidden && c.saddle === null && c.flee === null && c.job === null && c.pose.hop === 0 && Math.abs(s.x) + Math.abs(s.z) < 1e-4) {
       p.glide((c.x - c.px) * TICK_HZ, (c.y - c.py) * TICK_HZ, (c.z - c.pz) * TICK_HZ, swing(c.ph, c.heading) * TICK_HZ)
       c.coast = life.tick
       c.gliding = true

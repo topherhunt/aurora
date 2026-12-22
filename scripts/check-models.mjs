@@ -5,12 +5,12 @@
 //   node scripts/check-models.mjs
 
 import { spawn } from 'node:child_process'
-import { SPECIES } from '../tools/marionettes/species.mjs'
 import { readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { batchOf, readBatches } from '../tools/models/batch.mjs'
 import { modelIndex } from '../tools/models/index.mjs'
+import { parse } from '../src/v2/render/marionettes.js'
 
 const ROOT = resolve(import.meta.dirname, '..')
 const CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
@@ -138,9 +138,9 @@ try {
   check(true, `#red-fox has one cell per clip (${fox.clips.length})`)
   check(await ev(`[...document.querySelectorAll('#clips .label')].map((e) => e.textContent).join(',')`) === fox.clips.join(','), 'its cells are labelled by clip, idle first')
   const lods = await ev(`[...document.querySelectorAll('.qa-lod')].map((b) => b.textContent).join(',')`)
-  check(lods.startsWith('LOD0,LOD1') && lods.endsWith('far marionette,original'), 'its tier buttons run LOD0, LOD1 ... far marionette, original', lods)
+  check(lods === 'LOD0,far marionette,original', 'its tier buttons are LOD0, far marionette, original', lods)
   check(/triangles/.test(await ev(`document.querySelector('.qa-stats').textContent`)), 'its stats give a triangle count')
-  check(await count('.qa-tiers tr') > 2, 'its tier table lists every tier')
+  check(await count('.qa-tiers tr') === 2, 'its tier table lists every tier')
   await shot('models-red-fox.png')
 
   const before = await ev('JSON.stringify(window.__models.orbit)')
@@ -166,9 +166,9 @@ try {
   await until('the original', async () => (await ev(`window.__models.mode`)) === 'orig' && (await count('.qa-clip')) === 1)
   check(/^original: [\d,]+ triangles/.test(await ev(`document.querySelector('.qa-stats').textContent`)), 'the original opens as one view with its triangle count')
   await shot('models-red-fox-orig.png')
-  await ev(`document.querySelector('.qa-lod-LOD1').click()`)
-  await until('LOD1', async () => (await ev(`window.__models.mode`)) === 'LOD1' && (await count('.qa-clip')) === fox.clips.length)
-  check(true, 'LOD1 shows every clip again')
+  await ev(`document.querySelector('.qa-lod-LOD0').click()`)
+  await until('LOD0', async () => (await ev(`window.__models.mode`)) === 'LOD0' && (await count('.qa-clip')) === fox.clips.length)
+  check(true, 'LOD0 shows every clip again')
 
   await ev(`document.querySelector('.qa-back').click()`)
   await until('the list', () => ev(`!document.querySelector('#detail').classList.contains('open')`))
@@ -186,12 +186,14 @@ try {
   await until('the far card', async () => (await ev(`window.__models.mode`)) === 'card' && (await count('.qa-clip')) === 1)
   check(/far card, top/.test(await ev(`document.querySelector('.qa-stats').textContent`)), 'the far card says what kind it is')
 
-  for (const s of SPECIES) {
+  for (const s of index.filter((m) => m.marionette)) {
+    const b = readFileSync(join(ROOT, `public/creatures/marionettes/${s.id}.bin`))
+    const clips = parse(s.id, b.buffer.slice(b.byteOffset, b.byteOffset + b.length)).head.clips.map((c) => c.name)
     await ev(`location.hash = ${JSON.stringify(s.id)}`)
     await until(`${s.id}'s page`, async () => (await ev(`location.hash`)) === `#${s.id}` && (await count('.qa-lod-marionette')) === 1 && (await ev(`document.querySelector('.qa-head .dim').textContent.startsWith(${JSON.stringify(s.id)})`)))
     await ev(`document.querySelector('.qa-lod-marionette').click()`)
-    await until(`${s.id}'s marionette`, async () => (await ev('window.__models.mode')) === 'marionette' && (await count('.qa-clip')) === s.clips.length)
-    check(await ev(`[...document.querySelectorAll('#clips .cell')].map((e) => e.dataset.clip).join(',')`) === s.clips.map((c) => c.name).join(','), `${s.id}'s far marionette plays each of its ${s.clips.length} clips in a cell of its own`)
+    await until(`${s.id}'s marionette`, async () => (await ev('window.__models.mode')) === 'marionette' && (await count('.qa-clip')) === clips.length)
+    check(await ev(`[...document.querySelectorAll('#clips .cell')].map((e) => e.dataset.clip).join(',')`) === clips.join(','), `${s.id}'s far marionette plays each of its ${clips.length} clips in a cell of its own`)
     await sleep(400)
     await shot(`models-marionette-${s.id}.png`)
   }

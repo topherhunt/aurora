@@ -758,7 +758,7 @@ const gearHere = as(smithsHome.minds.find((m) => !trade.isSmith(m) && m.cls !== 
 const gear = new Conversation(gearHere, ctxAt(fire(smithsHome))).say('where:gear')
 check(gear.text.includes(smith.name) && /workshop|smithy/i.test(gear.text) && /grump|surly|sour|short-tempered|ill-tempered|sharp/i.test(gear.text) && /blame/i.test(gear.text), 'asked about gear they name the blacksmith, warn he only talks shop in his workshop and is grumpy elsewhere, and do not blame him', gear.text)
 
-const buyer = as(world.towns.flatMap((t) => t.minds).find((m) => m.body === 'innkeeper'), STRAIGHT)
+const buyer = as(world.towns.flatMap((t) => t.minds).find((m) => m.body === 'innkeeper' && !qs.some((x) => x.giver === m.id)), STRAIGHT)
 const buyerTown = world.townOf(buyer)
 const wantsCtx = (kind, have) => ctxAt(fire(buyerTown), { wants: kind, pack: stubPack(have) })
 const traded = new Set([...trade.GEMS, ...trade.ORES, ...Object.keys(trade.SHOP), ...Object.values(trade.SHOP).flatMap((c) => Object.keys(c)), ...world.towns.flatMap((t) => t.minds).flatMap((m) => [...trade.buys(m), ...trade.deals(m, 'ruby').flatMap((d) => [...Object.keys(d.take), ...Object.keys(d.give)])])])

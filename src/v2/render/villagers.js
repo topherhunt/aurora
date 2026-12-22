@@ -93,7 +93,6 @@ import { HANDOVER } from './handovers.js'
 import { leafkinClips } from './arm-clips.js'
 import { ACTS, LEAFKIN_GIFTS, LOOK_AT, LeafkinHands, SPIT_AT, actFor, leafkinSees, tempts, wins } from './leafkin-gifts.js'
 
-export const LOD_TIERS = LOD_RUNGS
 export const PUPPETS = 8
 // Villagers past one a house; each lives in house k % houses.
 export const EXTRA = 1
@@ -550,7 +549,7 @@ export class Villagers {
         lapse: 0, calm: 0, glad: false, greeted: 0, warm: false, peered: 0, hers: false,
         // What it was handed, `{ id, act, T, by }` with T the second it was and by the giver (null for her), and how the last one left it, `{ how, v }` (LeafkinHands.end); neither ever changed in place.
         gift: null, ends: null,
-        lod: LOD_TIERS, puppet: null,
+        lod: LOD_RUNGS, puppet: null,
         ...easeFields(),
       }
       c.rand = () => roll(c)
@@ -681,7 +680,7 @@ export class Villagers {
   /** Every villager drawn this frame, for the ear: its frame pose, with x, y, z, size, clip, cycle and speed. */
   bodies(into) {
     if (!this.batch.visible) return into
-    for (const c of this.all) if (!c.hidden && c.lod < LOD_TIERS) into.push(c.pose)
+    for (const c of this.all) if (!c.hidden && c.lod < LOD_RUNGS) into.push(c.pose)
     return into
   }
 
@@ -2567,9 +2566,9 @@ export class Villagers {
     pose.cycle = c.cycle
 
     const dist = Math.hypot(pose.x - this.head.x, pose.y - this.head.y, pose.z - this.head.z)
-    c.lod = critterTier(c.size, dist, c.lod, LOD_TIERS)
+    c.lod = critterTier(c.size, dist, c.lod)
     const gone = c.hidden && held === undefined
-    const want = gone || c.lod === LOD_TIERS ? -1 : c.lod
+    const want = gone || c.lod === LOD_RUNGS ? -1 : c.lod
     const puppet = want === -1 && !c.puppet ? null : this._takePuppet(c)
     if (puppet) {
       // Through its door it dithers out where it stands, over DOOR_FADE_S.
@@ -2591,7 +2590,7 @@ export class Villagers {
 
   /** Its arms this frame, read off the tick's state so a rollback redraws them: the bundle it gives from, or the one mushroom it takes home in its fist, carried through its door while it dithers out. A startled one drops what it held. */
   _carry(c) {
-    const want = c.lod === LOD_TIERS || (c.hidden && !c.puppet) ? 0 : c.trip === 'back' ? c.bundle : c.feast ? 1 : 0
+    const want = c.lod === LOD_RUNGS || (c.hidden && !c.puppet) ? 0 : c.trip === 'back' ? c.bundle : c.feast ? 1 : 0
     const had = c.carrier === null ? 0 : c.carrier.count()
     if (want === 0) {
       if (had === 0) return

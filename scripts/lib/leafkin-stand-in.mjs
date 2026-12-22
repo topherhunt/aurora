@@ -3,7 +3,6 @@
 import * as THREE from 'three'
 import { ARM_CLIPS } from '../../src/v2/render/arm-clips.js'
 import { CRITTER_GLB } from '../../src/v2/render/critters.js'
-import { LOD_TIERS } from '../../src/v2/render/villagers.js'
 import { readGlb } from '../../tools/creatures/apply-rig-edit.mjs'
 
 // --- a stand-in asset: a slab on a skeleton of a spine and two legs, the shipped clips and numbers ---------
@@ -50,14 +49,14 @@ export function makeAsset() {
   }
   root.updateMatrixWorld(true)
   const skeleton = new THREE.Skeleton(bones, bones.map((b) => b.matrixWorld.clone().invert()))
-  const tiers = Array.from({ length: LOD_TIERS }, (_, k) => {
-    const g = new THREE.BoxGeometry(biped.span, biped.height, biped.width, LOD_TIERS - k, 1, 1).translate(0, biped.height / 2, 0)
+  const tiers = [(() => {
+    const g = new THREE.BoxGeometry(biped.span, biped.height, biped.width).translate(0, biped.height / 2, 0)
     const n = g.getAttribute('position').count
     g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(n * 2), 2))
     g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(new Uint16Array(n * 4), 4))
     g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(new Float32Array(n * 4).map((_, i) => (i % 4 === 0 ? 1 : 0)), 4))
     return g
-  })
+  })()]
   const clips = json.animations.map((a) => {
     const dur = Math.max(...a.samplers.map((s) => json.accessors[s.input].max[0]))
     const tracks = [new THREE.QuaternionKeyframeTrack('Spine.quaternion', [0, dur], [0, 0, 0, 1, 0, 0, 0, 1])]

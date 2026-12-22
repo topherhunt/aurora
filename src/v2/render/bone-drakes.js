@@ -5,15 +5,12 @@
 // claimT, eatT]` and a 'loose' one where she lets it go. One layer serves the overworld or her cave (`setWorld`; cave-bones.js).
 
 import THREE from '../../three-instance.js'
-import { PROP_FADE_SECONDS, dissolvesOn, getPropClock, setPropFadeTimerAt, setPropSolidAt } from '../../material.js'
 import { hash32, keyHash, swing } from '../../sim/score.js'
 import { lazyLoad } from '../lazy-load.js'
 import { place } from '../loot.js'
-import { CARD_RUNGS, LOD_DEG, LOD_RUNGS, LOD_STEP, distAt, ladderTier } from './critters.js'
-import { Puppet, groundFeet, loadSkinnedAsset, lodFadeS, makePuppetMaterials, makeSettledMaterial, poseBox } from './puppet.js'
+import { FAR, LOD_RUNGS, WIDE_REACH, critterTier, cullRange } from './critters.js'
+import { Puppet, groundFeet, loadSkinnedAsset, makePuppetMaterials, makeSettledMaterial, poseBox } from './puppet.js'
 import { makePuppet } from './baked-puppet.js'
-import { cardPicture } from './litter-cards.js'
-import { PropArena } from './prop-arena.js'
 import { LITHIAN, WAKE_CUES } from './lithians.js'
 import { NIGHT_DAY } from './fireflies.js'
 import { GEMS } from '../caves/veins.js'
@@ -58,14 +55,11 @@ export const RING_PER_M = 1.5
 // Seconds a felled one lies before it wakes again; how far under her eye its floor may be, and over it, for her to wake it.
 export const DOWN_S = 6
 const EYE_ABOVE = [-1, 3.5]
-const PUPPETS = 6
-const CARD_IDS = 32
+// The most drawn, nearest first, and how many of those glow.
+const PUPPETS = 16
+const GLOWS = 6
 const FADE_S = 0.4
-// The arc ladder as the striders' (striders.js): puppet tiers 0..2, then the card out to the wildlife cards' cull.
-const STEPS = [1, LOD_STEP, LOD_STEP ** 2, LOD_STEP ** (CARD_RUNGS - 1)]
-const CARD_RUNG = 3
-const RUNGS = LOD_RUNGS
-// One past its card's reach, or asleep on its card, dozes: posed, cued and woken once a DOZE_S beat of the room's clock, each on its
+// One past its cull, or asleep on its marionette, dozes: posed, cued and woken once a DOZE_S beat of the room's clock, each on its
 // own phase. Her eye cannot wake one that far, and a peer's anchor or a blow ends its doze at once (`_wake`).
 export const DOZE_S = 1
 // Her own gem (caves/veins.js GEMS; ore is nothing to it) within lureM of a woken one, flat, draws it at its walk until its snout is snoutM from her,
@@ -114,9 +108,8 @@ export function overworld(bones, ground, water, walk) {
 export const liftFor = (bounds) => Math.max(0, -bounds.min.y - BURIED * (bounds.max.y - bounds.min.y))
 
 export class BoneDrakes {
-  /** `world` the homes it draws (`overworld`, or a cave's); `cards` the shared LitterCards; `loot` the world's ledger. */
-  constructor(scene, { world, cards, loot, asset = null }) {
-    if (typeof cards?.claim !== 'function') throw new Error('BoneDrakes needs the LitterCards its far card is drawn by')
+  /** `world` the homes it draws (`overworld`, or a cave's); `loot` the world's ledger. */
+  constructor(scene, { world, loot, asset = null }) {
     if (typeof loot?.take !== 'function') throw new Error('BoneDrakes needs the loot ledger')
     this.setWorld(world)
     this.loot = loot
@@ -124,7 +117,7 @@ export class BoneDrakes {
     this.batch.name = 'v2-bone-drakes'
     scene.add(this.batch)
     this.plain = makeSettledMaterial('bone-drake')
-    this.glows = glowSlots(PUPPETS)
+    this.glows = glowSlots(GLOWS)
     bodyGlow(this.plain, this.glows)
     this.mats = Array.from({ length: PUPPETS }, () => makePuppetMaterials('bone-drake', this.plain))
     this.materials = [this.plain, ...this.mats.flatMap((m) => [m.in, m.out])]
@@ -145,16 +138,6 @@ export class BoneDrakes {
     this.treading = []
     this.frame = 0
     this.starved = 0
-    this.litterCards = cards
-    this.cardView = PropArena.over(cards.meshes, CARD_IDS, 'v2-bone-drake-card', { budget: cards.claim('bone-drakes', 16) })
-    for (let i = 0; i < CARD_IDS; i++) {
-      this.cardView.addInstance(0)
-      this.cardView.setVisibleAt(i, false)
-    }
-    this.cardIds = Array.from({ length: CARD_IDS }, (_, i) => CARD_IDS - 1 - i)
-    this.pictures = { asleep: -1, standing: -1 }
-    this.carded = new Set()
-    this.fading = []
     this.asset = null
     if (asset) {
       this.setAsset(asset)
@@ -179,7 +162,7 @@ export class BoneDrakes {
   }
 
   async load() {
-    const asset = await loadSkinnedAsset(DRAKE_URL, { tiers: LOD_RUNGS, clips: CLIPS, extras: 'boneDrake' })
+    const asset = await loadSkinnedAsset(DRAKE_URL, { clips: CLIPS, extras: 'boneDrake' })
     this.setAsset({ ...asset, ...asset.extras })
     return true
   }
@@ -229,23 +212,6 @@ export class BoneDrakes {
     return { p, done: () => { p.release(); p.skeleton.dispose(); flat.dispose() } }
   }
 
-  /** Photograph its two cards, asleep (curled, lifted as it lies) and standing. Once, after the asset has landed. */
-  bakeCards(renderer) {
-    if (!this.asset) throw new Error('BoneDrakes.bakeCards: the asset has not landed')
-    const a = this.asset
-    const bake = (clip, lift, box) => {
-      const bounds = { halfX: Math.max(-box.min.x, box.max.x), halfZ: Math.max(-box.min.z, box.max.z), height: box.max.y + lift }
-      const { p, done } = this._flatPuppet(clip, (m) => m.makeTranslation(0, lift, 0))
-      const i = this.litterCards.addPicture({ ...cardPicture('heading', bounds), creature: true })
-      this.litterCards.bake(renderer, i, p.group, a.map, bounds, 'heading')
-      done()
-      return i
-    }
-    const curl = this.rests.curl
-    this.pictures.asleep = bake('rest-curl', curl.lift, curl)
-    this.pictures.standing = bake('idle', 0, { min: { x: -a.span / 2, z: -a.width / 2 }, max: { x: a.span / 2, y: a.height, z: a.width / 2 } })
-  }
-
   _home(h) {
     const k = h.length / this.asset.span
     const rest = RESTS[Math.min(RESTS.length - 1, Math.floor(h.rest * RESTS.length))]
@@ -255,7 +221,7 @@ export class BoneDrakes {
     const fed = this.fed.get(h.key)
     return {
       key: h.key, home: h, hash, x: h.x, z: h.z, y: 0, heading: h.yaw, k, size: h.length, rest, place: p, bit,
-      restClip: `rest-${rest}`, wakeClip: `wake-${rest}`, reach: distAt(h.length, LOD_DEG), phase: (hash32(hash, 2, 9) / 4294967296) * DOZE_S, beat: null,
+      restClip: `rest-${rest}`, wakeClip: `wake-${rest}`, cull: cullRange(h.length, WIDE_REACH), phase: (hash32(hash, 2, 9) / 4294967296) * DOZE_S, beat: null,
       // The ground plane under `tiltOf`, the home it was measured at.
       tilt: new THREE.Vector3(), tiltOf: null,
       speed: 0, clip: `rest-${rest}`, cycle: 1, at: 0, rise: 0,
@@ -266,7 +232,7 @@ export class BoneDrakes {
       v: this.asset.gait.walk * k, ring: RING_S * this.asset.gait.walk * k,
       off: (hash % 1000) / 1000 * LEG_S, ang0: (hash32(hash, 1, 9) / 4294967296) * 2 * Math.PI, dir: hash & 1 ? 1 : -1, posts: new Map(),
       asleep: sleepTint(h.tint, new THREE.Color()), tint: new THREE.Color(),
-      lod: RUNGS, dist: Infinity, puppet: null, card: -1, cardAt: -1, drawn: -1,
+      lod: LOD_RUNGS, dist: Infinity, puppet: null,
     }
   }
 
@@ -415,7 +381,7 @@ export class BoneDrakes {
       else roaming++
       if (c.puppet) puppets++
     }
-    return { homes: this.drakes.size, asleep, waking, roaming, puppets, cards: this.carded.size, starved: this.starved }
+    return { homes: this.drakes.size, asleep, waking, roaming, puppets, starved: this.starved }
   }
 
   // -------------------------------------------------------------------------
@@ -516,7 +482,7 @@ export class BoneDrakes {
     for (const [key, c] of this.drakes) {
       if (this.world.homes.has(key)) continue
       if (c.live !== null && c.live.mine) this._letGo(c, now)
-      this._release(c)
+      this._unpuppet(c)
       this.drakes.delete(key)
     }
     for (const [key, h] of this.world.homes) {
@@ -526,13 +492,10 @@ export class BoneDrakes {
     const near = []
     for (const c of this.drakes.values()) {
       const beat = Math.floor((now + c.phase) / DOZE_S)
-      if (beat === c.beat && c.live === null && (c.lod === RUNGS || (c.lod === CARD_RUNG && c.wakeT === null && c.card >= 0 && !c.puppet))) {
+      if (beat === c.beat && c.live === null && (c.lod === LOD_RUNGS ? !c.puppet : c.lod === FAR && c.wakeT === null && c.puppet?.fade >= 1)) {
         // Dozing between its beats: measured from where it last stood, it wakes from the doze the frame its rung changes.
         if (her !== null) c.dist = Math.hypot(c.x - her.x, c.y - her.y, c.z - her.z)
-        if (ladderTier(c.reach, STEPS, RUNGS, c.dist, c.lod) === c.lod) {
-          if (c.card >= 0) c.drawn = this.frame
-          continue
-        }
+        if (critterTier(c.size, c.dist, c.lod, c.cull) === c.lod) continue
       }
       if (c.wakeT === null) {
         const a = this.anchored.get(c.key)
@@ -553,14 +516,13 @@ export class BoneDrakes {
       if (her !== null) c.dist = Math.hypot(c.x - her.x, c.y - her.y, c.z - her.z)
       this._cue(c, now)
       if (c.live !== null) this._liveVoice(c, dt, now)
-      c.lod = ladderTier(c.reach, STEPS, RUNGS, c.dist, c.lod)
-      if (c.lod < RUNGS) near.push(c)
-      else this._release(c)
+      c.lod = critterTier(c.size, c.dist, c.lod, c.cull)
+      if (c.lod < LOD_RUNGS || c.puppet) near.push(c)
     }
     near.sort((a, b) => a.dist - b.dist)
     let rank = 0
     for (const c of near) this._draw(c, dt, rank++, now)
-    this._end()
+    for (; rank < GLOWS; rank++) this.glows.at.value[rank].setScalar(1e9)
   }
 
   /** Whether an eye at height `y` stands on its floor: in a cave another floor may lie over or under it. */
@@ -766,8 +728,7 @@ export class BoneDrakes {
   }
 
   _draw(c, dt, rank, now) {
-    c.drawn = this.frame
-    let want = c.lod >= CARD_RUNG || rank >= PUPPETS ? -1 : c.lod
+    let want = c.lod === LOD_RUNGS || rank >= PUPPETS ? -1 : c.lod
     if (want !== -1 && !c.puppet) {
       const p = this.free.pop()
       if (p) {
@@ -777,11 +738,9 @@ export class BoneDrakes {
         glowOf(Math.max(0, c.stone), c.stones, _glow).toArray(c.glow)
       } else { this.starved++; want = -1 }
     }
-    const had = c.card >= 0, card = this._card(c, want === -1)
     const p = c.puppet
     if (p) {
-      if (card) { if (this._settled(c.cardAt)) p.show(-1, 0) }
-      else p.show(want, had && want !== -1 ? 0 : lodFadeS())
+      p.show(want)
       p.play(c.clip, c.cue)
       p.current.timeScale = c.rate
       if (p.baked) p.tint.copy(c.tint)
@@ -789,84 +748,28 @@ export class BoneDrakes {
       p.step(dt)
       this._matrix(c, p.group.matrix)
       p.group.matrixWorldNeedsUpdate = true
-      const slot = this.puppets.indexOf(p)
       easeGlow(c.glow, Math.max(0, c.stone), c.stones, dt)
-      this.glows.at.value[slot].setFromMatrixPosition(p.group.matrix)
-      this.glows.glow.value[slot].fromArray(c.glow).multiplyScalar(breath(now, c.hash))
+      if (rank < GLOWS) {
+        this.glows.at.value[rank].setFromMatrixPosition(p.group.matrix)
+        this.glows.glow.value[rank].fromArray(c.glow).multiplyScalar(breath(now, c.hash))
+      }
       if (p.done) this._unpuppet(c)
     }
-    if (c.speed > 0 && want !== -1) this.treading.push({ x: c.x, y: c.y, z: c.z, size: c.size, clip: c.clip, cycle: c.cycle, speed: c.speed })
-  }
-
-  _settled(at) {
-    const age = getPropClock() - at
-    return !(age >= 0 && age < PROP_FADE_SECONDS)
-  }
-
-  _card(c, on) {
-    const picture = c.rise < 0.5 ? this.pictures.asleep : this.pictures.standing
-    if (!on || picture < 0) { this._uncard(c); return false }
-    const V = this.cardView
-    if (c.card < 0) {
-      if (this.cardIds.length === 0) { this.starved++; return false }
-      c.card = this.cardIds.pop()
-      c.cardAt = dissolvesOn() ? getPropClock() : -1
-      if (c.cardAt >= 0) setPropFadeTimerAt(V, c.card, c.cardAt, true)
-      else setPropSolidAt(V, c.card)
-      this.carded.add(c)
-    }
-    V.setColorAt(c.card, c.tint)
-    V.setLayerShiftAt(c.card, picture)
-    V.setMatrixAt(c.card, _m.compose(_v.set(c.x, c.y, c.z), _q.setFromAxisAngle(UP, c.heading), _s.setScalar(c.k)))
-    V.setDriftAt(c.card, 0, 0, 0, 0)
-    V.setVisibleAt(c.card, true)
-    return true
-  }
-
-  _uncard(c) {
-    if (c.card < 0) return
-    const at = dissolvesOn() ? getPropClock() : -1
-    if (at >= 0) setPropFadeTimerAt(this.cardView, c.card, at, false)
-    this.fading.push({ id: c.card, at })
-    this.carded.delete(c)
-    c.card = -1
+    if (c.speed > 0 && want !== -1 && c.dist <= 0.5 * cullRange(c.size)) this.treading.push({ x: c.x, y: c.y, z: c.z, size: c.size, clip: c.clip, cycle: c.cycle, speed: c.speed })
   }
 
   _unpuppet(c) {
     if (!c.puppet) return
-    this.glows.at.value[this.puppets.indexOf(c.puppet)].setScalar(1e9)
     c.puppet.release()
     this.batch.remove(c.puppet.group)
     this.free.push(c.puppet)
     c.puppet = null
   }
 
-  _release(c) {
-    this._uncard(c)
-    this._unpuppet(c)
-  }
-
-  _end() {
-    for (const c of this.carded) if (c.drawn !== this.frame) this._uncard(c)
-    for (let i = this.fading.length - 1; i >= 0; i--) {
-      const f = this.fading[i]
-      if (!this._settled(f.at)) continue
-      this.cardView.setVisibleAt(f.id, false)
-      setPropSolidAt(this.cardView, f.id)
-      this.cardIds.push(f.id)
-      this.fading[i] = this.fading[this.fading.length - 1]
-      this.fading.pop()
-    }
-  }
-
-  /** Draw the whole layer or none of it; the cards are shared instances, so the batch's `visible` alone would leave them. */
-  setShown(shown) {
-    this.batch.visible = shown
-    this.cardView.setShown(shown)
-  }
+  /** Draw the whole layer or none of it. */
+  setShown(shown) { this.batch.visible = shown }
 
   dispose() {
-    for (let i = 0; i < CARD_IDS; i++) this.cardView.setVisibleAt(i, false)
     for (const p of this.puppets) this.batch.remove(p.group)
     this.batch.removeFromParent()
     for (const m of this.materials) m.dispose()

@@ -49,7 +49,6 @@ import { makePuppet, rollTint } from './baked-puppet.js'
 import { loadBipedGlb } from './snowmen.js'
 import { LEAD_TICKS, ease, easeFields, keepWas, popM, warnPop } from './net-ease.js'
 
-export const LOD_TIERS = LOD_RUNGS
 // Sites stepped at once: those whose roam and cull reach her feet, on a 300 m tiling of mouths far fewer than this.
 export const MAX = 16
 export const PUPPETS = 4
@@ -326,7 +325,7 @@ export class Leafkin {
         hold: 0, voice: 0, panted: false, squeal: 0, peerAt: 0,
         // The clip playing, how long it holds, that step's whole length, the clip's own length, a count of starts, and the ground speed.
         clip: 'idle', left: 0, dur: 0, cycle: 0, cue: 0, speed: 0,
-        lod: LOD_TIERS, puppet: null,
+        lod: LOD_RUNGS, puppet: null,
         ...easeFields(),
       }
       c.rand = () => roll(c)
@@ -430,7 +429,7 @@ export class Leafkin {
   /** Every leafkin drawn this frame, for the ear: its frame pose, with x, y, z, size, clip, cycle and speed. */
   bodies(into) {
     if (!this.batch.visible) return into
-    for (const c of this.byKey.values()) if (c.lod < LOD_TIERS && c.state !== 'inside') into.push(c.pose)
+    for (const c of this.byKey.values()) if (c.lod < LOD_RUNGS && c.state !== 'inside') into.push(c.pose)
     return into
   }
 
@@ -459,7 +458,7 @@ export class Leafkin {
     c.cells.clear()
     c.search = null
     c.emerging = null
-    c.lod = LOD_TIERS
+    c.lod = LOD_RUNGS
     c.puppet = null
     c.cue = 0
     c.shown = false
@@ -814,7 +813,7 @@ export class Leafkin {
   /** The arms emptied: let fall where it is drawn, or gone with it where it is not. */
   _drop(c) {
     if (!c.carrier || c.carrier.count() === 0) return
-    if (c.lod < LOD_TIERS && c.state !== 'inside') c.carrier.scatter()
+    if (c.lod < LOD_RUNGS && c.state !== 'inside') c.carrier.scatter()
     else c.carrier.clear()
   }
 
@@ -1162,7 +1161,7 @@ export class Leafkin {
       const placed = c.emerging !== null
       if (!this._emerging(c, deadline)) {
         this._releasePuppet(c)
-        c.lod = LOD_TIERS
+        c.lod = LOD_RUNGS
         c.shown = false
         continue
       }
@@ -1219,8 +1218,8 @@ export class Leafkin {
     if (c.carrier) c.carrier.place(pose.x, pose.y, pose.z, pose.heading, c.size * CHEST)
 
     const dist = Math.hypot(pose.x - this.head.x, pose.y - this.head.y, pose.z - this.head.z)
-    c.lod = hidden ? LOD_TIERS : critterTier(c.size, dist, c.lod, LOD_TIERS)
-    const tier = c.lod === LOD_TIERS ? -1 : c.lod
+    c.lod = hidden ? LOD_RUNGS : critterTier(c.size, dist, c.lod)
+    const tier = c.lod === LOD_RUNGS ? -1 : c.lod
     const puppet = tier === -1 && !c.puppet ? null : this._takePuppet(c)
     if (!puppet) return
     puppet.show(tier)

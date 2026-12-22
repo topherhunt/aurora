@@ -44,10 +44,10 @@ import { taken, TOLERANCE_M } from '../taken.js'
 //
 // THE LADDER, shorter than a fern's on purpose:
 //
-//   tier 0   the mesh, one InstancedMesh for all five species (mushroom-pool.js).  to 8 x distAt(span, LOD_DEG)
-//   tier 1   one card, spun toward the eye, 2 tris.                                to 16 x, then culled
+//   tier 0   the mesh, one InstancedMesh for all five species (mushroom-pool.js).  to MUSHROOM_CARD_DEG of arc
+//   tier 1   one card, spun toward the eye, 2 tris.                                to propCull(span)
 //
-// THE LADDER IS THE ANIMALS' ARC RULE (critters.js ladderTier) over the instance's own span = max(height, spread) x its size jitter,
+// THE LADDER IS AN ARC RULE (critters.js ladderTier) over the instance's own span = max(height, spread) x its size jitter,
 // so a 9 cm cap and a cave giant swap at the same apparent size. Each instance is
 // rim-culled at propCull(its span), and the layer's radius is the biggest of those.
 // ---------------------------------------------------------------------------
@@ -121,8 +121,10 @@ const NEAR_MARGIN = TILE * 1.5
 
 // Mesh rungs on the ladder; the rung after them is the card.
 const MESH_RUNGS = 1
-// Rung k holds to distAt(span, LOD_DEG) * MUSHROOM_STEPS[k]: the mesh as far as the animals keep theirs (four halvings of the arc, LOD_RUNGS), so the card is not seen until the cap is under LOD_DEG / 8, and the card twice that.
-export const MUSHROOM_STEPS = [8, 16]
+// The visual angle a mushroom's span subtends where its mesh gives way to its card, in the forest and in caves: a 25 cm one at 6 m.
+export const MUSHROOM_CARD_DEG = 2.387
+// Rung k holds to distAt(span, LOD_DEG) * MUSHROOM_STEPS[k]: the mesh, then the card as far as a prop's (gen-props.js PROP_STEPS).
+export const MUSHROOM_STEPS = [distAt(1, MUSHROOM_CARD_DEG) / distAt(1, LOD_DEG), 16]
 
 // Anchors read out of the sources per tile. 64 in a 10 m tile is 0.64/m^2, an
 // order of magnitude over the density this file expects, so the cap is a

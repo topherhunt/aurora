@@ -24,7 +24,7 @@ import { wet } from '../src/v2/render/stalkers.js'
 import { WAKE_CUES } from '../src/v2/render/lithians.js'
 import { NIGHT_DAY } from '../src/v2/render/fireflies.js'
 import { LitterCards } from '../src/v2/render/litter-cards.js'
-import { LOD_RUNGS } from '../src/v2/render/critters.js'
+import { FAR as MARIONETTE, LOD_RUNGS, nearReach } from '../src/v2/render/critters.js'
 import { setPuppetMode } from '../src/v2/render/baked-puppet.js'
 import { Loot } from '../src/v2/loot.js'
 import { swing } from '../src/sim/score.js'
@@ -65,13 +65,13 @@ function makeAsset() {
   }
   root.updateMatrixWorld(true)
   const skeleton = new THREE.Skeleton(bones, bones.map((b) => b.matrixWorld.clone().invert()))
-  const tiers = Array.from({ length: LOD_RUNGS }, () => {
+  const tiers = [(() => {
     const g = new THREE.BoxGeometry(ex.span, ex.height, ex.width).translate(0, ex.height / 2, 0)
     const n = g.getAttribute('position').count
     g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(new Uint16Array(n * 4), 4))
     g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(new Float32Array(n * 4).map((_, i) => (i % 4 === 0 ? 1 : 0)), 4))
     return g
-  })
+  })()]
   const clips = json.animations.map((a) => {
     const dur = Math.max(...a.samplers.map((s) => json.accessors[s.input].max[0]))
     return new THREE.AnimationClip(a.name, dur, [new THREE.QuaternionKeyframeTrack(`${THREE.PropertyBinding.sanitizeNodeName(ex.legs[0].chain[0])}.quaternion`, [0, dur], [0, 0, 0, 1, 0, 0, 0, 1])])
@@ -242,8 +242,10 @@ console.log('\nknocked down')
 console.log('\nout of her sight')
 {
   let poses = 0, at = c.at
+  run(drakes, 3098, 3100, FAR, 1)
+  poses = 0
   run(drakes, 3100, 3105 - 1e-6, FAR, 1, DT, () => { if (c.at !== at) poses++; at = c.at })
-  check(c.lod === LOD_RUNGS && poses >= 4 && poses <= 6, `past its card's reach it dozes, posed once a ${DOZE_S} s beat`, `${poses} poses in 5 s of ${DT} s frames`)
+  check(c.lod === LOD_RUNGS && poses >= 4 && poses <= 6, `past its cull and faded out it dozes, posed once a ${DOZE_S} s beat`, `${poses} poses in 5 s of ${DT} s frames`)
   const b = Math.ceil(3110 + c.phase) - c.phase
   run(drakes, b + 0.01, b + 0.4, FAR, 1, DT)
   drakes.update(DT, b + 0.5, WATCH, 1)
@@ -255,18 +257,19 @@ console.log('\nout of her sight')
   const [a] = drakes.pending()
   check(a[2] === S.x && a[4] === S.z && a[5] === S.heading, 'struck while dozing, it falls where it stands then, not where its last beat left it', `${Math.hypot(a[2] - S.x, a[4] - S.z).toFixed(3)} m off`)
 
-  // Asleep on its card: the pictures stand in for bakeCards, which needs a renderer.
+  // Asleep on its marionette.
   const sd = make()
-  sd.pictures = { asleep: 0, standing: 1 }
   sd.update(DT, 0, FAR, 1)
   const s = [...sd.drakes.values()][0], eye = (m) => ({ x: s.home.x + m, y: H + 1.6, z: s.home.z })
-  let placed = 0, card = null, kept = true
+  const near = nearReach(s.size, s.cull)
+  run(sd, 0, 1, eye(near * 1.5), 1)
+  let placed = 0
   const place = sd._place
   sd._place = function (d, t) { if (d === s) placed++; return place.call(this, d, t) }
-  run(sd, 1, 4 - 1e-6, eye(8 * s.reach), 1, DT, () => { card ??= s.card; kept &&= s.card === card && card >= 0 })
-  check(s.lod === 3 && kept && placed <= 4, 'asleep on its card it dozes too, and keeps its card', `${placed} poses in 3 s, card ${card}`)
-  sd.update(DT, 4, eye(s.reach), 1)
-  check(s.lod < 3 && s.puppet !== null, 'and wakes from the doze the frame she comes near enough for its body')
+  run(sd, 1, 4 - 1e-6, eye(near * 1.5), 1)
+  check(s.lod === MARIONETTE && s.puppet?.to === MARIONETTE && placed >= 2 && placed <= 4, 'asleep on its marionette it dozes too, and keeps it', `${placed} poses in 3 s`)
+  sd.update(DT, 4, eye(near * 0.8), 1)
+  check(s.lod === 0 && s.puppet.to === 0, 'and wakes from the doze the frame she comes near enough for its mesh')
 }
 
 console.log('\nlured, fed and following')

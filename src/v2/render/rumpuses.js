@@ -11,10 +11,9 @@ import { columnAt } from '../caves/props.js'
 import { GEMS, veinList } from '../caves/veins.js'
 import { pastMouths } from '../caves/route.js'
 import { WALK } from '../walk.js'
-import { CRITTER_GLB, critterTier } from './critters.js'
+import { CRITTER_GLB, LOD_RUNGS, critterTier } from './critters.js'
 import { loadSkinnedAsset, makePuppetMaterials, makeSettledMaterial } from './puppet.js'
 import { makePuppet } from './baked-puppet.js'
-import { LOD_TIERS } from './snowmen.js'
 import { netsOf } from './stalkers.js'
 import { seat, tangent, wet } from './cave-spiders.js'
 
@@ -196,7 +195,7 @@ class Rumpus {
     this.lookedAt = -Infinity
     this.pebbleIn = 0
     this.mutterIn = 0
-    this.lod = LOD_TIERS
+    this.lod = LOD_RUNGS
     this.puppet = null
     this.body = { x, y, z, size: this.size, clip: 'walk', cycle: 1, speed: 0 }
     this.awake = false
@@ -269,7 +268,7 @@ export class Rumpuses {
   }
 
   async load() {
-    const asset = await loadSkinnedAsset(CRITTER_GLB.rumpus, { tiers: LOD_TIERS, clips: CLIPS, extras: 'rumpus' })
+    const asset = await loadSkinnedAsset(CRITTER_GLB.rumpus, { clips: CLIPS, extras: 'rumpus' })
     checkGait(asset.extras)
     this.setAsset({ ...asset, ...asset.extras })
     return true
@@ -1102,8 +1101,8 @@ export class Rumpuses {
     const her = this.her, near = []
     for (const s of this.list) {
       const dist = Math.hypot(s.p[0] - her.x, s.p[1] - her.y, s.p[2] - her.z)
-      s.lod = dist > RUMPUS.awakeM ? LOD_TIERS : critterTier(s.size, dist, s.lod, LOD_TIERS)
-      if (s.lod < LOD_TIERS) near.push([dist, s])
+      s.lod = dist > RUMPUS.awakeM ? LOD_RUNGS : critterTier(s.size, dist, s.lod)
+      if (s.lod < LOD_RUNGS) near.push([dist, s])
       else if (s.puppet !== null) this._release(s)
     }
     near.sort((a, b) => a[0] - b[0])

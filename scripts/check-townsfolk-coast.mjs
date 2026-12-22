@@ -5,7 +5,7 @@
 // What can go wrong without throwing: a coasting body gliding off its sim's lerp, drifting on after it stopped, gliding while shoved or near, or drawn stale when its rung changes.
 
 import { TICK_HZ } from '../src/sim/score.js'
-import { LOD_RUNGS, critterTier } from '../src/v2/render/critters.js'
+import { FAR, critterTier } from '../src/v2/render/critters.js'
 import { TOWNSFOLK, Townsfolk } from '../src/v2/render/townsfolk.js'
 import { TRADES } from '../src/v2/layers/trades.js'
 
@@ -15,9 +15,8 @@ const check = (ok, label, detail = '') => {
   console.log(`  ${ok ? 'ok  ' : 'FAIL'} ${label}${detail ? `   ${detail}` : ''}`)
 }
 
-const FAR = LOD_RUNGS - 1
-/** The middle of the distances that keep a 1.7 m body on the far rung, and one on the rung nearer. */
-const span = (rung) => { const d = []; for (let m = 0.5; m < 400; m += 0.5) if (critterTier(1.7, m, rung, LOD_RUNGS) === rung) d.push(m); return d[Math.floor(d.length / 2)] }
+/** The middle of the distances that keep a 1.7 m body a marionette, and one a mesh. */
+const span = (rung) => { const d = []; for (let m = 0.5; m < 400; m += 0.5) if (critterTier(1.7, m, rung) === rung) d.push(m); return d[Math.floor(d.length / 2)] }
 const farM = span(FAR), nearM = span(FAR - 1)
 
 /** A layer with one live town holding one walker `c` on the far rung, its baked puppet a recorder. */
@@ -109,7 +108,7 @@ function town() {
   head.x = nearM
   frame(10, 0.6)
   check(posed() === 2 && puppet.to === FAR - 1 && Math.abs(c.pose.x - 0.07 * 0.6) < 1e-9, 'a coasting body whose rung changes is posed afresh before it is drawn', `x ${c.pose.x.toFixed(4)}, rung ${puppet.to}`)
-  check(glides.length === 2 && glides[1].every((v) => v === 0), 'and nearer than the far rung it does not glide')
+  check(glides.length === 2 && glides[1].every((v) => v === 0), 'and as a mesh it does not glide')
 }
 
 {

@@ -4,9 +4,9 @@
 // ship-dragon.mjs are each a roster, a plan check and a gait list over
 // `shipSkinned`; the file they write is the shape src/v2/render/puppet.js reads.
 //
-// Each file carries Tripo's skinned mesh AND ITS LADDER -- the mesh decimated
-// to skin-ladder.mjs's TIER_FRACTIONS or the caller's `fractions` (none: tier 0
-// alone), every tier over the same skeleton -- the
+// Each file carries Tripo's skinned mesh, any tiers below it (the caller's
+// `fractions`, or a rig map's `far` rig) over the same skeleton -- none by
+// default, since past its reach a creature is a marionette -- the
 // whole clip library of its plan (tools/creatures/anim/clips/<plan>) as one
 // animation per clip, and one colour WebP at the roster's texPx, laid out as a
 // head atlas (head-atlas.mjs) so the face gets the texels, unless `atlas` is false.
@@ -43,7 +43,7 @@ import { CREATURES, shipTexPx } from './creature-roster.mjs'
 import { clipNames, planOf, tunedSpec } from './anim/build.mjs'
 import { readRigMap, workDir } from './anim/rig-map.mjs'
 import { readAccessor, readGlb, writeGlb } from './apply-rig-edit.mjs'
-import { TIER_FRACTIONS, ladderLine, skinnedLadder } from './skin-ladder.mjs'
+import { ladderLine, skinnedLadder } from './skin-ladder.mjs'
 import { headAtlas } from './head-atlas.mjs'
 import { packTexture, tripoColourJpeg } from '../tripo-pack.mjs'
 
@@ -170,10 +170,10 @@ function skeletonNodes(file, json, frame, offset) {
  * Ship creature `id` under body plan `plan`: `gaits` are the clips that carry
  * the body forward and ship with a ground speed, `key` is the name the world
  * finds the extras under, `generator` the file that asked, `fractions` the
- * ladder's tiers as fractions of tier 0, `hold` the decimator's, in the rig's frame.
+ * tiers below tier 0 as fractions of it (none by default), `hold` the decimator's, in the rig's frame.
  * `atlas` false keeps the rig's own UV layout and map: skins painted in that layout (the human bodies) would not survive a head atlas.
  */
-export function shipSkinned(id, { plan, gaits, key, generator, fractions = TIER_FRACTIONS, hold, atlas: atlased = true }) {
+export function shipSkinned(id, { plan, gaits, key, generator, fractions = [], hold, atlas: atlased = true }) {
   const meta = CREATURES.find((c) => c.id === id)
   if (!meta) throw new Error(`${id} is not in the roster`)
   if (!(meta.sizeM > 0)) throw new Error(`${id}: no sizeM -- the world has no size to draw it at`)

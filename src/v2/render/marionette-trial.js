@@ -167,7 +167,7 @@ export class MarionetteTrial {
       _m.compose(_p.set(x, L.ground(x, z) + K.aloft, z), _q, _s.setScalar(K.k * l.size))
       if (cards) L.view.setMatrixAt(i, _m)
       // A bigger body strides longer, so at one pace its clip runs slower.
-      if (puppets) L.marionettes.put(K.body, K.clip, _m, L.t / l.size + l.phase * K.clipS)
+      if (puppets) L.marionettes.put(K.body, K.clip, _m, (L.t / l.size + l.phase * K.clipS) % K.clipS)
     })
     L.marionettes.end()
     if (warm && (this.warming -= dt) <= 0) this.warmed()

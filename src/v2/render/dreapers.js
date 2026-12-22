@@ -7,10 +7,9 @@ import { MOUTH_CLEAR_M, buildNet, fromDoors } from '../caves/route.js'
 import { GEMS, veinList } from '../caves/veins.js'
 import { rayRock } from '../caves/chalk.js'
 import { FELL, SINGE, redAt, reddened } from '../singe.js'
-import { CRITTER_GLB, critterTier } from './critters.js'
+import { CRITTER_GLB, LOD_RUNGS, critterTier } from './critters.js'
 import { groundFeet, loadSkinnedAsset, makePuppetMaterials, makeSettledMaterial } from './puppet.js'
 import { makePuppet } from './baked-puppet.js'
-import { LOD_TIERS } from './snowmen.js'
 import { caveKey, parseCaveKey } from '../cave-host.js'
 import { giftClips } from './arm-clips.js'
 import { Stalkers, dryWays, nearWay, within } from './stalkers.js'
@@ -123,7 +122,7 @@ export class Dreapers extends Stalkers {
   }
 
   async load() {
-    const asset = await loadSkinnedAsset(CRITTER_GLB.snowman, { tiers: LOD_TIERS, clips: CLIPS, extras: 'biped' })
+    const asset = await loadSkinnedAsset(CRITTER_GLB.snowman, { clips: CLIPS, extras: 'biped' })
     if (!(asset.extras.height > 0) || !(asset.extras.gait?.walk > 0) || !(asset.extras.gait?.run > 0)) throw new Error(`${CRITTER_GLB.snowman}: no height or walk and run speeds in its extras -- re-ship it`)
     this.setAsset(giftClips({ ...asset, ...asset.extras }))
     return true
@@ -150,7 +149,7 @@ export class Dreapers extends Stalkers {
     const coat = COATS[Math.floor(rand() * COATS.length)], shade = 1 + COAT_JITTER * (2 * rand() - 1)
     return {
       coat: new THREE.Color(...coat.map((c, n) => (c * shade) / COAT_BASE[n])),
-      lod: LOD_TIERS, puppet: null,
+      lod: LOD_RUNGS, puppet: null,
       // A clip played over what it is doing, `{ clip, cue, T, till }` or null (beast-gifts.js).
       act: null,
       k: 1, heading: 0, body: { x: 0, y: 0, z: 0, size: DREAPER.heightM, clip: 'walk', cycle: 1, speed: 0 },
@@ -261,8 +260,8 @@ export class Dreapers extends Stalkers {
     const near = []
     for (const d of this.list) {
       const dist = Math.hypot(d.x - her.x, d.y - her.y, d.z - her.z)
-      d.lod = d.gone || dist > DREAPER.awakeM ? LOD_TIERS : critterTier(DREAPER.heightM, dist, d.lod, LOD_TIERS)
-      if (d.lod < LOD_TIERS) near.push([dist, d])
+      d.lod = d.gone || dist > DREAPER.awakeM ? LOD_RUNGS : critterTier(DREAPER.heightM, dist, d.lod)
+      if (d.lod < LOD_RUNGS) near.push([dist, d])
       else if (d.puppet !== null) {
         d.puppet.show(-1)
         d.puppet.step(dt)

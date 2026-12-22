@@ -43,7 +43,7 @@ import { LitterCards } from '../src/v2/render/litter-cards.js'
 import { taken } from '../src/v2/taken.js'
 import { GRID_S, keyHash } from '../src/sim/score.js'
 import { FROG_ANIM_URL, FROG_CLIPS, SHADER_CLIPS, idleWeight, parseFrogAnim } from '../src/v2/render/frog-anim.js'
-import { CRITTER_GLB, GLINT, LOD_HYSTERESIS, TIER_TINTS, critterLodUrl, cullRange, hueTurnTint, lodReach, setTierTint } from '../src/v2/render/critters.js'
+import { CRITTER_GLB, GLINT, LOD_DEG, LOD_HYSTERESIS, TIER_TINTS, critterLodUrl, cullRange, hueTurnTint, distAt, setTierTint } from '../src/v2/render/critters.js'
 import { TEX_PX_MAX, TEX_PX_SMALL } from '../tools/creatures/creature-roster.mjs'
 import { webpSize } from '../tools/tripo-pack.mjs'
 
@@ -586,7 +586,7 @@ let NOW = T0 + SECONDS + 10
 // --- the ladder: two mesh tiers and the far card, each rung its distance in its own body lengths ----
 {
   const span = (SIZE_M[0] + SIZE_M[1]) / 2
-  const rungs = LOD_STEPS.map((k) => lodReach(span, 0) * k)
+  const rungs = LOD_STEPS.map((k) => distAt(span, LOD_DEG) * k)
   check(LOD_TIERS === 2 && LOD_LEVELS.join() === '0,2' && CARD === 2 && RUNGS === 3 && Math.abs(rungs[CARD] - cullRange(span)) < 1e-9, 'the pick, LOD2 and the card, the card reaching the world ladder\'s mesh cull', `${rungs.map((d) => d.toFixed(1)).join(' / ')} m for a ${span.toFixed(2)} m frog`)
   // frogTier on its own: the pick near, each rung one step down, nothing past the cull, and hysteresis both ways round a threshold.
   const ladder = rungs.map((d) => frogTier(span, d * 0.99, -1))
@@ -627,7 +627,7 @@ let NOW = T0 + SECONDS + 10
   const target = alive().find((f) => f.state === 'sit' && f.lod >= 0 && f.lod < LOD_TIERS - 1)
   if (!target) throw new Error('check-frogs: no drawn sitting frog with a rung below it to sway across')
   const dist0 = Math.hypot(target.x - HEAD[0], target.y - HEAD[1], target.z - HEAD[2])
-  const edgeD = lodReach(target.size, 0) * LOD_STEPS[target.lod]
+  const edgeD = distAt(target.size, LOD_DEG) * LOD_STEPS[target.lod]
   let changes = 0, prev = target.lod
   for (let i = 0; i < 200; i++) {
     // Along the line from her head to the frog, so the distance is exactly the threshold plus a sway of half the hysteresis.

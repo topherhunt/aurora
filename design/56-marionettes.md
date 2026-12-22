@@ -1,6 +1,6 @@
 # Marionettes: far creatures that still move
 
-**Status: the wildlife's far rung (stag, fox, hare), live.** Priced on a Quest 2 before it shipped: 100 bodies cost 0.2 to 0.5 ms over far cards (`_notes/perf-ledger.md`, "Marionettes"). Every other species has its marionette baked and on view in `/models` ("Far Marionette"), but in the game keeps its card. The technique is pocket-game's (`design/techniques/marionette-impostors.md` there); this file is how Aurora's port works.
+**Status: the far rung of every creature that walks or flies, live.** Priced on a Quest 2 as a trial: 100 bodies cost 0.2 to 0.5 ms over far cards (`_notes/perf-ledger.md`, "Marionettes"). Each is on view in `/models` ("Far Marionette"). The dragon's look is still to be judged in the headset, so its GLB keeps a 500-triangle second tier that the game does not draw. Where the mesh ends and the marionette starts is `critters.js` `nearReach` (§5). The technique is pocket-game's (`design/techniques/marionette-impostors.md` there); this file is how Aurora's port works.
 
 A far card is one still picture. A marionette is up to 32 loose quads, one or two a body part, each hung on the bones it belongs to and wearing a small picture of that part, so the creature moves at any distance. Every species shares one InstancedMesh, so a crowd of any mix is one draw.
 
@@ -20,21 +20,25 @@ A frame is `begin()`, a `put` a body, `end()`. `put` takes a signed fade that co
 
 ## Baking a species
 
-`node tools/marionettes/bake.mjs [id ...]` cuts the shipped GLBs in headless Chrome and writes `public/creatures/marionettes/<id>.bin` (1.3 MB for all 16). `tools/marionettes/species.mjs` lists the species and the clips each carries. **Re-bake after a creature's mesh, skin or clips change**: `scripts/check-marionettes.mjs` cuts each species afresh and fails on a file that no longer matches.
+`node tools/marionettes/bake.mjs [id ...]` cuts the shipped GLBs in headless Chrome and writes `public/creatures/marionettes/<id>.bin` (4.9 MB for all 17). Each carries every clip its GLB has and every one its layers make at load (`arm-clips.js`, `strider-clips.js`, named per species in `species.mjs`): a far body lacking a clip its mesh has throws the first time it is drawn (`far-bodies.js`). `tools/marionettes/species.mjs` lists the species and the coats each is photographed in: a person's trades and the skins of `public/creatures/skins/`, the strider also without its saddle (`frost-strider-bare`). **Re-bake after a creature's mesh, skin or clips change**: `scripts/check-marionettes.mjs` cuts each species afresh and fails on a file that no longer matches.
 
 The cutting is `src/v2/render/marionette-cut.js`, which the game never loads. Parts come from the groupings the shipper writes into the GLB's extras (spine, head, tail, legs, arms). Wings are found by name, and the birch spider, which has no extras, by its joints' names. A shipped rig's root bone already turns the body to face +X, so its rest vertices are squared by `extras.frame` and its poses need nothing more. A part's picture runs a little past its joint, so no hole opens when it bends, but it leaves out skin that belongs to a part further down the limb; otherwise a torso would wear a foot that never moves.
 
-A new species is a row in `ROSTER` (`marionette-trial.js`), a bake, and a look at every side of it in `/models`.
+A new species is a row in `ROSTER` (`marionette-trial.js`), a bake, and a look at every side of it in `/models`. It adds no draw.
 
-## Live: the wildlife
+## Live: every puppet
 
-`Wildlife` puts its far animals in the room's one pool (`marionettes` in `main.js`, sized by `FAR_BODIES`), which `main.js` opens before the layer steps and closes after the dragons, whose kills are wildlife too. The far rung starts and ends where the card's did, and where a body is and what it is doing come from the same synced score. It plays the clip of the animal's step, as far in as the step is old. An animal is stepped one frame in `CARD_EVERY`; between steps it is walked on along its last velocity, on the CPU, because the pool is refilled every frame anyway.
+The room has one pool (`marionettes` in `main.js`). A layer steps its ladder and calls `puppet.show(tier)`; a puppet shown on `FAR` is drawn by `src/v2/render/far-bodies.js`, which writes every far body afresh each time `baked-puppet.js` flushes, in its own coat, tint and hue, with whatever part of the dissolve it is in. A layer has no far code of its own.
 
-- Clips change with a cut, not a crossfade.
-- A far animal wears its species' plain coat, as its card did.
-- The ward runes still need a flat silhouette of the stag, fox and hare, so the layer photographs one of each (`photographRunes`).
+What stays a mesh: another player (their hands and head are live, and a marionette plays only baked clips), and a stone lithian until it is fully awake. The small pooled creatures (spiders, frogs, crabs, butterflies, grasshoppers, fish) keep their own cards.
 
-**Another layer joining** shares this pool: add its ids and its bodies to the pool's `ids` and `max`, list its clips in `species.mjs`, and re-bake. It adds no draw.
+A far body has no foot IK, no glow (a red nose, a drake's gems) and nothing in its hands. Its clips cut from one to the next.
+
+## The wildlife
+
+`Wildlife` puts its own far animals in that pool, because it steps them less often than it draws them. `main.js` opens the pool before the layer steps and closes it after the dragons, whose kills are wildlife too. Where a body is and what it is doing come from the same synced score. It plays the clip of the animal's step, as far in as the step is old. An animal is stepped one frame in `CARD_EVERY`; between steps it is walked on along its last velocity, on the CPU, because the pool is refilled every frame anyway.
+
+The ward runes still need a flat silhouette of the stag, fox and hare, so the layer photographs one of each (`photographRunes`).
 
 ## The battery
 

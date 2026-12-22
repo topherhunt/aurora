@@ -4,6 +4,10 @@ import { planCave } from '../src/v2/caves/build.js'
 import { CAP, CaveRoom } from '../src/v2/render/cave-room.js'
 import { CaveCaps, KIND } from '../src/v2/render/cave-caps.js'
 import { taken } from '../src/v2/taken.js'
+import { CAVE_ROW, capMean, caveCardCaps, luminance } from '../src/props/mushroom-shapes.js'
+import { MUSHROOM_NAMES } from '../src/props/mushroom-bank.js'
+import { CAP_FOREST, mushroomCaveSheet } from '../src/props/mushroom-texture.js'
+import { LAYER } from '../src/textures.js'
 import { shapes } from './lib/mushroom-shapes.mjs'
 
 let failures = 0
@@ -57,6 +61,30 @@ const d = room.caps.find((q) => q !== c && !hidden[q.i])
 check(!caps.evict('chalk', d.m.x, d.m.z) && !caps.evict(KIND, 1e6, 1e6), 'evict ignores another kind or a cap it does not have')
 check(caps.evict(KIND, d.m.x, d.m.z) && hidden[d.i] === 1 && taken.has(KIND, d.m.x, d.m.z), 'a peer\'s take hides that cap here and records it')
 check(caps.dress({ kind: KIND, species: c.species }).geometry === rec.geometry, 'a packed cap dresses back into its species\' mesh')
+
+// Each species' card against the cave cap sheet its own mesh reads, sampled across the triangles of its cap.
+{
+  const sheet = mushroomCaveSheet(), side = Math.sqrt(sheet.length / 4), px = new THREE.Color(), cards = caveCardCaps(SHAPES)
+  const worst = MUSHROOM_NAMES.map((name, i) => {
+    const g = SHAPES.geometries[CAVE_ROW + i], uv = g.getAttribute('uvProj'), layer = g.getAttribute('texLayer'), sum = new THREE.Color(0, 0, 0)
+    let area = 0
+    for (let t = 0; t < g.index.count; t += 3) {
+      const [a, b, c] = [0, 1, 2].map((k) => g.index.getX(t + k))
+      if (layer.getX(a) !== LAYER.MUSHROOM_CAP_CAVE) continue
+      const w = Math.abs((uv.getX(b) - uv.getX(a)) * (uv.getY(c) - uv.getY(a)) - (uv.getX(c) - uv.getX(a)) * (uv.getY(b) - uv.getY(a)))
+      for (const [p, q] of [[1 / 3, 1 / 3], [0.6, 0.2], [0.2, 0.6], [0.2, 0.2]]) {
+        const at = (get) => Math.floor((get(a) * (1 - p - q) + get(b) * p + get(c) * q) * side)
+        const o = (at((v) => uv.getY(v)) * side + at((v) => uv.getX(v))) * 4
+        sum.add(px.setRGB(sheet[o] / 255, sheet[o + 1] / 255, sheet[o + 2] / 255, THREE.SRGBColorSpace).multiplyScalar(w))
+        area += w
+      }
+    }
+    const mesh = sum.multiplyScalar(1 / area), light = luminance(capMean(CAP_FOREST[[0, 1, 3, 2, 2][i]])), k = cards[i]
+    return Math.max(Math.abs(k.x * light - mesh.r), Math.abs(k.y * light - mesh.g), Math.abs(k.z * light - mesh.b)) / luminance(mesh)
+  })
+  check(worst.every((e) => e < 0.2), 'a cave card\'s cap averages the colour its mesh\'s cap wears', worst.map((e, i) => `${MUSHROOM_NAMES[i]} ${(100 * e).toFixed(0)}%`).join(', '))
+  check(cards.every((k) => k.w > 0.3 && k.w < 0.6), 'and starts where the cap does, above the stem', cards.map((k) => k.w.toFixed(2)).join(' '))
+}
 
 // The real room: every species in the one mesh and the one card, and what she holds after them in the mesh.
 {

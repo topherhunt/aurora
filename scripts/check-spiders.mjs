@@ -43,14 +43,14 @@
 import * as THREE from 'three'
 import fs from 'node:fs'
 import {
-  Spiders, SHIPPED_TIERS, MESH_TIER, LOD_TIERS, SIZE_M, GROUND_SCALE, CLIMB_M, GROUP, GROUND_ROAM_M, GROUND_FLEE_M, ROCK_MIN_SIZE, TRUNK_MIN_R, FLAT_NY, MAX, SINK, RESEAT_EVERY, WALL_M, FLEE_M, FLEE_TO_M, FLEE_HASTE, STALL_S, STRIDE, AMP_EASE_S, REAR_RAD, TINT_DARK, TINT_BROWN, TILE, HUNT,
+  Spiders, SHIPPED_TIERS, MESH_TIER, LOD_TIERS, MESH_RUNGS, CARD_RUNGS, rungReach, SIZE_M, GROUND_SCALE, CLIMB_M, GROUP, GROUND_ROAM_M, GROUND_FLEE_M, ROCK_MIN_SIZE, TRUNK_MIN_R, FLAT_NY, MAX, SINK, RESEAT_EVERY, WALL_M, FLEE_M, FLEE_TO_M, FLEE_HASTE, STALL_S, STRIDE, AMP_EASE_S, REAR_RAD, TINT_DARK, TINT_BROWN, TILE, HUNT,
 } from '../src/v2/render/spiders.js'
 import { TICK_S } from '../src/sim/score.js'
 import { WALK } from '../src/v2/walk.js'
 import { PERCH_STRIDE } from '../src/v2/render/rocks.js'
 import { TRUNK_STRIDE } from '../src/v2/render/trees.js'
 import { LitterCards } from '../src/v2/render/litter-cards.js'
-import { CRITTER_GLB, critterCardExtents, LOD_RUNGS, CARD_RUNGS, TIER_TINTS, lodReach } from '../src/v2/render/critters.js'
+import { CRITTER_GLB, critterCardExtents, TIER_TINTS } from '../src/v2/render/critters.js'
 import { taken } from '../src/v2/taken.js'
 import { TEX_PX_SMALL } from '../tools/creatures/creature-roster.mjs'
 import { webpSize } from '../tools/tripo-pack.mjs'
@@ -81,7 +81,7 @@ const windTo = (k, at, pred, cap = 4000) => {
   throw new Error('check-spiders: never got to the moment the gate wanted')
 }
 // Her head straight over a spider, inside its card rung by more than the ladder's hysteresis: simulated and drawn, too far to alarm it (ALERT_M is 1.2 m; the smallest spider's card rung starts at 1.8 m), and over its own tile, so the tiles walked from under her hold while it is watched.
-const nearTo = (c) => [c.x, c.y + lodReach(c.size, LOD_RUNGS) * 0.8, c.z]
+const nearTo = (c) => [c.x, c.y + rungReach(c.size, MESH_RUNGS) * 0.8, c.z]
 // Back over the middle of the wood, high enough that nobody is simulated: the tiles her last stand walked from under the wood come back, with their spiders placed afresh.
 const home = () => tick(spiders, 0, GROUND + 40, 0, 0)
 // The snow line is a hundred metres up, except where a test lowers it.
@@ -550,7 +550,7 @@ spiders.place(0, 0)
     const wrote = new Map()
     for (const c of alive()) {
       gaitWas.set(c, c.gait)
-      if (c.rung === LOD_RUNGS && c.cardOn) {
+      if (c.rung === MESH_RUNGS && c.cardOn) {
         cardWas.set(c, c.m.slice())
         wrote.set(c, { t: c.cardT, phrase: c.phrase, at: [0, 1, 2].map((a) => spiders.cards.mat[c.id * 16 + 12 + a]), v: [0, 1, 2].map((a) => D[c.id * 4 + a]) })
       }
@@ -566,12 +566,12 @@ spiders.place(0, 0)
       walk.worst = Math.max(walk.worst, Math.hypot(...now.map((x, a) => x - (w.at[a] + w.v[a] * (c.cardT - w.t)))))
     }
     for (const [c, m] of cardWas) {
-      if (c.rung !== LOD_RUNGS || !c.cardOn) { cardWas.delete(c); continue }
+      if (c.rung !== MESH_RUNGS || !c.cardOn) { cardWas.delete(c); continue }
       cardFrames++
       if (c.m.some((v, i) => v !== m[i])) cardMoved++
     }
     for (const c of alive()) {
-      if (c.rung >= LOD_RUNGS) continue
+      if (c.rung >= MESH_RUNGS) continue
       if (!(c.amp >= 0 && c.amp <= STRIDE.run / 2 + 1e-9)) legs.over++
       const middle = c.phrase !== null && c.elapsed > AMP_EASE_S && c.phrase.dur - c.elapsed > AMP_EASE_S
       if (middle) {
@@ -599,10 +599,10 @@ spiders.place(0, 0)
   check(alive().every((c) => Math.abs(Math.hypot(c.nx, c.ny, c.nz) - 1) < 1e-4 && Math.abs(c.tx * c.nx + c.ty * c.ny + c.tz * c.nz) < 1e-3 && Math.abs(Math.hypot(c.tx, c.ty, c.tz) - 1) < 1e-4), 'unit normal and unit tangent heading still, after the crawl')
   const rockOnTop = alive().filter((c) => c.host.kind === 'rock' && c.ny > FLAT_NY).length
   check(rockOnTop <= Math.ceil(alive().filter((c) => c.host.kind === 'rock').length * 0.2), 'the rock crawlers keep to the faces', `${rockOnTop} on top`)
-  // The ladder, by each spider's own size: the mesh to lodReach(size, 3), the card to lodReach(size, 4), nothing past; a rung is left a tenth past its edge.
+  // The ladder, by each spider's own size: the mesh to rungReach(size, 3), the card to rungReach(size, 4), nothing past; a rung is left a tenth past its edge.
   const dist = (c) => Math.hypot(c.x - HER[0], c.y - HER[1], c.z - HER[2])
-  const onRung = (c) => (c.rung === 0 || dist(c) >= lodReach(c.size, c.rung - 1) * 0.9 - 1e-9) && (c.rung === CARD_RUNGS || dist(c) <= lodReach(c.size, c.rung) * 1.1 + 1e-9)
-  const meshed = alive().filter((c) => c.rung < LOD_RUNGS), carded = alive().filter((c) => c.rung === LOD_RUNGS), culled = alive().filter((c) => c.rung === CARD_RUNGS)
+  const onRung = (c) => (c.rung === 0 || dist(c) >= rungReach(c.size, c.rung - 1) * 0.9 - 1e-9) && (c.rung === CARD_RUNGS || dist(c) <= rungReach(c.size, c.rung) * 1.1 + 1e-9)
+  const meshed = alive().filter((c) => c.rung < MESH_RUNGS), carded = alive().filter((c) => c.rung === MESH_RUNGS), culled = alive().filter((c) => c.rung === CARD_RUNGS)
   check(alive().every(onRung) && meshed.every((c) => c.lod === 0) && carded.every((c) => c.lod === LOD_TIERS), 'every spider is on the rung its size and distance earn: the mesh to 36 sizes, the card to 72, nothing past', alive().filter((c) => !onRung(c)).map((c) => `${c.size.toFixed(2)} m at ${dist(c).toFixed(1)} m on rung ${c.rung}`).join(', '))
   check(meshed.length > 0 && carded.length > 0 && culled.length > 0 && spiders.stats.meshes[0] === meshed.length && spiders.cardCount === carded.length && spiders.litterCards.stats.used === carded.length, 'from the middle of the wood some are meshes, some cards and some culled, each drawn once or not at all', `${meshed.length} meshes, ${carded.length} cards, ${culled.length} culled of ${alive().length}`)
   check(legs.walking > 0 && legs.sitting > 0 && legs.wrong === 0 && legs.over === 0, 'a spider in the middle of a scoot swings its legs half a stride, sitting not at all, and never more than half the run', `${legs.walking} walking and ${legs.sitting} sitting spider-frames, ${legs.wrong} wrong`)
@@ -610,7 +610,7 @@ spiders.place(0, 0)
   const perFrame = ms / 600
   check(perFrame < 3, `a frame of ${alive().length} spiders costs under 3 ms`, `${perFrame.toFixed(3)} ms, ${rocks.rays} rays`)
   // The card lies where its spider clings, sunk into the surface, its up along the normal. The card is its slot's own instance.
-  const c = [...spiders.tiles.values()].flatMap((t) => [...t.hosts.values()]).flatMap((h) => h.spiders).find((c) => c.rung === LOD_RUNGS)
+  const c = [...spiders.tiles.values()].flatMap((t) => [...t.hosts.values()]).flatMap((h) => h.spiders).find((c) => c.rung === MESH_RUNGS)
   const m = spiders.cards.getMatrixAt(c.id, new THREE.Matrix4())
   const p = new THREE.Vector3(), q = new THREE.Quaternion(), s = new THREE.Vector3()
   m.decompose(p, q, s)
@@ -795,7 +795,7 @@ spiders.place(0, 0)
     return -1
   }
   // Well inside its own top rung -- a spider is a hand's breadth across, so that is centimetres and not metres, which is inside FLEE_M and sets it running: on the move either way, so its legs swing for the matrix check and it is not reared up. Held a tenth of a second, which is ticks of the flight and not one part-tick frame, so the swing has eased up off nothing.
-  const close = lodReach(target.size, 0) / 2
+  const close = rungReach(target.size, 0) / 2
   const t1 = tiersAt(close, 6)
   const i1 = instanceOf(0, target)
   check(t1 === 0 && i1 >= 0 && spiders.meshes[0].count >= 1, `${close.toFixed(2)} m off, the spider is an instance of the mesh`, `tier ${t1}, instance ${i1}`)
@@ -824,18 +824,18 @@ spiders.place(0, 0)
     check(target.state === 'go' && speed > 0 && Math.abs(turned - (2 * Math.PI * speed * (1 / 60) * spiders.span) / (target.size * STRIDE[clip])) < 1e-9, 'a frame\'s scoot turns the phase by that step over the stride', `${turned.toFixed(4)} rad at ${speed.toFixed(4)} m/s`)
   }
   const simulated = () => alive().filter((c) => c.rung < CARD_RUNGS).length
-  check(alive().every((c) => (c.rung < LOD_RUNGS) === (c.lod === 0)) && drawn() === simulated() && spiders.stats.meshes[target.lod] >= 1, 'every spider on a mesh rung is a mesh and every one on the card rung a card, each drawn once, and the culled not at all', `tiers ${spiders.stats.meshes.join('/')}, ${spiders.cardCount} cards, ${simulated()} of ${alive().length} simulated`)
+  check(alive().every((c) => (c.rung < MESH_RUNGS) === (c.lod === 0)) && drawn() === simulated() && spiders.stats.meshes[target.lod] >= 1, 'every spider on a mesh rung is a mesh and every one on the card rung a card, each drawn once, and the culled not at all', `tiers ${spiders.stats.meshes.join('/')}, ${spiders.cardCount} cards, ${simulated()} of ${alive().length} simulated`)
   // The four mesh rungs are all the one mesh: on the second and at the end of the fourth alike.
-  const mid = lodReach(target.size, 1) * Math.SQRT2, last = lodReach(target.size, LOD_RUNGS - 1) * 0.95
+  const mid = rungReach(target.size, 1) * Math.SQRT2, last = rungReach(target.size, MESH_RUNGS - 1) * 0.95
   const tMid = tiersAt(mid), rMid = target.rung, iMid = instanceOf(0, target)
   check(tMid === 0 && rMid === 2 && iMid >= 0, `at ${mid.toFixed(2)} m, on the second rung, it is the one mesh`, `tier ${tMid}, rung ${rMid} for a ${target.size.toFixed(2)} m spider`)
   const tLast = tiersAt(last)
-  check(tLast === 0 && target.rung === LOD_RUNGS - 1 && instanceOf(0, target) >= 0, `and at ${last.toFixed(2)} m, on the fourth, still`, `tier ${tLast}, rung ${target.rung}`)
+  check(tLast === 0 && target.rung === MESH_RUNGS - 1 && instanceOf(0, target) >= 0, `and at ${last.toFixed(2)} m, on the fourth, still`, `tier ${tLast}, rung ${target.rung}`)
   // Stepping past the mesh rungs: the next frame it is a card, and NOTHING is drawn twice. Past the card rung it is gone, and frozen.
-  const cardAt = lodReach(target.size, LOD_RUNGS - 1) * 1.15
+  const cardAt = rungReach(target.size, MESH_RUNGS - 1) * 1.15
   const tCard = tiersAt(cardAt, 1)
-  check(tCard === LOD_TIERS && target.rung === LOD_RUNGS && instanceOf(0, target) < 0 && drawn() === simulated(), `at ${cardAt.toFixed(2)} m, past the fourth rung by more than its hysteresis, it is a card the next frame, a mesh or a card and never both`, `tiers ${spiders.stats.meshes.join('/')}, ${spiders.cardCount} cards, ${simulated()} simulated`)
-  const cullAt = lodReach(target.size, LOD_RUNGS) * 1.15
+  check(tCard === LOD_TIERS && target.rung === MESH_RUNGS && instanceOf(0, target) < 0 && drawn() === simulated(), `at ${cardAt.toFixed(2)} m, past the fourth rung by more than its hysteresis, it is a card the next frame, a mesh or a card and never both`, `tiers ${spiders.stats.meshes.join('/')}, ${spiders.cardCount} cards, ${simulated()} simulated`)
+  const cullAt = rungReach(target.size, MESH_RUNGS) * 1.15
   const wasAt = [target.x, target.y, target.z]
   for (let f = 0; f < 2; f++) tick(spiders, target.x, target.y + cullAt, target.z, 1 / 60)
   check(target.rung === CARD_RUNGS && target.x === wasAt[0] && target.y === wasAt[1] && target.z === wasAt[2] && drawn() === simulated() && instanceOf(0, target) < 0, `at ${cullAt.toFixed(2)} m, past the card rung, it is neither drawn nor simulated`, `rung ${target.rung}, ${drawn()} drawn of ${alive().length}`)

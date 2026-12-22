@@ -10,7 +10,7 @@ import { paintEyes } from './lithian-eyes.mjs'
 import { shipSkinned } from './ship-skinned.mjs'
 
 export function shipLithian() {
-  shipSkinned('lithian', { plan: 'lithian', gaits: ['stomp'], key: 'lithian', generator: 'tools/creatures/ship-lithian.mjs', fractions: [] })
+  shipSkinned('lithian', { plan: 'lithian', gaits: ['stomp'], key: 'lithian', generator: 'tools/creatures/ship-lithian.mjs' })
   const at = (f) => fileURLToPath(new URL(`../../public/creatures/${f}`, import.meta.url))
   console.log(`lithian.webp: eyes painted over ${paintEyes(at('lithian.glb'), at('lithian.webp'))} texels`)
 }

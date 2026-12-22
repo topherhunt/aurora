@@ -265,7 +265,7 @@ check(slept.state === 'rest' && slept.clip === `rest-${slept.rest}`, 'into its o
 // Bodies: the nearest MAX_DRAWN drawn, each told to the ear as it stomps; one far off is not. Asleep it wears its room's stone, waking its own skin comes through, up its own material alone.
 {
   const played = []
-  const puppet = (_, i) => ({ baked: true, mats: lith.puppetMats[i], group: new THREE.Group(), mixer: { timeScale: 1 }, tint: new THREE.Color(), to: -1, show(to) { this.to = to }, step() {}, get done() { return this.to === -1 }, play(clip) { played.push(clip) }, release() {} })
+  const puppet = (_, i) => ({ baked: true, mats: lith.puppetMats[i], group: new THREE.Group(), mixer: { timeScale: 1 }, tint: new THREE.Color(), farTint: new THREE.Color(1, 1, 1), to: -1, show(to) { this.to = to }, step() {}, get done() { return this.to === -1 }, play(clip) { played.push(clip) }, release() {} })
   lith.asset = { span: 1.317 }
   lith.freePuppets = Array.from({ length: MAX_DRAWN }, puppet)
   for (const [i, p] of lith.freePuppets.entries()) lith.ownMats.set(p, lith.puppetMats[i])

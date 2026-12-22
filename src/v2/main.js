@@ -35,7 +35,7 @@ import { cardStats, loadBakedCards, packCards, recordCards } from '../props/card
 import { lazyLoad, openLoads } from './lazy-load.js'
 import { PerfTrace, lookAngles, postTrace, r2 } from './perf-trace.js'
 import { SUITE, TREE_SUITE, WATER_SUITE, MARIONETTE_SUITE } from './perf-suite.js'
-import { MarionetteTrial } from './render/marionette-trial.js'
+import { MarionetteTrial, ROSTER } from './render/marionette-trial.js'
 import { Marionettes, marionetteId } from './render/marionettes.js'
 import { Census } from './perf-census.js'
 import { DrawAudit } from './perf-audit.js'
@@ -91,7 +91,7 @@ import { Grasshoppers } from './render/grasshoppers.js'
 import { Fireflies } from './render/fireflies.js'
 import { Spiders, shippedSpider } from './render/spiders.js'
 import { TINT as CAVE_SPIDER_TINT, TAKEN as CAVE_SPIDER_TAKEN } from './render/cave-spiders.js'
-import { Wildlife, CAVE_LEAD, FAR_BODIES, SPECIES as WILD_SPECIES } from './render/wildlife.js'
+import { Wildlife, CAVE_LEAD } from './render/wildlife.js'
 import { Snowmen } from './render/snowmen.js'
 import { Skeletons, placeKey } from './render/skeletons.js'
 import { Wisps } from './render/wisps.js'
@@ -165,7 +165,9 @@ import { Stools } from './render/stools.js'
 import { Shell } from './render/shell.js'
 import { rollVillage, buildVillage, gardenSpots, plotsOccupy, roofFerns, villageBiome, weedGardens, WOOD } from './rooms/village.js'
 import { keyHash } from '../sim/score.js'
-import { loadCritterGlb, setTierTint } from './render/critters.js'
+import { CRITTER_GLB, loadCritterGlb, setTierTint } from './render/critters.js'
+import { setFarPool } from './render/far-bodies.js'
+import { BARE_MARIONETTE } from './render/striders.js'
 import { eyeLift } from './render/tile-pool.js'
 import { Litter } from './render/litter.js'
 import { buildTextureArray, loadImageLayers } from '../textures.js'
@@ -4974,8 +4976,9 @@ function cycleTreeLook() {
   if (!perfTrace.running) setTreeNew(!questToggles.treeNew)
 }
 const patchMarionettes = (m) => lighting.patch(m, { mode: 'vertex', cacheKey: 'v2-marionette', torchFlat: true })
-// The far wildlife of whichever room she is in, one draw (render/marionettes.js); stepAnimals opens and closes its frame.
-const marionettes = new Marionettes({ max: FAR_BODIES, ids: WILD_SPECIES.map((sp) => marionetteId(sp.glb)) })
+// Every far creature of whichever room she is in, one draw (render/marionettes.js): the wildlife's put by stepAnimals, the rest by the puppets' flush (render/far-bodies.js).
+const marionettes = new Marionettes({ max: 1024, ids: [...ROSTER.filter((s) => s.url !== CRITTER_GLB.spider).map((s) => marionetteId(s.url)), BARE_MARIONETTE] })
+setFarPool(marionettes)
 patchMarionettes(marionettes.mesh.material)
 scene.add(marionettes.mesh)
 worldProbe.exclude(marionettes.mesh)
@@ -6306,9 +6309,9 @@ function closeCave() {
   cave = null
 }
 
-/** Fills `keep` with the scene children that draw under any roof: her rig, hands, held things, peers, effects, the lights, the quest and dialog panels, the drop dials, and the baked bodies' batches (bakedRoot), which draw the residents and skip any body whose own group is hidden. */
+/** Fills `keep` with the scene children that draw under any roof: her rig, hands, held things, peers, effects, the lights, the quest and dialog panels, the drop dials, and the baked bodies' batches (bakedRoot) and marionettes, which draw the residents and skip any body whose own group is hidden. */
 function keepUnderRoof(keep) {
-  keep.add(rig).add(heldLayer).add(flamePool.mesh).add(bakedRoot).add(hands.batch).add(mushrooms.pool.group).add(peerAvatars.group).add(flares.mesh).add(sparks.mesh).add(visions.mesh).add(shotFlash.mesh).add(sun).add(sun.target).add(hemi)
+  keep.add(rig).add(heldLayer).add(flamePool.mesh).add(bakedRoot).add(marionettes.mesh).add(hands.batch).add(mushrooms.pool.group).add(peerAvatars.group).add(flares.mesh).add(sparks.mesh).add(visions.mesh).add(shotFlash.mesh).add(sun).add(sun.target).add(hemi)
   for (const d of [wildfire.flames, wildfire.torches]) if (d.group) keep.add(d.group)
   if (questPanelGroup !== null) keep.add(questPanelGroup)
   if (conversations !== null) keep.add(conversations.panel.group)
@@ -7032,7 +7035,7 @@ async function buildRoom(room, at) {
   if (towns) {
     walk.addStone(towns)
     const journeys = roadPlan ? new Journeys(townPlan.towns, roadPlan, { seed, bodies: TOWNSFOLK.bodies }) : null
-    townsfolk = new Townsfolk(scene, { towns: townPlan.towns, walk, field: height, bank: rocks.bank, textures: propTextures, cards: litterCards, seed, journeys, patch: (m, cacheKey) => lighting.patch(m, { mode: 'vertex', cacheKey }), bond: striderBond, tamed: (k) => (wildStriders ? wildStriders.isTamed(k) : striderBond.trusted.has(k)), tell: (k, pose) => { if (wildStriders) wildStriders.tellTamed(k, pose) }, eat: (lure) => hands.eatLure(lure, 'strider'), feed: (lure) => hands.eatLure(lure, 'townsfolk'), harm, hourAt: (s) => clock.hourAt(s) })
+    townsfolk = new Townsfolk(scene, { towns: townPlan.towns, walk, field: height, bank: rocks.bank, textures: propTextures, seed, journeys, patch: (m, cacheKey) => lighting.patch(m, { mode: 'vertex', cacheKey }), bond: striderBond, tamed: (k) => (wildStriders ? wildStriders.isTamed(k) : striderBond.trusted.has(k)), tell: (k, pose) => { if (wildStriders) wildStriders.tellTamed(k, pose) }, eat: (lure) => hands.eatLure(lure, 'strider'), feed: (lure) => hands.eatLure(lure, 'townsfolk'), harm, hourAt: (s) => clock.hourAt(s) })
     for (const m of townsfolk.materials) lighting.patch(m, { mode: 'vertex', cacheKey: 'v2-townsfolk' })
     if (townsfolk.striders) for (const m of townsfolk.striders.materials) lighting.patch(m, { mode: 'vertex', cacheKey: 'v2-striders' })
     walk.addStone(townsfolk)
@@ -7040,7 +7043,6 @@ async function buildRoom(room, at) {
     window.v2townsfolk = townsfolk // console: `v2townsfolk.stats`
     sheets = new Sheets(scene)
     for (const m of sheets.materials) lighting.patch(m, { mode: 'vertex', cacheKey: 'v2-sheets' })
-    townsfolk.ready.then(() => { if (build === roomBuild) townsfolk.bakeCards(renderer) })
     townHearths = townsfolk.hearths
   }
   if (bridges) walk.addStone(bridges)
@@ -7381,12 +7383,11 @@ async function buildRoom(room, at) {
   window.v2wildlife = wildlife
   bodyPush.soft.push(wildlife)
   if (!room.village) {
-    wildStriders = new WildStriders(scene, { walk, cards: litterCards, avoid: wildAvoid, crowd: townsfolk ? townsfolk.crowd : null, harm, eat: (lure) => hands.eatLure(lure, 'strider'), bond: striderBond, returned: (key) => townsfolk.unlend(key), lend: (key) => townsfolk.lendKey(key) })
+    wildStriders = new WildStriders(scene, { walk, avoid: wildAvoid, crowd: townsfolk ? townsfolk.crowd : null, harm, eat: (lure) => hands.eatLure(lure, 'strider'), bond: striderBond, returned: (key) => townsfolk.unlend(key), lend: (key) => townsfolk.lendKey(key) })
     wildStriders.her = her
     for (const m of wildStriders.materials) lighting.patch(m, { mode: 'vertex', cacheKey: 'v2-striders' })
     walk.addBody(wildStriders)
     window.v2wildStriders = wildStriders // console: `v2wildStriders.stats`
-    wildStriders.ready.then(() => { if (build === roomBuild) wildStriders.bakeCards(renderer) })
   }
   // The room's creatures over the relay (creature-net.js): a lured animal's
   // anchors out, everyone else's in, routed to its layer by the key's first word.
@@ -7425,11 +7426,10 @@ async function buildRoom(room, at) {
   window.v2snowmen = snowmen
   // The bone drakes asleep on half the dry skeleton sites (render/bone-drakes.js).
   drakeWorld = drakeOverworld(bones, height, waterSurfaces, walk)
-  boneDrakes = new BoneDrakes(scene, { world: drakeWorld, cards: litterCards, loot })
+  boneDrakes = new BoneDrakes(scene, { world: drakeWorld, loot })
   walk.addBody(boneDrakes.bodiesOf(drakeWorld))
   for (const m of boneDrakes.materials) lighting.patch(m, { mode: 'vertex', cacheKey: 'v2-bone-drakes' })
   creatureNet.add(boneDrakes, ['bd'])
-  boneDrakes.ready.then(() => { if (build === roomBuild) boneDrakes.bakeCards(renderer) })
   window.v2boneDrakes = boneDrakes
 
   // Her hands (hands.js): what a controller takes from the beds, the ground
@@ -8599,8 +8599,8 @@ function traceLayers() {
   const scatter = (key, on, s) => { if (on) out[key] = { n: s.placed - s.rimHidden, tris: s.tris } }
   const rungs = (key, layer) => {
     if (!animalOn(key) || layer === null || !layer.loaded) return
-    out[key] = { n: layer.stats.cards, tris: 0, cards: layer.stats.cards }
-    for (const l of layer.stats.lod) { out[key].n += l.n; out[key].tris += l.tris }
+    const { cards, meshes } = layer.stats
+    out[key] = { n: cards + meshes.n, tris: meshes.tris, cards }
   }
   if (questToggles.terrain && terrain !== null) out.terrain = { n: terrain.stats.rendered, tris: terrain.stats.drawnTris, resident: terrain.stats.slots, queued: terrain.stats.queued }
   if (trees !== null) scatter('trees', questToggles.trees, trees.stats)
@@ -10374,7 +10374,7 @@ function stepOverworld(dt, now) {
     for (const f of dragons.slain()) dropGems(f)
   })
   // After the dragons, whose kills are wildlife too.
-  marionettes.end()
+  if (wildlife) marionettes.mark(wildlife.batch)
   spikes.lap('animals')
 }
 

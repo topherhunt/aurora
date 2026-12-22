@@ -105,7 +105,7 @@
 //
 // EVERY RESIDENT DRAGON IS STEPPED, in or out of sight. What the ladder gates
 // is the DRAWING: every one drawn is a baked puppet, its pools one draw a tier
-// for all of them, the near mesh to STEPS[0] and then the far one out past
+// for all of them, the mesh and then its marionette (far-bodies.js) out past
 // the roosts' own reach, so a dragon on the skyline flaps, banks and lands.
 // ---------------------------------------------------------------------------
 
@@ -115,7 +115,7 @@ import { clamp, lerp, mulberry32, smoothstep } from '../../sim/mathx.js'
 import {
   CATCH_UP_TICKS, CHAPTER_S, EASE_S, TICK_S, Score, chapterOf, easeWeight, hash32, keyHash, phraseRand, stepTo, swing, tickAfter, tickOf,
 } from '../../sim/score.js'
-import { CRITTER_GLB, LOD_DEG, critterTexels, distAt, ladderTier, tileSeed } from './critters.js'
+import { CRITTER_GLB, FAR, LOD_RUNGS, critterTexels, critterTier, cullRange, tileSeed } from './critters.js'
 import { Puppet, loadSkinnedAsset, makePuppetMaterials, makeSettledMaterial } from './puppet.js'
 import { makePuppet, setHued, solverStub } from './baked-puppet.js'
 import { TailLag } from './tail-lag.js'
@@ -139,9 +139,8 @@ const STANDING = { f: 0.1, s: 0, half: 0.1, r: 0.08, cross: false }
 
 // Dragons at once, each with a puppet: any resident one may be in view.
 export const MAX = 24
-// The ladder (critters.js ladderTier) by the flying wingspan: the near mesh to about 135 m, the far one past the roosts' RADIUS_M, where the site goes first.
-export const RUNGS = 2
-export const STEPS = [2, 20]
+// How far one is drawn (critters.js cullRange) by its flying wingspan: past the roosts' RADIUS_M, where the site goes first.
+export const REACH = 20
 // How far either side of the shipped size a dragon rolls.
 export const SIZE_VARY = 0.15
 // How bright the dark map is drawn, and how much brighter still the guard.
@@ -337,7 +336,7 @@ const UP = new THREE.Vector3(0, 1, 0)
 
 /** The shipped dragon GLB (tools/creatures/ship-dragon.mjs), its `dragon` extras spread over the asset: sizeM, span, width, height, gait. */
 export async function loadDragonGlb(url) {
-  const asset = await loadSkinnedAsset(url, { tiers: RUNGS, clips: CLIPS, extras: 'dragon' })
+  const asset = await loadSkinnedAsset(url, { clips: CLIPS, extras: 'dragon' })
   if (!(asset.extras.span > 0) || !(asset.extras.sizeM > 0)) throw new Error(`${url}: no turned span or sizeM in its extras -- re-ship it`)
   return { ...asset, ...asset.extras }
 }
@@ -506,8 +505,8 @@ export class Dragons {
         clip: 'idle', t: 0, rate: 1, slow: 1, beats: 0, cue: 0, left: 0, cycle: 0, roarCue: 0, thudCue: 0, growlCue: 0, flameCue: 0, breath: null, floor: 0, sink: 0,
         // The world time it fell at 0 hp, or null.
         fell: null,
-        // `reach`: metres to the ladder's first unit (critters.js distAt).
-        size: 1, k: 1, reach: 1, lod: RUNGS, puppet: null,
+        // `span`: its flying wingspan, the size its rung goes by.
+        size: 1, k: 1, span: 1, lod: LOD_RUNGS, puppet: null,
       })
     }
     this.free = this.slots.slice()
@@ -626,10 +625,10 @@ export class Dragons {
     d.tint.setScalar(guard ? BRIGHT * GUARD_BRIGHT : BRIGHT)
     d.size = this.asset.sizeM * born.scale
     d.k = d.size / this.asset.span
-    d.reach = distAt(d.size * this.bulk, LOD_DEG)
+    d.span = d.size * this.bulk
     d.home = born.home
     d.phase = born.phase
-    d.lod = RUNGS
+    d.lod = LOD_RUNGS
     d.puppet = null
     d.fell = null
     d.breath = null
@@ -1998,12 +1997,12 @@ export class Dragons {
     this.replayed += stepTo(d.rec, now, (k) => this._step(d, k))
     if (d.rec.tick < tickOf(now)) this.behind++
     const dist = Math.sqrt((d.x - hx) ** 2 + (d.y - hy) ** 2 + (d.z - hz) ** 2)
-    const tier = ladderTier(d.reach, STEPS, RUNGS, dist, d.lod)
+    const tier = critterTier(d.span, dist, d.lod, cullRange(d.span, REACH))
     d.lod = tier
     this._pose(d)
-    if (d.cargo) this._carry(d, hx, hy, hz, dt, tier < RUNGS)
+    if (d.cargo) this._carry(d, hx, hy, hz, dt, tier < LOD_RUNGS)
 
-    if (tier === RUNGS) {
+    if (tier === LOD_RUNGS) {
       if (!d.puppet) return
       d.puppet.show(-1)
       d.puppet.step(dt)
@@ -2082,16 +2081,16 @@ export class Dragons {
   }
 
   get stats() {
-    const lod = Array.from({ length: RUNGS }, () => ({ n: 0, tris: 0 }))
+    const meshes = { n: 0, tris: 0 }
     const states = {}
+    let cards = 0
     for (const d of this.byKey.values()) {
       states[d.state] = (states[d.state] ?? 0) + 1
-      if (d.lod >= RUNGS) continue
-      lod[d.lod].n++
-      lod[d.lod].tris += this.asset.tiers[d.lod].index.count / 3
+      if (d.lod === FAR) cards++
+      else if (d.lod === 0) { meshes.n++; meshes.tris += this.asset.tiers[0].index.count / 3 }
     }
     return {
-      alive: this.byKey.size, puppets: this.puppets.length - this.freePuppets.length, lod, states,
+      alive: this.byKey.size, puppets: this.puppets.length - this.freePuppets.length, meshes, cards, states,
       carrying: Array.from(this.byKey.values()).filter((d) => d.cargo).length,
       live: Array.from(this.byKey.values()).filter((d) => d.live).length,
       overflow: this.overflow, starved: this.starved, replayed: this.replayed, behind: this.behind,

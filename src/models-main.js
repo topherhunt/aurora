@@ -344,18 +344,16 @@ async function cardBody(m) {
   }
 }
 
-// --- the far marionette: the game's own pool, holding one body -----------------------------------------------
+// --- the far marionette: the game's own pool, holding one body in its `coat()` (Marionettes.put's `skin`) -----------------------------------------------
 
-const REST_S = 1 // a clip that plays once holds its end this long before it goes again
-
-function marionetteBody(file, clip, frame) {
+function marionetteBody(file, clip, frame, coat) {
   const pool = new Marionettes({ max: 1 }), kind = pool.add(file), at = new THREE.Matrix4()
   pool.finish()
   return {
     root: new THREE.Group().add(pool.mesh), frame,
     tick(t) {
       pool.begin()
-      pool.put(kind, clip.name, at, clip.loops ? t : t % (clip.seconds + REST_S))
+      pool.put(kind, clip.name, at, t % clip.seconds, 1, undefined, coat())
       pool.end()
     },
     dispose() { pool.dispose() },
@@ -637,7 +635,7 @@ async function openDetail(id, pool, sameModel = false) {
     const [file, gltf] = await Promise.all([loadMarionette(m.id), loadGlb(m.glb, m.layers)])
     if (token !== openToken) return
     stats.textContent = `far marionette: ${file.head.rows * 2} triangles, ${file.head.pictures} pictures of 32×32, ${kb(m.marionette)}. Every creature's marionette shares one draw; zoom out to see it as the game shows it.`
-    for (const clip of file.head.clips) show(marionetteBody(file, clip, tierFrame(gltf, 'LOD0')), clip.name).cell.dataset.clip = clip.name
+    for (const clip of file.head.clips) show(marionetteBody(file, clip, tierFrame(gltf, 'LOD0'), () => (m.skins ? skinOf(m) + 1 : 0)), clip.name).cell.dataset.clip = clip.name
   } else {
     const t = tiers.find((x) => x.key === mode)
     const gltf = await loadGlb(t.url, m.layers)

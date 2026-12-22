@@ -6,17 +6,18 @@
 import THREE from '../../src/three-instance.js'
 import { Studio, cut, pack } from '../../src/v2/render/marionette-cut.js'
 import { loadSkinnedAsset } from '../../src/v2/render/puppet.js'
-import { SPECIES } from './species.mjs'
+import { loadStrip } from '../../src/v2/render/skins.js'
+import { SKIN_PX, SPECIES } from './species.mjs'
 
 const renderer = new THREE.WebGLRenderer()
 const QUALITY = 0.92
 
 window.bake = async (id, skin) => {
-  const { url, extras, clips } = SPECIES.find((s) => s.id === id)
-  const asset = await loadSkinnedAsset(`/${url}`, { clips: clips.map((c) => c.name), extras })
+  const { url, extras, coats, strip, body } = SPECIES.find((s) => s.id === id)
+  const asset = body(await loadSkinnedAsset(`/${url}`, { extras }))
   const studio = new Studio(renderer)
-  studio.wear(asset.map)
-  const made = cut(asset, clips, studio)
+  studio.wear([asset.map, ...(strip ? (await loadStrip(`/${strip}`, SKIN_PX, coats)).maps : [])])
+  const made = cut(asset, studio)
   const sheet = studio.sheet(), canvas = new OffscreenCanvas(sheet.width, sheet.height)
   canvas.getContext('2d').putImageData(sheet, 0, 0)
   const webp = new Uint8Array(await (await canvas.convertToBlob({ type: 'image/webp', quality: QUALITY })).arrayBuffer())
@@ -24,6 +25,6 @@ window.bake = async (id, skin) => {
   const bytes = pack(made, skin, webp)
   let s = ''
   for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
-  return { b64: btoa(s), rows: made.head.rows, pictures: made.head.pictures, poses: made.poses.byteLength, webp: webp.length }
+  return { b64: btoa(s), rows: made.head.rows, pictures: made.head.pictures, skins: made.head.skins, clips: made.head.clips.length, poses: made.poses.byteLength, webp: webp.length }
 }
 </script>

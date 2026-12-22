@@ -2,6 +2,7 @@
 //
 // A creature is up to QUADS loose quads, one or two a body part, each hung on the bones it belongs to and wearing a small picture of that part. A species is rows of a table texture; its clips are a baked pose texture; its pictures are tiles of one array texture. The vertex shader does the rest, so a body costs the CPU one matrix and one clip position a frame. Species come ready cut from public/creatures/marionettes/ (marionette-cut.js, tools/marionettes/bake.mjs).
 import THREE from '../../three-instance.js'
+import { CARD_TIER, HUE_FRAGMENT, tierTintSplice } from './critters.js'
 import { HEAD_EYE_DECL, HEAD_EYE_GLSL, bindHeadEye } from '../../head-eye.js'
 
 export const QUADS = 32 // in the shared mesh; a species' unused ones collapse
@@ -16,6 +17,7 @@ const SHEET = 256 // px square, one array layer
 export const ACROSS = SHEET / TILE
 const PER_SHEET = ACROSS * ACROSS
 const POSE_W = 1024
+const WHITE = new THREE.Color(1, 1, 1)
 
 // ---- a species' file ------------------------------------------------------------------------------
 
@@ -56,9 +58,9 @@ const VERT = /* glsl */ `
   uniform highp sampler2D uPose;
   uniform highp sampler2D uTable;
   attribute vec4 aInstA;
-  attribute vec3 aKind; // which species, signed dissolve, shade
+  attribute vec4 aKind; // which species, signed dissolve, its coat's first picture past the plain one's, radians of hue
   varying vec2 vMUv;
-  flat varying vec3 vMLayer; // and the dissolve and shade
+  flat varying vec3 vMLayer; // and the dissolve and hue
   ${HEAD_EYE_DECL}
   vec4 mTexel( float i ) { int n = int( i + 0.5 ); return texelFetch( uPose, ivec2( n % ${POSE_W}, n / ${POSE_W} ), 0 ); }
   vec3 mRot( vec4 q, vec3 v ) { vec3 t = 2.0 * cross( q.xyz, v ); return v + q.w * t + cross( q.xyz, t ); }
@@ -75,7 +77,7 @@ const VERT = /* glsl */ `
 const BODY = /* glsl */ `
   vec3 mFront = vec3( 0.0 );
   vec3 mP = vec3( 0.0 ), flatN = vec3( 0.0 );
-  vMUv = vec2( 0.0 ); vMLayer = vec3( 0.0, aKind.yz );
+  vMUv = vec2( 0.0 ); vMLayer = vec3( 0.0, aKind.y, aKind.w );
   vec4 m0 = mRow( 0 ), m1 = mRow( 1 ), m2 = mRow( 2 ), m7 = mRow( 7 );
   vec2 c = position.xy; // 0..1 across and along
   vec2 at01 = c; // where in the picture
@@ -139,7 +141,7 @@ const BODY = /* glsl */ `
     objectNormal = normalize( normalize( eye - mid ) * 0.55 + ( mP - mid ) / vec3( m7.w, tall, m7.w ) * vec3( 1.6, 1.0, 1.6 ) + vec3( 0.0, 0.25, 0.0 ) + flatN * 0.7 );
     mFront = mP + normalize( eye - mP ) * m7.z;
     vec2 sz = vec2( r.w - r.z, r.y - r.x );
-    float pic = floor( m7.x ) + view, cell = mod( pic, ${PER_SHEET}.0 );
+    float pic = floor( m7.x ) + aKind.z + view, cell = mod( pic, ${PER_SHEET}.0 );
     vec2 inTile = 0.5 + ( at01 - 0.5 ) * sz / max( sz.x, sz.y ) * ${((TILE - 2 * GUTTER) / TILE).toFixed(6)};
     vMUv = ( vec2( mod( cell, ${ACROSS}.0 ), floor( cell / ${ACROSS}.0 ) ) + inTile ) / ${ACROSS}.0;
     vMLayer.x = floor( pic / ${PER_SHEET}.0 );
@@ -158,7 +160,7 @@ const FRAG_COMMON = /* glsl */ `
     vec2 dx = dFdx( vMUv ) * ${SHEET}.0, dy = dFdy( vMUv ) * ${SHEET}.0;
     float lod = 0.5 * log2( max( max( dot( dx, dx ), dot( dy, dy ) ), 1e-8 ) );
     vec4 pic = textureLod( uPics, vec3( vMUv, vMLayer.x ), clamp( lod, 0.0, ${MAX_LOD}.0 ) );
-    return vec4( pic.rgb * vMLayer.z, pic.a );
+    return pic;
   }
 `
 
@@ -178,7 +180,8 @@ export class Marionettes {
     this.loading = null
     this.kinds = new Map() // by id
     this.files = []
-    this.texels = this.pictures = this.n = 0
+    this.texels = this.pictures = this.n = this.direct = 0
+    this.owner = null
     this.uniforms = { uPose: { value: null }, uTable: { value: null }, uPics: { value: null } }
     const g = new THREE.BufferGeometry(), pos = [], ix = []
     for (let q = 0; q < QUADS; q++) { pos.push(0, 0, q, 1, 0, q, 1, 1, q, 0, 1, q); const b = q * 4; ix.push(b, b + 1, b + 2, b, b + 2, b + 3) }
@@ -186,7 +189,7 @@ export class Marionettes {
     g.setAttribute('normal', new THREE.Float32BufferAttribute(pos.map((_, i) => (i % 3 === 1 ? 1 : 0)), 3))
     g.setIndex(ix)
     this.a = new THREE.InstancedBufferAttribute(new Float32Array(max * 4), 4).setUsage(THREE.DynamicDrawUsage)
-    this.k = new THREE.InstancedBufferAttribute(new Float32Array(max * 3), 3).setUsage(THREE.DynamicDrawUsage)
+    this.k = new THREE.InstancedBufferAttribute(new Float32Array(max * 4), 4).setUsage(THREE.DynamicDrawUsage)
     g.setAttribute('aInstA', this.a)
     g.setAttribute('aKind', this.k)
     const material = new THREE.MeshLambertMaterial({ alphaTest: 0.42, side: THREE.DoubleSide })
@@ -198,13 +201,15 @@ export class Marionettes {
         .replace('#include <project_vertex>', '#include <project_vertex>\nvec4 mF = projectionMatrix * modelViewMatrix * instanceMatrix * vec4( mFront, 1.0 );\ngl_Position.z = mF.z / mF.w * gl_Position.w;')
       s.fragmentShader = s.fragmentShader
         .replace('#include <common>', `#include <common>\n${FRAG_COMMON}`)
-        .replace('#include <map_fragment>', 'diffuseColor *= mPicture();')
+        .replace('#include <map_fragment>', `diffuseColor *= mPicture();\nif ( vMLayer.z != 0.0 ) { float vHue = vMLayer.z; ${HUE_FRAGMENT} }`)
         .replace('#include <normal_fragment_begin>', 'vec3 normal = normalize( vNormal );\nvec3 nonPerturbedNormal = normal;')
+      tierTintSplice(s, CARD_TIER)
     }
     material.customProgramCacheKey = () => 'marionette'
     this.mesh = new THREE.InstancedMesh(g, material, max)
     this.mesh.name = 'marionettes'
     this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
+    this.mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(max * 3), 3).setUsage(THREE.DynamicDrawUsage)
     // One mesh for bodies all round her: whoever calls `put` culls.
     this.mesh.frustumCulled = false
     this.mesh.count = 0
@@ -225,14 +230,17 @@ export class Marionettes {
     if (this.kinds.has(file.id)) throw new Error(`marionettes: "${file.id}" added twice`)
     const { head } = file
     if (head.rows > QUADS) throw new Error(`marionettes: "${file.id}" has ${head.rows} quads, the shared mesh ${QUADS}`)
-    const clips = new Map(head.clips.map((c) => [c.name, { start: this.texels + c.start, frames: c.frames, fps: (c.loops ? c.frames : c.frames - 1) / c.seconds, seconds: c.seconds, loops: c.loops }]))
-    const kind = { id: file.id, index: this.files.length, rows: head.rows, joints: head.joints, clips }
+    const clips = new Map(head.clips.map((c) => [c.name, { start: this.texels + c.start, frames: c.frames, fps: (c.frames - 1) / c.seconds, seconds: c.seconds }]))
+    const kind = { id: file.id, index: this.files.length, rows: head.rows, joints: head.joints, skins: head.skins, skinPictures: head.pictures / head.skins, clips }
     this.kinds.set(file.id, kind)
     this.files.push({ file, texel: this.texels, picture: this.pictures })
     this.texels += head.texels
     this.pictures += Math.ceil(head.pictures / ACROSS) * ACROSS // whole rows of tiles, so its sheet copies in one piece
     return kind
   }
+
+  /** True once `put` may be called. */
+  get ready() { return this.files === null }
 
   kind(id) {
     const k = this.kinds.get(id)
@@ -265,24 +273,34 @@ export class Marionettes {
     this.files = null
   }
 
-  begin() { this.n = 0 }
+  begin() { this.n = this.direct = 0 }
 
-  /** Body of `kind` at `matrix`, `seconds` into its clip `name`; one that plays once holds its last frame. `fade` under 1 dissolves it (its sign picks the side of the noise it keeps), `shade` darkens it. */
-  put(kind, name, matrix, seconds, fade = 1, shade = 1) {
+  /** Body of `kind` at `matrix`, `seconds` into its clip `name`, from 0 to its length: a looping one's caller wraps it. `fade` under 1 dissolves it (its sign picks the side of the noise it keeps); `color` multiplies its pictures; `skin` is the coat, 0 its own; `hue` turns them, radians. */
+  put(kind, name, matrix, seconds, fade = 1, color = WHITE, skin = 0, hue = 0) {
     const i = this.n++
     if (i >= this.max) throw new Error('marionettes: the pool is full')
     const c = kind.clips.get(name)
     if (!c) throw new Error(`marionettes: "${kind.id}" has no clip "${name}"`)
+    if (!(skin >= 0 && skin < kind.skins)) throw new Error(`marionettes: "${kind.id}" has ${kind.skins} coats, no number ${skin}`)
     this.mesh.setMatrixAt(i, matrix)
-    const at = seconds * c.fps
-    this.a.setXYZW(i, c.start, c.frames, c.loops ? THREE.MathUtils.euclideanModulo(at, c.frames) : THREE.MathUtils.clamp(at, 0, c.frames - 1), kind.joints)
-    this.k.setXYZ(i, kind.index, fade, shade)
+    color.toArray(this.mesh.instanceColor.array, i * 3)
+    this.a.setXYZW(i, c.start, c.frames, THREE.MathUtils.clamp(seconds * c.fps, 0, c.frames - 1), kind.joints)
+    this.k.setXYZW(i, kind.index, fade, skin * kind.skinPictures, hue)
   }
+
+  /** What was put since `begin` is `owner`'s, an Object3D, and shows only while that does; the puppets' far rungs follow it, every flush (far-bodies.js). */
+  mark(owner) {
+    this.owner = owner
+    this.direct = this.n
+  }
+
+  /** Back to the mark, or, `keep` false, to nothing; `end` follows. */
+  rewind(keep) { this.n = keep ? this.direct : 0 }
 
   end() {
     this.mesh.count = this.n
     this.mesh.visible = this.n > 0
-    if (this.n > 0) for (const a of [this.mesh.instanceMatrix, this.a, this.k]) sendFirst(a, this.n)
+    if (this.n > 0) for (const a of [this.mesh.instanceMatrix, this.mesh.instanceColor, this.a, this.k]) sendFirst(a, this.n)
   }
 
   dispose() {

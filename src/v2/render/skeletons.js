@@ -674,7 +674,7 @@ export class Skeletons {
 
   /** A body `c` on its puppet: its rung by distance from her, its clip at `rate`, squashed `squash` of the way into a pile. */
   _pose(c, puppet, dt, rate, squash) {
-    c.lod = critterTier(c.size, Math.hypot(c.x - this.her.x, c.y - this.her.hy, c.z - this.her.z), c.lod, LOD_RUNGS)
+    c.lod = critterTier(c.size, Math.hypot(c.x - this.her.x, c.y - this.her.hy, c.z - this.her.z), c.lod)
     puppet.show(c.lod === LOD_RUNGS ? -1 : c.lod)
     _pos.set(c.x, c.y, c.z)
     _quat.setFromAxisAngle(UP, c.heading)

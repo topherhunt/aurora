@@ -71,10 +71,8 @@
 // It turns at TURN_RATE and never snaps, and it makes ground only the way it
 // faces, like the wildlife. It is drawn as the wildlife is: a puppet
 // (render/puppet.js) standing on the world vertical whatever the ground under
-// it does, over the shipped ladder, dissolving between the world's
-// rungs (critters.js critterTier), which are a ratio of its OWN height -- a 2 m
-// one steps down at 9 m where a 6 m one holds to 27. Its rung is a drawing
-// matter only: a snowman is minded on every rung and past the last.
+// it does, a mesh near and a marionette far (critters.js critterTier, by its
+// OWN height). Its rung is a drawing matter only: a snowman is minded on every rung and past the last.
 // ---------------------------------------------------------------------------
 
 import THREE from '../../three-instance.js'
@@ -92,8 +90,6 @@ export const TILE = 32
 export const RADIUS = 96
 // Snowmen per square metre of ground above the snow line: one per 40,000.
 export const DENSITY = 1 / 40000
-// Skinned tiers, one per rung of the world ladder (critters.js LOD_RUNGS). A snowman's size is its height, which is its largest extent, so a 6 m one steps down at 27, 54 and 108 m and is culled past 216 -- further off than a tile of it is ever loaded, so in practice only the smallest are culled by the ladder rather than by their tile.
-export const LOD_TIERS = LOD_RUNGS
 // Under one is expected in RADIUS; every one of them is in sight, so there is a puppet a slot.
 export const MAX = 16
 export const PUPPETS = 16
@@ -222,7 +218,7 @@ const _her = { x: 0, y: 0, z: 0, by: null }
  * the file's own units.
  */
 export async function loadBipedGlb(url, clips = CLIPS) {
-  const asset = await loadSkinnedAsset(url, { tiers: LOD_TIERS, clips, extras: 'biped' })
+  const asset = await loadSkinnedAsset(url, { clips, extras: 'biped' })
   if (!(asset.extras.height > 0)) throw new Error(`${url}: no turned height in its extras -- re-ship it`)
   if (asset.extras.legs?.length !== 2) throw new Error(`${url}: no two legs in its extras -- re-ship it`)
   return { ...asset, ...asset.extras }
@@ -291,7 +287,7 @@ export class Snowmen {
         act: null, standTill: -Infinity,
         // A gem's first tick; the give { by, since, ticket, h0, rev } in hand or null; and whether the sleigh is out, its world matrix and its length (carried()).
         gemSince: 0, give: null, carrying: false, carry: new THREE.Matrix4(), carryLen: 0,
-        lod: LOD_TIERS, puppet: null,
+        lod: LOD_RUNGS, puppet: null,
       })
     }
     this.free = this.slots.slice()
@@ -418,7 +414,7 @@ export class Snowmen {
       c.homeHeading = heading
       c.size = size
       c.k = size / this.asset.height
-      c.lod = LOD_TIERS
+      c.lod = LOD_RUNGS
       c.puppet = null
       c.act = null
       c.standTill = -Infinity
@@ -478,7 +474,7 @@ export class Snowmen {
    */
   bodies(into) {
     if (!this.batch.visible) return into
-    for (const c of this.slots) if ((c.tile !== null || c.loose) && c.lod < LOD_TIERS) into.push(c)
+    for (const c of this.slots) if ((c.tile !== null || c.loose) && c.lod < LOD_RUNGS) into.push(c)
     return into
   }
 
@@ -957,7 +953,7 @@ export class Snowmen {
   /** The sleighs yeti are holding out, drawn: `{ key, matrix, length }`, `matrix` the sleigh's world matrix unscaled (its long axis along the yeti's facing) and `length` metres it should be scaled to. Valid until the next update. */
   carried(into) {
     if (!this.batch.visible) return into
-    for (const c of this.slots) if (c.carrying && c.lod < LOD_TIERS && (c.tile !== null || c.loose)) into.push({ key: c.key, matrix: c.carry, length: c.carryLen })
+    for (const c of this.slots) if (c.carrying && c.lod < LOD_RUNGS && (c.tile !== null || c.loose)) into.push({ key: c.key, matrix: c.carry, length: c.carryLen })
     return into
   }
 
@@ -1318,11 +1314,11 @@ export class Snowmen {
     const dx = c.x - this.hx
     const dz = c.z - this.hz
     const dy = c.y - this.hy
-    c.lod = critterTier(c.size, Math.sqrt(dx * dx + dy * dy + dz * dz), c.lod, LOD_TIERS)
+    c.lod = critterTier(c.size, Math.sqrt(dx * dx + dy * dy + dz * dz), c.lod)
     // A loose snowman is freed only out past where any tile is loaded, so the tile that re-enters lays it again; the ladder has long since dissolved it out there.
     const beyond = loose && Math.hypot(dx, dz) > RADIUS + TILE
     const dead = c.state === 'dead'
-    const show = c.lod === LOD_TIERS || beyond || (dead && now - c.fell >= FELL.lie) ? -1 : c.lod
+    const show = c.lod === LOD_RUNGS || beyond || (dead && now - c.fell >= FELL.lie) ? -1 : c.lod
     const puppet = show === -1 && !c.puppet ? null : this._takePuppet(c)
     if (!puppet) return beyond
     puppet.show(show)

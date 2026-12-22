@@ -67,6 +67,12 @@ export const FEED = { arm: 1, s: 3.6, keys: [[0, 0, 0, 0], [0.5, 62, 22, 0], [0.
 const BOAST = { arm: 1, s: 1.6, keys: [[0, 160, 5, 0], [0.4, 148, 22, 0], [0.8, 160, 5, 0], [1.2, 148, 22, 0], [1.6, 160, 5, 0]] }
 const OFFER = { arm: 1, s: 3.2, keys: [[0, 62, 22, 0], [1.6, 68, 16, 0], [3.2, 62, 22, 0]] }
 
+/** A townsperson's asset given the clips of ARM_CLIPS. */
+export function folkClips(asset) {
+  for (const name of Object.keys(ARM_CLIPS)) asset.clips.push(armClip(asset, name))
+  return asset
+}
+
 /** A leafkin's asset given the clips of leafkin-gifts.js. */
 export function leafkinClips(asset) {
   asset.clips.push(armClip(asset, 'take'), armClip(asset, 'munch'), armClip(asset, 'boast', BOAST), armClip(asset, 'offer', OFFER))

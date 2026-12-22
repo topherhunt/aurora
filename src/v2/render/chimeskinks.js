@@ -11,10 +11,9 @@ import { columnAt } from '../caves/props.js'
 import { GEMS } from '../caves/veins.js'
 import { MOUTH_CLEAR_M, fromDoors, pastMouths } from '../caves/route.js'
 import { WALK } from '../walk.js'
-import { CRITTER_GLB, critterTier } from './critters.js'
+import { CRITTER_GLB, LOD_RUNGS, critterTier } from './critters.js'
 import { loadSkinnedAsset, makePuppetMaterials, makeSettledMaterial } from './puppet.js'
 import { makePuppet } from './baked-puppet.js'
-import { LOD_TIERS } from './snowmen.js'
 import { netsOf } from './stalkers.js'
 import { dreaperHomes } from './dreapers.js'
 import { STALL_S } from './spiders.js'
@@ -195,7 +194,7 @@ class Skink {
     this.purrIn = 0
     this.ringIn = 0
     this.startle = 0
-    this.lod = LOD_TIERS
+    this.lod = LOD_RUNGS
     this.puppet = null
     // Within awakeM of a player this step; its last anchor's signature and when; a local cut or feed's guess against older anchors until; the eased gap to the last anchor landed.
     this.awake = false
@@ -296,7 +295,7 @@ export class Chimeskinks {
   }
 
   async load() {
-    const asset = await loadSkinnedAsset(CRITTER_GLB.chimeskink, { tiers: LOD_TIERS, clips: CLIPS, extras: 'chimeskink' })
+    const asset = await loadSkinnedAsset(CRITTER_GLB.chimeskink, { clips: CLIPS, extras: 'chimeskink' })
     checkGait(asset.extras)
     this.setAsset({ ...asset, ...asset.extras })
     return true
@@ -417,7 +416,7 @@ export class Chimeskinks {
 
   /** The still body a packed one is drawn with, or null before the asset lands. */
   dress() {
-    return this.loaded ? { geometry: this.asset.tiers[1], material: this.still } : null
+    return this.loaded ? { geometry: this.asset.tiers[0], material: this.still } : null
   }
 
   /** A Chimeskink let go at (x, y, z) world: seated on the floor under it, off after her if it is tame and from her if not. False outside a cave, with the room full, or with no dry floor under it. */
@@ -1127,8 +1126,8 @@ export class Chimeskinks {
     const her = this.her, near = []
     for (const s of this.list) {
       const dist = Math.hypot(s.p[0] - her.x, s.p[1] - her.y, s.p[2] - her.z)
-      s.lod = dist > CHIMESKINK.awakeM ? LOD_TIERS : critterTier(s.size, dist, s.lod, LOD_TIERS)
-      if (s.lod < LOD_TIERS) near.push([dist, s])
+      s.lod = dist > CHIMESKINK.awakeM ? LOD_RUNGS : critterTier(s.size, dist, s.lod)
+      if (s.lod < LOD_RUNGS) near.push([dist, s])
       else if (s.puppet !== null) this._release(s)
     }
     near.sort((a, b) => a[0] - b[0])

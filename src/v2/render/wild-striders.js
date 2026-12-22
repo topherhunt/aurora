@@ -3,7 +3,8 @@ import { lazyLoad } from '../lazy-load.js'
 import { CHAPTER_S, hash32, keyHash, swing } from '../../sim/score.js'
 import { snap } from '../creature-net.js'
 import { ANCHOR_S, ANCHOR_STALE_S, CORRECT_S } from './snowmen.js'
-import { clearAhead, dashAim, fromSide, Striders, loadStriderGlb, mountFields, poseMatrix, saddleOf, STRIDER, striderSize } from './striders.js'
+import { FAR } from './critters.js'
+import { bareStrider, clearAhead, dashAim, fromSide, Striders, loadStriderGlb, mountFields, poseMatrix, saddleOf, STRIDER, striderSize } from './striders.js'
 import { FALL, fallDamage } from '../vitals.js'
 import { MAX_TRAVEL_S } from './avatar-rig.js'
 import { solverStub, tintFor } from './baked-puppet.js'
@@ -21,8 +22,7 @@ export const WILD = {
   rescan: { m: 1, s: 1 },
   // A calm one goes between up to `posts` spots within `home` m of its home, one a `grid` s segment, walking at least `amble` of its walk and done walking within `walking` of the segment; one more than `snap` m off its spot is put there.
   home: 12, amble: 0.9, posts: 5, grid: 16, walking: 0.7, snap: 30,
-  // A calm one of this client's drawn at puppet tier `doze` or coarser (about 25 to 36 m by its size; the card is tier 3) steps once a STRIDER.glide beat (_doze).
-  doze: 2,
+  // A calm one of this client's drawn as its marionette or not at all steps once a STRIDER.glide beat (_doze).
   // Wary within `see` m of her head, charges within `strike`, calm again past `calm`; backs off at `back` m/s once it faces her within `facing` rad.
   see: 10, strike: 4, calm: 12, back: 0.8, facing: 0.5,
   // One tamed by anyone never charges and trusts every player. Singed (SINGE), or a crab or spider in anyone's hand within `scare` m, a tamed one shies: runs off `run` m at `pace` of its run and calms there; a wild one flees; her mount bolts (ride.bolt).
@@ -179,7 +179,7 @@ export class WildStriders {
    * @param opts.returned  (key) => a town's strider lent to her (borrow) gone from this layer
    * @param opts.lend      (key) => the town's strider under that key lent as for borrow, for a peer riding it, or null where its town is not awake here
    */
-  constructor(scene, { walk, cards, avoid = null, crowd = null, harm, eat, bond, returned, lend = () => null }) {
+  constructor(scene, { walk, avoid = null, crowd = null, harm, eat, bond, returned, lend = () => null }) {
     this.walk = walk
     this.avoid = avoid
     this.crowd = crowd
@@ -214,7 +214,7 @@ export class WildStriders {
     this.warned = false
     // Whether every one of hers within EAT.chanterelle.m charges her, tamed or not (madden).
     this.maddened = false
-    this.inner = new Striders(scene, { walk, cards })
+    this.inner = new Striders(scene, { walk })
     this.materials = this.inner.materials
     this.live = new Map()
     // Homes let go while still in range, not respawned until she has been out of range of them; homes whose strider struck at her.
@@ -237,23 +237,11 @@ export class WildStriders {
   async load() {
     const asset = await loadStriderGlb()
     for (const name of MORE_CLIPS) if (!asset.clips.some((c) => c.name === name)) throw new Error(`WildStriders: ${STRIDER.url} has no ${name} clip`)
-    const tack = asset.tackFrom
-    if (!(Array.isArray(tack) && tack.length === asset.tiers.length)) throw new Error(`WildStriders: ${STRIDER.url} carries no tackFrom per tier -- re-ship it`)
-    const tiers = asset.tiers.map((geo, k) => {
-      const bare = new THREE.BufferGeometry()
-      for (const [name, attr] of Object.entries(geo.attributes)) bare.setAttribute(name, attr)
-      bare.setIndex(geo.index)
-      bare.setDrawRange(0, tack[k])
-      return bare
-    })
-    let verts = 0
-    const index = tiers[0].index.array
-    for (let i = 0; i < tack[0]; i++) if (index[i] >= verts) verts = index[i] + 1
-    const bare = { ...asset, tiers }
+    const bare = bareStrider(asset)
+    const verts = bare.tiers[0].index.array.reduce((top, i) => Math.max(top, i + 1), 0)
     bare.saddle = saddleOf(STRIDER.url, bare, verts)
-    this.tiers = tiers
-    // A town's strider lent to her keeps its tack: its puppet wears the full tiers (_dress).
-    this.full = asset.tiers
+    // A town's strider lent to her keeps its tack (_dress).
+    this.assets = { bare, full: asset }
     this.saddles = { bare: bare.saddle, full: asset.saddle }
     this.inner.setAsset(bare)
     const bones = asset.skeleton.bones
@@ -274,9 +262,6 @@ export class WildStriders {
     this.loaded = true
     return true
   }
-
-  /** Photograph the bare body's card and the tacked one's, for a lent strider (Striders.bakeCards); after `ready`. */
-  bakeCards(renderer) { this.inner.bakeCards(renderer, this.full) }
 
   get riding() { return this.ridden !== null }
 
@@ -418,7 +403,7 @@ export class WildStriders {
         continue
       }
       if (m.fell === null && m !== this.ridden && this._dead(m.key)) this._fell(m)
-      const doze = m.fell === null && m.by === null && m !== this.ridden && m.state === 'calm' && m.lod >= WILD.doze
+      const doze = m.fell === null && m.by === null && m !== this.ridden && m.state === 'calm' && m.lod >= FAR
       if (!doze) m.glide = null
       if (m.fell !== null) m.gone = this.now - m.fell >= FELL.lie
       else if (m.by === null) {
@@ -439,8 +424,9 @@ export class WildStriders {
       const p = m.puppet
       if (!p) continue
       if (p.tack !== m.tack) {
-        const tiers = m.tack ? this.full : this.tiers
-        p.meshes.forEach((mesh, i) => { mesh.geometry = tiers[i] })
+        const { tiers, marionette } = m.tack ? this.assets.full : this.assets.bare
+        p.meshes[0].geometry = tiers[0]
+        p.marionette = marionette
         p.tack = m.tack
       }
       Object.assign(p.solver.look, m.look)
@@ -462,7 +448,6 @@ export class WildStriders {
     const l = this.led
     // A peer that took it live (apply), or its going anything but led, takes it from her hand.
     if (l && (l.by !== null || l.state !== 'led' || this.live.get(l.key) !== l)) this.led = null
-    S.end()
   }
 
   /** Into `state`, a panic or swim headed for `aim`; one of this client's gone live owes the room its anchor now, and gone calm again its rejoin. */
@@ -646,7 +631,7 @@ export class WildStriders {
   }
 
   /**
-   * A calm body of this client's at puppet tier WILD.doze or coarser, too far to meet her: stepped once a STRIDER.glide s beat of the room's clock (each body on its own, and at once when it has no glide) toward where the score has it a beat on, and walked there by its glide (Striders.glide), so it is on the score at each beat rather than a beat behind it. A dozing puppet still animates every frame.
+   * A calm body of this client's past its mesh, too far to meet her: stepped once a STRIDER.glide s beat of the room's clock (each body on its own, and at once when it has no glide) toward where the score has it a beat on, and walked there by its glide (Striders.glide), so it is on the score at each beat rather than a beat behind it. A dozing puppet still animates every frame.
    */
   _doze(m, head, feet, lures) {
     const S = this.inner, p = m.pose, G = STRIDER.glide
@@ -1792,6 +1777,6 @@ export class WildStriders {
     for (const m of this.live.values()) this.inner.release(m)
     this.live.clear()
     this.inner.dispose()
-    if (this.tiers) for (const g of this.tiers) g.dispose()
+    if (this.assets) this.assets.bare.tiers[0].dispose()
   }
 }

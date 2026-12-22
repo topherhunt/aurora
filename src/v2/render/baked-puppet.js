@@ -11,6 +11,7 @@
 import THREE from '../../three-instance.js'
 import { Puppet, cloneBones, lodFadeS, poseSphere } from './puppet.js'
 import { HUE_FRAGMENT, TIER_TINTS, tierTintOn } from './critters.js'
+import { beginFar, drawn, endFar, onFar, putFar } from './far-bodies.js'
 import { mulberry32 } from '../../sim/mathx.js'
 import { hash32, keyHash } from '../../sim/score.js'
 
@@ -646,15 +647,6 @@ function put(b, p, matrix, color, cut, side) {
   touched.add(b)
 }
 
-/** True if `o` and every ancestor are visible and the chain ends in a scene. */
-function drawn(o) {
-  for (; o; o = o.parent) {
-    if (!o.visible) return false
-    if (o.isScene) return true
-  }
-  return false
-}
-
 const live = new Set()
 
 // The camera the bodies are culled against (cullBakedTo); none, every body is drawn.
@@ -677,7 +669,7 @@ function inView(p) {
   return _frustum.intersectsSphere(_sphere)
 }
 
-/** Every active baked puppet into its batches. bakedRoot runs this inside the scene's matrix pass; a check script may call it itself. */
+/** Every active baked puppet into its batches, and every puppet's far rung into the marionettes. bakedRoot runs this inside the scene's matrix pass; a check script may call it itself. */
 export function flushBaked() {
   for (const b of live) b.n = 0
   touched.clear()
@@ -694,29 +686,35 @@ export function flushBaked() {
     _frustum.setFromProjectionMatrix(_pv.multiplyMatrices(view.projectionMatrix, view.matrixWorldInverse))
     _eye.setFromMatrixPosition(view.matrixWorld)
   }
+  const far = beginFar()
   const bakeBy = performance.now() + BAKE_MS
   for (const p of active) {
     if (p.done) { active.delete(p); continue }
     if (!drawn(p.group)) continue
     if (!p.vat.data) {
       const left = bakeBy - performance.now()
-      if (left <= 0) continue
-      bakeSome(p.vat, left)
-      if (!p.vat.data) continue
+      if (left > 0) bakeSome(p.vat, left)
+      if (!p.vat.data && !(far && onFar(p))) continue
     }
     p.group.updateWorldMatrix(true, false)
     p._latch()
     if (view && !inView(p)) continue
     const settled = p.fade >= 1
+    if (far && onFar(p)) {
+      const hued = huedMats.has(p.mats.plain)
+      putFar(p, { skin: hued ? 0 : p.skin, hue: hued ? p.skin : 0, glide: p._glide, seconds: Math.min(clockNow - p._glideSet, GLIDE_S) })
+    }
+    // Far, or its skeleton still baking: no mesh of its own to draw.
+    const to = p.vat.data ? p.meshes[p.to] : undefined, from = p.vat.data && !settled ? p.meshes[p.from] : undefined
     if (tint) {
-      if (p.to < 0) continue
-      put(batchFor(tintLookFor(p.vat), p.meshes[p.to].geometry, 0), p, p.group.matrixWorld, TIER_TINTS[p.to].color, 1, 1)
+      if (!to) continue
+      put(batchFor(tintLookFor(p.vat), to.geometry, 0), p, p.group.matrixWorld, TIER_TINTS[p.to].color, 1, 1)
       continue
     }
     const look = lookFor(p.mats.plain, p.vat)
     _col.copy(p.mats.plain.color).multiply(p.tint)
-    if (p.to >= 0) put(batchFor(look, p.meshes[p.to].geometry, settled ? 0 : 1), p, p.group.matrixWorld, _col, settled ? 1 : p.fade, 1)
-    if (!settled && p.from >= 0) put(batchFor(look, p.meshes[p.from].geometry, 1), p, p.group.matrixWorld, _col, p.fade, -1)
+    if (to) put(batchFor(look, to.geometry, settled ? 0 : 1), p, p.group.matrixWorld, _col, settled ? 1 : p.fade, 1)
+    if (from) put(batchFor(look, from.geometry, 1), p, p.group.matrixWorld, _col, p.fade, -1)
   }
   for (const b of live) if (!touched.has(b)) { b.mesh.count = 0; b.mesh.visible = false }
   for (const b of touched) {
@@ -731,6 +729,7 @@ export function flushBaked() {
   }
   live.clear()
   for (const b of touched) live.add(b)
+  if (far) endFar()
 }
 
 /** The batches drawing right now, for a check script: `[{ mesh, n, fade }]`. */
@@ -846,6 +845,8 @@ export class BakedPuppet {
     this.actions = new Map(asset.clips.map((clip) => [clip.name, new BakedAction(this, clip, this.vat.clips.get(clip.name), !!oneShot?.has(clip.name))]))
     // Before any clip plays a body holds the first clip's first frame.
     this._rest = this.vat.clips.get(asset.clips[0].name)
+    this.restClip = asset.clips[0].name
+    this.marionette = asset.marionette
     this.current = null
     this.cue = -1
     this.solver = null
@@ -868,6 +869,9 @@ export class BakedPuppet {
   }
 
   get tier() { return this.to }
+
+  /** Seconds into the current clip. */
+  get clipTime() { return this.current ? this.current.time : 0 }
 
   /**
    * Glide on from where the group stands now at (vx, vy, vz) m/s, turning `w` rad/s

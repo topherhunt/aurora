@@ -81,7 +81,7 @@ const _scl = new THREE.Vector3()
 const _mat = new THREE.Matrix4()
 
 export async function loadHobGlb(url = HOB_GLB) {
-  const asset = await loadSkinnedAsset(url, { tiers: LOD_RUNGS, clips: CLIPS, extras: 'insect' })
+  const asset = await loadSkinnedAsset(url, { clips: CLIPS, extras: 'insect' })
   if (!(asset.extras.span > 0) || !(asset.extras.gait?.walk > 0) || !(asset.extras.gait?.run > 0)) throw new Error(`${url}: no span or gait speeds in its extras -- re-ship it`)
   return { ...asset, ...asset.extras }
 }
@@ -439,7 +439,7 @@ export class Hobs {
 
   _draw(h, dt) {
     const dist = Math.hypot(h.x - this.head.x, h.y - this.head.y, h.z - this.head.z)
-    h.lod = critterTier(h.size, dist, h.lod, LOD_RUNGS)
+    h.lod = critterTier(h.size, dist, h.lod)
     const want = h.lod === LOD_RUNGS ? -1 : h.lod
     const puppet = want === -1 && !h.puppet ? null : this._takePuppet(h)
     if (!puppet) return

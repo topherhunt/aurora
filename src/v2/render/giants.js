@@ -8,10 +8,9 @@ import THREE from '../../three-instance.js'
 import { lazyLoad } from '../lazy-load.js'
 import { lerp, mulberry32 } from '../../sim/mathx.js'
 import { CATCH_UP_TICKS, CHAPTER_S, TICK_HZ, TICK_S, chapterOf, hash32, keyHash, stepTo, swing, tickAfter, tickOf } from '../../sim/score.js'
-import { CRITTER_GLB, critterTier } from './critters.js'
+import { CRITTER_GLB, LOD_RUNGS, critterTier } from './critters.js'
 import { groundFeet, loadSkinnedAsset, makePuppetMaterials, makeSettledMaterial } from './puppet.js'
 import { makePuppet } from './baked-puppet.js'
-import { LOD_TIERS } from './snowmen.js'
 import { CARRIERS } from '../hands.js'
 import { POST_HEIGHT } from '../layers/labyrinths.js'
 import { recut, touches } from '../singe.js'
@@ -261,7 +260,7 @@ export class Giants {
         live: null,
         // The clip, the world second its act of the round began, the tick it runs from, its rate, `cycle` its length at that rate (the ear's footfall clock), `cue` counting plays, and the ground speed.
         clip: 'idle', since: 0, stepStart: 0, rate: 1, cycle: 1, cue: 0, speed: 0,
-        lod: LOD_TIERS, puppet: null,
+        lod: LOD_RUNGS, puppet: null,
       })
     }
     this.puppets = []
@@ -298,7 +297,7 @@ export class Giants {
   }
 
   async load() {
-    const asset = await loadSkinnedAsset(CRITTER_GLB.snowman, { tiers: LOD_TIERS, clips: CLIPS, extras: 'biped' })
+    const asset = await loadSkinnedAsset(CRITTER_GLB.snowman, { clips: CLIPS, extras: 'biped' })
     if (!(asset.extras.height > 0) || !(asset.extras.gait?.walk > 0)) throw new Error(`${CRITTER_GLB.snowman}: no height or walk speed in its extras -- re-ship it`)
     this.setAsset({ ...asset, ...asset.extras })
     return true
@@ -359,7 +358,7 @@ export class Giants {
   /** Every giant drawn this frame, for the ear (audio/ambience.js): x, y, z, size, clip, cycle and speed on each. */
   bodies(into) {
     if (!this.batch.visible) return into
-    for (const c of this.slots) if (c.laid && c.lod < LOD_TIERS) into.push(c)
+    for (const c of this.slots) if (c.laid && c.lod < LOD_RUNGS) into.push(c)
     return into
   }
 
@@ -444,7 +443,7 @@ export class Giants {
     c.round = round
     c.k = c.size / this.asset.height
     c.cried = this.anchored.get(c.key)?.[11] ?? -SCREAM_EVERY_S
-    c.lod = LOD_TIERS
+    c.lod = LOD_RUNGS
     c.laid = true
     this._replace(c, now)
   }
@@ -901,8 +900,8 @@ export class Giants {
     stepTo(c.rec, now, (k) => this._step(c, k))
     if (c.rec.tick < want) return
     this._pose(c)
-    c.lod = critterTier(c.size, Math.hypot(c.x - this.hx, c.y - this.hy, c.z - this.hz), c.lod, LOD_TIERS)
-    const show = c.lod === LOD_TIERS ? -1 : c.lod
+    c.lod = critterTier(c.size, Math.hypot(c.x - this.hx, c.y - this.hy, c.z - this.hz), c.lod)
+    const show = c.lod === LOD_RUNGS ? -1 : c.lod
     if (show === -1 && !c.puppet) { this._carry(c); return }
     if (!c.puppet) {
       c.puppet = this.freePuppets.pop()

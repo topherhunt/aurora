@@ -119,10 +119,10 @@ Every member takes its height from the field itself, not from the anchor: the y 
 
 | Tier | What | Band |
 |---|---|---|
-| 0 | the shared mesh, 266 tris | to 8 x `distAt(span, LOD_DEG)`, the animals' last mesh rung |
+| 0 | the shared mesh, 266 tris | until the span subtends `MUSHROOM_CARD_DEG`, 2.39 degrees |
 | 1 | the shared litter card: a spun quad, 2 tris | the card rung out to `propCull(span)` |
 
-**The bands are view-arc rungs over the prop's own span, not metres or pixels.** A span is `max(height, spread)`; a rung swaps when the span subtends the same angle (`LOD_DEG`, `MUSHROOM_STEPS` = 8, 16, hysteresis `LOD_HYSTERESIS`, as the animals do in `critters.js`), so a 8 cm cap and a cave mushroom a metre tall swap at the same apparent size. The mesh holds until the cap subtends `LOD_DEG / 8` (a 30 cm parasol: mesh to 12 m, card to 23 m), the deer's own rule. There is no coarse mesh: it would save triangles and cost a draw, and draws are the scarcer of the two. The far end is `propCull(span)`.
+**The bands are view-arc rungs over the prop's own span, not metres or pixels.** A span is `max(height, spread)`; a rung swaps when the span subtends the same angle (`MUSHROOM_CARD_DEG`, stepped by `MUSHROOM_STEPS` with hysteresis `LOD_HYSTERESIS` through `ladderTier` in `critters.js`), in the forest and in caves alike, so a 8 cm cap and a cave mushroom a metre tall swap at the same apparent size. The rule is that a 25 cm mushroom becomes a card at 6 m: 24 times its span away, 2.39 degrees of visual angle, about 39 px on a Quest 2 (a 30 cm parasol: mesh to 7.2 m, card to 22 m). There is no coarse mesh: it would save triangles and cost a draw, and draws are the scarcer of the two. The far end is `propCull(span)`.
 
 There is no crossed-planes tier between the mesh and the card, which is where a tree and a fern both have one: a mushroom's mesh holds out to where the whole prop is a few pixels, past the size at which a second plane's silhouette is legible.
 
@@ -134,7 +134,7 @@ Every mushroom near enough to be a mesh is one row of one `InstancedMesh`. The f
 
 `src/v2/render/mushroom-pool.js` owns the forest's mesh. The scatter's near mushrooms, the ones held, carried or lying, and the pots of the house she is in are all rows of it. Two cases draw elsewhere:
 
-- **In a cave** the mushrooms are one `InstancedMesh` of the cave's (`CaveRoom.mush`), which has the cave's lighting, and one mesh of cards. What is held goes in after the cave's own rows (`drawHeld`), with none of the rock's baked glow or daylight, so like her hands it is black until a torch reaches it. The forest's pool draws nothing there.
+- **In a cave** the mushrooms are one `InstancedMesh` of the cave's (`CaveRoom.mush`), which has the cave's lighting, and one mesh of cards. A cave card is the forest species' photograph recoloured: the stem as it is, and the cap's lightness times the mean colour of the cave cap's cell (`caveCardCaps`), with the glow on the cap and faint on the stem as the mesh has it. What is held goes in after the cave's own rows (`drawHeld`), with none of the rock's baked glow or daylight, so like her hands it is black until a torch reaches it. The forest's pool draws nothing there.
 - **While the menu or a drop dial is open** her hands draw over it in a pass of their own, so the mushrooms in them move to a small mesh of the same shapes beside them: one more draw, only then.
 
 ### Pool sizing

@@ -30,7 +30,7 @@
 // NO SPIDER HAS A SKELETON. Every spider is an instance of the one near
 // InstancedMesh or of the shared litter-card pool (litter-cards.js, one draw
 // call for every layer's far cards), on the world's arc ladder
-// (critters.js critterTier, CARD_RUNGS) by its own size: over the four mesh
+// (spiderTier) by its own size: over the four mesh
 // rungs the shipped GLB's tier MESH_TIER as plain instanced geometry -- the
 // one mesh tier, the pick (tier 0) being photographed for the card and never
 // drawn -- on the card rung one FIXED pool quad, the bind pose photographed from above
@@ -114,7 +114,7 @@ import { lazyLoad } from '../lazy-load.js'
 import { mulberry32 } from '../../sim/mathx.js'
 import {
   CRITTER_GLB, critterCardExtents,
-  LOD_RUNGS, CARD_RUNGS, critterTier, cullRange, bakeCritterCard, tierTintSplice, tileKey, TileQueue, walkTiles,
+  LOD_DEG, LOD_STEP, WIDE_REACH, cullRange, distAt, ladderTier, bakeCritterCard, tierTintSplice, tileKey, TileQueue, walkTiles,
 } from './critters.js'
 import { loadSkinnedAsset } from './puppet.js'
 import { PropArena } from './prop-arena.js'
@@ -130,15 +130,22 @@ import { DROP, dropWire, snap } from '../creature-net.js'
 
 export const TILE = 16
 // The skinned tiers the shipped GLB carries, one per rung of the world ladder; the one drawn as a mesh, tier 1 (tier 0 is the card's photograph, the coarser pair are smears); and how many mesh tiers there are, which is also a slot's `lod` for the card.
-export const SHIPPED_TIERS = LOD_RUNGS
+export const SHIPPED_TIERS = 4
 export const MESH_TIER = 1
 export const LOD_TIERS = 1
 // A spider's largest extent, which is what its rungs are measured by.
 export const SIZE_M = [0.1, 0.3]
+// Its rungs: the four that draw the mesh, then the card's; rung k reaches rungReach(size, k) metres.
+export const MESH_RUNGS = 4
+export const CARD_RUNGS = MESH_RUNGS + 1
+const STEPS = Array.from({ length: CARD_RUNGS }, (_, k) => LOD_STEP ** k)
+export const rungReach = (size, k) => distAt(size, LOD_DEG) * STEPS[k]
+/** The rung a spider of `size` is on at `dist`, `prev` the one it was on; CARD_RUNGS is past the last. */
+export const spiderTier = (size, dist, prev) => ladderTier(distAt(size, LOD_DEG), STEPS, CARD_RUNGS, dist, prev)
 // A ground spider's size over SIZE_M.
 export const GROUND_SCALE = 0.5
 // The tiles walked: the biggest spider's cull, plus a tile's half-diagonal so every spider inside it has a tile. Inside the trees' full-density band (50 m).
-export const RADIUS = cullRange(SIZE_M[1], CARD_RUNGS) + TILE * Math.SQRT1_2
+export const RADIUS = cullRange(SIZE_M[1], WIDE_REACH) + TILE * Math.SQRT1_2
 export const CLIMB_M = 3
 export const GROUP = { tree: [1, 2], rock: [1, 2], ground: [1, 1] }
 // A ground spider's tether to its tile's point, the chance it sits down at the end of a spell, and for how long when it does.
@@ -1712,7 +1719,7 @@ export class Spiders {
           const dz = c.z - hz
           const d2 = dx * dx + dy * dy + dz * dz
           // Its rung on the arc ladder by its own size, the card rung included; past the last it is neither drawn nor simulated, only kept where it is (a sitting tree spider still following its trunk).
-          c.rung = critterTier(c.size, Math.sqrt(d2), c.rung, CARD_RUNGS)
+          c.rung = spiderTier(c.size, Math.sqrt(d2), c.rung)
           if (c.rung >= CARD_RUNGS) {
             if (host.kind === 'tree' && host.moved) this._placeTree(c)
             continue
@@ -1744,7 +1751,7 @@ export class Spiders {
             c.dirty = true
           } else {
             // A trunk that re-seated with its chunk is followed by re-planning off its new origin, and a rock that re-split is read for the stone still being there.
-            if (c.rung === LOD_RUNGS && c.cardOn && !(host.kind === 'tree' && host.moved) && (this.frame + c.id) % CARD_EVERY !== 0) {
+            if (c.rung === MESH_RUNGS && c.cardOn && !(host.kind === 'tree' && host.moved) && (this.frame + c.id) % CARD_EVERY !== 0) {
               c.cardStamp = this.frame
               continue
             }
@@ -1765,7 +1772,7 @@ export class Spiders {
             c.dirty = true
           }
           // On the four mesh rungs a spider is the one mesh; on the card rung, the card.
-          const lod = meshes && c.rung < LOD_RUNGS ? 0 : LOD_TIERS
+          const lod = meshes && c.rung < MESH_RUNGS ? 0 : LOD_TIERS
           c.lod = lod
           // Mid-tick of a flight, the drawn pose runs on along the heading: the tick's own step is that line, so the lead meets the next tick where it lands.
           const lead = c.state === 'flee' || c.state === 'hunt' ? c.speed * TICK_S * c.alpha : 0

@@ -11,7 +11,7 @@ import { FRESH_S, caveKey, checkAnchor, parseCaveKey } from '../cave-host.js'
 import { PALETTES } from '../caves/regions.js'
 import { GEMS, ORES } from '../caves/veins.js'
 import { ROCK_TILE_MEAN } from '../../textures.js'
-import { CRITTER_GLB } from './critters.js'
+import { CRITTER_GLB, FAR, LOD_RUNGS, critterTier } from './critters.js'
 import { loadSkinnedAsset, makePuppetMaterials, makeSettledMaterial, poseBox } from './puppet.js'
 import { boxShape, shapeAt } from '../walk.js'
 import { makePuppet } from './baked-puppet.js'
@@ -304,7 +304,7 @@ export class Lithians extends Stalkers {
   }
 
   async load() {
-    const asset = await loadSkinnedAsset(CRITTER_GLB.lithian, { tiers: 1, clips: CLIPS, extras: 'lithian' })
+    const asset = await loadSkinnedAsset(CRITTER_GLB.lithian, { clips: CLIPS, extras: 'lithian' })
     checkGait(asset.extras)
     this.setAsset({ ...asset, ...asset.extras })
     return true
@@ -324,6 +324,7 @@ export class Lithians extends Stalkers {
     for (const m of this.materials) { m.map = asset.map; m.needsUpdate = true }
     for (const mats of this.puppetMats) {
       const p = makePuppet(asset, mats, { oneShot: ONE_SHOT })
+      p.farTint = new THREE.Color(1, 1, 1)
       this.ownMats.set(p, mats)
       this.freePuppets.push(p)
     }
@@ -361,7 +362,7 @@ export class Lithians extends Stalkers {
       foe: -1, spared: new Map(), tamed: false, purr: 0, stones: 0, stone: -1, glow: [0, 0, 0], offer: 0,
       mutter: L.mutterS[0] + (L.mutterS[1] - L.mutterS[0]) * rand(),
       shade: SHADE[0] + (SHADE[1] - SHADE[0]) * rand(),
-      puppet: null, lit: [0, 0, 0], litTo: [0, 0, 0], litAt: -Infinity, body: { x, y, z, size: home.size, clip: 'stomp', cycle: 1, speed: 0 },
+      puppet: null, lod: LOD_RUNGS, lit: [0, 0, 0], litTo: [0, 0, 0], litAt: -Infinity, body: { x, y, z, size: home.size, clip: 'stomp', cycle: 1, speed: 0 },
     }
   }
 
@@ -455,7 +456,7 @@ export class Lithians extends Stalkers {
     near.sort((a, b) => a[0] - b[0])
     for (let i = MAX_DRAWN; i < near.length; i++) if (near[i][1].puppet !== null) this._release(near[i][1])
     for (let i = 0; i < Math.min(MAX_DRAWN, near.length); i++) {
-      const d = near[i][1]
+      const [dist, d] = near[i]
       if (d.puppet === null && this.freePuppets.length === 0) continue
       const k = d.size / this.asset.span
       const { x, y, z, h } = this._at(d, _pose)
@@ -467,7 +468,9 @@ export class Lithians extends Stalkers {
       }
       const p = d.puppet
       this._wear(d, p)
-      p.show(0)
+      // Its marionette's pictures are its own skin, so stone keeps its mesh.
+      d.lod = this._skin(d) >= 1 ? Math.min(FAR, critterTier(d.size, dist, d.lod)) : 0
+      p.show(d.lod)
       // One taken up mid-clip starts where the clip is, not at its top.
       p.play(d.clip, d.cue, fresh ? (this.now - d.clipAt) * rate : -1)
       p.mixer.timeScale = rate
@@ -519,6 +522,7 @@ export class Lithians extends Stalkers {
       p.mats = this.stoneMats[d.palette]
       p.tint.setRGB(d.shade, skin, 0)
     }
+    p.farTint.setScalar(d.shade)
   }
 
   _play(d, clip, speed, seconds = 0) {

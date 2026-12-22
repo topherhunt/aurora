@@ -575,7 +575,7 @@ export class CastleFolk {
       else this._onRound(p, cast, seconds)
       p.obj.getWorldPosition(_v)
       p.pose.x = _v.x; p.pose.y = _v.y; p.pose.z = _v.z; p.pose.heading = p.obj.rotation.y + cast.site.yaw
-      p.lod = critterTier(p.size, Math.hypot(_v.x - this.her.x, _v.y - this.her.y, _v.z - this.her.z), p.lod, LOD_RUNGS)
+      p.lod = critterTier(p.size, Math.hypot(_v.x - this.her.x, _v.y - this.her.y, _v.z - this.her.z), p.lod)
       p.puppet.show(p.lod < LOD_RUNGS ? p.lod : -1)
       p.puppet.step(dt)
       if (cast === this.inside && p.puppet.baked) this.tint(p.pose.x, p.pose.y + CHEST, p.pose.z, p.puppet.tint)

@@ -16,13 +16,13 @@
 import * as THREE from 'three'
 import fs from 'node:fs'
 import {
-  Leafkin, CLIPS, LOD_TIERS, MAX, PUPPETS, SIZE_M, SIZE_VAR, ROAM_M, RETARGET_S, OUT_M, OUT_FAR_M, SEEK_M, GATHER_KEY, GIVE_UP_S, STARTLE_M, STARTLE_S, PEER, FINAL_M, HOME_M, EMPTY_S, HOMING_S, CHATTER_S, WHIMPER_S, SQUEAL_S, CARRY_SPAN, ARC_M, ARC_CURVE,
+  Leafkin, CLIPS, MAX, PUPPETS, SIZE_M, SIZE_VAR, ROAM_M, RETARGET_S, OUT_M, OUT_FAR_M, SEEK_M, GATHER_KEY, GIVE_UP_S, STARTLE_M, STARTLE_S, PEER, FINAL_M, HOME_M, EMPTY_S, HOMING_S, CHATTER_S, WHIMPER_S, SQUEAL_S, CARRY_SPAN, ARC_M, ARC_CURVE,
 } from '../src/v2/render/leafkin.js'
 import { LeafkinGround, CELL, OPEN, BLOCKED } from '../src/v2/render/leafkin-ground.js'
 import { Hands, CARRY_MAX, CARRIERS, POOL_CAP, LOOSE_MAX } from '../src/v2/hands.js'
 import { MOUTH_STEP_M, MOUTH_SINK_M } from '../src/v2/render/entrances.js'
 import { LEAD_TICKS } from '../src/v2/render/net-ease.js'
-import { CRITTER_GLB, TIER_TINTS, critterTier, cullRange, setTierTint } from '../src/v2/render/critters.js'
+import { CRITTER_GLB, LOD_RUNGS, TIER_TINTS, critterTier, cullRange, setTierTint } from '../src/v2/render/critters.js'
 import { CATCH_UP_TICKS, CHAPTER_S, TICK_HZ, TICK_S, chapterOf, tickAfter, tickOf } from '../src/sim/score.js'
 import { mulberry32 } from '../src/sim/mathx.js'
 import { CREATURES, shipTexPx } from '../tools/creatures/creature-roster.mjs'
@@ -56,13 +56,10 @@ let biped = null
 {
   const meshes = json.meshes ?? []
   const names = meshes.map((m) => m.name)
-  check(meshes.length === LOD_TIERS && names.join(',') === [id, ...Array.from({ length: LOD_TIERS - 1 }, (_, k) => `${id}-lod${k + 1}`)].join(','), `${id}: one mesh per rung of the ladder, the rig then lod1 up, in the one file`, names.join(','))
+  check(names.join(',') === id, `${id}: its one mesh, the rig`, names.join(','))
   const prim = meshes[0]?.primitives[0]
-  const tris = meshes.map((m) => (m.primitives[0] ? json.accessors[m.primitives[0].indices].count / 3 : 0))
-  // skin-ladder.mjs targets fractions of the top, and a tier that drops a whole loose piece lands under its target: the budget holds, the halving need not.
-  check(tris.every((t, k) => t > 0 && t <= tris[0] / 2 ** k + 1 && (k === 0 || t < tris[k - 1])), `${id}: each rung is within its budget, the top halved per rung`, tris.join('/'))
   const skinned = (json.nodes ?? []).filter((n) => n.skin !== undefined)
-  check(json.skins?.length === 1 && skinned.length === LOD_TIERS && skinned.every((n) => n.skin === 0), `${id}: ONE skeleton, worn by every rung`, `${json.skins?.[0]?.joints.length} joints`)
+  check(json.skins?.length === 1 && skinned.length === 1, `${id}: on one skeleton`, `${json.skins?.[0]?.joints.length} joints`)
   const clips = (json.animations ?? []).map((a) => a.name)
   const human = clipNames('human', id)
   check(human.every((n) => clips.includes(n)) && clips.length === human.length, `${id}: every human clip cast for it, ${human.length} clips`, clips.join(' '))
@@ -130,14 +127,14 @@ function makeAsset() {
   }
   root.updateMatrixWorld(true)
   const skeleton = new THREE.Skeleton(bones, bones.map((b) => b.matrixWorld.clone().invert()))
-  const tiers = Array.from({ length: LOD_TIERS }, (_, k) => {
-    const g = new THREE.BoxGeometry(biped.span, biped.height, biped.width, LOD_TIERS - k, 1, 1).translate(0, biped.height / 2, 0)
+  const tiers = [(() => {
+    const g = new THREE.BoxGeometry(biped.span, biped.height, biped.width).translate(0, biped.height / 2, 0)
     const n = g.getAttribute('position').count
     g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(n * 2), 2))
     g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(new Uint16Array(n * 4), 4))
     g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(new Float32Array(n * 4).map((_, i) => (i % 4 === 0 ? 1 : 0)), 4))
     return g
-  })
+  })()]
   const clips = json.animations.map((a) => {
     const dur = Math.max(...a.samplers.map((s) => json.accessors[s.input].max[0]))
     return new THREE.AnimationClip(a.name, dur, [new THREE.QuaternionKeyframeTrack('Spine.quaternion', [0, dur], [0, 0, 0, 1, 0, 0, 0, 1])])
@@ -331,7 +328,7 @@ console.log('\nthe chapter')
     const c = one(b)
     frames.push(c.tick)
     if (c.tick === tickOf(tb)) break
-    drawn += b.bodies([]).length + (c.lod < LOD_TIERS ? 1 : 0)
+    drawn += b.bodies([]).length + (c.lod < LOD_RUNGS ? 1 : 0)
     heard += b.voices([]).length
   }
   const steps = Math.ceil((tickOf(tb) - tickAfter(START)) / CATCH_UP_TICKS)
@@ -672,7 +669,7 @@ console.log('\nthe puppet')
   const c = one(w)
   t = run(w, t, 0.5, feet)
   const dist = Math.hypot(c.pose.x - feet.x, c.pose.y - GROUND - 1.6, c.pose.z - feet.z)
-  check(c.puppet !== null && c.lod < LOD_TIERS && c.lod === critterTier(c.size, dist, c.lod, LOD_TIERS) && w.bodies([]).length === 1 && w.bodies([])[0] === c.pose, 'near her it wears a puppet on the ladder\'s rung for that distance, and the ear is given its frame pose', `rung ${c.lod} at ${fmt(dist)} m`)
+  check(c.puppet !== null && c.lod < LOD_RUNGS && c.lod === critterTier(c.size, dist, c.lod) && w.bodies([]).length === 1 && w.bodies([])[0] === c.pose, 'near her it wears a puppet on the ladder\'s rung for that distance, and the ear is given its frame pose', `rung ${c.lod} at ${fmt(dist)} m`)
   const b = w.bodies([])[0]
   check(b.clip === c.clip && b.speed === c.speed && b.cycle === w.durations[c.clip] && b.size === c.size, 'with the clip, its cycle, the speed and the size on it')
   check(Math.hypot(c.pose.x - c.x, c.pose.z - c.z) <= c.speed * TICK_S + 1e-9 && c.alpha >= 0 && c.alpha <= 1, 'the frame\'s pose lies between the last two ticks', `alpha ${fmt(c.alpha)}`)

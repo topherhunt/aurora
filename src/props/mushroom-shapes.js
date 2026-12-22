@@ -1,6 +1,8 @@
 import THREE from '../three-instance.js'
 import { LAYER } from '../textures.js'
-import { caveMushroomGeometries } from './mushroom-bank.js'
+import { MUSHROOM_NAMES, MUSHROOM_SPECIES, caveMushroomGeometries } from './mushroom-bank.js'
+import { impostorCardExtents } from './impostor.js'
+import { CAP_CAVE, CAP_FOREST, MUSHROOM_CELL_PX, capCell } from './mushroom-texture.js'
 
 // Every mushroom species as one mesh: a geometry read only for its vertex numbers, and a float texture of what each species does with
 // each vertex, so one instanced draw holds them all (design/24-mushrooms.md "One mesh, ten shapes"). Row r of the table is one
@@ -49,6 +51,38 @@ export function mushroomShapes(forest) {
     bounds.union(g.boundingBox)
   }
   return { geometry: sharedGeometry(full, bounds), texture, geometries, bounds }
+}
+
+/**
+ * What turns each species' forest photograph into its cave card: rgb the cave cap's mean colour (linear) over the lightness of the
+ * forest's, so the photograph's cap lightness times it averages the cave cap; w the share of the card's height its cap starts at.
+ */
+export function caveCardCaps(shapes) {
+  return MUSHROOM_NAMES.map((name, i) => {
+    const g = shapes.geometries[FOREST_ROW + i], p = g.getAttribute('position'), layer = g.getAttribute('texLayer')
+    let low = Infinity
+    for (let v = 0; v < p.count; v++) if (layer.getX(v) === LAYER.MUSHROOM_CAP) low = Math.min(low, p.getY(v))
+    const { spread, height } = g.userData.mushroom, cell = MUSHROOM_SPECIES[name].params.capCell
+    const cave = capMean(CAP_CAVE[cell]).multiplyScalar(1 / luminance(capMean(CAP_FOREST[cell])))
+    return new THREE.Vector4(cave.r, cave.g, cave.b, low / impostorCardExtents({ width: spread, height }).height)
+  })
+}
+
+export const luminance = (c) => 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b
+
+/** A cap cell's mean colour, linear, over the disc a cap wears. */
+export function capMean(spec) {
+  const px = capCell(spec), half = MUSHROOM_CELL_PX / 2, sum = new THREE.Color(0, 0, 0), c = new THREE.Color()
+  let n = 0
+  for (let y = 0; y < MUSHROOM_CELL_PX; y++) {
+    for (let x = 0; x < MUSHROOM_CELL_PX; x++) {
+      if (Math.hypot(x + 0.5 - half, y + 0.5 - half) > half) continue
+      const o = (y * MUSHROOM_CELL_PX + x) * 4
+      sum.add(c.setRGB(px[o] / 255, px[o + 1] / 255, px[o + 2] / 255, THREE.SRGBColorSpace))
+      n++
+    }
+  }
+  return sum.multiplyScalar(1 / n)
 }
 
 /** The shared mesh again with instanced attributes of its own, for another pool. */

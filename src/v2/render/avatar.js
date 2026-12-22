@@ -1,5 +1,5 @@
 import THREE from '../../three-instance.js'
-import { LOD_HYSTERESIS, LOD_RUNGS, critterTier, loadCritterGlb } from './critters.js'
+import { LOD_HYSTERESIS, loadCritterGlb } from './critters.js'
 import { Puppet, makePuppetMaterials, makeSettledMaterial } from './puppet.js'
 import { loadBipedGlb } from './snowmen.js'
 import { VrBody } from './avatar-rig.js'
@@ -10,17 +10,11 @@ import { loadWear, meshUrl } from './people.js'
 export const WEARABLE = TRADES.bodies.filter((t) => TRADES.roles[t] !== 'child')
 // Seconds a body takes to cross from idle to walking and back.
 const FADE_S = 0.25
-// How far a peer is drawn at all. The wildlife's ladder would drop a villager at ~60 m; a friend flying off should
-// stay a speck to follow, so the last rung holds out to here instead.
+// How far a peer is drawn: a friend flying off stays a speck to follow.
 export const PEER_DRAW_M = 120
 
-/** A peer's rung: the wildlife's ladder, with its last rung reaching PEER_DRAW_M, hysteresis as critterTier's. */
-export function peerTier(size, dist, prev) {
-  const rung = critterTier(size, dist, prev)
-  if (rung < LOD_RUNGS) return rung
-  const edge = PEER_DRAW_M * (prev === LOD_RUNGS - 1 ? 1 + LOD_HYSTERESIS : prev === LOD_RUNGS ? 1 - LOD_HYSTERESIS : 1)
-  return dist <= edge ? LOD_RUNGS - 1 : LOD_RUNGS
-}
+/** Whether a peer `dist` m off is drawn, `was` it last frame: in its whole mesh to the last, whose hands and head are the player's own. */
+export const peerShown = (dist, was) => dist <= PEER_DRAW_M * (was ? 1 + LOD_HYSTERESIS : 1 - LOD_HYSTERESIS)
 
 // ---------------------------------------------------------------------------
 // Her own hand while the menu is closed, hung from the grip pose. A peer's
@@ -219,9 +213,9 @@ export class PeerAvatars {
     return { id, heightM: TRADES.heightM[id] }
   }
 
-  /** An undressed peer: no body yet. `drawn` is the pose it was last given, `tier` is the rung it was last drawn on, `at` when it was last posed, `wants` and `scale` the avatar and the size it was last asked to wear. */
+  /** An undressed peer: no body yet. `drawn` is the pose it was last given, `shown` whether it was last in drawing range, `at` when it was last posed, `wants` and `scale` the avatar and the size it was last asked to wear. */
   makePeer(id) {
-    return { id, puppet: null, body: null, drawn: null, heightM: 0, tier: -1, wants: undefined, scale: 1, at: performance.now() }
+    return { id, puppet: null, body: null, drawn: null, heightM: 0, shown: false, wants: undefined, scale: 1, at: performance.now() }
   }
 
   get(id) {
@@ -249,7 +243,7 @@ export class PeerAvatars {
     peer.puppet = this.makePuppet(entry.id, loaded)
     peer.body = new VrBody(peer.puppet, loaded.asset, (entry.heightM * scale) / loaded.asset.height, this.walk)
     peer.heightM = entry.heightM * scale
-    peer.tier = -1
+    peer.shown = false
     this.group.add(peer.puppet.group)
   }
 
@@ -291,12 +285,11 @@ export class PeerAvatars {
     const dt = Math.min(0.1, Math.max(0, (now - peer.at) / 1000))
     peer.at = now
     if (!peer.body) return
-    // Its rung by its head's distance from her; gone once the relay has lost it.
+    // Drawn by its head's distance from her; gone once the relay has lost it.
     this.camera.getWorldPosition(_eye)
     const dist = Math.hypot(pose[0] - _eye.x, pose[1] - _eye.y, pose[2] - _eye.z)
-    const rung = alpha > 0 ? peerTier(peer.heightM * peer.body.fit, dist, peer.tier) : LOD_RUNGS
-    peer.tier = rung
-    peer.puppet.show(rung === LOD_RUNGS ? -1 : rung)
+    peer.shown = alpha > 0 && peerShown(dist, peer.shown)
+    peer.puppet.show(peer.shown ? 0 : -1)
     // Out of sight and faded, nothing is stepped; it stands afresh where its head is when it comes back.
     if (peer.puppet.done) {
       peer.body.placed = false

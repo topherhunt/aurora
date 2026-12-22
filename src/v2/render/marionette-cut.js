@@ -130,7 +130,14 @@ function rectOf(geometry, o, n, up) {
 
 /** Takes no pictures, only counts them, so the gate can cut a creature without a GPU. */
 export class BlindStudio {
-  constructor() { this.tiles = [] }
+  /** `coats`: how many it counts for. */
+  constructor(coats = 1) {
+    this.tiles = []
+    this.coats = new Array(coats).fill(null)
+  }
+
+  put() {}
+
   shoot(geometry, o, n, up, rect = rectOf(geometry, o, n, up)) {
     this.tiles.push(null)
     return rect
@@ -141,6 +148,7 @@ export class Studio {
   constructor(renderer) {
     this.r = renderer
     this.tiles = []
+    this.coats = []
     this.rt = new THREE.WebGLRenderTarget(TILE * SS, TILE * SS, { colorSpace: THREE.SRGBColorSpace, generateMipmaps: false })
     this.scene = new THREE.Scene()
     this.material = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, toneMapped: false })
@@ -150,8 +158,14 @@ export class Studio {
     this.raw = new Uint8Array((TILE * SS) ** 2 * 4)
   }
 
-  wear(map) {
-    this.material.map = map
+  /** The coats `cut` photographs, the plain one first. */
+  wear(coats) {
+    this.coats = coats
+    this.put(0)
+  }
+
+  put(k) {
+    this.material.map = this.coats[k]
     this.material.needsUpdate = true
   }
 
@@ -389,18 +403,19 @@ function buildSpecies(studio, geo, rig, size, tall) {
   return rows
 }
 
-/** One clip of `asset` as poses of its bones `js` (quaternion, then translation) from squared rest to squared pose: `{ data, frames, seconds }`. A looping clip's last frame blends back into its first; one that plays once ends on its last instant. */
-export function bakePoses(asset, rig, name, loops, js) {
+/** One clip of `asset` as poses of its bones `js` (quaternion, then translation) from squared rest to squared pose: `{ data, frames, seconds }`. The last frame is the clip's last instant. */
+export function bakePoses(asset, rig, name, js) {
   const clip = asset.clips.find((c) => c.name === name)
   if (!clip) throw new Error(`marionettes: no clip "${name}"`)
   const copies = new Map()
   const root = cloneBones(asset.root, copies)
   const bones = asset.skeleton.bones.map((b) => copies.get(b))
   const mixer = new THREE.AnimationMixer(root), action = mixer.clipAction(clip)
-  if (!loops) { action.setLoop(THREE.LoopOnce, 1); action.clampWhenFinished = true }
+  action.setLoop(THREE.LoopOnce, 1)
+  action.clampWhenFinished = true
   action.play()
   const steps = Math.max(2, Math.round(clip.duration * (clip.duration > SLOW_S ? SLOW_FPS : FPS)))
-  const frames = loops ? steps : steps + 1
+  const frames = steps + 1
   const data = new Float32Array(frames * js.length * 8)
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), t = new THREE.Vector3(), s = new THREE.Vector3()
   // A shipped rig's root bone turns its body into the squared frame itself; the spider's does not, so its poses are turned after.
@@ -424,28 +439,30 @@ export function bakePoses(asset, rig, name, loops, js) {
 // Where a row names a bone. A PANEL names two more.
 const jointCells = (r) => (r[11] === PANEL ? [3, 7, 15, 19] : [3, 7])
 
-/** `asset` (puppet.js loadSkinnedAsset) cut up before `studio`: `{ head, rows, poses }` of the file marionettes.js `parse` reads, its pictures left in the studio. `clips` is [{ name, loops }]; only the bones the rows hang on are kept. */
-export function cut(asset, clips, studio) {
+/** `asset` (puppet.js loadSkinnedAsset) cut up before `studio`: `{ head, rows, poses }` of the file marionettes.js `parse` reads, its pictures left in the studio: a set of them for each of the studio's coats (`Studio.wear`), one after another. Every clip is baked; only the bones the rows hang on are kept. */
+export function cut(asset, studio) {
   const rig = rigOf(asset.skeleton.bones, asset.skeleton.boneInverses, asset.extras)
   const geo = asset.tiers[0]
   geo.computeBoundingBox()
   const box = geo.boundingBox.clone().applyMatrix4(rig.square)
   const tall = asset.extras === null ? box.max.y - box.min.y : asset.extras.height
   const size = Math.max(tall, asset.extras === null ? Math.max(box.max.x - box.min.x, box.max.z - box.min.z) : asset.extras.span)
-  const list = buildSpecies(studio, geo, rig, size, tall)
+  const list = buildSpecies(studio, geo, rig, size, tall), one = studio.tiles.length
+  for (let k = 1; k < studio.coats.length; k++) { studio.put(k); buildSpecies(studio, geo, rig, size, tall) }
+  if (studio.tiles.length !== one * studio.coats.length) throw new Error('marionettes: a coat took a different number of pictures')
   const js = [...new Set(list.flatMap((r) => jointCells(r).map((c) => r[c])))].sort((a, b) => a - b)
   for (const r of list) for (const c of jointCells(r)) r[c] = js.indexOf(r[c])
   let start = 0
-  const baked = clips.map(({ name, loops }) => {
-    const { data, frames, seconds } = bakePoses(asset, rig, name, loops, js)
-    const clip = { name, start, frames, seconds, loops }
+  const baked = asset.clips.map(({ name }) => {
+    const { data, frames, seconds } = bakePoses(asset, rig, name, js)
+    const clip = { name, start, frames, seconds }
     start += data.length / 4
     return { clip, data }
   })
   const rows = new Float32Array(list.length * COLS * 4), poses = new Uint16Array(start * 4)
   list.forEach((r, i) => rows.set(r, i * COLS * 4))
   for (const { clip, data } of baked) for (let i = 0; i < data.length; i++) poses[clip.start * 4 + i] = THREE.DataUtils.toHalfFloat(data[i])
-  return { head: { rows: list.length, joints: js.length, texels: start, pictures: studio.tiles.length, clips: baked.map((b) => b.clip) }, rows, poses }
+  return { head: { rows: list.length, joints: js.length, texels: start, pictures: studio.tiles.length, skins: studio.coats.length, clips: baked.map((b) => b.clip) }, rows, poses }
 }
 
 /** The file's bytes; `skin` is the hash of the texture its pictures were taken from, `webp` the studio's sheet as WebP bytes. */

@@ -27,14 +27,13 @@ import { HUMANS, BIPEDS } from '../tools/creatures/ship-biped.mjs'
 import { CREATURES } from '../tools/creatures/creature-roster.mjs'
 import { readGlb } from '../tools/creatures/apply-rig-edit.mjs'
 import { TRADES, wearOf } from '../src/v2/layers/trades.js'
-import { LOD_TIERS } from '../src/v2/render/snowmen.js'
 import { Puppet, makePuppetMaterials, makeSettledMaterial } from '../src/v2/render/puppet.js'
 import {
   VrBody, HEAD_SLACK_M, EYE_LINE, TELEPORT_M, YAW_SLACK, YAW_SETTLE, GLIDE_STOP_M, FACE_TRAVEL_M, WALK_MAX_RATE, SNAP_HEIGHTS, MAX_TRAVEL_S, IK_OFF_M, CROUCH_FOLD, LEAN_MAX, FLY_M, FIT_MIN, REACH, wearerShoulder, gripScale,
 } from '../src/v2/render/avatar-rig.js'
 import { WALK } from '../src/v2/walk.js'
-import { HAND_GLB, HAND_GRIP, HAND_PITCH_DEG, HAND_QUAT, HAND_SCALE_M, PEER_DRAW_M, PeerAvatars, WEARABLE, handGeometry, ownHand, peerTier } from '../src/v2/render/avatar.js'
-import { LOD_RUNGS, LOD_HYSTERESIS, critterTier, cullRange } from '../src/v2/render/critters.js'
+import { HAND_GLB, HAND_GRIP, HAND_PITCH_DEG, HAND_QUAT, HAND_SCALE_M, PEER_DRAW_M, PeerAvatars, WEARABLE, handGeometry, ownHand, peerShown } from '../src/v2/render/avatar.js'
+import { LOD_HYSTERESIS, cullRange } from '../src/v2/render/critters.js'
 
 let failures = 0
 const check = (ok, label, detail = '') => {
@@ -53,7 +52,7 @@ check(Object.keys(TRADES.wear).join(',') === HUMANS.join(','), 'the trades are w
 check(HUMANS.every((id) => CREATURES.some((c) => c.id === id) && fs.existsSync(new URL(`${id}.glb`, OUT)) && fs.existsSync(new URL(`${id}.webp`, OUT))), 'each in the creature roster, with its GLB and WebP shipped')
 // loadBipedGlb throws at boot on any other count, which the stub bodies below never reach.
 const skinnedTiers = (id) => readGlb(new URL(`${id}.glb`, OUT)).json.nodes.filter((n) => n.skin !== undefined).length
-check(HUMANS.every((id) => skinnedTiers(id) === LOD_TIERS), `each ships the ${LOD_TIERS}-tier ladder loadBipedGlb loads`, HUMANS.map((id) => `${id} ${skinnedTiers(id)}`).join(', '))
+check(HUMANS.every((id) => skinnedTiers(id) === 1), 'each ships its one mesh, the marionette standing in for it past its reach', HUMANS.map((id) => `${id} ${skinnedTiers(id)}`).join(', '))
 // A strip's height is its WebP's VP8 frame height, 256 px a skin (people.js).
 const stripH = (id) => { const b = fs.readFileSync(new URL(`skins/${id}.webp`, OUT)); const i = b.indexOf('VP8 '); return b.readUInt16LE(i + 16) & 0x3fff }
 check(HUMANS.every((id) => stripH(id) === 256 * TRADES.wear[id].length), 'each mesh\'s skin strip holds a 256 px skin for every trade it wears (tools/creatures/human-skins/pack.mjs)', HUMANS.map((id) => `${id} ${stripH(id)} px`).join(', '))
@@ -130,14 +129,14 @@ function makeAsset(s) {
   const bones = []
   root.traverse((b) => bones.push(b))
   const skeleton = new THREE.Skeleton(bones, bones.map((b) => b.matrixWorld.clone().invert()))
-  const tiers = Array.from({ length: LOD_TIERS }, (_, k) => {
-    const g = new THREE.BoxGeometry(biped.span, biped.height, biped.width, LOD_TIERS - k, 1, 1).translate(0, biped.height / 2, 0)
+  const tiers = [(() => {
+    const g = new THREE.BoxGeometry(biped.span, biped.height, biped.width).translate(0, biped.height / 2, 0)
     const n = g.getAttribute('position').count
     g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(n * 2), 2))
     g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(new Uint16Array(n * 4), 4))
     g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(new Float32Array(n * 4).map((_, i) => (i % 4 === 0 ? 1 : 0)), 4))
     return g
-  })
+  })()]
   const spine = root.getObjectByName(sane(biped.spine[0]))
   const q = spine.quaternion.toArray()
   const clips = ['idle', 'walk', 'run'].map((name) => new THREE.AnimationClip(name, 1, [new THREE.QuaternionKeyframeTrack(`${spine.name}.quaternion`, [0, 1], [...q, ...q])]))
@@ -606,11 +605,10 @@ const stature = TRADES.heightM.fisherman
 // --- how far a peer is drawn ------------------------------------------------------------
 console.log('\nhow far a peer is drawn')
 {
-  const size = 1.7, last = LOD_RUNGS - 1
-  check(peerTier(size, 100, -1) === last && peerTier(size, 100, LOD_RUNGS) === last, 'a peer 100 m off is drawn on the last rung, coming into range or already there', `wildlife cull ${cullRange(size).toFixed(1)} m`)
-  check(peerTier(size, 3, -1) === critterTier(size, 3, -1) && peerTier(size, 20, -1) === critterTier(size, 20, -1), 'nearer, the ladder is the wildlife\'s')
-  check(peerTier(size, PEER_DRAW_M * (1 + LOD_HYSTERESIS / 2), last) === last && peerTier(size, PEER_DRAW_M * (1 + LOD_HYSTERESIS * 1.5), last) === LOD_RUNGS, 'past PEER_DRAW_M it goes, once it is clear of the hysteresis')
-  check(peerTier(size, PEER_DRAW_M * (1 - LOD_HYSTERESIS / 2), LOD_RUNGS) === LOD_RUNGS && peerTier(size, PEER_DRAW_M * (1 - LOD_HYSTERESIS * 1.5), LOD_RUNGS) === last, 'and comes back only once well inside it')
+  const h = LOD_HYSTERESIS
+  check(peerShown(100, false) && peerShown(100, true) && 100 > cullRange(1.7), 'a peer 100 m off is drawn, past where the wildlife of its size is not', `wildlife cull ${cullRange(1.7).toFixed(1)} m`)
+  check(peerShown(PEER_DRAW_M * (1 + h / 2), true) && !peerShown(PEER_DRAW_M * (1 + h * 1.5), true), 'past PEER_DRAW_M it goes, once it is clear of the hysteresis')
+  check(!peerShown(PEER_DRAW_M * (1 - h / 2), false) && peerShown(PEER_DRAW_M * (1 - h * 1.5), false), 'and comes back only once well inside it')
 }
 
 // --- release --------------------------------------------------------------------------

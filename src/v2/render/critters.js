@@ -210,89 +210,62 @@ export function setCritterAsset(mesh, material, asset, label) {
 }
 
 // ---------------------------------------------------------------------------
-// THE LOD LADDER, THE SAME ONE FOR EVERY CREATURE IN THE WORLD. A thing that
-// moves -- turns, hops, is seen from every side -- is drawn as its mesh at
-// every distance, stepping down its decimated tiers as it shrinks in her view.
-// The rungs are APPARENT SIZE: tier 0 holds until the body subtends less than
-// LOD_DEG of arc, and each rung after it holds until half the arc of the one
-// above, which is twice the distance. LOD_RUNGS mesh rungs, so a body is drawn
-// as a mesh out to an eighth of LOD_DEG. For a 2.2 m stag that is 10, 20, 40,
-// 80 m; for a 1.4 m fox 6, 13, 25, 50; for a 0.5 m hare 2.2, 4.5, 9, 18.
-//
-// Arc and body-count are the same ladder -- a body subtends LOD_DEG at a fixed
-// number of its own lengths away -- but degrees are the units the eye works in,
-// so that is the dial.
+// THE LADDER, THE SAME ONE FOR EVERY BODY WITH A SKELETON (design/56-marionettes.md):
+// its one mesh near, its marionette (marionettes.js) beyond nearReach, nothing
+// past cullRange, where it stops being simulated too. The static props' ladders
+// (ladderTier) and the creatures without a skeleton have steps of their own,
+// measured in the same arc.
 //
 // SIZE IS THE BODY'S LARGEST EXTENT, whichever axis that is -- a stag's length,
 // a snowman's height -- because that is what fills her view. Each layer works
 // out its own creature's and passes it in; nothing here guesses.
 //
 // A rung is left only past its edge by LOD_HYSTERESIS, in either direction, so
-// a creature standing on a threshold does not flicker between two meshes as her
-// head moves. Culling is the same rule with nothing under it, and a culled
-// creature stops being simulated too: past CULL_KEEP of the cull range a layer
-// that remembers where its creatures wandered to may forget, and place the next
-// one from home. The cost of a low rung is a mesh that still reads as its animal
-// at its size, which is the decimator's job (src/mesh/decimate.js), not a card's.
+// a creature standing on a threshold does not flicker between two drawings as
+// her head moves.
 //
-// ONE MORE RUNG, AS A CARD, IS OPTIONAL. A layer that passes CARD_RUNGS instead
-// of LOD_RUNGS hangs a further doubling under the mesh rungs -- twice the mesh
-// cull, 160 m for that stag -- where the creature is drawn as a single spun
-// quad (SPUN_VIEWS below) instead of a mesh with a skeleton on it. At that
-// distance the body is a dozen pixels tall and a photograph of it is
-// indistinguishable from the mesh, so what the rung buys is presence: an animal
-// that was already there as she walked toward it rather than one that appeared
-// out of nothing at the mesh cull. `cullRange` and `forgetRange` take the same
-// count, so a card layer's cull and forget are measured from the card rung and
-// the whole ladder moves together.
-//
-// THE CROSS CARD, further below, is the other kind of card: a creature seen in
-// one fixed pose from one side -- the crab, clinging to its rock -- drawn on two
-// crossed quads under the mesh's own matrix rather than turned to her.
+// THE CROSS CARD, further below, is for a creature seen in one fixed pose from
+// one side -- the crab, clinging to its rock -- drawn on two crossed quads under
+// the mesh's own matrix rather than turned to her.
 // ---------------------------------------------------------------------------
 
-// Mesh rungs on the ladder, and so skinned tiers a shipped creature carries.
-export const LOD_RUNGS = 4
-// The ladder with the spun card rung under it, for a layer that draws one.
-export const CARD_RUNGS = LOD_RUNGS + 1
-// The arc a body has shrunk to when tier 0 gives way. Each rung below it holds
-// to half the arc of the one above, so each reaches LOD_STEP times as far.
+// Rungs on a body's ladder: 0 its mesh, FAR its marionette. LOD_RUNGS itself is a body not drawn.
+export const LOD_RUNGS = 2
+export const FAR = 1
+// The arc the props' and the cull's distances are measured in: a body is CULL_REACH, or in a layer seen from far off WIDE_REACH, times as far as where it subtends this.
 export const LOD_DEG = 12.7
 export const LOD_STEP = 2
+export const CULL_REACH = 8
+export const WIDE_REACH = 16
+// Where the marionette takes over: NEAR.m metres whatever the body, plus NEAR.sizes of its own lengths, so a hare is a mesh for longer than its arc alone would have it and a dragon not for the whole valley. Never past NEAR.max metres, nor half way to its cull. `dial` scales it, for judging it in the headset.
+export const NEAR = { m: 8, sizes: 12, max: 140, dial: 1 }
 // How far past a rung a creature must go before it leaves it, and how far short before it comes back.
 export const LOD_HYSTERESIS = 0.1
-// Rung k's reach over rung 0's, for critterTier; more rungs than any ladder has.
-const POW2 = Float64Array.from({ length: 8 }, (_, k) => LOD_STEP ** k)
 // How far past the cull a placement is worth remembering, as a fraction of the cull range.
 export const CULL_KEEP = 1.5
 
 /** The distance at which a body of `size` metres subtends `deg` of arc. */
 export const distAt = (size, deg) => size / (2 * Math.tan((deg * Math.PI) / 360))
-/** How far a body of `size` metres is drawn at rung `k`, and at the last rung how far it is drawn at all. */
-export const lodReach = (size, k) => distAt(size, LOD_DEG) * LOD_STEP ** k
 /** Past this a creature is neither drawn nor simulated. */
-export const cullRange = (size, rungs = LOD_RUNGS) => lodReach(size, rungs - 1)
+export const cullRange = (size, reach = CULL_REACH) => distAt(size, LOD_DEG) * reach
 /** And past this its layer may forget where it had wandered to. */
-export const forgetRange = (size, rungs = LOD_RUNGS) => cullRange(size, rungs) * CULL_KEEP
+export const forgetRange = (size, reach = CULL_REACH) => cullRange(size, reach) * CULL_KEEP
+/** How far a body of `size` metres, drawn at all to `cull`, is drawn as its mesh. */
+export const nearReach = (size, cull = cullRange(size)) => Math.min(NEAR.m + NEAR.sizes * size, NEAR.max, cull / 2) * NEAR.dial
 
-/**
- * The rung a body of `size` metres at `dist` metres is drawn at, given the rung
- * it was last drawn at. `rungs` is how many the creature has -- a layer with a
- * shorter ladder than LOD_RUNGS passes its own count -- and the return is
- * `rungs` for a body past the last of them, meaning not drawn. `prev` of -1 is
- * no rung yet, and takes the edges as they are.
- */
-export function critterTier(size, dist, prev, rungs = LOD_RUNGS) {
-  if (rungs > POW2.length) throw new Error(`critterTier: ${rungs} rungs is more than the ${POW2.length} the step table holds`)
-  return ladderTier(distAt(size, LOD_DEG), POW2, rungs, dist, prev)
+const _steps = [0, 0]
+/** The rung a body of `size` metres at `dist` metres is drawn at, given the one it was last drawn at (-1 for none yet): 0, FAR, or LOD_RUNGS for not at all, past `cull` metres. */
+export function critterTier(size, dist, prev, cull = cullRange(size)) {
+  _steps[0] = Math.min(nearReach(size, cull), cull)
+  _steps[1] = cull
+  return ladderTier(1, _steps, LOD_RUNGS, dist, prev)
 }
 
 /**
- * The same, for a ladder whose rungs are not evenly spaced: rung k holds to
- * `base * steps[k]` metres. The static props draw two mesh tiers and a card
- * (deadwood.js, bones.js) and want the card's reach where the animals' is,
- * so their steps run 1, 2, 16 rather than doubling. The hysteresis rule is
- * the one rule, here, for every ladder in the world.
+ * The rung under any ladder: rung k holds to `base * steps[k]` metres. The
+ * static props draw two mesh tiers and a card (deadwood.js, bones.js), stepping
+ * 1, 2, 16. The hysteresis rule is the one rule, here, for every ladder in the
+ * world.
  */
 export function ladderTier(base, steps, rungs, dist, prev) {
   for (let k = 0; k < rungs; k++) {
@@ -305,13 +278,10 @@ export function ladderTier(base, steps, rungs, dist, prev) {
 }
 
 // ---------------------------------------------------------------------------
-// THE TINT ROW (`critter LOD tint`): a flat colour a tier -- green, yellow,
-// orange, red for the four mesh tiers, blue for a card -- so which tier a body
-// is drawing on is a thing she can see from across the meadow rather than
-// guess at. Halving triangles on a smooth mesh barely moves the silhouette,
-// which is the whole point of an LOD and also why a swap is unverifiable by
-// eye without this. A creature shipped as one mesh (a fish, a grasshopper, the
-// spiders' single tier) wears the colour of the tier it ships.
+// THE TINT ROW (`critter LOD tint`): a flat colour a tier -- green for a mesh,
+// yellow, orange and red for the coarser ones a creature without a skeleton may
+// have, blue for a card or a marionette -- so which a body is drawing as is a
+// thing she can see from across the meadow rather than guess at.
 //
 // Two ways in, by what the material is. Meshes that share ONE material across
 // their tiers -- a puppet's skinned tiers, the frogs' instanced tiers -- are
@@ -322,8 +292,8 @@ export function ladderTier(base, steps, rungs, dist, prev) {
 // Painted after dithering, so like TIER_TINTS it takes no haze or night.
 // ---------------------------------------------------------------------------
 const TIER_TINT_HEX = [0x4caf50, 0xffd54f, 0xff9800, 0xe53935, 0x42a5f5]
-/** The tier index a card wears: the one under the mesh rungs. */
-export const CARD_TIER = LOD_RUNGS
+/** The tint a card or a marionette wears. */
+export const CARD_TIER = TIER_TINT_HEX.length - 1
 export const TIER_TINTS = TIER_TINT_HEX.map((color) => {
   const m = new THREE.MeshBasicMaterial({ color })
   m.onBeforeCompile = (shader) => { shader.fragmentShader = shader.fragmentShader.replace('#include <color_fragment>', '') }

@@ -5,7 +5,7 @@ import THREE from '../../three-instance.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { ROCK_TILE_MEAN } from '../../textures.js'
 import { mushroomVariants } from '../../props/mushroom-bank.js'
-import { CAVE_ROW, shapeGeometry, shapeGlsl } from '../../props/mushroom-shapes.js'
+import { CAVE_ROW, caveCardCaps, shapeGeometry, shapeGlsl } from '../../props/mushroom-shapes.js'
 import { impostorCardExtents } from '../../props/impostor.js'
 import { LOD_DEG, distAt, ladderTier } from './critters.js'
 import { MUSHROOM_STEPS } from './mushrooms.js'
@@ -54,6 +54,8 @@ export const DOOR = { w: 1.2, h: 2.2, sunk: 0.35, boards: 5 }
 const DOOR_WOOD = rgb(0.079, 0.408, 0.152)
 const DOOR_IRON = [...IRON]
 const GLOW_GAIN = 3.2
+// A glowing mushroom's stem, as a share of its cap's glow.
+const STEM_GLOW = 0.12
 // Fog in the air, and in the water: density per metre, linear colour.
 export const CAVE_AIR = { density: 0.022, color: [0, 0, 0] }
 // While she flies (update's `flying`), the light every surface gets at least, with no fog and every chunk drawn, so she can see the whole layout she is crossing.
@@ -141,6 +143,9 @@ ${shapeGlsl('iShape.x')}
 #ifdef MUSHCARD
 // Each species' card: half its width, its height and its picture's atlas layer.
 uniform vec3 uMushCard[5];
+// Its cave cap's colour and where on the card the cap starts (mushroom-shapes.js caveCardCaps).
+uniform vec4 uMushCap[5];
+varying vec4 vCap;
 #endif
 #if defined(FOLIAGE) || defined(PICTURE)
 attribute vec2 uvProj;
@@ -170,7 +175,10 @@ void main() {
   vec3 n = normal;
 #endif
 #ifdef MUSHCARD
-  vec3 pic = uMushCard[int(iShape.x + 0.5) - ${CAVE_ROW}];
+  int kind = int(iShape.x + 0.5) - ${CAVE_ROW};
+  vec3 pic = uMushCard[kind];
+  vCap = uMushCap[kind];
+  vCap.w = p.y - vCap.w;
   p.xy *= pic.xy;
 #endif
   vec4 w;
@@ -210,7 +218,7 @@ void main() {
 #endif
 #ifdef MUSH
   // A mushroom's glow is on its cap; the stem is lit faintly from above.
-  vEmit = iEmit * mix(0.12, 1.0, shapeCap);
+  vEmit = iEmit * mix(${STEM_GLOW}, 1.0, shapeCap);
 #endif
 #if defined(MUSH) || defined(FOLIAGE) || defined(PICTURE)
   vUv = uvProj;
@@ -262,6 +270,9 @@ varying vec2 vUv;
 uniform sampler2D uGrain;
 varying vec2 vUv;
 #endif
+#ifdef MUSHCARD
+varying vec4 vCap;
+#endif
 void main() {
   vec3 n = normalize(vNrm);
   if (!gl_FrontFacing) n = -n;
@@ -280,10 +291,11 @@ void main() {
   vec3 tex = texture(uAtlas, vec3(vUv, vLayer)).rgb;
   vec3 albedo = vCol * tex;
 #elif defined(MUSHCARD)
-  // The forest mushroom's photograph, its lightness only: the cave's caps wear another sheet.
+  // The forest mushroom's photograph: the stem is the cave's too, the cap keeps its lightness and takes the cave cap's colour.
   vec4 pic = texture(uAtlas, vec3(vUv, vLayer));
   if (pic.a < 0.5) discard;
-  vec3 tex = vec3(dot(pic.rgb, vec3(0.2126, 0.7152, 0.0722)));
+  float isCap = step(0.0, vCap.w);
+  vec3 tex = mix(pic.rgb, vCap.rgb * dot(pic.rgb, vec3(0.2126, 0.7152, 0.0722)), isCap);
   vec3 albedo = vCol * tex;
 #elif defined(FOLIAGE)
   vec4 leaf = texture(uAtlas, vec3(vUv, vLayer));
@@ -296,7 +308,11 @@ void main() {
 #endif
   vec3 c = albedo * max(caveTorch(vPos, n) + vGlow * ${GLOW_GAIN.toFixed(2)}, vec3(uLitFloor));
 #if defined(MUSH) || defined(MUSHCARD)
-  c += vEmit * (0.2 + 1.6 * dot(tex, vec3(0.2126, 0.7152, 0.0722)));
+  vec3 emit = vEmit;
+#ifdef MUSHCARD
+  emit *= mix(${STEM_GLOW}, 1.0, isCap);
+#endif
+  c += emit * (0.2 + 1.6 * dot(tex, vec3(0.2126, 0.7152, 0.0722)));
 #elif defined(INSTANCED)
   c += vEmit;
 #endif
@@ -578,6 +594,7 @@ export class CaveRoom {
         const { spread, height } = shapes.geometries[CAVE_ROW + i].userData.mushroom, ext = impostorCardExtents({ width: spread, height })
         return new THREE.Vector3(ext.width / 2, ext.height, v.impostorLayer)
       }) },
+      uMushCap: { value: caveCardCaps(shapes) },
     }
     this.material = new THREE.ShaderMaterial({ uniforms: this.uniforms, vertexShader: VERT, fragmentShader: FRAG, defines: { STONE: '' }, vertexColors: true })
     this.propMaterial = new THREE.ShaderMaterial({ uniforms: this.uniforms, vertexShader: VERT, fragmentShader: FRAG, defines: { INSTANCED: '' }, side: THREE.DoubleSide })

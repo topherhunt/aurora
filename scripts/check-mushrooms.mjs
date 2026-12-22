@@ -70,7 +70,7 @@ import {
 } from '../src/props/mushroom-bank.js'
 import { PROP_STEPS, propCull } from '../src/v2/render/gen-props.js'
 import { LAYER, LAYER_COUNT, buildTextureArray } from '../src/textures.js'
-import { MUSHROOM_STEPS, Mushrooms, tintFor } from '../src/v2/render/mushrooms.js'
+import { MUSHROOM_CARD_DEG, MUSHROOM_STEPS, Mushrooms, tintFor } from '../src/v2/render/mushrooms.js'
 import { MushroomPool } from '../src/v2/render/mushroom-pool.js'
 import { createPropMaterial } from '../src/material.js'
 import { mushroomShapes } from '../src/props/mushroom-shapes.js'
@@ -1332,9 +1332,9 @@ console.log('\nimpostor layers and cards')
 }
 
 // ---------------------------------------------------------------------------
-// 15. The ladder is the animals' arc rule over each variant's span.
+// 15. The ladder is an arc rule over each variant's span.
 //
-// Rung k holds to propReach(span, k) and the card is culled at propCull(span);
+// The mesh holds to MUSHROOM_CARD_DEG and the card is culled at propCull(span);
 // the layer's radius is the cull of the biggest cap the bank can grow, so no
 // variant is clipped by it and no tile is walked beyond it.
 // ---------------------------------------------------------------------------
@@ -1352,8 +1352,8 @@ console.log('\ndistance bands')
   check(Math.max(...spans) / Math.min(...spans) < 1.5,
     'the species are of one size class, so none is a wasted mesh and none dwarfs the rest in view', rows.map((r) => `${r.species} ${r.span.toFixed(3)}`).join(', '))
   const reach = (span, k) => distAt(span, LOD_DEG) * MUSHROOM_STEPS[k]
-  check(MUSHROOM_STEPS[1] === PROP_STEPS[2] && MUSHROOM_STEPS[0] === 8,
-    'the mesh holds to the animals\' last mesh rung (8 x) and the card is culled where propCull culls it', `${MUSHROOM_STEPS.join(' ')}`)
+  check(Math.abs(reach(0.25, 0) - 6) < 0.01, 'a 25 cm mushroom becomes a card at 6 m', `${reach(0.25, 0).toFixed(3)} m, ${MUSHROOM_CARD_DEG} degrees`)
+  check(MUSHROOM_STEPS[1] === PROP_STEPS[2], 'and the card is culled where propCull culls it', `${MUSHROOM_STEPS.map((s) => s.toFixed(2)).join(' ')}`)
   for (const r of rows) {
     console.log(`        ${r.species.padEnd(13)} span ${r.span.toFixed(3)} m: mesh to ${reach(r.span, 0).toFixed(2)}, card to ${propCull(r.span).toFixed(1)} m`)
   }

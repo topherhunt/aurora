@@ -6,8 +6,7 @@ import { snap } from '../creature-net.js'
 import { COATS, COAT_BASE, CLIPS, DREAPER } from './dreapers.js'
 import { groundFeet, makePuppetMaterials, makeSettledMaterial } from './puppet.js'
 import { makePuppet } from './baked-puppet.js'
-import { LOD_TIERS } from './snowmen.js'
-import { critterTier } from './critters.js'
+import { LOD_RUNGS, critterTier } from './critters.js'
 
 export const AMBUSH = { markS: 2, stepS: 0.1, keepM: 3, threatenS: 2, goS: 10, fadeS: 1, mutterS: [6, 14] }
 const WIRE = 'da'
@@ -91,7 +90,7 @@ export class Ambush {
     const first = c.marks[0]
     if (first.n !== 0) return false
     const { n, pathM } = DREAPER.ambush
-    if (c.crew.length === 0) c.crew = Array.from({ length: n }, (_, i) => ({ i, side: unit(c.seed, 1) * 2 * Math.PI + (i * 2 * Math.PI) / n, x: 0, z: 0, h: 0, speed: 0, at: Infinity, clip: 'walk', cue: 0, coat: new THREE.Color(...COATS[(c.seed + i) % COATS.length].map((v, k) => v / COAT_BASE[k])), puppet: null, lod: LOD_TIERS, mutter: c.t0 + 1 + i * 2 }))
+    if (c.crew.length === 0) c.crew = Array.from({ length: n }, (_, i) => ({ i, side: unit(c.seed, 1) * 2 * Math.PI + (i * 2 * Math.PI) / n, x: 0, z: 0, h: 0, speed: 0, at: Infinity, clip: 'walk', cue: 0, coat: new THREE.Color(...COATS[(c.seed + i) % COATS.length].map((v, k) => v / COAT_BASE[k])), puppet: null, lod: LOD_RUNGS, mutter: c.t0 + 1 + i * 2 }))
     if (c.simT === Infinity) {
       c.simT = c.t0
       for (const d of c.crew) Object.assign(d, { x: first.x + pathM * Math.cos(d.side), z: first.z - pathM * Math.sin(d.side), h: d.side + Math.PI, speed: 0, at: Infinity })
@@ -170,8 +169,8 @@ export class Ambush {
       const gone = now > c.t0 + DREAPER.homeS + AMBUSH.goS
       for (const d of c.crew) {
         const y = this.heightAt(d.x, d.z), dist = Math.hypot(d.x - her.x, y - her.y, d.z - her.z)
-        d.lod = gone || dist > DREAPER.awakeM ? LOD_TIERS : critterTier(DREAPER.heightM, dist, d.lod, LOD_TIERS)
-        if (d.lod >= LOD_TIERS) {
+        d.lod = gone || dist > DREAPER.awakeM ? LOD_RUNGS : critterTier(DREAPER.heightM, dist, d.lod)
+        if (d.lod >= LOD_RUNGS) {
           if (d.puppet !== null) { d.puppet.show(-1); d.puppet.step(dt); if (d.puppet.done) this._release(d) }
           continue
         }

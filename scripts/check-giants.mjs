@@ -13,7 +13,6 @@ import * as THREE from 'three'
 import { Labyrinths, POST_HEIGHT, layLabyrinth } from '../src/v2/layers/labyrinths.js'
 import { Giants, roundOf, roundAt, ROUND_SPEED, STOMP_SPEED, HEIGHT_M, SIZES, REACH_M, BLOW, MUSHROOM, NONE, NOTICE_M, FORGET_M, ABOVE_M, ANCHOR_S, NOTICE_HALF, SCARE_M, COWER_S, FLEE_S, STARTLE_S, DREAD_M, SCREAM_EVERY_S, MUNCH_S, PICK_S, FED_S, PATIENCE_S, reachOf, standOf } from '../src/v2/render/giants.js'
 import { CRITTER_GLB } from '../src/v2/render/critters.js'
-import { LOD_TIERS } from '../src/v2/render/snowmen.js'
 import { setPuppetMode } from '../src/v2/render/baked-puppet.js'
 import { readGlb } from '../tools/creatures/apply-rig-edit.mjs'
 
@@ -57,13 +56,13 @@ function makeAsset() {
   for (const [n, y] of [['bone_13', 0.29], ['bone_14', 0.2]]) { const b = new THREE.Bone(); b.name = n; b.position.set(0, biped.height * y, 0); root.add(b); bones.push(b) }
   root.updateMatrixWorld(true)
   const skeleton = new THREE.Skeleton(bones, bones.map((b) => b.matrixWorld.clone().invert()))
-  const tiers = Array.from({ length: LOD_TIERS }, () => {
+  const tiers = [(() => {
     const g = new THREE.BoxGeometry(biped.span, biped.height, biped.width).translate(0, biped.height / 2, 0)
     const n = g.getAttribute('position').count
     g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(new Uint16Array(n * 4), 4))
     g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(new Float32Array(n * 4).map((_, i) => (i % 4 === 0 ? 1 : 0)), 4))
     return g
-  })
+  })()]
   const clips = json.animations.map((a) => {
     const dur = Math.max(...a.samplers.map((s) => json.accessors[s.input].max[0]))
     return new THREE.AnimationClip(a.name, dur, [new THREE.QuaternionKeyframeTrack('Spine.quaternion', [0, dur], [0, 0, 0, 1, 0, 0, 0, 1])])

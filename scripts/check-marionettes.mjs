@@ -12,7 +12,7 @@ import { BlindStudio, bakePoses, cut, partsOf, rigOf } from '../src/v2/render/ma
 import { Marionettes, TILE, parse } from '../src/v2/render/marionettes.js'
 import { COUNT, FAR_M, NEAR_M, ROSTER, layLoops } from '../src/v2/render/marionette-trial.js'
 import { cloneBones } from '../src/v2/render/puppet.js'
-import { SPECIES } from '../tools/marionettes/species.mjs'
+import { SPECIES, skinFiles } from '../tools/marionettes/species.mjs'
 import { picturelessGlb } from './lib/people-rigs.mjs'
 
 let failures = 0
@@ -33,7 +33,7 @@ for (const spec of SPECIES) {
   meshes.sort((a, b) => b.geometry.index.count - a.geometry.index.count)
   const { skeleton, geometry } = meshes[0]
   const extras = spec.extras === null ? null : gltf.scene.userData[spec.extras]
-  const asset = { root: skeleton.bones.find((b) => !b.parent?.isBone), skeleton, tiers: [geometry], clips: gltf.animations, extras }
+  const asset = spec.body({ root: skeleton.bones.find((b) => !b.parent?.isBone), skeleton, tiers: [geometry], clips: gltf.animations, extras })
   const rig = rigOf(skeleton.bones, skeleton.boneInverses, extras)
 
   const parts = partsOf(rig)
@@ -50,12 +50,12 @@ for (const spec of SPECIES) {
   // Each clip through the table's poses against the same clip through three's own skeleton, a third of the way in.
   let worst = 0, off = ''
   const all = rig.joints.map((_, i) => i), q = new THREE.Quaternion(), want = new THREE.Vector3(), got = new THREE.Vector3()
-  for (const { name, loops } of spec.clips) {
-    const { data, frames, seconds } = bakePoses(asset, rig, name, loops, all)
+  for (const { name } of asset.clips) {
+    const { data, frames, seconds } = bakePoses(asset, rig, name, all)
     const copies = new Map(), root = cloneBones(asset.root, copies), mixer = new THREE.AnimationMixer(root)
     mixer.clipAction(asset.clips.find((c) => c.name === name)).play()
     const f = Math.floor(frames / 3)
-    mixer.setTime((f / (loops ? frames : frames - 1)) * seconds)
+    mixer.setTime((f / (frames - 1)) * seconds)
     root.updateMatrixWorld(true)
     for (let i = 0; i < P.count; i += 37) {
       const w = [0, 1, 2, 3].map((k) => geometry.attributes.skinWeight.getComponent(i, k)), j = geometry.attributes.skinIndex.getComponent(i, w.indexOf(Math.max(...w)))
@@ -66,17 +66,19 @@ for (const spec of SPECIES) {
       if (want.distanceTo(got) > worst) { worst = want.distanceTo(got); off = name }
     }
   }
-  check(worst < 0.01 * big, `its baked poses put its skin where the skeleton does, on all ${spec.clips.length} clips`, `worst ${worst.toFixed(4)} of ${big.toFixed(2)}, ${off}`)
+  check(worst < 0.01 * big, `its baked poses put its skin where the skeleton does, on all ${asset.clips.length} clips`, `worst ${worst.toFixed(4)} of ${big.toFixed(2)}, ${off}`)
 
   // The shipped file against the same cut made here, and against the skin its pictures were taken from.
-  const file = parse(spec.id, bytesOf(`${DIR}/${spec.id}.bin`)), made = cut(asset, spec.clips, new BlindStudio())
+  const file = parse(spec.id, bytesOf(`${DIR}/${spec.id}.bin`)), made = cut(asset, new BlindStudio(1 + spec.coats))
   files.push(file)
   const { skin, ...head } = file.head
   const half = THREE.DataUtils.fromHalfFloat
   const rows = farthest(file.rows, made.rows), poses = farthest(file.poses, made.poses, half)
   const same = JSON.stringify(head) === JSON.stringify(made.head)
   check(same && rows < 1e-3 * Math.max(1, big) && poses < 2e-3 * Math.max(1, big), 'its shipped file is what its mesh and clips cut to today (else: node tools/marionettes/bake.mjs)', `${head.rows} quads, ${head.pictures} pictures; rows off by ${rows.toExponential(1)}, poses by ${poses.toExponential(1)}${same ? '' : ', heads differ'}`)
-  check(skin === createHash('sha1').update(readFileSync(`public/${spec.url.replace(/\.glb$/, '.webp')}`)).digest('hex'), 'and its pictures were taken from the skin it ships')
+  const hash = createHash('sha1')
+  for (const f of skinFiles(spec)) hash.update(readFileSync(`public/${f}`))
+  check(skin === hash.digest('hex'), 'and its pictures were taken from the skins it ships')
   check(file.rows.every(Number.isFinite) && file.poses.every((h) => Number.isFinite(half(h))), 'and every number in it is one')
 }
 check(readdirSync(DIR).filter((f) => f.endsWith('.bin')).sort().join() === SPECIES.map((s) => `${s.id}.bin`).sort().join(), 'no file is shipped for a species off the list')
@@ -90,10 +92,23 @@ pool.finish()
   check(image.depth <= 256, "every species' pictures fit the 256 layers WebGL2 promises", `${image.depth} layers`)
   const threw = (f) => { try { f() } catch (e) { return e.message } return '' }
   const stag = pool.kind('moor-stag'), M = new THREE.Matrix4()
-  const loop = stag.clips.get('walk'), once = stag.clips.get('dead')
-  const frame = (clip, s) => { pool.begin(); pool.put(stag, clip, M, s); return pool.a.getZ(0) }
-  check(Math.abs(frame('walk', loop.seconds * 1.25) - loop.frames * 0.25) < 1e-3 && Math.abs(frame('walk', -loop.seconds * 0.25) - loop.frames * 0.75) < 1e-3, 'a looping clip wraps, before its start too')
-  check(once.loops === false && frame('dead', 1e4) === once.frames - 1 && frame('dead', -1) === 0, 'one that plays once holds its last frame')
+  const clip = stag.clips.get('walk')
+  const frame = (s) => { pool.begin(); pool.put(stag, 'walk', M, s); return pool.a.getZ(0) }
+  check(Math.abs(frame(clip.seconds / 2) - (clip.frames - 1) / 2) < 1e-3 && frame(1e4) === clip.frames - 1 && frame(-1) === 0, "a clip runs from its first frame to its last and holds at either end")
+  pool.begin()
+  pool.put(stag, 'walk', M, 0, 0.5, new THREE.Color(1, 0.5, 0.25), 2, 0.7)
+  check(pool.k.getZ(0) === 2 * stag.skinPictures && pool.k.getW(0) === Math.fround(0.7) && pool.mesh.instanceColor.getY(0) === 0.5, 'a coat is its own set of pictures, and the colour and hue ride along')
+  check(threw(() => pool.put(stag, 'walk', M, 0, 1, undefined, 9)).includes('coats'), 'a coat it was not photographed in throws')
+  pool.begin()
+  pool.put(stag, 'walk', M, 0)
+  pool.mark(null)
+  pool.put(stag, 'walk', M, 0)
+  pool.rewind(true)
+  const kept = pool.n
+  pool.rewind(false)
+  check(kept === 1 && pool.n === 0, 'a rewind goes back to the mark, or drops what was put before it too')
+  pool.begin()
+  pool.put(stag, 'walk', M, 0)
   pool.end()
   check(pool.mesh.visible && pool.mesh.count === 1, 'a body put is drawn')
   pool.begin()

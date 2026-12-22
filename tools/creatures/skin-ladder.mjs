@@ -26,8 +26,7 @@
 
 import { decimateLadder } from '../../src/mesh/decimate.js'
 
-// One per rung of the runtime ladder below tier 0 (critters.js LOD_RUNGS),
-// halving as the rungs double in distance.
+// The spider's rungs below tier 0 (spiders.js SHIPPED_TIERS), halving as they double in distance.
 export const TIER_FRACTIONS = [0.5, 0.25, 0.125]
 // Weights within this of summing to one are the rig's own rounding; further off
 // than this and the input is broken and a tier would inherit the breakage.

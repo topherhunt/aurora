@@ -7,7 +7,7 @@ import { createHash } from 'node:crypto'
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { connect } from 'node:net'
 import { resolve } from 'node:path'
-import { SPECIES } from './species.mjs'
+import { SPECIES, skinFiles } from './species.mjs'
 
 const ROOT = resolve(import.meta.dirname, '../..')
 const PORT = 4183
@@ -81,12 +81,14 @@ await poll('the page', async () => {
 })
 
 for (const s of species) {
-  const skin = createHash('sha1').update(readFileSync(resolve(ROOT, 'public', s.url.replace(/\.glb$/, '.webp')))).digest('hex')
+  const hash = createHash('sha1')
+  for (const f of skinFiles(s)) hash.update(readFileSync(resolve(ROOT, 'public', f)))
+  const skin = hash.digest('hex')
   const made = await evaluate(`bake(${JSON.stringify(s.id)}, ${JSON.stringify(skin)})`)
   const bytes = Buffer.from(made.b64, 'base64')
   writeFileSync(resolve(OUT, `${s.id}.bin`), bytes)
   const kb = (n) => `${(n / 1024).toFixed(0)} KB`
-  console.log(`${s.id.padEnd(20)} ${made.rows} quads, ${made.pictures} pictures, ${s.clips.length} clips: ${kb(bytes.length)} (poses ${kb(made.poses)}, pictures ${kb(made.webp)})`)
+  console.log(`${s.id.padEnd(20)} ${made.rows} quads, ${made.pictures} pictures (${made.skins} coats), ${made.clips} clips: ${kb(bytes.length)} (poses ${kb(made.poses)}, pictures ${kb(made.webp)})`)
 }
 ws.close()
 process.exit(0)
