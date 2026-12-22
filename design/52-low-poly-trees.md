@@ -1,10 +1,10 @@
 # Low-poly trees with opaque leaves, fitted to a detailed model
 
-The pipeline was built in Open Heroes (`/Users/topher/Sites/personal/openheroes`, commit `10bb948`). [In Aurora](#in-aurora) says which trees are here, exactly how each was made and how the headset test runs. The rest is that repository's guide, `docs/pipelines/10-low-poly-trees.md`; "this game" in it is Open Heroes. Two companions carry the depth: [the method](52-low-poly-trees/method.md), with every constant, variant and score, and [the harness](52-low-poly-trees/harness.md) that scores a tree against its reference. The code stays in Open Heroes, under `packages/client/src/render3d/foliage/` (`fit/` and `fit-simplygon/`), and new trees are made there.
+The pipeline was built in Open Heroes (`/Users/topher/Sites/personal/openheroes`, commit `10bb948`). [In Aurora](#in-aurora) says which trees are here, exactly how each was made and what the headset test found. The rest is that repository's guide, `docs/pipelines/10-low-poly-trees.md`; "this game" in it is Open Heroes. Two companions carry the depth: [the method](52-low-poly-trees/method.md), with every constant, variant and score, and [the harness](52-low-poly-trees/harness.md) that scores a tree against its reference. The code stays in Open Heroes, under `packages/client/src/render3d/foliage/` (`fit/` and `fit-simplygon/`), and new trees are made there.
 
 ## In Aurora
 
-**Status: rejected on looks.** The forest keeps its generated pines. Only the pine cone is loaded, and only by the tree battery and the `near trees` row below.
+**Status: rejected on looks.** The forest keeps its generated pines. Nothing in the game loads these files; `design/55-ragged-trees.md` has the trees that took their place.
 
 | Tree | Id | Variants here | Height | Leaf hue, saturation | Grade |
 |---|---|---|---|---|---|
@@ -14,7 +14,6 @@ The pipeline was built in Open Heroes (`/Users/topher/Sites/personal/openheroes`
 
 - **Files.** `public/trees/fit/<id>/<variant>.<level>.glb`, with the leaf tile in `public/trees/fit/tiles/<id>-leaves.png`. Levels `high`, `mid` and `low` are LOD0, LOD1 and LOD2, about 2060, 1035 and 415 triangles.
 - **Variants.** `blob-3-supported` is one triangle a leaf card. `blob-8-supported` is eight corners a card on LOD0 and six on LOD1 and LOD2; the Open Heroes viewer calls it "opaque blobs, interior cards grown, loose cards joined, branches inside". Both have had the repair passes.
-- **In the renderer.** `src/v2/render/fit-trees.js` loads a tree and holds the two vertex functions, on `MeshLambertMaterial` with Aurora's own lighting patch.
 
 Score (lower is closer to the reference), opaque layers per pixel of silhouette with no depth test, and leaf vertices for the pine cone:
 
@@ -27,13 +26,9 @@ Score (lower is closer to the reference), opaque layers per pixel of silhouette 
 | Aspen Gold | 1-tri (not copied) | 0.325, 5.0 | 0.301, 4.2 | 0.297, 3.7 |
 | Aspen Gold | hex/oct | 0.368, 3.6 | 0.338, 3.5 | 0.334, 3.1 |
 
-### The tree battery
+### The headset test
 
-`tree trace`, after `perf trace` on the debug panel, runs `TREE_SUITE` (`src/v2/perf-suite.js`): the current trees, the pine cone 1-tri, the pine cone hex/oct, the current trees again, then the two variants in reverse order and the current trees once more, so each variant has two readings. A step takes about 4 s and carries the usual ballast, so a cost shows even where the shipped frame sits under vsync.
-
-A variant replaces every tree standing on one of the 3D mesh tiers, whatever its species: the fitted LOD0 inside 20 m and LOD1 from there to where the current LOD1 ends (24 m, held to 27). Each keeps its tree's spot, yaw and height. The facades from 24 to 50 m and the cards beyond are the same in every step, so the battery does not price fitted trees out to 50 m. The fitted trees have no wind, snow, tint or dissolve, which flatters them slightly. Only the height is matched: the crowns are 0.68 of it across against the current pine's 0.51 and their lowest leaves hang at 5% of it against 21%, so in dense forest (102 trees within 27 m at the spot of the first run) leaves fill the whole view from standing height. That adds fill and hides the world behind, so a cost read this way is not that of a same-shaped tree. Read it with `node scripts/trace-report.mjs`: the "swapped" table gives each variant's cost over the current trees. The first Quest 2 run cost +4.3 ms for 1-tri and +1.0 for hex/oct (`_notes/perf-ledger.md`, "The fitted trees").
-
-The `near trees` row beside it cycles the same swap by hand (current, 1-triangle leaves, hex/oct leaves) for judging by eye. A new room, or starting `tree trace`, puts the current trees back.
+The `tree trace` battery swapped the pine cone in for every tree on a 3D mesh tier: +4.3 ms for 1-tri and +1.0 for hex/oct on a Quest 2 (`_notes/perf-ledger.md`, "The fitted trees"). The fitted trees had no wind, snow, tint or dissolve, which flattered them slightly. Only the height was matched: the crowns are 0.68 of it across against the current pine's 0.51 and their lowest leaves hang at 5% of it against 21%, so in dense forest leaves filled the whole view from standing height. That adds fill and hides the world behind, so the cost is not that of a same-shaped tree. The battery now prices other trees (`design/55-ragged-trees.md`).
 
 ### How these three were made
 

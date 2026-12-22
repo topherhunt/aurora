@@ -3,7 +3,7 @@
 import { newMemory, setRegard, insultsFor, everything } from './talk.js'
 import { neighbours } from './chatter.js'
 
-export const CLEAR = { place: 'street', hour: 'day', weather: 'clear', sword: false, hurt: false, regard: 0, start: 'them', lead: null, carry: [], coins: 60, chatter: null, world: { tree: 'none', lit: false, doors: 'bare', missing: false, dragon: false, strider: false, carved: false, trespass: false, wards: 'shut', unlocked: false } }
+export const CLEAR = { place: 'street', hour: 'day', weather: 'clear', sword: false, hurt: false, regard: 0, start: 'them', lead: null, carry: [], coins: 60, chatter: null, world: { tree: 'none', lit: false, doors: 'bare', missing: false, dragon: false, strider: false, carved: false, trespass: false, wards: 'shut', unlocked: false, parts: {}, apart: {}, joined: {} } }
 const scene = (id, title, blurb, over) => ({ id, title, blurb, ...CLEAR, ...over, world: { ...CLEAR.world, ...over.world } })
 
 export const SCENARIOS = [

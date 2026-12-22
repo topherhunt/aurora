@@ -37,7 +37,8 @@ gate check-talk
 gate check-music
 gate check-crabs
 step "build"
-( cd "${REPO_ROOT}" && npm run build )
+BUILD_ID="$(node "${REPO_ROOT}/scripts/save-build-source.mjs")"
+( cd "${REPO_ROOT}" && VITE_BUILD_ID="${BUILD_ID}" npm run build )
 step_done
 step "card bake"
 ( cd "${REPO_ROOT}" && node scripts/bake-cards.mjs ) || { echo >&2 "ERROR: card bake failed; not deploying"; exit 1; }

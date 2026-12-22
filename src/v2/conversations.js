@@ -223,7 +223,7 @@ export class Conversations {
   _worldAt(p, near) {
     if (p.kind === 'castle') {
       const folk = this.castle(), { open, total } = folk.wards(p.c.site)
-      return { tree: 'none', doors: 'none', missing: false, dragon: false, strider: false, carved: false, trespass: folk.trespassed(p.c), lit: false, wards: wardTier(open, total), unlocked: this.unlocked(p.c.site) }
+      return { tree: 'none', doors: 'none', missing: false, dragon: false, strider: false, carved: false, trespass: folk.trespassed(p.c), lit: false, wards: wardTier(open, total), unlocked: this.unlocked(p.c.site), ...folk.household(p.c.site) }
     }
     const t = p.kind === 'road' ? p.mind.town : p.t
     const yule = this.yuleState(t)

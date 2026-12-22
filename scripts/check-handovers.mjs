@@ -175,7 +175,8 @@ const CHEST = 0.62
   group.matrix.makeScale(1.7 / asset.height, 1.7 / asset.height, 1.7 / asset.height)
   const puppet = { baked: false, group, skeleton: { bones }, tint: new THREE.Color(), show() {}, step() {}, play(clip, cue, from) { played.push(clip); puppet.at = [clip, from] } }
   const p = { spec: { who: 'servant', body: 'shepherd', x: 4, y: 0, z: 2, h: 0, clip: 'idle' }, obj, puppet, b: body, clip: 'idle', cue: 0, lod: 0, size: 1.7, pose: { x: 0, y: 0, z: 0, heading: 0 }, grow: 1, hand: null, fed: {}, scared: null, red: false, site: { seed: 9, yaw }, greet: null, held: false, storm: null, off: false, peer: null, wire: 'kf:9:i0', fedKey: 'kf:9:i0', gestureUntil: 0, torch: null }
-  const cast = { site: p.site, group: inner, people: [p] }
+  const cast = { site: p.site, group: inner, people: [p], home: null }
+  p.leg = null
   Object.assign(F, { inner, outer: { visible: false }, inside: cast, outside: null, her: { x: 503, y: 21.5, z: -300 }, people: () => s.T, tint() {}, talking: new Set(), outbox: [] })
   s.layer.castle = () => F
   const run = (sec, lures = []) => { for (let i = 0; i < Math.round(sec * 60); i++) {

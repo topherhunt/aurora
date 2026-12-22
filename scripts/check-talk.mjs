@@ -1021,7 +1021,8 @@ check(walked.refer.length === 0, 'sending her on to someone else is voiced as a 
   try { wardTier(8, 7) } catch { threw = true }
   check(threw, 'more wards open than there are fails explicitly', '')
   const lay = castleLayout(1)
-  check(maidSays(lay, false, true, 'shut').includes('locked down') && maidSays(lay, false, true, 'shut').includes('dungeons') && !maidSays(lay, false, true, 'all').includes('locked down') && /owe it all/.test(maidSays(lay, false, true, 'all')) && /Nearly the whole keep/.test(maidSays(lay, false, true, 'most')) && /Some of the wards/.test(maidSays(lay, false, true, 'some')), 'the kitchen maid tells of the keep by how many wards are open, and still tells her tale', '')
+  check(maidSays(lay, false, true, 'shut').includes('locked down') && maidSays(lay, false, true, 'all').includes('dungeons') && !maidSays(lay, false, true, 'all').includes('locked down') && /owe it all/.test(maidSays(lay, false, true, 'all')) && /Nearly the whole keep/.test(maidSays(lay, false, true, 'most')) && /Some of the wards/.test(maidSays(lay, false, true, 'some')), 'the kitchen maid tells of the keep by how many wards are open, and her tale after it when it fits', '')
+  check(/shut in/.test(maidSays(lay, true, false, 'shut', true)) && !/shut in/.test(maidSays(lay, true, false, 'shut', false)) && !/shut in/.test(maidSays(lay, true, false, 'some', true)), 'the kitchen maid says some of the household are shut in only when a shut ward keeps them apart', '')
 
   // Ways: where they stand and the way to a room, over the real layout.
   const YAW = 0.7, SEED_WAY = 215679, wl = castleLayout(SEED_WAY), chambers = roomPlan(wl).chambers, every = (l) => (1 << l.wards.length) - 1

@@ -167,7 +167,7 @@ const ROAD = { x: 120, z: -500 }
 
 /**
  * `cast` (cast.js) is who and what is really here. `scene`: { who: a person's id, temper?, start: 'them' | 'you', place: one of placesFor's, at?: { x, z } where they stand, hour, weather, sword, hurt,
- * world: { tree, doors (game.js treeWord, doorsWord), missing, dragon, strider, lit (candles burn on its Yule tree), carved (a carved pumpkin lies about the town), trespass, and of a castle wards (talk/castle.js wardTier), unlocked (its dungeon) }, lead?: a LEADS id, overheard?: 'you' | 'other', seed }.
+ * world: { tree, doors (game.js treeWord, doorsWord), missing, dragon, strider, lit (candles burn on its Yule tree), carved (a carved pumpkin lies about the town), trespass, and of a castle wards (talk/castle.js wardTier), unlocked (its dungeon), parts, apart and joined (castles/household.js) }, lead?: a LEADS id, overheard?: 'you' | 'other', seed }.
  * `errand` is what is between you and them today, or null: { id: one of ERRANDS, key: the quest's, more: the slots it fills, words?: the ways you might say the message, [text, right] }.
  * `hang()`, if there is one, puts a wreath they were given on their own door, and says whether it could.
  * `did(what)` is told each reply as `<lead>.<reply>`, and each ERRANDS record as they raise it, `<errand>.say`.

@@ -369,7 +369,7 @@ function dialogueCasts() {
     apply: 'serve',
     configureServer(server) {
       const { root } = server.config
-      const from = ['scripts/dialogue-casts.mjs', 'scripts/lib/casts.mjs', 'src/v2/dialogue/cast.js', 'src/v2/talk/mind.js', 'src/v2/talk/world.js', 'src/v2/talk/castle.js', 'src/v2/render/castle-folk.js'].map((f) => resolve(root, f))
+      const from = ['scripts/dialogue-casts.mjs', 'scripts/lib/casts.mjs', 'src/v2/dialogue/cast.js', 'src/v2/talk/mind.js', 'src/v2/talk/world.js', 'src/v2/talk/castle.js', 'src/v2/render/castle-folk.js', 'src/v2/castles/nav.js', 'src/v2/castles/household.js'].map((f) => resolve(root, f))
       let made = null, at = 0
       server.middlewares.use('/__dialogue-casts', (req, res) => {
         const newest = Math.max(...from.map((f) => statSync(f).mtimeMs))

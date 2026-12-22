@@ -15,6 +15,7 @@ import { ERRANDS } from '../src/v2/dialogue/book/errands.js'
 import { MESSAGES, GHOST_WORDS } from '../src/v2/talk/quests.js'
 import { TOPICS, SMALL } from '../src/v2/dialogue/book/topics.js'
 import { SUBJECTS, TALES } from '../src/v2/dialogue/book/chatter.js'
+import { someReunited } from '../src/v2/castles/household.js'
 import { DID, broken, called } from '../src/v2/dialogue/book/gossip.js'
 import { JOIN } from '../src/v2/audio/stitch.js'
 import { TALK } from '../src/v2/conversations.js'
@@ -162,11 +163,13 @@ function play(s, mem, rand, bag = new Pocket(mem)) {
 
 let seed = 1
 const rand = mulberry32(20261221)
+/** World `over` in `cast`, with a castle's household as its wards leave it (lib/casts.mjs households). */
+const worldIn = (cast, over) => ({ ...CLEAR.world, ...over, ...(cast.child === null && { missing: false }), ...(cast.kind === 'castle' && cast.households[over.wards ?? 'shut']) })
 const HOURS = ['morning', 'day', 'evening', 'night'], SKIES = ['clear', 'rain', 'snow']
 /** Two talks with a night between them, as a player would, from a memory that has heard of everything. */
 function twice(cast, who, temper, place, regard, start, hour) {
   // Coprime with the hour and weather, so every world meets every one of them.
-  const world = { ...CLEAR.world, ...WORLDS[seed % WORLDS.length], ...(cast.child === null && { missing: false }) }
+  const world = worldIn(cast, WORLDS[seed % WORLDS.length])
   const mem = newMemory()
   mem.knows = everything(cast)
   mem.coins = 500
@@ -193,14 +196,14 @@ for (const [id, l] of Object.entries(LEADS)) {
   const raisers = (l.who ?? roles).filter((r) => having[r] && (!l.local || having[r].some(([c]) => c.kind === 'town')))
   if (!raisers.length) dead.push(`${id}: nobody on the island raises it`)
   for (const role of raisers) for (const temper of tempers) for (let round = 0; round < 2; round++) {
-    const found = someone(role, (c, who) => (!l.local || c.kind === 'town') && placesFor(c, who).some((p) => l.where === null || l.where.includes(p)) && (id !== 'fox' || c.foxes[who]) && (id !== 'missing' || c.child))
+    const found = someone(role, (c, who) => (!l.local || c.kind === 'town') && placesFor(c, who).some((p) => l.where === null || l.where.includes(p)) && (id !== 'fox' || c.foxes[who]) && (id !== 'missing' || c.child) && (id !== 'freed' || someReunited(c.households.some)))
     if (found === null) { if (!l.where || l.where.includes('castle') || having[role].some(([c]) => c.kind === 'town')) dead.push(`${id}: ${role} is never where it can be raised`); continue }
     const [cast, who] = found, mem = newMemory(), place = placesFor(cast, who).find((p) => l.where === null || l.where.includes(p))
     for (let k = 0; k < 10; k++) {
       setRegard(mem, cast, who, temper, l.friend ? 3 : 0, k)
       mem.carry = ['chanterelle']
       person(mem, who).met = false
-      const world = { ...CLEAR.world, tree: id === 'trimtree' ? 'bare' : 'none', doors: id === 'doors' ? 'bare' : 'none', missing: id === 'missing', dragon: id === 'dragon', strider: true, carved: true, trespass: true, wards: id === 'freed' ? ['some', 'most', 'all'][k % 3] : 'shut' }
+      const world = worldIn(cast, { tree: id === 'trimtree' ? 'bare' : 'none', doors: id === 'doors' ? 'bare' : 'none', missing: id === 'missing', dragon: id === 'dragon', strider: true, carved: true, trespass: true, wards: id === 'freed' ? ['some', 'most', 'all'][k % 3] : 'shut' })
       play({ ...CLEAR, cast, who, temper, place, world, hurt: id === 'hurt', lead: id, seed: seed++ }, mem, rand)
     }
   }
@@ -272,7 +275,7 @@ for (const role of roles) for (const temper of tempers) for (const over of WORLD
   const others = cast.grown().filter((x) => x !== who)
   const know = k === 'fox' ? Object.keys(cast.foxes).map((x) => `fox@${x}`)[0] : k === '@child' || k === '@parent' ? cast[k.slice(1)] && `@${cast[k.slice(1)]}` : k === '@trade' ? `@${others[seed % others.length]}` : k
   if (!know || know === `@${who}`) continue
-  const world = { ...CLEAR.world, ...over, ...(cast.child === null && { missing: false }) }
+  const world = worldIn(cast, over)
   const mem = newMemory()
   mem.knows = [know]
   for (let n = 0; n < 4; n++) {
@@ -412,7 +415,7 @@ for (const cast of casts) {
   for (const id of ids) for (const g of insultsFor(cast, id, cast.person(id).temper)) person(mem, id).grudges.push({ text: g.grudge, tale: g.gossip ?? 'rude' })
   for (const id of ids) person(mem, id).deeds.push(...tales.filter((t) => (t !== 'opened' || cast.kind === 'castle') && (!/weeone|brought/.test(t) || cast.child !== null)).map((tale) => ({ tale })))
   for (const a of ids) for (const b of ids) if (a !== b) for (const over of WORLDS) {
-    const world = { ...CLEAR.world, ...over, ...(cast.child === null && { missing: false }) }
+    const world = worldIn(cast, over)
     for (const subject of subjectsFor(a, b, world, mem, cast)) {
       const o = overhear({ a, b, subject, world, seed: seed++ }, mem, cast)
       let free = 0

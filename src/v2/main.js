@@ -33,7 +33,7 @@ import { raymarchGround, screenRay, pointerNdc, pickProp } from './pick.js'
 import { describeReason, installLogShip, reportFatal, reportLog, reportWarning } from './log-ship.js'
 import { cardStats, loadBakedCards, packCards, recordCards } from '../props/card-cache.js'
 import { lazyLoad, openLoads } from './lazy-load.js'
-import { PerfTrace, postTrace, r2 } from './perf-trace.js'
+import { PerfTrace, lookAngles, postTrace, r2 } from './perf-trace.js'
 import { SUITE, TREE_SUITE, WATER_SUITE } from './perf-suite.js'
 import { Census } from './perf-census.js'
 import { DrawAudit } from './perf-audit.js'
@@ -54,7 +54,7 @@ import { AmbientTrace } from './ambient-trace.js'
 import { GpuTimer } from './gpu-timer.js'
 import { Spikes } from './spikes.js'
 import { Trees, TILE as TREE_TILE, DENSITY as TREE_DENSITY, TRUNK_STRIDE } from './render/trees.js'
-import { FitTrees, FIT_VARIANTS } from './render/fit-trees.js'
+import { NearPines } from './render/near-pines.js'
 import { Ferns, TILE as FERN_TILE, FERN_PERCH_STRIDE } from './render/ferns.js'
 import { Wildfire, TORCH_CAP, TOUCH_STEP_S } from './render/wildfire.js'
 import { flicker as flameFlicker, FLICKER, Flames, flamesNear } from './render/fire.js'
@@ -1941,10 +1941,10 @@ const QUEST_TOGGLE_ROWS = [
   { key: 'skip5h', text: '+5h', action: () => skipTime() },
   // The whole debug grid as a one-press battery, uploaded to the dev server; see perf-trace.js.
   { key: 'perfTrace', text: 'perf trace', action: () => { if (!recordTrace.recording) perfTrace.start() }, value: () => `${perfTrace.label(SUITE)} >` },
-  // The near trees as they are against the fitted pines (perf-suite.js TREE_SUITE).
+  // The near trees as they are against the ragged pine and the Scots pine (perf-suite.js TREE_SUITE).
   { key: 'treeTrace', text: 'tree trace', action: () => startTreeTrace(), value: () => `${treeTraceStatus ?? perfTrace.label(TREE_SUITE)} >` },
-  // The near trees as they ship, then as the fitted pine with one-triangle leaves, then with hexagon and octagon leaves.
-  { key: 'treeLook', text: 'near trees', action: () => cycleTreeLook(), value: () => `${treeLookStatus ?? TREE_LOOKS[treeLook()]} >` },
+  // The near trees as they ship, then all as the ragged pine, then all as the Scots pine.
+  { key: 'treeLook', text: 'near trees', action: () => cycleTreeLook(), value: () => `${TREE_LOOKS[treeLook()]} >` },
   // The baked water against the live-cube water (perf-suite.js WATER_SUITE); run it on a shore with much water in view.
   { key: 'waterTrace', text: 'water trace', action: () => { if (!recordTrace.recording) perfTrace.start(WATER_SUITE) }, value: () => `${perfTrace.label(WATER_SUITE)} >` },
   // Uploads the failed-programs list at once (a one-second stand-in for a full battery when only shader compile errors matter).
@@ -1963,7 +1963,7 @@ const QUEST_TOGGLE_ROWS = [
 ]
 
 // Toggles the perf-trace battery drives (perf-suite.js) that have no cell on the panel: one per animal species under the `animals` row, the parts of `townsfolk` and `litter`, the A/B rows (off applies the experiment the key names), and `world` (the scene's render hooks beside `questToggles`).
-const TRACE_ONLY_ROWS = ['world', 'terrainStipple', 'terrainFlat', 'terrainSort', 'terrainLast', 'treeClumps', 'treeMeshes', 'treeCutout', 'treeSolid', 'treeLod2', 'treeFit3', 'treeFit8', 'bakedWater', 'msaa4', 'msaa0', 'fish', 'frogs', 'crabs', 'butterflies', 'grasshoppers', 'fireflies', 'spiders', 'wildlife', 'snowmen', 'leafkin', 'dragons', 'townsPeople', 'townsStriders', 'townsFires', 'cardsHalf', 'litterHalf', 'litterDiscard', 'grassHalf', 'grassDiscard', 'litterPebbles', 'litterSticks', 'litterMushrooms', 'litterDeadwood', 'litterBones'].map((key) => ({ key, text: key }))
+const TRACE_ONLY_ROWS = ['world', 'terrainStipple', 'terrainFlat', 'terrainSort', 'terrainLast', 'treeClumps', 'treeMeshes', 'treeCutout', 'treeSolid', 'treeLod2', 'treeRagged', 'treeScots', 'bakedWater', 'msaa4', 'msaa0', 'fish', 'frogs', 'crabs', 'butterflies', 'grasshoppers', 'fireflies', 'spiders', 'wildlife', 'snowmen', 'leafkin', 'dragons', 'townsPeople', 'townsStriders', 'townsFires', 'cardsHalf', 'litterHalf', 'litterDiscard', 'grassHalf', 'grassDiscard', 'litterPebbles', 'litterSticks', 'litterMushrooms', 'litterDeadwood', 'litterBones'].map((key) => ({ key, text: key }))
 
 // The ground's renderOrder: after every opaque layer at 0, before the boat lids' depth mask (900, boats.js), which must follow all it masks, and the sky (950).
 const GROUND_ORDER = 800
@@ -2007,8 +2007,8 @@ function applyQuestToggle(key) {
     case 'treeSolid': trees.setSolid(enabled); break
     // Off, the far card starts at LOD1's edge.
     case 'treeLod2': trees.setLod2(enabled); break
-    // Off, the near trees are the fitted pine. Read from both rows, since the battery flips one off and the other back on in the same frame, in either order.
-    case 'treeFit3': case 'treeFit8': fitTrees.wear(!questToggles.treeFit3 ? FIT_VARIANTS[0] : !questToggles.treeFit8 ? FIT_VARIANTS[1] : null); break
+    // Off, the near trees are all that pine. Read from both rows, since the battery flips one off and the other back on in the same frame, in either order.
+    case 'treeRagged': case 'treeScots': nearPines.wear(!questToggles.treeRagged ? 'ragged' : !questToggles.treeScots ? 'scots' : null); break
     // Off, the XR target is rebuilt at 4 samples (three's own count) or at none. Read from both rows, since the battery flips one off and the other
     // back on in the same frame, in either order.
     case 'msaa4': case 'msaa0': xrMsaa.ask = !renderer.xr.isPresenting ? null : !questToggles.msaa0 ? 0 : !questToggles.msaa4 ? 4 : XR_SAMPLES; break
@@ -2094,7 +2094,6 @@ function applyQuestToggle(key) {
 function applyTreeVisibility() {
   trees.batch.visible = questToggles.trees
   trees.batch.setShown(questToggles.trees)
-  fitTrees.setShown(questToggles.trees)
 }
 
 function applyFernVisibility() {
@@ -4604,7 +4603,7 @@ let walk = null
 let waterSurfaces = null
 const worldWater = () => (questToggles.bakedWater ? mirrorWater.material : water.material)
 let trees = null
-let fitTrees = null
+let nearPines = null
 let ferns = null
 let grass = null
 let propTextures = null
@@ -4863,7 +4862,7 @@ const questToggles = {
   teleport: true, standHeight: true,
   world: true,
   // Trace-only A/B rows: true is the world as it ships.
-  terrainStipple: true, terrainFlat: true, terrainSort: true, terrainLast: true, treeClumps: true, treeMeshes: true, treeCutout: true, treeSolid: true, treeLod2: true, treeFit3: true, treeFit8: true, bakedWater: true, msaa4: true, msaa0: true,
+  terrainStipple: true, terrainFlat: true, terrainSort: true, terrainLast: true, treeClumps: true, treeMeshes: true, treeCutout: true, treeSolid: true, treeLod2: true, treeRagged: true, treeScots: true, bakedWater: true, msaa4: true, msaa0: true,
 }
 // `world` off draws the dome and what rides on her rig and nothing else, whichever layer added it and whatever its update
 // sets: every other top-level object is hidden for the length of each render of the scene. A row's own switch can miss
@@ -4913,10 +4912,14 @@ const perfTrace = new PerfTrace({
     const session = renderer.xr.getSession()
     return {
       at: { x: Math.round(player.rig.position.x), y: Math.round(player.rig.position.y), z: Math.round(player.rig.position.z) },
+      look: lookAngles(camera),
+      // Which source this page was built from (scripts/save-build-source.mjs); null off a deploy.
+      build: import.meta.env.VITE_BUILD_ID ?? null,
+      peers: netplay.peers.size,
       clock: clock.clockText, weather: weatherLabel(), puppets: puppetMode(), flying: player.flying,
       xr: renderer.xr.isPresenting, refreshHz: session ? session.frameRate ?? null : null, offeredHz: session ? [...(session.supportedFrameRates ?? [])] : null, foveation: renderer.xr.getFoveation(),
       fbScale: FB_SCALE, multiDraw: hasMultiDraw(), search: location.search, userAgent: navigator.userAgent,
-      nearTrees: fitTrees.counts(headTmp.x, headTmp.y, headTmp.z),
+      nearTrees: nearPines.counts(),
       toggles: { ...questToggles },
     }
   },
@@ -4924,51 +4927,26 @@ const perfTrace = new PerfTrace({
   pulse: (intensity, ms) => { questPulse('left', intensity, ms); questPulse('right', intensity, ms) },
   refresh: () => { refreshQuestRow('perfTrace'); refreshQuestRow('treeTrace'); refreshQuestRow('waterTrace') },
 })
-/** What the `tree trace` row shows while its trees load, after they failed to, or where no tree stands near enough to swap; null leaves the row to the trace. */
+/** What the `tree trace` row shows where no tree stands near enough to swap; null leaves the row to the trace. */
 let treeTraceStatus = null
-async function startTreeTrace() {
-  if (perfTrace.running || recordTrace.recording || treeTraceStatus === 'loading') return
-  treeTraceStatus = 'loading'
+function startTreeTrace() {
+  if (perfTrace.running || recordTrace.recording) return
+  // The battery's baseline is the trees that ship, whatever the `near trees` row had up.
+  setTreeLook(0)
+  const near = nearPines.counts()
+  treeTraceStatus = near.high + near.mid === 0 ? 'no trees near' : null
+  if (treeTraceStatus === null) perfTrace.start(TREE_SUITE)
   refreshQuestRow('treeTrace')
-  try {
-    await fitTrees.load()
-    // The battery's baseline is the trees that ship, whatever the `near trees` row had up.
-    setTreeLook(0)
-    const near = fitTrees.counts(headTmp.x, headTmp.y, headTmp.z)
-    treeTraceStatus = near.high + near.mid === 0 ? 'no trees near' : null
-    if (treeTraceStatus === null) perfTrace.start(TREE_SUITE)
-  } catch (err) {
-    treeTraceStatus = 'FAILED'
-    reportWarning(`[trace] tree trace did not start: ${err.message}`)
-    throw err
-  } finally {
-    refreshQuestRow('treeTrace')
-  }
 }
-const TREE_LOOKS = ['current', '1-triangle leaves', 'hex/oct leaves']
-/** What the `near trees` row shows while the fitted trees load or after they failed to; null leaves the row to the look. */
-let treeLookStatus = null
+const TREE_LOOKS = ['current', 'ragged pine', 'Scots pine']
 /** The TREE_LOOKS index standing now, read off the two toggles the tree battery drives, so a trace records it. */
-const treeLook = () => (!questToggles.treeFit3 ? 1 : !questToggles.treeFit8 ? 2 : 0)
+const treeLook = () => (!questToggles.treeRagged ? 1 : !questToggles.treeScots ? 2 : 0)
 function setTreeLook(look) {
-  for (const [key, on] of [['treeFit3', look !== 1], ['treeFit8', look !== 2]]) if (questToggles[key] !== on) applyQuestToggle(key)
+  for (const [key, on] of [['treeRagged', look !== 1], ['treeScots', look !== 2]]) if (questToggles[key] !== on) applyQuestToggle(key)
   refreshQuestRow('treeLook')
 }
-async function cycleTreeLook() {
-  if (perfTrace.running || treeLookStatus === 'loading' || treeTraceStatus === 'loading') return
-  treeLookStatus = 'loading'
-  refreshQuestRow('treeLook')
-  try {
-    await fitTrees.load()
-    treeLookStatus = null
-    setTreeLook((treeLook() + 1) % TREE_LOOKS.length)
-  } catch (err) {
-    treeLookStatus = 'FAILED'
-    reportWarning(`[trees] the fitted trees did not load: ${err.message}`)
-    throw err
-  } finally {
-    refreshQuestRow('treeLook')
-  }
+function cycleTreeLook() {
+  if (!perfTrace.running) setTreeLook((treeLook() + 1) % TREE_LOOKS.length)
 }
 const GL_ERRORS = { 1280: 'INVALID_ENUM', 1281: 'INVALID_VALUE', 1282: 'INVALID_OPERATION', 1285: 'OUT_OF_MEMORY', 1286: 'INVALID_FRAMEBUFFER_OPERATION' }
 /** GL errors raised by the draw calls of the next renderer.render, counted by call, error and program; the headset has no console. */
@@ -5437,6 +5415,7 @@ function disposeRoom() {
   items.clear()
   if (wildlife) petsIn.set(petRoom, wildlife.pets())
   if (hands) lanternsIn.set(petRoom, roomLanterns())
+  if (nearPines) { nearPines.dispose(); nearPines = window.v2nearPines = null }
   for (const layer of [
     leafkin, villagers, hobs, entrances, dragons, roosts, creatureNet, handsNet, handovers, skeletons, wisps, treats, castleGhost, hands, snowmen, wildlife, spiders, fireflies, grasshoppers, butterflies, crabs, frogs, fishLeap, fish, seaweed,
     boats, rowboats, carrots, pumpkins, bones, mushrooms, litter, grass, ferns, trees, deadwood, litterCards, sticks, wildfire, rocks, roomProps, lamps, hearth, stools, boulders, shell, terrainWire, terrain,
@@ -6942,10 +6921,10 @@ async function buildRoom(room, at) {
   for (const material of Object.values(trees.materials)) lighting.patch(material, { mode: 'vertex', cacheKey: 'v2-tree-bb', torchFlat: true, liftAlbedo: TREE_LIFT })
   // So a tree and the ground it stands on cross the snow line together.
   trees.syncSnowLine(layers)
-  fitTrees = new FitTrees(scene, trees, { patch: (m, cacheKey) => lighting.patch(m, { mode: 'vertex', cacheKey, torchFlat: true, liftAlbedo: TREE_LIFT }) })
-  window.v2fitTrees = fitTrees
+  nearPines = new NearPines(trees)
+  window.v2nearPines = nearPines
   // A new room's near trees are the shipped ones until the row is pressed.
-  questToggles.treeFit3 = questToggles.treeFit8 = true
+  questToggles.treeRagged = questToggles.treeScots = true
   refreshQuestRow('treeLook')
   trees.place(spawn.x, spawn.z)
   // Loose sticks under the trees; a village lays none (render/sticks.js).
@@ -8494,10 +8473,10 @@ const traceHost = {
   position: () => player.rig.position,
   flying: () => player.flying,
   layers: traceLayers,
+  camera,
 }
 const recordTrace = new RecordTrace({
   ...traceHost,
-  camera,
   get census() { return perfTrace.host.census },
   context: () => perfTrace.host.context(),
   hidePanel: () => perfTrace.host.hidePanel(),
@@ -8524,7 +8503,7 @@ const ambientTrunks = new Float32Array(TRUNK_STRIDE * 256)
 const ambientTrace = new AmbientTrace({
   ...traceHost,
   active: () => ready && fatalError === null && renderer.xr.isPresenting && !questPanelGroup.visible && !perfTrace.running && !recordTrace.recording,
-  context: () => ({ ...perfTrace.host.context(), peers: netplay.peers.size }),
+  context: () => perfTrace.host.context(),
   pulse: questPulse,
   audio: () => sound === null ? null : sound.ctx,
   sound: () => sound === null ? null : {
@@ -10008,7 +9987,6 @@ function stepOverworld(dt, now) {
   spikes.lap('townsfolk')
   if (questToggles.trees) {
     trees.update(headTmp.x, headTmp.y, headTmp.z)
-    fitTrees.update(headTmp.x, headTmp.y, headTmp.z)
   }
   spikes.lap('trees')
   if (questToggles.ferns) {
@@ -10128,7 +10106,7 @@ function stepOverworld(dt, now) {
     castleFolk.update(dt, clock.seconds, headTmp, inCastle === null ? null : inCastle.site, inCastle === null ? 0 : inCastle.stone.oy, lampNight(), fireNow())
     if (conversations !== null) for (const b of castleFolk.barks(headTmp, FOLK.near * herScale(), clock.seconds)) {
       if (b.moment !== null) conversations.bark(b.mind, b.moment, b.mouth, headTmp)
-      if (b.who === 'maid') conversations.say('Kitchen maid', maidSays(castleFolk.inside.lay, conversations.ghostOf(inCastle.site.id) !== null, loot.taken(place('k', castleKey(inCastle.site)), DUNGEON_BITS.unlocked), b.tier), b.feet)
+      if (b.who === 'maid') conversations.say('Kitchen maid', maidSays(castleFolk.inside.lay, conversations.ghostOf(inCastle.site.id) !== null, loot.taken(place('k', castleKey(inCastle.site)), DUNGEON_BITS.unlocked), b.tier, b.kept), b.feet)
     }
     if (conversations !== null) for (const e of castleFolk.gifts(clock.seconds, conversations.idle())) {
       if (e.type === 'end') items.unlay(place('k', castleKey(e.site)), e.bit)

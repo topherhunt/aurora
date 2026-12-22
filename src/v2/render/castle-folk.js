@@ -1,5 +1,6 @@
 // A castle's household and garrison (design/44-castles.md §Garrison), set by the clock and so alike in every client, their talks with her told to the room (`kf:` anchors): inside, the lord
-// and his steward in the throne hall, a cook and the kitchen maid who talks of the dungeon, servants at their chores and a guard;
+// and his steward in the throne hall, a cook and the kitchen maid who talks of the dungeon, servants at their chores and a guard,
+// who call on each other by the plan of castles/household.js;
 // outside, guards pacing the wall walks, two at the gate, one at the well, the old guard keeping the summit, and two travellers on
 // the trail to the roads. Each is a townsfolk trade drawn in the townsfolk's mesh pools (townsfolk.js), wearing its trade's skin,
 // so in their batches; inside, each body's tint is the room's light where it stands (room-light.js). Facing +X under its yaw as the ghost does. She talks with them as with townsfolk (dialogue/cast.js castleCast).
@@ -24,6 +25,8 @@ import { ANCHOR_S, ANCHOR_STALE_S } from './snowmen.js'
 import { CLIPS, SCREAMS, TOWNSFOLK, VOICE as CRY } from './townsfolk.js'
 import { reddened } from '../singe.js'
 import { giftSays, offerable, planGifts } from '../talk/castle-gifts.js'
+import { VISIT, guestAt, householdTies, pointOn, someKept, visitPlan } from '../castles/household.js'
+import { fits } from '../talk/caption.js'
 
 export const FOLK = {
   sizeVar: 0.04,
@@ -127,22 +130,25 @@ const SH = CASTLE.storey * CASTLE.tall
 const frame = (o, u, v) => [o.x + u * Math.cos(o.yaw) + v * Math.sin(o.yaw), o.z - u * Math.sin(o.yaw) + v * Math.cos(o.yaw)]
 const facing = (nx, nz) => Math.atan2(-nz, nx)
 
-// What the kitchen maid opens with by wardTier; the keep's wards are none of her business when the caller passes no tier.
+// What the kitchen maid opens with by wardTier, `shut` as `kept` when a shut ward keeps some of the household from the rest
+// (castles/household.js someKept); the keep's wards are none of her business when the caller passes no tier.
 const MAID_WARDS = {
-  shut: 'Half the keep is locked down by an enchantment, and some are trapped in the walls! Be careful in there, and unknot it if you can. ',
+  kept: 'Half the keep is locked down by an enchantment, and some of us are shut in! Unknot it if you can. ',
+  shut: 'Half the keep is locked down by an enchantment! Be careful in there, and unknot it if you can. ',
   some: 'Some of the wards are broken, bless you, but the rest still hold the keep. ',
   most: 'Nearly the whole keep is free again, and I have you to thank! ',
   all: 'The keep is free at last, and we owe it all to you! ',
 }
 
 /** What the kitchen maid says in castle `lay`: the ghost she has seen when it `haunted`, the noises below, and while the dungeon is
- * still locked where its key is said to be (keyChamber); first, by the wards' `tier` (talk/castle.js wardTier), what has befallen the keep. */
-export function maidSays(lay, haunted, unlocked, tier = null) {
+ * still locked where its key is said to be (keyChamber); first, by the wards' `tier` (talk/castle.js wardTier, `shut` read as `kept`
+ * when `kept`), what has befallen the keep, and then her tale only while the line still fits the caption. */
+export function maidSays(lay, haunted, unlocked, tier = null, kept = false) {
   if (tier !== null && MAID_WARDS[tier] === undefined) throw new Error(`maidSays: no ward tier ${tier}`)
-  const ward = tier === null ? '' : MAID_WARDS[tier]
-  if (unlocked) return `${ward}You went down the dungeons? Rather you than me. I still hear it, some nights.`
+  const ward = tier === null ? '' : MAID_WARDS[tier === 'shut' && kept ? 'kept' : tier]
   const hint = { throne: 'The lord keeps its key about his hall.', treasury: 'Its key lies in the treasury, they say.', bedchamber: 'The lord keeps its key in his bedchamber.' }[keyChamber(lay).c.role]
-  return `${ward}${haunted ? 'I saw a ghost, all white and drifting! ' : ''}Things scratch and moan behind the dungeon door at night. ${hint}`
+  const tale = unlocked ? 'You went down the dungeons? Rather you than me. I still hear it, some nights.' : `${haunted ? 'I saw a ghost, all white and drifting! ' : ''}Things scratch and moan behind the dungeon door at night. ${hint}`
+  return ward === '' || fits(ward + tale) ? ward + tale : ward.trimEnd()
 }
 
 /** A stand in chamber `c` of the props `props`: the clear floor point nearest `want` (interior [x, z]), kept from `taken`. */
@@ -322,6 +328,10 @@ export class CastleFolk {
     // The lit torches' flames this frame (world points with their flicker phase), and the night they were lit by.
     this.lights = []
     this.night = 0
+    // The household ways (castles/household.js) last worked out by `nav` (castles/nav-worker.js, made when first wanted): `{ site, ways }` or null, and the `site:mask` last asked for.
+    this.nav = null
+    this.ways = null
+    this.asked = null
   }
 
   /** The townsfolk, loaded. */
@@ -356,14 +366,19 @@ export class CastleFolk {
   /** Into `group`, a cast of `specs` for site `site`, each drawn as its pool loads. */
   _cast(site, lay, specs, group) {
     this._clear(group)
-    const cast = { site, lay, group, people: [] }, rooms = lay.nodes.filter((n) => n.kind === 'room' && !n.unused).length
+    const cast = { site, lay, group, people: [], home: null }, rooms = lay.nodes.filter((n) => n.kind === 'room' && !n.unused).length
+    // Inside, the household's walks between rooms: who they are, where each one's post is, and those the lord's rooms keep in.
+    if (group === this.inner) {
+      const whos = specs.map((q) => q.who)
+      cast.home = { whos, homes: specs.map((q) => [q.x, q.y, q.z]), keeps: specs.map((q) => q.who === 'guard' && LORDS.has(q.room.role)), ties: householdTies(site.seed, whos), plan: null }
+    }
     specs.forEach((spec, i) => {
       const { pack, he } = bodyVoice(spec.body), h = hash32(site.seed, i + 80), id = `castle:${site.seed}:${group.name}:${i}`
       const voice = { pack, he, rate: 1 + ((h % 201) / 100 - 1) * VOICE.rate, tilt: (((h >>> 8) % 201) / 100 - 1) * VOICE.tilt }
       const mind = { id, kind: 'human', voice, who: spec.who, name: this.castOf(site).people[id].name, castle: site.seed }
       const size = TRADES.heightM[spec.body] * (1 + FOLK.sizeVar * (((hash32(site.seed, i) % 200) / 100) - 1))
       // `greet` while coming to her or waiting there (conversations.js), `held` while she talks with them, `storm` while walking off from her; `off` until it is back on its round after. `peer` whose talk it is when not hers. `hand` where what they are taking came from (reach), `fed` their meals as they show (Townsfolk.fedNow), `scared` the time of the last one they ran from.
-      const p = { spec, obj: null, puppet: null, mats: null, b: null, clip: null, cue: 0, mind, near: false, spoke: 0, lod: -1, size, pose: { x: 0, y: 0, z: 0, heading: 0 }, grow: 1, hand: null, fed: {}, scared: null, red: false, rooms, site, lay, greet: null, held: false, storm: null, off: false, peer: null, wire: `kf:${site.seed}:${group === this.inner ? 'i' : 'o'}${i}`, told: null, tellAt: 0, gestureUntil: 0, torch: null }
+      const p = { i, leg: null, spec, obj: null, puppet: null, mats: null, b: null, clip: null, cue: 0, mind, near: false, spoke: 0, lod: -1, size, pose: { x: 0, y: 0, z: 0, heading: 0 }, grow: 1, hand: null, fed: {}, scared: null, red: false, rooms, site, lay, greet: null, held: false, storm: null, off: false, peer: null, wire: `kf:${site.seed}:${group === this.inner ? 'i' : 'o'}${i}`, told: null, tellAt: 0, gestureUntil: 0, torch: null }
       p.fedKey = p.wire
       cast.people.push(p)
       this._folk().then((folk) => {
@@ -426,7 +441,7 @@ export class CastleFolk {
   }
 
   /** Who of the drawn cast has just come within `near` m of `her` ({ x, y, z }) at `seconds`, each once a time she comes:
-   * `[{ who, mind, moment, feet, mouth }]`, world points. The maid comes with a null moment when another spoke too lately. */
+   * `[{ who, tier, kept, mind, moment, feet, mouth }]` (maidSays has tier and kept), world points. The maid comes with a null moment when another spoke too lately. */
   barks(her, near, seconds) {
     const cast = this.inner.visible ? this.inside : this.outer.visible ? this.outside : null
     if (cast === null) return []
@@ -439,7 +454,7 @@ export class CastleFolk {
         let moment = folkMoment(p.spec.who, p.spoke === 0, Math.random)
         if (moment !== null && seconds - this.hailAt < FOLK.hailGapS) moment = null
         if (moment !== null) this.hailAt = seconds
-        if (moment !== null || p.spec.who === 'maid') out.push({ who: p.spec.who, tier: this.tier(cast.site), mind: p.mind, moment, feet, mouth: { x: feet.x, y: feet.y + FOLK.mouth, z: feet.z } })
+        if (moment !== null || p.spec.who === 'maid') out.push({ who: p.spec.who, tier: this.tier(cast.site), kept: someKept(this.household(cast.site)), mind: p.mind, moment, feet, mouth: { x: feet.x, y: feet.y + FOLK.mouth, z: feet.z } })
         p.spoke++
       }
       if (close) p.near = true
@@ -508,13 +523,93 @@ export class CastleFolk {
     if (turn >= FOLK.turns || (cast.said === chat * FOLK.turns + turn)) return []
     cast.said = chat * FOLK.turns + turn
     cast.pairs ??= cast.people.flatMap((p) => cast.people.filter((q) => q !== p && stays(p) && stays(q) && Math.abs(q.spec.y - p.spec.y) < 1 && Math.hypot(q.spec.x - p.spec.x, q.spec.z - p.spec.z) < FOLK.pairM).map((q) => [p, q]))
-    if (cast.pairs.length === 0) return []
-    const [a, b] = cast.pairs[hash32(cast.site.seed, chat) % cast.pairs.length]
+    const pair = this._chatPair(cast, chat)
+    if (pair === null) return []
+    const [a, b] = pair
     if ([a, b].some((p) => p.obj === null || !p.obj.visible || p.off)) return []
     const v = (turn % 2 === 0 ? a : b).obj.getWorldPosition(new THREE.Vector3())
     v.y += FOLK.mouth
     if (Math.hypot(her.x - v.x, her.y - v.y, her.z - v.z) > FOLK.overhearM) return []
     return [{ site: cast.site, a, b, chat, turn, mouth: v }]
+  }
+
+  /** Who talks in `cast` in talk `chat`: a guest and whom they came to see while the guest stays the talk through, else two who
+   * stand within FOLK.pairM and are not part of a visit; null for nobody. */
+  _chatPair(cast, chat) {
+    const from = chat * FOLK.chatS, talk = FOLK.turns / 2 * (FOLK.turnS[0] + FOLK.turnS[1])
+    let pairs = cast.pairs
+    if (cast.home !== null) {
+      const plan = this._plan(cast, from), u = from - plan.block * VISIT.blockS
+      const staying = plan.visits.filter((v) => [u, u + talk].every((t) => { const g = guestAt(v, t); return g !== null && g.still }))
+      if (staying.length > 0) { const v = staying[hash32(cast.site.seed, chat) % staying.length]; return [cast.people[v.guest], cast.people[v.host]] }
+      pairs = pairs.filter((pq) => pq.every((p) => !plan.of.has(p.i)))
+    }
+    return pairs.length === 0 ? null : pairs[hash32(cast.site.seed, chat) % pairs.length]
+  }
+
+  /** The household ways of inside `cast` with its wards as they are now, or the last worked out while those are, or null. */
+  _ways(cast) {
+    const { site } = cast, mask = this.wards(site).mask, have = this.ways !== null && this.ways.site === site.id ? this.ways.ways : null, key = `${site.id}:${mask}`
+    if ((have === null || have.mask !== mask) && this.asked !== key) {
+      this.asked = key
+      this._navJob({ id: site.id, seed: site.seed, mask, at: cast.home.homes })
+    }
+    return have
+  }
+
+  /** Into the nav worker, held until it says it is ready (castles/worker.js says why). */
+  _navJob(job) {
+    if (this.nav === null) {
+      const w = new Worker(new URL('../castles/nav-worker.js', import.meta.url), { type: 'module' })
+      this.nav = { w, held: [] }
+      w.onmessage = (ev) => {
+        const d = ev.data
+        if (d.ready) { for (const j of this.nav.held) w.postMessage(j); this.nav.held = null; return }
+        if (d.error !== undefined) throw new Error(`CastleFolk: castle ${d.seed}'s ways: ${d.error}`)
+        this.ways = { site: d.id, ways: d.ways }
+      }
+      w.onerror = (e) => { throw new Error(`CastleFolk: the nav worker failed at ${e.filename}:${e.lineno}: ${e.message}`) }
+    }
+    if (this.nav.held === null) this.nav.w.postMessage(job)
+    else this.nav.held.push(job)
+  }
+
+  /** Inside `cast`'s plan for the block at `seconds` (household.js visitPlan): `{ block, ways, visits, of }`, `of` each one's visit
+   * by person. Made at the block's start from the ways known then, so a ward opened mid-block sends nobody through it till the next. */
+  _plan(cast, seconds) {
+    const block = Math.floor(seconds / VISIT.blockS), h = cast.home
+    if (h.plan !== null && h.plan.block === block && h.plan.ways !== null) return h.plan
+    const ways = this._ways(cast)
+    if (h.plan !== null && h.plan.block === block && ways === null) return h.plan
+    const visits = ways === null ? [] : visitPlan(cast.site.seed, block, h.whos, h.homes, ways, h.ties, h.keeps), of = new Map()
+    for (const v of visits) { of.set(v.guest, v); of.set(v.host, v) }
+    h.plan = { block, ways, visits, of }
+    return h.plan
+  }
+
+  /** Where inside `cast`'s plan has `p` at `seconds`: `{ x, y, z, h, clip, leg }`, `leg` `{ v, along }` while out on visit `v`'s way. */
+  _scheduled(p, cast, seconds) {
+    const plan = this._plan(cast, seconds), v = plan.of.get(p.i), s = p.spec, home = { x: s.x, y: s.y, z: s.z, h: s.h, clip: s.clip, leg: null }
+    const g = v === undefined ? null : guestAt(v, seconds - plan.block * VISIT.blockS)
+    if (g === null) return home
+    if (v.host === p.i) {
+      const t = pointOn(v.way, v.way.len)
+      return g.still ? { ...home, h: facing(t.x - s.x, t.z - s.z), clip: 'idle' } : home
+    }
+    const t = pointOn(v.way, g.along), [hx, , hz] = cast.home.homes[v.host], back = seconds - plan.block * VISIT.blockS >= VISIT.leaveS
+    const h = g.still ? facing(hx - t.x, hz - t.z) : back ? facing(-t.ux, -t.uz) : facing(t.ux, t.uz)
+    return { x: t.x, y: t.y, z: t.z, h, clip: g.still ? 'idle' : 'walk', leg: { v, along: g.along } }
+  }
+
+  /** Which of the inside cast of `site` can walk to each other, as a talk's world holds it (castles/household.js): `{ parts, apart,
+   * joined }`; empty while she is elsewhere or the ways are being worked out. */
+  household(site) {
+    const cast = this.inside, out = { parts: {}, apart: {}, joined: {} }
+    if (cast === null || cast.site !== site) return out
+    const ways = this._ways(cast)
+    if (ways === null) return out
+    cast.people.forEach((p) => { out.parts[p.mind.id] = ways.part[p.i]; out.apart[p.mind.id] = ways.apart[p.i]; out.joined[p.mind.id] = ways.joined[p.i] })
+    return out
   }
 
   /** Once a frame: the inside cast while she is in castle `site` (its floor `oy`), else the outside cast of the nearest drawn castle
@@ -598,7 +693,7 @@ export class CastleFolk {
       else if (m !== null && !p.held && p.greet === null && (m.still || m.wonderAt !== null)) this._wonder(p, m)
       else if (p.held || p.greet !== null) this._attend(p, cast, at.x, at.z, dt, seconds)
       else if (p.off) this._return(p, cast, dt, seconds)
-      else this._onRound(p, seconds)
+      else this._onRound(p, cast, seconds)
       p.obj.getWorldPosition(_v)
       p.pose.x = _v.x; p.pose.y = _v.y; p.pose.z = _v.z; p.pose.heading = p.obj.rotation.y + cast.site.yaw
       p.lod = critterTier(p.size, Math.hypot(_v.x - this.her.x, _v.y - this.her.y, _v.z - this.her.z), p.lod, LOD_RUNGS)
@@ -673,11 +768,36 @@ export class CastleFolk {
 
   /** Back to where its round has it by now, running when that is far. */
   _return(p, cast, dt, seconds) {
+    if (cast.home !== null) { this._homeward(p, cast, dt, seconds); return }
     const o = p.obj.position, to = roundAt(p.spec, seconds) ?? endNear(p.spec.trail, o), dx = to.x - o.x, dz = to.z - o.z, d = Math.hypot(dx, dz), run = d > FOLK.runM
     const step = (run ? FOLK.run : FOLK.come) * dt
     if (d > Math.max(0.05, step)) { this._walk(p, cast, dx / d, dz / d, step, run ? 'run' : 'walk'); return }
     p.off = false
-    this._onRound(p, seconds)
+    this._onRound(p, cast, seconds)
+  }
+
+  /** Inside, back to where the plan has `p` by now: along the way it was out on, else straight to its post within its own room and
+   * from there out along the plan's way, running when that is far. */
+  _homeward(p, cast, dt, seconds) {
+    const to = this._scheduled(p, cast, seconds), o = p.obj.position
+    if (p.leg === null) {
+      const s = p.spec, dx = s.x - o.x, dz = s.z - o.z, d = Math.hypot(dx, dz), run = d > FOLK.runM, step = (run ? FOLK.run : FOLK.come) * dt
+      if (d > Math.max(0.05, step)) { this._walk(p, cast, dx / d, dz / d, step, run ? 'run' : 'walk'); return }
+      if (to.leg === null) { p.off = false; this._onRound(p, cast, seconds); return }
+      p.leg = { v: to.leg.v, along: 0 }
+    }
+    const same = to.leg !== null && to.leg.v === p.leg.v, gap = (same ? to.leg.along : 0) - p.leg.along, run = Math.abs(gap) > FOLK.runM, step = (run ? FOLK.run : FOLK.come) * dt
+    if (Math.abs(gap) > Math.max(0.05, step)) {
+      p.leg.along += Math.sign(gap) * step
+      const t = pointOn(p.leg.v.way, p.leg.along)
+      o.set(t.x, t.y, t.z)
+      p.obj.rotation.y = gap > 0 ? facing(t.ux, t.uz) : facing(-t.ux, -t.uz)
+      this._play(p, run ? 'run' : 'walk')
+      return
+    }
+    if (!same) { p.leg = null; return }
+    p.off = false
+    this._onRound(p, cast, seconds)
   }
 
   /** Off from her at `storm.pace` m/s for FOLK.stormS, along its own wall or about its own chamber, then stood with its back to her. */
@@ -685,7 +805,7 @@ export class CastleFolk {
     const s = p.storm, step = s.pace * dt, o = p.obj.position, { path, room, who } = p.spec
     if (seconds >= s.until) { p.storm = null; return }
     let x = o.x + s.ux * step, z = o.z + s.uz * step
-    if (who === 'lore') { x = o.x; z = o.z } else if (path !== undefined) {
+    if (who === 'lore' || p.leg !== null) { x = o.x; z = o.z } else if (path !== undefined) {
       const [a, b] = path, L = Math.hypot(b[0] - a[0], b[1] - a[1]), ux = (b[0] - a[0]) / L, uz = (b[1] - a[1]) / L
       const along = Math.max(0, Math.min(L, (o.x - a[0]) * ux + (o.z - a[1]) * uz + Math.sign(s.ux * ux + s.uz * uz || 1) * step))
       x = a[0] + ux * along; z = a[1] + uz * along
@@ -801,8 +921,9 @@ export class CastleFolk {
     return ['guard', 'watch', 'gate'].includes(p.spec.who) && this.near(p)
   }
 
-  /** Whether `p` is on her level within FOLK.comeM, and inside, in its own chamber. */
+  /** Whether `p` is on her level within FOLK.comeM, and inside, in its own chamber and at home in it. */
   near(p) {
+    if (p.leg !== null) return false
     const cast = this.inner.visible ? this.inside : this.outside
     const her = cast.group.worldToLocal(_v.set(this.her.x, this.her.y, this.her.z)), o = p.obj.position
     if (Math.hypot(her.x - o.x, her.z - o.z) > FOLK.comeM || Math.abs(her.y - o.y - FOLK.mouth) > 1.2) return false
@@ -830,17 +951,19 @@ export class CastleFolk {
     p.gestureUntil = seconds + d
   }
 
-  /** On its round, where the clock has it. */
-  _onRound(p, seconds) {
-    const at = roundAt(p.spec, seconds)
+  /** On its round, where the clock has it: inside, where the household's plan has it (`_scheduled`). */
+  _onRound(p, cast, seconds) {
+    const at = cast.home !== null ? this._scheduled(p, cast, seconds) : roundAt(p.spec, seconds)
     p.obj.visible = at !== null
     if (at === null) return
+    p.leg = cast.home !== null ? at.leg : null
     p.obj.position.set(at.x, at.y, at.z)
     p.obj.rotation.y = at.h
     this._play(p, at.clip)
   }
 
   dispose() {
+    if (this.nav !== null) this.nav.w.terminate()
     for (const g of [this.inner, this.outer]) { this._clear(g); g.removeFromParent() }
     this.flames.group.removeFromParent()
     this.flames.dispose()

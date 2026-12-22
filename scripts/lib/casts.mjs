@@ -8,6 +8,9 @@ import { castleLayout } from '../../src/v2/castles/layout.js'
 import { insideCast, outsideCast } from '../../src/v2/render/castle-folk.js'
 import { directions } from '../../src/v2/talk/castle-ways.js'
 import { toWorld } from '../../src/v2/layers/castles.js'
+import { castleSolids } from '../../src/v2/castles/solids.js'
+import { navGrid, navNode, navParts } from '../../src/v2/castles/nav.js'
+import { someKept, someReunited } from '../../src/v2/castles/household.js'
 import { planShipped } from './island.mjs'
 
 // castle-folk.js's groups, as its people's ids name them.
@@ -34,7 +37,15 @@ export function castsOf(plan) {
       const lay = castleLayout(site.seed)
       const folk = [...insideCast(lay).map((s, i) => ({ group: INSIDE, i, spec: s })), ...outsideCast(lay, site, [[site.x, site.y, site.z, 1]]).map((s, i) => ({ group: OUTSIDE, i, spec: s }))]
       const cast = castleCast(site, folk, { towns, caves, key: keyChamber(lay).c.role }), specs = Object.fromEntries(Object.keys(cast.people).map((id, i) => [id, folk[i].spec])), every = (1 << lay.wards.length) - 1
-      return { ...cast, guides: Object.fromEntries(Object.keys(specs).map((id) => [id, { shut: directions(lay, site.yaw, specs, id, 0), all: directions(lay, site.yaw, specs, id, every) }])) }
+      // Who of the household can walk to whom (a talk's world.parts, apart and joined, castles/household.js) with every ward shut, open,
+      // and some open: `some` one ward open or shut that reunites people and keeps others apart, `most` one that reunites and keeps
+      // nobody apart, each where there is one.
+      const g = navGrid(castleSolids(lay).it), inside = folk.filter((f) => f.group === INSIDE), ids = inside.map(({ i }) => `castle:${site.seed}:${INSIDE}:${i}`)
+      const label = (mask) => { const L = navParts(g, mask); return Object.fromEntries(inside.map(({ spec }, k) => { const n = navNode(g, spec.x, spec.y, spec.z, mask); return [ids[k], n < 0 ? -1 : L[n]] })) }
+      const apart = label(0), joined = label(every), reach = (mask) => ({ parts: label(mask), apart, joined })
+      const masks = lay.wards.flatMap((_, k) => [1 << k, every & ~(1 << k)]).map(reach), shut = reach(0)
+      const some = masks.find((h) => someReunited(h) && someKept(h)) ?? shut, most = masks.find((h) => someReunited(h) && !someKept(h)) ?? shut
+      return { ...cast, guides: Object.fromEntries(Object.keys(specs).map((id) => [id, { shut: directions(lay, site.yaw, specs, id, 0), all: directions(lay, site.yaw, specs, id, every) }])), households: { shut, some, most, all: reach(every) } }
     }),
   }
 }

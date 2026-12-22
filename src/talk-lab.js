@@ -47,6 +47,8 @@ function settle() {
   if (!places.includes(scene.place)) scene.place = places[0]
   if (scene.lead && !leadChoices().includes(scene.lead)) scene.lead = null
   if (cast.child === null) scene.world.missing = false
+  // Who of the household can walk to whom, with as many wards open as the picker says (lib/casts.mjs households).
+  if (cast.kind === 'castle') Object.assign(scene.world, cast.households[scene.world.wards])
   if (scene.chatter) scene.chatter = chatterFor(scene.chatter[2])
 }
 const leadChoices = () => leadsFor({ ...scene, cast, from: cast.places.square ?? cast.places.castle, more: {}, temper: scene.temper ?? cast.person(scene.who).temper, mem: { regard: scene.regard, leads: [], met: scene.regard !== 0 } }, false)

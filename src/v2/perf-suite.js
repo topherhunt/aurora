@@ -112,12 +112,12 @@ const suite = new URLSearchParams(location.search).get('suite')
 if (suite !== null && !(suite in SUITES)) throw new Error(`?suite=${suite} is not a battery; the choices are ${Object.keys(SUITES).join(', ')}`)
 export const SUITE = { name: suite ?? 'default', settleMs: SETTLE_MS, groups: suite === null ? GPU_GROUPS : SUITES[suite] }
 
-// The `tree trace` button's battery (design/52-low-poly-trees.md): the near trees swapped for the fitted pine, one step a variant. A `swap` step puts something in instead of taking it away, so its saving is negative where the new trees cost more.
+// The `tree trace` button's battery (design/55-ragged-trees.md): the near trees all swapped for one new pine, one step a pine. A `swap` step puts something in instead of taking it away, so its saving is negative where the new trees cost more.
 export const TREE_SUITE = {
   name: 'trees', settleMs: SETTLE_MS,
   groups: [
-    { name: '1-tri', off: ['treeFit3'], swap: true, drill: [] },
-    { name: 'hex/oct', off: ['treeFit8'], swap: true, drill: [] },
+    { name: 'ragged pine', off: ['treeRagged'], swap: true, drill: [] },
+    { name: 'Scots pine', off: ['treeScots'], swap: true, drill: [] },
   ],
 }
 

@@ -4,6 +4,7 @@
 import { hash32 } from '../../sim/score.js'
 import { castleName } from '../talk/castle.js'
 import { bodyVoice } from '../talk/mind.js'
+import { householdTies } from '../castles/household.js'
 
 const ROLE = {
   blacksmith: 'smith', alchemist: 'potion', innkeeper: 'inn', farmer: 'farmer', herbalist: 'herb', miner: 'miner', skald: 'skald', trapper: 'trapper', guard: 'guard', battlemage: 'mage',
@@ -131,7 +132,12 @@ export function castleCast(site, folk, { towns, caves, key }) {
       id, role, name, trade: KEEP_TRADE[role], temper: tempers[(hash32(site.seed, 81) + i) % tempers.length], p: words(he, false), at: 'castle', home: 'castle', child: false, guest: false, lodger: false, shop: false, household: [], friends: [], rival: null,
     }
   }
-  return { kind: 'castle', index: null, name: near.name, people, places, key: KEY_ROOM[key], child: null, parent: null, hide: null, foxes: {} }
+  // The household within (those with a room) and its ties: friends, a feud as [the one above stairs, the one below], and a fancy.
+  const home = folk.filter((f) => f.spec.room !== undefined), inside = home.map(({ group, i }) => `castle:${site.seed}:${group}:${i}`)
+  const ties = householdTies(site.seed, home.map((f) => f.spec.who)), ids = (pair) => (pair === null ? null : pair.map((k) => inside[k]))
+  for (const [a, b] of ties.friends.map(ids)) { people[a].friends.push(b); people[b].friends.push(a) }
+  if (ties.feud !== null) { const [a, b] = ids(ties.feud); people[a].rival = b; people[b].rival = a }
+  return { kind: 'castle', index: null, name: near.name, people, places, key: KEY_ROOM[key], child: null, parent: null, hide: null, foxes: {}, ties: { feud: ids(ties.feud), fancy: ids(ties.fancy) } }
 }
 
 const DIRS = ['north', 'northeast', 'east', 'southeast', 'south', 'southwest', 'west', 'northwest']

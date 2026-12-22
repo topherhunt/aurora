@@ -203,7 +203,7 @@ function bookSpot(lay, b, i) {
   return best.at
 }
 
-const inBox = (b, x, z) => { const dx = x - b.x, dz = z - b.z; return Math.abs(dx * b.c - dz * b.s) <= b.hu && Math.abs(dx * b.s + dz * b.c) <= b.hv }
+export const inBox = (b, x, z) => { const dx = x - b.x, dz = z - b.z; return Math.abs(dx * b.c - dz * b.s) <= b.hu && Math.abs(dx * b.s + dz * b.c) <= b.hv }
 /** Signed distance out of convex loop {P, N} (the largest edge distance), and the edge it is measured from. */
 function outOf(L, x, z, at) {
   let d = -Infinity

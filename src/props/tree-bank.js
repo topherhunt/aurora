@@ -166,7 +166,7 @@ const runOf = (count, value) => new Float32Array(count).fill(value)
  * tiles its crown from that and keeps the crown's own `hem`; every other weld
  * is solid to the edge, with hem 0 throughout. Returns a fresh geometry and disposes neither input; the caller owns all three.
  */
-function weldTree(species, { trunk, foliage, stats }, { photo }) {
+export function weldTree(species, { trunk, foliage, stats }, { photo }) {
   const need = (geo, name, ...attrs) => {
     if (!geo.index) throw new Error(`weldTree: ${species} ${name} is not indexed`)
     for (const a of attrs) {

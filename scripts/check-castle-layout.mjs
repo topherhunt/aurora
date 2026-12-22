@@ -548,7 +548,7 @@ for (const l of good) {
     if (n === 0 || Math.abs(SPANS.HI[n - 1] - g.y) > 0.1 || clear < 0.9) noLore.push(`${l.seed}: top ${n ? SPANS.HI[n - 1].toFixed(2) : '-'} at ${g.y.toFixed(2)}, ${clear.toFixed(2)} m clear`)
   }
   if (inside.length + outside.length < 10 || outside.filter((p) => p.who === 'watch').length < 3) fewFolk.push(l.seed)
-  if (!inside.some((p) => p.who === 'maid') || ![true, false].every((h) => fits(maidSays(l, h, false)))) noMaid.push(l.seed)
+  if (!inside.some((p) => p.who === 'maid') || ![true, false].every((h) => [true, false].every((u) => [null, 'shut', 'some', 'most', 'all'].every((t) => [true, false].every((k) => fits(maidSays(l, h, u, t, k)) && maidSays(l, h, u, t, k).length > 0))))) noMaid.push(l.seed)
   for (const p of [...inside, ...outside]) {
     if (FOLK_SAYS[p.who] === undefined || FOLK_SAYS[p.who].flat().some((m) => !(m in voiced) || voiced[m].length === 0)) unvoiced.add(p.who)
   }
@@ -561,7 +561,7 @@ for (const l of good) {
 }
 check(fewFolk.length === 0, 'every castle has 10+ folk besides its travellers, 3 of them on the walls', fewFolk.slice(0, 5).join(' '))
 check(noLore.length === 0, 'every castle keeps a guard on its summit floor, 0.9 m clear of the chest, the rope and the way up', noLore.slice(0, 5).join(' | '))
-check(noMaid.length === 0, 'every castle has its kitchen maid, her hint within the caption', noMaid.slice(0, 5).join(' '))
+check(noMaid.length === 0, 'every castle has its kitchen maid, her line within the caption at every ward tier', noMaid.slice(0, 5).join(' '))
 let roll = 12345
 const rand = () => ((roll = (roll * 16807) % 2147483647) / 2147483647)
 const rolls = Array.from({ length: 400 }, () => folkMoment('gate', false, rand))
@@ -569,7 +569,7 @@ const spoken = rolls.filter((m) => m !== null && m !== 'pass.nod')
 check(unvoiced.size === 0, 'every castle folk speaks, and talks among themselves, in recorded words', [...unvoiced].slice(0, 6).join(', '))
 check(folkMoment('gate', true, rand) === 'castle.halt' && !rolls.includes('castle.halt') && spoken.some((m) => m.startsWith('castle.')) && spoken.some((m) => !m.startsWith('castle.')), 'a gate guard halts her first, then speaks castle and everyday lines', spoken.slice(0, 4).join(' '))
 const silent = rolls.filter((m) => m === null).length / rolls.length, nods = rolls.filter((m) => m === 'pass.nod').length / rolls.length
-check(silent > 0.2 && nods > 0.1 && spoken.length / rolls.length < 0.6 && Array.from({ length: 20 }, () => folkMoment('maid', false, rand)).every((m) => m !== null && m !== 'pass.nod'), 'castle folk only sometimes speak to her, else nod or let her pass, but the maid always tells her hint', `${(silent * 100).toFixed(0)}% silent, ${(nods * 100).toFixed(0)}% nod`)
+check(silent > 0.2 && nods > 0.1 && spoken.length / rolls.length < 0.6 && Array.from({ length: 20 }, () => folkMoment('maid', false, rand)).every((m) => m !== null && m !== 'pass.nod'), 'castle folk only sometimes speak to her, else nod or let her pass, but the maid always speaks', `${(silent * 100).toFixed(0)}% silent, ${(nods * 100).toFixed(0)}% nod`)
 check(offFloor.length === 0, 'everyone inside stands on clear floor, 1.7 m under the ceiling', `${offFloor.length}: ${offFloor.slice(0, 6).join(' ')}`)
 
 console.log(failures ? `\n${failures} CHECK(S) FAILED` : '\nALL CHECKS PASSED')

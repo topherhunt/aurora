@@ -4,7 +4,7 @@
 // (the Spikes laps from tick() and frameBody). ambient-trace.js runs the same windows with no HUD.
 // Read with `node scripts/trace-report.mjs`.
 
-import { TraceHud, postTrace, quantile, r2 } from './perf-trace.js'
+import { TraceHud, lookAngles, postTrace, quantile, r2 } from './perf-trace.js'
 import { SPIKES } from './spikes.js'
 
 export const WINDOW_MS = 2000
@@ -23,7 +23,8 @@ const PART_MAX_MS = 1
  * Frames folded into WINDOW_MS samples: frame ms quantiles, js/render/wait/GPU ms, uploads, mean laps per stage,
  * each part's mean and slowest frame, the window's slowest frame with its laps and parts, and host.layers() (what
  * each layer drew) as the window closes.
- * host: { spikes, gpuTake(), position() -> {x, y, z}, flying() -> bool, layers() -> object }
+ * host: { spikes, gpuTake(), position() -> {x, y, z}, flying() -> bool, layers() -> object, camera }
+ * A sample's yaw and pitch are the camera's as the window closes; `turn` is the most either moved from its first frame, in degrees.
  * A frame `f` is { jsMs, renderMs, calls, tris, uploadCalls, uploadBytes, parts }; `parts` is { group: { name: ms } },
  * this frame's ms inside a stage by who spent it (the tile builds by layer, the animal steps by layer).
  */
@@ -43,6 +44,8 @@ export class TraceWindows {
     this.parts = {}
     this.worst = null
     this.worstMs = SPIKES.ms
+    this.look0 = null
+    this.turn = 0
     this.host.gpuTake()
   }
 
@@ -51,6 +54,10 @@ export class TraceWindows {
     const { spikes } = this.host
     if (this.n < MAX_FRAMES) this.frameMs[this.n] = ms
     this.n++
+    this.look = lookAngles(this.host.camera)
+    this.look0 ??= this.look
+    const dYaw = Math.abs(this.look.yaw - this.look0.yaw)
+    this.turn = Math.max(this.turn, Math.min(dYaw, 360 - dYaw), Math.abs(this.look.pitch - this.look0.pitch))
     this.js += f.jsMs
     this.render += f.renderMs
     this.calls += f.calls
@@ -99,7 +106,7 @@ export class TraceWindows {
       }
       sample = {
         t: r2((now - this.originAt) / 1000),
-        x: Math.round(p.x), y: Math.round(p.y), z: Math.round(p.z), flying: this.host.flying(),
+        x: Math.round(p.x), y: Math.round(p.y), z: Math.round(p.z), flying: this.host.flying(), yaw: this.look.yaw, pitch: this.look.pitch, turn: this.turn,
         frames: n, ms: r2(span / n), p50: r2(quantile(sorted, 0.5)), p95: r2(quantile(sorted, 0.95)), max: r2(sorted[kept - 1]),
         jsMs: r2(this.js / n), renderMs: r2(this.render / n), waitMs: r2(Math.max(0, (span - this.js - this.render) / n)), gpuMs: gpu === null ? null : r2(gpu),
         calls: Math.round(this.calls / n), tris: Math.round(this.tris / n),
@@ -132,7 +139,7 @@ function lapsOf(spikes, ms, sum) {
 export class RecordTrace {
   /**
    * host: TraceWindows' host, plus {
-   *   camera, context(), hidePanel(), play(clip, rate, gain), pulse(intensity, ms), refresh(),
+   *   context(), hidePanel(), play(clip, rate, gain), pulse(intensity, ms), refresh(),
    *   census,   a Census (perf-census.js), run over the first window only; that window is marked `census` because its hooks cost frame time
    * }
    */

@@ -1,5 +1,5 @@
 // People talking to each other, in the recorded pieces of gossip.js. A scene is one subject in four turns: `open` (the first speaker), an `answer` by the other's temper, `more` from the first, and the other's `last` word.
-// Any opening goes with any answer and any detail of the same subject, so write each to stand after all of them. {x} is the neighbour a scene is about, {me} the person you did something to, {keeper} a fox's farmer and {lord} the castle's:
+// Any opening goes with any answer and any detail of the same subject, so write each to stand after all of them. {x} is the neighbour a scene is about (or the first of a castle tie, {y} the second), {me} the person you did something to, {keeper} a fox's farmer and {lord} the castle's:
 // each becomes their piece, or "I" when it is the speaker. A turn is a string, or { when, say } with `when` a key of the world that must be true, or 'boy', the missing child being one. `notWith` are roles a subject can't be raised by or to.
 
 /**
@@ -101,6 +101,29 @@ export const SUBJECTS = {
     },
     more: { shut: ['everybody worried'], open: ['everybody joy', 'everybody delighted'] },
     last: { shut: ['ought', 'trouble', 'sigh'], open: ['like', 'nice', 'glad'] },
+  },
+  // A castle's household (castles/household.js) says who can walk to whom: these are raised only when it is so.
+  reunion: {
+    title: 'Together again', of: 'castle', reunited: true, real: { file: 'src/v2/castles/household.js', what: 'the two talking, whom a shut ward kept apart and who walk to each other now' },
+    open: ['stranger opened >door', 'hear/stranger opened >door', 'door open'],
+    answer: { proud: ['abouttime'], gruff: ['abouttime', 'nice'], shy: ['glad'], boastful: ['seenit'], kind: ['glad'], jolly: ['gods'] },
+    more: ['me joy', 'everybody joy', 'everybody delighted'],
+    last: ['goodfor', 'glad', 'like'],
+  },
+  // {x} and {y} are the two of a tie (cast.js ties): x took the fancy to y, or x is the one above stairs in the feud.
+  fancy: {
+    title: 'A fancy', of: 'castle', needs: 'tie', tie: 'fancy', real: { file: 'src/v2/castles/household.js', what: 'one of the household sweet on another, whom they go to see more than anyone' },
+    open: ['{x} fancy >{y}', 'guess/{x} fancy >{y}', 'between/{x} fancy >{y}'],
+    answer: { proud: ['really'], gruff: ['tsk', 'really'], shy: ['no', 'like'], boastful: ['really', 'laugh'], kind: ['like', 'nice'], jolly: ['laugh', 'gods'] },
+    more: ['{x} seenwith >{y}', '{y} quiet', '{y} laughedoff'],
+    last: ['like', 'funny', 'seenit', 'chuckle'],
+  },
+  feud: {
+    title: 'A feud', of: 'castle', needs: 'tie', tie: 'feud', real: { file: 'src/v2/castles/household.js', what: 'one above stairs and one below at odds, who never go to see each other' },
+    open: ['{x} shouted >{y}', 'hear/{x} fight >{y}', '{x} wouldnt >{y}', 'guess/{x} rude >{y}'],
+    answer: { proud: ['again', 'no/whathappened'], gruff: ['tsk', 'again'], shy: ['dear/whathappened'], boastful: ['really/whathappened'], kind: ['dear/whathappened'], jolly: ['again', 'no/whathappened'] },
+    more: ['about >food', 'about >work', '{y} furious', '{x} goingon'],
+    last: ['trouble', 'nocall', 'expect', 'funny', 'tsk/trouble'],
   },
 
   neighbour: {

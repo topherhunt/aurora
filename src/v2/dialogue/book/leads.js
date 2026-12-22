@@ -3,6 +3,8 @@
 // answered from `good`, `flat` or `bad`; `then` are the follow-ups it opens, `sorry` its own convincing apology, `grudge` how they'd put it later ("You {grudge}"). `needs`: words the opening must have held; `notFor`: roles it is not said to.
 // `gossip` and `praise` are the tale others tell of you for it (chatter.js TALES), 'deed' or 'deed/what it was about'; an insult with none is 'rude'. Every lead keeps a reply that is safe for every temper (check-dialogue).
 
+import { someKept, someReunited } from '../../castles/household.js'
+
 export const LEADS = {
   fox: {
     title: 'The fox at the fence',
@@ -435,7 +437,7 @@ export const LEADS = {
     replies: [
       { id: 'truth', say: "I'm looking for the dungeon key.", land: { any: 1, proud: 0 }, good: ["Huh. The truth. In here. Well, you and everyone else. He hid it, and then forgot where.", "Ha. At least you say so. If you find it, tell the lord. He's too proud to ask, and it's been days."],
         flat: ["So is he. I'd rather he found it. But I didn't see you."], then: ['key', 'dungeon'] },
-      { id: 'lost', say: "I opened a ward, and it led here.", land: { any: 0, gruff: 0, kind: 1 }, good: ["You opened one? Bless you. Some of us have been shut in this wing since it started."],
+      { id: 'lost', say: "I opened a ward, and it led here.", land: { any: 0, gruff: 0, kind: 1 }, good: ["You opened one? Bless you. None of us could."],
         flat: ["You opened a ward? Hm. Then you're more use than most of us. Don't touch anything.", "The wards. Right. Go on through, then. Hands where I can see them."], then: ['wards'] },
       { id: 'maid', say: "I'm the new chambermaid.", land: { any: 0, jolly: 1, proud: -1, gruff: -1 }, grudge: 'tried to tell me you were the chambermaid', gossip: 'lied',
         good: ["Ha! With those boots? Go on, get out, before I hand you a mop.", "Then you've missed a spot. It's the whole floor. Now, really. What are you after?"], flat: ["No, you're not. Out with it, or out with you."],
@@ -455,7 +457,7 @@ export const LEADS = {
     real: { file: 'src/v2/castles/wards.js', what: 'three-rune codes in floating books; each book opens any one ward, once' },
     say: {
       any: ["Every door in this castle has decided to be a wall. You've seen the wards? The glowing ones?"],
-      proud: ["You've noticed the wards. Good. Half of them here still think it's the draught. Have you opened any?", "The wards on these doors are very fine work. I'd admire them more if I weren't on the wrong side of one."],
+      proud: ["You've noticed the wards. Good. Half of them here still think it's the draught. Have you opened any?", { when: (c) => someKept(c.world, c.who), say: "The wards on these doors are very fine work. I'd admire them more if I weren't on the wrong side of one." }],
       jolly: ["Mind the glowing doors! I walked into one. My nose is a different shape now. Have you opened any?"],
       gruff: ["Wards. On the doors. Have you opened one yet?"],
     },
@@ -692,18 +694,18 @@ export const LEADS = {
     ],
     follow: {
       below: { ask: "What's down in the dungeon?", say: { any: ["A chest. And whatever makes that noise. I'd take a light, and I'd take somebody.", "Something that walks. It used to be somebody. Take a sword."] } },
-      wards: { ask: 'Are any of the doors warded?', when: (c) => c.world.wards !== 'all', say: { any: ["Some of them are, and half my people are behind them. If a door glows, it won't let you by.", "The glowing ones, yes. Find a floating book, and it'll open one of them for you."] } },
+      wards: { ask: 'Are any of the doors warded?', when: (c) => c.world.wards !== 'all', say: { any: [{ when: (c) => someKept(c.world), say: "Some of them are, and some of my people are behind them. If a door glows, it won't let you by." }, "The glowing ones, yes. Find a floating book, and it'll open one of them for you."] } },
     },
   },
 
   freed: {
     title: 'The wards are opening',
-    who: ['lord', 'steward', 'cook', 'maid', 'servant', 'sentry', 'lore', 'yard'], where: ['castle'], when: (s) => s.world.wards !== 'shut',
-    real: { file: 'src/v2/castles/wards.js', what: 'wards that have really been opened in this castle, and the people they had shut in' },
+    who: ['lord', 'steward', 'cook', 'maid', 'servant', 'sentry', 'lore', 'yard'], where: ['castle'], when: (s) => s.world.wards !== 'shut' && someReunited(s.world),
+    real: { file: 'src/v2/castles/household.js', what: 'wards really opened in this castle, and people they kept apart now walking to each other' },
     say: {
       any: ["Somebody's been opening the wards. I heard a door go, and then I heard people. Was that you?", "There are people on the stairs again. Somebody opened a ward. Do you know who?"],
       gruff: ["Someone opened a ward. You?"],
-      jolly: ["A door opened that hasn't opened in ages, and three people fell out of it! Was that your doing?"],
+      jolly: ["A door opened that hasn't opened in ages, and people came tumbling out of it! Was that your doing?"],
       proud: ["One of the wards has been undone, and done properly. I'd like to know whom to thank."],
       kind: ["They're coming out, dear. The ones who were shut in. Did you have a hand in that?"],
     },
@@ -713,7 +715,7 @@ export const LEADS = {
       { id: 'pay', say: "What's it worth to you?", land: { any: -1, gruff: 0, jolly: 0 }, grudge: 'asked what my friends were worth to me', gossip: 'rude/money', bad: ["Worth? They're people. I ate breakfast with them.", "I was about to thank you. I've stopped."], flat: ["Soup. It's worth soup.", "All the soup you can carry! In your hands! We've lent out the bowls!"], sorry: "That was cheap. I'm glad they're out." },
     ],
     follow: {
-      others: { ask: 'Are any doors still shut?', say: { any: [{ when: (c) => c.world.wards === 'all', say: "Not one. I went round and tried them all. Then I went round again, because it was nice." }, { when: (c) => c.world.wards !== 'all', say: "Yes. A few still glow. There are people behind them, so please don't stop now." }] } },
+      others: { ask: 'Are any doors still shut?', say: { any: [{ when: (c) => c.world.wards === 'all', say: "Not one. I went round and tried them all. Then I went round again, because it was nice." }, { when: (c) => c.world.wards !== 'all' && someKept(c.world), say: "Yes. A few still glow. There are people behind them, so please don't stop now." }, { when: (c) => c.world.wards !== 'all' && !someKept(c.world), say: "Yes. A few still glow. Nobody's behind them, but I'd like them open." }] } },
       who: { ask: 'Who was shut inside?', say: { any: ["Friends of ours. We talked to them through the doors. It isn't the same.", "People who only went to fetch something. That's all it was. They went to fetch something."] } },
     },
   },

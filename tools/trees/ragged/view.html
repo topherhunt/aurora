@@ -1,0 +1,51 @@
+<!doctype html><meta charset="utf-8"><base href="/"><title>ragged trees</title><style>body{margin:0}</style><canvas id="c"></canvas>
+<script type="importmap">{"imports":{"three":"/node_modules/three/build/three.module.js","three/addons/":"/node_modules/three/examples/jsm/"}}</script>
+<script type="module">
+import THREE from '/src/three-instance.js'
+import { buildTextureArray, loadImageLayers } from '/src/textures.js'
+import { treeImpostorLayers } from '/src/props/tree-bank.js'
+import { createPropMaterial } from '/src/material.js'
+import { buildTree } from '/tools/trees/ragged/trees.js'
+const renderer = new THREE.WebGLRenderer({ canvas: document.getElementById('c'), antialias: true, preserveDrawingBuffer: true })
+const tex = buildTextureArray(); await loadImageLayers(tex); tex.needsUpdate = true
+// The game's solid tree program: no alpha test, no dissolve.
+const material = createPropMaterial(tex, { billboardLayers: treeImpostorLayers(), billboardFacade: true, layerShift: true, vertexColors: true })
+material.alphaTest = 0; material.userData.noDiscard = true
+const FOCAL = 16.2 * 180 / Math.PI // the Quest 2's pixels per radian
+const trees = (geo, list) => {
+  const g = geo.clone(); g.setAttribute('aLayerShift', new THREE.InstancedBufferAttribute(new Float32Array(list.length), 1))
+  const m = new THREE.InstancedMesh(g, material, list.length); m.frustumCulled = false
+  list.forEach(([x, z, yaw, s], i) => m.setMatrixAt(i, new THREE.Matrix4().compose(new THREE.Vector3(x, 0, z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw), new THREE.Vector3(s, s, s))))
+  return m
+}
+const ONE = (yaw) => [[0, 0, yaw, 1]]
+const STAND = [[-3.5, -7, 1, 1], [4, -9, 2.4, 1.15], [-9, -12, 4, 0.9], [0.5, -15, 5.1, 1.2], [9.5, -15, 0.4, 0.95], [-6, -19, 3.3, 1.1], [5.5, -21, 1.9, 0.8], [-13, -20, 0.9, 1.2], [14, -23, 2.8, 1.1], [0, -26, 4.4, 1]]
+// [who, trees, eye, look-at, sun azimuth from the eye]
+const VIEWS = {
+  tree: { w: 470, h: 740, panels: [['cur', ONE(0), [0, 1.6, 15], [0, 5.4, 0], 40], ['var', ONE(0), [0, 1.6, 15], [0, 5.4, 0], 40], ['var', ONE(2.1), [0, 1.6, 15], [0, 5.4, 0], -70], ['var', ONE(4.2), [0, 1.6, 15], [0, 5.4, 0], 170]] },
+  close: { w: 600, h: 720, panels: [['cur', ONE(0.6), [0, 1.6, 5.5], [0, 5, 0], 40], ['var', ONE(0.6), [0, 1.6, 5.5], [0, 5, 0], 40], ['var', ONE(0.6), [0.9, 1.6, 1.4], [-0.3, 6, -0.6], 40]] },
+  stand: { w: 900, h: 640, panels: [['cur', STAND, [0, 1.6, 0], [0, 4, -12], 60], ['var', STAND, [0, 1.6, 0], [0, 4, -12], 60]] },
+}
+// A wood of two trees: every third one is the second kind. shoot('ragged+scots', 'mix')
+const third = (keep) => STAND.filter((_, i) => (i % 3 === 1) === keep)
+VIEWS.mix = { w: 1800, h: 640, panels: [['mix', STAND, [0, 1.6, 2], [0, 4.6, -12], 60]] }
+VIEWS.far = { w: 1800, h: 640, panels: [['mix', STAND, [0, 1.6, 17], [0, 5, -12], 60]] }
+VIEWS.tip = { w: 450, h: 600, panels: [['cur', 0], ['var', 0], ['var', 1.6], ['var', 3.1], ['var', 4.7]].map(([w, y]) => [w, ONE(y), [0, 8, 5], [0, 9.9, 0], 40]) }
+const geos = {}
+const geoOf = (id) => (geos[id] ??= buildTree(id).geometry)
+window.shoot = async (id, view) => {
+  const { w, h, panels } = VIEWS[view], [one, two = one] = id.split('+'), G = { cur: geoOf('current'), var: geoOf(one), two: geoOf(two) }
+  renderer.setPixelRatio(1); renderer.setSize(w * panels.length, h); renderer.setScissorTest(true)
+  panels.forEach(([who, list, eye, look, az], i) => {
+    const s = new THREE.Scene(); s.background = new THREE.Color(0xa9c3dd); s.fog = new THREE.Fog(0xa9c3dd, 30, 400)
+    const a = az * Math.PI / 180, e = 35 * Math.PI / 180, sun = new THREE.DirectionalLight(0xfff2dc, 2.1)
+    sun.position.set(Math.sin(a) * Math.cos(e), Math.sin(e), Math.cos(a) * Math.cos(e)); s.add(sun, new THREE.HemisphereLight(0xbfd4ee, 0x2c3140, 0.85))
+    s.add(new THREE.Mesh(new THREE.PlaneGeometry(600, 600).rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial({ color: 0x4d6236 })), ...(who === 'mix' ? [trees(G.var, third(false)), trees(G.two, third(true))] : [trees(G[who], list)]))
+    const cam = new THREE.PerspectiveCamera(2 * Math.atan(h / 2 / FOCAL) * 180 / Math.PI, w / h, 0.05, 700)
+    cam.position.set(...eye); cam.lookAt(...look)
+    renderer.setViewport(i * w, 0, w, h); renderer.setScissor(i * w, 0, w, h); renderer.render(s, cam)
+  })
+  return document.getElementById('c').toDataURL('image/png')
+}
+window.ready = true
+</script>

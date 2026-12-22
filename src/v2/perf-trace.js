@@ -40,6 +40,15 @@ const _quat = new THREE.Quaternion()
 export const quantile = (sorted, q) => sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))]
 export const r2 = (v) => Math.round(v * 100) / 100
 
+/** Where `camera` faced in the last render, in whole degrees: yaw as a rotation about y (0 looks down -z, 90 down -x), pitch up positive. */
+export function lookAngles(camera) {
+  const e = camera.matrixWorld.elements
+  return {
+    yaw: Math.round(THREE.MathUtils.radToDeg(Math.atan2(e[8], e[10]))),
+    pitch: Math.round(THREE.MathUtils.radToDeg(Math.atan2(-e[9], Math.hypot(e[8], e[10])))),
+  }
+}
+
 /** POSTs a finished trace; resolves to the id the server filed it under. A failure rejects and also goes to the relay's client log, the one place a lost trace can be seen from afterwards. */
 export async function postTrace(trace) {
   try {
@@ -395,7 +404,10 @@ export class PerfTrace {
     const mean = sorted.reduce((s, v) => s + v, 0) / n
     const stages = {}
     for (const [k, v] of Object.entries(this.stages)) if (v / n >= STAGE_FLOOR) stages[k] = r2(v / n)
+    // Where this step stood and faced and its sky, which a replay on the desktop has to match.
+    const { at, look, clock, weather } = this.host.context()
     this.trace.samples.push({
+      at, look, clock, weather,
       census: this.censusOut,
       // One frame's draws by layer and name, taken after the measured frames (perf-audit.js).
       drawn,

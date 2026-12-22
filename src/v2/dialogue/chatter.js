@@ -4,6 +4,7 @@ import { hash32 } from '../../sim/score.js'
 import { learn } from './talk.js'
 import { GOOD, SUBJECTS, TALES } from './book/chatter.js'
 import { broken, called, sentences, wordsOf } from './book/gossip.js'
+import { reunited, together } from '../castles/household.js'
 
 /** Whether `a` can speak of person `id` to `b` by their role and be understood: it is neither of them (but `a` may tell of themselves), nor called what either is, nor "a traveller", who would be somebody new at each mention. */
 const speakable = (cast, id, a, b) => {
@@ -21,6 +22,13 @@ export function gossip(mem, cast, a, b) {
 
 /** Whose farm fox `a` could tell `b` of. */
 const keepers = (cast, a, b) => Object.keys(cast.foxes).filter((id) => speakable(cast, id, a, b))
+/** The two of castle tie `tie` ('feud' or 'fancy', cast.js) `a` could tell `b` of, as [x, y], or null: both able to walk to each other now and sayable by role. */
+const tied = (cast, tie, a, b, world) => {
+  const pair = cast.ties[tie]
+  if (pair === null) return null
+  const [x, y] = pair
+  return together(world, x, y) && speakable(cast, x, a, b) && speakable(cast, y, a, b) ? pair : null
+}
 /** Whom `a` and `b` could be on about: grown-ups who live here and are neither of them. */
 export const neighbours = (cast, a, b) => cast.grown().filter((id) => id !== a && speakable(cast, id, a, b))
 
@@ -32,6 +40,8 @@ export function subjectsFor(a, b, world, mem, cast) {
     if (s.needs === 'gossip') return gossip(mem, cast, a, b).length > 0
     if (s.needs === 'fox') return keepers(cast, a, b).length > 0
     if (s.neighbour) return neighbours(cast, a, b).length > 0
+    if (s.needs === 'tie') return tied(cast, s.tie, a, b, world) !== null
+    if (s.reunited) return reunited(world, a, b)
     return (!s.when || s.when(world)) && !s.notWith?.some((r) => cast.is(a, r) || cast.is(b, r))
   })
 }
@@ -69,13 +79,15 @@ export function overhear({ a, b, subject = null, world, seed }, mem, cast) {
     if (tale.about !== null) {
       pools.answer = pools.answer.map((l) => `${l}/${s.ask.about}`)
       pools.more = pools.more.map((l) => `about >${tale.about}/${l}`)
-    } else if (rand() < 0.5) pools.answer = pools.answer.map((l) => `${l}/${s.ask.felt}`)
+    } else if (tb !== 'gruff' && rand() < 0.5) pools.answer = pools.answer.map((l) => `${l}/${s.ask.felt}`) // the gruff don't ask how anyone took it
   } else if (s.needs === 'fox') {
     who.keeper = one(keepers(cast, a, b))
     fox = who.keeper
   } else if (s.byWorld) {
     const w = s.byWorld(world)
     pools = { open: s.open[w], answer: s.answer[w][tb], more: s.more[w], last: s.last[w] }
+  } else if (s.needs === 'tie') {
+    [who.x, who.y] = tied(cast, s.tie, a, b, world)
   } else if (s.neighbour) {
     who.x = one(neighbours(cast, a, b))
     const t = cast.person(who.x).temper
