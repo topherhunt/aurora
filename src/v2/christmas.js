@@ -1,6 +1,6 @@
 import { hash32 } from '../sim/score.js'
 import THREE from '../three-instance.js'
-import { ANGRY_N, GONE, HANGING, Hives, KNOCKED, SLING_M, chase, damageDue, lost, phaseOf, torchScares, treeKey } from './bees.js'
+import { ANGRY_N, GONE, HANGING, Hives, KNOCKED, SLING_M, chase, damageDue, hiveOf, lost, phaseOf, raidDue, raidPrey, smokeOut, smoked, treeKey } from './bees.js'
 import { STUMP_H, box, crownTriangles, crownUnder, lean, ornamentIndex, ornamentSeat, parseTreeKey, radiusAt, raisedPlant } from './felling.js'
 import { Kettles } from './kettles.js'
 import { Bees } from './render/bees.js'
@@ -9,7 +9,7 @@ import { HANGS, Ornaments } from './render/ornaments.js'
 import { Ropes } from './render/rope.js'
 import { SleighMesh, loadSleighGlb } from './render/sleighs.js'
 import { Smoke } from './render/smoke.js'
-import { TRUNK_STRIDE } from './render/trees.js'
+import { TILE, TRUNK_STRIDE } from './render/trees.js'
 import { SWORD } from './singe.js'
 import { HITCH, Sleighs, toWorld } from './sleighs.js'
 import { strHash } from './talk/speak.js'
@@ -32,12 +32,14 @@ const STRUCK_MS = 1500
 const HANDOVER_MS = 1500
 const SCAN_M = 48
 const SCAN_SLICES = 8
+// How many tree tiles out nearestHive looks.
+const SEEK_TILES = 24
 const SCAN_S = 0.125
 const DRAW_M = { tree: 220, stump: 120, marks: 50, hive: 60, bees: 25, rein: 60 }
 const CAPS = { trees: 24, stumps: 128, marks: 256, ropes: 32, bees: 160 }
 // A hive needs a trunk this tall to hang from.
 const HIVE_TREE_M = 6
-const HIVE_HIT_M = 0.3
+const HIVE_HIT_M = 0.45
 // Sword marks: how near a trunk is looked for round the blade, and the least time between a click's chops.
 const CHOP_NEAR_M = 4
 const CLICK_CHOP_S = 0.6
@@ -122,6 +124,9 @@ export class Christmas {
     this.hives = new Map()
     // The middle of each swarm off its hive, by the hive's key.
     this.swarms = new Map()
+    // The middle of the raiders out from each hanging hive, and the seconds her torch has smoked each swarm, by the same key.
+    this.raids = new Map()
+    this.smokedS = new Map()
     this.chopped = new Map()
     this.chopKeys = new Set()
     this.wreathRev = true
@@ -201,7 +206,7 @@ export class Christmas {
     this._plant(eye)
     this._scan(dt, eye)
     this._swing(dt)
-    this._bees(eye, torches)
+    this._bees(dt, eye, torches)
     this._yeti()
     this._helpers(eye)
     this.ornaments.light(torches, CANDLE_REACH_M)
@@ -279,11 +284,11 @@ export class Christmas {
     return { key: treeKey(x, z), x, y: b[o + 1], z, ground: this.w.groundAt(x, z), look: { variant: b[o + 6], scale: b[o + 4], stretch: b[o + 7], yaw: b[o + 5] }, r: b[o + 3] }
   }
 
-  /** The hive on the tree whose foot is (x, y, z), or null. */
-  _hiveOn(x, y, z, r, look) {
+  /** The hive on the tree whose foot is (x, y, z), or null; `of` answers as bees.js hiveOf. */
+  _hiveOn(x, y, z, r, look, of = (trunk, under) => this.hiveOf.of(trunk, under)) {
     if (look.scale * look.stretch * this.w.trees.unitHeight[look.variant] < HIVE_TREE_M) return null
     const c = Math.cos(look.yaw) / look.scale, s = Math.sin(look.yaw) / look.scale
-    return this.hiveOf.of({ x, z, y: this.w.groundAt(x, z), r }, (hx, hz) => {
+    return of({ x, z, y: this.w.groundAt(x, z), r }, (hx, hz) => {
       const dx = hx - x, dz = hz - z
       const low = crownUnder(this._crown(look.variant).tris, dx * c - dz * s, dx * s + dz * c)
       return low === null ? null : y + low * look.scale * look.stretch
@@ -297,6 +302,31 @@ export class Christmas {
     const hive = t === undefined ? null : this._hiveOn(t.x, t.y, t.z, t.r, t.look)
     if (hive !== null) this.hives.set(key, hive)
     return hive
+  }
+
+  /** The hanging hive nearest (x, z), past the scan too, not in the Set `passed` of tree keys, or null with none within SEEK_TILES. For the debug menu: it replays every tree on the way out. */
+  nearestHive(x, z, passed = new Set()) {
+    let best = null, near = Infinity
+    const meet = (hive) => {
+      if (hive === null || passed.has(hive.key) || !this._hangs(hive)) return
+      const d = Math.hypot(hive.x - x, hive.z - z)
+      if (d < near) { best = hive; near = d }
+    }
+    for (const hive of this.hives.values()) meet(hive)
+    const tx = Math.floor(x / TILE), tz = Math.floor(z / TILE), b = []
+    // A tile of ring n is at least n - 1 tiles off, and a hive hangs within a few metres of its trunk.
+    for (let n = 0; n <= SEEK_TILES && (n - 1) * TILE - 3 < near; n++) {
+      for (let i = -n; i <= n; i++) for (let j = -n; j <= n; j += Math.abs(i) === n ? 1 : 2 * n) {
+        b.length = 0
+        this.w.trees.pureStandsInto(tx + i, tz + j, b)
+        for (let o = 0; o < b.length; o += TRUNK_STRIDE) {
+          const known = this.hiveOf.cache.get(treeKey(b[o], b[o + 2]))
+          // Uncached: a tree drawn later on a rock or a finer ground may stand a little differently.
+          meet(known !== undefined ? known : this._hiveOn(b[o], b[o + 1], b[o + 2], b[o + 3], { variant: b[o + 6], scale: b[o + 4], stretch: b[o + 7], yaw: b[o + 5] }, hiveOf))
+        }
+      }
+    }
+    return best
   }
 
   /** A strip of the ground round her a step: the hives in it, and the looks of its chopped trees. */
@@ -326,6 +356,8 @@ export class Christmas {
       if (onHer && phase !== 'none') continue
       this.hives.delete(key)
       this.swarms.delete(key)
+      this.raids.delete(key)
+      this.smokedS.delete(key)
     }
     for (const [key, t] of this.chopped) if (Math.hypot(t.x - eye.x, t.z - eye.z) > SCAN_M * 2) this.chopped.delete(key)
   }
@@ -444,10 +476,10 @@ export class Christmas {
     return peer === undefined ? hive : { x: peer.pose[0], y: peer.pose[1], z: peer.pose[2] }
   }
 
-  /** The middle of a hive's swarm, an angry one flown `dt` seconds on after its victim. One first met already off its hive has been at it since the knock. */
+  /** The middle of a hive's swarm (of its raiders, or null, while it hangs), an angry one flown `dt` seconds on after its victim. One first met already off its hive has been at it since the knock. */
   _middle(hive, entry, target, now, dt = 0) {
     const { phase, age, onHer } = phaseOf(entry, now)
-    if (!onHer) return hive
+    if (!onHer) return this.raids.get(hive.key) ?? null
     let at = this.swarms.get(hive.key)
     if (at === undefined) {
       at = entry[0] === KNOCKED ? { x: hive.x, y: hive.y, z: hive.z } : { x: target.x, y: target.y, z: target.z }
@@ -457,20 +489,40 @@ export class Christmas {
     return phase === 'angry' && entry[0] === KNOCKED ? chase(at, target, dt) : at
   }
 
-  _bees(eye, torches) {
+  /** A hanging hive's raiders flown on after whoever stands beside it, or home; her share of their stings is added up. */
+  _raid(hive, entry, heads, eye, then, now) {
+    const prey = phaseOf(entry, now).phase === 'idle' ? raidPrey(hive, now, heads) : null
+    let at = this.raids.get(hive.key)
+    if (at === undefined) {
+      if (prey === null) return
+      at = { x: hive.x, y: hive.y, z: hive.z }
+      this.raids.set(hive.key, at)
+    }
+    chase(at, prey ?? hive, now - then)
+    if (prey === eye) this.stung += raidDue(hive, then, now, at, eye)
+    else if (prey === null && at.x === hive.x && at.y === hive.y && at.z === hive.z) this.raids.delete(hive.key)
+  }
+
+  _bees(dt, eye, torches) {
     const { w } = this
     const now = w.seconds()
     const then = this.stungAt ?? now
     this.stungAt = now
+    const heads = [eye]
+    for (const { alpha, pose } of w.peers.values()) if (alpha > 0) heads.push({ x: pose[0], y: pose[1], z: pose[2] })
     for (const hive of this.hives.values()) {
       const entry = this._swarm(hive)
       if (entry === null) continue
+      this._raid(hive, entry, heads, eye, then, now)
       const target = this._victim(hive, eye)
       const at = this._middle(hive, entry, target, now, now - then)
-      const off = entry[0] === KNOCKED && target === eye && at !== hive && lost(at, eye) && phaseOf(entry, now).phase === 'angry'
-      const gone = off ? [GONE, now, 1] : torches.length > 0 ? torchScares(hive, entry, now, at, torches) : null
+      const off = target === eye && phaseOf(entry, now).phase === 'angry' && entry[0] === KNOCKED && lost(at, eye)
+      const held = smoked(hive, entry, now, at, torches) ? (this.smokedS.get(hive.key) ?? 0) + dt : 0
+      this.smokedS.set(hive.key, held)
+      const gone = off ? [GONE, now, 1] : smokeOut(entry, now, held)
       if (gone !== null) { w.store.set(hive.id, [GONE, gone[2], this._hiveData(hive)?.data[2] ?? '']); continue }
-      if (target === eye) this.stung += damageDue(entry, then, now, at, eye)
+      // A knock's stamp, rounded to the ms, can be a frame ahead of the clock: the swarm still hangs then, with no middle.
+      if (target === eye && at !== null) this.stung += damageDue(entry, then, now, at, eye)
     }
     const hp = Math.floor(this.stung)
     if (hp < 1) return
@@ -875,7 +927,7 @@ export class Christmas {
       _q.setFromAxisAngle(Y, (hive.hash % 628) / 100)
       this.ornaments.lend('beehive', _m.compose(_p.set(hive.x, hive.y, hive.z), _q, _s.set(1, 1, 1)), undefined, 14)
       // Slung from the bough.
-      rope(hive.x, hive.y + 0.1, hive.z, hive.x, hive.y + SLING_M + 0.04, hive.z, 0)
+      rope(hive.x, hive.y + 0.25, hive.z, hive.x, hive.y + SLING_M + 0.04, hive.z, 0)
     }
     ropes.end()
 
@@ -912,17 +964,20 @@ export class Christmas {
       const entry = this._swarm(hive)
       if (entry === null) continue
       const at = this._middle(hive, entry, this._victim(hive, eye), t)
-      const d = Math.hypot(at.x - eye.x, at.z - eye.z)
-      if (d < DRAW_M.bees) near.push({ hive, entry, at, d })
+      const c = at ?? hive
+      const d = Math.hypot(c.x - eye.x, c.z - eye.z)
+      const { phase } = phaseOf(entry, t)
+      const loud = phase === 'roused' || phase === 'angry' ? 1 : phase !== 'idle' ? 0 : at === null ? 0.25 : 0.5
+      if (d < DRAW_M.bees) near.push({ hive, entry, at, c, d, loud })
     }
     near.sort((a, b) => a.d - b.d)
     bees.begin(t)
     for (const n of near.slice(0, Math.floor(CAPS.bees / ANGRY_N))) bees.add(n.hive, n.entry, n.at)
     bees.end()
-    const loud = near.reduce((m, n) => Math.max(m, (n.entry[0] === KNOCKED && t - n.entry[1] < 30 ? 1 : n.entry[0] === HANGING ? 0.25 : 0) * Math.max(0, 1 - n.d / 10)), 0)
+    const loud = near.reduce((m, n) => Math.max(m, n.loud * Math.max(0, 1 - n.d / 10)), 0)
     this.buzz ??= this.w.loop('bees')
     if (this.buzz === null) return
-    if (near.length > 0) this.buzz.setPosition(near[0].at.x, near[0].at.y, near[0].at.z)
+    if (near.length > 0) this.buzz.setPosition(near[0].c.x, near[0].c.y, near[0].c.z)
     this._voice(this.buzz, loud)
   }
 

@@ -115,8 +115,7 @@ import { clamp, lerp, mulberry32, smoothstep } from '../../sim/mathx.js'
 import {
   CATCH_UP_TICKS, CHAPTER_S, EASE_S, TICK_S, Score, chapterOf, easeWeight, hash32, keyHash, phraseRand, stepTo, swing, tickAfter, tickOf,
 } from '../../sim/score.js'
-import { TEX_SIZE } from '../../textures.js'
-import { CRITTER_GLB, LOD_DEG, bakeCritterCard, distAt, ladderTier, tileSeed } from './critters.js'
+import { CRITTER_GLB, LOD_DEG, critterTexels, distAt, ladderTier, tileSeed } from './critters.js'
 import { Puppet, loadSkinnedAsset, makePuppetMaterials, makeSettledMaterial } from './puppet.js'
 import { makePuppet, setHued, solverStub } from './baked-puppet.js'
 import { TailLag } from './tail-lag.js'
@@ -576,11 +575,7 @@ export class Dragons {
     p.group.matrix.makeTranslation(0, -this.fly.minY, 0)
     poseAt(p, 'fly', 0)
     const { halfX, halfZ, minY, maxY } = this.fly
-    const texture = bakeCritterCard(renderer, p.group, this.asset.map, { halfX, halfZ, height: maxY - minY }, ['top'])
-    const row = TEX_SIZE * 4, src = texture.image.data, px = new Uint8Array(src.length)
-    for (let y = 0; y < TEX_SIZE; y++) px.set(src.subarray(y * row, (y + 1) * row), (TEX_SIZE - 1 - y) * row)
-    this.runePicture = px
-    texture.dispose()
+    this.runePicture = critterTexels(renderer, p.group, this.asset.map, { halfX, halfZ, height: maxY - minY }, ['top'])
     p.release()
     p.skeleton.dispose()
     flat.dispose()

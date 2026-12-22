@@ -3,12 +3,13 @@
 // The group stands at the cave's world height `oy`; every plan position inside it is cave-local.
 import THREE from '../../three-instance.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
-import { ROCK_TILE_MEAN, LAYER } from '../../textures.js'
-import { buildMushroom } from '../../props/mushroom.js'
-import { mushroomVariants, mushroomParams } from '../../props/mushroom-bank.js'
+import { ROCK_TILE_MEAN } from '../../textures.js'
+import { mushroomVariants } from '../../props/mushroom-bank.js'
+import { CAVE_ROW, shapeGeometry, shapeGlsl } from '../../props/mushroom-shapes.js'
 import { impostorCardExtents } from '../../props/impostor.js'
 import { LOD_DEG, distAt, ladderTier } from './critters.js'
 import { MUSHROOM_STEPS } from './mushrooms.js'
+import { OVER_CAP, POOL_CAP } from '../hands.js'
 import { CARD_PUSH, CARD_ROUND } from './rocks.js'
 import { WorldProbe, WORLD_PROBE } from '../../world-probe.js'
 import { taken } from '../taken.js'
@@ -130,12 +131,22 @@ varying vec3 vEmit;
 #ifdef PILE
 attribute float tone;
 #endif
-#ifdef MUSH
-attribute float cap;
+#if defined(MUSH) || defined(MUSHCARD)
+// Its species' row of the shape table (mushroom-shapes.js), and 0 for one held or let lie, which the ripple leaves with her hands.
+attribute vec2 iShape;
 #endif
-#if defined(MUSH) || defined(FOLIAGE) || defined(PICTURE)
+#ifdef MUSH
+${shapeGlsl('iShape.x')}
+#endif
+#ifdef MUSHCARD
+// Each species' card: half its width, its height and its picture's atlas layer.
+uniform vec3 uMushCard[5];
+#endif
+#if defined(FOLIAGE) || defined(PICTURE)
 attribute vec2 uvProj;
 attribute float texLayer;
+#endif
+#if defined(MUSH) || defined(FOLIAGE) || defined(PICTURE)
 varying vec2 vUv;
 varying float vLayer;
 #endif
@@ -150,8 +161,18 @@ attribute vec3 cardBox;
 varying vec2 vUv;
 #endif
 void main() {
+#ifdef MUSH
+  shapeRead();
+  vec4 p = vec4(shapePos, 1.0);
+  vec3 n = shapeNormal;
+#else
   vec4 p = vec4(position, 1.0);
   vec3 n = normal;
+#endif
+#ifdef MUSHCARD
+  vec3 pic = uMushCard[int(iShape.x + 0.5) - ${CAVE_ROW}];
+  p.xy *= pic.xy;
+#endif
   vec4 w;
 #ifdef INSTANCED
   vCol = iColor;
@@ -165,7 +186,7 @@ void main() {
   vec3 o = (modelMatrix * instanceMatrix[3]).xyz;
   vec3 up = mat3(modelMatrix) * mat3(instanceMatrix) * vec3(0.0, 1.0, 0.0);
   vec3 side = normalize(cross(up, cameraPosition - o));
-  w = vec4(o + side * (position.x * length(instanceMatrix[0].xyz)) + up * position.y, 1.0);
+  w = vec4(o + side * (p.x * length(instanceMatrix[0].xyz)) + up * p.y, 1.0);
   n = cross(side, normalize(up));
 #ifndef PICTURE
   vUv = cardUv;
@@ -189,11 +210,15 @@ void main() {
 #endif
 #ifdef MUSH
   // A mushroom's glow is on its cap; the stem is lit faintly from above.
-  vEmit = iEmit * mix(0.12, 1.0, cap);
+  vEmit = iEmit * mix(0.12, 1.0, shapeCap);
 #endif
 #if defined(MUSH) || defined(FOLIAGE) || defined(PICTURE)
   vUv = uvProj;
+#ifdef MUSHCARD
+  vLayer = pic.z;
+#else
   vLayer = texLayer;
+#endif
 #endif
 #ifdef WOOD
   vUv = uv;
@@ -204,7 +229,11 @@ void main() {
   w = modelMatrix * p;
   n = mat3(modelMatrix) * n;
 #endif
+#ifdef MUSH
+  w.xyz = mix(w.xyz, ripple(w.xyz), iShape.y);
+#else
   w.xyz = ripple(w.xyz);
+#endif
   vPos = w.xyz;
   vNrm = normalize(n);
   gl_Position = projectionMatrix * viewMatrix * w;
@@ -415,22 +444,11 @@ function cellarDoor() {
   return merged
 }
 
-// The forest's mushroom species at mesh tier `tier` (mushroom-bank.js), capped from the cave sheet, each with a `cap` attribute (1 on the cap) and its built height and spread.
-export function mushroomGeometries(tier) {
-  return mushroomVariants().map((v, i) => {
-    const g = buildMushroom({ ...mushroomParams(v, 0xca7e + i * 101, tier), capLayer: LAYER.MUSHROOM_CAP_CAVE })
-    const layer = g.getAttribute('texLayer').array
-    g.setAttribute('cap', new THREE.BufferAttribute(Float32Array.from(layer, (l) => (l === LAYER.MUSHROOM_CAP_CAVE ? 1 : 0)), 1))
-    return { geometry: g, height: g.userData.mushroom.height, spread: g.userData.mushroom.spread }
-  })
-}
-
-// A species' far card: a quad standing on its foot, `ext` (impostor.js impostorCardExtents) across and up, showing atlas `layer` top row first.
-function mushroomCard(ext, layer) {
-  const hw = ext.width / 2, g = new THREE.BufferGeometry()
-  g.setAttribute('position', new THREE.Float32BufferAttribute([-hw, 0, 0, hw, 0, 0, hw, ext.height, 0, -hw, ext.height, 0], 3))
+// The mushrooms' far card: a unit quad standing on its foot, stretched to its species' by uMushCard, its picture's top row first.
+function mushroomCard() {
+  const g = new THREE.BufferGeometry()
+  g.setAttribute('position', new THREE.Float32BufferAttribute([-1, 0, 0, 1, 0, 0, 1, 1, 0, -1, 1, 0], 3))
   g.setAttribute('uvProj', new THREE.Float32BufferAttribute([0, 1, 1, 1, 1, 0, 0, 0], 2))
-  g.setAttribute('texLayer', new THREE.Float32BufferAttribute([layer, layer, layer, layer], 1))
   g.setIndex([0, 1, 2, 0, 2, 3])
   return g
 }
@@ -495,6 +513,13 @@ function dripCards() {
 
 // The instanced attributes every prop row carries.
 const ROW_ATTRS = { iColor: 3, iEmit: 3, iGlow: 3, iDay: 1 }
+// A mushroom row's: its shape (VERT).
+const MUSH_ATTRS = { ...ROW_ATTRS, iShape: 2 }
+// A cap's albedo over its sheet, a glowing one's, and that one's light.
+const CAP_TONE = 0.7, GLOW_TONE = 0.35, CAP_GLOW = 0.7, GIANT_GLOW = 0.9
+const WHITE = [1, 1, 1], BLACK = [0, 0, 0]
+// Rows kept for mushrooms held or lying: as many as mushroom-pool.js stages.
+const HELD_CAPS = POOL_CAP + OVER_CAP
 const NO_LIGHT = new Float32Array(ROCK_AT)
 
 // Stones this many metres across and up are the world's boulder on its LOD ladder (props/rock.js), and smaller ones litter.js's pebble on its reach. The fraction of a boulder's height bedded under the floor, as render/boulders.js beds a village's.
@@ -528,13 +553,15 @@ const rockOut = new Float32Array(ROCK_AT)
 const MIRROR_REACH = 30
 
 export class CaveRoom {
-  /** `plan` from planCave, `oy` the cave's world height, `lighting` the WorldLighting whose torches light it, `stone` the boulders' tile (rocks/stone.png, repeating, sRGB), `grain` the interiors' wood grain (repeating, sRGB) the torches' sticks and the cellar doors wear, `atlas` the props' texture array (textures.js) the mushrooms and ferns wear, `sky` the Sky's uniforms the mouths show. */
-  constructor(plan, oy, lighting, stone, grain, atlas, sky) {
+  /** `plan` from planCave, `oy` the cave's world height, `lighting` the WorldLighting whose torches light it, `stone` the boulders' tile (rocks/stone.png, repeating, sRGB), `grain` the interiors' wood grain (repeating, sRGB) the torches' sticks and the cellar doors wear, `atlas` the props' texture array (textures.js) the mushrooms and ferns wear, `sky` the Sky's uniforms the mouths show, `shapes` the mushrooms' (mushroom-shapes.js). */
+  constructor(plan, oy, lighting, stone, grain, atlas, sky, shapes) {
     if (!(stone instanceof THREE.Texture)) throw new Error('CaveRoom: needs the stone tile')
     if (!(grain instanceof THREE.Texture)) throw new Error('CaveRoom: needs the wood grain')
     if (!(atlas instanceof THREE.DataArrayTexture)) throw new Error('CaveRoom: needs the props\' texture array')
     if (!sky || !sky.uZenith) throw new Error('CaveRoom: needs the sky\'s uniforms')
+    if (!shapes?.texture) throw new Error('CaveRoom: needs the mushrooms\' shapes')
     this.plan = plan
+    this.shapes = shapes
     this.everyRegion = new Set(plan.graph.regions.map((_, i) => i))
     this.sky = sky
     // CHUNK cell key -> the lights reaching it, for rockAt at the props.
@@ -544,20 +571,27 @@ export class CaveRoom {
     this.group.name = 'cave-room'
     this.group.position.y = oy
     this.uniforms = caveUniforms(lighting, stone, grain)
-    this.mushUniforms = { ...this.uniforms, uAtlas: { value: atlas } }
+    this.atlasUniforms = { ...this.uniforms, uAtlas: { value: atlas } }
+    this.mushUniforms = {
+      ...this.atlasUniforms, uShapes: { value: shapes.texture },
+      uMushCard: { value: mushroomVariants().map((v, i) => {
+        const { spread, height } = shapes.geometries[CAVE_ROW + i].userData.mushroom, ext = impostorCardExtents({ width: spread, height })
+        return new THREE.Vector3(ext.width / 2, ext.height, v.impostorLayer)
+      }) },
+    }
     this.material = new THREE.ShaderMaterial({ uniforms: this.uniforms, vertexShader: VERT, fragmentShader: FRAG, defines: { STONE: '' }, vertexColors: true })
     this.propMaterial = new THREE.ShaderMaterial({ uniforms: this.uniforms, vertexShader: VERT, fragmentShader: FRAG, defines: { INSTANCED: '' }, side: THREE.DoubleSide })
     this.rockMaterial = new THREE.ShaderMaterial({ uniforms: this.uniforms, vertexShader: VERT, fragmentShader: FRAG, defines: { INSTANCED: '', STONE: '' }, side: THREE.DoubleSide })
     this.pileMaterial = new THREE.ShaderMaterial({ uniforms: this.uniforms, vertexShader: VERT, fragmentShader: FRAG, defines: { INSTANCED: '', STONE: '', PILE: '' }, side: THREE.DoubleSide })
     this.woodMaterial = new THREE.ShaderMaterial({ uniforms: this.uniforms, vertexShader: VERT, fragmentShader: FRAG, defines: { INSTANCED: '', WOOD: '' }, side: THREE.DoubleSide })
     this.mushMaterial = new THREE.ShaderMaterial({ uniforms: this.mushUniforms, vertexShader: VERT, fragmentShader: FRAG, defines: { INSTANCED: '', MUSH: '' }, side: THREE.DoubleSide })
-    this.foliageMaterial = new THREE.ShaderMaterial({ uniforms: this.mushUniforms, vertexShader: VERT, fragmentShader: FRAG, defines: { INSTANCED: '', FOLIAGE: '' }, side: THREE.DoubleSide })
+    this.foliageMaterial = new THREE.ShaderMaterial({ uniforms: this.atlasUniforms, vertexShader: VERT, fragmentShader: FRAG, defines: { INSTANCED: '', FOLIAGE: '' }, side: THREE.DoubleSide })
     this.cards = dripCards()
     this.dripMaterial = new THREE.ShaderMaterial({ uniforms: this.uniforms, vertexShader: VERT, fragmentShader: FRAG, defines: { INSTANCED: '', STONE: '', DRIP: '' }, side: THREE.DoubleSide })
     this.cardMaterial = new THREE.ShaderMaterial({ uniforms: { ...this.uniforms, uCard: { value: this.cards.texture } }, vertexShader: VERT, fragmentShader: FRAG, defines: { INSTANCED: '', STONE: '', DRIP: '', CARD: '' }, side: THREE.DoubleSide })
-    this.rockCardMaterial = new THREE.ShaderMaterial({ uniforms: this.mushUniforms, vertexShader: VERT, fragmentShader: FRAG, defines: { INSTANCED: '', STONE: '', ROCKCARD: '', PICTURE: '' }, side: THREE.DoubleSide })
+    this.rockCardMaterial = new THREE.ShaderMaterial({ uniforms: this.atlasUniforms, vertexShader: VERT, fragmentShader: FRAG, defines: { INSTANCED: '', STONE: '', ROCKCARD: '', PICTURE: '' }, side: THREE.DoubleSide })
     this.mushCardMaterial = new THREE.ShaderMaterial({ uniforms: this.mushUniforms, vertexShader: VERT, fragmentShader: FRAG, defines: { INSTANCED: '', CARD: '', MUSHCARD: '', PICTURE: '' }, side: THREE.DoubleSide })
-    this.fernCardMaterial = new THREE.ShaderMaterial({ uniforms: this.mushUniforms, vertexShader: VERT, fragmentShader: FRAG, defines: { INSTANCED: '', CARD: '', FOLIAGE: '', PICTURE: '' }, side: THREE.DoubleSide })
+    this.fernCardMaterial = new THREE.ShaderMaterial({ uniforms: this.atlasUniforms, vertexShader: VERT, fragmentShader: FRAG, defines: { INSTANCED: '', CARD: '', FOLIAGE: '', PICTURE: '' }, side: THREE.DoubleSide })
     // The water's reflection: the lake's cube (world-probe.js), its own per room so the first capture snaps in rather than fading from the last room's, and taken again only once she moves. main.js adds what its world probe hides.
     this.probe = new WorldProbe({ stillRefresh: false })
     this.probe.setVantage((head, out) => this._vantage(head, out))
@@ -753,10 +787,11 @@ export class CaveRoom {
     return this.region
   }
 
-  // Rows of { x, y, z, ... } through `place`, which sets tmpM and returns { color, emit?, lit? }, `lit` a rockAt sample whose glow and daylight the prop wears: the matrices and ROW_ATTRS arrays.
-  _rows(rows, place) {
+  // Rows of { x, y, z, ... } through `place`, which sets tmpM and returns { color, emit?, lit?, shape? }, `lit` a rockAt sample whose glow and daylight the prop wears: the matrices and `attrs` arrays.
+  _rows(rows, place, attrs = ROW_ATTRS) {
     const n = rows.length
-    const out = { matrix: new Float32Array(n * 16), iColor: new Float32Array(n * 3), iEmit: new Float32Array(n * 3), iGlow: new Float32Array(n * 3), iDay: new Float32Array(n) }
+    const out = { matrix: new Float32Array(n * 16) }
+    for (const k in attrs) out[k] = new Float32Array(n * attrs[k])
     rows.forEach((r, i) => {
       const c = place(r, tmpM, i)
       tmpM.toArray(out.matrix, i * 16)
@@ -765,6 +800,7 @@ export class CaveRoom {
       const lit = c.lit === undefined ? NO_LIGHT : c.lit
       out.iGlow.set(lit.subarray(6, 9), i * 3)
       out.iDay[i] = lit[9]
+      if (attrs.iShape) out.iShape.set(c.shape, i * 2)
     })
     return out
   }
@@ -783,24 +819,26 @@ export class CaveRoom {
     return mesh
   }
 
-  // The one way a placeProps kind is drawn (bar UNLADDERED): `rows` of props kinds `kinds` (place as _rows), each drawn by one of `rungs`, [geometry, material] pairs finest first, as `tier(i, size, d, prev)` says from the row's size (metres: `box`, the first rung's extents unless the overworld measures the kind by others, as placed), its distance and its last rung: a rung index, or rungs.length for none. _pick culls a row past CULL_M or outside the drawn regions before its tier is asked, as the rock round it is culled.
-  _ladder(kinds, rungs, rows, place, tier, box = new THREE.Box3().setFromBufferAttribute(rungs[0][0].getAttribute('position')).getSize(new THREE.Vector3())) {
+  // The one way a placeProps kind is drawn (bar UNLADDERED): `rows` of props kinds `kinds` (place as _rows), each drawn by one of `rungs`, [geometry, material] pairs finest first, as `tier(i, size, d, prev)` says from the row's size (metres: `box`, the first rung's extents, or a function of the row for its own, as placed), its distance and its last rung: a rung index, or rungs.length for none. _pick culls a row past CULL_M or outside the drawn regions before its tier is asked, as the rock round it is culled. `spare` rows of the first rung are left for drawHeld.
+  _ladder(kinds, rungs, rows, place, tier, { attrs = ROW_ATTRS, spare = 0, box = new THREE.Box3().setFromBufferAttribute(rungs[0][0].getAttribute('position')).getSize(new THREE.Vector3()) } = {}) {
     this.ladderKinds.push(...kinds)
-    if (rows.length === 0) { for (const [g] of rungs) g.dispose(); return null }
-    const meshes = rungs.map(([g, material]) => {
-      const mesh = new THREE.InstancedMesh(g, material, rows.length)
-      for (const k in ROW_ATTRS) g.setAttribute(k, new THREE.InstancedBufferAttribute(new Float32Array(rows.length * ROW_ATTRS[k]), ROW_ATTRS[k]))
+    if (rows.length + spare === 0) { for (const [g] of rungs) g.dispose(); return null }
+    const meshes = rungs.map(([g, material], r) => {
+      const cap = rows.length + (r === 0 ? spare : 0)
+      const mesh = new THREE.InstancedMesh(g, material, cap)
+      for (const k in attrs) g.setAttribute(k, new THREE.InstancedBufferAttribute(new Float32Array(cap * attrs[k]), attrs[k]))
       mesh.count = 0
       mesh.frustumCulled = false
       this.group.add(mesh)
       this.disposables.push(g, mesh)
       return mesh
     })
-    const src = this._rows(rows, place), m = src.matrix, field = this.plan.field
+    const src = this._rows(rows, place, attrs), m = src.matrix, field = this.plan.field
     const size = new Float32Array(rows.length), region = new Int32Array(rows.length)
     for (let i = 0, o = 0; i < rows.length; i++, o += 16) {
       const sy = Math.hypot(m[o + 4], m[o + 5], m[o + 6])
-      size[i] = Math.max(Math.hypot(m[o], m[o + 1], m[o + 2]) * box.x, sy * box.y, Math.hypot(m[o + 8], m[o + 9], m[o + 10]) * box.z)
+      const b = typeof box === 'function' ? box(rows[i]) : box
+      size[i] = Math.max(Math.hypot(m[o], m[o + 1], m[o + 2]) * b.x, sy * b.y, Math.hypot(m[o + 8], m[o + 9], m[o + 10]) * b.z)
       // Half a metre up the prop's own axis is in the air it stands, hangs or leans into, not the rock it is rooted in; failing that, its foot.
       const x = m[o + 12] + (m[o + 4] / sy) * 0.5, y = m[o + 13] + (m[o + 5] / sy) * 0.5, z = m[o + 14] + (m[o + 6] / sy) * 0.5
       field.at(x, y, z)
@@ -808,7 +846,7 @@ export class CaveRoom {
       if (field.owner < 0) throw new Error(`CaveRoom: the ${kinds[0]} at (${x.toFixed(1)}, ${y.toFixed(1)}, ${z.toFixed(1)}) is in no prim's reach`)
       region[i] = field.prims[field.owner].region
     }
-    const ladder = { src, n: rows.length, meshes, size, region, rung: new Int8Array(rows.length).fill(rungs.length), tier, hidden: new Uint8Array(rows.length) }
+    const ladder = { src, attrs, n: rows.length, meshes, size, region, rung: new Int8Array(rows.length).fill(rungs.length), tier, hidden: new Uint8Array(rows.length) }
     this.ladders.push(ladder)
     return ladder
   }
@@ -826,8 +864,8 @@ export class CaveRoom {
         if (r >= none) continue
         const mesh = l.meshes[r], j = fill[r]++
         mesh.instanceMatrix.array.set(m.subarray(i * 16, i * 16 + 16), j * 16)
-        for (const k in ROW_ATTRS) {
-          const s = ROW_ATTRS[k]
+        for (const k in l.attrs) {
+          const s = l.attrs[k]
           mesh.geometry.getAttribute(k).array.set(l.src[k].subarray(i * s, i * s + s), j * s)
         }
       }
@@ -836,11 +874,46 @@ export class CaveRoom {
         mesh.count = fill[f]
         mesh.visible = fill[f] > 0
         if (fill[f] === 0) return
-        for (const a of [mesh.instanceMatrix, ...Object.keys(ROW_ATTRS).map((k) => mesh.geometry.getAttribute(k))]) {
+        for (const a of [mesh.instanceMatrix, ...Object.keys(l.attrs).map((k) => mesh.geometry.getAttribute(k))]) {
           a.addUpdateRange(0, fill[f] * a.itemSize)
           a.needsUpdate = true
         }
       })
+    }
+    this.capsPicked = this.mush.meshes[0].count
+    this._layHeld()
+  }
+
+  /** The mushrooms held or lying, drawn after the cave's own in their mesh: `n` of `held` (mushroom-pool.js), but not hers while they are `raised` over the menu. */
+  drawHeld(held, n, raised) {
+    this.heldCaps = { held, n, raised }
+    this._layHeld()
+  }
+
+  _layHeld() {
+    const mesh = this.mush.meshes[0], g = mesh.geometry, { held, n, raised } = this.heldCaps, from = this.capsPicked
+    let j = from
+    for (let i = 0; i < n; i++) {
+      const h = held[i]
+      if (h.hers && raised) continue
+      if (j === mesh.instanceMatrix.count) throw new Error(`CaveRoom: more than ${HELD_CAPS} mushrooms held or lying`)
+      h.matrix.toArray(mesh.instanceMatrix.array, j * 16)
+      mesh.instanceMatrix.array[j * 16 + 13] -= this.oy
+      const tone = h.glow ? GLOW_TONE : CAP_TONE, c = h.color ?? WHITE, e = h.glow ?? BLACK
+      g.getAttribute('iColor').setXYZ(j, c[0] * tone, c[1] * tone, c[2] * tone)
+      g.getAttribute('iEmit').setXYZ(j, e[0] * CAP_GLOW, e[1] * CAP_GLOW, e[2] * CAP_GLOW)
+      g.getAttribute('iGlow').setXYZ(j, 0, 0, 0)
+      g.getAttribute('iDay').setX(j, 0)
+      // A forest mushroom's row counts from 0, and the table holds it too.
+      g.getAttribute('iShape').setXY(j, h.row, 0)
+      j++
+    }
+    mesh.count = j
+    mesh.visible = j > 0
+    if (j === from) return
+    for (const a of [mesh.instanceMatrix, ...Object.keys(MUSH_ATTRS).map((k) => g.getAttribute(k))]) {
+      a.addUpdateRange(from * a.itemSize, (j - from) * a.itemSize)
+      a.needsUpdate = true
     }
   }
 
@@ -889,27 +962,28 @@ export class CaveRoom {
       return { color: [0.05, 0.09, 0.025], lit: this._rock(g.x, g.y, g.z) }
     }, (i, s, d) => (d < GRASS_TUNING.BLADE_DRAW_RADIUS ? 0 : 1))
 
-    // Mushrooms: the forest's species grown large, a glowing cap lit from within. Each species is one ladder, the forest's (mushrooms.js): its two mesh tiers and then its card.
+    // Mushrooms: the forest's species grown large, a glowing cap lit from within, all five in one mesh and then one card, on the forest's rungs (mushrooms.js).
     // One under CAP.pickM tall is hers to pick (`caps`, cave-caps.js); one picked this session (taken.js) grows nowhere.
-    const tiers = [mushroomGeometries(0), mushroomGeometries(1)], variants = mushroomVariants()
+    const kinds = mushroomVariants().length, speciesOf = (m) => Math.floor(m.seed * kinds)
+    const built = (m) => this.shapes.geometries[CAVE_ROW + speciesOf(m)].userData.mushroom
     this.caps = []
-    tiers[0].forEach(({ geometry, height, spread }, species) => {
-      const rows = props.mush.filter((m) => Math.floor(m.seed * variants.length) === species)
-      const card = mushroomCard(impostorCardExtents({ width: spread, height }), variants[species].impostorLayer)
-      const ladder = this._ladder(['mush'], [[geometry, this.mushMaterial], [tiers[1][species].geometry, this.mushMaterial], [card, this.mushCardMaterial]], rows, (m) => {
-        tmpS.set(...m.up).normalize()
-        tmpQ.setFromUnitVectors(tmpP.set(0, 1, 0), tmpS).multiply(tmpQ2.setFromEuler(tmpE.set(m.lean, m.yaw, 0, 'YXZ')))
-        tmpP.set(m.x, m.y, m.z).addScaledVector(tmpS, -0.04)
-        const k = m.h / height
-        tmpM.compose(tmpP, tmpQ, tmpS.set(k, k, k))
-        const lit = this._rock(m.x, m.y, m.z)
-        return m.glow ? { color: [0.35, 0.35, 0.35], emit: m.glow.map((c) => c * (m.giant ? 0.9 : 0.7)), lit } : { color: [0.7, 0.7, 0.7], lit }
-      }, (i, s, d, prev) => ladderTier(distAt(s, LOD_DEG), MUSHROOM_STEPS, MUSHROOM_STEPS.length, d, prev), new THREE.Vector3(spread, height, spread))
-      rows.forEach((m, i) => {
-        if (m.h >= CAP.pickM) return
-        this.caps.push({ m, ladder, i, species })
-        if (taken.has(CAP.kind, m.x, m.z)) ladder.hidden[i] = 1
-      })
+    this.capsPicked = 0
+    this.heldCaps = { held: [], n: 0, raised: false }
+    this.mush = this._ladder(['mush'], [[shapeGeometry(this.shapes), this.mushMaterial], [mushroomCard(), this.mushCardMaterial]], props.mush, (m) => {
+      tmpS.set(...m.up).normalize()
+      tmpQ.setFromUnitVectors(tmpP.set(0, 1, 0), tmpS).multiply(tmpQ2.setFromEuler(tmpE.set(m.lean, m.yaw, 0, 'YXZ')))
+      tmpP.set(m.x, m.y, m.z).addScaledVector(tmpS, -0.04)
+      const k = m.h / built(m).height
+      tmpM.compose(tmpP, tmpQ, tmpS.set(k, k, k))
+      const lit = this._rock(m.x, m.y, m.z), shape = [CAVE_ROW + speciesOf(m), 1]
+      return m.glow ? { color: [GLOW_TONE, GLOW_TONE, GLOW_TONE], emit: m.glow.map((c) => c * (m.giant ? GIANT_GLOW : CAP_GLOW)), lit, shape } : { color: [CAP_TONE, CAP_TONE, CAP_TONE], lit, shape }
+    }, (i, s, d, prev) => ladderTier(distAt(s, LOD_DEG), MUSHROOM_STEPS, MUSHROOM_STEPS.length, d, prev), {
+      attrs: MUSH_ATTRS, spare: HELD_CAPS, box: (m) => tmpV.set(built(m).spread, built(m).height, built(m).spread),
+    })
+    props.mush.forEach((m, i) => {
+      if (m.h >= CAP.pickM) return
+      this.caps.push({ m, ladder: this.mush, i, species: speciesOf(m) })
+      if (taken.has(CAP.kind, m.x, m.z)) this.mush.hidden[i] = 1
     })
 
     // Ruins: blocks, a lintel spanning its gap, each gone past an overworld prop's cull for its size.

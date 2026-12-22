@@ -1,9 +1,11 @@
 // ---------------------------------------------------------------------------
 // BEES (design/50 Bees): which trees carry a hive, the hive's lasting state, and where each bee of its swarm is. THREE-FREE; render/bees.js draws what beesInto writes.
 //
-// A hive is a pure function of its tree's place, and a bee one of the hive, its lasting entry `[state, roomSeconds]` (`h:<treeKey>` in lasting.js), the clock and the swarm's middle. An entry is `[HANGING, 0]` (also what no entry means), `[KNOCKED, t]` (knocked down at room second t: an angry swarm for ANGRY_S, then it disperses) or `[GONE, t, onHer]` (scared by a lit torch or left behind at t; `onHer` is 1 when the swarm had left its hive, so it disperses from where it was).
+// A hive is a pure function of its tree's place, and a bee one of the hive, its lasting entry `[state, roomSeconds]` (`h:<treeKey>` in lasting.js), the clock and the swarm's middle. An entry is `[HANGING, 0]` (also what no entry means), `[KNOCKED, t]` (knocked down at room second t: a swarm roused about its hive for ROUSE_S, angry for ANGRY_S, then it disperses) or `[GONE, t, onHer]` (scared by a lit torch or left behind at t; `onHer` is 1 when the swarm had left its hive, so it disperses from where it was).
 //
 // An angry swarm is after one player, `target`, the same for every client. Its middle is the one thing that moves step by step (chase), on every client for itself: all of them start it at the hive and steer it at the same player, so any difference between two shrinks as it flies. The target's own client alone says when she has lost it (lost) and takes its damage (damageDue).
+//
+// A hanging hive sends RAID_N of its bees at whoever stands beside it, in bouts told from the clock (raidPrey); their middle is chased and their stings taken (raidDue) the same way.
 // ---------------------------------------------------------------------------
 
 export const HANGING = 'hanging'
@@ -14,7 +16,7 @@ export const GONE = 'gone'
 export const HIVE_ODDS = 1 / 160
 export const HEIGHT_M = [1.5, 3]
 // Metres from the bough down to the hive's middle, and from the bark out to it.
-export const SLING_M = 0.24
+export const SLING_M = 0.4
 export const OUT_M = [0.45, 1]
 const SPOTS = 24
 // How far out past the hive its tree is searched for a bough that hides it, and in what steps, in metres.
@@ -22,15 +24,26 @@ const OPEN_M = 2.6
 const OPEN_STEP_M = 0.15
 export const IDLE_N = 10
 export const ANGRY_N = 20
+// How long a knocked swarm boils about its hive's place before it finds who did it, and how much faster and wider it flies then.
+export const ROUSE_S = 1.5
+const FRENZY = { rate: 2.5, wide: 1.3 }
 export const ANGRY_S = 30
 export const DPS = 2
+// Bouts at whoever stands within RAID_M of a hanging hive over the ground, her head within RAID_RISE_M of its height: one of RAID_S somewhere in every RAID_EVERY_S, by RAID_N bees that sting while their middle is within RAID_REACH_M of her head.
+export const RAID_M = 1
+const RAID_RISE_M = 2
+export const RAID_EVERY_S = 8
+export const RAID_S = 3
+export const RAID_N = 4
+const RAID_REACH_M = 0.6
 // An angry swarm's pace, and how far off her head must get for it to lose her.
 export const CHASE_MPS = 3
 export const LOSE_M = 20
 // Bees of a swarm count as in reach of the target while the swarm's centre is within this of her head.
 export const REACH_M = 1.8
-// A lit tip this near a swarm's centre scares it for good (a torch at arm's length is within it of her own head); it buzzes BUZZ_S, then flies off for DISPERSE_S.
+// A lit tip this near a swarm's centre smokes it (a torch at arm's length is within it of her own head). SMOKE_S from the first smoke it flies off for good, for DISPERSE_S: smoke held on it for all but the last BUZZ_S settles it, and it buzzes through those.
 export const SCARE_M = 1.8
+export const SMOKE_S = 2
 export const BUZZ_S = 0.8
 export const DISPERSE_S = 3
 // Floats beesInto writes a bee: x, y, z, vx, vy, vz, seed, scale.
@@ -119,13 +132,14 @@ export class Hives {
 /** The state `[KNOCKED, now]` a hanging hive becomes when knocked down, or null when it is not hanging. */
 export const knock = (entry, now) => (entry[0] === HANGING ? [KNOCKED, now] : null)
 
-/** What the swarm is doing at room second `now`: { phase: 'idle' | 'angry' | 'buzz' | 'disperse' | 'none', age: seconds into the phase, onHer }. */
+/** What the swarm is doing at room second `now`: { phase: 'idle' | 'roused' | 'angry' | 'buzz' | 'disperse' | 'none', age: seconds into the phase, onHer }. */
 export function phaseOf(entry, now) {
   const [state, at] = entry
   if (state === HANGING) return { phase: 'idle', age: 0, onHer: false }
   if (state === KNOCKED) {
-    const age = now - at
-    if (age < 0) return { phase: 'idle', age: 0, onHer: false }
+    if (now < at) return { phase: 'idle', age: 0, onHer: false }
+    if (now - at < ROUSE_S) return { phase: 'roused', age: now - at, onHer: true }
+    const age = now - at - ROUSE_S
     if (age < ANGRY_S) return { phase: 'angry', age, onHer: true }
     if (age < ANGRY_S + DISPERSE_S) return { phase: 'disperse', age: age - ANGRY_S, onHer: true }
     return { phase: 'none', age: 0, onHer: true }
@@ -158,34 +172,36 @@ function orbit(h, i, t, [rLo, rHi], [wLo, wHi], bob, scale, rate, out) {
   out[2] = r * Math.sin(w * t + ph)
   out[1] = r * bob * Math.sin(w * 1.3 * t + draw(h, i, 8) * TAU)
 }
-const IDLE_ORBIT = [[0.15, 0.45], [3, 6], 0.6]
+const IDLE_ORBIT = [[0.3, 0.6], [3, 6], 0.6]
 const HEAD_ORBIT = [[0.5, 1.1], [2.5, 4.5], 0.45]
+// Bee i's orbit about a hive `s` seconds after it was knocked: its clock runs ahead, so that it speeds up without a jump.
+const frenzied = (h, i, now, s, out) => orbit(h, i, now + (FRENZY.rate - 1) * s, ...IDLE_ORBIT, 1 + (FRENZY.wide - 1) * smooth(clamp01(s / 0.4)), 1, out)
 const _o = [0, 0, 0]
 const _p = [0, 0, 0]
 
-// Bee i's place at second t into `out` (3 numbers), the swarm's middle at `at`. `entry`'s phase picks the form.
+// Bee i's place at second t into `out` (3 numbers), the swarm's middle at `at` (a hanging hive's raiders', when some are out). `entry`'s phase picks the form.
 function place(hive, entry, i, now, at, out) {
   const h = hive.hash
   const { phase, age, onHer } = phaseOf(entry, now)
-  if (phase === 'idle') {
-    orbit(h, i, now, ...IDLE_ORBIT, 1, 1, _o)
-    out[0] = hive.x + _o[0]; out[1] = hive.y + _o[1]; out[2] = hive.z + _o[2]
+  if (onHer && !at) throw new Error('bees: a swarm off its hive needs its middle')
+  const base = onHer || (at && i < RAID_N) ? at : hive
+  if (phase === 'idle' || phase === 'roused') {
+    frenzied(h, i, now, age, _o)
+    out[0] = base.x + _o[0]; out[1] = base.y + _o[1]; out[2] = base.z + _o[2]
     return 1
   }
-  if (onHer && !at) throw new Error('bees: a swarm off its hive needs its middle')
   if (phase === 'angry') {
     const delay = 0.5 * draw(h, i, 9)
     const e = smooth(clamp01((age - delay) / (0.9 + 0.7 * draw(h, i, 10))))
-    orbit(h, i, now, ...IDLE_ORBIT, 1, 1, _o)
+    frenzied(h, i, now, ROUSE_S + age, _o)
     orbit(h, i, now, ...HEAD_ORBIT, 1, 1, _p)
     out[0] = at.x + _o[0] + (_p[0] - _o[0]) * e
     out[1] = at.y + _o[1] + (_p[1] - _o[1]) * e
     out[2] = at.z + _o[2] + (_p[2] - _o[2]) * e
     return 1
   }
-  // Buzz and dispersal start from an orbit about the hive (a swarm that was idle) or about its middle (one off its hive); buzz tightens and speeds it.
+  // Buzz tightens and speeds the orbit the swarm was in; dispersal starts from there.
   const spec = onHer ? HEAD_ORBIT : IDLE_ORBIT
-  const base = onHer ? at : hive
   if (phase === 'buzz') {
     orbit(h, i, now, ...spec, 0.5, 2.5, _o)
     const j = 0.03 * Math.sin(now * 37 + i * 5.1)
@@ -207,7 +223,7 @@ function place(hive, entry, i, now, at, out) {
 
 /**
  * Write the swarm's bees at room second `now` into `out` from `offset`, BEE_FLOATS each (x, y, z, velocity, seed, scale; a scale of 0 is not to be drawn). Returns how many.
- * @param at { x, y, z } the swarm's middle (chase); needed whenever the entry is KNOCKED or GONE with onHer.
+ * @param at { x, y, z } the swarm's middle (chase); needed whenever the entry is KNOCKED or GONE with onHer. For a hanging hive, its raiders' middle, or null with none out.
  */
 export function beesInto(hive, entry, now, at, out, offset = 0) {
   const n = countOf(entry, now)
@@ -235,21 +251,45 @@ export function chase(at, target, dt) {
 /** Whether a head has got away from the swarm with its middle at `at`. */
 export const lost = (at, head) => Math.hypot(at.x - head.x, at.y - head.y, at.z - head.z) > LOSE_M
 
-/**
- * The entry a lit torch makes of this hive, or null: some `tip` ({ x, y, z } of a lit torch) is within SCARE_M of the middle of an idle swarm (the hive) or an angry one (`at`). Scared for good: write the entry to the store.
- */
-export function torchScares(hive, entry, now, at, tips) {
+/** Whether some `tip` ({ x, y, z } of a lit torch) smokes this hive's swarm: within SCARE_M of the hive while it is idle, of its middle `at` once it is off it. */
+export function smoked(hive, entry, now, at, tips) {
   const { phase } = phaseOf(entry, now)
-  if (phase !== 'idle' && phase !== 'angry') return null
+  if (phase !== 'idle' && phase !== 'roused' && phase !== 'angry') return false
   const c = phase === 'idle' ? hive : at
-  for (const t of tips) {
-    if (Math.hypot(t.x - c.x, t.y - c.y, t.z - c.z) < SCARE_M) return [GONE, now, phase === 'angry' ? 1 : 0]
-  }
-  return null
+  return tips.some((t) => Math.hypot(t.x - c.x, t.y - c.y, t.z - c.z) < SCARE_M)
 }
+
+/** The entry of a swarm smoked without a break for `held` seconds, or null when that is not yet long enough. Scared for good: write it to the store. */
+export const smokeOut = (entry, now, held) => (held < SMOKE_S - BUZZ_S ? null : [GONE, now, phaseOf(entry, now).onHer ? 1 : 0])
 
 /** Hit points a swarm with its middle at `at` does the player whose head is at `head` between room seconds t0 and t1: DPS a second while in reach and angry. Not applied. */
 export function damageDue(entry, t0, t1, at, head) {
   if (entry[0] !== KNOCKED || Math.hypot(at.x - head.x, at.y - head.y, at.z - head.z) >= REACH_M) return 0
-  return DPS * Math.max(0, Math.min(t1, entry[1] + ANGRY_S) - Math.max(t0, entry[1]))
+  const from = entry[1] + ROUSE_S
+  return DPS * Math.max(0, Math.min(t1, from + ANGRY_S) - Math.max(t0, from))
+}
+
+/** The room second the bout of `hive` in the RAID_EVERY_S round `now` begins. */
+function raidStart(hive, now) {
+  const n = Math.floor(now / RAID_EVERY_S)
+  return n * RAID_EVERY_S + (RAID_EVERY_S - RAID_S) * draw(hive.hash, n, 14)
+}
+
+/** Which of `heads` the raiders of a hanging hive are after at `now`: the nearest beside it while a bout is on, else null. */
+export function raidPrey(hive, now, heads) {
+  const from = raidStart(hive, now)
+  if (now < from || now >= from + RAID_S) return null
+  let prey = null, near = RAID_M
+  for (const p of heads) {
+    const d = Math.hypot(p.x - hive.x, p.z - hive.z)
+    if (d < near && Math.abs(p.y - hive.y) < RAID_RISE_M) { prey = p; near = d }
+  }
+  return prey
+}
+
+/** Hit points raiders with their middle at `at` do their prey between room seconds t0 and t1, within the bout on at t1. Not applied. */
+export function raidDue(hive, t0, t1, at, head) {
+  if (Math.hypot(at.x - head.x, at.y - head.y, at.z - head.z) >= RAID_REACH_M) return 0
+  const from = raidStart(hive, t1)
+  return DPS * Math.max(0, Math.min(t1, from + RAID_S) - Math.max(t0, from))
 }

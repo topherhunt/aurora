@@ -234,6 +234,8 @@ export class Hands {
     scene.add(this.batch)
     this.over = new THREE.Group()
     this.over.name = 'v2-hands-over'
+    // The pools sources bring of their own (addSource `pool`).
+    this.shared = new Set()
     this.sources = []
     // kind -> the source that hands it out and dresses it.
     this.byKind = new Map()
@@ -309,6 +311,7 @@ export class Hands {
    * to leave it out of the pools. `keep`, { kind: n }, holds
    * up to n of that kind loose apart from LOOSE_MAX (the relay keeps the same split, server/src/main.js ROOM_KEEPS).
    * `holds`, { kind: { at, q } }, seats a tool in a controller's grip (gripHold) instead of at HOLD_OFFSET.
+   * `pool`, a MushroomPool (mushroom-pool.js), draws its kinds instead of the pools here, through begin, put and end.
    * `lies`, `sits` and `flies` say how its kinds come to rest let go: flat, upright where they land, or given back at the hand to fly off.
    */
   addSource(src, kinds) {
@@ -322,6 +325,10 @@ export class Hands {
       if (src.lies === true) this.lying.add(kind)
       if (src.sits === true) this.sitting.add(kind)
       if (src.flies === true) this.flying.add(kind)
+    }
+    if (src.pool && !this.shared.has(src.pool)) {
+      this.shared.add(src.pool)
+      this.over.add(src.pool.overMesh)
     }
     if (typeof src.drawFar === 'function') this.farSources.add(src)
     if (typeof src.drawHeld === 'function') this.heldSources.add(src)
@@ -935,11 +942,18 @@ export class Hands {
 
   // -- the drawing -----------------------------------------------------------
 
-  /** The pool for a record's geometry: a solo geometry sharing the source's vertex buffers, with its own instanced attributes, on the source's material. */
+  /** The pool for a record's geometry: a solo geometry sharing the source's vertex buffers, with its own instanced attributes, on the source's material. One whose source brings a `pool` has only `shared`, that pool, and no mesh. */
   _pool(rec) {
     let pool = this.pools.get(rec.geometry)
     if (pool) return pool
     const src = rec.geometry
+    const shared = this.byKind.get(rec.kind)?.pool
+    if (shared) {
+      if (!src.boundingBox) src.computeBoundingBox()
+      pool = { shared, geo: src, instanced: [], items: [], centre: src.boundingBox.getCenter(new THREE.Vector3()) }
+      this.pools.set(src, pool)
+      return pool
+    }
     const layer = (cap) => {
       const { geo, instanced } = this._solo(src, cap)
       const mesh = new THREE.InstancedMesh(geo, rec.material, cap)
@@ -1203,7 +1217,9 @@ export class Hands {
       src.drawHeld(list, dt)
       for (const e of list) if (e.drawn) this.far.add(this.hands.get(e.key).held)
     }
+    for (const shared of this.shared) shared.begin()
     for (const pool of this.pools.values()) this._write(pool)
+    for (const shared of this.shared) shared.end()
   }
 
   /** One frame of a loose thing; false when its source took it back. */
@@ -1558,13 +1574,25 @@ export class Hands {
     item.q.copy(q)
   }
 
-  /** Her hands' held things go to the pool's over mesh at their hand's draw scale, everything else to its mesh. */
+  /** Her hands' held things go to the pool's over mesh at their hand's draw scale, everything else to its mesh; a shared pool is told which are hers. */
   _write(pool) {
     const mine = this._mine
     mine.clear()
     for (const hand of this.hands.values()) if (hand.held && !this.far.has(hand.held)) mine.set(hand.held, this._drawn(hand))
+    if (pool.shared) {
+      for (const item of pool.items) if (!this.far.has(item)) pool.shared.put(item.rec, this._pose(item, mine.get(item) ?? 1), mine.has(item))
+      return
+    }
     this._fill(pool, pool.over, (item) => (item.pool === pool ? mine.get(item) : undefined))
     this._fill(pool, pool, (item) => (mine.has(item) || this.far.has(item) || pool !== (item.ground ?? item.pool) ? undefined : 1))
+  }
+
+  /** The item's instance matrix at draw scale `k`, in _m: the origin is the centre less the (rotated, scaled) offset to it. */
+  _pose(item, k) {
+    _c.copy(item.off).multiplyScalar(k).applyQuaternion(item.q)
+    _p.set(item.x - _c.x, item.y - _c.y, item.z - _c.z)
+    _s.fromArray(item.rec.scale).multiplyScalar(k)
+    return _m.compose(_p, item.q, _s)
   }
 
   /** Writes the pool's items for which `scaleOf(item)` is a number into a layer's mesh, at that draw scale. */
@@ -1576,11 +1604,7 @@ export class Hands {
       const k = scaleOf(item)
       if (k === undefined) continue
       if (n === cap) throw new Error(`Hands: the ${item.rec.kind} ${mesh === pool.mesh ? 'pool' : 'over mesh'} is full at ${cap}`)
-      // The origin is the centre less the (rotated, scaled) offset to it.
-      _c.copy(item.off).multiplyScalar(k).applyQuaternion(item.q)
-      _p.set(item.x - _c.x, item.y - _c.y, item.z - _c.z)
-      _s.fromArray(item.rec.scale).multiplyScalar(k)
-      _m.compose(_p, item.q, _s).toArray(mat, n * 16)
+      this._pose(item, k).toArray(mat, n * 16)
       for (const { name, attr, size } of instanced) {
         const values = item.src.drawn ? item.src.drawn(name, item.rec) : item.attrs[name]
         for (let i = 0; i < size; i++) attr.array[n * size + i] = values[i]
@@ -1614,7 +1638,10 @@ export class Hands {
     this.over.parent?.remove(this.over)
     this.peerHeld.clear()
     // Disposing a pool geometry frees its own instanced attributes' buffers; the shared vertex buffers it also drops are re-uploaded by their source if that is still drawn. The arrays stay: a nulled array crashes the renderer on any mesh still reachable.
+    for (const shared of this.shared) this.over.remove(shared.overMesh)
+    this.shared.clear()
     for (const pool of this.pools.values()) {
+      if (pool.shared) continue
       pool.geo.dispose()
       pool.over.geo.dispose()
     }

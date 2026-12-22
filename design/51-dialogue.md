@@ -132,7 +132,7 @@ A parent whose child is missing talks to you whatever their regard.
 
 | Choice | What it does |
 |---|---|
-| *Up to two follow-ups* | Carry on with what they just said. Whole sentences: "How did he lose the horn?" |
+| *Up to two follow-ups* | Carry on with what they just said. Whole sentences: "How did he lose the horn?" With nothing to follow up, they are questions about the person's trade, about six for each: the ones you've never asked this person come first, and one of them always pleases. |
 | **Where is...** | Then a person, a building, the nearest town or a cave. In a castle: which room you are in, the way to any other, and the room each person keeps to. |
 | **Tell me about...** | Then a topic. Only things you know of or have been told about, so the list never gives away something you haven't discovered. |
 | **I have something for you...** | Opens your inventory to pick something. Closing it cancels and puts you back at the choices. |
@@ -165,6 +165,8 @@ So a friend hiding a runaway child doesn't lie about it. They say "I promised I 
 - **Whole, hand-written lines, a handful for each moment.** What gets combined is which opening, which lead, which reactions and which follow-ups meet in one talk, plus names, places and things in slots. Sentences are not glued together from halves.
 - **The bar for a line:** would a person standing in the street say it, to this person, right now? Then: does it have a joke, a feeling or a fact in it? If it has none of the three, cut it.
 - **A running story becomes a lead only once it's true.** Bertil the goat became Bertil the fox, because the game has foxes.
+- **Nothing ever has only one answer.** Whatever is said to you is picked from at least two lines that were true just then, and three or more for what you ask most, so asking the same thing twice never means hearing the same thing twice. `check-dialogue` fails on any moment with a single line, for any temperament. A line that is true only sometimes doesn't count toward the two when it isn't.
+- **They remember what they said.** A person works through all their lines before repeating one, and a neighbour picks one you haven't heard from anybody while there is such a line.
 - **News is told once.** What one neighbour has raised with you, another raises only when they have nothing else to say.
 - **A thing you can do is hinted at, never announced.** Someone wishes for it, and is glad if you ask; nobody gives you a task. "Not one door with a bit of green on it" is the hint, and the knife, the pine and the three boughs are each there for whoever asks.
 - **One answer at a time.** Asked about something with steps to it, people say what they wish for first, then one thing per question. An answer never lays out the next step; it makes you want to ask.
@@ -196,6 +198,10 @@ Townsfolk, castle folk and road travellers. Leafkin keep their own system until 
 - **"Same again"** replays a moment with other wording, to judge the variety. **"Next day"** lets a day pass, to feel a grudge fade. **"Walk up to them again"** carries on with everything remembered.
 - **A curtain** shows or hides what the game wouldn't tell you: temperament, regard, why a reply landed as it did, and what in the game a line points at. Play with it closed first.
 - **A comment on any line,** saved with the whole conversation so far, and which recording was heard with each line, to `_notes/dialogue-comments.json`, which Claude reads and works through.
+
+## The sampler
+
+`_notes/dialogue-sampler.md` lists scenes as trees, with every answer each choice could get. `node scripts/dialogue-sampler.mjs` rewrites it from the book.
 
 ## The code
 

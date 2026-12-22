@@ -13,6 +13,7 @@ import { RimFade } from './rim.js'
 import { taken, TOLERANCE_M } from '../taken.js'
 import { shade } from '../terrain/chunk-mesh-v2.js'
 import { shapeAt } from '../walk.js'
+import { checkDrawnGround, heightUnder, redrawnSince } from './drawn-ground.js'
 
 // ---------------------------------------------------------------------------
 // The deer skeleton and the elk skull: two generated props (DESIGN.md §29) as a
@@ -185,8 +186,10 @@ export class Bones {
    * @param layers   Layers. Needs `paths`, `snow.band` and dirtAt.
    * @param bank     bonesBankFrom's answer. Required: a scatter with nothing to
    *                 draw is a bug, not a state.
+   * @param ground   TerrainV2, whose drawn ground each find lies on (drawn-ground.js); without it, the field.
    */
-  constructor(scene, field, water, layers, { seed = 1, radius = null, bank = null, none = false, bounds = null, cards = null } = {}) {
+  constructor(scene, field, water, layers, { seed = 1, radius = null, bank = null, none = false, bounds = null, cards = null, ground = null } = {}) {
+    checkDrawnGround(ground, 'Bones')
     if (!cards || typeof cards.claim !== 'function') throw new Error('Bones: needs the LitterCards its far tier is drawn by')
     if (!bank || !Array.isArray(bank.tiers) || !Array.isArray(bank.variants)) {
       throw new Error('Bones: needs the bank from loadBonesBank (or bonesBankFrom)')
@@ -204,6 +207,7 @@ export class Bones {
     }
 
     this.field = field
+    this.ground = ground
     this.water = water
     this.layers = layers
     this.paths = layers.paths
@@ -289,6 +293,8 @@ export class Bones {
     // The instance's ladder size in world metres: its variant's longest axis times its scale.
     this.instSize = new Float32Array(this.maxInstances)
     this.instYaw = new Float32Array(this.maxInstances)
+    // The field's slope under each find, which `_seat` buries it by.
+    this.instGroundTan = new Float32Array(this.maxInstances)
     // One fade slot per instance, shared by the rim and the tier
     // cross-dissolve: the rim retires a swap it writes over and outranks it.
     this.rim = new RimFade(this.batch, this.maxInstances, (id) => {
@@ -354,20 +360,20 @@ export class Bones {
    * `_seat` for the sign of the pitch and why the samples are taken where the
    * pitched piece actually lies.
    */
-  _seat(variant, x, z, h, tan, yaw, scale) {
+  _seat(variant, x, z, tan, yaw, scale) {
     const out = this._seated
     const bed = PLACEMENT.sink + PLACEMENT.bed * this.vHeight[variant] * scale
     if (!this.isSkeleton[variant]) {
       out.pitch = 0
       const r = Math.max(this.vWidth[variant], this.vLong[variant]) * scale * 0.5
-      let low = h - tan * r
-      const hx0 = this.field.heightAt(x - r, z)
+      let low = this._groundAt(x, z) - tan * r
+      const hx0 = this._groundAt(x - r, z)
       if (hx0 < low) low = hx0
-      const hx1 = this.field.heightAt(x + r, z)
+      const hx1 = this._groundAt(x + r, z)
       if (hx1 < low) low = hx1
-      const hz0 = this.field.heightAt(x, z - r)
+      const hz0 = this._groundAt(x, z - r)
       if (hz0 < low) low = hz0
-      const hz1 = this.field.heightAt(x, z + r)
+      const hz1 = this._groundAt(x, z + r)
       if (hz1 < low) low = hz1
       out.y = low - bed
       return
@@ -375,8 +381,8 @@ export class Bones {
     const half = this.vLong[variant] * scale * 0.5
     const dx = Math.sin(yaw) * half
     const dz = Math.cos(yaw) * half
-    const hA = this.field.heightAt(x - dx, z - dz)
-    const hB = this.field.heightAt(x + dx, z + dz)
+    const hA = this._groundAt(x - dx, z - dz)
+    const hB = this._groundAt(x + dx, z + dz)
     out.pitch = -Math.atan2(hB - hA, half * 2)
     const cp = Math.cos(out.pitch)
     const sp = Math.sin(out.pitch)
@@ -384,10 +390,42 @@ export class Bones {
     let low = Infinity
     for (let i = 0; i <= steps; i++) {
       const s = (i / steps) * 2 - 1
-      const cap = this.field.heightAt(x + dx * cp * s, z + dz * cp * s) + half * sp * s
+      const cap = this._groundAt(x + dx * cp * s, z + dz * cp * s) + half * sp * s
       if (cap < low) low = cap
     }
     out.y = low - tan * this.vWidth[variant] * scale * 0.5 - bed
+  }
+
+  _groundAt(x, z) {
+    return heightUnder(this.ground, this.field, x, z)
+  }
+
+  /** Seat instance `id` on the ground and write its matrix, from what `_growTile` stored of it. */
+  _pose(id) {
+    const variant = this.variantAt[id]
+    const x = this.instX[id], z = this.instZ[id], yaw = this.instYaw[id]
+    const scale = this.instSize[id] / this.vLod[variant]
+    this._seat(variant, x, z, this.instGroundTan[id], yaw, scale)
+    this.instY[id] = this._seated.y
+    this._p.set(x, this._seated.y, z)
+    this._qYaw.setFromAxisAngle(this._up, yaw)
+    this._axis.set(Math.cos(yaw), 0, -Math.sin(yaw))
+    this._qPitch.setFromAxisAngle(this._axis, this._seated.pitch)
+    this._q.multiplyQuaternions(this._qPitch, this._qYaw)
+    this._s.set(scale, scale, scale)
+    this.batch.setMatrixAt(id, this._m.compose(this._p, this._q, this._s))
+  }
+
+  /** Lay the tile's find again where the drawn ground under it has been redrawn, and the ghost of its last tier with it. */
+  _reground(tile, gver) {
+    const since = tile.gver
+    tile.gver = gver
+    if (tile.n === 0) return
+    const id = tile.ids[0]
+    const x = this.instX[id], z = this.instZ[id], r = this.instSize[id] / 2
+    if (!redrawnSince(this.ground, x - r, z - r, x + r, z + r, since)) return
+    this._pose(id)
+    if (this.fadeAt[id] >= 0) this.batch.setMatrixAt(this.fades[this.fadeAt[id]].dup, this._m)
   }
 
   /** Grow every tile inside the radius. For boot and for a relief edit. */
@@ -411,7 +449,9 @@ export class Bones {
     const cardTier = this.cardTier
     let tris = 0
     this.rim.beginFrame(camX, camY, camZ)
+    const gver = this.ground ? this.ground.groundVersion : 0
     for (const tile of this.tiles.values()) {
+      if (tile.gver !== gver) this._reground(tile, gver)
       this.rim.sweepTile(tile, this.instX, this.instY, this.instZ, camX, camY, camZ)
       for (let k = 0; k < tile.n; k++) {
         const i = tile.ids[k]
@@ -473,7 +513,7 @@ export class Bones {
 
   /** Roll the tile's one candidate and seat it if it passes. */
   _growTile(key, tx, tz) {
-    const tile = { tx, tz, ids: new Int32Array(1), n: 0 }
+    const tile = { tx, tz, ids: new Int32Array(1), n: 0, gver: this.ground ? this.ground.groundVersion : 0 }
     this.tiles.set(key, tile)
     const rand = mulberry32(tileSeed(tx, tz, this.seed))
     // Every draw is taken whether or not the find survives, so a find's identity
@@ -512,7 +552,6 @@ export class Bones {
       throw new Error(`Bones: instance pool exhausted at ${this.maxInstances} (${this.tiles.size} tiles resident)`)
     }
     const scale = this._scaleFor(variant, size, drowned || h > snowLine)
-    this._seat(variant, x, z, h, tan, yaw, scale)
 
     const id = this.free[--this.freeCount]
     tile.ids[0] = id
@@ -521,22 +560,11 @@ export class Bones {
     if (this.isSkeleton[variant]) this.skeletons++
     this.variantAt[id] = variant
     this.instX[id] = x
-    this.instY[id] = this._seated.y
     this.instZ[id] = z
     this.instSize[id] = this.vLod[variant] * scale
     this.instYaw[id] = yaw
-
-    this._p.set(x, this._seated.y, z)
-    this._qYaw.setFromAxisAngle(this._up, yaw)
-    if (this._seated.pitch !== 0) {
-      this._axis.set(Math.cos(yaw), 0, -Math.sin(yaw))
-      this._qPitch.setFromAxisAngle(this._axis, this._seated.pitch)
-      this._q.multiplyQuaternions(this._qPitch, this._qYaw)
-    } else {
-      this._q.copy(this._qYaw)
-    }
-    this._s.set(scale, scale, scale)
-    this.batch.setMatrixAt(id, this._m.compose(this._p, this._q, this._s))
+    this.instGroundTan[id] = tan
+    this._pose(id)
 
     this.batch.setColorAt(id, tint)
 

@@ -1,10 +1,11 @@
 // Headless check of the dev-only model viewer (/models): every model is in a batch; then on its own dev server and Chrome, the list draws a
-// still for every model, the filters narrow it, a creature opens with a cell per clip and its tiers, far card and original, the spider's
+// still for every model, the filters narrow it, a creature opens with a cell per clip and its tiers and original, every far marionette plays, the spider's
 // tiers draw one at a time, the frog's and the crab's baked clips play at every tier, a static prop opens as one view, a people mesh and the wreath offer their skins and the child follows the people, and Back returns to the list where it was. Fails on console errors. Set SHOT_DIR to also save a screenshot of each view.
 //
 //   node scripts/check-models.mjs
 
 import { spawn } from 'node:child_process'
+import { SPECIES } from '../tools/marionettes/species.mjs'
 import { readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -31,7 +32,7 @@ const tagged = batchOf()
 const untagged = index.filter((m) => !tagged.has(m.of ?? m.id)).map((m) => m.id)
 check(untagged.length === 0, 'every model is in a batch (node tools/models/batch.mjs <ids>)', untagged.join(', '))
 const fox = index.find((m) => m.id === 'red-fox')
-if (!fox || fox.card !== 'heading' || !fox.clips.length) throw new Error('red-fox should be an animated creature with a heading card')
+if (!fox || !fox.marionette || !fox.clips.length) throw new Error('red-fox should be an animated creature with a marionette')
 if (!fox.orig) throw new Error('red-fox should have its generated mesh in tools/creatures/work')
 const dragon = index.find((m) => m.id === 'azure-dragon')
 const deaths = dragon.clips.filter((c) => c.startsWith('die-'))
@@ -137,7 +138,7 @@ try {
   check(true, `#red-fox has one cell per clip (${fox.clips.length})`)
   check(await ev(`[...document.querySelectorAll('#clips .label')].map((e) => e.textContent).join(',')`) === fox.clips.join(','), 'its cells are labelled by clip, idle first')
   const lods = await ev(`[...document.querySelectorAll('.qa-lod')].map((b) => b.textContent).join(',')`)
-  check(lods.startsWith('LOD0,LOD1') && lods.endsWith('far card,original'), 'its tier buttons run LOD0, LOD1 ... far card, original', lods)
+  check(lods.startsWith('LOD0,LOD1') && lods.endsWith('far marionette,original'), 'its tier buttons run LOD0, LOD1 ... far marionette, original', lods)
   check(/triangles/.test(await ev(`document.querySelector('.qa-stats').textContent`)), 'its stats give a triangle count')
   check(await count('.qa-tiers tr') > 2, 'its tier table lists every tier')
   await shot('models-red-fox.png')
@@ -161,10 +162,6 @@ try {
   check(await zoom() === z1 && (await ev(`document.querySelector('#detail').scrollTop`)) > y0, 'the wheel over another cell scrolls the page')
   await ev(`document.querySelector('#detail').scrollTop = 0`)
 
-  await ev(`document.querySelector('.qa-lod-card').click()`)
-  await until('the far card', async () => (await ev(`window.__models.mode`)) === 'card' && (await count('.qa-clip')) === 1)
-  check(/far card, heading/.test(await ev(`document.querySelector('.qa-stats').textContent`)), 'the far card says what kind it is')
-  await shot('models-red-fox-card.png')
   await ev(`document.querySelector('.qa-lod-orig').click()`)
   await until('the original', async () => (await ev(`window.__models.mode`)) === 'orig' && (await count('.qa-clip')) === 1)
   check(/^original: [\d,]+ triangles/.test(await ev(`document.querySelector('.qa-stats').textContent`)), 'the original opens as one view with its triangle count')
@@ -180,11 +177,24 @@ try {
 
   await ev(`location.hash = 'birch-spider'`)
   await until('the spider', async () => (await count('.qa-clip')) === spider.clips.length && /^LOD0:/.test(await ev(`document.querySelector('.qa-stats').textContent`)))
-  check(await ev(`[...document.querySelectorAll('.qa-lod')].map((b) => b.textContent).join(',')`) === 'LOD0,LOD1,LOD2,LOD3,far card,original', 'the spider offers its four tiers, far card and original')
+  check(await ev(`[...document.querySelectorAll('.qa-lod')].map((b) => b.textContent).join(',')`) === 'LOD0,LOD1,LOD2,LOD3,far marionette,far card,original', 'the spider offers its four tiers, far marionette, far card and original')
   const spiderStats = await ev(`document.querySelector('.qa-stats').textContent`)
   check(spiderStats.startsWith(`LOD0: ${spiderL0} triangles`), `the spider's LOD0 draws its own ${spiderL0} triangles, not every tier stacked`, spiderStats)
   check(await count('.qa-clips-note') === 1, 'the spider says the game never plays its clips')
   await shot('models-spider.png')
+  await ev(`document.querySelector('.qa-lod-card').click()`)
+  await until('the far card', async () => (await ev(`window.__models.mode`)) === 'card' && (await count('.qa-clip')) === 1)
+  check(/far card, top/.test(await ev(`document.querySelector('.qa-stats').textContent`)), 'the far card says what kind it is')
+
+  for (const s of SPECIES) {
+    await ev(`location.hash = ${JSON.stringify(s.id)}`)
+    await until(`${s.id}'s page`, async () => (await ev(`location.hash`)) === `#${s.id}` && (await count('.qa-lod-marionette')) === 1 && (await ev(`document.querySelector('.qa-head .dim').textContent.startsWith(${JSON.stringify(s.id)})`)))
+    await ev(`document.querySelector('.qa-lod-marionette').click()`)
+    await until(`${s.id}'s marionette`, async () => (await ev('window.__models.mode')) === 'marionette' && (await count('.qa-clip')) === s.clips.length)
+    check(await ev(`[...document.querySelectorAll('#clips .cell')].map((e) => e.dataset.clip).join(',')`) === s.clips.map((c) => c.name).join(','), `${s.id}'s far marionette plays each of its ${s.clips.length} clips in a cell of its own`)
+    await sleep(400)
+    await shot(`models-marionette-${s.id}.png`)
+  }
 
   // Clips baked in an -anim.bin and played by the game's shader: a cell each, drawn and moving, at every tier.
   for (const m of index.filter((x) => x.baked)) {

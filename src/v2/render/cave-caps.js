@@ -1,6 +1,7 @@
 // The cave's mushrooms under CAP.pickM tall, for her hands (hands.js source, kind CAP.kind). The CaveRoom draws and hides them; this finds one, and dresses the one held as the cave grew it: its species' mesh, cave cap and all, at its height. A glowing one's colour rides the record (`glow`), for the light main.js casts from it.
 import { taken, TOLERANCE_M } from '../taken.js'
-import { CAP, mushroomGeometries } from './cave-room.js'
+import { CAP } from './cave-room.js'
+import { CAVE_ROW } from '../../props/mushroom-shapes.js'
 import { mushroomVariants } from '../../props/mushroom-bank.js'
 
 export const KIND = CAP.kind
@@ -10,10 +11,8 @@ const cellKey = (ix, iz) => ix * 65536 + iz
 
 export class CaveCaps {
   constructor() {
-    // The world's forest mushroom material (mushrooms.js), lit and reading the cave cap's atlas layer too: main.js sets it with each world.
-    this.material = null
-    // Each species' tier-0 mesh, built at the first one held; it outlives the cave, in her hands and backpack.
-    this.geometries = null
+    // The world's MushroomPool, which draws a picked one and holds its meshes and material: main.js sets it with each world.
+    this.pool = null
     // The CaveRoom she is in, or null above ground, and its caps by plan cell.
     this.room = null
     this.cells = new Map()
@@ -65,21 +64,24 @@ export class CaveCaps {
 
   /** A cap of `species` `h` m tall, glowing `glow` ([r, g, b] linear) or not (null). */
   record(species, h, glow) {
-    if (this.material === null) throw new Error('CaveCaps: no world material yet')
-    const g = this._geometry(species)
-    const k = h / g.height
-    return { kind: KIND, name: mushroomVariants()[species].species, species, glow, size: h, geometry: g.geometry, material: this.material, color: null, scale: [k, k, k], stowable: true, count: 1 }
+    const geometry = this._geometry(species)
+    const k = h / geometry.userData.mushroom.height
+    return { kind: KIND, name: mushroomVariants()[species].species, species, glow, size: h, geometry, material: this.pool.material, color: null, scale: [k, k, k], stowable: true, count: 1 }
   }
 
   dress(slot) {
     if (slot.kind !== KIND) throw new Error(`CaveCaps.dress: not a cave cap, ${slot.kind}`)
-    if (this.material === null) throw new Error('CaveCaps: no world material yet')
-    return { geometry: this._geometry(slot.species).geometry, material: this.material }
+    return { geometry: this._geometry(slot.species), material: this.pool.material }
+  }
+
+  /** For hands.js's studio, as mushrooms.js's. */
+  drawn(name, rec) {
+    return this.pool.attrOf(name, rec)
   }
 
   _geometry(species) {
-    if (this.geometries === null) this.geometries = mushroomGeometries(0)
-    const g = this.geometries[species]
+    if (this.pool === null) throw new Error('CaveCaps: no world mushrooms yet')
+    const g = this.pool.shapes.geometries[CAVE_ROW + species]
     if (g === undefined) throw new Error(`CaveCaps: no species ${species}`)
     return g
   }

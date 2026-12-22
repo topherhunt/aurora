@@ -17,6 +17,7 @@ import { LitterCards } from '../src/v2/render/litter-cards.js'
 import { taken } from '../src/v2/taken.js'
 import { Labyrinths, layLabyrinth } from '../src/v2/layers/labyrinths.js'
 import { GEN_PROPS_DIR, readShippedAsset } from './lib/gen-prop-node.mjs'
+import { LIFT_A, LIFT_B, idsOf, matrixGap, movingGround, raised } from './lib/moving-ground.mjs'
 
 const T = CARROT_TUNING
 let failures = 0
@@ -229,6 +230,24 @@ console.log('carrots: her hand')
     check(c.evict('carrot', pe.x + 0.03, pe.z - 0.03) === true && c.placed === n0 - 1 && !pe.tile.ids.subarray(0, pe.tile.n).includes(pe.id) && taken.has('carrot', pe.x, pe.z), 'evict pulls the carrot a peer took and records its spot')
     check(c.evict('carrot', pe.x, pe.z) === false, 'and is false for the spot once emptied')
   }
+}
+
+console.log('carrots: the drawn ground')
+{
+  const make = (f, ground) => {
+    const c = new Carrots(new THREE.Scene(), f, DRY, LAYERS, NO_ROCKS, { seed: 5, bank: bank(), cards: new LitterCards(4096), ground })
+    c.place(0, 0)
+    return c
+  }
+  const flat = flatField(100)
+  const ground = movingGround(() => 100, LIFT_A)
+  const bed = make(flat, ground), onA = make(raised(flat, LIFT_A), null), onB = make(raised(flat, LIFT_B), null)
+  const ids = idsOf(bed)
+  const gap = (ref) => Math.max(matrixGap(THREE, bed.batch, ref.batch, ids), matrixGap(THREE, bed.cards, ref.cards, ids), ...ids.map((i) => Math.abs(bed.instGround[i] - ref.instGround[i])))
+  check(gap(onA) < 1e-4, 'a carrot is planted in the ground the terrain draws, its mesh, its card and the height a hand pulls it at', `${ids.length} carrots, off by ${gap(onA).toFixed(4)} m`)
+  ground.redraw(LIFT_B)
+  bed.update(0, 101.6, 0)
+  check(gap(onB) < 1e-4, 'and follows when the ground under it is redrawn', `off by ${gap(onB).toFixed(4)} m`)
 }
 
 if (failures) {

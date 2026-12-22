@@ -26,6 +26,9 @@ const LOOK = /* glsl */ `
   // Seen from below: the sine at the window's edge, and how far the waves bend the view.
   const float EDGE = 0.3;
   const float WOBBLE = 2.0;
+  // Metres from the world's centre over which the sea melts into the sky behind it: clear of the land, and done before the sheet's square rim, which would show corners from a summit.
+  const float MELT = 6000.0;
+  const float MELTED = 9900.0;
 `
 
 /** One tile of the game's gradient noise: d/dx, d/dy and their squared length, with exact box-averaged mips. */
@@ -241,7 +244,10 @@ const FRAGMENT = /* glsl */ `
     float x2 = x * x;
     float mirror = mix( 0.72, 1.0, x2 * x2 * x / ( 1.0 + 10.0 * var ) );
     vec3 color = mix( mix( uTint, land.rgb, land.a ), refl, mirror );
-    gl_FragColor = vec4( waterAir( color, dist ), 1.0 );
+    color = waterAir( color, dist );
+    float off = length( p );
+    if ( off > MELT ) color = mix( color, skyRadiance( -Vt, 0.0 ), smoothstep( MELT, MELTED, off ) );
+    gl_FragColor = vec4( color, 1.0 );
     #include <colorspace_fragment>
   }
 `

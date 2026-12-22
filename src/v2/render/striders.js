@@ -251,8 +251,8 @@ export class Striders {
   }
 
   /**
-   * Photograph the side card off a throwaway puppet posed in `idle`, as the
-   * wildlife's (wildlife.js bakeCards), and start drawing the card rung; with
+   * Photograph the side card off a throwaway puppet posed in `idle`, and
+   * start drawing the card rung; with
    * `tack` tiers, a second picture of the body wearing them, for a mount whose
    * `m.tack` is set (wild-striders.js). Once, after the asset has landed.
    */

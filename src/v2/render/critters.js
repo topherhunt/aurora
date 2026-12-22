@@ -10,7 +10,6 @@ import THREE from '../../three-instance.js'
 import { HEAD_EYE_GLSL } from '../../head-eye.js'
 import { cullTripoBackfaces } from '../../tripo-culling.js'
 import { TEX_SIZE } from '../../textures.js'
-import { PROP_FADE_SECONDS, getPropClock, setPropFadeTimerAt, setPropSolidAt } from '../../material.js'
 import { SUPERSAMPLE, downsample, dilate } from '../../props/impostor.js'
 import { CardHash, bakedCard, cardsOn, keepCard } from '../../props/card-cache.js'
 
@@ -437,16 +436,6 @@ export const HEADING_CARD_VERTEX = /* glsl */ `
 // What a `mixed` material declares at <common>, ahead of the body at <begin_vertex>.
 export const SPIN_ATTRIBUTE = 'attribute float aSpin;'
 
-/**
- * A pooled card's dissolve as one signed number, in FADE_FRAGMENT's terms: POSITIVE keeps that share of the pixel hash's low side, NEGATIVE of its high side, 1 is whole. The card cross-dissolves against a puppet whose cut the layer drives frame by frame, so the two must read the same number on the same frame or the silhouette thins: the pool decodes a held share only for the low side (material.js FADE_DECODE), so the stamp is back-dated to decode to `fade` this frame, and is rewritten every frame the dissolve runs.
- */
-export function setCardFadeAt(view, id, fade) {
-  if (fade === 1) return setPropSolidAt(view, id)
-  // FADE_DECODE eases p to p * (2 - p): a fade-out stamp decodes to 1 - eased, a fade-in to -eased.
-  const p = 1 - Math.sqrt(1 - (fade >= 0 ? 1 - fade : -fade))
-  setPropFadeTimerAt(view, id, getPropClock() - p * PROP_FADE_SECONDS, fade < 0)
-}
-
 /** The picture's extents in the unit mesh's frame: the body's box grown by CARD_MARGIN, feet a little below y = 0. */
 export function critterCardExtents({ halfX, halfZ, height }) {
   const grow = 1 + 2 * CARD_MARGIN
@@ -598,6 +587,15 @@ export function bakeCritterCard(renderer, subject, map, bounds, views) {
   texture.generateMipmaps = false
   texture.needsUpdate = true
   return texture
+}
+
+/** A one-view photograph's texels, top row first and TEX_SIZE square: a ward rune's silhouette (rune-atlas.js). `subject`, `map`, `bounds` and `views` as bakeCritterCard takes them. */
+export function critterTexels(renderer, subject, map, bounds, views) {
+  const texture = bakeCritterCard(renderer, subject, map, bounds, views)
+  const row = TEX_SIZE * 4, src = texture.image.data, px = new Uint8Array(src.length)
+  for (let y = 0; y < TEX_SIZE; y++) px.set(src.subarray(y * row, (y + 1) * row), (TEX_SIZE - 1 - y) * row)
+  texture.dispose()
+  return px
 }
 
 /** bakeCritterCard's live photographs, side by side in one TEX_SIZE-high strip. Restores the render target and clear state it found. */

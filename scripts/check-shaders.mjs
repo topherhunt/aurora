@@ -423,6 +423,13 @@ const PROP_VARIANTS = [
     { vertexColors: true, batched: false },
     { vert: [...PROP_MARKS.vert, 'attribute vec3 ropeAxis;', 'objectNormal = normalize( ropeF', 'transformed += ropeS * ropeEdge'], frag: PROP_MARKS.frag },
   ],
+  // The Scots pine's bare limbs (props/limb.js), as the forest draws them and batched.
+  ...[{ batched: false, instanced: true }, { batched: true }].map((how) => [
+    `limbTurn, ${how.batched ? 'batched' : 'instanced'}`,
+    createPropMaterial(atlas, { vertexColors: true, limbTurn: true }),
+    { vertexColors: true, ...how },
+    { vert: [...PROP_MARKS.vert, 'objectNormal = normalize( limbF', 'transformed += ( limbS - limbOff )'], frag: PROP_MARKS.frag },
+  ]),
   // THE WIND EMITS THREE DIFFERENT BODIES and all three have to be compiled
   // here, because the height weight is chosen at build time from the same two
   // flags: a strip reads its fraction straight out of uvProj, a bed that bakes
@@ -1120,6 +1127,10 @@ for (const wind of [true, false]) for (const instancedFade of [false, true]) {
   SHADERS.push(['fire.js        VERT', 'vert', V_PRE + 'attribute mat4 instanceMatrix;\n', vert])
   SHADERS.push(['fire.js        FRAG', 'frag', F_PRE + GLSL1_OUT + COLOR_FNS + '\n', frag])
   CROSS_STAGE.push(['fire.js', vert, frag])
+  // The build FlamePool draws the world's with.
+  const pooledVert = '#define POOLED\n' + vert, pooledFrag = '#define POOLED\n' + frag
+  SHADERS.push(['fire.js pooled VERT', 'vert', V_PRE + 'attribute mat4 instanceMatrix;\n', pooledVert])
+  SHADERS.push(['fire.js pooled FRAG', 'frag', F_PRE + GLSL1_OUT + COLOR_FNS + '\n', pooledFrag])
   if (!vert.includes('vec3 origin = instanceMatrix[3].xyz;')) MISSING_MARKS.push('fire.js vert: the card about the instance origin')
   if (!frag.includes('v *= smoothstep( 0.0, 0.1, p.y ) * ( 1.0 - smoothstep( 1.0, 1.35, p.y ) );')) MISSING_MARKS.push('fire.js frag: the foot pinch and the overhang fade')
   if (!frag.includes('v -= ( n.x + n.y ) * uCut * rise;')) MISSING_MARKS.push('fire.js frag: the outline cut')

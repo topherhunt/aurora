@@ -4703,6 +4703,13 @@ export class Rocks {
     this.updateMs += (performance.now() - tStart - this.updateMs) * 0.05
   }
 
+  /** Goes up whenever rocks have moved with the drawn ground, which each tile of them does on its own bucket's turn: what stands on a rock asks blockTopAt again when it has. */
+  get regrounds() {
+    let n = 0
+    for (const bed of this.beds) n += bed.regrounds
+    return n
+  }
+
   /**
    * Point the props' snow and moss lines at the terrain's own snow band.
    *

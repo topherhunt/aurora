@@ -307,6 +307,8 @@ check(towns.every((town) => town.buildings.some((b) => b.sign === 'flask')), 'ev
   const fine = shops.filter(({ b, index }) => rolls(b, index, null))
   const bare = fine.filter(({ b, index }) => { const r = rolls(b, index, shopOf(b)); return !r || !r.spots.some((s) => s.kind === 'shop') })
   check(bare.length === 0, `every potion master and innkeeper keeps a counter inside (${fine.length} of ${shops.length} shops roll as houses${bare.length ? `; none in ${bare.slice(0, 4).map((x) => `${x.b.trade} ${x.index}`).join(', ')}` : ''})`)
+  const shutOut = towns.flatMap((town, t) => town.buildings.map((b, i) => ({ b, index: t * 256 + i }))).flatMap(({ b, index }) => { try { rollTownInterior({ seed: SEED, index, plan: b.plan, wealth: b.wealth, shop: shopOf(b) }); return [] } catch (e) { return [e.message] } })
+  check(shutOut.length === 0, 'every house on the map can be gone into', shutOut.slice(0, 4).join('; '))
   // design/39-caves.md §2: main.js does not roll a cellar house until she goes in, so every one sited on this map is rolled here.
   const cellars = siteCellars(towns, SEED).map((c) => ({ b: towns[c.t].buildings[c.i], index: c.t * 256 + c.i }))
   const plain = cellars.filter(({ b, index }) => rolls(b, index, shopOf(b)))

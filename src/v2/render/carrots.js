@@ -12,6 +12,7 @@ import { RimFade } from './rim.js'
 import { shade } from '../terrain/chunk-mesh-v2.js'
 import { taken, TOLERANCE_M } from '../taken.js'
 import { CARROTS, DEAD_ENDS_MAX } from '../layers/labyrinths.js'
+import { checkDrawnGround, drawnHeight, heightUnder, redrawnSince } from './drawn-ground.js'
 
 // ---------------------------------------------------------------------------
 // Wild carrots: the shipped Tripo root (gen-props/carrot.glb, DESIGN.md §29)
@@ -228,8 +229,10 @@ export class Carrots {
    * @param bank     loadCarrotsBank's answer, with its map.
    * @param plots    Garden plots `[{ x, z, r, spots: [[x, z, grow?]] }]` planted on top of the wild bed, `grow` the fraction of full size (default 1).
    * @param labyrinths  Labyrinths or null; a tile also grows the carrots of the dead ends it holds (Labyrinths carrotsOf).
+   * @param ground   TerrainV2, whose drawn ground each carrot is planted in (drawn-ground.js); without it, the field.
    */
-  constructor(scene, field, water, layers, rocks, { seed = 1, radius = null, bank = null, keep = KEEP, bounds = null, plots = [], labyrinths = null, cards = null } = {}) {
+  constructor(scene, field, water, layers, rocks, { seed = 1, radius = null, bank = null, keep = KEEP, bounds = null, plots = [], labyrinths = null, cards = null, ground = null } = {}) {
+    checkDrawnGround(ground, 'Carrots')
     if (!cards || typeof cards.claim !== 'function') throw new Error('Carrots: needs the LitterCards its far card is drawn by')
     if (!bank || !Array.isArray(bank.tiers) || !bank.map) throw new Error('Carrots: needs the bank from loadCarrotsBank')
     if (!field || typeof field.heightAt !== 'function' || typeof field.heightAndSlopeAt !== 'function' || typeof field.snowLineAt !== 'function') {
@@ -241,6 +244,7 @@ export class Carrots {
     if (!rocks || typeof rocks.blockTopAt !== 'function') throw new Error('Carrots: needs Rocks with blockTopAt')
 
     this.field = field
+    this.ground = ground
     this.water = water
     this.layers = layers
     this.paths = layers.paths
@@ -386,7 +390,9 @@ export class Carrots {
     this._reseat(camX, camZ, eyeLift(this.field, camX, camY, camZ, this.evictR) ** 2)
     let tris = 0
     this.rim.beginFrame(camX, camY, camZ)
+    const gver = this.ground ? this.ground.groundVersion : 0
     for (const tile of this.tiles.values()) {
+      if (tile.gver !== gver) this._reground(tile, gver)
       this.rim.sweepTile(tile, this.instX, this.instY, this.instZ, camX, camY, camZ)
       for (let k = 0; k < tile.n; k++) {
         const i = tile.ids[k]
@@ -401,6 +407,27 @@ export class Carrots {
       }
     }
     this.tris = tris
+  }
+
+  /** Move the tile's carrots with the drawn ground, where it has been redrawn under any of them. */
+  _reground(tile, gver) {
+    const since = tile.gver
+    tile.gver = gver
+    const x0 = tile.tx * TILE, z0 = tile.tz * TILE
+    if (tile.n === 0 || !redrawnSince(this.ground, x0 - CLUMP_RADIUS[1], z0 - CLUMP_RADIUS[1], x0 + TILE + CLUMP_RADIUS[1], z0 + TILE + CLUMP_RADIUS[1], since)) return
+    for (let k = 0; k < tile.n; k++) {
+      const id = tile.ids[k]
+      const g = Math.fround(heightUnder(this.ground, this.field, this.instX[id], this.instZ[id]))
+      const dy = g - this.instGround[id]
+      if (dy === 0) continue
+      this.instGround[id] = g
+      this.instY[id] += dy
+      for (const arena of [this.batch, this.cards]) {
+        arena.getMatrixAt(id, this._m)
+        this._m.elements[13] += dy
+        arena.setMatrixAt(id, this._m)
+      }
+    }
   }
 
   /** Put carrot `i` on `rung`: the mesh or the card. A card the rim is not hiding (`drawn`) is shown on the card rung; the rim alone shows it otherwise. */
@@ -453,7 +480,7 @@ export class Carrots {
   _growTile(key, tx, tz) {
     const sown = this.plotSpots.get(key) ?? []
     const dead = this.labyrinths === null ? [] : this._deadEndsIn(tx, tz)
-    const tile = { tx, tz, ids: new Int32Array(CLUMP_MAX + sown.length + dead.length), n: 0 }
+    const tile = { tx, tz, ids: new Int32Array(CLUMP_MAX + sown.length + dead.length), n: 0, gver: this.ground ? this.ground.groundVersion : 0 }
     this.tiles.set(key, tile)
     if (sown.length > 0) this._growPlots(tile, sown, false)
     // A labyrinth's siting holds its ground gentle at 4 m; at the carrot's own scale a dead end can read past maxSlopeDeg.
@@ -554,11 +581,12 @@ export class Carrots {
     this.variantAt[id] = variant
     // The shoulder is ROOT_HEIGHT * CROWN_DROP above the crown; the crown goes
     // under by that less the poke, so `poke` metres of orange show.
-    const y = h - ROOT_HEIGHT * CROWN_DROP * scale + poke
+    const g = drawnHeight(this.ground, mx, mz, h)
+    const y = g - ROOT_HEIGHT * CROWN_DROP * scale + poke
     this.instX[id] = mx
     this.instY[id] = y
     this.instZ[id] = mz
-    this.instGround[id] = h
+    this.instGround[id] = g
 
     // Spin about the root, then tip, the two leans summed as a vector so it is
     // one rotation about one horizontal axis.

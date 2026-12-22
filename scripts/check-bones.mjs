@@ -25,6 +25,8 @@ import { GEN_PROP_LODS, PROP_MESH_TIERS, PROP_STEPS, propCull, propReach } from 
 import { LOD_DEG, LOD_HYSTERESIS, distAt, ladderTier } from '../src/v2/render/critters.js'
 import { readShippedLadder } from './lib/gen-prop-node.mjs'
 import { taken } from '../src/v2/taken.js'
+import { LIFT_A, LIFT_B, idsOf, matrixGap, movingGround, raised } from './lib/moving-ground.mjs'
+import { shapes } from './lib/mushroom-shapes.mjs'
 
 let failures = 0
 const check = (ok, label, detail = '') => {
@@ -420,7 +422,7 @@ console.log('\na cave skeleton\'s look')
   let n = 0, mapped = true, bright = 0, least = Infinity, most = -Infinity, drakeOff = 0
   for (const seed of [13, 21]) {
     const plan = planCave({ seed, entries: [{ x: -60, z: 0, dx: 1, dz: 0 }, { x: 60, z: 10, dx: -1, dz: 0 }, { x: 0, z: 120, dx: 0, dz: -1 }] })
-    const room = new CaveRoom(plan, 0, { uniforms: { uTorch: { value: [] }, uTorchInvReach: { value: [] }, uTorchTint: { value: [] } } }, new THREE.Texture(), new THREE.Texture(), new THREE.DataArrayTexture(), { uZenith: { value: 0 } })
+    const room = new CaveRoom(plan, 0, { uniforms: { uTorch: { value: [] }, uTorchInvReach: { value: [] }, uTorchTint: { value: [] } } }, new THREE.Texture(), new THREE.Texture(), new THREE.DataArrayTexture(), { uZenith: { value: 0 } }, shapes())
     const sites = boneSites(plan).filter((s) => !s.drake)
     room.layBones(sites, bank)
     const { meshes } = room.ladders.at(-1)
@@ -452,6 +454,26 @@ console.log('\na cave skeleton\'s look')
   check(n > 0 && mapped, 'it wears the skeleton\'s own texture on every mesh tier', `${n} skeletons`)
   check(n > 0 && bright < 0.01 && least > 0.1 && most < 0.4, 'its tint leans a little to the rock\'s hue and neither pales nor darkens it', `lean ${least.toFixed(2)}..${most.toFixed(2)}, luminance off by ${bright.toFixed(3)}`)
   check(n > 0 && drakeOff < 0.01, 'and a drake asleep on its spot would wear the same, at the torch gain its own shader lacks', `off by ${drakeOff.toFixed(4)}`)
+}
+
+{
+  console.log('\nthe bones lie on the ground the terrain draws, and follow when that is redrawn')
+  const make = (f, ground) => {
+    const b = new Bones(new THREE.Scene(), f, DRY, LAYERS, { seed: 5, bank: shippedBank(), cards: new LitterCards(4096), ground })
+    b.place(0, 0)
+    return b
+  }
+  const flat = flatField(100)
+  const ground = movingGround(() => 100, LIFT_A)
+  const bed = make(flat, ground), onA = make(raised(flat, LIFT_A), null), onB = make(raised(flat, LIFT_B), null)
+  const ids = idsOf(bed)
+  const gapA = matrixGap(THREE, bed.batch, onA.batch, ids)
+  check(ids.some((id) => bed.isSkeleton[bed.variantAt[id]]) && ids.some((id) => !bed.isSkeleton[bed.variantAt[id]]) && gapA < 1e-4, 'grown, every skeleton and skull lies as one on that ground would', `${ids.length} finds, off by ${gapA.toFixed(4)}`)
+  ground.redraw(LIFT_B)
+  bed.update(0, 101.6, 0)
+  const gapB = matrixGap(THREE, bed.batch, onB.batch, ids)
+  check(gapB < 1e-4, 'and again once the ground is redrawn', `off by ${gapB.toFixed(4)}`)
+  bed.dispose(); onA.dispose(); onB.dispose()
 }
 
 console.log(failures ? `\n${failures} bones check(s) FAILED` : '\nall bones checks passed')

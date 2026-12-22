@@ -168,7 +168,7 @@ export class Felled {
     this.markCapacity = marks
     this.variantCount = trees.variantCount
 
-    const treeMaterial = clipMaterial(createPropMaterial(textureArray, { vertexColors: true }), 'floor')
+    const treeMaterial = clipMaterial(createPropMaterial(textureArray, { vertexColors: true, limbTurn: true }), 'floor')
     treeMaterial.alphaTest = 0
     treeMaterial.userData.noDiscard = true
     const stumpMaterial = clipMaterial(createPropMaterial(textureArray, { vertexColors: true }), 'ceil')

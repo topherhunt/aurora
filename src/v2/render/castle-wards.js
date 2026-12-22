@@ -4,11 +4,10 @@ import THREE from '../../three-instance.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { RUNES } from '../castles/wards.js'
 
-// `runesM`: how near her eye must be for a book's runes to be drawn; past it one is under 5 px.
 export const WARD_LOOK = {
   tint: [0.42, 0.78, 1.0], deep: [0.5, 0.22, 1.0],
   gem: 0.085, grab: 0.24, bob: 0.04,
-  book: [0.5, 0.36], runesM: 30, open: 1.4, fail: 0.9, spend: 1.2,
+  book: [0.5, 0.36], open: 1.4, fail: 0.9, spend: 1.2,
 }
 
 const VERT = /* glsl */ `
@@ -20,17 +19,14 @@ void main() {
 `
 // Near opaque, so from her side the room beyond (and from the blocked side the gem) shows only faintly. uFade dissolves it through
 // its own noise; uFlash whitens it.
-const FRAG = /* glsl */ `
-uniform float uTime, uFade, uFlash, uSeed;
-uniform vec3 uTint, uDeep;
-varying vec2 vUv;
+const GLOW = /* glsl */ `
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float noise(vec2 p) {
   vec2 i = floor(p), f = fract(p);
   f = f * f * (3.0 - 2.0 * f);
   return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
 }
-void main() {
+vec4 glow(vec2 vUv, float uSeed, float uFade, float uFlash) {
   vec2 p = vUv * vec2(2.0, 4.0) + uSeed;
   float n = noise(p * 2.0 + vec2(0.0, uTime * 0.5)) * 0.6 + noise(p * 5.0 - vec2(uTime * 0.35, uTime * 0.2)) * 0.4;
   float band = 0.5 + 0.5 * sin(vUv.y * 9.0 + n * 5.0 - uTime * 1.6);
@@ -39,7 +35,53 @@ void main() {
   vec3 c = mix(uDeep, uTint, band) * (0.3 + 0.7 * n) * pulse + uTint * rim * 0.7;
   float keep = smoothstep(uFade - 0.04, uFade + 0.04, n);
   float edge = keep * (1.0 - smoothstep(0.0, 0.08, n - uFade)) * step(0.001, uFade);
-  gl_FragColor = vec4(c * (0.55 + 0.45 * band) + uTint * edge * 2.0 + vec3(uFlash), keep * (0.8 + 0.18 * band));
+  return vec4(c * (0.55 + 0.45 * band) + uTint * edge * 2.0 + vec3(uFlash), keep * (0.8 + 0.18 * band));
+}
+`
+const FRAG = /* glsl */ `
+uniform float uTime, uFade, uFlash, uSeed;
+uniform vec3 uTint, uDeep;
+varying vec2 vUv;
+${GLOW}
+void main() { gl_FragColor = glow(vUv, uSeed, uFade, uFlash); }
+`
+// The books of a set, one instance each: `aBook` is its seed and fade, `aCode` its three runes' cells in the atlas, drawn black across
+// the pages where `vRune` (0..3 along the strip, 0..1 up it) lies on them, until the book is half gone.
+const BOOK_VERT = /* glsl */ `
+attribute vec2 aRune;
+attribute vec2 aBook;
+attribute vec3 aCode;
+varying vec2 vUv;
+varying vec2 vRune;
+varying vec2 vBook;
+varying vec3 vCode;
+void main() {
+  vUv = uv;
+  vRune = aRune;
+  vBook = aBook;
+  vCode = aCode;
+  gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0);
+}
+`
+const BOOK_FRAG = /* glsl */ `
+uniform float uTime;
+uniform vec3 uTint, uDeep;
+uniform sampler2D uRunes;
+varying vec2 vUv;
+varying vec2 vRune;
+varying vec2 vBook;
+varying vec3 vCode;
+${GLOW}
+void main() {
+  vec4 g = glow(vUv, vBook.x, vBook.y, 0.0);
+  vec2 r = clamp(vRune, vec2(0.0), vec2(2.9999, 1.0));
+  float cell = r.x < 1.0 ? vCode.x : r.x < 2.0 ? vCode.y : vCode.z;
+  // The gradients of the unbroken strip: the cell's jump between runes would pick the smallest mip along each seam.
+  vec2 scale = vec2(${(1 / RUNES.length).toFixed(6)}, 1.0);
+  float ink = textureGrad(uRunes, vec2(floor(cell + 0.5) + fract(r.x), r.y) * scale, dFdx(vRune) * scale, dFdy(vRune) * scale).a;
+  ink *= step(vBook.y, 0.5) * step(0.0, vRune.x) * step(vRune.x, 3.0) * step(0.0, vRune.y) * step(vRune.y, 1.0);
+  float a = 1.0 - (1.0 - g.a) * (1.0 - ink);
+  gl_FragColor = vec4(g.rgb * g.a * (1.0 - ink) / max(a, 1e-4), a);
 }
 `
 
@@ -61,21 +103,24 @@ function haloTexture() {
   return new THREE.CanvasTexture(c)
 }
 
-/** Three rune cells of the atlas side by side, `w` wide, centred. */
-function runeStrip(code, w) {
-  const h = w / 3, pos = [], uv = [], idx = []
-  code.forEach((r, i) => {
-    const x0 = -w / 2 + i * h, u0 = r / RUNES.length, u1 = (r + 1) / RUNES.length
-    pos.push(x0, -h / 2, 0, x0 + h, -h / 2, 0, x0 + h, h / 2, 0, x0, h / 2, 0)
-    uv.push(u0, 0, u1, 0, u1, 1, u0, 1)
-    idx.push(i * 4, i * 4 + 1, i * 4 + 2, i * 4 + 2, i * 4 + 3, i * 4)
-  })
-  const geo = new THREE.BufferGeometry()
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
-  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2))
-  geo.setIndex(idx)
-  return geo
+/** A book's two pages, tilted up toward her, with each vertex's place on the rune strip centred across them. */
+function bookGeometry() {
+  const [W, D] = WARD_LOOK.book, w = W * 0.92
+  const g = mergeGeometries([-1, 1].map((s) => new THREE.PlaneGeometry(W / 2, D).translate(s * W / 4, 0, 0).rotateY(-s * 0.22)))
+  const p = g.getAttribute('position'), rune = new Float32Array(p.count * 2)
+  for (let i = 0; i < p.count; i++) rune.set([(p.getX(i) / w + 0.5) * 3, (p.getY(i) / w) * 3 + 0.5], i * 2)
+  g.setAttribute('aRune', new THREE.BufferAttribute(rune, 2))
+  return g.rotateX(-0.5)
 }
+
+/** A clear texel, for the runes until the far cards they are cut from are baked. */
+function noRunes() {
+  const t = new THREE.DataTexture(new Uint8Array(4), 1, 1)
+  t.needsUpdate = true
+  return t
+}
+
+const _m = new THREE.Matrix4()
 
 const BURST = 90
 
@@ -85,7 +130,6 @@ export class WardSet {
     this.group = new THREE.Group()
     this.group.name = 'qa-castle-wards'
     this.halo = haloTexture()
-    this.runeMat = new THREE.MeshBasicMaterial({ map: runes, visible: runes !== null, color: 0x000000, transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true, toneMapped: false })
     this.gemGeo = new THREE.OctahedronGeometry(WARD_LOOK.gem, 0).scale(1, 1.7, 1)
     this.gemMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(...WARD_LOOK.tint).multiplyScalar(1.6), toneMapped: false })
     this.haloMat = new THREE.SpriteMaterial({ map: this.halo, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, color: new THREE.Color(...WARD_LOOK.tint) })
@@ -107,23 +151,27 @@ export class WardSet {
       return { g, sheet, gem, mat, at: w.gem.slice(), nx: w.nx, nz: w.nz, shut, fade: shut ? 0 : 1, opening: false, flash: 0 }
     })
     this.books = P.books.map((b, j) => {
-      const g = new THREE.Group(), mat = glowMaterial(j * 0.53 + 2.1, THREE.NormalBlending), [W, D] = WARD_LOOK.book
-      const tilt = new THREE.Group()
-      tilt.add(new THREE.Mesh(mergeGeometries([-1, 1].map((s) => new THREE.PlaneGeometry(W / 2, D).translate(s * W / 4, 0, 0).rotateY(-s * 0.22))), mat))
-      const strip = new THREE.Mesh(runeStrip(b.code, W * 0.92), this.runeMat)
-      strip.position.z = 0.035
-      strip.renderOrder = 1
-      strip.name = 'qa-book-runes'
-      tilt.add(strip)
-      tilt.rotation.x = -0.5
-      g.add(tilt)
-      g.position.set(...b.at)
-      g.name = 'qa-runebook'
-      this.group.add(g)
       const live = !(spent & (1 << j))
-      g.visible = live && b.roof === roof
-      return { g, mat, strip, at: b.at.slice(), code: b.code.slice(), live, fade: live ? 0 : 1, going: false }
+      return { shown: live && b.roof === roof, at: b.at.slice(), code: b.code.slice(), live, fade: live ? 0 : 1, going: false }
     })
+    this.blank = noRunes()
+    this.bookMat = new THREE.ShaderMaterial({
+      vertexShader: BOOK_VERT, fragmentShader: BOOK_FRAG,
+      uniforms: { uTime: { value: 0 }, uTint: { value: new THREE.Color(...WARD_LOOK.tint) }, uDeep: { value: new THREE.Color(...WARD_LOOK.deep) }, uRunes: { value: runes ?? this.blank } },
+      transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true, toneMapped: false,
+    })
+    const n = Math.max(1, this.books.length), geo = bookGeometry()
+    this.bookAt = new THREE.InstancedBufferAttribute(new Float32Array(n * 2), 2)
+    this.bookCode = new THREE.InstancedBufferAttribute(new Float32Array(n * 3), 3)
+    geo.setAttribute('aBook', this.bookAt)
+    geo.setAttribute('aCode', this.bookCode)
+    this.bookMesh = new THREE.InstancedMesh(geo, this.bookMat, n)
+    this.bookMesh.name = 'qa-runebooks'
+    this.bookMesh.count = 0
+    this.bookMesh.visible = false
+    // They bob and turn, and the few there are lie across the castle.
+    this.bookMesh.frustumCulled = false
+    this.group.add(this.bookMesh)
     const bp = new Float32Array(BURST * 3)
     this.burstGeo = new THREE.BufferGeometry()
     this.burstGeo.setAttribute('position', new THREE.BufferAttribute(bp, 3))
@@ -137,13 +185,13 @@ export class WardSet {
 
   /** The rune atlas, for a set built before the far cards were baked: without it the pages are blank rather than black. */
   setRunes(runes) {
-    this.runeMat.map = runes
-    this.runeMat.visible = true
-    this.runeMat.needsUpdate = true
+    this.bookMat.uniforms.uRunes.value = runes
   }
 
-  /** Each frame: `t` seconds, `dt` the step, `eye` her eye in the set's frame (books turn to face it). */
-  update(t, dt, eye) {
+  get hasRunes() { return this.bookMat.uniforms.uRunes.value !== this.blank }
+
+  /** Each frame: `t` seconds, `dt` the step, `eye` her eye in the set's frame (books turn to face it), `reach` how far from it a book is drawn. */
+  update(t, dt, eye, reach = Infinity) {
     for (const w of this.wards) {
       if (!w.g.visible) continue
       w.mat.uniforms.uTime.value = t % 512
@@ -158,18 +206,26 @@ export class WardSet {
       w.gem.position.y = w.at[1] + Math.sin(t * 1.7) * WARD_LOOK.bob
       w.gem.rotation.y = t * 0.9
     }
+    let n = 0
     this.books.forEach((b, j) => {
-      if (!b.g.visible) return
-      b.mat.uniforms.uTime.value = t % 512
+      if (!b.shown) return
       if (b.going) {
         b.fade = Math.min(1, b.fade + dt / WARD_LOOK.spend)
-        if (b.fade >= 1) b.g.visible = false
+        if (b.fade >= 1) { b.shown = false; return }
       }
-      b.mat.uniforms.uFade.value = b.fade
-      b.g.position.y = b.at[1] + Math.sin(t * 1.3 + j) * WARD_LOOK.bob
-      if (eye) b.g.rotation.y = Math.atan2(eye.x - b.at[0], eye.z - b.at[2])
-      b.strip.visible = b.fade < 0.5 && (!eye || Math.hypot(eye.x - b.at[0], eye.y - b.at[1], eye.z - b.at[2]) < WARD_LOOK.runesM)
+      const [x, y, z] = b.at
+      if (eye && Math.hypot(eye.x - x, eye.y - y, eye.z - z) > reach) return
+      this.bookMesh.setMatrixAt(n, _m.makeRotationY(eye ? Math.atan2(eye.x - x, eye.z - z) : 0).setPosition(x, y + Math.sin(t * 1.3 + j) * WARD_LOOK.bob, z))
+      this.bookAt.setXY(n, j * 0.53 + 2.1, b.fade)
+      this.bookCode.setXYZ(n, ...b.code)
+      n++
     })
+    this.bookMesh.count = n
+    this.bookMesh.visible = n > 0
+    if (n > 0) {
+      this.bookMat.uniforms.uTime.value = t % 512
+      for (const a of [this.bookMesh.instanceMatrix, this.bookAt, this.bookCode]) a.needsUpdate = true
+    }
     if (this.burst !== null) {
       const B = this.burst, p = this.burstGeo.getAttribute('position')
       B.age += dt
@@ -244,7 +300,8 @@ export class WardSet {
 
   dispose() {
     for (const w of this.wards) { w.sheet.geometry.dispose(); w.mat.dispose() }
-    for (const b of this.books) { b.mat.dispose(); b.g.traverse((o) => { if (o.geometry) o.geometry.dispose() }) }
-    for (const x of [this.gemGeo, this.gemMat, this.haloMat, this.runeMat, this.halo, this.burstGeo, this.burstMat]) x.dispose()
+    this.bookMesh.geometry.dispose()
+    this.bookMesh.dispose()
+    for (const x of [this.gemGeo, this.gemMat, this.haloMat, this.bookMat, this.blank, this.halo, this.burstGeo, this.burstMat]) x.dispose()
   }
 }

@@ -860,7 +860,7 @@ export class Roosts {
     return false
   }
 
-  /** Appends `{ x, y, z, scale }` for every nest fern in [x0, x1) x [z0, z1), off a non-resident roost's own layout. */
+  /** Appends `{ x, y, z, scale, lift }`, `lift` its height over the field, for every nest fern in [x0, x1) x [z0, z1), off a non-resident roost's own layout. */
   fernsIn(x0, z0, x1, z1, out) {
     const r = NEST_FERNS.out
     for (let k = 0; k < this.spots.length; k++) {
@@ -875,7 +875,7 @@ export class Roosts {
       }
       for (const f of spots) {
         const x = site.x + f.u, z = site.z + f.v
-        if (x >= x0 && x < x1 && z >= z0 && z < z1) out.push({ x, y: site.y + f.y, z, scale: f.scale })
+        if (x >= x0 && x < x1 && z >= z0 && z < z1) out.push({ x, y: site.y + f.y, z, scale: f.scale, lift: site.y + f.y - this.field.heightAt(x, z) })
       }
     }
     return out

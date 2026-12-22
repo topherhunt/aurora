@@ -13,31 +13,13 @@ import { LAYER } from '../textures.js'
 // 28 cm tall:
 //
 //   LOD0   the mesh at radial 16. 248 to 266 triangles.
-//   LOD1   the same mesh at radial 6, no gill blades. 138 to 156 triangles.
-//   LOD2   the shared card quad, spun toward the eye, 2 triangles.
+//   LOD1   the shared card quad, spun toward the eye, 2 triangles.
 //   gone   under 2 px, which for a 13 cm mushroom is 60 m.
 //
-// TWO MESH TIERS AND ONE CARD IS THE WHOLE ARGUMENT ABOUT SIZE. §5's bush class
-// hands out 84 / 56 / 28 and puts the card at 26 m, and every one of those
-// numbers is wrong for this prop in the same direction: 26 m is where a 13 cm
-// mushroom is 3 px tall. gen-mushroom.html prints both figures live (its
-// parallax and LOD panels) and they are what the bands below are set from -- the
-// card comes in at a few metres, not at 26, and the whole prop is culled before
-// a fern's card would have started.
-//
-// The second mesh tier is affordable only because of what the cap's texture is:
-// it used to be a POLAR chart, which a coarse cap sliced into wedges (see capUV
-// in props/mushroom.js), so dropping columns cost silhouette AND texture and
-// there was nothing worth dropping to. The cap wears a planar decal now. Column
-// count is purely a silhouette question, so the near tier can afford 16 and the
-// far one can fall to 6.
-//
-// AND NOTHING BETWEEN THE COARSE MESH AND THE CARD. A tree and a fern each
-// card to a CROSSED PAIR of planes before they card to one, because a crown is
-// metres deep and a single flat plane through it shows its own parallax error
-// while the prop is still large on screen. A mushroom has no such window: the
-// coarse mesh runs to twice the first rung (mushrooms.js) and the spun card
-// follows it.
+// ONE MESH TIER AND ONE CARD. §5's bush class puts the card at 26 m, where a
+// 13 cm mushroom is 3 px tall; gen-mushroom.html prints both figures live. A
+// coarser mesh would save triangles and cost a draw call, and a crossed pair of
+// cards would answer a parallax error a mushroom is too small to show.
 //
 // ONE CARD PER SPECIES, which is also one card per variant -- see
 // mushroomVariants. The long version is on LAYER.IMPOSTOR_MUSHROOM_AGARIC in
@@ -134,16 +116,13 @@ export const MUSHROOM_NAMES = Object.keys(MUSHROOM_SPECIES)
 // read from, the mesh the world draws and the mushroom the impostor is
 // photographed from are one set of numbers rather than three that have to agree.
 //
-// WHAT DECIDES THAT is not the generator but the ARENA. The bank ships on
-// render/prop-arena.js, one InstancedMesh per (tier, variant), so the layer
-// costs `tiers x variants` draw calls: five species over three tiers is fifteen,
-// which is the forest's sixteen. A six-shape by three-size cross product over
-// the same five species is ninety variants and two hundred and seventy draw
-// calls, for a prop that is 13 cm tall.
+// The five are drawn as ONE mesh (mushroom-shapes.js): their triangles match, so
+// a species is a row of a vertex table and not a draw call. That holds only while
+// they share the mesh parameters in MUSHROOM_DEFAULTS (radial, rings, blades).
 //
 // WHAT PAYS FOR THE VARIETY INSTEAD is the instance matrix, which is free: the
-// scatter rolls a yaw, a lean and a scale of 0.82 to 1.18 on every mushroom it
-// places (SIZE_JITTER in render/mushrooms.js), and a clump is 1 to 5 members
+// scatter rolls a yaw, a lean and a scale on every mushroom it places
+// (SIZE_JITTER in render/mushrooms.js), and a clump is 1 to 5 members
 // each rolled separately. What that cannot buy is a change of PROPORTION -- a
 // shorter stalk under a wider cap -- because a matrix scales the whole prop at
 // once. That is the real loss, and it is the one the forest and the fern beds
@@ -153,21 +132,8 @@ export const MUSHROOM_NAMES = Object.keys(MUSHROOM_SPECIES)
 // where the question "which proportions are worth baking" is asked, and the
 // answer being the middle cell does not make the question go away.
 
-// Columns around the cap, one entry per MESH tier, finest first. The coarse tier
-// also drops gill blades (mushroomParams); everything else is identical -- same
-// species, same variant, same seed -- so it is the same mushroom with a blockier
-// rim rather than a different prop.
-//
-// 16 then 6, and the drop is that steep because of what each tier is looked at
-// from. At the near tier the rim is a curve a few metres from the eye and 16
-// columns is where it stops reading as a polygon; by the far tier the whole
-// mushroom is around 23 px tall and a 6-gon rim is under half a pixel of chord
-// error. `stemRadial`, `stemRings` and `underRings` are NOT tiered with it, so
-// BOTH tiers carry the 9 x 4 stem and 3-ring underside LOD0 was set for. That is
-// a knowingly unpaid bill on the far tier -- it is most of why the coarse mesh
-// is 138 to 156 triangles rather than under half of 248 to 266 -- and it stands
-// until there is a reason to believe the second mesh tier earns its slot at all.
-export const MUSHROOM_MESH_RADIAL = [16, 6]
+// Columns around the cap, one entry per MESH tier: there is one, because every tier is a draw call and the triangles a coarser one saves are not what a frame is short of. Read by /gen-mushroom and the gate too.
+export const MUSHROOM_MESH_RADIAL = [16]
 
 // The distance ladder is the animals' arc rule over each variant's `span`, which
 // buildMushroomBank measures as max(height, spread); mushrooms.js owns it.
@@ -198,10 +164,7 @@ export function mushroomVariants() {
 /**
  * The full parameter set for one variant, ready for buildMushroom.
  *
- * `tier` indexes MUSHROOM_MESH_RADIAL. The tiers differ only in cap columns and
- * in the coarse tier dropping gill blades, which are under the cap and sub-pixel
- * at its range -- same species, same variant, same seed -- so the coarse mesh
- * cannot drift into being a different mushroom.
+ * `tier` indexes MUSHROOM_MESH_RADIAL.
  */
 export function mushroomParams(v, seed, tier = 0) {
   const radial = MUSHROOM_MESH_RADIAL[tier]
@@ -216,7 +179,6 @@ export function mushroomParams(v, seed, tier = 0) {
     stemCurve: v.stemCurve,
     lobes: v.lobes,
     radial,
-    ...(tier > 0 ? { gillBlades: 0 } : null),
     seed,
   }
 }
@@ -244,6 +206,11 @@ function cardFrame(species, seed) {
   return { geo, frame: { width: u.spread, height: u.height } }
 }
 
+/** The five species' meshes wearing the cave's cap sheet, by variant id: the same presets on seeds of their own. */
+export function caveMushroomGeometries() {
+  return mushroomVariants().map((v, i) => buildMushroom({ ...mushroomParams(v, 0xca7e + i * 101), capLayer: LAYER.MUSHROOM_CAP_CAVE }))
+}
+
 /**
  * Bake the whole bank in the shared batch's attribute layout.
  *
@@ -256,9 +223,8 @@ function cardFrame(species, seed) {
  * measured height, so a mesh and the card that replaces it are the same size at
  * the instant they swap.
  *
- * The arena TAKES the geometries -- render/prop-arena.js hands each one to an
- * InstancedMesh, which draws the very object it was given -- so the caller must
- * NOT dispose them.
+ * mushroom-shapes.js reads the geometries into the table the world's one mesh
+ * draws from, and hands.js frames and photographs them.
  *
  * The cards have no pixels behind them: the bake needs a live renderer and this
  * runs in a constructor and in node -- see bakeMushroomImpostors. Until it runs
@@ -292,8 +258,7 @@ export function buildMushroomBank({ seed = 1 } = {}) {
 
   variants.forEach((v, i) => {
     // A seed of its own per species, so five mushrooms built from five presets
-    // do not all roll the same rim. Both mesh tiers off the SAME seed, so the
-    // coarse one is the fine one with fewer columns rather than a second roll.
+    // do not all roll the same rim.
     const mesh = buildMushroom(mushroomParams(v, seed + i * 101, 0))
     meshes[0].push(mesh)
     for (let t = 1; t < MUSHROOM_MESH_RADIAL.length; t++) {

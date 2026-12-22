@@ -5,7 +5,7 @@
 // What can go wrong without throwing: a billboard that went back to the per-eye `cameraPosition` (double vision in a headset, invisible on a monitor); a host that never sets the head and gets a card turned toward the origin; a flame shader that lost its discard or its highp noise clock (a flame that steps after an hour of play, only on a phone GPU); a flame a held stick or her body is not found in, or a lamp's out by day or a disposed room's that still is.
 
 import THREE from '../src/three-instance.js'
-import { Flames, CAMPFIRE, TORCH, FLAME_ASPECT, FLAME_DRAWS, flamesNear } from '../src/v2/render/fire.js'
+import { FlamePool, Flames, CAMPFIRE, TORCH, FLAME_ASPECT, FLAME_DRAWS, flamesNear } from '../src/v2/render/fire.js'
 import { TriFlames } from '../src/v2/render/fire-tris.js'
 import { billboardVertex } from '../src/v2/render/critters.js'
 import { LitterCards } from '../src/v2/render/litter-cards.js'
@@ -99,6 +99,34 @@ console.log('where the flames burn')
   check(at(100, 1.1) === 0, 'a flame out of the scene burns nothing')
   camp.dispose()
   check(at(0.3, 0.5) === 0 && !FLAME_DRAWS.has(camp), 'a disposed flame burns nothing')
+}
+
+console.log('one draw for them all')
+{
+  for (const d of [...FLAME_DRAWS]) d.dispose()
+  const scene = new THREE.Scene(), pool = new FlamePool(scene), eye = new THREE.PerspectiveCamera()
+  const camp = new Flames(2, CAMPFIRE), wall = new Flames(3, TORCH), loose = new Flames(1, TORCH)
+  camp.place(1, 7, 0, 0, { height: CAMPFIRE.height, radius: CAMPFIRE.radius, phase: 0.5 })
+  wall.place(0, 1, 2, 3, { height: TORCH.height, radius: TORCH.radius, phase: 1, group: 2 })
+  scene.add(camp.group, wall.group)
+  camp.update(1, [0.9, 1, 1]); wall.update(1, [1, 1, 0.6]); loose.update(1, [1, 1, 1])
+  pool.gather(1)
+  const g = pool.glowWidth, near = (a, b) => Math.abs(a - b) < 1e-6
+  check(pool.mesh.visible && pool.mesh.count === 3 && scene.children.includes(pool.mesh), 'the pool draws every flame in the scene and none out of it', String(pool.mesh.count))
+  check([camp, wall].every((f) => f.mesh.visible && !f.mesh.layers.test(eye.layers)) && pool.mesh.layers.test(eye.layers), 'no owner draws its flames beside the pool')
+  check(near(g.getX(1), 0.9) && near(g.getX(2), 0.6) && near(g.getY(1), CAMPFIRE.width) && near(g.getY(2), TORCH.width) && pool.mesh.instanceMatrix.array[2 * 16 + 14] === 3 && pool.flame.getX(2) === 1, "each keeps its owner's place, phase, glow and width")
+  check(flamesNear(7, 0, 0.5, 0.5, 0, []).length === 1, 'a pooled flame still burns')
+  wall.group.visible = false
+  pool.gather(1)
+  check(pool.mesh.count === 2, "a hidden owner's flames leave the pool")
+  camp.group.removeFromParent()
+  pool.gather(1)
+  check(pool.mesh.count === 0 && !pool.mesh.visible, 'a pool with none is hidden')
+  scene.add(new Flames(1, { ...TORCH, gain: TORCH.gain + 1 }).group)
+  for (const d of FLAME_DRAWS) { d.place(0, 0, 0, 0, { height: 1, radius: 1 }); d.update(1, [1, 1, 1]) }
+  let threw = false
+  try { pool.gather(1) } catch { threw = true }
+  check(threw, "a look the pool cannot carry throws")
 }
 
 if (failures) { console.log(`\n${failures} FAILED`); process.exit(1) }

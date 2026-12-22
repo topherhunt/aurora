@@ -1,4 +1,4 @@
-// Builds one castle off the main thread (design/44-castles.md, Tiers): its layout, the full and mid-distance exteriors with the court,
+// Builds one castle off the main thread (design/44-castles.md, Tiers): its layout, the full and mid-distance exteriors with the court and the summit rope,
 // the interior and dungeon as one mesh, the dungeon's water and door, its collision and portals, and its props' flames. Replies
 // { id, seed, full, low, interior, water (or null), door, solids, flames: { exterior, interior }, plan (plan.js) }, or
 // { id, seed, error }.
@@ -11,6 +11,7 @@ import { dungeonGeometry } from './dungeon-mesh.js'
 import { castleSolids } from './solids.js'
 import { courtGlow } from './glow.js'
 import { castlePlan } from './plan.js'
+import { ropeArrays, withRope } from './rope.js'
 
 /** Meshes as one, its groups per material slot spanning every one of them. */
 function mergeMeshes(list) {
@@ -43,7 +44,8 @@ self.onmessage = (ev) => {
     const lay = castleLayout(seed)
     if (!lay.stats.ok) throw new Error(`castle worker: seed ${seed} has no good layout`)
     const solids = castleSolids(lay), glow = courtGlow(lay, solids)
-    const court = courtGeometry(lay, glow), full = mergeMeshes([exteriorGeometry(lay, { glow }), court]), low = mergeMeshes([exteriorGeometry(lay, { full: false, glow }), court])
+    const court = courtGeometry(lay, glow), rope = ropeArrays(solids.portals.rope)
+    const outside = (opts) => withRope(mergeMeshes([exteriorGeometry(lay, { ...opts, glow }), court]), rope), full = outside({}), low = outside({ full: false })
     const dungeon = dungeonGeometry(lay)
     const interior = mergeMeshes([dungeon.geometry, ...interiorGeometries(lay).map((s) => s.geometry)]), { door, water } = dungeon
     const warp = interiorWarp(lay), inner = [...roomProps(lay), ...dungeonProps(lay)].map((o) => warpedProp(warp, o))

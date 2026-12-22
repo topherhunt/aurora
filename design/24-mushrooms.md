@@ -44,7 +44,7 @@ The cost is named rather than hidden: sheet cells bleed into each other in the l
 
 A planar projection has neither, and not by being finer -- by being AFFINE. `u` and `v` come out linear in the cap's local x and z; a triangle's x and z are already linear in its barycentrics; so the hardware's linear interpolation is EXACT and the texture stops caring how many triangles the cap has. It also collapses the apex fan to a single point in UV instead of `cols + 1` different ones, which is the same statement read the other way round. Inset on all four sides like any other cell -- the disc has no wrap to protect, and the rim touches the cell edge at four points without it.
 
-This is also why `radial` went from 9 to 16 on the near tier: under the old polar chart a coarse cap SLICED its own texture, so column count was a texture setting as well as a silhouette one.
+So `radial` (16) is a silhouette setting only.
 
 ### The cap must not be impaled on its own stalk
 
@@ -54,9 +54,9 @@ The fix is to raise the cap until its surface meets the stalk AT THE STALK'S RAD
 
 **"The stalk's radius" is its INSCRIBED radius, not `stalkR`.** A stem drawn with `stemRadial` columns is a prism, and the middle of a prism's flat face is only `stalkR * cos(pi / stemCols)` from the axis -- 90% of the circumradius at the default 7 columns, and half of it at the floor of 3. Align to the circumradius instead and every flat face pokes a corner up through the cap, which is the exact bug this block exists to remove. Aligning to the inscribed radius leaves the opposite error, a sub-millimetre slit at each vertex, and a slit you cannot see beats a spike you can. Sampled around theta rather than solved, because `wavy` and `umbo` both perturb the height and neither inverts. Clamped at zero, so nothing whose cap already sheds water moves at all.
 
-### Triangle count and the tiers
+### Triangle count
 
-LOD knobs are re-generations rather than decimations -- the same argument §5 makes for the bush class. Triangles are exactly:
+Triangles are exactly:
 
 ```
 cluster x ( radial     x (2*capRings - 1)      <- cap top
@@ -68,7 +68,7 @@ cluster x ( radial     x (2*capRings - 1)      <- cap top
 
 The cap top is the odd one out because its innermost ring collapses to a point, so half of that row's quads are degenerate and never emitted. The underside does the same, but only on a STEMLESS mushroom: given a stalk its inner edge is trimmed to the stalk's radius and never reaches the axis, so subtract another `radial` from the underside row when `stemHeight` is 0.
 
-**`underside` is off by default, and that is a DEFAULT rather than a tier setting.** A forest-floor mushroom is a thing you look down on, so its gills are a third of its triangles spent on the one face nobody sees. Turn it on for anything you can walk under. What "off" leaves behind is a cap that is a single sheet, and since the prop material is `DoubleSide` and re-flips the normal (`src/material.js`), that sheet's far side is lit by the cap's own UPWARD normal -- so from below the cap reads as lit rather than shadowed. That is the trade, and it is fine right up until you are standing under it.
+**`underside` is off by default.** A forest-floor mushroom is a thing you look down on, so its gills are a third of its triangles spent on the one face nobody sees. Turn it on for anything you can walk under. What "off" leaves behind is a cap that is a single sheet, and since the prop material is `DoubleSide` and re-flips the normal (`src/material.js`), that sheet's far side is lit by the cap's own UPWARD normal -- so from below the cap reads as lit rather than shadowed. That is the trade, and it is fine right up until you are standing under it.
 
 ### 4. A clump is one geometry
 
@@ -78,7 +78,7 @@ Mushrooms come in troops. One mushroom alone reads as a placed object; six of st
 
 ## The scatter
 
-Fourth sibling of `render/trees.js`, `render/ferns.js` and `render/rocks.js`, reusing their machine wholesale: one `PropArena` -- a group of fifteen `InstancedMesh`es, one per (tier, species) -- one material, a variant bank, a tier ladder, a tiled camera-following scatter, graded thinning by per-candidate rank, rank-based incremental regrow, and the rim dissolve. `trees.js`'s header argues all of that.
+Fourth sibling of `render/trees.js`, `render/ferns.js` and `render/rocks.js`, reusing their machine wholesale: one `PropArena`, a view over the single `InstancedMesh` below, one material, a variant bank, a tier ladder, a tiled camera-following scatter, graded thinning by per-candidate rank, rank-based incremental regrow, and the rim dissolve. `trees.js`'s header argues all of that.
 
 Two things are genuinely different, and both come from the same fact: **a mushroom is not scattered over ground, it is scattered over OTHER PROPS.**
 
@@ -119,15 +119,23 @@ Every member takes its height from the field itself, not from the anchor: the y 
 
 | Tier | What | Band |
 |---|---|---|
-| 0 | mesh at radial 16, 60-66 tris | to 2 x `distAt(span, LOD_DEG)` |
-| 1 | mesh at radial 6, 30-36 tris | to 8 x, the animals' last mesh rung |
-| 2 | the shared litter card: a spun quad, 2 tris | the card rung out to `propCull(span)` |
+| 0 | the shared mesh, 266 tris | to 8 x `distAt(span, LOD_DEG)`, the animals' last mesh rung |
+| 1 | the shared litter card: a spun quad, 2 tris | the card rung out to `propCull(span)` |
 
-**The bands are view-arc rungs over the prop's own span, not metres or pixels.** A span is `max(height, spread)`; a rung swaps when the span subtends the same angle (`LOD_DEG`, `MUSHROOM_STEPS` = 2, 8, 16, hysteresis `LOD_HYSTERESIS`, as the animals do in `critters.js`), so a 8 cm cap and a cave mushroom a metre tall swap at the same apparent size. The two mesh tiers share the animals' four mesh rungs, so a mesh holds until the cap subtends `LOD_DEG / 8` (a 30 cm parasol: mesh to 3 m, coarse mesh to 12 m, card to 23 m), the deer's own rule. The far end is `propCull(span)`.
+**The bands are view-arc rungs over the prop's own span, not metres or pixels.** A span is `max(height, spread)`; a rung swaps when the span subtends the same angle (`LOD_DEG`, `MUSHROOM_STEPS` = 8, 16, hysteresis `LOD_HYSTERESIS`, as the animals do in `critters.js`), so a 8 cm cap and a cave mushroom a metre tall swap at the same apparent size. The mesh holds until the cap subtends `LOD_DEG / 8` (a 30 cm parasol: mesh to 12 m, card to 23 m), the deer's own rule. There is no coarse mesh: it would save triangles and cost a draw, and draws are the scarcer of the two. The far end is `propCull(span)`.
 
-There is no crossed-planes tier between the coarse mesh and the card, which is where a tree and a fern both have one: a mushroom's mesh holds out to where the whole prop is a few pixels, past the size at which a second plane's silhouette is legible.
+There is no crossed-planes tier between the mesh and the card, which is where a tree and a fern both have one: a mushroom's mesh holds out to where the whole prop is a few pixels, past the size at which a second plane's silhouette is legible.
 
 **The card is not a mushroom geometry.** The bank returns only per-variant extents (`cards`); the picture is a flat-albedo bake of the species, copied from its atlas layer into a slot of the pool in `render/litter-cards.js`, whose one InstancedMesh draws every far litter card (deadwood, bones, mushrooms). The card is lit by that pool's Lambert, and the old rule that kept the triangle's parallax error under §5's budget no longer applies.
+
+### One mesh, ten shapes
+
+Every mushroom near enough to be a mesh is one row of one `InstancedMesh`. The five species are built with the same columns, rings and blades, so their index lists are the same and only what each vertex does differs. `src/props/mushroom-shapes.js` keeps that in a float texture, three texels per vertex (position, normal, uv, atlas layer, whether it is the cap) and one row per species: rows 0-4 the forest's, 5-9 the same five wearing the cave's cap sheet. The vertex shader reads its own vertex (`aVert`) in its instance's row, so a species keeps its exact shape, sheets and colouring, and yaw, lean, size and tint stay per instance. A species without a ring puts those vertices on its first one: 18 triangles of no area. A species that changes a shared mesh parameter throws at boot.
+
+`src/v2/render/mushroom-pool.js` owns the forest's mesh. The scatter's near mushrooms, the ones held, carried or lying, and the pots of the house she is in are all rows of it. Two cases draw elsewhere:
+
+- **In a cave** the mushrooms are one `InstancedMesh` of the cave's (`CaveRoom.mush`), which has the cave's lighting, and one mesh of cards. What is held goes in after the cave's own rows (`drawHeld`), with none of the rock's baked glow or daylight, so like her hands it is black until a torch reaches it. The forest's pool draws nothing there.
+- **While the menu or a drop dial is open** her hands draw over it in a pass of their own, so the mushrooms in them move to a small mesh of the same shapes beside them: one more draw, only then.
 
 ### Pool sizing
 

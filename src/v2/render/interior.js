@@ -204,11 +204,11 @@ function rgb(h, s, l) {
 const tone = (t, dl = 0, ds = 0) => rgb(t.h, t.s + ds, t.l + dl)
 
 /**
- * The meshes for `room`, set at (ox, oy, oz), lit too by the torches in `uTorch` (lighting.uniforms'); its potted mushrooms are drawn from `mushrooms`, the island's own bank and material. `update(t, dayness, eye)` flickers the candles (their LODs measured from `eye`) and brings the windows up with the day.
+ * The meshes for `room`, set at (ox, oy, oz), lit too by the torches in `uTorch` (lighting.uniforms'); its potted mushrooms are drawn in the pool of `mushrooms`, the island's own. `update(t, dayness, eye)` flickers the candles (their LODs measured from `eye`) and brings the windows up with the day.
  */
 export class InteriorView {
   constructor(room, tex, ox, oy, oz, mushrooms, uTorch) {
-    if (!mushrooms?.bank || !mushrooms.material) throw new Error('InteriorView: needs the island\'s mushrooms for the pots')
+    if (!mushrooms?.pool) throw new Error('InteriorView: needs the island\'s mushrooms for the pots')
     this.room = room
     this.group = new THREE.Group()
     this.group.position.set(ox, oy, oz)
@@ -250,8 +250,7 @@ export class InteriorView {
     }
     this.uTime = { value: 0 }
     for (const w of out.water) this.group.add(buildWater(room, w, tops, this.uniforms, this.uTime))
-    this.shroomMeshes = buildShrooms(out.shrooms, mushrooms)
-    for (const mesh of this.shroomMeshes) this.group.add(mesh)
+    this.shrooms = standShrooms(out.shrooms, mushrooms, this.group.position)
     this.flames = buildFlames(room.candles, ox, oy, oz)
     this.group.add(this.flames.group)
   }
@@ -273,11 +272,10 @@ export class InteriorView {
 
   dispose() {
     this.group.removeFromParent()
-    // The mushrooms' material is the island's; only their instance geometry is ours.
-    const shared = new Set(this.shroomMeshes.map((m) => m.material))
+    this.shrooms.dispose()
     this.group.traverse((o) => {
       o.geometry?.dispose()
-      if (o.material && !shared.has(o.material)) o.material.dispose()
+      o.material?.dispose()
     })
     this.flames.dispose()
   }
@@ -303,38 +301,19 @@ function buildWater(room, w, tops, uniforms, uTime) {
   return mesh
 }
 
-/** One InstancedMesh per mushroom variant in the pots, on the bank's finest tier; `aPropFade` 1 is the material's never-faded. */
-function buildShrooms(list, { bank, material }) {
-  const byV = new Map()
-  for (const s of list) {
-    const v = Math.min(bank.variants.length - 1, Math.floor(s.v * bank.variants.length))
-    if (!byV.has(v)) byV.set(v, [])
-    byV.get(v).push(s)
-  }
-  const meshes = []
-  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), qt = new THREE.Quaternion(), ax = new THREE.Vector3(), sc = new THREE.Vector3(), pos = new THREE.Vector3()
-  for (const [v, all] of byV) {
-    const src = bank.tiers[0].geometries[v], geo = new THREE.BufferGeometry()
-    for (const [name, attr] of Object.entries(src.attributes)) geo.setAttribute(name, attr)
-    geo.setIndex(src.index)
-    geo.setAttribute('aPropFade', new THREE.InstancedBufferAttribute(new Float32Array(all.length).fill(1), 1))
-    const mesh = new THREE.InstancedMesh(geo, material, all.length)
-    mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(all.length * 3), 3)
-    all.forEach((s, k) => {
-      q.setFromAxisAngle(ax.set(0, 1, 0), s.yaw)
-      qt.setFromAxisAngle(ax.set(Math.cos(s.tiltA), 0, Math.sin(s.tiltA)), s.tilt)
-      q.premultiply(qt)
-      const k1 = s.size / bank.variants[v].height
-      m4.compose(pos.set(s.x, s.y, s.z), q, sc.set(k1, k1, k1))
-      mesh.setMatrixAt(k, m4)
-      // Sun-lit material in a candle-lit room: dimmed to sit with the bake.
-      mesh.instanceColor.setXYZ(k, 0.5, 0.47, 0.42)
-    })
-    mesh.frustumCulled = false
-    mesh.name = 'interior-shrooms'
-    meshes.push(mesh)
-  }
-  return meshes
+/** The pots' mushrooms, room-local in `list`, stood in the island's mushroom pool round the room's origin `at`; the view returned is disposed with the room. */
+function standShrooms(list, { bank, pool }, at) {
+  const q = new THREE.Quaternion(), qt = new THREE.Quaternion(), ax = new THREE.Vector3(), sc = new THREE.Vector3(), pos = new THREE.Vector3()
+  // Sun-lit material in a candle-lit room: dimmed to sit with the bake.
+  const color = new THREE.Color(0.5, 0.47, 0.42)
+  return pool.stand(list.map((s) => {
+    const variant = Math.min(bank.variants.length - 1, Math.floor(s.v * bank.variants.length))
+    q.setFromAxisAngle(ax.set(0, 1, 0), s.yaw)
+    qt.setFromAxisAngle(ax.set(Math.cos(s.tiltA), 0, Math.sin(s.tiltA)), s.tilt)
+    q.premultiply(qt)
+    const k = s.size / bank.variants[variant].height
+    return { variant, matrix: new THREE.Matrix4().compose(pos.set(s.x, s.y, s.z).add(at), q, sc.set(k, k, k)), color }
+  }))
 }
 
 // --- the shell: wall, floor, ceiling, ribs, openings, loft, stairs ------------------------------

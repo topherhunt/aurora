@@ -15,7 +15,7 @@
 // rocks landed late and never got its crabs; a frame that costs more than a
 // scatter is allowed to; crabs all one colour; a far crab still drawn as the
 // mesh, or a card that does not stand on its crab's stone at its crab's tilt
-// and hue, that has no top to be seen from above, or that is dithered; a
+// and grey, that has no top to be seen from above, or that is dithered; a
 // crab drawn as flat as its mesh or tiptoeing on the stone instead of sunk into
 // it; a crab on a steep shoulder standing straight up because the far side of
 // its footprint is off the stone, or one at the top of a face tipped over it.
@@ -33,10 +33,10 @@
 
 import * as THREE from 'three'
 import fs from 'node:fs'
-import { Crabs, SHORE_M, PERCH_MIN, SIZE_M, DEEP_MUL, ROCK_FRACTION, PER_PERCH, SPEED, STRETCH_Y, SINK, WET_ROUGHNESS, HUE, RESEAT_S, SWEEP_M, RADIUS, HUNT, GROW, PET } from '../src/v2/render/crabs.js'
+import { Crabs, SHORE_M, PERCH_MIN, SIZE_M, DEEP_MUL, ROCK_FRACTION, PER_PERCH, SPEED, STRETCH_Y, SINK, WET_ROUGHNESS, shellTint, RESEAT_S, SWEEP_M, RADIUS, HUNT, GROW, PET } from '../src/v2/render/crabs.js'
 import { MEAL } from '../src/v2/eating.js'
 import { PERCH_STRIDE } from '../src/v2/render/rocks.js'
-import { CARD_M, CRITTER_GLB, GLINT, hueTurnTint, setTierTint } from '../src/v2/render/critters.js'
+import { CARD_M, CRITTER_GLB, GLINT, setTierTint } from '../src/v2/render/critters.js'
 import { taken } from '../src/v2/taken.js'
 import { TEX_PX_MAX, TEX_PX_SMALL } from '../tools/creatures/creature-roster.mjs'
 import { webpSize } from '../tools/tripo-pack.mjs'
@@ -188,9 +188,9 @@ check(crabs.loaded && crabs.mesh.visible && Math.abs(crabs.span - 1) < 1e-6, 'as
   check(shader.vertexShader.includes('attribute float aBone;') && shader.vertexShader.includes('attribute vec4 aAnim;') && shader.vertexShader.includes('uniform highp sampler2D uCrabAnim;') && shader.uniforms.uCrabAnim.value === anim.texture, 'the animation texture sampler and bone attributes are spliced into the vertex shader')
   check(/<beginnormal_vertex>[\s\S]*objectNormal = vec3\( dot\( crabR0/.test(shader.vertexShader) && /<begin_vertex>[\s\S]*transformed = vec3\( dot\( crabR0/.test(shader.vertexShader), 'the bone matrix moves the normal and then the vertex')
   check(crabs.mesh.geometry.getAttribute('aAnim').isInstancedBufferAttribute && !crabs.mesh.geometry.getAttribute('aBone').isInstancedBufferAttribute && crabs.mesh.geometry.getAttribute('aBone').count === 24, 'aAnim is per instance and aBone per vertex')
-  // The hue turn: read per instance on the mesh and applied to the sampled map before it is lit; the pool's card carries no aHue and takes it as an instanceColor tint.
-  check(crabs.mesh.geometry.getAttribute('aHue') === crabs.hue && crabs.hue.isInstancedBufferAttribute && !crabs.litterCards.meshes.meshes[0].geometry.getAttribute('aHue'), 'hue rides in aHue on the mesh and not on the pool\'s card')
-  check(shader.vertexShader.includes('attribute float aHue;') && shader.vertexShader.includes('vHue = aHue;') && /<map_fragment>\s*\{[^}]*cross\( hueK, diffuseColor\.rgb \)/.test(shader.fragmentShader), 'the hue turns the sampled colour after map_fragment')
+  // The shell colour: read per instance on the mesh and applied to the sampled map before it is lit; the pool's card carries no aGrey and takes it as an instanceColor tint.
+  check(crabs.mesh.geometry.getAttribute('aGrey') === crabs.grey && crabs.grey.isInstancedBufferAttribute && !crabs.litterCards.meshes.meshes[0].geometry.getAttribute('aGrey'), 'grey rides in aGrey on the mesh and not on the pool\'s card')
+  check(shader.vertexShader.includes('attribute float aGrey;') && shader.vertexShader.includes('vGrey = aGrey;') && /<map_fragment>\s*\{[^}]*mix\( shellRed, [^}]*vGrey/.test(shader.fragmentShader), 'the shell colour is applied to the sampled colour after map_fragment')
   // The glint: a Standard at the hand-set wet roughness, no metalness, three's own roughness sampler left alone, the lobe scaled by GLINT.
   check(crabs.material.isMeshStandardMaterial && crabs.material.roughness === WET_ROUGHNESS && WET_ROUGHNESS > 0 && WET_ROUGHNESS < 1 && crabs.material.metalness === 0, 'a Standard material at WET_ROUGHNESS with no metalness', `${crabs.material.type} roughness ${crabs.material.roughness}`)
   check(shader.fragmentShader.includes('<roughnessmap_fragment>') && !shader.fragmentShader.includes('sampledDiffuseColor.a'), 'the colour alpha is not read as roughness')
@@ -214,7 +214,7 @@ for (let seed = 1; seed <= SEEDS; seed++) {
   const k = new Crabs(scene, height, water, { seed, rocks, cards: new LitterCards(4096), assets: asset, anim })
   k.place(15, 0)
   check(k.overflow === 0 && k.saturated === 0, `seed ${seed}: nothing was dropped for want of room`)
-  for (const c of alive(k)) pool.push({ x: c.x, y: c.y, z: c.z, size: c.size, hue: c.hue, depth: c.depth })
+  for (const c of alive(k)) pool.push({ x: c.x, y: c.y, z: c.z, size: c.size, grey: c.grey, depth: c.depth })
   k.dispose()
 }
 crabs.place(15, 0)
@@ -247,8 +247,12 @@ crabs.place(15, 0)
   check(all.filter((c) => boulderOf(c).name === 'floor').every((c) => c.y < LEVEL), 'lake-floor crabs are under the water')
   const sizes = all.map((c) => c.size)
   check(Math.max(...sizes) - Math.min(...sizes) > 0.05, 'sizes vary', `${Math.min(...sizes).toFixed(3)}..${Math.max(...sizes).toFixed(3)} m`)
-  const hues = all.map((c) => c.hue)
-  check(new Set(hues.map((h) => h.toFixed(3))).size > all.length * 0.8 && Math.min(...hues) < -HUE * 0.5 && Math.max(...hues) > HUE * 0.5 && hues.every((h) => Math.abs(h) <= HUE), 'hues vary either way round the wheel, within HUE', `${Math.min(...hues).toFixed(2)}..${Math.max(...hues).toFixed(2)} rad`)
+  const greys = all.map((c) => c.grey)
+  check(new Set(greys.map((g) => g.toFixed(3))).size > all.length * 0.8 && Math.min(...greys) >= 0 && Math.min(...greys) < 0.25 && Math.max(...greys) > 0.75 && Math.max(...greys) <= 1, 'shells vary from red to red-grey', `${Math.min(...greys).toFixed(2)}..${Math.max(...greys).toFixed(2)}`)
+  // The shipped map's mean colour, sRGB 118,65,36, in linear.
+  const brown = new THREE.Color().setRGB(118 / 255, 65 / 255, 36 / 255, THREE.SRGBColorSpace)
+  const shells = [0, 0.25, 0.5, 0.75, 1].map((g) => shellTint(brown, g, new THREE.Color()).multiply(brown))
+  check(shells.every((c) => c.r > c.g * 1.3 && c.g >= c.b), 'no shell is purple: red leads and blue never passes green', shells.map((c) => '#' + c.getHexString()).join(' '))
 }
 // Determinism: the same rocks, the same crabs.
 const snapA = alive().map((c) => [c.x, c.z, c.size]).sort((a, b) => a[0] - b[0] || a[1] - b[1])
@@ -257,7 +261,7 @@ check(alive().length === 0, 'nothing away from the lake')
 {
   // The first frame empties the buffers; after that a frame with no crab uploads nothing.
   for (let i = 0; i < 2; i++) crabs.update(200, LEVEL + 1.6, 200, (T += DT))
-  const versions = () => [crabs.mesh.instanceMatrix.version, crabs.animAttr.version, crabs.hue.version, crabs.litterCards.meshes.meshes[0].instanceMatrix.version, crabs.litterCards.meshes.meshes[0].instanceColor.version].join(',')
+  const versions = () => [crabs.mesh.instanceMatrix.version, crabs.animAttr.version, crabs.grey.version, crabs.litterCards.meshes.meshes[0].instanceMatrix.version, crabs.litterCards.meshes.meshes[0].instanceColor.version].join(',')
   const v0 = versions()
   for (let i = 0; i < 72; i++) crabs.update(200, LEVEL + 1.6, 200, (T += DT))
   check(versions() === v0 && crabs.mesh.count === 0, 'and a second of frames there re-uploads no buffer', `versions ${v0}`)
@@ -394,14 +398,14 @@ const sinkOf = (c) => SINK * 0.3 * c.size
   check(animBad <= samples * 0.01 && weightBad === 0, 'and the twin reads the same clip frames and fade weight as writeAnim', `${animBad} of ${samples} frames differ, ${weightBad} weights`)
 }
 
-// A frame in which no crab changes asks nothing of the GPU: no row, no list, no hue, no matrix, no card.
+// A frame in which no crab changes asks nothing of the GPU: no row, no list, no grey, no matrix, no card.
 {
-  const vers = () => [crabs.table.texture.version, crabs.rows.version, crabs.hue.version, crabs.mesh.instanceMatrix.version, crabs.animAttr.version].join(',')
+  const vers = () => [crabs.table.texture.version, crabs.rows.version, crabs.grey.version, crabs.mesh.instanceMatrix.version, crabs.animAttr.version].join(',')
   check(windTo(crabs, () => crabs.cardWalkers === 0 && crabs.nextWake - T > 0.6 && !crabs.listDirty), 'some frame has every crab on a phrase for a while yet')
   crabs.update(15, HEAD_Y(), 0, (T += DT))
   const v0 = vers()
   for (let i = 0; i < Math.floor(0.5 / DT); i++) crabs.update(15, HEAD_Y(), 0, (T += DT))
-  check(vers() === v0, 'and half a second of such frames uploads no table row, list, hue, matrix or clip', `versions ${v0} then ${vers()}`)
+  check(vers() === v0, 'and half a second of such frames uploads no table row, list, grey, matrix or clip', `versions ${v0} then ${vers()}`)
 }
 
 // --- cling: the normal on a shoulder, at a lip, on a face -----------------------
@@ -460,14 +464,14 @@ const sinkOf = (c) => SINK * 0.3 * c.size
       const bz = new THREE.Vector3(-b0[8], -b0[9], -b0[10]).normalize()
       const right = new THREE.Vector3(e0[0], e0[1], e0[2]).normalize()
       const bx = new THREE.Vector3(b0[0], b0[1], b0[2]).normalize()
-      if (up.distanceTo(bz) < 1e-5 && right.distanceTo(bx) < 1e-5 && Math.abs(e0[12] - mid.x) < 1e-5 && Math.abs(e0[13] - mid.y) < 1e-5 && Math.abs(e0[14] - mid.z) < 1e-5 && tintNear(k.cards.getColorAt(c.id, new THREE.Color()), hueTurnTint(k.cardMean, c.hue, new THREE.Color()))) matched++
+      if (up.distanceTo(bz) < 1e-5 && right.distanceTo(bx) < 1e-5 && Math.abs(e0[12] - mid.x) < 1e-5 && Math.abs(e0[13] - mid.y) < 1e-5 && Math.abs(e0[14] - mid.z) < 1e-5 && tintNear(k.cards.getColorAt(c.id, new THREE.Color()), shellTint(k.cardMean, c.grey, new THREE.Color()))) matched++
     }
     meshN += k.mesh.count; cardN += k.cardCount; liveN += alive(k).length
     k.dispose()
   }
   check(meshN + cardN === liveN && meshN > 0 && cardN > 0, 'the mesh and the card together hold every crab', `${meshN} mesh, ${cardN} card, ${liveN} alive over ${SEEDS} seeds`)
   check(near.every((d) => d <= CARD_M) && far.every((d) => d > CARD_M), `the mesh holds the crabs within ${CARD_M} m of her head and the card the rest`, `mesh to ${Math.max(...near).toFixed(2)} m, card from ${Math.min(...far).toFixed(2)} m`)
-  check(matched === cardN, 'each card stands where its crab stands, tilted to its stone, in its crab\'s hue', `${matched} of ${cardN}`)
+  check(matched === cardN, 'each card stands where its crab stands, tilted to its stone, in its crab\'s grey', `${matched} of ${cardN}`)
 }
 
 // --- rocks that land late ------------------------------------------------------
@@ -540,8 +544,8 @@ check(alive().length === snapA.length, 'a tile whose rocks landed after the scan
   check(slow.pending().length === 0 && typeof slow.applyLured !== 'function', 'and a crab on its plan owes the room nothing: no anchor, no lured set')
 
   // The one thing a crab does send: the release, without which a peer watches it go into a hand and never land.
-  const loosePose = (of) => of.loose.map((c) => `${c.key}|${c.x.toFixed(9)},${c.y.toFixed(9)},${c.z.toFixed(9)}|${c.yaw.toFixed(9)}|${c.state}|${c.size.toFixed(9)},${c.hue.toFixed(9)}`).sort().join('\n')
-  const rec = { kind: 'crab', size: 0.337, attrs: { aHue: [0.21] } }
+  const loosePose = (of) => of.loose.map((c) => `${c.key}|${c.x.toFixed(9)},${c.y.toFixed(9)},${c.z.toFixed(9)}|${c.yaw.toFixed(9)}|${c.state}|${c.size.toFixed(9)},${c.grey.toFixed(9)}`).sort().join('\n')
+  const rec = { kind: 'crab', size: 0.337, attrs: { aGrey: [0.21] } }
   check(slow.release(rec, 15.0004, LEVEL, 0.0004, { x: 13.0004, y: HEAD_Y(), z: 0 }, 4103.5), 'a crab let go here is let go')
   const owed = slow.pending()
   check(owed.length === 1 && slow.pending().length === 0, 'and is owed to the room once', `${owed.length} anchor`)
@@ -551,7 +555,7 @@ check(alive().length === snapA.length, 'a tile whose rocks landed after the scan
   drop[8] = 'peer'
   late.apply(drop, 4103.5)
   check(late.loose.length === 1 && late.pending().length === 0, 'the peer told of it lets the same crab go, and owes it nobody')
-  check(loosePose(late) === loosePose(slow), 'at the same spot, the same size and hue, on the same key', slow.loose[0].key)
+  check(loosePose(late) === loosePose(slow), 'at the same spot, the same size and grey, on the same key', slow.loose[0].key)
   late.apply(drop, 4103.5)
   check(late.loose.length === 1, 'and a second telling -- a fresh welcome -- lets no second crab go')
   slow.apply(drop, 4103.5)
@@ -586,7 +590,7 @@ check(alive().length === snapA.length, 'a tile whose rocks landed after the scan
   const sunk = alive(k).find((g) => g.y < LEVEL)
   check(!sunk || k.pickAt(sunk.x, sunk.y, sunk.z, 0.3, 2) === null, 'a sunk crab is not picked from the air')
   const rec = k.take(hit, 1)
-  check(rec.kind === 'crab' && rec.size === c.size && rec.geometry === k.mesh.geometry && rec.material === k.material && rec.attrs.aAnim.length === 4 && rec.attrs.aHue[0] === c.hue && rec.color === null && Math.abs(rec.scale[1] / rec.scale[0] - STRETCH_Y) < 1e-6 && rec.stowable === true, 'take hands back the record', JSON.stringify({ size: rec.size, scale: rec.scale }))
+  check(rec.kind === 'crab' && rec.size === c.size && rec.geometry === k.mesh.geometry && rec.material === k.material && rec.attrs.aAnim.length === 4 && rec.attrs.aGrey[0] === c.grey && rec.color === null && Math.abs(rec.scale[1] / rec.scale[0] - STRETCH_Y) < 1e-6 && rec.stowable === true, 'take hands back the record', JSON.stringify({ size: rec.size, scale: rec.scale }))
   const { geometry: _g, material: _m, ...slot } = rec
   check(k.dress(slot).geometry === rec.geometry && k.dress(slot).material === rec.material, 'dress puts the packed record back on the mesh geometry and material')
   k.loaded = false

@@ -8,6 +8,7 @@ import * as THREE from 'three'
 import { Sticks, buildStickGeometry, KIND, LENGTH_M, SIDES, SEGMENTS, TIP, CELL_M, NEAR_TRUNK_M } from '../src/v2/render/sticks.js'
 import { TILE as TREE_TILE } from '../src/v2/render/trees.js'
 import { taken } from '../src/v2/taken.js'
+import { LIFT_A, LIFT_B, matrixGap, movingGround, raised } from './lib/moving-ground.mjs'
 
 let failures = 0
 const check = (ok, label, detail = '') => {
@@ -121,6 +122,25 @@ console.log('pick')
   const before = peer.stats.placed
   check(peer.evict(KIND, other[0] + 0.01, other[1]) === true && peer.stats.placed === before - 1, 'a peer\'s pick removes the stick here')
   check(Math.abs(s.slot().size - LENGTH_M) < 1e-9 && s.dress(s.slot()).geometry === s.geometry, 'a slot dresses with the shared geometry')
+}
+
+console.log('the drawn ground')
+{
+  taken.clear?.()
+  const make = (g, drawn) => {
+    const s = new Sticks(scene, g, dry, null, { seed: 5, radius: 24, trees, drawn })
+    s.place(0, 0)
+    return s
+  }
+  const drawn = movingGround(ground.heightAt, LIFT_A)
+  const lay = make(ground, drawn), onA = make(raised(ground, LIFT_A), null), onB = make(raised(ground, LIFT_B), null)
+  const ids = [...lay.cells.values()].flatMap((c) => c.ids)
+  const gapA = matrixGap(THREE, lay.batch, onA.batch, ids)
+  check(gapA < 1e-4, 'a stick lies on the ground the terrain draws', `${ids.length} sticks, off by ${gapA.toFixed(4)}`)
+  drawn.redraw(LIFT_B)
+  lay.update(0, 1.6, 0)
+  const gapB = Math.max(matrixGap(THREE, lay.batch, onB.batch, ids), ...ids.map((id) => Math.abs(lay.ay[id] - onB.ay[id])))
+  check(gapB < 1e-4, 'and follows when that is redrawn, where a hand finds it too', `off by ${gapB.toFixed(4)}`)
 }
 
 if (failures) { console.log(`\n${failures} FAILED`); process.exit(1) }

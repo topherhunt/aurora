@@ -61,7 +61,7 @@ export const ERRANDS = {
     replies: [
       { id: 'glad', say: 'I was glad to carry it.', land: { any: 1 }, good: ["I'll send you with all of them from now on. That's a compliment.", "Well, I'm glad I asked you."] },
       { id: 'hard', say: 'I said it over all the way there.', land: { any: 1, gruff: 0, proud: 0 }, good: ["All the way? Out loud? Oh, I like that.", "Did you? That's just what I'd have done."], flat: ["It worked, then.", "As one should."] },
-      { id: 'owe', say: 'You owe me for that.', land: { any: -1, gruff: 0 }, flat: ["Fair. I do."], grudge: 'did me a favour and then held it over me', bad: ["I thought it was a favour. I see it was a bill.", "And there I was, thinking you'd done it to be kind."], sorry: "You owe me nothing. I'm sorry I said it." },
+      { id: 'owe', say: 'You owe me for that.', land: { any: -1, gruff: 0 }, flat: ["Fair. I do.", "I suppose I do. Don't make it a big one."], grudge: 'did me a favour and then held it over me', bad: ["I thought it was a favour. I see it was a bill.", "And there I was, thinking you'd done it to be kind."], sorry: "You owe me nothing. I'm sorry I said it." },
     ],
   },
 
@@ -76,7 +76,7 @@ export const ERRANDS = {
     replies: [
       { id: 'sorry', say: 'I muddled it. I am sorry.', land: { any: 1 }, good: ["It's all right. I've put it straight. Thank you for owning up.", "It happens. No harm done. {to} and I had a laugh over it in the end."] },
       { id: 'long', say: "It's a long way to remember.", land: { any: 0, jolly: 1 }, good: ["It is! I'd have forgotten my own name halfway!", "Ha! It is, at that."], flat: ["I suppose it is. I've put it right now.", "That's true. I should have kept it shorter."] },
-      { id: 'close', say: 'It was close enough.', land: { any: -1, jolly: 0 }, flat: ["Close enough to be funny, anyway."], grudge: 'got my message wrong and said it was close enough', gossip: 'wouldnt', bad: ["It was the wrong message. There's no close enough.", "If I'd wanted something close to it, I'd have said that instead."], sorry: "I got your message wrong. I'm sorry." },
+      { id: 'close', say: 'It was close enough.', land: { any: -1, jolly: 0 }, flat: ["Close enough to be funny, anyway.", "It had some of the same words in it. I'll say that for you."], grudge: 'got my message wrong and said it was close enough', gossip: 'wouldnt', bad: ["It was the wrong message. There's no close enough.", "If I'd wanted something close to it, I'd have said that instead."], sorry: "I got your message wrong. I'm sorry." },
     ],
   },
 
@@ -93,7 +93,7 @@ export const ERRANDS = {
     replies: [
       { id: 'brave', say: 'He was very brave.', land: { any: 1 }, good: ["Was he? He'll be unbearable about it. Good. Let him be.", "He said the same about you."] },
       { id: 'safe', say: "I'm just glad he's safe.", land: { any: 1 }, good: ["So am I. I keep looking round to check on him.", "You're a good person. He said so too, and he's hard to please."] },
-      { id: 'watch', say: 'Keep a closer eye on him.', land: { any: -1, gruff: 0 }, flat: ["I will. You can be sure of it."], grudge: 'told me to keep a closer eye on my own boy', bad: ["Don't you think I've been telling myself that all day?", "I had that coming. It still hurt."], sorry: "You're a good parent. I spoke badly." },
+      { id: 'watch', say: 'Keep a closer eye on him.', land: { any: -1, gruff: 0 }, flat: ["I will. You can be sure of it.", "Both eyes. And a bell on him, if he'll stand for it."], grudge: 'told me to keep a closer eye on my own boy', bad: ["Don't you think I've been telling myself that all day?", "I had that coming. It still hurt."], sorry: "You're a good parent. I spoke badly." },
     ],
   },
 }

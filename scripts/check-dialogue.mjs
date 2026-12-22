@@ -6,7 +6,7 @@ import { hash32 } from '../src/sim/score.js'
 import { fits } from '../src/v2/talk/caption.js'
 import { TEMPERS, REGARD } from '../src/v2/dialogue/temper.js'
 import { Cast } from '../src/v2/dialogue/cast.js'
-import { Talk, Pocket, newMemory, person, setRegard, nextDay, placesFor, leadsFor, insultsFor, everything } from '../src/v2/dialogue/talk.js'
+import { Talk, Pocket, newMemory, person, setRegard, nextDay, placesFor, leadsFor, insultsFor, everything, usable } from '../src/v2/dialogue/talk.js'
 import { PackBag, seedOf } from '../src/v2/dialogue/game.js'
 import { hear, overhear, subjectsFor } from '../src/v2/dialogue/chatter.js'
 import { SCENARIOS, CLEAR, setUp, setIn, fitsCast } from '../src/v2/dialogue/scenarios.js'
@@ -161,6 +161,16 @@ function play(s, mem, rand, bag = new Pocket(mem)) {
   return talk
 }
 
+// Whatever is said to you could have been said another way: every line of every walk below is picked from at least two that were true there and then.
+const single = new Set(), pickOne = Talk.prototype.pick
+let ways = []
+Talk.prototype.pick = function (pool, path, more) {
+  const could = usable(this.ctx, pool, path, { speaker: this.who, from: this.from, more }).map((l) => l.id)
+  ways.push(could)
+  if (could.length < 2) single.add(`${path} (${this.temper})`)
+  return pickOne.call(this, pool, path, more)
+}
+
 let seed = 1
 const rand = mulberry32(20261221)
 /** World `over` in `cast`, with a castle's household as its wards leave it (lib/casts.mjs households). */
@@ -294,9 +304,44 @@ for (const role of roles) for (const temper of tempers) for (const over of WORLD
   }
 }
 
+// Everything you can ask someone about their trade: asked again they answer otherwise, and the next person you ask doesn't say what you have just heard while they've anything else to say.
+const again = [], echoed = []
+for (const role of Object.keys(SMALL).filter((k) => having[k])) for (const temper of tempers) for (const f of SMALL[role]) for (let k = 0; k < 4; k++) {
+  const [cast, who] = someone(role), mem = newMemory(), other = cast.grown().find((x) => x !== who), told = [], could = []
+  for (const id of [who, who, other]) {
+    const s = { ...CLEAR, cast, who: id, temper, start: 'you', place: placesFor(cast, id).find((p) => p !== 'home'), world: worldIn(cast, role === 'parent' ? { missing: false } : {}), seed: seed++ }, t = new Talk(s, mem, cast)
+    if (t.over || (f.when && !f.when(t.ctx))) break
+    t.role = role
+    const from = t.log.length
+    ways = []
+    t.followUp(f)
+    could.push(ways[0])
+    audit(t, s, from)
+    told.push(t.log.slice(from).find((l) => l.who === 'them'))
+    if (id === who) mem.people[who].regard = 0
+  }
+  if (told.length > 1 && told[0].text === told[1].text) again.push(`SMALL.${role}.${f.id} (${temper}): ${told[0].text}`)
+  const heard = told.slice(0, 2).map((l) => l.id)
+  if (told.length === 3 && heard.includes(told[2].id) && could[2].some((id) => !heard.includes(id))) echoed.push(`SMALL.${role}.${f.id} (${temper}): ${told[2].text}`)
+}
+check('the same question to the same person gets another answer', again)
+check('a neighbour does not say what another has just told you', echoed)
+
+// What you've never asked someone is offered first; a question comes round again only when nothing else is left, or as the one kind word on offer.
+const reasked = []
+for (const role of Object.keys(SMALL).filter((k) => having[k] && k !== 'parent')) for (const temper of tempers) for (let k = 0; k < SMALL[role].length; k++) {
+  const [cast, who] = someone(role, (c, id) => id !== c.parent), mem = newMemory(), done = SMALL[role].filter((_, i) => i !== k)
+  person(mem, who).used.push(...done.map((f) => `SMALL.${role}.${f.id}.0`))
+  const t = new Talk({ ...CLEAR, cast, who, temper, start: 'you', place: placesFor(cast, who).find((p) => p !== 'home'), seed: seed++ }, mem, cast), f = SMALL[role][k]
+  if (f.when && !f.when(t.ctx)) continue
+  const asks = t.choices().filter((c) => c.id.startsWith('ask-')), old = asks.filter((c) => done.some((d) => c.id === `ask-${d.id}`))
+  if (old.length > 1 || (old.length && old[0].hint !== 'pleases')) reasked.push(`${role} ${temper}: ${asks.map((c) => c.text).join(' / ')}`)
+}
+check('questions you have not asked someone are offered first', reasked)
+
 // Every errand between you and anyone it could be with, taken up, put off and got wrong.
 const errands = []
-for (const [id, e] of Object.entries(ERRANDS)) for (const role of id === 'childback' ? ['parent'] : roles) for (const temper of tempers) for (let k = 0; k < 8; k++) {
+for (const [id, e] of Object.entries(ERRANDS)) for (const role of id === 'childback' ? ['parent'] : roles) for (const temper of tempers) for (let k = 0; k < (id === 'childback' ? 24 : 8); k++) {
   const found = someone(role, (c) => c.kind === 'town' && (id !== 'childback' || c.child))
   if (found === null) continue
   const [cast, who] = found, other = casts[(casts.indexOf(cast) + 1) % towns.length], strangers = other.grown().map((g) => other.person(g)).filter((g) => g.name !== cast.person(who).name), them = strangers[k % strangers.length]
@@ -447,6 +492,7 @@ check('every turn of gossip can be reached', [...turnsIn, ...Object.entries(TALE
 check('every line fits the headset caption', long)
 check('every line has a recorded clip that fits it, or is silent on purpose', mute)
 check('every clip of the dialogue book is used by some line', Object.keys(clips).filter((m) => /^say\./.test(m) && !voiced.has(m)))
+check('nothing is ever said to you in the only way it could be', [...single])
 check('no talk is left with nothing to choose', dead)
 check('no talk goes round for ever', stuck)
 check(`every choice is at most ${BUTTON} characters`, wide)

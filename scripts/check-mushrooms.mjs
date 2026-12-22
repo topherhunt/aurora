@@ -71,6 +71,9 @@ import {
 import { PROP_STEPS, propCull } from '../src/v2/render/gen-props.js'
 import { LAYER, LAYER_COUNT, buildTextureArray } from '../src/textures.js'
 import { MUSHROOM_STEPS, Mushrooms, tintFor } from '../src/v2/render/mushrooms.js'
+import { MushroomPool } from '../src/v2/render/mushroom-pool.js'
+import { createPropMaterial } from '../src/material.js'
+import { mushroomShapes } from '../src/props/mushroom-shapes.js'
 import { LOD_DEG, distAt } from '../src/v2/render/critters.js'
 import { LitterCards } from '../src/v2/render/litter-cards.js'
 import { taken, TOLERANCE_M } from '../src/v2/taken.js'
@@ -1199,18 +1202,6 @@ const DISTINCT = []
   check(offBy === null, 'every mesh-tier slot is exactly mushroomTriangles(mushroomParams(variant, tier))',
     offBy === null ? `${MUSHROOM_MESH_RADIAL.length} tiers x ${VARIANTS.length} meshes, ${meshTris.join(' + ')} triangles` : offBy)
 
-  // The two mesh tiers exist because the cap's UV is a planar decal now. Under
-  // the old polar chart a coarse cap SLICED its own texture -- column count and
-  // texture quality were the same knob -- so there was no coarse tier to have.
-  // With the decal, dropping 16 columns to 6 costs silhouette and nothing else,
-  // which is what a distance tier is allowed to cost.
-  const perTier = MUSHROOM_MESH_RADIAL.map((_, t) =>
-    BANK.tiers[t].geometries.map((g) => g.index.count / 3))
-  const halves = MUSHROOM_MESH_RADIAL.map((_, t) => meshTris[t] / meshTris[0])
-  check(halves.every((r, t) => t === 0 || r < 0.6),
-    'and each coarser mesh tier is under 60% of the finest tier\'s triangles, so the tier pays for the geometry id it burns',
-    MUSHROOM_MESH_RADIAL.map((r, t) => `radial ${r}: ${Math.min(...perTier[t])}-${Math.max(...perTier[t])} tris, ${(halves[t] * 100).toFixed(0)}%`).join('; '))
-
   // And the price the bench quotes before anything is allocated is that same
   // total. mushroomBankTriangles never builds a geometry, so this is the only
   // thing standing between it and a budget written against a bank that does not
@@ -1235,8 +1226,6 @@ const DISTINCT = []
   // The pop the per-variant card extents exist to remove: each card must stand as tall as the finest mesh it replaces, within the margin impostorCardExtents adds around the silhouette.
   let worstPop = 0
   let worstPopAt = ''
-  let worstMesh = 0
-  let worstMeshAt = ''
   VARIANTS.forEach((v, i) => {
     const mesh = BANK.tiers[0].geometries[i]
     mesh.computeBoundingBox()
@@ -1246,27 +1235,72 @@ const DISTINCT = []
       worstPop = cardErr
       worstPopAt = `${v.species} size ${v.size}`
     }
-    for (let t = 1; t < BANK.tiers.length; t++) {
-      const g = BANK.tiers[t].geometries[i]
-      g.computeBoundingBox()
-      const err = Math.abs((g.boundingBox.max.y - g.boundingBox.min.y) / mh - 1)
-      if (err > worstMesh) {
-        worstMesh = err
-        worstMeshAt = `${v.species} size ${v.size} tier ${t}`
-      }
-    }
   })
   check(worstPop < 0.10,
     'and no card is more than 10% the wrong height for the mesh it replaces, so the LOD swap does not resize the mushroom',
     `worst ${(worstPop * 100).toFixed(1)}% at ${worstPopAt}; a card cut for one size and worn by a 0.8 one would be 25%`)
+}
 
-  // The coarse mesh tier is held to a far tighter line than a card, because it
-  // is the SAME mesh with fewer columns rather than a stand-in: height comes off
-  // the stem and the cap profile, neither of which is sampled per column, so any
-  // drift here would mean a tier that resolved its parameters differently.
-  check(worstMesh < 1e-6,
-    'and every coarser mesh tier stands exactly as tall as the finest one, columns being the only thing it gave up',
-    `worst ${worstMesh.toExponential(1)}${worstMeshAt ? ` at ${worstMeshAt}` : ''}`)
+// ---------------------------------------------------------------------------
+// One mesh, ten shapes: the table gives back every species' own mesh, and one InstancedMesh draws the bed, the held and the potted.
+// ---------------------------------------------------------------------------
+
+console.log('\none mesh, ten shapes')
+
+{
+  const S = mushroomShapes(BANK.tiers[0].geometries)
+  const { data, width } = S.texture.image, idx = S.geometry.index.array
+  const texel = (row, v, t) => data.subarray((row * width + v * 3 + t) * 4, (row * width + v * 3 + t) * 4 + 4)
+  let worst = 0, strays = 0, area = 0, capless = 0
+  S.geometries.forEach((g, row) => {
+    const { position: p, normal: n, uvProj: uv, texLayer: layer } = g.attributes
+    let caps = 0
+    for (let v = 0; v < p.count; v++) {
+      const a = texel(row, v, 0), b = texel(row, v, 1), c = texel(row, v, 2)
+      const want = [p.getX(v), p.getY(v), p.getZ(v), uv.getX(v), n.getX(v), n.getY(v), n.getZ(v), uv.getY(v), layer.getX(v)]
+      ;[...a, ...b, c[0]].forEach((x, i) => { worst = Math.max(worst, Math.abs(x - want[i])) })
+      caps += c[1]
+    }
+    if (caps === 0 || caps === p.count) capless++
+    for (let i = 0; i < idx.length; i += 3) {
+      if (i < g.index.count) {
+        for (let k = 0; k < 3; k++) if (idx[i + k] !== g.index.array[i + k]) strays++
+        continue
+      }
+      const [A, B, C] = [0, 1, 2].map((k) => new THREE.Vector3().fromArray(texel(row, idx[i + k], 0)))
+      area = Math.max(area, B.sub(A).cross(C.sub(A)).length())
+    }
+  })
+  check(S.geometries.length === 10 && worst === 0 && strays === 0, 'the shared mesh put in each row is that species\' own mesh, vertex for vertex', `worst ${worst}, ${strays} stray indices`)
+  check(area === 0, 'and the ring a species lacks has no area', `${area}`)
+  check(capless === 0, 'and every row marks some of its vertices as cap and some not')
+}
+
+{
+  const scene = new THREE.Scene()
+  const material = createPropMaterial(new THREE.DataArrayTexture(new Uint8Array(4), 1, 1, 1), { instancedFade: true })
+  const pool = new MushroomPool(scene, BANK.tiers[0].geometries, material, 3, { scatter: 8, held: 4, over: 3 })
+  const at = (row, x, hers) => pool.put({ kind: 'mushroom', geometry: pool.shapes.geometries[row], color: [1, 0.5, 0.25] }, new THREE.Matrix4().makeTranslation(x, 0, 0), hers)
+  const rows = (set) => {
+    const m = set.meshes[0], shift = m.geometry.getAttribute('aLayerShift')
+    return Array.from({ length: m.count }, (_, i) => `${shift.getX(i) - 3}@${m.instanceMatrix.array[i * 16 + 12]}`).sort().join(' ')
+  }
+  const frame = () => { pool.begin(); at(1, 10, true); at(4, 20, false); at(7, 30, false); pool.end() }
+  frame()
+  check(rows(pool.set) === '1@10 4@20 7@30' && pool.overSet.meshes[0].count === 0, 'mushrooms held, carried and lying are rows of the one mesh, each its species\'', rows(pool.set))
+  const pots = pool.stand([{ variant: 2, matrix: new THREE.Matrix4().makeTranslation(40, 0, 0), color: new THREE.Color(1, 1, 1) }])
+  check(rows(pool.set) === '1@10 2@40 4@20 7@30', 'and so is a potted one', rows(pool.set))
+  pots.dispose()
+  pool.place(null, true)
+  check(rows(pool.set) === '4@20 7@30' && rows(pool.overSet) === '1@10', 'with the menu open hers alone move to the mesh among her hands', `${rows(pool.set)} | ${rows(pool.overSet)}`)
+  let drawn = null
+  pool.place({ drawHeld: (held, n, raised) => { drawn = { n, raised } } }, false)
+  check(rows(pool.set) === '' && rows(pool.overSet) === '' && drawn?.n === 3 && !drawn.raised, 'in a cave they are the cave\'s to draw, and none is drawn twice')
+  pool.place(null, false)
+  pool.begin()
+  pool.end()
+  check(rows(pool.set) === '' && !pool.set.meshes[0].visible, 'and the mesh is hidden once nothing is held')
+  pool.dispose()
 }
 
 // ---------------------------------------------------------------------------
@@ -1318,13 +1352,13 @@ console.log('\ndistance bands')
   check(Math.max(...spans) / Math.min(...spans) < 1.5,
     'the species are of one size class, so none is a wasted mesh and none dwarfs the rest in view', rows.map((r) => `${r.species} ${r.span.toFixed(3)}`).join(', '))
   const reach = (span, k) => distAt(span, LOD_DEG) * MUSHROOM_STEPS[k]
-  check(MUSHROOM_STEPS[2] === PROP_STEPS[2] && MUSHROOM_STEPS[1] === 8,
-    'the coarse mesh holds to the animals\' last mesh rung (8 x) and the card is culled where propCull culls it', `${MUSHROOM_STEPS.join(' ')}`)
+  check(MUSHROOM_STEPS[1] === PROP_STEPS[2] && MUSHROOM_STEPS[0] === 8,
+    'the mesh holds to the animals\' last mesh rung (8 x) and the card is culled where propCull culls it', `${MUSHROOM_STEPS.join(' ')}`)
   for (const r of rows) {
-    console.log(`        ${r.species.padEnd(13)} span ${r.span.toFixed(3)} m: mesh to ${reach(r.span, 0).toFixed(2)}, coarse to ${reach(r.span, 1).toFixed(2)}, card to ${propCull(r.span).toFixed(1)} m`)
+    console.log(`        ${r.species.padEnd(13)} span ${r.span.toFixed(3)} m: mesh to ${reach(r.span, 0).toFixed(2)}, card to ${propCull(r.span).toFixed(1)} m`)
   }
-  check(rows.every((r) => reach(r.span, 0) < reach(r.span, 1) && reach(r.span, 1) < propCull(r.span)),
-    'every variant has mesh, coarse and card rungs in increasing reach', rows.length + ' variants')
+  check(rows.every((r) => reach(r.span, 0) < reach(r.span, 1) && Math.abs(reach(r.span, 1) - propCull(r.span)) < 1e-9),
+    'every variant\'s card reaches past its mesh, to where propCull culls it', rows.length + ' variants')
 
   const src = readFileSync(new URL('../src/v2/render/mushrooms.js', import.meta.url), 'utf8')
   const dm = src.match(/^const DRAW_RADIUS = ([0-9.]+)/m)

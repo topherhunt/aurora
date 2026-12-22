@@ -4,7 +4,7 @@ import { NB_DI, NB_DJ } from '../sim/world-grid.js'
 const TOL = 1e-3
 
 // ---------------------------------------------------------------------------
-// Step D, first of all -- the basins drain. Eleven octaves of height jitter make a landscape that reads beautifully dry and holds water in thousands of places it should not: every dip is a lake. This pass empties them, and it is the first thing that touches the field.
+// Step D, first of all -- the basins drain. Octaves of height jitter make a landscape that reads beautifully dry and holds water in thousands of places it should not: every dip is a lake. This pass empties them, and it is the first thing that touches the field.
 //
 //   A BASIN IS JUDGED ON HOW DEEP IT IS AND ON WHETHER THE LAND HOLDS IT. The `keep` deepest keep their water and every other basin is drained until under `pond` metres stands in it. Nothing is judged on shape, roundness, or the widest disc that fits inside it -- a lake picked for its roundness is a round lake, and the shapes the terrain actually offers are the interesting ones. The one other thing asked of a kept lake is containment: ground within `keepRim` of its water may not fall `keepDrop` below that water (`held`), because a pit on a mountainside can be twenty metres deep behind a rim two metres wide, and water in one reads as a plateau standing over the hillside rather than as a lake. Such a body is drained like any other basin, and nothing is promoted in its place.
 //   A KEPT BASIN IS STILL DRAINED, down to `keepDepth`. Left alone the deepest basins on the island flood to their spills and put a whole biome under water; held to thirty metres they are lakes in a valley rather than the valley.

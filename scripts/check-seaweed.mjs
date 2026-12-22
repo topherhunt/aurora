@@ -9,6 +9,7 @@ import { weedSites, densityAt, SeaweedScatter, SEAWEED_SCATTER as C } from '../s
 import { seaweedGeometry } from '../src/v2/render/seaweed.js'
 import { LitterCards } from '../src/v2/render/litter-cards.js'
 import { PROP_FADE_SECONDS, setDissolves, setPropClock } from '../src/material.js'
+import { LIFT_A, LIFT_B, movingGround } from './lib/moving-ground.mjs'
 
 let failures = 0
 function check(ok, title, detail = '') {
@@ -165,6 +166,29 @@ check(sw.mesh.count + sw.cardOf.size === inReach && slots().every((v) => v === 1
 sw.place(800, 800, 0)
 check(sw.mesh.count === 0 && sw.cardOf.size === 0 && !sw.mesh.visible && pool.stats.used === 0, 'far from any water the mesh is empty and hidden and no card stands', `${sw.mesh.count} + ${pool.stats.used} instances`)
 sw.dispose()
+
+{
+  const make = (ground) => {
+    const s = new SeaweedScatter(new THREE.Scene(), field, water, { seed: 5, patch: () => {}, cards: new LitterCards(4096), ground })
+    s.cardReady = true
+    s.place(0, 0, 200)
+    return s
+  }
+  const ground = movingGround(bedAt, LIFT_A)
+  const bed = make(ground)
+  const off = (lift) => {
+    let worst = 0
+    const at = (x, y, z) => { worst = Math.max(worst, Math.abs(y - bedAt(x, z) - lift(x, z))) }
+    for (const m of drawn(bed.mesh)) at(m.elements[12], m.elements[13], m.elements[14])
+    for (const id of bed.cardOf.values()) { bed.cards.getMatrixAt(id, m0); at(m0.elements[12], m0.elements[13], m0.elements[14]) }
+    return worst
+  }
+  check(bed.mesh.count > 0 && bed.cardOf.size > 0 && off(LIFT_A) < 1e-3, 'a clump roots in the bed the terrain draws, near and far', `${bed.mesh.count} near, ${bed.cardOf.size} cards, off by ${off(LIFT_A).toFixed(4)} m`)
+  ground.redraw(LIFT_B)
+  bed.place(0, 0, 200)
+  check(off(LIFT_B) < 1e-3, 'and follows when that is redrawn', `off by ${off(LIFT_B).toFixed(4)} m`)
+  bed.dispose()
+}
 
 if (failures > 0) { console.log(`\n${failures} failures`); process.exit(1) }
 console.log('\nall ok')

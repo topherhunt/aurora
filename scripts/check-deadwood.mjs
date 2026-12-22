@@ -67,7 +67,7 @@ import {
   DEADWOOD_SEEDS, buildDeadwoodBank, deadwoodImpostorLayers, deadwoodImpostorLayer, cardAzimuth,
 } from '../src/props/deadwood-bank.js'
 import { impostorCardExtents } from '../src/props/impostor.js'
-import { Deadwood, RUNGS, SNAG_HEIGHT, LOG_LENGTH, PLACED_LOGS, deadwoodBankFrom } from '../src/v2/render/deadwood.js'
+import { Deadwood, TILE as DEADWOOD_TILE, RUNGS, SNAG_HEIGHT, LOG_LENGTH, PLACED_LOGS, deadwoodBankFrom } from '../src/v2/render/deadwood.js'
 import { LitterCards } from '../src/v2/render/litter-cards.js'
 import { GEN_PROP_LODS, PROP_MESH_TIERS, PROP_STEPS, propCull, propReach } from '../src/v2/render/gen-props.js'
 import { LOD_DEG, LOD_HYSTERESIS, distAt, ladderTier } from '../src/v2/render/critters.js'
@@ -75,6 +75,7 @@ import { readShippedLadder } from './lib/gen-prop-node.mjs'
 import { WalkSurface, WALK } from '../src/v2/walk.js'
 import { LAYER, LAYER_COUNT, MOSS_LAYERS, SNOW_WOOD_LAYERS, SNOW_CARD_LAYERS } from '../src/textures.js'
 import { MOSS, SNOW_ROCK, PROP_FADE_SECONDS, getPropClock, setPropClock } from '../src/material.js'
+import { LIFT_A, LIFT_B, idsOf, matrixGap, movingGround, raised } from './lib/moving-ground.mjs'
 import * as THREE from 'three'
 import fs from 'node:fs'
 
@@ -2035,6 +2036,36 @@ const MOCK_LAYERS = {
   }
   check(logs.length > 0 && moved === 0, 'and a fallen log grows none',
     `${logs.length} log variants, all identical with the crown forced off`)
+}
+
+{
+  console.log('\nit lies on the ground the terrain draws, and follows when that is redrawn')
+  const flat = { heightAt: () => 40, heightAndSlopeAt: () => ({ h: 40, tan: 0 }), snowLineAt: () => 900, bands: { altLo: 0, altSpan: 100 } }
+  const make = (f, ground) => {
+    const dw = new Deadwood(new THREE.Scene(), f, MOCK_WATER, MOCK_LAYERS, { seed: 11, bank: shippedBank(), cards: new LitterCards(4096), ground })
+    dw.place(0, 0)
+    return dw
+  }
+  const ground = movingGround(() => 40, LIFT_A)
+  const bed = make(flat, ground), onA = make(raised(flat, LIFT_A), null), onB = make(raised(flat, LIFT_B), null)
+  const ids = idsOf(bed)
+  const gapA = matrixGap(THREE, bed.batch, onA.batch, ids)
+  check(ids.length > 20 && gapA < 1e-4, 'grown, every log and stump lies as one on that ground would, pitch and all', `${ids.length} pieces, off by ${gapA.toFixed(4)}`)
+  ground.redraw(LIFT_B)
+  bed.update(0, 41.6, 0)
+  const gapB = matrixGap(THREE, bed.batch, onB.batch, ids)
+  check(gapB < 1e-4, 'and again once the ground is redrawn', `off by ${gapB.toFixed(4)}`)
+  // Redrawn only past the edge of the tile a log was seeded in, where one end of it lies.
+  const poking = [...bed.tiles.values()].flatMap((t) => [...t.ids.subarray(0, t.n)].map((id) => ({ id, edge: (t.tx + 1) * DEADWOOD_TILE })))
+    .find(({ id, edge }) => bed.instX[id] + Math.abs(Math.sin(bed.instYaw[id])) * bed.instHalf[id] > edge + 0.3)
+  if (!poking) throw new Error('no log in this seed crosses its tile\'s edge')
+  const was = new THREE.Matrix4(), is = new THREE.Matrix4()
+  bed.batch.getMatrixAt(poking.id, was)
+  ground.redraw((x, z) => LIFT_B(x, z) - 1, (x) => x > poking.edge)
+  bed.update(0, 41.6, 0)
+  bed.batch.getMatrixAt(poking.id, is)
+  check(!was.equals(is), 'a log tips when only the ground under its end is redrawn')
+  bed.dispose(); onA.dispose(); onB.dispose()
 }
 
 // ---------------------------------------------------------------------------

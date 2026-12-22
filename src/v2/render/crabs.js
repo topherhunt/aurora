@@ -70,7 +70,7 @@
 //
 // Past CARD_M from her head a crab is its top card (critters.js CRAB_VIEWS), one
 // quad lying flat at the body's middle, an instance of the shared litter-card
-// pool under the same matrix and hue the body would have had, legs still; once
+// pool under the same matrix and grey the body would have had, legs still; once
 // the card's picture is baked, the mesh and the pool together hold every live crab.
 // ---------------------------------------------------------------------------
 
@@ -83,7 +83,7 @@ import { BOUT_S, FADE_S, CRAB_ANIM_NORMAL, CRAB_ANIM_PARS, CRAB_ANIM_VERTEX, loa
 import { PhraseTable, ROW_W, TIME_HI, motionSplice } from './gpu-motion.js'
 import { getPropClock } from '../../material.js'
 import {
-  CARD_M, CRAB_VIEWS, CRITTER_GLB, bakeCritterCard, critterCardExtents, glint, hueTurnTint, hueVary, loadCritterGlb, makeHueAttribute,
+  CARD_M, CRAB_VIEWS, CRITTER_GLB, bakeCritterCard, critterCardExtents, glint, loadCritterGlb,
   setCritterAsset, tierTintSplice, tileKey, TileQueue, walkTiles,
 } from './critters.js'
 import { PERCH_STRIDE } from './rocks.js'
@@ -110,8 +110,33 @@ export const MAX = 160
 const CARD_CLAIM = 128
 // Wet shell: the one roughness the whole crab glints at (critters.js's glint), set by eye near the mean of the Tripo map it replaces.
 export const WET_ROUGHNESS = 0.7
-// A crab's hue: a turn of up to HUE radians either way round the colour wheel (critters.js hueVary), so a rock's crabs run from olive through the shipped brown to red.
-export const HUE = 0.6
+// A crab's colour: its shell texture reddened, then washed toward grey by its own `grey` (0..1, `aGrey`), up to GREY of the way. Green and blue are drawn to their mean, WARMTH of their difference kept, so with green over blue no crab is purple.
+const GREY = 0.6
+const WARMTH = 0.35
+const SHELL_FRAGMENT = /* glsl */ `
+  {
+    float shellMid = ( diffuseColor.g + diffuseColor.b ) * 0.5;
+    float shellWarm = ( diffuseColor.g - diffuseColor.b ) * ${(WARMTH / 2).toFixed(4)};
+    vec3 shellRed = vec3( diffuseColor.r, shellMid + shellWarm, shellMid - shellWarm );
+    diffuseColor.rgb = mix( shellRed, vec3( dot( shellRed, vec3( 1.0 / 3.0 ) ) ), vGrey * ${GREY.toFixed(2)} );
+  }`
+function shellVary(shader) {
+  shader.vertexShader = shader.vertexShader
+    .replace('#include <common>', '#include <common>\nattribute float aGrey;\nvarying float vGrey;')
+    .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGrey = aGrey;')
+  shader.fragmentShader = shader.fragmentShader
+    .replace('#include <common>', '#include <common>\nvarying float vGrey;')
+    .replace('#include <map_fragment>', `#include <map_fragment>\n${SHELL_FRAGMENT}`)
+}
+/** The per-channel multiply that takes linear `mean` where SHELL_FRAGMENT would, for a card in the pool, which carries no aGrey. */
+export function shellTint(mean, grey, out) {
+  if (!(mean.r > 0 && mean.g > 0 && mean.b > 0)) throw new Error(`shellTint: a mean channel is 0 (${mean.r}, ${mean.g}, ${mean.b})`)
+  const mid = (mean.g + mean.b) / 2
+  const warm = (mean.g - mean.b) * WARMTH / 2
+  const k = grey * GREY
+  const wash = ((mean.r + mean.g + mean.b) / 3) * k
+  return out.setRGB((mean.r * (1 - k) + wash) / mean.r, ((mid + warm) * (1 - k) + wash) / mean.g, ((mid - warm) * (1 - k) + wash) / mean.b)
+}
 // A perch buffer this size covers a 16 m tile of the densest shore.
 const PERCH_BUF = 64
 // A crab's life is cut into spells this long on its own grid, each a sit at one spot on its rock and a scuttle to the next. It sits still most of the time: the sit takes PAUSE_S of what the spell has to spare, and the scuttle's pace is a draw from `SPEED` body spans per second, the draw squared so most are a slow, leisurely crawl and a few a dash, and never so brisk that it crosses in under MIN_GO_S.
@@ -285,7 +310,7 @@ export class Crabs {
         .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>\n${CRAB_ANIM_NORMAL}`)
         .replace('#include <begin_vertex>', `#include <begin_vertex>\n${CRAB_ANIM_VERTEX}`)
       glint(shader)
-      hueVary(shader)
+      shellVary(shader)
       tierTintSplice(shader, 0)
     }
     this.material.customProgramCacheKey = () => 'crabs'
@@ -305,7 +330,9 @@ export class Crabs {
     this.mesh.geometry.setAttribute('aRow', this.rows)
     this._cpuRow(0)
     this.anim = null
-    this.hue = makeHueAttribute(this.mesh, MAX)
+    this.grey = new THREE.InstancedBufferAttribute(new Float32Array(MAX), 1)
+    this.grey.setUsage(THREE.DynamicDrawUsage)
+    this.mesh.geometry.setAttribute('aGrey', this.grey)
     // The far crabs, one litter-card instance per slot (a slot's id is its card's); drawn once the picture is baked, and until then every crab is the mesh.
     const cardBudget = cards.claim('crabs', CARD_CLAIM)
     this.litterCards = cards
@@ -330,7 +357,7 @@ export class Crabs {
         key: '', offset: 0, epoch: 0,
         // The spot the rock's own roll gave it, which every spell falls back to, and the heading rolled with it.
         seatX: 0, seatZ: 0, seatYaw: 0,
-        x: 0, y: 0, z: 0, nx: 0, ny: 1, nz: 0, yaw: 0, side: 1, size: 0.3, hue: 0, speed: 0,
+        x: 0, y: 0, z: 0, nx: 0, ny: 1, nz: 0, yaw: 0, side: 1, size: 0.3, grey: 0, speed: 0,
         // The spell planned (_spell), the phrase of it playing -- 'pause' at a spot, 'go' from one spot to another -- and how far into that phrase the pose is. The clip: `phase` the walk's cycles, `phase0` the crab's own offset into every clip (0..1), `still` the seconds into this standstill and `stillSalt` which standstill it is (so it rolls its own idles), `w` the pose's weight (crab-anim.js).
         spell: null, phrase: null, elapsed: 0, state: 'pause', phase: 0, phase0: 0, still: 0, stillSalt: 0, w: 1, depth: 0,
         // The composed instance matrix, rebuilt only while `stale`, for a CPU-driven crab and a card.
@@ -441,7 +468,7 @@ export class Crabs {
     this.setCard()
   }
 
-  /** Start drawing the far crabs (the picture is in the pool). Each card's hue turn is a tint on the picture's mean linear colour, so it is exact for that colour and approximate across the picture. */
+  /** Start drawing the far crabs (the picture is in the pool). Each card's shell colour is a tint on the picture's mean linear colour, so it is exact for that colour and approximate across the picture. */
   setCard() {
     const px = this.litterCards.pixels(this.cardPicture)
     const mean = { r: 0, g: 0, b: 0 }
@@ -519,7 +546,7 @@ export class Crabs {
       for (let k = 0; k < count; k++) {
         const size = Math.min(between(rand, SIZE_M) * mul, cap)
         const yaw = rand() * Math.PI * 2
-        const hue = (rand() * 2 - 1) * HUE
+        const grey = rand()
         // Up to eight tries for a point over stone inside the hull's disc; the disc is circumscribed, so its corners are air.
         let x = 0, z = 0, y = -Infinity
         for (let a = 0; a < 8 && y === -Infinity; a++) {
@@ -546,7 +573,7 @@ export class Crabs {
         c.seatX = x; c.seatZ = z; c.seatYaw = yaw
         c.side = side
         c.size = size
-        c.hue = hue
+        c.grey = grey
         c.depth = depth
         c.spell = null
         c.phrase = null
@@ -671,7 +698,7 @@ export class Crabs {
    * Take the crab of a pickAt() hit off its stone: its slot goes back to the
    * pool, its place on its perch is recorded so the perch never regrows it,
    * and what the hand holds is returned as a record for hands.js -- the
-   * shared geometry and material, the legs at rest, its hue, its scale. Only
+   * shared geometry and material, the legs at rest, its grey, its scale. Only
    * a crab under `stowMax` metres may go in the backpack.
    */
   take(hit, stowMax) {
@@ -696,7 +723,7 @@ export class Crabs {
       size: c.size,
       geometry: this.mesh.geometry,
       material: this.material,
-      attrs: { aAnim: [0, 0, 0, 0], aHue: [c.hue] },
+      attrs: { aAnim: [0, 0, 0, 0], aGrey: [c.grey] },
       color: null,
       scale: [k, k * STRETCH_Y, k],
       stowable: c.size < stowMax,
@@ -786,11 +813,11 @@ export class Crabs {
     }
   }
 
-  /** Pet `c` to the room as one anchor in `mode`: `[wire, T, x, y, z, yaw, 0, mode, by, size, hue, dropX, dropZ, dropYaw]`, keyed by the spot it ate at, with the run of a loose one it was. */
+  /** Pet `c` to the room as one anchor in `mode`: `[wire, T, x, y, z, yaw, 0, mode, by, size, grey, dropX, dropZ, dropYaw]`, keyed by the spot it ate at, with the run of a loose one it was. */
   _tellPet(c, mode, T, drop) {
     if (this.applying) return
     const a = c.fedAt
-    this.outbox.push([dropWire(PREFIX, c.key), snap(T), a.x, snap(c.y), a.z, a.yaw, 0, mode, null, snap(c.size), snap(c.hue), drop ? drop.x : null, drop ? drop.z : null, drop ? drop.yaw : null])
+    this.outbox.push([dropWire(PREFIX, c.key), snap(T), a.x, snap(c.y), a.z, a.yaw, 0, mode, null, snap(c.size), snap(c.grey), drop ? drop.x : null, drop ? drop.z : null, drop ? drop.yaw : null])
   }
 
   /**
@@ -846,7 +873,7 @@ export class Crabs {
     c.epoch = now - c.offset
     c.drop = { x, z, yaw }
     c.size = rec.size
-    c.hue = rec.attrs.aHue[0]
+    c.grey = rec.attrs.aGrey[0]
     c.side = 1
     c.depth = 0
     c.spell = null
@@ -861,15 +888,15 @@ export class Crabs {
     c.stale = true
     this._play(c, now)
     this.loose.push(c)
-    this._owe(c.key, now, x, y, z, yaw, hx, hz, c.size, c.hue)
+    this._owe(c.key, now, x, y, z, yaw, hx, hz, c.size, c.grey)
     return true
   }
 
   /** A crab let go here goes to the room as one anchor in mode DROP; one heard from the room is only remembered, so it is not sent back. */
-  _owe(key, T, x, y, z, yaw, hx, hz, size, hue) {
+  _owe(key, T, x, y, z, yaw, hx, hz, size, grey) {
     this.drops.add(key)
     if (this.applying) return
-    this.outbox.push([dropWire(PREFIX, key), T, x, y, z, yaw, 0, DROP, null, hx, hz, size, hue])
+    this.outbox.push([dropWire(PREFIX, key), T, x, y, z, yaw, 0, DROP, null, hx, hz, size, grey])
   }
 
   /** The releases this client owes the room since the last call, moved into `into`. For creature-net.js. */
@@ -890,13 +917,13 @@ export class Crabs {
     const [, T, x, y, z, yaw, , mode, by] = anchor
     if (by === null) return
     if (mode === FED || mode === TOOK) return this._applyPet(anchor, now)
-    const [, , , , , , , , , hx, hz, size, hue] = anchor
+    const [, , , , , , , , , hx, hz, size, grey] = anchor
     if (mode !== DROP) throw new Error(`Crabs: no anchor mode ${mode}`)
-    if (![T, x, y, z, yaw, hx, hz, size, hue].every(Number.isFinite)) throw new Error(`Crabs: a drop short of its numbers: ${JSON.stringify(anchor)}`)
+    if (![T, x, y, z, yaw, hx, hz, size, grey].every(Number.isFinite)) throw new Error(`Crabs: a drop short of its numbers: ${JSON.stringify(anchor)}`)
     if (this.drops.has(dropKey(x, z, yaw))) return
     this.applying = true
     try {
-      this.release({ kind: 'crab', size, attrs: { aHue: [hue] } }, x, y, z, { x: hx, y, z: hz }, T)
+      this.release({ kind: 'crab', size, attrs: { aGrey: [grey] } }, x, y, z, { x: hx, y, z: hz }, T)
     } finally {
       this.applying = false
     }
@@ -905,8 +932,8 @@ export class Crabs {
   /** A peer's pet: fed (FED) where it ate, its loose run if it had one ended here too, and following them; or taken (TOOK). Its perch hears of it through the taken registry. */
   _applyPet(anchor, now) {
     if (anchor.length !== 14) throw new Error(`Crabs: a pet anchor of ${anchor.length} fields, not 14: ${JSON.stringify(anchor)}`)
-    const [, T, x, y, z, yaw, , mode, by, size, hue, dx, dz, dyaw] = anchor
-    if (![T, x, y, z, yaw, size, hue].every(Number.isFinite)) throw new Error(`Crabs: a pet anchor short of its numbers: ${JSON.stringify(anchor)}`)
+    const [, T, x, y, z, yaw, , mode, by, size, grey, dx, dz, dyaw] = anchor
+    if (![T, x, y, z, yaw, size, grey].every(Number.isFinite)) throw new Error(`Crabs: a pet anchor short of its numbers: ${JSON.stringify(anchor)}`)
     const key = dropKey(x, z, yaw)
     const pet = this.pets.find((c) => c.key === key)
     if (mode === TOOK) {
@@ -923,7 +950,7 @@ export class Crabs {
     if (c === undefined) {
       c = this.free.pop()
       if (!c) { this.overflow++; return }
-      Object.assign(c, { perch: null, loose: false, drop: null, member: -1, side: 1, depth: 0, phrase: null, hunt: null, size: size / GROW, hue })
+      Object.assign(c, { perch: null, loose: false, drop: null, member: -1, side: 1, depth: 0, phrase: null, hunt: null, size: size / GROW, grey })
       const s = this._looseSpot(c, x, z, yaw)
       this._seat(c, s.x, s.y, s.z, yaw, s.stone)
     }
@@ -1383,16 +1410,16 @@ export class Crabs {
       }
     }
     const rows = this.rows.array
-    const hue = this.hue.array
+    const grey = this.grey.array
     let changed = false
     for (let i = 0; i < n; i++) {
       const c = this.slots[list[i]]
-      if (rows[i] !== c.id + 1 || hue[i] !== Math.fround(c.hue)) { rows[i] = c.id + 1; hue[i] = c.hue; changed = true }
+      if (rows[i] !== c.id + 1 || grey[i] !== Math.fround(c.grey)) { rows[i] = c.id + 1; grey[i] = c.grey; changed = true }
     }
     for (let i = n; i < this.gpuCount; i++) { rows[i] = 0; changed = true }
     if (changed) {
       this.rows.needsUpdate = true
-      this.hue.needsUpdate = true
+      this.grey.needsUpdate = true
     }
     for (const c of this.cardsOn) {
       if (c.cardStamp === this.sweepNo) continue
@@ -1417,7 +1444,7 @@ export class Crabs {
     this._compose(P.x, P.y, P.z, P.nx, P.ny, P.nz, P.yaw, c.size, c.m)
     _mat.fromArray(c.m).multiply(_flat.makeTranslation(0, this.cardLift, 0).multiply(_lay))
     this.cards.setMatrixAt(c.id, _mat)
-    if (c.cardDirty || !c.cardOn) this.cards.setColorAt(c.id, hueTurnTint(this.cardMean, c.hue, _tint))
+    if (c.cardDirty || !c.cardOn) this.cards.setColorAt(c.id, shellTint(this.cardMean, c.grey, _tint))
     this.cards.setDriftAt(c.id, moving ? P.vx : 0, moving ? P.vy : 0, moving ? P.vz : 0, getPropClock())
     c.cardMoving = moving
     c.cardDirty = false
@@ -1487,7 +1514,7 @@ export class Crabs {
 
     const mat = this.mesh.instanceMatrix.array
     const anim = this.animAttr.array
-    const hue = this.hue.array
+    const grey = this.grey.array
     const card2 = this.cardReady ? CARD_M * CARD_M : Infinity
     let n = this.gpuCount
     // A CPU-driven crab's matrix, rebuilt if it moved, into the mesh's tail or the card by its distance.
@@ -1506,7 +1533,7 @@ export class Crabs {
       } else {
         mat.set(c.m, n * 16)
         writeAnim(this.anim, c, anim, n * 4)
-        hue[n] = c.hue
+        grey[n] = c.grey
         n++
       }
     }
@@ -1573,7 +1600,7 @@ export class Crabs {
     if (tail > 0 || this.tail > 0) {
       this.mesh.instanceMatrix.needsUpdate = true
       this.animAttr.needsUpdate = true
-      this.hue.needsUpdate = true
+      this.grey.needsUpdate = true
     }
     this.tail = tail
     this.mesh.count = n
@@ -1595,7 +1622,7 @@ export class Crabs {
     if (c.cardOn && !c.cardDirty) return
     _mat.fromArray(c.m).multiply(_flat.makeTranslation(0, this.cardLift, 0).multiply(_lay))
     this.cards.setMatrixAt(c.id, _mat)
-    this.cards.setColorAt(c.id, hueTurnTint(this.cardMean, c.hue, _tint))
+    this.cards.setColorAt(c.id, shellTint(this.cardMean, c.grey, _tint))
     if (c.cardMoving) {
       this.cards.setDriftAt(c.id, 0, 0, 0, getPropClock())
       c.cardMoving = false

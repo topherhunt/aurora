@@ -32,6 +32,19 @@ check(same(now.chest, old.chest), 'and her chest')
 check(now.hp === MAX_HP, 'at full health')
 check([now.loot, now.lasting, now.flares].every((v) => v.length === 0) && same(now.lanterns, {}) && !['pets', 'chalk', 'drumsStilled', 'trust', 'talk', 'size', 'hour'].some((k) => k in now), 'and nothing of the places she had been')
 
+console.log('a save from before the towns were laid out anew')
+const mate = { met: true, regard: 2, grudges: [], deeds: [] }
+const moved = { ...now, towns: undefined, x: 5, y: 6, z: 7, house: { town: { t: 3, i: 10 }, at: [0, 0, 0] }, lasting: [['w:3.10', 5, [1, 2]], ['k:t3.10', 5, [0]], ['k:c12.0', 5, [0]], ['t:1_2', 5, [1]]],
+  talk: { topics: ['x'], day: 4, knows: ['caves', '@town3:1', 'fox@town3:1', '@castle:9:0:1'], people: { 'town3:1': mate, 'castle:9:0:1': mate }, quests: [{ quest: { id: 'msg:town3:1' }, state: 'found' }] } }
+const anew = migrateSave(structuredClone(moved), spawn)
+check(anew.house === null && anew.x === spawn.x && anew.y === spawn.y && anew.z === spawn.z && anew.rigYaw === spawn.yaw, "made in a town house, wakes her at the island's start")
+check(same(anew.lasting.map(([id]) => id), ['k:c12.0', 't:1_2']), 'loses the hung wreaths and the hearth wax, and no other lasting thing')
+check(same(anew.talk, { topics: ['x'], day: 4, knows: ['caves', '@castle:9:0:1'], people: { 'castle:9:0:1': mate }, quests: [] }), 'and what the townsfolk made of her, but not the castle folk')
+check(same(anew.backpack, now.backpack) && same(anew.chest, now.chest) && same(anew.held, now.held), 'and keeps all she carries')
+const hut = migrateSave({ ...structuredClone(moved), house: { k: 2, at: [0, 0, 0] } }, spawn)
+check(hut.house.k === 2 && hut.x === 5 && hut.z === 7, "one made in a leafkin's house stays there")
+check(same(migrateSave(structuredClone(anew), null), anew), 'and migrated again nothing moves')
+
 console.log('older saves still')
 const eight = migrateSave({ ...structuredClone(old), purse: undefined, backpack: old.backpack.slice(0, 8), chest: undefined, flares: undefined }, spawn)
 check(eight.backpack.length === PACK_SLOTS && !('purse' in eight) && eight.chest.length === CHEST_SLOTS && eight.flares === undefined, 'one from before the purse gains the rest of the grid, a chest and the flare gun')
@@ -62,6 +75,12 @@ const wreathy = { ...here, backpack: here.backpack.with(5, bare).with(6, worn), 
 const hung = migrateSave(structuredClone(wreathy), null)
 check([hung.backpack[5], hung.held.left, hung.chest[2]].every((s) => Number.isInteger(skinIn(s)) && skinIn(s) < ITEMS.wreath.skins) && skinIn(hung.backpack[6]) === 6, 'her wreaths from before they had skins each get one, and one with a skin keeps it')
 check(hung.lasting[0][1] === 501 && hung.lasting[0][2][0] === 2 && hung.lasting[0][2][1] < ITEMS.wreath.skins && same(hung.lasting.slice(1), wreathy.lasting.slice(1)), "a hung one's is newer than the room's copy, and no other entry changes")
+const oldCrab = { kind: 'crab', size: 0.3, attrs: { aAnim: [0, 0, 0, 0], aHue: [-0.6] } }, newCrab = { ...oldCrab, attrs: { aAnim: [0, 0, 0, 0], aGrey: [0.4] } }
+const crabby = migrateSave(structuredClone({ ...here, backpack: here.backpack.with(5, oldCrab).with(6, newCrab), held: { right: sword, left: oldCrab }, chest: here.chest.with(2, oldCrab) }), null)
+check([crabby.backpack[5], crabby.held.left, crabby.chest[2]].every((s) => same(s.attrs, { aAnim: [0, 0, 0, 0], aGrey: [0] })) && same(crabby.backpack[6], newCrab), "her crabs' old hue turns become shell greys, and one with a grey keeps it")
 check(same(migrateSave(structuredClone(hung), null), hung), 'and migrated again nothing moves')
+
+const robbed = { ...here, lasting: [['h:a_b', 500, ['empty', 1, 'me']], ['k:a', 500, [1]], ['h:c_d', 500, ['gone', 0, 'me']]] }
+check(same(migrateSave(structuredClone(robbed), null).lasting, [['k:a', 500, [1]]]), 'a hive knocked down in an older save hangs again')
 
 if (failures) throw new Error(`check-saves: ${failures} failure${failures === 1 ? '' : 's'}`)

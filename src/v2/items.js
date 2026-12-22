@@ -18,7 +18,7 @@ export const ITEMS = {
   diamond: { name: 'diamond', stack: 20, size: 0.05 },
   bauble: { name: 'bauble', stack: 20, size: 0.07, built: true },
   candle: { name: 'beeswax candle', stack: 20, size: 0.12 },
-  beehive: { name: 'beehive', stack: 1, size: 0.36 },
+  beehive: { name: 'beehive', stack: 1, size: 0.66 },
   bough: { name: 'pine bough', stack: 20, size: 0.34, built: true },
   wreath: { name: 'wreath', stack: 1, size: 0.7, skins: 10 },
   'bog-iron': { name: 'bog iron', stack: 1, size: 0.16 },
@@ -219,8 +219,8 @@ export function buildBough() {
 }
 
 const PILE_MAX = 6
-// Metres past which a spot is not drawn: a coin is under a pixel well inside it.
-const SIGHT = 60
+// Metres from her eye past which a spot is not drawn: each is a draw of its own, and too small to make out any farther.
+export const SIGHT = 10
 const _m = new THREE.Matrix4()
 const _q = new THREE.Quaternion()
 const _e = new THREE.Euler()
@@ -304,12 +304,12 @@ export class Items {
     spot.mesh = mesh
   }
 
-  /** One frame: spots the room has looted since are gone, and those past SIGHT of (x, z) not drawn. */
-  update(x, z) {
+  /** One frame: spots the room has looted since are gone, and those past SIGHT of her eye not drawn. */
+  update(x, y, z) {
     for (let i = this.spots.length - 1; i >= 0; i--) {
       const spot = this.spots[i]
       if (!this.loot.taken(spot.place, spot.bit)) {
-        if (spot.mesh) spot.mesh.visible = (spot.x - x) ** 2 + (spot.z - z) ** 2 < SIGHT * SIGHT
+        if (spot.mesh) spot.mesh.visible = (spot.x - x) ** 2 + (spot.y - y) ** 2 + (spot.z - z) ** 2 < SIGHT * SIGHT
         continue
       }
       if (spot.mesh) this.group.remove(spot.mesh)

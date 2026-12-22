@@ -6,6 +6,7 @@ import { planCave } from '../src/v2/caves/build.js'
 import { chunkList, chunkGap, LODS, CULL_M } from '../src/v2/caves/mesh.js'
 import { ChunkStream, DROP_M } from '../src/v2/caves/stream.js'
 import { CaveRoom } from '../src/v2/render/cave-room.js'
+import { shapes } from './lib/mushroom-shapes.mjs'
 
 let failures = 0
 const check = (ok, label, detail = '') => {
@@ -29,7 +30,7 @@ const list = chunkList(cave.field)
 const stream = new ChunkStream(list)
 const ordinal = new Map(list.map(([i, j, k], n) => [`${i},${j},${k}`, n]))
 const tag = (key, lod) => ordinal.get(key) * 8 + lod
-const room = new CaveRoom(cave, 0, { uniforms: { uTorch: { value: [] }, uTorchInvReach: { value: [] }, uTorchTint: { value: [] } } }, new THREE.Texture(), new THREE.Texture(), new THREE.DataArrayTexture(), { uZenith: { value: 0 } })
+const room = new CaveRoom(cave, 0, { uniforms: { uTorch: { value: [] }, uTorchInvReach: { value: [] }, uTorchTint: { value: [] } } }, new THREE.Texture(), new THREE.Texture(), new THREE.DataArrayTexture(), { uZenith: { value: 0 } }, shapes())
 let compactions = 0
 room.rock.optimize = ((o) => function () { compactions++; return o.call(this) })(room.rock.optimize)
 room.stream = (at, drop) => {

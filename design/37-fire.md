@@ -18,7 +18,7 @@ On the one-handed desktop a torch cannot be lit with a flint in one hand and a s
 
 ## Flames
 
-`Wildfire` owns the flames and draws them in one `TriFlames` draw, and the torches' flames in one `Flames` draw. What burns is asked of a `near` lookup (trees, ferns, ground sticks).
+`Wildfire` owns the flames and draws them in one `TriFlames` draw, and places the torches' flames in a `Flames`. What burns is asked of a `near` lookup (trees, ferns, ground sticks).
 
 - A spark within `LIGHT_M` (0.3 m) of a flammable lights a flame there. It lives 5-10 s and dims over its last 1.5 s.
 - An object burns once: 10-20 s (`BURN_S`) from its first flame, which no flame on it outlives, and once out it never lights again this session. Without that, flames spreading back onto their own object kept it burning forever.
@@ -42,7 +42,7 @@ A held stick whose tip is within 15 cm of a spark is `rec.lit = true`, re-announ
 
 Two flames are drawn. Campfires and torches are the noise card, `src/v2/render/fire.js` (`Flames`): the hearth, the smithy's forge and a house's hearth (`CAMPFIRE`), and every torch -- held, in caves, on castles and palisades, carried by castle folk, a house's wall torches (`TORCH`, the same look at 0.24 m). Lamps (`TRI_LAMP`), wildfire's tree fires (`TRI_WILDFIRE`) and the house candles (`TRI_CANDLE`; `InteriorView` places one per candle and keeps the additive halo sprites behind them) are the cel flame, `src/v2/render/fire-tris.js` (`TriFlames`). Both share the `place` / `update` / `count` API and the debug panel's `fire` row (`shown`).
 
-The noise card is one octagonal card a flame (6 triangles) whose teardrop mask has its outline displaced by two octaves of a shared 64 px fbm tile scrolling up, with tongues cut off the tip, coloured by a four-stop ramp (rim, tongue, body, core), additive, depth-tested and never written. `CAMPFIRE` was locked on the bench at 0.83 m high, 0.66 m half-width; a flame placed at another height keeps `FLAME_ASPECT`. Its height breathes with its glow (0.8 + 0.2 glow), so callers feed it a steady 1.
+The noise card is one octagonal card a flame (6 triangles) whose teardrop mask has its outline displaced by two octaves of a shared 64 px fbm tile scrolling up, with tongues cut off the tip, coloured by a four-stop ramp (rim, tongue, body, core), additive, depth-tested and never written. `CAMPFIRE` was locked on the bench at 0.83 m high, 0.66 m half-width; a flame placed at another height keeps `FLAME_ASPECT`. Its height breathes with its glow (0.8 + 0.2 glow), so callers feed it a steady 1. Every noise-card flame in the world is one draw: each owner keeps its own `Flames`, and main.js's `FlamePool` copies the shown ones into one InstancedMesh once a frame, each with its owner's glow and mask width, the only things `TORCH` and `CAMPFIRE` differ in besides size. A flame whose look differs in anything else throws there. A page with no pool draws each `Flames` itself.
 
 The cel flame is three nested flat silhouettes (red, orange, yellow; 16 outline points each, the inner ones stepped toward the head) whose tongues run up their edges while the tip jumps and the top sways, plus 24 two-triangle sparks rising off it: 96 triangles in one draw. Opaque, one varying, no texture, no discard.
 

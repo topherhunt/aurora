@@ -683,6 +683,16 @@ export async function run({ heightmap } = {}) {
       const coarse = buildChunkV2(field, layers, { ox: 512, oz: -1024, size: coarseSize, res: CHUNK_RES, cam: CAM }, null, null, [{ x: qx, y: field.heightAt(qx, qz), z: qz }])
       const coarseLit = coarse.hearth.filter((v) => v > 0).length
       check(coarseStep * HEARTH_LIGHT.coarse > HEARTH_LIGHT.reach && coarseLit >= 4, `a ${coarseStep.toFixed(0)} m cell still catches the glow on the vertices around the flame`, `${coarseLit} lit`)
+
+      // The light a coarse chunk draws (each vertex's glow over its cell) against the pool the fire really lights, the integral of k² over its disc.
+      const drawn = (r) => r.hearth.subarray(0, inner).reduce((sum, v) => sum + (v < 0 ? -v : v % 1), 0) * coarseStep ** 2
+      const stub = { sitesIn: () => [{}], mazeOf: () => ({ torches: [[qx, qz]], beacon: [qx, qz] }) }
+      const maze = buildChunkV2(field, layers, { ox: 512, oz: -1024, size: coarseSize, res: CHUNK_RES, cam: CAM }, { labyrinths: stub })
+      const pools = [[coarse, HEARTH_LIGHT.reach], [maze, LABYRINTH_GLOW.reach]].map(([r, reach]) => {
+        const light = drawn(r) / (Math.PI * reach ** 2 / 6), full = ((HEARTH_LIGHT.coarse * coarseStep) / reach) ** 2
+        return { light, full, dimmed: (full - light) / (full - 1) }
+      })
+      check(pools.every((p) => Math.abs(p.dimmed - HEARTH_LIGHT.dim) < 0.1), 'a coarse chunk\'s widened pool dims HEARTH_LIGHT.dim of the way from full brightness to the light the fire gives', pools.map((p) => `${p.light.toFixed(1)}x the true light, ${p.full.toFixed(1)}x undimmed`).join('; '))
     }
 
     // A labyrinth's gate torch at the chunk's centre and a town hearth beside it: the torch's pool bakes negative, the hearth's keeps its index where it is the stronger.

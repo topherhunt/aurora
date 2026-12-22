@@ -1,4 +1,5 @@
 import THREE from '../three-instance.js'
+import { limbNormal, limbOffset } from './limb.js'
 import { buildPine, emptyCrown, sheet } from './pine-bough.js'
 
 /** The Scots pine: grown limb by limb, each limb taking the emptiest side of the trunk and carrying one broad ragged pad, with bare wood showing inside. */
@@ -38,12 +39,13 @@ function crown(ctx) {
         return (C.dark + C.light * u + 0.4 * e * (0.4 + 0.6 * u)) * (1 - 0.11 * Math.min(3, above))
       },
     })
-    // The limb under the pad, bare from the trunk to a third of the way in.
+    // The limb under the pad, bare from the trunk to a third of the way in: a strip along its centre line, standing here as LIMB_TILT lays it and turned to her by the shader, so its normal is the limb's direction (limbNormal).
     if (p.len > 1.2) {
       const w = 0.035 + p.len * 0.017, n0 = out.position.length / 3, end = p.bare + 0.3
-      for (const [t, x] of [[0, -w], [0, w], [end * 0.6, -w * 0.7], [end * 0.6, w * 0.7], [end, 0]]) {
-        const q = p.at(t).addScaledVector(p.side, x * 0.75).addScaledVector(Y, x * 0.65)
-        out.position.push(q.x, q.y, q.z); out.normal.push(p.dir.x * 0.6, 0.8, p.dir.z * 0.6); out.uv.push(x, t * p.len); out.shade.push(0.3 + 0.2 * t); out.bark.push(1)
+      const n = limbNormal(p.at(end).sub(p.at(0))), off = limbOffset(n)
+      for (const [t, x] of [[0, -w * 0.7], [0, w * 0.7], [end * 0.6, -w * 0.65], [end * 0.6, w * 0.65], [end, 0]]) {
+        const q = p.at(t).addScaledVector(off, x)
+        out.position.push(q.x, q.y, q.z); out.normal.push(n.x, n.y, n.z); out.uv.push(x, t * p.len); out.shade.push(0.3 + 0.2 * t); out.bark.push(1)
       }
       out.index.push(...(ctx.coarse ? [0, 1, 4] : [0, 1, 2, 1, 3, 2, 2, 3, 4]).map((i) => i + n0))
     }

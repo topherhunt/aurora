@@ -266,8 +266,8 @@ export function rollTownInterior({ seed, index, plan, wealth, shop = null, cella
           const uc = u0 + dir * (t - 0.5) * STAIR.run
           for (const d of [0.1, STAIR.w - 0.1]) { const p = pt(L, uc, d); if (roofAt(p.x, p.z) < t * rise + HEAD) ok = false }
         }
-        // At `top`, where she steps off and the upper floor's reach starts.
-        for (const d of [0.1, STAIR.w - 0.1]) { const p = pt(L, u0 + dir * (len + 0.6), d); if (roofAt(p.x, p.z) < U + HEAD) ok = false }
+        // At `top`, where she steps off and the upper floor's reach starts, and a raster cell past it: the grid takes headroom at the middle of `top`'s cell.
+        for (const past of [0.6, 0.6 + CELL]) for (const d of [0.1, STAIR.w - 0.1]) { const p = pt(L, u0 + dir * (len + past), d); if (roofAt(p.x, p.z) < U + HEAD) ok = false }
         if (!ok) continue
         const score = { back: 0, east: 1, west: 1, front: 2 }[name] + rng() * 0.8
         if (best === null || score < best.score) best = { name, L, dir, u0, score }

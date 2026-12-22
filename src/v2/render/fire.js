@@ -150,7 +150,12 @@ function buildCard(sheets) {
   return g
 }
 
+// POOLED is FlamePool's build of the pair: each instance brings its own glow and mask width.
 const VERT = /* glsl */ `
+  #ifdef POOLED
+    attribute vec2 aGlowWidth;
+    varying float vWidth;
+  #endif
   attribute float aSheet;
   // Per instance: flicker phase, flicker group, yaw.
   attribute vec3 aFlame;
@@ -181,7 +186,12 @@ const VERT = /* glsl */ `
       right = vec3( cos( a ), 0.0, sin( a ) );
     }
     float g = aFlame.y;
-    vGlow = dot( uGlow, vec3( g < 0.5, abs( g - 1.0 ) < 0.5, g > 1.5 ) );
+    #ifdef POOLED
+      vGlow = aGlowWidth.x;
+      vWidth = aGlowWidth.y;
+    #else
+      vGlow = dot( uGlow, vec3( g < 0.5, abs( g - 1.0 ) < 0.5, g > 1.5 ) );
+    #endif
     // The flame breathes with its glow: a fifth of its height rides the flicker.
     vec3 w = origin + right * ( position.x * sx ) + U * ( position.y * sy * ( 0.8 + 0.2 * vGlow ) );
     gl_Position = projectionMatrix * viewMatrix * vec4( w, 1.0 );
@@ -195,7 +205,13 @@ const FRAG = /* glsl */ `
   precision mediump float;
   uniform sampler2D uNoise;
   uniform highp float uTime;
-  uniform float uSpeed, uStretch, uTurb, uCut, uSway, uWidth, uEdge, uCore, uGain;
+  uniform float uSpeed, uStretch, uTurb, uCut, uSway, uEdge, uCore, uGain;
+  #ifdef POOLED
+    varying float vWidth;
+    #define uWidth vWidth
+  #else
+    uniform float uWidth;
+  #endif
   uniform vec3 uEdgeColor, uTipColor, uHotColor, uCoreColor;
   varying vec2 vP;
   varying highp float vPhase;
@@ -251,6 +267,54 @@ let NOISE = null
 
 const footPhase = (x, z) => ((Math.sin(x * 12.9898 + z * 78.233) * 43758.5453) % 1 + 1) % 1 * 2 * Math.PI
 
+function flameMaterial(defines = {}) {
+  NOISE ||= buildNoiseTexture(64, 3)
+  const material = new THREE.ShaderMaterial({
+    defines,
+    vertexShader: VERT,
+    fragmentShader: FRAG,
+    uniforms: {
+      uNoise: { value: NOISE },
+      uTime: { value: 0 },
+      uSpeed: { value: 1 },
+      uStretch: { value: 1 },
+      uTurb: { value: 0 },
+      uCut: { value: 0 },
+      uSway: { value: 0 },
+      uWidth: { value: 0.5 },
+      uEdge: { value: 0.2 },
+      uCore: { value: 0.8 },
+      uGain: { value: 1 },
+      uSheets: { value: 1 },
+      uTilt: { value: 0 },
+      uGlow: { value: new THREE.Vector3(1, 1, 1) },
+      uEdgeColor: { value: new THREE.Color() },
+      uTipColor: { value: new THREE.Color() },
+      uHotColor: { value: new THREE.Color() },
+      uCoreColor: { value: new THREE.Color() },
+    },
+    blending: THREE.AdditiveBlending,
+    premultipliedAlpha: true,
+    transparent: true,
+    depthWrite: false,
+    fog: false,
+  })
+  bindHeadEye(material.uniforms)
+  return material
+}
+
+const LOOK_KNOBS = ['speed', 'stretch', 'turb', 'cut', 'sway', 'width', 'edge', 'core', 'gain', 'tilt']
+const LOOK_COLOURS = ['edgeColor', 'tipColor', 'hotColor', 'coreColor']
+
+/** A FIRE-shaped object into flame uniforms `u`. */
+function setLook(u, params) {
+  for (const k of LOOK_KNOBS) {
+    if (!Number.isFinite(params[k])) throw new Error(`Flames: ${k} is ${params[k]}`)
+    u['u' + k[0].toUpperCase() + k.slice(1)].value = params[k]
+  }
+  for (const k of LOOK_COLOURS) u['u' + k[0].toUpperCase() + k.slice(1)].value.setRGB(...params[k])
+}
+
 export class Flames {
   /** The debug panel's `fire` row: false draws no flame anywhere. */
   static shown = true
@@ -264,38 +328,8 @@ export class Flames {
     this.capacity = capacity
     // Flames placed; callers may lower it to draw fewer. `update` hands it to the mesh.
     this.count = 0
-    NOISE ||= buildNoiseTexture(64, 3)
+    this.material = flameMaterial()
     this.noise = NOISE
-    this.material = new THREE.ShaderMaterial({
-      vertexShader: VERT,
-      fragmentShader: FRAG,
-      uniforms: {
-        uNoise: { value: this.noise },
-        uTime: { value: 0 },
-        uSpeed: { value: 1 },
-        uStretch: { value: 1 },
-        uTurb: { value: 0 },
-        uCut: { value: 0 },
-        uSway: { value: 0 },
-        uWidth: { value: 0.5 },
-        uEdge: { value: 0.2 },
-        uCore: { value: 0.8 },
-        uGain: { value: 1 },
-        uSheets: { value: 1 },
-        uTilt: { value: 0 },
-        uGlow: { value: new THREE.Vector3(1, 1, 1) },
-        uEdgeColor: { value: new THREE.Color() },
-        uTipColor: { value: new THREE.Color() },
-        uHotColor: { value: new THREE.Color() },
-        uCoreColor: { value: new THREE.Color() },
-      },
-      blending: THREE.AdditiveBlending,
-      premultipliedAlpha: true,
-      transparent: true,
-      depthWrite: false,
-      fog: false,
-    })
-    bindHeadEye(this.material.uniforms)
     this.sheets = 0
     this.mesh = null
     this.flame = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 3), 3)
@@ -312,11 +346,8 @@ export class Flames {
   /** Push a FIRE-shaped object into the uniforms; rebuilds the card when `sheets` changes. */
   set(params) {
     const u = this.material.uniforms
-    for (const k of ['speed', 'stretch', 'turb', 'cut', 'sway', 'width', 'edge', 'core', 'gain', 'tilt']) {
-      if (!Number.isFinite(params[k])) throw new Error(`Flames: ${k} is ${params[k]}`)
-      u['u' + k[0].toUpperCase() + k.slice(1)].value = params[k]
-    }
-    for (const k of ['edgeColor', 'tipColor', 'hotColor', 'coreColor']) u['u' + k[0].toUpperCase() + k.slice(1)].value.setRGB(...params[k])
+    setLook(u, params)
+    this.look = params
     const sheets = Math.max(1, Math.round(params.sheets))
     if (sheets !== this.sheets) {
       this.sheets = sheets
@@ -368,5 +399,66 @@ export class Flames {
     this.mesh.geometry.dispose()
     this.mesh.dispose()
     this.material.dispose()
+  }
+}
+
+// What every flame in the world shares; TORCH and CAMPFIRE differ only in size and width, which an instance carries.
+const POOL_LOOK = CAMPFIRE
+const POOL_LAYERS = new THREE.Layers()
+POOL_LAYERS.disableAll()
+
+/** Every shown Flames of `scene` drawn as one InstancedMesh. Owners place and update their Flames as if each drew itself; the pool takes
+ * their meshes off the camera's layers and copies out the flames of those whose groups are visible. */
+export class FlamePool {
+  constructor(scene, capacity = 512) {
+    this.scene = scene
+    this.capacity = capacity
+    const geo = buildCard(1)
+    this.flame = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 3), 3)
+    this.glowWidth = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 2), 2)
+    geo.setAttribute('aFlame', this.flame)
+    geo.setAttribute('aGlowWidth', this.glowWidth)
+    this.material = flameMaterial({ POOLED: '' })
+    setLook(this.material.uniforms, POOL_LOOK)
+    this.mesh = new THREE.InstancedMesh(geo, this.material, capacity)
+    this.mesh.name = 'v2-flames'
+    this.mesh.count = 0
+    this.mesh.visible = false
+    this.mesh.frustumCulled = false
+    this.mesh.renderOrder = 5
+    this.attributes = [this.mesh.instanceMatrix, this.flame, this.glowWidth]
+    for (const a of this.attributes) a.setUsage(THREE.DynamicDrawUsage)
+    scene.add(this.mesh)
+  }
+
+  _take(draw) {
+    const look = draw.look
+    if (look.sheets !== POOL_LOOK.sheets || LOOK_KNOBS.some((k) => k !== 'width' && look[k] !== POOL_LOOK[k]) || LOOK_COLOURS.some((k) => look[k].some((v, i) => v !== POOL_LOOK[k][i]))) throw new Error('FlamePool: a flame in the world whose look is neither CAMPFIRE nor TORCH')
+    draw.mesh.layers.mask = POOL_LAYERS.mask
+  }
+
+  /** Once a frame, after every owner's update and whatever hides them: `t` the clock in seconds. */
+  gather(t) {
+    let n = 0
+    for (const draw of FLAME_DRAWS) {
+      if (!(draw instanceof Flames) || !draw.mesh.visible || !shown(draw.group)) continue
+      if (draw.mesh.layers.mask !== POOL_LAYERS.mask) this._take(draw)
+      const count = draw.mesh.count
+      if (n + count > this.capacity) throw new Error(`FlamePool: more than ${this.capacity} flames shown`)
+      this.mesh.instanceMatrix.array.set(draw.mesh.instanceMatrix.array.subarray(0, count * 16), n * 16)
+      this.flame.array.set(draw.flame.array.subarray(0, count * 3), n * 3)
+      const glow = draw.material.uniforms.uGlow.value
+      for (let i = 0; i < count; i++) this.glowWidth.setXY(n + i, glow.getComponent(draw.flame.getY(i)), draw.look.width)
+      n += count
+    }
+    this.mesh.count = n
+    this.mesh.visible = n > 0
+    if (n === 0) return
+    this.material.uniforms.uTime.value = t
+    for (const a of this.attributes) {
+      a.clearUpdateRanges()
+      a.addUpdateRange(0, n * a.itemSize)
+      a.needsUpdate = true
+    }
   }
 }

@@ -14,6 +14,7 @@ import { ROCK_STAND_MIN } from './rocks.js'
 import { reportWarning } from '../log-ship.js'
 import { CARD_TILT } from './trees.js'
 import { shade } from '../terrain/chunk-mesh-v2.js'
+import { checkDrawnGround, drawnHeight, heightUnder, redrawnSince } from './drawn-ground.js'
 
 // ---------------------------------------------------------------------------
 // The fern undercarpet on the /v2 route.
@@ -313,6 +314,9 @@ const BUILD_BUDGET_MS = 2.0
 // fern inside it can need a mesh tier.
 const NEAR_MARGIN = TILE * 1.5
 
+// How many ferns away from her may be stood again on redrawn ground in one frame.
+const REGROUND_PER_FRAME = 1500
+
 // Where a fern may stand. Every one of these is a rejection, never a retry.
 const PLACEMENT = {
   // Off the beach.
@@ -426,6 +430,7 @@ export class Ferns {
    *                      it no fern is raised onto a boulder or thickened beside one.
    * @param opts.nests      the dragons' roosts (roosts.js), whose ferns are planted
    *                      tile by tile: `fernsIn(x0, z0, x1, z1, out)` and `fernsBound(radius)`.
+   * @param opts.ground     TerrainV2, whose drawn ground each fern stands on (drawn-ground.js); without it, the field.
    */
   constructor(
     scene,
@@ -433,8 +438,9 @@ export class Ferns {
     water,
     layers,
     textureArray,
-    { seed = 1, density = DENSITY, radius = DRAW_RADIUS, fullRadius = FULL_RADIUS, rocks = null, bounds = null, plants = [], nests = null, cards = null } = {}
+    { seed = 1, density = DENSITY, radius = DRAW_RADIUS, fullRadius = FULL_RADIUS, rocks = null, bounds = null, plants = [], nests = null, cards = null, ground = null } = {}
   ) {
+    checkDrawnGround(ground, 'Ferns')
     if (!cards || typeof cards.claim !== 'function') throw new Error('Ferns: needs the LitterCards its far card is drawn by')
     if (!field || typeof field.heightAndSlopeAt !== 'function' || typeof field.heightAt !== 'function') {
       throw new Error('Ferns: needs a V2Height with heightAt and heightAndSlopeAt')
@@ -457,6 +463,7 @@ export class Ferns {
     if (rocks && (typeof rocks.blockTopAt !== 'function' || typeof rocks.anchorsInto !== 'function')) {
       throw new Error('Ferns: `rocks` was given but lacks blockTopAt or anchorsInto -- pass the Rocks or nothing')
     }
+    if (rocks && ground && !Number.isFinite(rocks.regrounds)) throw new Error('Ferns: `rocks` lacks regrounds, which says when a stone has moved with the drawn ground')
     if (LOD_BANDS.length !== RING_TIERS.length) {
       throw new Error('Ferns: LOD_BANDS and RING_TIERS must be the same length')
     }
@@ -478,6 +485,7 @@ export class Ferns {
     }
 
     this.field = field
+    this.ground = ground
     this.rocks = rocks
     this.stones = []
     this.water = water
@@ -633,6 +641,10 @@ export class Ferns {
     this.instZ = new Float32Array(this.maxInstances)
     // The uniform scale each fern stands at, kept for `perchesInto`; the draw reads it off the matrix.
     this.instScale = new Float32Array(this.maxInstances)
+    // How far over the ground a fern's foot is: 0 but for a nest's, and NaN for one planted at a fixed height.
+    this.instLift = new Float32Array(this.maxInstances)
+    // Whether a fern has a stone under it to stand on.
+    this.onStone = new Uint8Array(this.maxInstances)
     // LOD cross-dissolves in flight: { id, tier, slot, start, tris }, where
     // `tier` is the ring the fern LEFT and is still being drawn on. `fadeAt`
     // maps a fern's id back to its index here so a second band crossing, or a
@@ -861,7 +873,16 @@ export class Ferns {
     let tris = 0
     let nearCount = 0
     this.rim.beginFrame(camX, camY, camZ)
+    const gver = this.ground ? this.ground.groundVersion : 0
+    const rver = this._rocksMoved()
+    let moved = 0
     for (const tile of this.tiles.values()) {
+      // The tiles about her at once, the rest as the frame's share of ferns allows: a tile left for later still holds the version it last stood on.
+      if (tile.gver !== gver && (tile.near || moved < REGROUND_PER_FRAME)) moved += this._reground(tile, gver)
+      if (tile.stony && tile.rver !== rver && (tile.near || moved < REGROUND_PER_FRAME)) {
+        tile.rver = rver
+        moved += this._restand(tile, true)
+      }
       const nx = Math.max(tile.tx * TILE, Math.min(camX, (tile.tx + 1) * TILE))
       const nz = Math.max(tile.tz * TILE, Math.min(camZ, (tile.tz + 1) * TILE))
       const near2 = (nx - camX) ** 2 + (nz - camZ) ** 2 + lift2
@@ -1125,9 +1146,8 @@ export class Ferns {
       const snowLine = this.field.snowLineAt(x, z)
       if (!plant && h > snowLine - PLACEMENT.snowMargin) { rej.snow++; continue }
 
-      // See ROCK_STAND_MIN and the placement below for what `top` is.
-      let top = this.rocks ? this.rocks.blockTopAt(x, z, ROCK_STAND_MIN) : -Infinity
-      for (const s of this.stones) top = Math.max(top, s.blockTopAt(x, z, ROCK_STAND_MIN))
+      // See ROCK_STAND_MIN and `_seat` for what `top` is.
+      const top = this._stoneTop(x, z)
       // Off the road, then THE SPARSE CUT. A candidate past plainCount stands only on lush ground:
       // on a boulder, within rockReach of one's foot, within roadReach of a
       // road's edge, or within shoreReach of water on the dry side (the
@@ -1168,23 +1188,13 @@ export class Ferns {
       rank[n] = u
       n++
       this.instX[id] = x
-      // ON TOP OF THE ROCK IF THERE IS ONE UNDER IT, on exactly the trees' terms
-      // -- only stone over ROCK_STAND_MIN answers, and the rocks are placed and
-      // stepped ahead of the ferns in v2/main.js. `max` because a rock bedded
-      // almost to its crown can have a top below the ground beside it, and a fern
-      // must not be dropped into a hill to reach one.
-      //
-      // NO STORED OFFSET, unlike the trees: a fern stands on the FIELD height and
-      // is never re-seated on a chunk mesh, so there is nothing here for a lift to
-      // survive. The price is that `h` and the rock's top are measured off two
-      // different surfaces -- the field at infinite resolution and the chunk mesh
-      // chording across it -- so a raised fern is only exactly on the stone where
-      // those agree. That is the near field, which is the only place a fern is
-      // more than a few pixels, and it is the same error the fern already carries
-      // against the drawn ground.
       // A plant given a `y` sits on that surface -- a roof (room-props.js
-      // roofSpots) -- and sinks into it by the same margin as into the ground.
-      this.instY[id] = plant?.y != null ? plant.y - PLACEMENT.sink * scale : Math.max(h - PLACEMENT.sink * scale, top)
+      // roofSpots) -- and sinks into it by the same margin as into the ground;
+      // one that also has a `lift` (a nest's) is that far over the ground.
+      const fixed = plant?.y != null && plant.lift === undefined
+      this.instLift[id] = fixed ? NaN : plant?.lift ?? 0
+      this.onStone[id] = top > -Infinity ? 1 : 0
+      this.instY[id] = fixed ? plant.y - PLACEMENT.sink * scale : this._seat(drawnHeight(this.ground, x, z, h), this.instLift[id], scale, top)
       this.instZ[id] = z
       this.instScale[id] = scale
 
@@ -1256,9 +1266,68 @@ export class Ferns {
       // The ferns just added are hidden and FRESH until the rim has looked at
       // them, which it must do on this frame rather than on this tile's phase.
       this.rim.markDue(tile)
+      tile.stony = this._anyOnStone(tile.ids, tile.n)
     } else {
-      this.tiles.set(key, { tx, tz, ids, rank, n, q, u: uNew, near: false, queued: false })
+      this.tiles.set(key, { tx, tz, ids, rank, n, q, u: uNew, near: false, queued: false, gver: this.ground ? this.ground.groundVersion : 0, rver: this._rocksMoved(), stony: this._anyOnStone(ids, n) })
     }
+  }
+
+  /** The top of the tallest stone over ROCK_STAND_MIN at (x, z), or -Infinity. */
+  _stoneTop(x, z) {
+    let top = this.rocks ? this.rocks.blockTopAt(x, z, ROCK_STAND_MIN) : -Infinity
+    for (const s of this.stones) top = Math.max(top, s.blockTopAt(x, z, ROCK_STAND_MIN))
+    return top
+  }
+
+  /**
+   * The height a fern stands at: `lift` over the drawn ground `g`, sunk in, or on
+   * the stone under it. `max` because a rock bedded almost to its crown can have
+   * a top below the ground beside it, and a fern must not be dropped into a hill
+   * to reach one.
+   */
+  _seat(g, lift, scale, top) {
+    return Math.max(g + lift - PLACEMENT.sink * scale, top)
+  }
+
+  _rocksMoved() {
+    return this.ground && this.rocks ? this.rocks.regrounds : 0
+  }
+
+  _anyOnStone(ids, n) {
+    for (let k = 0; k < n; k++) if (this.onStone[ids[k]]) return true
+    return false
+  }
+
+  /** Stand the tile's ferns again where the drawn ground under any of them has been redrawn, and return how many were looked at. */
+  _reground(tile, gver) {
+    const since = tile.gver
+    tile.gver = gver
+    const x0 = tile.tx * TILE, z0 = tile.tz * TILE
+    if (tile.n === 0 || !redrawnSince(this.ground, x0, z0, x0 + TILE, z0 + TILE, since)) return 0
+    return this._restand(tile, false)
+  }
+
+  /** Seat the tile's ferns afresh, or only those on a stone, and return how many were looked at. */
+  _restand(tile, stoneOnly) {
+    let n = 0
+    for (let k = 0; k < tile.n; k++) {
+      const id = tile.ids[k]
+      if (stoneOnly && !this.onStone[id]) continue
+      n++
+      const lift = this.instLift[id]
+      if (Number.isNaN(lift)) continue
+      const x = this.instX[id], z = this.instZ[id]
+      const y = Math.fround(this._seat(heightUnder(this.ground, this.field, x, z), lift, this.instScale[id], this.onStone[id] ? this._stoneTop(x, z) : -Infinity))
+      if (y === this.instY[id]) continue
+      this.instY[id] = y
+      this.cards.getMatrixAt(id, this._m)
+      this._m.elements[13] = y
+      this.cards.setMatrixAt(id, this._m)
+      if (this.slotAt[id] >= 0) this.rings[this.tierAt[id]].mesh.setMatrixAt(this.slotAt[id], this._m)
+      const f = this.fadeAt[id] >= 0 ? this.fades[this.fadeAt[id]] : null
+      if (f !== null && f.tier !== this.cardTier) this.rings[f.tier].mesh.setMatrixAt(f.slot, this._m)
+    }
+    return n
   }
 
   /** Cut every fern in the tile whose rank has fallen above the keep-fraction. */

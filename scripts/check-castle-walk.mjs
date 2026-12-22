@@ -213,8 +213,9 @@ check(!popped.length, "driving down a spiral never pops her up onto a landing's 
 
 // The wards' gems as main.js aims at them, on a stubbed canvas (WardSet draws its halo on one).
 globalThis.document = { createElement: () => ({ getContext: () => ({ createRadialGradient: () => ({ addColorStop() {} }), fillRect() {} }) }) }
+const { castleExtents } = await import('../src/v2/layers/castles.js')
 const { WardSet, WARD_LOOK } = await import('../src/v2/render/castle-wards.js')
-const wrongSide = [], rightSide = [], caught = [], wrongPlace = []
+const wrongSide = [], rightSide = [], caught = [], wrongPlace = [], unspied = []
 for (const seed of [1, 3, 215679, 311021]) {
   const lay = castleLayout(seed), P = castleSolids(lay).portals
   const set = new WardSet(P, null, 0, 0)
@@ -233,16 +234,26 @@ for (const seed of [1, 3, 215679, 311021]) {
   if (!up.length) throw new Error(`castle ${seed} has no tower-top runebook; pick a seed that has`)
   const inRooms = new WardSet(P, null, 0, 0), onRoofs = new WardSet({ wards: [], books: P.books }, null, 0, 1 << up[0], true)
   P.books.forEach((b, j) => {
-    if (inRooms.books[j].g.visible === b.roof) wrongPlace.push(`${seed}:${j} indoors`)
-    if (onRoofs.books[j].g.visible !== (b.roof && j !== up[0])) wrongPlace.push(`${seed}:${j} on the roofs`)
+    if (inRooms.books[j].shown === b.roof) wrongPlace.push(`${seed}:${j} indoors`)
+    if (onRoofs.books[j].shown !== (b.roof && j !== up[0])) wrongPlace.push(`${seed}:${j} on the roofs`)
   })
+  // From each tower-top book, as castles.js cuts them: every other is drawn, and none from past the castle's width.
+  const e = castleExtents(lay), width = 2 * Math.hypot(e.hx, e.hz), spy = new WardSet({ wards: [], books: P.books }, null, 0, 0, true)
+  for (const j of up) {
+    const [x, y, z] = P.books[j].at
+    spy.update(0, 0.1, new THREE.Vector3(x, y, z), width)
+    if (spy.bookMesh.count !== up.length) unspied.push(`${seed}:${j} sees ${spy.bookMesh.count} of ${up.length}`)
+  }
+  spy.update(0, 0.1, new THREE.Vector3(2.1 * width, 0, 0), width)
+  if (spy.bookMesh.count !== 0 || spy.bookMesh.visible) unspied.push(`${seed} drawn from afar`)
   if (up.length > 1) {
     onRoofs.catchUp(0, (1 << up[0]) | (1 << up[1]))
     for (let i = 0; i < 40; i++) onRoofs.update(i * 0.1, 0.1, null)
-    if (onRoofs.books[up[1]].g.visible) wrongPlace.push(`${seed}:${up[1]} stays after it is spent`)
+    if (onRoofs.books[up[1]].shown) wrongPlace.push(`${seed}:${up[1]} stays after it is spent`)
   }
 }
 check(!wrongPlace.length, 'indoors draws only the rooms\' runebooks, the exterior only the tower tops\' still unspent', wrongPlace.slice(0, 6).join(' '))
+check(!unspied.length, "from any tower-top runebook she sees all the castle's others, and from past the castle's width none", unspied.join(' | '))
 check(!rightSide.length, "she can aim at a shut ward's gem from its own side", rightSide.slice(0, 6).join(' '))
 check(!wrongSide.length, "she cannot aim at a shut ward's gem through its membrane", wrongSide.slice(0, 6).join(' '))
 check(!caught.length, 'wards and books another player opened and spent dissolve here, and no others', caught.join(' '))

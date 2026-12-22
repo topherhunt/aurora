@@ -29,7 +29,7 @@ A thing in motion is the same entry written again, at most 5 times a second, by 
 | `f` plain animals | `f:<slot>.<species letters>` | the keys of animals a session named plain (`coats.js`), left out of saves |
 | `o` ornament | `o:<treeKey>.<n>` | `[kind, x, y, z, lit]` in the tree's own unscaled frame |
 | `s` sleigh | `s:<id>` | `[by, x, y, z, yaw, pitch, roll, pulledBy]`, pulledBy `''`, `p:<playerId>` or `d:<deerKey>`; the 4 newest stamps exist |
-| `h` beehive | `h:<treeKey>` | `[state, onHer, by]`, state `knocked`, `gone` or `empty`; the stamp is the swarm's clock |
+| `h` beehive | `h:<treeKey>` | `[state, onHer, by]`, state `knocked`, `gone` or `empty`; the stamp is the swarm's clock. Left out of saves, so every hive hangs again once its room has emptied |
 | `w` wreath | `w:<town>.<door>` | `[variant, skin]`: how askew it hangs, and which look it wears |
 | `k` kettle wax | `k:<kettleId>` | `[taken]`; the candle afloat is closed-form from the entry's stamp (`src/v2/kettles.js`) |
 
@@ -44,7 +44,7 @@ Pure logic is three-free and has its own `scripts/check-*.mjs`. Only the integra
 | `lasting.js` | The store above. |
 | `render/rope.js` | `new Ropes(cap)`, `.mesh`, `begin()`, `add(ax, ay, az, bx, by, bz, sag)`, `end()`. |
 | `render/smoke.js` | Torch smoke: spinning cards, one every 3 s on average at varying gaps, born behind the flame at half opacity, rising, growing, fading. |
-| `bees.js`, `render/bees.js` | Where hives hang (slung from a bough 1.5 to 3 m up where no lower bough hides it, pure; about one tree in 600 holds one), 30 s of anger at 2 hp a second, dispersal within 1.8 m of a lit torch. Each client moves the swarm's middle toward its target's head at 3 m/s (`chase`); her own client ends it when her head gets 20 m off. The calm swarm and the orbits about the middle are closed forms of the clock. |
+| `bees.js`, `render/bees.js` | Where hives hang (slung from a bough 1.5 to 3 m up where no lower bough hides it, pure; about one tree in 350 holds one), 1.5 s boiling about the hive's place once it is knocked (`ROUSE_S`), then 30 s of anger at 2 hp a second. A lit torch held within 1.8 m sends a swarm off after 2 s (`SMOKE_S`). A hanging hive raids whoever stands within 1 m of it: 3 s in every 8 four bees go for her head and sting at the same 2 hp a second, about two and a half minutes to kill. Each client moves the swarm's middle toward its target's head at 3 m/s (`chase`); her own client ends it when her head gets 20 m off. The calm swarm and the orbits about the middle are closed forms of the clock. |
 | `felling.js`, `render/felled.js` | Chop marks and their growth, `round(height) + 2` chops, the fall, the heavy drag, raising, ornaments seated on a bough, trees drawn at any angle, stumps, splinters. Past 40 m a lying tree is an axial card of the shared pool, the standing tree's far picture cut at the foot. |
 | `render/trees.js` | One tree in 1000 is 2 to 4 m over the ground with its hem near 1 m; a felled set left out of both replays of the tile stream; `plant` with a given look. |
 | `timber.js` | The trees down and up, her grip on one, others' grips, what a strike hits. |

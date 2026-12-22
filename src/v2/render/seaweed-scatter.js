@@ -6,6 +6,7 @@ import { tileSeed, walkTiles } from './critters.js'
 import { cardPicture } from './litter-cards.js'
 import { PropArena } from './prop-arena.js'
 import { seaweedGeometry, seaweedMaterial } from './seaweed.js'
+import { checkDrawnGround, drawnHeight, heightUnder, redrawnSince } from './drawn-ground.js'
 
 // Seaweed on lake and river beds: clump SEED of render/seaweed.js, instanced, near her as its mesh (one draw call) and farther as a picture of the shared litter cards.
 //
@@ -182,12 +183,16 @@ export class SeaweedScatter {
    * @param height V2Height: heightAt(x, z); @param water WaterSurfaces: levelAt(x, z)
    * @param patch (material, cacheKey) => lights the clump's material
    * @param cards the LitterCards that draw the far clumps
+   * @param ground TerrainV2, whose drawn bed each clump roots in (drawn-ground.js); without it, the field
    */
-  constructor(scene, height, water, { seed, patch, cards }) {
+  constructor(scene, height, water, { seed, patch, cards, ground = null }) {
+    checkDrawnGround(ground, 'SeaweedScatter')
     if (typeof height.heightAt !== 'function') throw new Error('SeaweedScatter needs a height field with heightAt')
     if (typeof water.levelAt !== 'function') throw new Error('SeaweedScatter needs WaterSurfaces, for levelAt')
     const C = SEAWEED_SCATTER
     this.height = height
+    this.ground = ground
+    this.gver = ground ? ground.groundVersion : 0
     this.water = water
     this.seed = seed
     this.tiles = new Map()
@@ -243,7 +248,7 @@ export class SeaweedScatter {
     const mesh = new THREE.InstancedMesh(geo, material, SEAWEED_SCATTER.capacity)
     geo.setAttribute('aPropFade', new THREE.InstancedBufferAttribute(new Float32Array(SEAWEED_SCATTER.capacity).fill(1), 1))
     mesh.name = name
-    // Instances span the whole radius and never move once placed; the one bounding sphere would have to be the radius anyway.
+    // Instances span the whole radius; the one bounding sphere would have to be the radius anyway.
     mesh.frustumCulled = false
     mesh.count = 0
     mesh.visible = false
@@ -280,6 +285,7 @@ export class SeaweedScatter {
       )
       if (changed > 0) this.splitAt = null
     }
+    if (this.ground && this.ground.groundVersion !== this.gver) this._reground()
     // A finished dissolve re-splits at once, dropping the departed rung's copy.
     const now = getPropClock()
     for (const t0 of this.fading.values()) if (!(now - t0 >= 0 && now - t0 <= PROP_FADE_SECONDS)) this.splitAt = null
@@ -290,6 +296,7 @@ export class SeaweedScatter {
 
   _tile(tx, tz) {
     const sites = weedSites(tx, tz, this.seed, (px, pz) => this.water.levelAt(px, pz), (px, pz) => this.height.heightAt(px, pz))
+    for (const s of sites) s.y = drawnHeight(this.ground, s.x, s.z, s.y)
     const mats = new Float32Array(sites.length * 16)
     sites.forEach((s, i) => {
       const k = s.h / this.geoHeight
@@ -297,6 +304,23 @@ export class SeaweedScatter {
       this._m.compose(this._p.set(s.x, s.y, s.z), this._q, this._s.set(k, k, k)).toArray(mats, i * 16)
     })
     return { tx, tz, sites, mats }
+  }
+
+  /** Root again every clump of the tiles whose drawn bed has been redrawn. */
+  _reground() {
+    const since = this.gver
+    this.gver = this.ground.groundVersion
+    const size = SEAWEED_SCATTER.tile
+    for (const { tx, tz, sites, mats } of this.tiles.values()) {
+      if (sites.length === 0 || !redrawnSince(this.ground, tx * size, tz * size, (tx + 1) * size, (tz + 1) * size, since)) continue
+      sites.forEach((s, i) => {
+        s.y = heightUnder(this.ground, this.height, s.x, s.z)
+        mats[i * 16 + 13] = s.y
+        const id = this.cardOf.get(s)
+        if (id !== undefined) this.cards.setMatrixAt(id, this._m.fromArray(mats, i * 16))
+      })
+      this.splitAt = null
+    }
   }
 
   /** Clumps within NEAR_M of (x, z) into the mesh, the rest within CULL_M onto cards (or nowhere, before the card is baked). */

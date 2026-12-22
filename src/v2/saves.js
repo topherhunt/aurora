@@ -10,16 +10,21 @@ import { parseWreathId } from './wreaths-door.js'
 
 /** Which world a save's places are in. A save of another world keeps what she carries and nothing else. */
 export const SAVE_WORLD = 4
+/** Which layout of the towns a save's houses, doors and townsfolk are numbered by: raise it when planTowns lays them out anew. */
+export const SAVE_TOWNS = 2
+
+/** Whether `doc`'s places are this build's; migrateSave needs the island's spawn for one whose are not. */
+export const placed = (doc) => doc.world === SAVE_WORLD && doc.towns === SAVE_TOWNS
 
 /** One slot of an old backpack or hand: a fern is no longer carried, and a jack-o'-lantern from before carving is uncut. */
 const slotOf = (slot) => (slot === null || slot.kind === 'fern' ? null : slot.kind === LANTERN && slot.carve === undefined ? { ...slot, carve: UNCUT } : slot)
 
-/** `doc` as this build saves it. `spawn` is the island's (plan.json `spawn`), where a save of another world wakes her; a save of this one needs none. */
+/** `doc` as this build saves it. `spawn` is the island's (plan.json `spawn`), where a save of another world wakes her; one that is `placed` needs none. */
 export function migrateSave(doc, spawn) {
   if (doc.world !== SAVE_WORLD) {
     const held = Object.entries(doc.held ?? {}).map(([key, slot]) => [key, slotOf(slot)]).filter(([, slot]) => slot !== null)
     doc = {
-      world: SAVE_WORLD, room: 'overworld', x: spawn.x, y: spawn.y, z: spawn.z, rigYaw: spawn.yaw, camYaw: 0, camPitch: 0,
+      world: SAVE_WORLD, towns: SAVE_TOWNS, room: 'overworld', x: spawn.x, y: spawn.y, z: spawn.z, rigYaw: spawn.yaw, camYaw: 0, camPitch: 0,
       house: null, castle: null, cave: null, door: null,
       backpack: doc.backpack.map(slotOf), held: Object.fromEntries(held), purse: doc.purse, chest: doc.chest ?? new Array(CHEST_SLOTS).fill(null),
       // Absent, they have a load give her the flare gun and the flint she never had.
@@ -27,12 +32,39 @@ export function migrateSave(doc, spawn) {
       hp: MAX_HP, loot: [], lasting: [], lanterns: {},
     }
   }
-  return counted(wreathed(taled(talked(pursed(doc)))))
+  return rehived(shelled(counted(wreathed(taled(talked(pursed(resettled(doc, spawn))))))))
 }
+
+/** `doc` without what is numbered by an older layout of the towns: hung wreaths, wax in house hearths, and all between her and the townsfolk. One made in a town house wakes at `spawn`. */
+function resettled(doc, spawn) {
+  if (doc.towns === SAVE_TOWNS) return doc
+  const { talk, ...rest } = doc
+  const out = { ...rest, towns: SAVE_TOWNS, lasting: doc.lasting.filter(([id]) => !/^(w:|k:t)/.test(id)) }
+  if (talk !== undefined) out.talk = talk.people === undefined ? talk : {
+    ...talk, quests: [], knows: talk.knows.filter((k) => !/^(fox)?@town/.test(k)), people: Object.fromEntries(Object.entries(talk.people).filter(([id]) => !id.startsWith('town'))),
+  }
+  return doc.house?.town === undefined ? out : { ...out, house: null, x: spawn.x, y: spawn.y, z: spawn.z, rigYaw: spawn.yaw, camYaw: 0, camPitch: 0 }
+}
+
+/** `doc` with every hive back in its tree. */
+const rehived = (doc) => ({ ...doc, lasting: doc.lasting.filter(([id]) => !id.startsWith('h:')) })
 
 /** `doc` with a count of one on every carrot and mushroom from before they stacked. */
 function counted(doc) {
   const slot = (s) => (s === null || stackOf(s.kind) === 1 || s.count !== undefined ? s : { ...s, count: 1 })
+  return {
+    ...doc, backpack: doc.backpack.map(slot), chest: doc.chest.map(slot),
+    ...(doc.held !== undefined && { held: Object.fromEntries(Object.entries(doc.held).map(([key, s]) => [key, slot(s)])) }),
+  }
+}
+
+/** `doc` with every crab's shell as a grey of 0..1: an older one kept a hue turn of up to 0.6 radians either way. */
+function shelled(doc) {
+  const slot = (s) => {
+    if (s === null || s.kind !== 'crab' || s.attrs.aHue === undefined) return s
+    const { aHue, ...attrs } = s.attrs
+    return { ...s, attrs: { ...attrs, aGrey: [Math.min(1, Math.max(0, (aHue[0] + 0.6) / 1.2))] } }
+  }
   return {
     ...doc, backpack: doc.backpack.map(slot), chest: doc.chest.map(slot),
     ...(doc.held !== undefined && { held: Object.fromEntries(Object.entries(doc.held).map(([key, s]) => [key, slot(s)])) }),

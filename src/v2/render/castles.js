@@ -2,7 +2,6 @@
 // near by, and the exterior as stone. A castle's interior is set down CASTLE_RISE over it while she is inside, as its own
 // stone (CastleInteriorStone) under her own walk; main.js swaps walks. Portals: `portalAt`.
 import THREE from '../../three-instance.js'
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { mulberry32 } from '../../sim/mathx.js'
 import { castleLayout, CASTLE, LADDER } from '../castles/layout.js'
 import { courtGeometry, exteriorGeometry, toGeometry } from '../castles/shell.js'
@@ -17,6 +16,7 @@ import { leadedTexture } from './town-interior.js'
 import { GLASS, interiorLight } from '../castles/light.js'
 import { dungeonLight } from '../castles/dungeon-mesh.js'
 import { openPlan } from '../castles/plan.js'
+import { ROPE, ROPE_SLOT, ropeBack, ropeRange } from '../castles/rope.js'
 import { TORCHES } from '../../lighting.js'
 import { WorldProbe, WORLD_PROBE } from '../../world-probe.js'
 import { WATER, RIPPLE_GLSL } from '../../water.js'
@@ -29,16 +29,14 @@ export const CASTLE_BANDS = { build: 220, drop: 260, mesh: 200, full: 50, low: 5
 export const CASTLE_CARD = { seed: 3, bottom: -3 }
 // How far over its site a castle's interior is set down.
 export const CASTLE_RISE = 320
-// The picture of each shell.js material slot, a layer each of one TILE_PX texture array, so a castle is one draw; null is leadedTexture.
-const TILES = ['/buildings/castle_stone.webp', '/buildings/timber_plank.png', '/buildings/door.png', '/buildings/castle_gate.png', '/buildings/thatch.png', null, '/interiors/linen.webp', '/terrain/cobble.webp']
+// The picture of each shell.js material slot and then the rope's, a layer each of one TILE_PX texture array, so a castle is one draw: a path, or what makes it.
+const TILES = ['/buildings/castle_stone.webp', '/buildings/timber_plank.png', '/buildings/door.png', '/buildings/castle_gate.png', '/buildings/thatch.png', leadedPane, '/interiors/linen.webp', '/terrain/cobble.webp', ropeTile]
+if (TILES.length !== ROPE_SLOT + 1) throw new Error(`Castles: ${TILES.length} pictures for ${ROPE_SLOT + 1} material slots`)
 const TILE_PX = 256
 // Plan metres round a rope or a roof hatch where each fires, and how near her feet must be to its height. The rope hangs a
 // metre off the lookout's face, past its 1.3 m battlement band, which she cannot step onto: she takes it over the band. A door
 // fires within `door` of its leaves' face, which is solid, so touching them is going through. A ladder inside is climbed (ladderAt).
 const ZONE = { rope: 2.2, hatch: 0.6, door: 0.5, rise: 0.6 }
-// The summit rope (render/castles.js ropeMeshes): coiled on the roof `back` m in from where it hangs until she clicks it (ropeOn),
-// then hanging from `lift` over the roof to the foot of the face. A ray within `grab` of the coil or the hanging top takes it.
-const ROPE = { r: 0.017, sides: 7, coil: 0.22, rings: 6, back: 2.2, lift: 0.45, grab: 0.35 }
 // How square to the rope she must walk at it, as the cosine of her step on its way out.
 const ROPE_INTO = 0.6
 // The interior's light (castles/light.js channels): fill, firelight and the window light the hour gives, as colours.
@@ -154,10 +152,12 @@ function loadTiles() {
   texture.minFilter = THREE.LinearMipmapLinearFilter
   texture.generateMipmaps = true
   texture.anisotropy = 4
-  const ready = Promise.all(TILES.map((path) => (path === null ? leadedPane() : new THREE.ImageLoader().loadAsync(path)))).then((pictures) => {
+  const ready = Promise.all(TILES.map((path) => (typeof path === 'function' ? path() : new THREE.ImageLoader().loadAsync(path)))).then((pictures) => {
     const canvas = document.createElement('canvas')
     canvas.width = canvas.height = TILE_PX
     const ctx = canvas.getContext('2d', { willReadFrequently: true })
+    // The cobble's alpha is a height map: blended, it would show the picture drawn before it.
+    ctx.globalCompositeOperation = 'copy'
     pictures.forEach((p, i) => {
       ctx.fillStyle = ctx.createPattern(p, 'repeat')
       ctx.setTransform(TILE_PX / p.width, 0, 0, -TILE_PX / p.height, 0, TILE_PX)
@@ -236,7 +236,6 @@ export class Castles {
     this.probeHidden = probeHidden
     this.runes = runes
     this.spentOf = spentOf
-    this.ropeMaterial = patch(new THREE.MeshLambertMaterial({ map: ropeTexture() }), 'v2-castle-rope')
     // Sites whose summit rope she has let down, for the session.
     this.ropesDown = new Set()
 
@@ -352,7 +351,7 @@ export class Castles {
         c.flames.update(t, [night, night, night])
         c.flames.mesh.visible &&= shown && full && night > 0.05
       }
-      if (c.roofBooks) this._roofBooks(c, t, wardDt, eye, shown && full)
+      if (c.roofBooks) this._roofBooks(c, t, wardDt, eye, shown && d < s.reach + 2 * Math.hypot(s.hx, s.hz))
     }
     if (this.inside !== null) {
       if (this.inside.innerFlames !== null) this.inside.innerFlames.update(t, [1, 1, 1])
@@ -370,9 +369,10 @@ export class Castles {
     this.stats.low = [...this.live.values()].filter((c) => c.state === 'ready' && c.shown && c.low.visible).length
   }
 
-  /** Castle `c`'s tower-top runebooks, on its exterior while that is `drawn` in full, fading as the ledger spends them. */
-  _roofBooks(c, t, dt, eye, drawn) {
-    if (!drawn) {
+  /** Castle `c`'s tower-top runebooks, held on its exterior while she is `near`, each drawn within the castle's width (corner to
+   * corner) of her eye, so from one tower she can spy those on any other, and fading as the ledger spends them. */
+  _roofBooks(c, t, dt, eye, near) {
+    if (!near) {
       if (c.roofSet !== null) { c.roofSet.group.removeFromParent(); c.roofSet.dispose(); c.roofSet = null }
       return
     }
@@ -383,12 +383,12 @@ export class Castles {
     }
     this._lateRunes(c.roofSet)
     c.roofSet.catchUp(0, spent)
-    c.roofSet.update(t, dt, c.group.worldToLocal(this._eye.set(eye.x, eye.y, eye.z)))
+    c.roofSet.update(t, dt, c.group.worldToLocal(this._eye.set(eye.x, eye.y, eye.z)), 2 * Math.hypot(c.site.hx, c.site.hz))
   }
 
   /** Rune pages for a WardSet built before the far cards were baked. */
   _lateRunes(set) {
-    if (set.runeMat.map !== null) return
+    if (set.hasRunes) return
     const runes = this.runes()
     if (runes !== null) set.setRunes(runes)
   }
@@ -431,13 +431,10 @@ export class Castles {
     c.full = new THREE.Mesh(toGeometry(d.full), this.material)
     c.low = new THREE.Mesh(toGeometry(d.low), this.material)
     group.add(c.full, c.low)
-    c.rope = ropeMeshes(d.solids.portals.rope, this.ropeMaterial)
-    c.rope.hang.visible = this.ropesDown.has(s.id)
-    c.rope.coil.visible = !c.rope.hang.visible
-    group.add(c.rope.hang, c.rope.coil)
+    this._drawRope(c)
     group.visible = false
     group.updateMatrixWorld(true)
-    for (const m of [c.full, c.low, c.rope.hang, c.rope.coil]) m.matrixAutoUpdate = false
+    for (const m of [c.full, c.low]) m.matrixAutoUpdate = false
     this.scene.add(group)
     c.group = group
     c.interior = d.interior
@@ -459,7 +456,7 @@ export class Castles {
     this.live.delete(c.site.id)
     if (c.state !== 'ready') return
     c.group.removeFromParent()
-    for (const m of [c.full, c.low, c.rope.hang, c.rope.coil]) m.geometry.dispose()
+    for (const m of [c.full, c.low]) m.geometry.dispose()
     if (c.flames !== null) { c.flames.group.removeFromParent(); c.flames.dispose() }
     if (c.roofSet !== null) c.roofSet.dispose()
   }
@@ -562,7 +559,12 @@ export class Castles {
   dropRope(site) {
     this.ropesDown.add(site.id)
     const c = this.live.get(site.id)
-    if (c !== undefined && c.state === 'ready') { c.rope.hang.visible = true; c.rope.coil.visible = false }
+    if (c !== undefined && c.state === 'ready') this._drawRope(c)
+  }
+
+  /** Castle `c`'s exteriors drawn with the rope coiled or let down, whichever it is. */
+  _drawRope(c) {
+    for (const { geometry: g } of [c.full, c.low]) g.setDrawRange(...ropeRange(g.groups, this.ropesDown.has(c.site.id)))
   }
 
   /** Site's summit rope as Climb.startRope takes it, but for `bottom`: world `{ x, z, top }` where she takes hold. */
@@ -825,8 +827,8 @@ export class Castles {
     this.closeInterior()
     if (this.worker !== null) this.worker.terminate()
     this.cards.dispose()
-    for (const m of [this.material, this.innerMaterial, this.waterMaterial, this.ropeMaterial]) m.dispose()
-    for (const t of [this.tiles, this.ropeMaterial.map]) t.dispose()
+    for (const m of [this.material, this.innerMaterial, this.waterMaterial]) m.dispose()
+    this.tiles.dispose()
   }
 }
 
@@ -868,42 +870,10 @@ function ropeGrip(s, r, down) {
   return [s.x + wx, s.y + r.top + (down ? ROPE.lift : ROPE.r * 3.8), s.z + wz]
 }
 
-// The unit from where the rope hangs in toward the summit.
-const ropeBack = (r) => { const u = r.from[0] - r.x, v = r.from[1] - r.z, l = Math.hypot(u, v); return [u / l, v / l] }
-
-/** A seven-sided rope of ROPE.r from a to b (local metres), its texture wrapping once round and tiling square along it. */
-function ropeRun(a, b) {
-  const d = new THREE.Vector3(b[0] - a[0], b[1] - a[1], b[2] - a[2]), L = d.length(), around = 2 * Math.PI * ROPE.r
-  const g = new THREE.CylinderGeometry(ROPE.r, ROPE.r, L, ROPE.sides, 1, true)
-  const uv = g.getAttribute('uv')
-  for (let i = 0; i < uv.count; i++) uv.setY(i, (uv.getY(i) * L) / (2 * around))
-  g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize()))
-  return g.translate((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2)
-}
-
-/** The summit rope's two looks, local to the castle's group: `coil` on the roof, and `hang`, over the parapet and down the face. */
-function ropeMeshes(r, material) {
-  const [u, v] = ropeBack(r), top = r.top + ROPE.lift, tie = [r.x + u * ROPE.back, top, r.z + v * ROPE.back]
-  // A flat coil, ring inside ring on the roof, its outer turns laid again on top.
-  const rings = (n, x, z) => Array.from({ length: n }, (_, i) => {
-    const up = i >= n - Math.floor(n / 3) ? 1 : 0, rad = ROPE.coil - 2.1 * ROPE.r * (up ? n - 1 - i : i)
-    const g = new THREE.TorusGeometry(rad, ROPE.r, ROPE.sides, 16).rotateX(Math.PI / 2)
-    const uv = g.getAttribute('uv')
-    for (let k = 0; k < uv.count; k++) uv.setXY(k, uv.getY(k), (uv.getX(k) * 2 * Math.PI * rad) / (4 * Math.PI * ROPE.r))
-    return g.translate(x, r.top + ROPE.r * (1 + 1.8 * up), z)
-  })
-  const merge = (parts) => { const g = mergeGeometries(parts); for (const p of parts) p.dispose(); return g }
-  const mesh = (g) => { const m = new THREE.Mesh(g, material); m.name = 'v2-castle-rope'; return m }
-  return {
-    coil: mesh(merge(rings(ROPE.rings, tie[0], tie[2]))),
-    hang: mesh(merge([...rings(1, tie[0], tie[2]), ropeRun([tie[0], r.top + ROPE.r, tie[2]], tie), ropeRun(tie, [r.x, top, r.z]), ropeRun([r.x, top, r.z], [r.x, -CASTLE.raise, r.z])])),
-  }
-}
-
 /** A braided rope's wrapping tile, made in code: speckled browns, strands lit across their middles, darker grooves between them
  * running diagonally both ways so the lay reads as plaited. u goes once round the rope, v twice its girth along it. */
-function ropeTexture() {
-  const W = 32, H = 64, data = new Uint8Array(W * H * 4), rng = mulberry32(0x40be)
+function ropeTile() {
+  const W = 32, H = 64, data = new Uint8ClampedArray(W * H * 4), rng = mulberry32(0x40be)
   for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
     const u = i / W, v = j / H
     // Integer slopes in u and v, so each family of strands wraps and tiles seamlessly.
@@ -913,14 +883,7 @@ function ropeTexture() {
     const o = (j * W + i) * 4
     data[o] = Math.min(255, 150 * k); data[o + 1] = Math.min(255, 112 * k); data[o + 2] = Math.min(255, 70 * k); data[o + 3] = 255
   }
-  const t = new THREE.DataTexture(data, W, H, THREE.RGBAFormat, THREE.UnsignedByteType)
-  t.wrapS = t.wrapT = THREE.RepeatWrapping
-  t.colorSpace = THREE.SRGBColorSpace
-  t.magFilter = THREE.LinearFilter
-  t.minFilter = THREE.LinearMipmapLinearFilter
-  t.generateMipmaps = true
-  t.needsUpdate = true
-  return t
+  return createImageBitmap(new ImageData(data, W, H))
 }
 
 const _hit = { c: null, lx: 0, lz: 0 }

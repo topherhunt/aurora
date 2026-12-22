@@ -133,7 +133,7 @@ import { PLACEMENT, TREELINE, BIOME, forestKeepAt, forestScaleAt } from '../laye
 //
 // A DISSOLVE STILL NEEDS A DISCARD, so a tree whose fade slot is in use -- either half of an LOD swap, the rim's fade in or out, the hold of THE CROWN YOU STAND IN -- is drawn by its tier's TWIN: the same geometry in an InstancedMesh of its own, on a program that differs from the solid one by the dissolve alone, so moving between the two changes no pixel. TreeArena moves it off the fade slot itself, so nothing that starts or ends a fade knows, and a twin holds instances, and costs a draw, only while one does. The far card and the clump card keep a cutout program and dissolve in place.
 //
-// THE CROWN YOU STAND IN goes see-through: while her head is inside a tree's canopy, taken as a cone from its lowest bough to its tip, `_veil` holds that tree at VEIL_SHARE of its pixels, so she can see out of a low bough instead of walking blind. It is her own view and nobody else's, so it is not synced.
+// THE CROWN YOU STAND IN goes see-through: while her head is VEIL_DEPTH inside a tree's canopy, taken as a cone from its lowest bough to its tip, `_veil` holds that tree at VEIL_SHARE of its pixels, so she can see out of a low bough instead of walking blind. It is her own view and nobody else's, so it is not synced.
 //
 // THE TWO MESH TIERS ARE THE SAME TREE FROM THE SAME SEED (tree-bank.js): the
 // LOD1 keeps every bough where it stood and most of its outline's points,
@@ -343,9 +343,9 @@ const LOD_HYSTERESIS = 0.12
 // The see-through crown (header, THE CROWN YOU STAND IN): the share of its pixels it keeps, and the seconds it takes to get there and back.
 const VEIL_SHARE = 0.5
 const VEIL_SECONDS = 0.25
-// Metres outside the crown's cone at which her head counts as in it, and at which it no longer does. The tips of the upper boughs reach 0.3 to 0.9 m past the cone.
-const VEIL_ENTER = 0.35
-const VEIL_LEAVE = 0.6
+// Metres inside the crown's cone her head must be for it to thin, and the lesser depth at which it is whole again.
+const VEIL_DEPTH = 0.5
+const VEIL_LEAVE = 0.25
 
 // Ceilings on the LOD cross-dissolve, in instances. rocks.js carries the same
 // pair for the same reason -- past either one a swap simply pops, which is a
@@ -477,6 +477,9 @@ const STILL_M = RIM_SLACK_MIN
 // what the tree it stands in for is.
 const SCALE = [0.5, 1.5]
 const STRETCH = [0.8, 1.25]
+// A tree's odds of being the Scots pine, by its size (scale times stretch) against the forest's mean: even at the mean and `TALL_SCOTS` more for each mean above it, so about 1 in 5 of the smallest, 9 in 10 of the tallest, and half of them all.
+const TALL_SCOTS = 0.5
+const MEAN_SIZE = ((SCALE[0] + SCALE[1]) / 2) * ((STRETCH[0] + STRETCH[1]) / 2)
 
 // Metres a tree may be sunk into the ground beyond PLACEMENT.sink, rolled per
 // tree as SINK_M times the CUBE of a uniform draw so the deep sinks are the
@@ -796,6 +799,8 @@ export class Trees {
       // The single cards light as the clump pictures do (litter-cards.js CANOPY).
       billboardFacing: cardFacing,
       meshGain: treeMeshGain,
+      // The Scots pine's bare limbs turn to face her.
+      limbTurn: true,
     }
     // The far card: alpha test and dissolve.
     const cutout = createPropMaterial(textureArray, options)
@@ -910,6 +915,9 @@ export class Trees {
 
     // What to CALL each variant in the cursor readout: `oak` and not `2`.
     this.variantName = bank.variants.map(treeVariantId)
+    this.ragged = this.variantName.indexOf('ragged-pine')
+    this.scots = this.variantName.indexOf('scots-pine')
+    if (this.variantCount !== 2 || this.ragged < 0 || this.scots < 0) throw new Error(`Trees: _speciesOf rolls between the ragged and the Scots pine, and the bank has ${this.variantName.join(', ')}`)
     setUnits(this.variantName.map((name, v) => ({
       name,
       height: this.unitHeight[v],
@@ -1383,16 +1391,19 @@ export class Trees {
     }
   }
 
+  /** A plant's species and stretch, off the draws `_growTile` gives it. */
+  _plantLook(p) {
+    if (p.look) return p.look
+    const pr = mulberry32(tileSeed(Math.round(p.x * 64), Math.round(p.z * 64), this.seed))
+    const speciesRoll = pr()
+    pr(); pr(); pr()
+    const stretch = STRETCH[0] + pr() * (STRETCH[1] - STRETCH[0])
+    return { variant: this._speciesOf(speciesRoll, p.scale * stretch), stretch }
+  }
+
   /** A plant's trunk and crown radii, top, and first bough over the ground before its sink, in metres, off the draws `_growTile` gives it. */
   plantShape(p) {
-    const pr = mulberry32(tileSeed(Math.round(p.x * 64), Math.round(p.z * 64), this.seed))
-    let v = (pr() * this.variantCount) | 0
-    pr(); pr(); pr()
-    let stretch = STRETCH[0] + pr() * (STRETCH[1] - STRETCH[0])
-    if (p.look) {
-      v = p.look.variant
-      stretch = p.look.stretch
-    }
+    const { variant: v, stretch } = this._plantLook(p)
     const lift = -PLACEMENT.sink * p.scale
     return {
       trunk: this.unitTrunkRadius[v] * p.scale,
@@ -1581,8 +1592,8 @@ export class Trees {
           if (cur >= 0) this._crossFade(i, cur, variant, now)
         }
         const across2 = ex * ex + ez * ez
-        const reach = this.unitCrownRadius[variant] * this.instScale[i] + VEIL_ENTER
-        if (across2 < reach * reach || this.veiled.has(i)) this._veil(i, Math.sqrt(across2), camY, veilStep)
+        const reach = this.unitCrownRadius[variant] * this.instScale[i] - VEIL_DEPTH
+        if ((reach > 0 && across2 < reach * reach) || this.veiled.has(i)) this._veil(i, Math.sqrt(across2), camY, veilStep)
         tris += this.tierTris[tier][variant]
         tierN[tier]++
       }
@@ -2222,11 +2233,10 @@ export class Trees {
       const pr = plant ? mulberry32(tileSeed(Math.round(plant.x * 64), Math.round(plant.z * 64), this.seed)) : rand
       const x = plant ? plant.x : (tx + rand()) * TILE
       const z = plant ? plant.z : (tz + rand()) * TILE
-      let variant = (pr() * this.variantCount) | 0
+      const speciesRoll = pr()
       let yaw = pr() * Math.PI * 2
       let scale = plant ? plant.scale : SCALE[0] + rand() * (SCALE[1] - SCALE[0])
       if (plant && plant.look) {
-        variant = plant.look.variant
         yaw = plant.look.yaw
       }
       const tintG = pr()
@@ -2238,7 +2248,8 @@ export class Trees {
       let stretch = STRETCH[0] + (plant ? pr() : formRand()) * (STRETCH[1] - STRETCH[0])
       if (plant && plant.look) stretch = plant.look.stretch
       const sinkRoll = plant ? pr() : formRand()
-      const small = plant ? null : this._smallOf(smallRand, variant)
+      const small = plant ? null : this._smallOf(smallRand, speciesRoll)
+      const variant = plant && plant.look ? plant.look.variant : small ? small.variant : this._speciesOf(speciesRoll, scale * stretch)
 
       if (!plant && (u >= uNew || u < uOld)) continue
 
@@ -2268,20 +2279,7 @@ export class Trees {
       this.instZ[id] = z
       this.instScale[id] = scale
       this.instStretch[id] = stretch
-      // Inland SINK_M times the cube of the draw; on a bank the exponent and
-      // the cap slide toward SHORE_SINK's with the shore's nearness.
-      let sinkPow = 3
-      let sinkMax = SINK_M
-      if (this.shoreSink) {
-        const shore = this.water.shoreDistAt(x, z, SHORE_SINK.reach, h, tan)
-        if (shore < SHORE_SINK.reach) {
-          const near = Math.cbrt(1 - Math.max(shore, 0) / SHORE_SINK.reach)
-          sinkPow = 3 + (SHORE_SINK.power - 3) * near
-          const hem = this.unitCrownBase[variant] * scale * stretch - PLACEMENT.sink * scale
-          sinkMax += (Math.max(SINK_M, hem - SHORE_SINK.hemMin) - SINK_M) * near
-        }
-      }
-      this.instSink[id] = plant && plant.sink !== undefined ? plant.sink : small ? 0 : sinkMax * Math.pow(sinkRoll, sinkPow)
+      this.instSink[id] = plant && plant.sink !== undefined ? plant.sink : small ? 0 : this._sinkOf(x, z, h, tan, variant, scale, stretch, sinkRoll)
       this.instYaw[id] = yaw
       // ON TOP OF THE ROCK IF THERE IS ONE UNDER THE TRUNK. Only rocks over
       // ROCK_STAND_MIN answer, so a tree is never perched on a cobble, and the
@@ -2445,7 +2443,23 @@ export class Trees {
     return keep
   }
 
-  /** Calls `visit(x, z, variant, scale, stretch, sink)` for every tree the scatter stands on tile (tx, tz) at full density: the same streams and `_stands` as `_growTile`, read without the pool or the viewer. `sink` is an inland tree's; the ground it stands on is in `_site.h`. */
+  /** How deep a tree is sunk by its `roll`: inland SINK_M times its cube; on a bank the exponent and the cap slide toward SHORE_SINK's with the shore's nearness. */
+  _sinkOf(x, z, h, tan, variant, scale, stretch, roll) {
+    let sinkPow = 3
+    let sinkMax = SINK_M
+    if (this.shoreSink) {
+      const shore = this.water.shoreDistAt(x, z, SHORE_SINK.reach, h, tan)
+      if (shore < SHORE_SINK.reach) {
+        const near = Math.cbrt(1 - Math.max(shore, 0) / SHORE_SINK.reach)
+        sinkPow = 3 + (SHORE_SINK.power - 3) * near
+        const hem = this.unitCrownBase[variant] * scale * stretch - PLACEMENT.sink * scale
+        sinkMax += (Math.max(SINK_M, hem - SHORE_SINK.hemMin) - SINK_M) * near
+      }
+    }
+    return sinkMax * Math.pow(roll, sinkPow)
+  }
+
+  /** Calls `visit(x, z, variant, scale, stretch, sink, yaw, sinkRoll)` for every tree the scatter stands on tile (tx, tz) at full density: the same streams and `_stands` as `_growTile`, read without the pool or the viewer. `sink` is an inland tree's (`_sinkOf` has a bank's); the ground it stands on is in `_site.h`. */
   _walkPure(tx, tz, visit) {
     const felledHere = this.felledByTile.get(tx * 0x10000 + tz)
     const rand = mulberry32(tileSeed(tx, tz, this.seed))
@@ -2456,18 +2470,19 @@ export class Trees {
       // `_growTile`'s draws, in its order: x, z, variant, yaw, scale, two tints, rank.
       const x = (tx + rand()) * TILE
       const z = (tz + rand()) * TILE
-      const variant = (rand() * this.variantCount) | 0
-      rand()
+      const speciesRoll = rand()
+      const yaw = rand() * Math.PI * 2
       let scale = SCALE[0] + rand() * (SCALE[1] - SCALE[0])
       rand(); rand(); rand()
       const stretch = STRETCH[0] + formRand() * (STRETCH[1] - STRETCH[0])
       const sinkRoll = formRand()
-      const small = this._smallOf(smallRand, variant)
+      const small = this._smallOf(smallRand, speciesRoll)
+      const variant = small ? small.variant : this._speciesOf(speciesRoll, scale * stretch)
       if (small) scale = small.scale
       if (this._stands(x, z, variant, scale, keepRand(), false) === 0) continue
       if (felledHere !== undefined && felledHere.has(treeKey(x, z))) continue
-      if (small) visit(x, z, variant, small.scale, small.stretch, 0)
-      else visit(x, z, variant, this._site.scale, stretch, SINK_M * sinkRoll ** 3)
+      if (small) visit(x, z, variant, small.scale, small.stretch, 0, yaw, 0)
+      else visit(x, z, variant, this._site.scale, stretch, SINK_M * sinkRoll ** 3, yaw, sinkRoll)
     }
   }
 
@@ -2477,12 +2492,21 @@ export class Trees {
   pureTrunksInto(tx, tz, out) {
     if (tileOutOfBounds(this.bounds, tx, tz, TILE)) return out
     for (const p of this.plants.get(tx * 0x10000 + tz) ?? []) {
-      const pr = mulberry32(tileSeed(Math.round(p.x * 64), Math.round(p.z * 64), this.seed))
-      const variant = p.look ? p.look.variant : (pr() * this.variantCount) | 0
+      const { variant } = this._plantLook(p)
       out.push(Math.fround(p.x), Math.fround(p.z), Math.fround(this.unitTrunkRadius[variant] * Math.fround(p.scale)))
     }
     // Rounded as the pool's Float32Arrays round them, so a mushroom's `clumpSeed` off this trunk is the one `anchorsInto` seeds.
     this._walkPure(tx, tz, (x, z, variant, scale) => out.push(Math.fround(x), Math.fround(z), Math.fround(this.unitTrunkRadius[variant] * Math.fround(scale))))
+    return out
+  }
+
+  /** Every tree the scatter stands on tile (tx, tz) as `trunksInto` gives it once grown, appended to `out`, but for one lifted onto a rock. For ground none has grown (christmas.js nearestHive). */
+  pureStandsInto(tx, tz, out) {
+    if (tileOutOfBounds(this.bounds, tx, tz, TILE)) return out
+    this._walkPure(tx, tz, (x, z, v, scale, stretch, sink, yaw, sinkRoll) => {
+      const y = this._groundFor(x, z) - PLACEMENT.sink * scale - this._sinkOf(x, z, this._site.h, this._site.tan, v, scale, stretch, sinkRoll)
+      out.push(Math.fround(x), y, Math.fround(z), this.unitTrunkRadius[v] * scale, scale, yaw, v, stretch)
+    })
     return out
   }
 
@@ -2493,12 +2517,20 @@ export class Trees {
     return out
   }
 
+  /** The variant a tree of `size` (scale times stretch) is, by its `roll` in 0..1 (TALL_SCOTS). */
+  _speciesOf(roll, size) {
+    const odds = 0.5 + TALL_SCOTS * (size / MEAN_SIZE - 1)
+    return roll < odds ? this.scots : this.ragged
+  }
+
   /** A candidate's three draws off the small-tree stream (always taken, so the stream stays in step): its look when it is one of the one in `SMALL.odds` conifers, else null. */
-  _smallOf(smallRand, variant) {
+  _smallOf(smallRand, speciesRoll) {
     const roll = smallRand()
     const hRoll = smallRand()
     const stRoll = smallRand()
-    if (roll >= SMALL.odds || !SMALL_SPECIES.has(this.variantName[variant])) return null
+    if (roll >= SMALL.odds) return null
+    const variant = this._speciesOf(speciesRoll, SCALE[0] * STRETCH[0])
+    if (!SMALL_SPECIES.has(this.variantName[variant])) return null
     return smallLook(variant, hRoll, STRETCH[0] + stRoll * (STRETCH[1] - STRETCH[0]))
   }
 
@@ -2515,13 +2547,13 @@ export class Trees {
       for (let k = 0; k < this.perTile; k++) {
         const x = (tx + rand()) * TILE
         const z = (tz + rand()) * TILE
-        const variant = (rand() * this.variantCount) | 0
+        const speciesRoll = rand()
         const yaw = rand() * Math.PI * 2
         rand(); rand(); rand(); rand()
         const keepRoll = keepRand()
-        const small = this._smallOf(smallRand, variant)
-        if (!small || this._stands(x, z, variant, small.scale, keepRoll, false) === 0) continue
-        out.push({ key: treeKey(x, z), x, z, variant, yaw, scale: small.scale, stretch: small.stretch, height: small.height })
+        const small = this._smallOf(smallRand, speciesRoll)
+        if (!small || this._stands(x, z, small.variant, small.scale, keepRoll, false) === 0) continue
+        out.push({ key: treeKey(x, z), x, z, variant: small.variant, yaw, scale: small.scale, stretch: small.stretch, height: small.height })
       }
     }
     if (this.smallCache.size >= SMALL_CACHE) this.smallCache.delete(this.smallCache.keys().next().value)
@@ -2805,21 +2837,21 @@ export class Trees {
     }
   }
 
-  /** Whether a head `across` metres from tree `i`'s trunk at world height `y` is within `pad` of its crown (header, THE CROWN YOU STAND IN). */
-  _inCrown(i, across, y, pad) {
+  /** Whether a head `across` metres from tree `i`'s trunk at world height `y` is at least `depth` inside its crown (header, THE CROWN YOU STAND IN). */
+  _inCrown(i, across, y, depth) {
     const v = this.variantAt[i]
     const tall = this.instScale[i] * this.instStretch[i]
     const base = this.instY[i] + this.unitCrownBase[v] * tall
     const top = this.instY[i] + this.unitHeight[v] * tall
-    if (y < base - pad || y > top + pad) return false
+    if (y < base + depth || y > top - depth) return false
     const narrow = clamp01((top - y) / (top - base))
-    return across < this.unitCrownRadius[v] * this.instScale[i] * narrow + pad
+    return across < this.unitCrownRadius[v] * this.instScale[i] * narrow - depth
   }
 
   /** Step tree `i` toward see-through while her head is in its crown and back to solid once it is out (header, THE CROWN YOU STAND IN). A dissolve already running on it finishes first. */
   _veil(i, across, y, step) {
     const held = this.veiled.get(i)
-    const inside = this._inCrown(i, across, y, held === undefined ? VEIL_ENTER : VEIL_LEAVE)
+    const inside = this._inCrown(i, across, y, held === undefined ? VEIL_DEPTH : VEIL_LEAVE)
     if (held === undefined && (!inside || this.fadeAt[i] >= 0 || this.rim.isBusy(i))) return
     const was = held ?? 1
     const share = inside ? Math.max(VEIL_SHARE, was - step) : Math.min(1, was + step)
@@ -3051,6 +3083,6 @@ export const TREE_TUNING = {
   CARD_TILT,
   VEIL_SHARE,
   VEIL_SECONDS,
-  VEIL_ENTER,
+  VEIL_DEPTH,
   VEIL_LEAVE,
 }

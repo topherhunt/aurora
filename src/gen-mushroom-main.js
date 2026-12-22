@@ -764,6 +764,7 @@ function refresh() {
   // propReach), so the metre column moves with the sliders and the pixel column
   // does not.
   const span = Math.max(m.height, m.spread)
+  // The mesh holds to the animals' last mesh rung, their second; the card to their third.
   const meshRows = MUSHROOM_MESH_RADIAL.map((radial, t) => ({
     name: `LOD${t} &middot; mesh, radial ${radial}`,
     tris: mushroomTriangles({ ...s.spec, radial }),
@@ -775,7 +776,7 @@ function refresh() {
   table(document.getElementById('lod'), [
     ['span = max(height, spread)', size(span)],
     ...ladder.map((row, t) => {
-      const out = propReach(span, t)
+      const out = propReach(span, t + 1)
       const px = apparentPx(span, out)
       return [
         row.name,

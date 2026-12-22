@@ -1,26 +1,44 @@
 # Marionettes: far creatures that still move
 
-**Status: on trial, unpriced on a headset.** No live layer draws them. They exist only in the crowd the `marionette trace` button puts up. The technique is pocket-game's (`design/techniques/marionette-impostors.md` there); this file is how Aurora's port works and how to measure it.
+**Status: the wildlife's far rung (stag, fox, hare), live.** Priced on a Quest 2 before it shipped: 100 bodies cost 0.2 to 0.5 ms over far cards (`_notes/perf-ledger.md`, "Marionettes"). Every other species has its marionette baked and on view in `/models` ("Far Marionette"), but in the game keeps its card. The technique is pocket-game's (`design/techniques/marionette-impostors.md` there); this file is how Aurora's port works.
 
-A far creature today is one still card. A marionette is up to 32 loose quads, one or two a body part, each hung on the bones it belongs to and wearing a small picture of that part, so the creature walks at any distance. Every species shares one InstancedMesh, so a hundred bodies of sixteen kinds are one draw.
+A far card is one still picture. A marionette is up to 32 loose quads, one or two a body part, each hung on the bones it belongs to and wearing a small picture of that part, so the creature moves at any distance. Every species shares one InstancedMesh, so a crowd of any mix is one draw.
 
 ## How it draws
 
 `src/v2/render/marionettes.js`. Three textures hold everything, and the vertex shader reads them:
 
-- **The table** (float, 8 texels a quad): which two bones the quad hangs on, its way of facing her, its picture's rectangles, its depth bias, and its species' size and height.
-- **The poses** (float): one clip a species, at 24 fps, each bone a quaternion and a translation.
+- **The table** (float, 8 texels a quad): which bones the quad hangs on, its way of facing her, its pictures' rectangles, its depth bias, and its species' size and height.
+- **The poses** (half float): each clip at 24 fps, or 12 for one over 1.5 s, each bone a quaternion and a translation. The shader blends between frames. A looping clip wraps; one that plays once holds its last frame.
 - **The pictures** (array texture): 32 px tiles, 64 to a 256 px layer, since WebGL2 promises only 256 layers. Each has a 2 px clear gutter, and the shader reads no mip past 3, so neighbours do not bleed.
 
-A quad faces her in one of four ways. A limb or torso runs down its bone and turns about it, with four side pictures. A torso also has an end-on quad for when she looks along it. A wing stays at its bones' angle, with a picture for each face. A head turns about its own upright, with eight pictures and a top and underside.
-
-Parts are cut from the shipped GLB at load, by the groupings the shipper writes into its extras (spine, head, tail, legs, arms). Wings are found by name, and the birch spider, which has no extras, by its joints' names. A shipped rig's root bone already turns the body to face +X, so its rest vertices are squared by `extras.frame` and its poses need nothing more.
+A quad faces her in one of five ways. A limb or torso runs down its bone and turns about it, with four side pictures. A torso also has an end-on quad for when she looks along it. A flat part stays at its bones' angle, with a picture for each face. A head turns about its own upright, with eight pictures and a top and underside. A fingered wing (the dragon's, the drake's) is panels of membrane, each corner riding its own bone and neighbours sharing an edge, so it folds without coming apart.
 
 The whole body is lit as one soft blob, so parts that overlap match and show no seam. Each quad's depth is pushed toward her by the part's radius, so a turning part hides what is behind its front.
 
+A frame is `begin()`, a `put` a body, `end()`. `put` takes a signed fade that complements the mesh's dissolve, as a card's does.
+
+## Baking a species
+
+`node tools/marionettes/bake.mjs [id ...]` cuts the shipped GLBs in headless Chrome and writes `public/creatures/marionettes/<id>.bin` (1.3 MB for all 16). `tools/marionettes/species.mjs` lists the species and the clips each carries. **Re-bake after a creature's mesh, skin or clips change**: `scripts/check-marionettes.mjs` cuts each species afresh and fails on a file that no longer matches.
+
+The cutting is `src/v2/render/marionette-cut.js`, which the game never loads. Parts come from the groupings the shipper writes into the GLB's extras (spine, head, tail, legs, arms). Wings are found by name, and the birch spider, which has no extras, by its joints' names. A shipped rig's root bone already turns the body to face +X, so its rest vertices are squared by `extras.frame` and its poses need nothing more. A part's picture runs a little past its joint, so no hole opens when it bends, but it leaves out skin that belongs to a part further down the limb; otherwise a torso would wear a foot that never moves.
+
+A new species is a row in `ROSTER` (`marionette-trial.js`), a bake, and a look at every side of it in `/models`.
+
+## Live: the wildlife
+
+`Wildlife` puts its far animals in the room's one pool (`marionettes` in `main.js`, sized by `FAR_BODIES`), which `main.js` opens before the layer steps and closes after the dragons, whose kills are wildlife too. The far rung starts and ends where the card's did, and where a body is and what it is doing come from the same synced score. It plays the clip of the animal's step, as far in as the step is old. An animal is stepped one frame in `CARD_EVERY`; between steps it is walked on along its last velocity, on the CPU, because the pool is refilled every frame anyway.
+
+- Clips change with a cut, not a crossfade.
+- A far animal wears its species' plain coat, as its card did.
+- The ward runes still need a flat silhouette of the stag, fox and hare, so the layer photographs one of each (`photographRunes`).
+
+**Another layer joining** shares this pool: add its ids and its bodies to the pool's `ids` and `max`, list its clips in `species.mjs`, and re-bake. It adds no draw.
+
 ## The battery
 
-`marionette trace` in the debug panel (`src/v2/render/marionette-trial.js`, `MARIONETTE_SUITE` in `src/v2/perf-suite.js`), run outdoors, facing the way to be measured. Loading comes first and shows on the row, then about a minute of measuring. `node scripts/trace-report.mjs` reads the result.
+`marionette trace` in the debug panel (`src/v2/render/marionette-trial.js`, `MARIONETTE_SUITE` in `src/v2/perf-suite.js`), run outdoors on open, level ground, facing the way to be measured: the crowd stands on the terrain, so a rise in front of her hides it and its pixels go unpriced. Loading comes first and shows on the row, then about a minute of measuring. `node scripts/trace-report.mjs` reads the result.
 
 - **The crowd** is 100 bodies of 16 species, each walking a loop at its own gait, every loop wholly 25 to 200 m away and centred within 29 degrees of the way she faced. Dragons fly at 18 m.
 - **`marionettes`** swaps the same bodies, in the same places, from far cards to marionettes. A plus is what marionettes cost over cards.
@@ -29,10 +47,3 @@ The whole body is lit as one soft blob, so parts that overlap match and show no 
 Both drawings are shown together for 1.5 s before the measuring, so no shader compiles inside it. The cards are a pool of their own, lit like the shipped one, one draw either way. Matrices are written every frame in both states, which live layers avoid for cards, so the difference between the two is the drawing and not the walking.
 
 The crowd is local to the player who pressed the button, because it is a measurement and is gone when the battery ends.
-
-## Before a live layer uses them
-
-- They add one draw beside the shared card pool, which AGENTS.md says to ask about first.
-- Only a clip's phase may differ between players: where a body is and which clip it plays come from the synced state, as now.
-- The pool holds one clip a species. A creature that also stands idle needs a second, which is more pose texture and no more pictures.
-- The 930 pictures are photographed at load, 1 s of work on an M4 desktop. Shipping them would mean baking them ahead.

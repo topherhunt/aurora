@@ -33,7 +33,7 @@ export const TRADES = {
   // Folk a town holds: never every body, so a traveller arriving is never a second of anyone.
   folk: [10, 13],
   // Open-sided under a tile roof, its front (+Z) on the clearing's edge; the floor may fall `range` m.
-  smithy: { w: 7, d: 5, post: 2.5, rise: 1.5, over: 0.45, range: 1.0, tries: 240 },
+  smithy: { w: 7, d: 5, post: 2.5, rise: 1.5, over: 0.45, range: 1.1, tries: 240 },
   // A second farm with chance `two`. The farmhouse rings the town `out` m past the buildings.
   farm: { two: 0.6, out: 4, keep: 16 },
   // The field: a w x d quad rolled square, trapezoid or cut-corner, its ground falling at most `range`; carrot rows `row` apart on the crests of furrows `furrow` m high either way (layers/fields.js), `inset` in from the fence, carrots in two staggered lines `pair` m either side of the crest, `step` apart along each, grown to `grow` of full size, except a field of three rows or more gives its last row to pumpkins `gourd` m apart; fence posts at most `post` apart, rails at `rails` m, the gate `gate` m wide.

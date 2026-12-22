@@ -580,7 +580,8 @@ walk(new DialogGrid(), 0)
 check(gm.every((c) => reach.has(c.topic)), 'every chip can be reached through the grid', gm.filter((c) => !reach.has(c.topic)).map((c) => c.label).join(' | '))
 
 // --- a conversation lived ---
-const cheery = as(all.find((m) => m.cls === 'folk' && !trade.isSmith(m) && !trade.isAlchemist(m)), { kindness: 1, chattiness: 1, wariness: 0 })
+// Nobody whose child is missing: that is all they talk of.
+const cheery = as(all.find((m) => !qs.some((x) => x.giver === m.id) && m.cls === 'folk' && !trade.isSmith(m) && !trade.isAlchemist(m)), { kindness: 1, chattiness: 1, wariness: 0 })
 const open1 = new Chat(cheery, ctxAt(fire(world.townOf(cheery)))).open()
 check(!open1.ended && open1.moment.startsWith('greet.'), 'a cheery person hailed by a stranger greets her', open1.text)
 const shunned = ctxAt(fire(world.townOf(cheery)))

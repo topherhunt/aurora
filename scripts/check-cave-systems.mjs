@@ -11,6 +11,7 @@ import { CaveRoom } from '../src/v2/render/cave-room.js'
 import { Dreapers } from '../src/v2/render/dreapers.js'
 import { SEED } from '../src/v2/config.js'
 import { planShipped } from './lib/island.mjs'
+import { shapes } from './lib/mushroom-shapes.mjs'
 
 const OY = -2000
 const THREADS = 4
@@ -47,7 +48,7 @@ function build(sys) {
     if (nan !== null) throw new Error(`NaN at ${nan}`)
     stage = 'room'
     const value = () => ({ value: [] })
-    const room = new CaveRoom(plan, OY, { uniforms: { uTorch: value(), uTorchInvReach: value(), uTorchTint: value() } }, new THREE.Texture(), new THREE.Texture(), new THREE.DataArrayTexture(), { uZenith: { value: 0 } })
+    const room = new CaveRoom(plan, OY, { uniforms: { uTorch: value(), uTorchInvReach: value(), uTorchTint: value() } }, new THREE.Texture(), new THREE.Texture(), new THREE.DataArrayTexture(), { uZenith: { value: 0 } }, shapes())
     stage = 'walk'
     const walk = new CaveWalk(field, graph, props.obstacles, OY)
     walk.fishWorld()

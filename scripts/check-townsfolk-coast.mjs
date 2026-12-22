@@ -6,7 +6,7 @@
 
 import { TICK_HZ } from '../src/sim/score.js'
 import { LOD_RUNGS, critterTier } from '../src/v2/render/critters.js'
-import { Townsfolk } from '../src/v2/render/townsfolk.js'
+import { TOWNSFOLK, Townsfolk } from '../src/v2/render/townsfolk.js'
 import { TRADES } from '../src/v2/layers/trades.js'
 
 let failures = 0
@@ -28,6 +28,7 @@ function town() {
   T.offer = { lure: null, c: null, t: 0 }
   T.loaded = true
   T.towns = []
+  T.waking = null
   T.bodies = TRADES.bodies.map(() => ({ pool: 0, skin: 1, squash: 1, durations: { idle: 2, walk: 1 }, gait: { walk: 1.4, run: 3.5 } }))
   T.walk = { heightAt: () => 0, obstacleAt: () => null }
   T.parts = { fires: false, people: true, striders: false }
@@ -54,6 +55,26 @@ function town() {
   const head = { x: farM, y: 0, z: 0 }
   const frame = (tick, alpha) => { life.tick = tick; life.alpha = alpha; T.update(head, head, tick / TICK_HZ, 1 / 72, 0) }
   return { T, c, life, head, puppet, glides, frame, posed: () => posed }
+}
+
+{
+  // Two towns in range at once: a stage a frame, one town at a time, then a replay as long as she is near.
+  const { T, head, frame } = town()
+  const stages = [], budgets = []
+  T.alive.clear()
+  T.towns = [0, 1].map(() => ({ x: 0, z: 0, radius: 60 }))
+  T._waking = function* (i) {
+    for (let k = 0; k < 3; k++) { stages.push(`${T.frame}:${i}`); if (k < 2) yield }
+    this.alive.set(i, { life: { caught: false, all: [], mounts: [] }, hearth: { group: {}, flames: { group: {} } }, forge: null })
+  }
+  T.settle = (_, budget) => budgets.push(budget)
+  head.x = 60 + TOWNSFOLK.far.near + 20
+  for (let k = 0; k < 9; k++) frame(10, 0.2)
+  const at = stages.map((v) => v.split(':').map(Number))
+  check(T.alive.size === 2 && at.length === 6 && new Set(at.map(([f]) => f)).size === 6 && at.map(([, i]) => i).join('') === '000111', 'two towns in range wake one at a time, a stage a frame', stages.join(' '))
+  head.x = 60 + TOWNSFOLK.far.near - 20
+  frame(10, 0.2)
+  check(budgets.at(-2) === TOWNSFOLK.far.replay && budgets.at(-1) === TOWNSFOLK.replay, 'a town far off replays its chapter gently, and one she is near at full pace', budgets.slice(-2).join(' then '))
 }
 
 {

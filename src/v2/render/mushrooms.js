@@ -12,6 +12,8 @@ import { TEX_SIZE } from '../../textures.js'
 import { LOD_DEG, LOD_HYSTERESIS, distAt, ladderTier } from './critters.js'
 import { propCull } from './gen-props.js'
 import { PropArena } from './prop-arena.js'
+import { MushroomPool } from './mushroom-pool.js'
+import { OVER_CAP, POOL_CAP } from '../hands.js'
 import { RimFade } from './rim.js'
 import { shade } from '../terrain/chunk-mesh-v2.js'
 import { taken, TOLERANCE_M } from '../taken.js'
@@ -42,9 +44,8 @@ import { taken, TOLERANCE_M } from '../taken.js'
 //
 // THE LADDER, shorter than a fern's on purpose:
 //
-//   tier 0   the mesh at radial 16, 60 to 66 tris.    to 2 x distAt(span, LOD_DEG)
-//   tier 1   the mesh at radial 6, 30 to 36 tris.      to 8 x
-//   tier 2   one card, spun toward the eye, 2 tris.    to 16 x, then culled
+//   tier 0   the mesh, one InstancedMesh for all five species (mushroom-pool.js).  to 8 x distAt(span, LOD_DEG)
+//   tier 1   one card, spun toward the eye, 2 tris.                                to 16 x, then culled
 //
 // THE LADDER IS THE ANIMALS' ARC RULE (critters.js ladderTier) over the instance's own span = max(height, spread) x its size jitter,
 // so a 9 cm cap and a cave giant swap at the same apparent size. Each instance is
@@ -119,9 +120,9 @@ const BUILD_BUDGET_MS = 1.5
 const NEAR_MARGIN = TILE * 1.5
 
 // Mesh rungs on the ladder; the rung after them is the card.
-const MESH_RUNGS = 2
-// Rung k holds to distAt(span, LOD_DEG) * MUSHROOM_STEPS[k]. The animals keep a mesh to 8 x that distance (four halvings of the arc, LOD_RUNGS) and a card to 16 x; the two mushroom tiers split their four rungs, so the card is not seen until the cap is under LOD_DEG / 8.
-export const MUSHROOM_STEPS = [2, 8, 16]
+const MESH_RUNGS = 1
+// Rung k holds to distAt(span, LOD_DEG) * MUSHROOM_STEPS[k]: the mesh as far as the animals keep theirs (four halvings of the arc, LOD_RUNGS), so the card is not seen until the cap is under LOD_DEG / 8, and the card twice that.
+export const MUSHROOM_STEPS = [8, 16]
 
 // Anchors read out of the sources per tile. 64 in a 10 m tile is 0.64/m^2, an
 // order of magnitude over the density this file expects, so the cap is a
@@ -397,35 +398,18 @@ export class Mushrooms {
       instancedFade: true,
     })
 
-    // Unlike the fern and tree banks this one hands back its tiers ALREADY
-    // finest-first and already expanded per variant, so there is no reverse and
-    // no perVariant indirection: a geometry id is just `tier * variantCount +
-    // variant`, which is the arena's own layout.
-    // The far tier is one id past them, the shared card quad, which draws nothing until `bakeCards` has written its pictures.
+    // Geometry id 0 is the one mesh, whatever the species, and 1 the shared card quad, which draws nothing until `fillCards` has written its pictures. An instance's `aLayerShift` is its species' card picture; the mesh reads its shape's row off the same number (wearShapes), so the pictures run in species order.
     this.cards = cards
-    this.cardTier = bank.tiers.length
+    this.cardTier = MESH_RUNGS
     this.tierCount = this.cardTier + 1
-    const cardBase = this.cardTier * this.variantCount
     const budget = cards.claim('mushrooms', 64)
     this.cardPicture = bank.cards.map((c) => cards.addPicture(c))
-    this.batch = new PropArena(
-      this.maxInstances,
-      bank.tiers,
-      this._tierCaps(),
-      this.material,
-      'v2-mushrooms',
-      { cards: cards.meshes, cardBase, budget }
-    )
-    this.tierIds = bank.tiers.map((_, t) =>
-      bank.tiers[t].geometries.map((_g, v) => t * this.variantCount + v))
-    this.tierIds.push(new Array(this.variantCount).fill(cardBase))
-    this.tierTris = bank.tiers.map((tier) => tier.geometries.map(triangleCount))
-    this.tierTris.push(new Array(this.variantCount).fill(cards.cardTris))
-    // The A/B control: hand the far band the real MESH instead of the spun
-    // triangle, so the impostor can be judged against ground truth at the
-    // distance the swap actually happens. Tier 0 is the FINEST mesh, not the
-    // nearest one to the card -- the control wants ground truth, so it hands
-    // over the radial-16 mesh rather than the radial-6 tier next door.
+    if (this.cardPicture.some((p, i) => p !== this.cardPicture[0] + i)) throw new Error(`Mushrooms: the card pictures ${this.cardPicture} are not consecutive`)
+    this.pool = new MushroomPool(scene, bank.tiers[0].geometries, this.material, this.cardPicture[0], { scatter: this.maxInstances, held: POOL_CAP + OVER_CAP, over: OVER_CAP })
+    this.batch = PropArena.over(this.pool.set, this.maxInstances, 'v2-mushrooms', { cards: cards.meshes, cardBase: 1, budget })
+    this.tierIds = [0, 1].map((id) => new Array(this.variantCount).fill(id))
+    this.tierTris = [triangleCount(this.pool.shapes.geometry), cards.cardTris].map((n) => new Array(this.variantCount).fill(n))
+    // The A/B control: hand the far band the real MESH instead of the spun card, so the impostor can be judged against ground truth at the distance the swap happens.
     this.farMeshIds = this.tierIds[0].slice()
     this.farMeshTris = this.tierTris[0].slice()
     // A far tile can be priced with one multiply only when every slot in the
@@ -498,7 +482,6 @@ export class Mushrooms {
     this.lastBuildMs = 0
     this.cardBakeMs = 0
 
-    scene.add(this.batch)
   }
 
   /**
@@ -511,27 +494,6 @@ export class Mushrooms {
   _poolBound() {
     return poolBound(TILE, this.tileSpan, this.evictSq, 2.0,
       (d2) => this.perTile * this.uAt[this._levelFor(d2)])
-  }
-
-  /**
-   * Instance capacity of ONE mesh in each tier -- the arena holds a separate
-   * InstancedMesh per (tier, variant) and exceeding a cap throws.
-   *
-   * The whole pool over the species count, times four for clumping. A clump is
-   * one species, so a tile that happens to sit under five agaric-hosting trees
-   * puts every one of its mushrooms in the same five meshes: an even fifth is
-   * the expectation and nowhere near a bound.
-   *
-   * FLAT ACROSS THE TIERS even though the mesh tiers reach a few metres and hold
-   * a handful. Fifteen meshes at this cap is about 2.4 MB of instance buffer
-   * against maybe 200 kB for a per-band table, and the band a mushroom is in is
-   * a multiple of ITS OWN SPAN -- so the table would have to be derived from the
-   * bank's spans and the scatter's size jitter, and being a few instances short
-   * of the truth throws in the middle of a walk.
-   */
-  _tierCaps() {
-    const per = Math.ceil((this.maxInstances / this.variantCount) * 4) + 64
-    return new Array(this.cardTier).fill(per)
   }
 
   /** The quantised thinning level for a tile whose nearest point is at d2. */
@@ -1139,7 +1101,7 @@ export class Mushrooms {
   /**
    * Pull the cap of a pickAt() hit out of the ground: its instance goes back to
    * the pool, its spot is recorded so the tile never regrows it, and what the
-   * hand holds is returned as a record for hands.js -- the finest tier's
+   * hand holds is returned as a record for hands.js -- the species' own
    * geometry, the shared material, the instance's tint and scale.
    */
   take(hit) {
@@ -1208,6 +1170,11 @@ export class Mushrooms {
     const geometry = this.bank.tiers[0].geometries[slot.variant]
     if (!geometry) throw new Error(`Mushrooms.dress: no variant ${slot.variant}`)
     return { geometry, material: this.material }
+  }
+
+  /** For hands.js, which draws its mushrooms through `pool`; its studio photographs one alone. */
+  drawn(name, rec) {
+    return this.pool.attrOf(name, rec)
   }
 
   /** A mushroom of the bank's variant `n` (wrapped to the bank), at the variant's span and untinted, grown nowhere: one a villager brings home (villagers.js). */
@@ -1318,6 +1285,7 @@ export class Mushrooms {
 
   dispose() {
     this.batch.dispose()
+    this.pool.dispose()
     this.material.dispose()
   }
 }

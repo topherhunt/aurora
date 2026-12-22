@@ -36,6 +36,7 @@ import { lazyLoad, openLoads } from './lazy-load.js'
 import { PerfTrace, lookAngles, postTrace, r2 } from './perf-trace.js'
 import { SUITE, TREE_SUITE, WATER_SUITE, MARIONETTE_SUITE } from './perf-suite.js'
 import { MarionetteTrial } from './render/marionette-trial.js'
+import { Marionettes, marionetteId } from './render/marionettes.js'
 import { Census } from './perf-census.js'
 import { DrawAudit } from './perf-audit.js'
 import { halveDraw, dropDiscard, setXrSamples, readXrSamples } from './render/ab-switch.js'
@@ -58,7 +59,7 @@ import { Trees, TILE as TREE_TILE, DENSITY as TREE_DENSITY, TRUNK_STRIDE } from 
 import { NearPines } from './render/near-pines.js'
 import { Ferns, TILE as FERN_TILE, FERN_PERCH_STRIDE } from './render/ferns.js'
 import { Wildfire, TORCH_CAP, TOUCH_STEP_S } from './render/wildfire.js'
-import { flicker as flameFlicker, FLICKER, Flames, flamesNear } from './render/fire.js'
+import { flicker as flameFlicker, FLICKER, FlamePool, Flames, flamesNear } from './render/fire.js'
 import { BREATH_LIGHT } from './render/dragon-fire.js'
 import { HEARTH_LIGHT } from './hearth-light.js'
 import { TriFlames } from './render/fire-tris.js'
@@ -90,7 +91,7 @@ import { Grasshoppers } from './render/grasshoppers.js'
 import { Fireflies } from './render/fireflies.js'
 import { Spiders, shippedSpider } from './render/spiders.js'
 import { TINT as CAVE_SPIDER_TINT, TAKEN as CAVE_SPIDER_TAKEN } from './render/cave-spiders.js'
-import { Wildlife, CAVE_LEAD } from './render/wildlife.js'
+import { Wildlife, CAVE_LEAD, FAR_BODIES, SPECIES as WILD_SPECIES } from './render/wildlife.js'
 import { Snowmen } from './render/snowmen.js'
 import { Skeletons, placeKey } from './render/skeletons.js'
 import { Wisps } from './render/wisps.js'
@@ -127,10 +128,11 @@ import { atFence, farmFoxes, foxGround } from './render/farm-foxes.js'
 import { SKIN_GLOW } from './render/skins.js'
 import { ALTAR, LABYRINTH, altarY, entranceOf, labyrinthAt, timeLimit } from './layers/labyrinths.js'
 import { mulberry32 } from '../sim/mathx.js'
-import { SAVE_WORLD, migrateSave } from './saves.js'
+import { SAVE_TOWNS, SAVE_WORLD, migrateSave, placed } from './saves.js'
 import { ITEMS, SMALL, Items, buildBauble, buildBough, itemUrl, loadItemSkins, sortOf, stackOf } from './items.js'
 import { Faces, PACK, PACK_SLOTS, countIn, countOf, fits, roomFor, sortPack, stow, takeOut } from './backpack.js'
 import { Christmas, PLANT_ROOM } from './christmas.js'
+import { parseTreeKey } from './felling.js'
 import { hearthPot } from './kettles.js'
 import { SINGE, SWORD, landed, recut, shielded, touches } from './singe.js'
 import { Her } from './keep-up.js'
@@ -923,12 +925,12 @@ const BACKPACK_PHOTO_PX = 192
 // spawn in bootWorld).
 const SAVE_KEY = 'v2.save.2'
 const hasSave = () => localStorage.getItem(SAVE_KEY) !== null
-/** The saved game as this build saves it (saves.js), or null. A save of the old world wakes at the island's start. */
+/** The saved game as this build saves it (saves.js), or null. A save of the old world, or from in a house of the towns' old layout, wakes at the island's start. */
 async function readSave() {
   const raw = localStorage.getItem(SAVE_KEY)
   if (raw === null) return null
   const doc = JSON.parse(raw)
-  return migrateSave(doc, doc.world === SAVE_WORLD ? null : (await fetchIsland()).plan.spawn)
+  return migrateSave(doc, placed(doc) ? null : (await fetchIsland()).plan.spawn)
 }
 // Which villagers trust which player, she among them as `trust.player` (trust.js).
 const trust = new Trust()
@@ -1012,7 +1014,7 @@ function saveGame(bed = null) {
     return { at: [feet[0] - o.x, feet[1] - o.y, feet[2] - o.z] }
   }
   const doc = {
-    world: SAVE_WORLD,
+    world: SAVE_WORLD, towns: SAVE_TOWNS,
     // Outdoors, her feet; in a house, the landing before its door, which the room is built around; in a cave, the apron before the mouth she came in by; in a castle, the ground outside the door she came in by, where leaving it sets her down. `y` keeps a load under an awning from the roof.
     x: back ? back.x : feet[0], y: back ? back.y : feet[1], z: back ? back.z : feet[2],
     // A load opens the house again (it is rolled, not saved), the castle's interior, or the cave by the door she came in by, and puts her at the spot.
@@ -1943,6 +1945,8 @@ const QUEST_TOGGLE_ROWS = [
   // How often the sky map is rebuilt; the dome blends the three newest. See MAP_INTERVALS in render/aurora.js.
   { key: 'auroraRate', text: 'aurora map >', action: () => cycleAuroraInterval(), value: () => `${aurora.interval}s` },
   { key: 'skip5h', text: '+5h', action: () => skipTime() },
+  // To HIVE_JUMP_M from the nearest hanging beehive, facing it.
+  { key: 'hiveJump', text: 'to a beehive', action: () => jumpToHive().catch(reportRuntimeError), value: () => `${hiveJumpLabel} >` },
   // The whole debug grid as a one-press battery, uploaded to the dev server; see perf-trace.js.
   { key: 'perfTrace', text: 'perf trace', action: () => { if (!recordTrace.recording) perfTrace.start() }, value: () => `${perfTrace.label(SUITE)} >` },
   // The near trees as they ship against the old pine (perf-suite.js TREE_SUITE).
@@ -2112,9 +2116,15 @@ function applyFernVisibility() {
 
 function applyLitterVisibility() {
   const on = questToggles.litter
-  const parts = [[litter, 'litterPebbles'], [sticks, 'litterSticks'], [mushrooms, 'litterMushrooms'], [deadwood, 'litterDeadwood'], [bones, 'litterBones']]
+  const parts = [[litter, 'litterPebbles'], [sticks, 'litterSticks'], [deadwood, 'litterDeadwood'], [bones, 'litterBones']]
   for (const [l, key] of parts) l.batch.visible = on && questToggles[key]
   for (const [l, key] of parts.slice(2)) l.batch.setShown(on && questToggles[key])
+  showMushrooms()
+}
+
+/** The mushroom bed drawn while its row is on and she is under no roof: its mesh is also the held ones' and a house's pots', which draw there. */
+function showMushrooms() {
+  mushrooms.batch.setShown(questToggles.litter && questToggles.litterMushrooms && indoors === null && inCastle === null && cave === null)
 }
 
 function applyRockVisibility() {
@@ -3112,6 +3122,8 @@ function strikeFlint(key, fromPack = false) {
 }
 
 const flamesHere = []
+// Every noise-card flame in the world, one draw.
+const flamePool = new FlamePool(scene)
 let fireTouchS = 0
 /** Once a TOUCH_STEP_S: a held stick or jack-o'-lantern in any drawn flame (a campfire, a wall torch, a burning tree, a peer's torch) catches, and a flame round her, but for her own torches', burns her. */
 function touchFire(dt) {
@@ -3563,7 +3575,7 @@ function layLoot() {
     }
     roostSites.length = 0
   }
-  items.update(headTmp.x, headTmp.z)
+  items.update(headTmp.x, headTmp.y, headTmp.z)
 }
 const roostSites = []
 
@@ -4961,10 +4973,16 @@ function setTreeNew(on) {
 function cycleTreeLook() {
   if (!perfTrace.running) setTreeNew(!questToggles.treeNew)
 }
+const patchMarionettes = (m) => lighting.patch(m, { mode: 'vertex', cacheKey: 'v2-marionette', torchFlat: true })
+// The far wildlife of whichever room she is in, one draw (render/marionettes.js); stepAnimals opens and closes its frame.
+const marionettes = new Marionettes({ max: FAR_BODIES, ids: WILD_SPECIES.map((sp) => marionetteId(sp.glb)) })
+patchMarionettes(marionettes.mesh.material)
+scene.add(marionettes.mesh)
+worldProbe.exclude(marionettes.mesh)
 const marionetteTrial = new MarionetteTrial(renderer, {
   // The shipped card pool's lighting, so the two pools share a program.
   patchCards: (m) => lighting.patch(m, { mode: 'vertex', cacheKey: 'v2-litter-card', torchFlat: true, liftAlbedo: { ...TREE_LIFT, weight: 'vCardCanopy' } }),
-  patchMarionettes: (m) => lighting.patch(m, { mode: 'vertex', cacheKey: 'v2-marionette', torchFlat: true }),
+  patchMarionettes,
 })
 scene.add(marionetteTrial.group)
 worldProbe.exclude(marionetteTrial.group)
@@ -5448,6 +5466,8 @@ function disposeRoom() {
     if (Array.isArray(layer.meshes)) for (const m of layer.meshes) m.removeFromParent()
   }
   marionetteTrial.clear()
+  marionettes.begin()
+  marionettes.end()
   if (ambience) { ambience.dispose(); ambience = null; window.v2ambience = null }
   if (conversations) { conversations.dispose(); conversations = talkRegion = null }
   if (christmas) { christmas.dispose(); christmas = window.v2christmas = null }
@@ -6016,7 +6036,7 @@ function buildCave(sys, door, from = null) {
   }
   const at = from ?? plan.doors[door]
   caveWorker.postMessage({ id, seed: sys.seed, graph: plan.graph, lights: plan.lights, from: { x: at.x, y: at.y, z: at.z } })
-  const room = new CaveRoom(plan, CAVE_OY, lighting, caveStone, caveGrain, propTextures, sky.uniforms)
+  const room = new CaveRoom(plan, CAVE_OY, lighting, caveStone, caveGrain, propTextures, sky.uniforms, mushrooms.pool.shapes)
   room.probe.exclude(...worldProbe.hidden)
   const boneSpots = boneSites(plan), skeletonSpots = boneSpots.filter((s) => !s.drake)
   room.layBones(skeletonSpots, bones.bank)
@@ -6288,7 +6308,7 @@ function closeCave() {
 
 /** Fills `keep` with the scene children that draw under any roof: her rig, hands, held things, peers, effects, the lights, the quest and dialog panels, the drop dials, and the baked bodies' batches (bakedRoot), which draw the residents and skip any body whose own group is hidden. */
 function keepUnderRoof(keep) {
-  keep.add(rig).add(heldLayer).add(bakedRoot).add(hands.batch).add(peerAvatars.group).add(flares.mesh).add(sparks.mesh).add(visions.mesh).add(shotFlash.mesh).add(sun).add(sun.target).add(hemi)
+  keep.add(rig).add(heldLayer).add(flamePool.mesh).add(bakedRoot).add(hands.batch).add(mushrooms.pool.group).add(peerAvatars.group).add(flares.mesh).add(sparks.mesh).add(visions.mesh).add(shotFlash.mesh).add(sun).add(sun.target).add(hemi)
   for (const d of [wildfire.flames, wildfire.torches]) if (d.group) keep.add(d.group)
   if (questPanelGroup !== null) keep.add(questPanelGroup)
   if (conversations !== null) keep.add(conversations.panel.group)
@@ -6842,7 +6862,7 @@ async function buildRoom(room, at) {
   window.v2treeFacing = (k) => { cardFacing.value = k } // console: tree cards' sun-facing, 0 flat to 1 CARD_NORMAL
   window.v2treeMeshGain = (g) => { treeMeshGain.value = g } // console: LOD0/LOD1 tree albedo
   lighting.patch(litterCards.material, { mode: 'vertex', cacheKey: 'v2-litter-card', torchFlat: true, liftAlbedo: { ...TREE_LIFT, weight: 'vCardCanopy' } })
-  deadwood = new Deadwood(scene, height, waterSurfaces, layers, { seed, bank: await banks.deadwood, biome, bounds, cards: litterCards })
+  deadwood = new Deadwood(scene, height, waterSurfaces, layers, { seed, bank: await banks.deadwood, biome, bounds, cards: litterCards, ground: terrain })
   // ONE KEY FOR EVERY GENERATED PROP, here and at the bones and roosts: their
   // materials differ by map alone (render/gen-props.js keys the program on its
   // card flags), so one program serves every mesh variant and each call is a
@@ -6991,7 +7011,7 @@ async function buildRoom(room, at) {
   refreshQuestRow('treeLook')
   trees.place(spawn.x, spawn.z)
   // Loose sticks under the trees; a village lays none (render/sticks.js).
-  sticks = new Sticks(scene, height, waterSurfaces, (await loadInteriorTextures()).grain, { seed, none: !!room.village, trees })
+  sticks = new Sticks(scene, height, waterSurfaces, (await loadInteriorTextures()).grain, { seed, none: !!room.village, trees, drawn: terrain })
   for (const m of sticks.materials) lighting.patch(m, { mode: 'vertex', cacheKey: 'v2-sticks' })
   sticks.place(spawn.x, spawn.z)
   window.v2sticks = sticks
@@ -7065,7 +7085,7 @@ async function buildRoom(room, at) {
   // flattening as well as the path exclusions.
   await bootStep('ferns')
   // The village's own ferns come in as plants: the ones leaning on a wall, and the ones seated on a roof, which carry their own y.
-  ferns = new Ferns(scene, height, waterSurfaces, layers, propTextures, { seed, rocks, bounds, cards: litterCards, plants: room.village ? [...roomSpec.decor.ferns, ...roofPlants] : [], nests: roosts })
+  ferns = new Ferns(scene, height, waterSurfaces, layers, propTextures, { seed, rocks, bounds, cards: litterCards, plants: room.village ? [...roomSpec.decor.ferns, ...roofPlants] : [], nests: roosts, ground: terrain })
   lighting.patch(ferns.material, { mode: 'vertex', cacheKey: 'v2-prop-bb', torchFlat: true })
   ferns.syncSnowLine(layers)
   ferns.place(spawn.x, spawn.z)
@@ -7190,7 +7210,7 @@ async function buildRoom(room, at) {
   // The bones: a rare find on any ground (render/bones.js), on the litter row
   // with the dead wood.
   await bootStep('bones')
-  bones = new Bones(scene, height, waterSurfaces, layers, { seed, bank: await banks.bones, none: !!room.village, bounds, cards: litterCards })
+  bones = new Bones(scene, height, waterSurfaces, layers, { seed, bank: await banks.bones, none: !!room.village, bounds, cards: litterCards, ground: terrain })
   for (const m of bones.materials) lighting.patch(m, { mode: 'vertex', cacheKey: 'v2-gen-prop' })
   bones.place(spawn.x, spawn.z)
   walk.addBody(bones)
@@ -7206,7 +7226,7 @@ async function buildRoom(room, at) {
   // trees and rocks already standing, like the mushrooms; every tile in a
   // village, and its gardens planted in rows on top of the wild bed.
   await bootStep('carrots')
-  carrots = new Carrots(scene, height, waterSurfaces, layers, rocks, { seed, bank: await banks.carrots, keep: room.village ? 1 : undefined, bounds, plots, labyrinths: palisades === null ? null : palisades.labyrinths, cards: litterCards })
+  carrots = new Carrots(scene, height, waterSurfaces, layers, rocks, { seed, bank: await banks.carrots, keep: room.village ? 1 : undefined, bounds, plots, labyrinths: palisades === null ? null : palisades.labyrinths, cards: litterCards, ground: terrain })
   for (const m of carrots.materials) lighting.patch(m, { mode: 'vertex', cacheKey: 'v2-gen-prop' })
   carrots.bakeCards(renderer)
   carrots.place(spawn.x, spawn.z)
@@ -7217,7 +7237,7 @@ async function buildRoom(room, at) {
   )
   window.v2carrots = carrots
   // The pumpkins: the back row of every town field (layers/trades.js pumpkinSpots).
-  pumpkins = new Pumpkins(scene, (x, z) => height.heightAt(x, z), townPlan && !room.village ? townPlan.towns.flatMap((t) => t.works.filter((w) => w.kind === 'field').map((w) => ({ spots: pumpkinSpots(w) }))) : [], litterCards)
+  pumpkins = new Pumpkins(scene, (x, z) => height.heightAt(x, z), townPlan && !room.village ? townPlan.towns.flatMap((t) => t.works.filter((w) => w.kind === 'field').map((w) => ({ spots: pumpkinSpots(w) }))) : [], litterCards, { drawn: terrain })
   lighting.patch(pumpkins.material, { mode: 'vertex', cacheKey: 'v2-pumpkin' })
   lighting.patch(pumpkins.lanternMaterial, { mode: 'vertex', cacheKey: 'v2-lantern' })
   pumpkins.bakeCards(renderer)
@@ -7253,7 +7273,7 @@ async function buildRoom(room, at) {
   water.uniforms.uClarity.value.set(WATER.clarity, Math.sin((WATER.clarityAngle * Math.PI) / 180))
   for (const sp of fish.species) lighting.patch(sp.material, { mode: 'vertex', cacheKey: `v2-fish-${sp.id}` })
   fish.place(spawn.x, spawn.z)
-  seaweed = new SeaweedScatter(scene, height, waterSurfaces, { seed, patch: (m, cacheKey) => lighting.patch(m, { mode: 'vertex', cacheKey }), cards: litterCards })
+  seaweed = new SeaweedScatter(scene, height, waterSurfaces, { seed, patch: (m, cacheKey) => lighting.patch(m, { mode: 'vertex', cacheKey }), cards: litterCards, ground: terrain })
   seaweed.bakeCard(renderer)
   seaweed.place(spawn.x, spawn.z, performance.now() / 1000)
   fish.ready.then(() => { if (build === roomBuild) fish.place(fish.head.x, fish.head.z) })
@@ -7329,7 +7349,7 @@ async function buildRoom(room, at) {
   // Nothing wild spawns by a town's buildings or in a labyrinth (DESIGN.md §41).
   const wildAvoid = towns || palisades ? (x, z, pet = false) => (towns !== null && (pet ? towns.occupiesAt(x, z, 0) : towns.nearBuildingAt(x, z, 20))) || (palisades !== null && palisades.labyrinths.keepOutAt(x, z, 2)) || layers.castles.occupiesAt(x, z, 2) : null
   const farmPosts = towns ? farmFoxes(towns.towns).map((f) => ({ x: f.x, z: f.z, skin: f.skin, ground: (stands, wild) => foxGround(f, stands, wild) })) : []
-  wildlife = new Wildlife(scene, height, waterSurfaces, { seed, walk, posts: farmPosts, atPost: (s) => atFence(clock.hourAt(s)), cards: litterCards, dayness: (s) => clock.daynessAt(s), species: room.village ? ['fox', 'hare'] : null, avoid: wildAvoid, eat: (lure, sp) => hands.eatLure(lure, sp), harm, butt: (key, hp, x, z, now) => dragons.butted(key, hp, x, z, now), smallTreeNear: room.village ? null : (x, z) => trees.smallTreeNear(x, z, SMALL_TREE_M), coats })
+  wildlife = new Wildlife(scene, height, waterSurfaces, { seed, walk, posts: farmPosts, atPost: (s) => atFence(clock.hourAt(s)), marionettes, dayness: (s) => clock.daynessAt(s), species: room.village ? ['fox', 'hare'] : null, avoid: wildAvoid, eat: (lure, sp) => hands.eatLure(lure, sp), harm, butt: (key, hp, x, z, now) => dragons.butted(key, hp, x, z, now), smallTreeNear: room.village ? null : (x, z) => trees.smallTreeNear(x, z, SMALL_TREE_M), coats })
   wildlife.her = her
   petRoom = roomKey(room.id, room.village ? cameInBy : null)
   if (petsIn.has(petRoom)) { wildlife.restorePets(petsIn.get(petRoom), clock.seconds); petsIn.delete(petRoom) }
@@ -7349,8 +7369,13 @@ async function buildRoom(room, at) {
   wildlife.ready.then(() => {
     if (build !== roomBuild) return
     wildlife.place(player.rig.position.x, player.rig.position.z)
-    // The card rung's picture is photographed off the posed body, so the bake waits on the load.
-    wildlife.bakeCards(renderer)
+    // The ward runes are carved where the castles are, and no castle stands in a village.
+    if (!room.village) wildlife.photographRunes(renderer)
+    // Compiled now, not when the first far herd comes into view; compile skips a hidden mesh.
+    const { visible } = marionettes.mesh
+    marionettes.mesh.visible = true
+    renderer.compileAsync(marionettes.mesh, camera, scene)
+    marionettes.mesh.visible = visible
     console.log(`[v2] wildlife ${JSON.stringify(wildlife.stats.alive)} on ${wildlife.stats.tiles} tiles`)
   })
   window.v2wildlife = wildlife
@@ -7485,7 +7510,7 @@ async function buildRoom(room, at) {
   hands.addSource(flints, FLINT)
   hands.addSource(sticks, STICK)
   hands.addSource(chalkStones, CHALK)
-  caveCaps.material = mushrooms.material
+  caveCaps.pool = mushrooms.pool
   hands.addSource(caveCaps, CAVECAP)
   hands.addSource(items, Object.keys(ITEMS))
   skeletons = new Skeletons(scene, { walk, hands, pumpkins, townsfolk, conv: () => conversations, friends: boneFriends, bones: bones.kinds, fetches: [STICK] })
@@ -7990,6 +8015,64 @@ function skipTime() {
   }
   clock.skip(CLOCK.skipHours)
   console.log(`[clock] +${CLOCK.skipHours}h -> ${clock.clockText}  sun ${clock.sun.elevDeg.toFixed(1)}deg`)
+}
+
+const HIVE_JUMP_M = 10
+let hiveJumpLabel = 'go'
+
+/** Under the fade, to dry open ground HIVE_JUMP_M from the nearest hanging hive, facing it; the row says why when it cannot. */
+async function jumpToHive() {
+  if (doorBusy) return
+  const say = (label) => { hiveJumpLabel = label; refreshQuestRow('hiveJump') }
+  if (christmas === null || cave !== null || indoors || inCastle) { say('outdoors only'); return }
+  const { x, y, z } = player.originPosition()
+  let hive = christmas.nearestHive(x, z)
+  if (hive === null) { say('none near'); return }
+  doorBusy = true
+  makeBlackout()
+  ready = false
+  await fade(1)
+  if (wildStriders && wildStriders.riding) wildStriders.letGo()
+  ready = true
+  // Where a far tree's hive hangs is only a guess until the tree is drawn: met there, it may hang elsewhere on it or not at all, and then the next is tried.
+  const passed = new Set()
+  let spot = null
+  for (let tries = 0; tries < 6 && spot === null && hive !== null; tries++) {
+    const { key } = hive
+    player.teleportTo(hive.x + 3, hive.z)
+    for (let i = 0; i < 50 && !christmas.hiveOf.cache.has(key); i++) await new Promise((r) => setTimeout(r, 100))
+    const met = christmas.hiveOf.cache.get(key)
+    if (met === undefined) break
+    spot = met === null ? null : hiveSpot(met)
+    if (spot === null) hive = christmas.nearestHive(x, z, passed.add(key))
+    else hive = met
+  }
+  if (spot === null) player.teleportTo(x, z, y)
+  else {
+    player.teleportTo(spot.x, spot.z)
+    faceAlong(hive.x - spot.x, hive.z - spot.z)
+    console.log(`[v2] beehive ${hive.key} at ${hive.x.toFixed(1)}, ${hive.z.toFixed(1)}`)
+  }
+  say(spot === null ? 'none found' : 'go')
+  await fade(0)
+  doorBusy = false
+}
+
+/** Dry ground HIVE_JUMP_M from `hive`, near its level, off any trunk, rock or roof, the nearest to its open side; null with none. */
+function hiveSpot(hive) {
+  const trunks = []
+  const t = (v) => Math.floor(v / TREE_TILE), reach = HIVE_JUMP_M + 1
+  for (let tx = t(hive.x - reach); tx <= t(hive.x + reach); tx++) for (let tz = t(hive.z - reach); tz <= t(hive.z + reach); tz++) trees.pureTrunksInto(tx, tz, trunks)
+  const foot = parseTreeKey(hive.key), open = Math.atan2(hive.z - foot.z, hive.x - foot.x)
+  for (let i = 0; i < 32; i++) {
+    const a = open + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * (Math.PI / 16)
+    const x = hive.x + Math.cos(a) * HIVE_JUMP_M, z = hive.z + Math.sin(a) * HIVE_JUMP_M, y = height.heightAt(x, z)
+    if (waterSurfaces.isSubmerged(x, z, y) || Math.abs(y - hive.y) > 5 || Math.abs(walk.heightAt(x, z) - y) > 0.5) continue
+    let clear = true
+    for (let o = 0; o < trunks.length; o += 3) if (Math.hypot(trunks[o] - x, trunks[o + 1] - z) < trunks[o + 2] + 0.8) clear = false
+    if (clear) return { x, z }
+  }
+  return null
 }
 
 // The debug hold on the weather: live, then each preset in turn, then live.
@@ -10061,6 +10144,8 @@ function tick() {
   if (questToggles.reflections && inCastle !== null) castles.reflect(renderer, scene, headTmp, dt, camera.getWorldDirection(probeLook))
   if (cave !== null) stepCave(headTmp, now / 1000)
   else if (indoors) stepIndoors()
+  // After the roofs above have hidden what is outside them: a hidden owner's flames are not drawn.
+  flamePool.gather(now / 1000)
   spikes.lap('probes')
 
   // frameBody renders the scene after tick() -- a renderer.render here would be
@@ -10212,6 +10297,7 @@ function stepOverworld(dt, now) {
   ambush.update(dt, headTmp, clock.seconds)
   // It is always night underground.
   if (wildlife) SKIN_GLOW.now.value = SKIN_GLOW.night * (wildlife.cave === null ? lampNight() : 1)
+  marionettes.begin()
   stepAnimal('wildlife', () => wildlife.update(headTmp.x, headTmp.y, headTmp.z, clock.seconds, lures, herTorches))
   if (wildStriders) { wildStriders.blades = blades; wildStriders.petters = pettersNow() }
   if (wildStriders) stepAnimal('wildlife', () => wildStriders.update(dt, headTmp, player.originPosition(), lures, clock.seconds, peerHeadsNow(), herTorches))
@@ -10287,6 +10373,8 @@ function stepOverworld(dt, now) {
     dragons.cut(blades, clock.seconds)
     for (const f of dragons.slain()) dropGems(f)
   })
+  // After the dragons, whose kills are wildlife too.
+  marionettes.end()
   spikes.lap('animals')
 }
 
@@ -10328,6 +10416,8 @@ function placeHeld() {
   heldCounts.update(hands, questPanelGroup.visible, SMALL, camera.getWorldQuaternion(heldTurn), herScale())
   const parent = questPanelGroup.visible || dropDials.showing ? overlay : scene
   if (heldLayer.parent !== parent) parent.add(heldLayer)
+  mushrooms.pool.place(cave === null ? null : caveBuild.room, parent === overlay)
+  showMushrooms()
 }
 function renderOverlay() {
   if (!hands || heldLayer.parent !== overlay) return

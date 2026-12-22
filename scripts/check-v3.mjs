@@ -5,7 +5,7 @@
 // The generator is judged by eye on /terrain-v3-map; this asserts the things an eye cannot, and the things §31 step A promised in numbers: the same seed gives the same field, the field is finite and inside its encoding, the island is an island (a summit near the centre, a sea that falls to the box edge, a coast that is not a circle), the water drains (every river runs downhill to the sea, a lake or another river, every lake is a bowl the ellipse round it does not overrun), the doc validates, the rg16 round trip is exact to a quantum, and v2's V2Height will stand on the result, since that is what /terrain-v3 boots.
 
 import { generate, MIN_Y, MAX_Y, TEXELS, CELL } from '../src/v3/generate.js'
-import { WORLD_SIZE, WORLD_HALF, CHUNK_RES } from '../src/v2/config.js'
+import { WORLD_SIZE, WORLD_HALF, CHUNK_RES, MAX_DEPTH } from '../src/v2/config.js'
 import { APRON, DECIMATE, TILE_M, TileStore, baseTexelsFor, cutTile, decimate, pageRadius, storedTexels, subsampleClasses, tileKey, tileTexels, tilesForRadius, tilesWithin } from '../src/v3/tiles.js'
 import { MIN_TRI_DEG, selectNodes } from '../src/v2/terrain/quadtree-v2.js'
 import { JITTER, TEXELS_PER_NODE, octaveTable, splitOctaves, octaveAt } from '../src/v3/island.js'
@@ -64,12 +64,12 @@ export async function run() {
   for (let i = 1; i < s.relief.length; i++) if (!(s.relief[i].rms > s.relief[i - 1].rms)) rising = false
   check(rising, `relief by blur radius rises with the radius (${relief})`)
 
-  // The layer model itself (§31 step B): one ladder of eleven rungs, cut by the grid into what the image can hold and what is read back per sample, and the cut is a storage decision that moves no ground.
+  // The layer model itself (§31 step B): one ladder of ten rungs, cut by the grid into what the image can hold and what is read back per sample, and the cut is a storage decision that moves no ground.
   console.log('\n[v3] the ladder')
   const rungs = octaveTable(SEED)
   const finest = JITTER.start / 2 ** (JITTER.amps.length - 1)
-  check(rungs.length === 11 && rungs[0].spacing === JITTER.start && rungs[rungs.length - 1].spacing === finest, `${rungs.length} rungs, ${JITTER.start} m down to ${finest} m`)
-  // A quarter of the spacing above 16 m and an eighth from 16 m down to 2 m, with the 1 m rung back at a quarter because an eighth of a metre is under the field's own quantum. The macro rungs are what the island's shape is; the fine ones at a quarter read as grit.
+  check(rungs.length === 10 && rungs[0].spacing === JITTER.start && rungs[rungs.length - 1].spacing === finest, `${rungs.length} rungs, ${JITTER.start} m down to ${finest} m`)
+  // A quarter of the spacing above 16 m and an eighth from 16 m down to 2 m. The macro rungs are what the island's shape is; the fine ones at a quarter read as grit.
   const eighth = (o) => o.spacing <= 16 && o.spacing >= 2
   check(rungs.every((o) => Math.abs(o.amp - o.spacing / (eighth(o) ? 8 : 4)) < 1e-9), `every rung moves its lattice by a quarter of its own spacing down to 32 m and an eighth from 16 m to 2 m (${rungs.map((o) => o.amp).join('/')} m)`)
   const cut = splitOctaves(rungs, a.cell)
@@ -92,7 +92,10 @@ export async function run() {
     const all = fine.at(px, pz, 0, 0, 0)
     // The LOD. A rung is at full weight once the sample spacing is a quarter of it -- the same four-samples-to-a-node rule that cut the ladder -- and gone once the spacing reaches half of it. cell 0 is what collision, picking and the editor pass, and means every rung.
     check(all !== 0 && Math.abs(all) <= fine.reach, `cell 0 reads every read-time rung: ${all.toFixed(3)} m of ${fine.reach} m of reach`)
-    check(fine.at(px, pz, finest / 4, 0, 0) === all, `a ${finest / 4} m probe reads the same ${all.toFixed(3)} m`)
+    const drawn = WORLD_SIZE / (CHUNK_RES * 2 ** MAX_DEPTH)
+    let off = 0
+    for (let i = 0; i < 2000; i++) off = Math.max(off, Math.abs(fine.at(i * 0.37, i * -0.61, drawn, 0, 0) - fine.at(i * 0.37, i * -0.61, 0, 0, 0)))
+    check(off === 0, `the finest ground drawn, ${drawn} m cells, reads every rung she stands on (${off.toFixed(3)} m off the exact field over 2000 points)`)
     check(fine.at(px, pz, 128, 0, 0) === 0 && fine.at(px, pz, cut.fine[0].spacing, 0, 0) === 0, `a 128 m chunk vertex reads none of them, and neither does one at ${cut.fine[0].spacing} m`)
     check(fine.at(px, pz, 0, 0, 1) === 0, 'and flattened ground (a road, a lake shore) reads none of them')
   }

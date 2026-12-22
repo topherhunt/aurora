@@ -3,7 +3,7 @@ import { JITTER } from '../v3/island.js'
 import { N, CELL, HALF } from './grid.js'
 import { MID } from './codec.js'
 
-/** The bumps 4, 2 and 1 m apart, which no file holds: computed where they are read, the same for every player. */
+/** The bumps 4 and 2 m apart, which no file holds: computed where they are read, the same for every player. */
 export const fineOf = (plan) => ({ seed: plan.seed, cell: CELL, jitter: JITTER })
 
 export class WindowHeights {

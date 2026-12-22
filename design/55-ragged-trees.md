@@ -1,6 +1,6 @@
 # Ragged trees: how to grow a full, torn-edged tree that is cheap to shade
 
-**Status: the forest is these two pines, about half and half.** `tree-v8.js`'s pine is no longer planted; it is worn only by the `tree trace` battery and the `near trees` row, for comparison. With both near tiers in the full mesh the new pines cost 0.5 to 0.7 ms on a Quest 2 (`_notes/perf-ledger.md`); with LOD1 coarse, as planted, they are unpriced. The rest of this file is the method, written so another species can be grown by it. [A new species](#a-new-species) is the recipe.
+**Status: the forest is these two pines, half and half, the taller a tree the likelier a Scots pine (about 3 in 10 of the shortest fifth, 3 in 4 of the tallest).** `tree-v8.js`'s pine is no longer planted; it is worn only by the `tree trace` battery and the `near trees` row, for comparison. With both near tiers in the full mesh the new pines cost 0.5 to 0.7 ms on a Quest 2 (`_notes/perf-ledger.md`); with LOD1 coarse, as planted, they are unpriced. The rest of this file is the method, written so another species can be grown by it. [A new species](#a-new-species) is the recipe.
 
 ![A wood of both pines, from standing height](55-ragged-trees/wood.webp)
 
@@ -58,7 +58,7 @@ All randomness comes from one seeded generator, so a seed is a tree. Try several
 
 - 36 limbs from 3.2 to 10.1 m. Each takes the **emptiest side of the trunk**: 14 random directions are scored by how close earlier limbs stand in angle and height, and the lowest score wins. That fills the crown evenly without rings.
 - Limb length follows an envelope, `R * (height left)^taper`, times 0.88 to 1.12; 15% are runts at 0.65 to 0.8. Limbs run level low down and rise toward the top, with a sag and a lifted end.
-- Each limb carries one pad, wider the longer the limb, rolled up to half a radian and domed so its edges drop. Its inner 18% is left bare, with a three-triangle strip of bark for the limb.
+- Each limb carries one pad, wider the longer the limb, rolled up to half a radian and domed so its edges drop. Its inner 18% is left bare, with a three-triangle strip of bark for the limb, narrow at the trunk and tapering to a point. The strip turns about its own length to face her and is shaded as if round, darker beneath; its normal carries the limb's direction so the shader can (`src/props/limb.js`).
 - Shade falls 11% for each pad overhead, up to three.
 - Four small tufts at different heights and turns close the leader.
 
@@ -73,7 +73,7 @@ What carries over is `sheet`, the limb placement, the limits above and the tools
 3. **Add it to `tools/trees/ragged/trees.js`**, which gives it the tools and the gate.
 4. **Loop.** Build, `node tools/trees/ragged/measure.mjs <id>`, `node tools/trees/ragged/shoot.mjs <outdir> <id>`, then open the pictures and judge them against [the look](#what-it-should-look-like), always beside a tree already liked. Look at `tree` (three sides, one backlit), `close` (5.5 m, and up from the trunk), `stand` (a wood at eye height), `tip`, and `mix` and `far` with a second species (`ragged+scots`). Problems hide in single views: the hooked tip showed only in `tip`, flat slabs only in `close`.
 5. **Fix looks in this order:** outline, bough size and spacing, shade, then the edge. More teeth never rescue a bad outline.
-6. **Price it** with a step in `TREE_SUITE`, then plant it: a row in `TREE_BANK_SPECIES` (`src/props/tree-bank.js`) with `planted: true` and a card layer of its own in `src/textures.js`, and [its far tiers](#the-far-tiers). Planted species share the forest equally. Then run the real game in a wood and read its console: the far pictures are taken there, and `scripts/check-trees.mjs` covers only their framing.
+6. **Price it** with a step in `TREE_SUITE`, then plant it: a row in `TREE_BANK_SPECIES` (`src/props/tree-bank.js`) with `planted: true` and a card layer of its own in `src/textures.js`, and [its far tiers](#the-far-tiers). `Trees._speciesOf` deals the species by a tree's size and knows only these two, so give the new one its share there. Then run the real game in a wood and read its console: the far pictures are taken there, and `scripts/check-trees.mjs` covers only their framing.
 
 **Broadleaves, and a gold aspen: a starting point, not yet tried.** A broadleaf's clumps are rounder than a pine's boughs and hang all round a limb rather than lying along it.
 

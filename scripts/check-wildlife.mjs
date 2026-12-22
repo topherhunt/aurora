@@ -34,7 +34,7 @@
 import * as THREE from 'three'
 import fs from 'node:fs'
 import {
-  Wildlife, SPECIES, CLIPS, PET_CLIPS, ONE_SHOT, PLANTED, GRIP, LAIN, TILE, RADIUS, DENSITY, MAX, NIGHT_REST, PUPPETS, MAX_SLOPE, SNOW_MARGIN, TETHER_M, TURN_RATE, CARD_BODY_M, PROBE_EVERY, CARD_EVERY,
+  Wildlife, SPECIES, CLIPS, PET_CLIPS, ONE_SHOT, PLANTED, GRIP, LAIN, TILE, RADIUS, DENSITY, MAX, NIGHT_REST, PUPPETS, MAX_SLOPE, SNOW_MARGIN, TETHER_M, TURN_RATE, CARD_BODY_M, FAR_BODIES, PROBE_EVERY, CARD_EVERY,
   LURE_M, LURE_FORGET_M, RESUME_M, FACE_M, HAND_S, SAMPLE_M, ANCHOR_S, ANCHOR_STALE_S, FLEE_M, STARTLE_S, FLEE_CLEAR_M, FLEE_S, SHY_M, FEAR, MAD, BUTT, LOST, WAIT, FOX_IDLE, CAVE_LEAD,
 } from '../src/v2/render/wildlife.js'
 import { MEAL } from '../src/v2/eating.js'
@@ -46,8 +46,7 @@ import { CREATURES, shipTexPx } from '../tools/creatures/creature-roster.mjs'
 import { readAccessor, readGlb } from '../tools/creatures/apply-rig-edit.mjs'
 import { webpSize } from '../tools/tripo-pack.mjs'
 import { setPuppetMode } from '../src/v2/render/baked-puppet.js'
-import { LitterCards, cardPicture } from '../src/v2/render/litter-cards.js'
-import { PROP_FADE_SECONDS, getPropClock } from '../src/material.js'
+import { Marionettes, marionetteId, parse } from '../src/v2/render/marionettes.js'
 import { SHIELD, SINGE, SWORD, shielded } from '../src/v2/singe.js'
 import { Her, KEEP_UP } from '../src/v2/keep-up.js'
 import { FIRST } from '../src/v2/coats.js'
@@ -232,21 +231,38 @@ const assets = () => Object.fromEntries(SPECIES.map((sp) => [sp.key, makeAsset(s
 // --- construction ---------------------------------------------------------------
 const scene = new THREE.Scene()
 // `eat` is hands.js eatLure: whether her carrot was hers to give.
-// Each species gets a stand-in pool picture, as bakeCards() would, so its cards are drawn without a renderer.
+// The far rung's pool, from the shipped files, remembering what each frame puts in it; its textures are never built.
+const FAR_FILES = SPECIES.map((sp) => {
+  const id = marionetteId(sp.glb), b = fs.readFileSync(`public/creatures/marionettes/${id}.bin`)
+  return parse(id, b.buffer.slice(b.byteOffset, b.byteOffset + b.length))
+})
+class FarPool extends Marionettes {
+  constructor() {
+    super({ max: FAR_BODIES })
+    this.puts = []
+    for (const f of FAR_FILES) this.add(f)
+  }
+  begin() { super.begin(); this.puts.length = 0 }
+  put(kind, clip, matrix, seconds, fade, shade) {
+    super.put(kind, clip, matrix, seconds, fade, shade)
+    this.puts.push({ kind, clip, matrix: matrix.clone(), seconds, fade, shade })
+  }
+}
 const make = (seed, world = { walk, water, height }, dayness = null, eat = () => true, opts = {}) => {
-  const w = new Wildlife(scene, world.height ?? fieldOf(world.walk), world.water, { seed, walk: world.walk, dayness, eat, assets: assets(), cards: new LitterCards(4096), ...opts })
-  for (const sp of w.species) sp.picture = w.litterCards.addPicture(cardPicture('heading', { halfX: sp.asset.span / 2, halfZ: sp.asset.width / 2, height: sp.asset.height }))
+  const w = new Wildlife(scene, world.height ?? fieldOf(world.walk), world.water, { seed, walk: world.walk, dayness, eat, assets: assets(), marionettes: new FarPool(), ...opts })
+  // Whose each put is, by the slot it was made for.
+  const { _putCard } = w
+  w._putCard = function (c, ...args) {
+    const { puts } = this.marionettes, n = puts.length
+    _putCard.call(this, c, ...args)
+    if (puts.length > n) puts[n].c = c
+  }
   return w
 }
-// The animals of `sp` drawn as a pool card this frame; one not redrawn keeps its id until the next update() sweeps it.
-const drawnCards = (w, sp) => [...w.carded].filter((a) => a.sp === sp && a.cardDrawn === w.frame)
-// A pool card's fade slot read back the way material.js FADE_DECODE reads it this frame: 1 settled, positive arriving on the low side of the hash, negative leaving on the high side.
-const fadeOf = (v) => {
-  if (v >= 0) return v
-  const fadeIn = -v > 2560
-  const p = Math.min(Math.max((getPropClock() - (-v - (fadeIn ? 4096 : 1))) / PROP_FADE_SECONDS, 0), 1)
-  return fadeIn ? -p * (2 - p) : 1 - p * (2 - p)
-}
+// The marionette drawn for `c` this frame, or undefined.
+const farOf = (w, c) => w.marionettes.puts.find((p) => p.c === c)
+// The marionettes of `sp` drawn this frame.
+const drawnCards = (w, sp) => w.marionettes.puts.filter((p) => p.kind === sp.far)
 // For a gate about something else: her head on top of a wary animal without it bolting.
 const calm = (of) => { of._startled = () => false; return of }
 const w = make(7)
@@ -254,8 +270,9 @@ check(w.loaded && w.species.length === 3 && w.species.map((s) => s.key).join(','
 check(w.species.every((sp) => sp.puppets.length === PUPPETS && sp.freePuppets.length === PUPPETS && sp.slots.length === MAX && sp.free.length === MAX), `${PUPPETS} puppets and ${MAX} slots a species, all free`)
 check(w.materials.length === 3 * (PUPPETS * 2 + 1), 'ONE settled material a species and a dissolving pair a puppet, all offered to the lighting')
 check(w.species.every((sp) => sp.materials.every((m) => m.plain.customProgramCacheKey() === `wildlife-${sp.key}` && m.in.customProgramCacheKey() === `wildlife-${sp.key}-fade` && m.out.customProgramCacheKey() === `wildlife-${sp.key}-fade`)) && new Set(w.materials.map((m) => m.customProgramCacheKey())).size === 6, 'two programs a species and not one a puppet: a settled one with no discard in it at all, and the dissolve both halves of a fade share')
-check(new Set(w.species.map((sp) => sp.picture)).size === 3 && w.species.every((sp) => sp.picture >= 0) && w.litterCards.owners.includes(`wildlife:${Math.min(32, 3 * MAX + 8)}`), 'the cards are pictures in the shared litter-card pool, one a species, and the layer has claimed its ids there')
-check(w.batch.children.length === 0 && w.carded.size === 0 && w.cardIds.length === 3 * MAX + 8, 'the batch holds only the puppets it lends out, none yet, and no pool card is taken until an animal is drawn as one')
+check(new Set(w.species.map((sp) => sp.far)).size === 3 && w.species.every((sp) => [...CLIPS, ...sp.pets].every((n) => sp.far.clips.get(n)?.loops === !ONE_SHOT.has(n))), 'each has its own marionette in the shared pool, with every clip it plays, looping or not as the mesh does')
+check(FAR_BODIES === 3 * MAX + 8, 'and the pool holds every slot and every kill that can be dissolving at once')
+check(w.batch.children.length === 0 && w.marionettes.puts.length === 0, 'the batch holds only the puppets it lends out, none yet, and no marionette is drawn before the first update')
 check(w.species.every((sp) => sp.puppets.every((p) => p.skeleton !== sp.asset.skeleton && p.skeleton.bones.length === STAND_IN_BONES && p.meshes.length === LOD_RUNGS && p.meshes.every((m) => m.skeleton === p.skeleton && !m.visible) && !p.group.matrixAutoUpdate && p.actions.size === CLIPS.length + sp.pets.length)), 'each puppet has its own copy of the skeleton, every shared tier bound to it, none shown, and an action per clip')
 check(w.species.every((sp) => sp.puppets.every((p) => [...p.actions].every(([name, a]) => (ONE_SHOT.has(name) ? a.loop === THREE.LoopOnce && a.clampWhenFinished : a.loop === THREE.LoopRepeat)))), `${[...ONE_SHOT].join(', ')} play once and hold, the rest cycle`)
 {
@@ -286,6 +303,7 @@ const timeOf = (of) => clocks.get(of) ?? 0
 const step = (of, hx, hy, hz, dt = 0, lures, torches) => {
   const t = timeOf(of) + dt
   clocks.set(of, t)
+  of.marionettes.begin()
   of.update(hx, hy, hz, t, lures, torches)
   return t
 }
@@ -504,29 +522,19 @@ const onTicks = (s) => Math.abs(s * TICK_HZ - Math.round(s * TICK_HZ)) < 1e-6
   // On the card rung, once its puppet has dissolved out, it is stepped every CARD_EVERY frames, and where it is drawn is still the closed form at the frame it was last stepped.
   for (let f = 0; f < 100 && (c.lod !== LOD_RUNGS || c.puppet); f++) step(k, 0, GROUND + 1.6, 0, dt)
   const steps = new Set([c.x])
-  let at = timeOf(k)
-  // Where the card's shader walk (litter-cards.js) puts it at the next step, from the origin and drift the last step wrote; the CPU writes nothing between.
-  const V = k.cardView
-  const cardAt = (t) => {
-    const m = V.mat, d = V.drift, i = c.card
-    return [0, 1, 2].map((a) => m[i * 16 + 12 + a] + d[i * 4 + a] * (t - written))
-  }
-  let written = NaN, walked = 0, missed = 0, between = 0
-  const writes = V.setMatrixAt.bind(V)
-  V.setMatrixAt = (id, mat) => { if (id === c.card) between++; writes(id, mat) }
+  let at = timeOf(k), off = 0, drawnAll = true, clipOff = 0
   for (let f = 0; f < 2 * CARD_EVERY * CARD_EVERY; f++) {
-    const was = c.card >= 0 && Number.isFinite(written) ? cardAt(timeOf(k) + dt) : null
-    between = 0
     const t = step(k, 0, GROUND + 1.6, 0, dt)
-    if (!steps.has(c.x)) {
-      at = t
-      if (was) walked = Math.max(walked, Math.hypot(was[0] - c.x, was[2] - c.z))
-      written = t
-    } else if (between) missed++
+    if (!steps.has(c.x)) at = t
     steps.add(c.x)
+    const p = farOf(k, c)
+    if (!p) { drawnAll = false; continue }
+    const owed = c.speed * (t - c.phraseTick0 * TICK_S), e = p.matrix.elements
+    off = Math.max(off, Math.hypot(e[12] - from.x - owed * Math.cos(c.heading), e[14] - from.z + owed * Math.sin(c.heading)))
+    clipOff = Math.max(clipOff, p.clip === c.clip ? Math.abs(p.seconds - (t - c.stepStart) * c.pace) : Infinity)
   }
-  V.setMatrixAt = writes
-  check(c.card >= 0 && walked < 1e-4 && missed === 0 && Math.hypot(V.drift[c.card * 4], V.drift[c.card * 4 + 2]) > 0.5 * c.speed, 'and between steps its card walks on in the shader, onto the very spot the next step puts it, with nothing written to it on the frames between', `${walked.toFixed(6)} m off at a step, ${missed} frames between written`)
+  check(drawnAll && off < 1e-4, 'and its marionette is drawn on every frame, stepped or not, exactly where the score has the animal at that moment', `${off.toFixed(6)} m off at worst`)
+  check(clipOff < 1e-6, 'on the clip of its step, as far into it as the step is old, so its legs keep time with the ground', `${c.clip}, ${clipOff.toExponential(1)} s off at worst`)
   const movedFar = Math.hypot(c.x - from.x, c.z - from.z)
   const owedFar = c.speed * (at - c.phraseTick0 * TICK_S)
   check(c.lod === LOD_RUNGS && steps.size === 2 * CARD_EVERY + 1 && Math.abs(movedFar - owedFar) < 1e-6, `on the card rung it moves on one frame in ${CARD_EVERY}, and is exactly where the score has it on each`, `${steps.size - 1} moves in ${2 * CARD_EVERY * CARD_EVERY} frames, ${movedFar.toFixed(4)} m of ${owedFar.toFixed(4)}, rung ${c.lod}`)
@@ -1944,13 +1952,13 @@ const differ = (p, q) => {
   {
     const sp = w.species.find((s) => s.key === 'stag')
     const m = new THREE.Matrix4(), p = new THREE.Vector3(), q = new THREE.Quaternion(), s = new THREE.Vector3()
-    check(c.card >= 0 && w.carded.has(c) && c.cardDrawn === w.frame, 'and taken a pool card instead, drawn this frame', `${drawnCards(w, sp).length} stag cards drawn`)
-    w.cardView.getMatrixAt(c.card, m)
+    const p1 = farOf(w, c)
+    check(p1 !== undefined && w.marionettes.puts.filter((x) => x.c === c).length === 1, 'and is drawn as one marionette instead', `${drawnCards(w, sp).length} stag marionettes drawn`)
+    m.copy(p1.matrix)
     m.decompose(p, q, s)
-    // The instance matrix is a Float32Array, so a world coordinate in the hundreds comes back rounded.
-    check(p.distanceTo(new THREE.Vector3(c.x, c.y, c.z)) < 1e-3 && w.cardView.layer[c.card] === sp.picture && w.cardView.getVisibleAt(c.card), 'standing where the animal stands, shown, wearing its species\' picture')
-    check(Math.abs(s.x - c.k) < 1e-6, 'at its own size, so a herd of cards is as varied as the herd of meshes was')
-    check(w.cardView.fade[c.card] === 1, 'and settled: the whole card is drawn, with no dither left in it', `fade ${w.cardView.fade[c.card]}`)
+    check(p.distanceTo(new THREE.Vector3(c.x, c.y, c.z)) < 1e-3 && p1.kind === sp.far && p1.clip === c.clip, 'standing where the animal stands, its own species, on the clip it is playing')
+    check(Math.abs(s.x - c.k) < 1e-6, 'at its own size, so a herd of marionettes is as varied as the herd of meshes was')
+    check(p1.fade === 1 && p1.shade === 1, 'and settled: the whole body is drawn, with no dither left in it', `fade ${p1.fade}`)
   }
   const far = reach(LOD_RUNGS) * 4
   check(settle(far) === CARD_RUNGS && expect(far) === CARD_RUNGS && !c.puppet && drawnCards(w, w.species.find((s) => s.key === 'stag')).length === 0, `${far.toFixed(0)} metres off, four times the card's reach, it is not drawn at all`)
@@ -2222,7 +2230,7 @@ const differ = (p, q) => {
   const onCard = { x: at.x + spawn.cull * 1.3, y: at.y + 1.6, z: at.z }
   for (let f = 0; f < 120; f++) step(k, onCard.x, onCard.y, onCard.z, dt)
   const sp = k.species.find((s) => s.key === 'hare')
-  check(c.spawn === spawn && c.lod === LOD_RUNGS && !c.puppet && c.cardWant && c.cardP === 1 && c.card >= 0 && c.cardDrawn === k.frame, `${(spawn.cull * 1.3).toFixed(0)} m off, past the last mesh rung, the hare has given its puppet back and is a card`)
+  check(c.spawn === spawn && c.lod === LOD_RUNGS && !c.puppet && c.cardWant && c.cardP === 1 && farOf(k, c)?.fade === 1, `${(spawn.cull * 1.3).toFixed(0)} m off, past the last mesh rung, the hare has given its puppet back and is a card`)
   check(Math.hypot(c.x - at.x, c.z - at.z) > 0.1 || c.act !== 'roam', 'and it is a card that is still living its life out there, not a photograph parked where it was last seen', `${Math.hypot(c.x - at.x, c.z - at.z).toFixed(2)} m on, doing ${c.act}`)
 
   // Out past the card too, but not past where the placement is worth keeping.
@@ -2299,9 +2307,8 @@ const differ = (p, q) => {
   const c = alive(w).find((a) => a.sp.key === 'stag')
   const sp = w.species.find((s) => s.key === 'stag')
   const run = (d, frames = 1, dt = 1 / 60) => { for (let f = 0; f < frames; f++) step(w, c.x, c.y + d, c.z, dt) }
-  // The slot is a Float32 clock stamp, and a fade-in's is biased by 4096 s, so its decode is good to about half a percent of coverage.
-  const near = (a, b) => a !== null && Math.abs(a - b) < 0.01
-  const cardOf = () => (c.card >= 0 && c.cardDrawn === w.frame ? fadeOf(w.cardView.fade[c.card]) : null)
+  const near = (a, b) => a !== null && Math.abs(a - b) < 1e-6
+  const cardOf = () => farOf(w, c)?.fade ?? null
   const last = lodReach(c.spawn.lodSize, LOD_RUNGS - 1) * 0.9
   const onCard = lodReach(c.spawn.lodSize, LOD_RUNGS) * 0.9
   run(last, Math.ceil(LOD_FADE_S * 60) + 4)
@@ -2458,71 +2465,75 @@ const differ = (p, q) => {
 
   // Far: past the mesh rungs the puppet dissolves and goes back to the pool, the slot stays cargo -- and its CARD takes over, under the talons, held as far as the carrier is drawn, which is past the stag's own card reach.
   const sp = k.species[0]
-  // Each carry is a frame after an update() whose step here is nothing but its sweep of the cards last frame did not redraw.
-  const carry = (...args) => { for (const a of k.carded) if (a.cardDrawn !== k.frame) k._uncard(a); k.frame++; k.carry(c, ...args) }
-  const drawn = () => c.card >= 0 && c.cardDrawn === k.frame && k.cardView.getVisibleAt(c.card)
-  const fade = () => fadeOf(k.cardView.fade[c.card])
+  const carry = (...args) => { k.marionettes.begin(); k.frame++; k.carry(c, ...args) }
+  const drawn = () => farOf(k, c) !== undefined
+  const fade = () => farOf(k, c).fade
   carry(M, 1e4, dt)
   check(c.lod === LOD_RUNGS && p.to === -1, 'carried out past the last mesh rung, its puppet is sent out', `lod ${c.lod}`)
-  check(c.cardWant && c.cardP < 1 && drawn() && k.cardView.layer[c.card] === sp.picture && Math.abs(fade() - c.cardP) < 0.01, 'and its card comes in on the same dissolve, a pool card wearing its species\' picture, drawn since update() has already run this frame', `fade ${fade().toFixed(3)}`)
+  check(c.cardWant && c.cardP < 1 && drawn() && farOf(k, c).kind === sp.far && farOf(k, c).clip === 'dead' && Math.abs(fade() - c.cardP) < 1e-6, 'and its marionette comes in on the same dissolve, on the dead clip, drawn since update() has already run this frame', `fade ${fade().toFixed(3)}`)
   const cm = new THREE.Matrix4()
-  k.cardView.getMatrixAt(c.card, cm)
+  cm.copy(farOf(k, c).matrix)
   const cardGrip = new THREE.Vector3(0, GRIP * bodyH, 0).applyMatrix4(cm)
   const cardUp = new THREE.Vector3(0, 1, 0).transformDirection(cm)
   const cardScl = new THREE.Vector3().setFromMatrixScale(cm)
-  check(cardGrip.distanceTo(new THREE.Vector3(12, 30, -7)) < 1e-5 && Math.abs(cardUp.y - 1) < 1e-6 && Math.abs(cardScl.x - c.k) < 1e-6, `the card stands upright at the body's size with the point ${GRIP} of its height up at the matrix, exactly where the mesh hung`, `grip ${cardGrip.distanceTo(new THREE.Vector3(12, 30, -7)).toExponential(1)} m off`)
+  check(cardGrip.distanceTo(new THREE.Vector3(12, 30, -7)) < 1e-5 && Math.abs(cardUp.y - 1) < 1e-6 && Math.abs(cardScl.x - c.k) < 1e-6, `the marionette stands upright at the body's size with the point ${GRIP} of its height up at the matrix, exactly where the mesh hung`, `grip ${cardGrip.distanceTo(new THREE.Vector3(12, 30, -7)).toExponential(1)} m off`)
   for (let f = 0; f < Math.ceil(LOD_FADE_S * 60) + 2; f++) carry(M, 1e4, dt)
   check(c.puppet === null && sp.freePuppets.includes(p) && c.act === 'dead' && c.spawn === null, 'and once it has dissolved the puppet is back in the pool while the slot is still the dragon\'s')
-  check(c.cardP === 1 && c.cardWant && drawn() && k.cardView.fade[c.card] === 1 && 1e4 > cullRange(c.lodSize, CARD_RUNGS), `while the card is settled and whole, ${(1e4 / cullRange(c.lodSize, CARD_RUNGS)).toFixed(0)} times the stag's own card reach out: a kill in sight under a dragon is never dropped from the picture`)
-  k.cardView.getMatrixAt(c.card, cm)
+  check(c.cardP === 1 && c.cardWant && drawn() && fade() === 1 && 1e4 > cullRange(c.lodSize, CARD_RUNGS), `while the card is settled and whole, ${(1e4 / cullRange(c.lodSize, CARD_RUNGS)).toFixed(0)} times the stag's own card reach out: a kill in sight under a dragon is never dropped from the picture`)
+  cm.copy(farOf(k, c).matrix)
   check(new THREE.Vector3(0, GRIP * bodyH, 0).applyMatrix4(cm).distanceTo(new THREE.Vector3(12, 30, -7)) < 1e-5, 'still under the talons')
   carry(M, 1e4, dt, true)
-  k.cardView.getMatrixAt(c.card, cm)
-  check(new THREE.Vector3().setFromMatrixPosition(cm).distanceTo(new THREE.Vector3(12, 30, -7)) < 1e-5 && Math.abs(new THREE.Vector3(0, 1, 0).transformDirection(cm).y - 1) < 1e-6, 'lain, the card stands upright on the matrix -- a spun quad has no flank to roll onto')
+  cm.copy(farOf(k, c).matrix)
+  const flankFar = new THREE.Vector3(0.3, 0.5 * bodyH, LAIN * width).applyMatrix4(cm)
+  check(Math.abs(new THREE.Vector3(0, 1, 0).transformDirection(cm).y) < 1e-6 && Math.abs(flankFar.y - 30) < 1e-5, 'lain, it lies on its flank on the matrix, as the mesh does')
+  const limpAt = farOf(k, c).seconds
+  check(limpAt > 0 && limpAt < c.cycle && limpAt === Math.min(c.limp - dt, c.cycle - 1e-3), 'and its slump runs on the time it has been limp, held at the last frame', `${limpAt.toFixed(3)} of ${c.cycle.toFixed(3)} s`)
   // The carrier out of sight: the card goes with it, on the dissolve.
   carry(M, 1e4, dt, false, false)
   check(!c.cardWant && c.cardP < 1 && drawn() && fade() < 0, 'told its carrier is not drawn, the card is sent out through the dissolve rather than dropped', `fade ${fade().toFixed(3)}`)
   for (let f = 0; f < Math.ceil(LOD_FADE_S * 60) + 2; f++) carry(M, 1e4, dt, false, false)
   carry(M, 1e4, dt, false, false)
-  check(!c.cardWant && c.cardP === 1 && c.card < 0 && !k.carded.has(c), 'and once out its pool card is given back')
+  check(!c.cardWant && c.cardP === 1 && !drawn(), 'and once out it is not drawn')
   carry(M, 1e4, dt, false, true)
   check(c.cardWant && c.cardP < 1 && drawn(), 'the carrier back in sight, the card comes back in')
   k.setShown(false)
   carry(M, 1e4, dt)
-  check(c.card >= 0 && c.cardDrawn === k.frame && !k.cardView.getVisibleAt(c.card) && !k.batch.visible, 'a hidden layer keeps the card it is handed but the pool does not draw it')
+  check(c.cardWant && !drawn() && !k.batch.visible, 'a hidden layer puts nothing in the shared pool')
   k.setShown(true)
-  check(k.cardView.getVisibleAt(c.card) && k.batch.visible, 'and shown again, draws it')
+  carry(M, 1e4, dt)
+  check(drawn() && k.batch.visible, 'and shown again, draws it')
   carry(M, 10, dt)
-  check(c.puppet !== null && c.puppet.actions.get('dead').isRunning(), 'brought back within reach it takes a puppet again, on the dead clip')
+  const again = c.puppet?.actions.get('dead')
+  check(again?.getEffectiveWeight() === 1 && again.time >= c.dur - 0.05, 'brought back within reach it takes a puppet again, already slumped rather than slumping afresh', again && `${again.time.toFixed(3)} of ${c.dur.toFixed(3)} s`)
 
   // Drop, fading: the puppet dissolves where it hangs; the slot goes home.
   const fadingBefore = k.fading.length
   const drop = c.puppet
   k.drop(c)
   check(c.puppet === null && k.fading.length === fadingBefore + 1 && k.fading[k.fading.length - 1].puppet === drop && drop.to === -1, 'drop() leaves the body dissolving where it was let go')
-  check(k.species[0].free.includes(c) && c.act === 'stand' && c.lod === CARD_RUNGS && c.spawn === null && !c.cardWant && c.cardP === 1 && c.card < 0, 'and the slot is back in the pool, empty, its card state cleared')
+  check(k.species[0].free.includes(c) && c.act === 'stand' && c.lod === CARD_RUNGS && c.spawn === null && !c.cardWant && c.cardP === 1, 'and the slot is back in the pool, empty, its card state cleared')
 
   // Drop at card range: the card dissolves where it was let go, its pool card held for LOD_FADE_S, without the slot.
   {
     k.place(0, 0)
     const c3 = beside(k, 'stag')
     k.kill(c3.key, timeOf(k))
-    for (let f = 0; f < Math.ceil(LOD_FADE_S * 60) + 2; f++) { k.frame++; k.carry(c3, M, 1e4, dt) }
-    check(c3.cardWant && c3.cardP === 1 && !c3.puppet && c3.card >= 0, 'a kill carried at card range is a settled card')
-    const id = c3.card
+    for (let f = 0; f < Math.ceil(LOD_FADE_S * 60) + 2; f++) { k.marionettes.begin(); k.frame++; k.carry(c3, M, 1e4, dt) }
+    check(c3.cardWant && c3.cardP === 1 && !c3.puppet && farOf(k, c3)?.fade === 1, 'a kill carried at card range is a settled card')
     k.drop(c3)
-    check(k.fadingCards.length === 1 && k.fadingCards[0].id === id && k.fadingCards[0].p === 0 && !c3.cardWant && c3.cardP === 1 && c3.card < 0 && !k.carded.has(c3), 'dropped there, its card is left dissolving where it hung, from the start of the ramp, and the slot\'s own card state is cleared')
-    k.cardView.getMatrixAt(id, cm)
+    check(k.fadingCards.length === 1 && k.fadingCards[0].p === 0 && !c3.cardWant && c3.cardP === 1, 'dropped there, its card is left dissolving where it hung, from the start of the ramp, and the slot\'s own card state is cleared')
+    cm.copy(k.fadingCards[0].matrix)
     check(new THREE.Vector3(0, GRIP * bodyH, 0).applyMatrix4(cm).distanceTo(new THREE.Vector3(12, 30, -7)) < 1e-5, 'under the talons that let it go')
     let frames = 0
-    let seen = 0
+    let seen = 0, last = -1
     while (k.fadingCards.length && frames < 100) {
       step(k, 1e5, 0, 1e5, dt)
       frames++
-      // A fade-in stamp is the high side; its last frame's sliver is under the stamp's float32 resolution, so read the kind, not the decoded sign.
-      if (k.fadingCards.length && k.cardView.getVisibleAt(id) && k.cardView.fade[id] < -2560) seen++
+      const out = k.marionettes.puts.find((x) => x.clip === 'dead')
+      if (out && out.fade < 0 && out.fade > last && out.matrix.equals(cm)) seen++
+      if (out) last = out.fade
     }
-    check(Math.abs(frames / 60 - LOD_FADE_S) < 3 / 60 && seen === frames - 1 && !k.cardView.getVisibleAt(id) && k.cardView.fade[id] === 1 && k.cardIds.includes(id), 'the card fades out over LOD_FADE_S on the high side of the hash, drawn every frame of it, and its id is hidden, solid and back in the free list the frame the ramp ends', `${frames} frames, ${seen} drawn leaving`)
+    check(Math.abs(frames / 60 - LOD_FADE_S) < 3 / 60 && seen === frames - 1 && k.marionettes.puts.length === 0, 'the body fades out over LOD_FADE_S on the high side of the hash, drawn every frame of it, and is gone the frame the ramp ends', `${frames} frames, ${seen} drawn leaving`)
   }
   threw = ''
   try { k.carry(c, M, 10, dt) } catch (e) { threw = e.message }
@@ -2655,8 +2666,9 @@ const differ = (p, q) => {
 
 console.log('skins and harness hooks')
 {
-  const bad = (opt) => { try { new Wildlife(scene, height, water, { seed: 1, walk, assets: assets(), cards: new LitterCards(4096), ...opt }) } catch { return true } return false }
-  check(bad({ smallTreeNear: 5 }), 'a smallTreeNear that is not a function is refused')
+  const bad = (opt) => { try { new Wildlife(scene, height, water, { seed: 1, walk, assets: assets(), marionettes: new FarPool(), ...opt }) } catch { return true } return false }
+  check(bad({ smallTreeNear: 5 }) && !bad({}), 'a smallTreeNear that is not a function is refused')
+  check(bad({ marionettes: undefined }), 'and so is a layer with no marionettes to draw its far rung')
   const k = make(3)
   check(k.smallTreeNear === null, 'no smallTreeNear means no tree behaviour')
   check(typeof k.harnessAlong === 'function' && typeof k.reins === 'function' && typeof k.bolt === 'function', 'the harness hooks exist')

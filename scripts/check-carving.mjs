@@ -9,6 +9,7 @@ import * as THREE from 'three'
 import { LitterCards } from '../src/v2/render/litter-cards.js'
 import { PropArena } from '../src/v2/render/prop-arena.js'
 import { propCull } from '../src/v2/render/gen-props.js'
+import { LIFT_A, LIFT_B, matrixGap, movingGround } from './lib/moving-ground.mjs'
 import { Pumpkins, meshReach, CARVE_W, CARVE_H, CARVE_BYTES, CARVE_B64, UNCUT, cellAt, cutSweep, rayInto, encodeCarve, decodeCarve, LANTERN, KIND, SIZE_M } from '../src/v2/render/pumpkins.js'
 
 const R = SIZE_M / 2
@@ -144,6 +145,23 @@ const v = (x, y, z) => new THREE.Vector3(x, y, z)
   let threw = false
   try { PropArena.over(lc.meshes, 4, 'unbudgeted') } catch { threw = true }
   check(threw, 'a view over the far cards with no budget is refused at construction')
+}
+
+{
+  // One pumpkin on its mesh and one on its card.
+  const spots = [[2, 0, 0.75], [20, 3, 0.75]]
+  const make = (lift, drawn) => {
+    const p = new Pumpkins(new THREE.Scene(), lift, [{ spots }], new LitterCards(64), { drawn })
+    for (let f = 0; f < 8; f++) p.update(0, 0, 0)
+    return p
+  }
+  const drawn = movingGround(() => 0, LIFT_A)
+  const patch = make(() => 0, drawn), onA = make(LIFT_A, null), onB = make(LIFT_B, null)
+  const gap = (ref) => Math.max(matrixGap(THREE, patch.cards, ref.cards, [0, 1]), matrixGap(THREE, patch.mesh, ref.mesh, [0]), ...patch.spots.map((s, i) => Math.abs(s.y - ref.spots[i].y)))
+  check(patch.mesh.count === 1 && gap(onA) < 1e-4, 'a pumpkin sits on the ground the terrain draws, near and far', `off by ${gap(onA).toFixed(4)} m`)
+  drawn.redraw(LIFT_B)
+  patch.update(0, 0, 0)
+  check(gap(onB) < 1e-4, 'and follows when that is redrawn', `off by ${gap(onB).toFixed(4)} m`)
 }
 
 if (failed) {

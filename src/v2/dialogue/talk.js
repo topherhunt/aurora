@@ -107,7 +107,7 @@ export function placesFor(cast, id) {
 const raisedBy = (cast, id, lead) => (lead.who === null || lead.who.some((r) => cast.is(id, r))) && !(lead.local && (cast.person(id).guest || cast.kind === 'castle'))
 
 /** The lines of `pool` that `at.speaker` can say now, as { id, text }: those that are true (`when`) and name only who and what is here. A temper with fewer than two of its own draws on `any` too. */
-function usable(ctx, pool, path, at) {
+export function usable(ctx, pool, path, at) {
   const of = (lines = [], key) => lines.map((l, i) => ({ id: `${path}${key && `.${key}`}.${i}`, text: l.say ?? l, when: l.when })).filter((l) => (!l.when || l.when(ctx)) && ctx.cast.can(l.text, at))
   if (Array.isArray(pool)) return of(pool, '')
   const own = of(pool[ctx.temper], ctx.temper)
@@ -222,7 +222,7 @@ export class Talk {
   /** Whether they have anything to say from `pool`. */
   says(pool, more = {}) { return usable(this.ctx, pool, '', { speaker: this.who, from: this.from, more: { ...this.more, ...more } }).length > 0 }
 
-  /** A line of `pool` (an array, or arrays by temper beside an `any`), the ones they've said least recently first. */
+  /** A line of `pool` (an array, or arrays by temper beside an `any`): one they haven't said to you, and nobody else has either where there is such a one. Once they've said them all, any but the last. */
   pick(pool, path, more) {
     const ok = usable(this.ctx, pool, path, { speaker: this.who, from: this.from, more })
     if (!ok.length) throw new Error(`dialogue: nothing for ${this.role} (${this.temper}) of ${this.cast.name} to say at ${path}`)
@@ -232,6 +232,8 @@ export class Talk {
       this.me.used = this.me.used.filter((id) => !ok.some((l) => l.id === id))
       fresh = ok.length > 1 ? ok.filter((l) => l.id !== last) : ok
     }
+    const others = Object.values(this.mem.people).filter((p) => p !== this.me), unheard = fresh.filter((l) => !others.some((p) => p.used.includes(l.id)))
+    if (unheard.length) fresh = unheard
     const l = fresh[Math.floor(this.rand() * fresh.length)]
     this.me.used.push(l.id)
     return l
@@ -459,10 +461,14 @@ export class Talk {
     const menus = [{ id: 'where', text: 'Where is...', run: () => this.whereMenu() }, { id: 'about', text: 'Tell me about...', run: () => this.aboutMenu() }]
     const word = errand?.lead.ask && !this.asked.has('errand') && (errand.id !== 'askword' || me.regard >= 0) ? [{ id: 'errand', text: this.mine(errand.lead.ask), run: () => this.takeUp() }] : []
     const room = Math.min(2 - word.length, MAX_CHOICES - 1 - word.length - menus.length - shop.length - give.length - sorry.length)
-    // Small talk fills what the follow-ups leave, one that would please them first in line, so you can always choose to be nice.
-    const queue = this.queue.filter(open).filter((f) => this.fits(f)).slice(0, room), small = this.shuffle(smallFor(this.cast, this.who).filter((f) => (!f.when || f.when(this.ctx)) && this.fits(f)).filter(open))
-    small.sort((a, b) => (land(b.land, this.temper) > 0) - (land(a.land, this.temper) > 0))
-    const follow = [...queue, ...this.shuffle(small.slice(0, room - queue.length))]
+    // Small talk fills what the follow-ups leave: what you've never asked this person first, and always one that would please them, so you can choose to be nice.
+    const queue = this.queue.filter(open).filter((f) => this.fits(f)).slice(0, room), slots = room - queue.length
+    const small = this.shuffle(smallFor(this.cast, this.who).filter((f) => (!f.when || f.when(this.ctx)) && this.fits(f)).filter(open))
+    const before = (f) => me.used.some((id) => id.startsWith(`SMALL.${this.role}.${f.id}.`)), pleases = (f) => land(f.land, this.temper) > 0
+    small.sort((a, b) => before(a) - before(b))
+    const chat = small.slice(0, slots), kind = small.find(pleases)
+    if (chat.length && kind && !chat.some(pleases)) chat[chat.length - 1] = kind
+    const follow = [...queue, ...this.shuffle(chat)]
       .map((f) => ({ id: `ask-${f.id}`, text: this.mine(f.ask), hint: f.land && this.hint(f.land), run: () => this.followUp(f) }))
     this.show([...shop, ...word, ...follow, ...menus, ...give, ...sorry, back])
   }
@@ -554,7 +560,7 @@ export class Talk {
     this.you(`How do I get to ${name}?`, `where.${id}`)
     if (this.refuses()) return
     const kind = way === null ? 'inside' : way === 'near' ? 'near' : way === 'shut' ? 'shut' : 'route'
-    this.them(M.WHERE[kind], `WHERE.${kind}`, ward === null ? "Walked out over the castle's real rooms and stairs." : 'A shut ward really bars the way.', { What: cap(name), ...(way && { way, Way: cap(way) }), ...(ward && { ward }) })
+    this.them(M.WHERE[kind], `WHERE.${kind}`, ward === null ? "Walked out over the castle's real rooms and stairs." : 'A shut ward really bars the way.', { What: cap(name), what: name, ...(way && { way, Way: cap(way) }), ...(ward && { ward }) })
     this.answered()
   }
   wherePlace(id) {

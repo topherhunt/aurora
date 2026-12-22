@@ -38,6 +38,7 @@ import { buildShipFernTiers } from '../src/props/fern-bank.js'
 import { FERN_DEFAULTS } from '../src/props/fern.js'
 import { buildTextureArray } from '../src/textures.js'
 import { setPropClock } from '../src/material.js'
+import { LIFT_A, LIFT_B, idsOf, matrixGap, movingGround, raised } from './lib/moving-ground.mjs'
 
 // Pool exhaustion is a reportWarning, not a throw; collect ours to fail on.
 const fernWarnings = []
@@ -431,6 +432,55 @@ console.log('\n7. the far cards are the shared pool\'s\n')
   ferns.setShown(true)
   check(pool.stats.used === cardsDrawn && ferns.meshes.every((m) => m.visible), 'and setShown(true) puts the same cards back', `${pool.stats.used} of ${cardsDrawn}`)
   ferns.dispose()
+}
+
+// ---------------------------------------------------------------------------
+console.log('\n8. a fern stands on the ground the terrain draws, not the field\n')
+{
+  // One stone over everything west of x = -6, half a metre up; a nest's fern 0.3 m off the ground and a roof's at 63 m.
+  let top = GROUND + 0.5
+  const rocks = { regrounds: 0, blockTopAt: (x) => (x < -6 ? top : -Infinity), anchorsInto: (_x0, _z0, _x1, _z1, _out, w = 0) => w }
+  const plants = [{ x: 3.5, z: 4.25, y: 63, scale: 0.9 }]
+  const nestsOn = (f) => ({
+    fernsIn: (x0, z0, x1, z1, out) => { if (x0 <= 2 && 2 < x1 && z0 <= 3 && 3 < z1) out.push({ x: 2, y: f.heightAt(2, 3) + 0.3, z: 3, scale: 1, lift: 0.3 }); return out },
+    fernsBound: () => 1,
+  })
+  const make = (f, ground) => {
+    const b = new Ferns(new THREE.Scene(), f, water, layers, textures, { seed: 7, cards: new LitterCards(8192), rocks, plants, nests: nestsOn(f), ground })
+    b.place(0, 0)
+    return b
+  }
+  const run = (b, from, frames, x) => { for (let f = 0; f < frames; f++) { setPropClock((from + f) / 72); b.update(x, GROUND + 1.6, 0) } }
+  const ground = movingGround(() => GROUND, LIFT_A)
+  const bed = make(field, ground), onA = make(raised(field, LIFT_A), null), onB = make(raised(field, LIFT_B), null)
+  const gapA = matrixGap(THREE, bed.cards, onA.cards, idsOf(bed))
+  check(gapA < 1e-4, 'grown, every fern stands where one planted on the drawn ground would', `${bed.placed} ferns, off by ${gapA.toFixed(4)} m`)
+  // Near ferns onto their mesh rings, then a step that leaves some mid-dissolve as the ground is redrawn.
+  run(bed, 0, 90, 0); run(onB, 0, 90, 0)
+  run(bed, 90, 2, 1.5); run(onB, 90, 2, 1.5)
+  const ghosts = bed.fades.filter((f) => f.slot >= 0).length
+  ground.redraw(LIFT_B)
+  run(bed, 92, 6, 1.5); run(onB, 92, 6, 1.5)
+  const gapB = matrixGap(THREE, bed.cards, onB.cards, idsOf(bed))
+  check(gapB < 1e-4, 'and when the ground under it is redrawn every fern follows', `off by ${gapB.toFixed(4)} m`)
+  const card = new THREE.Matrix4(), ring = new THREE.Matrix4()
+  let loans = 0, off = 0
+  const same = (id, tier, slot) => {
+    bed.cards.getMatrixAt(id, card); bed.rings[tier].mesh.getMatrixAt(slot, ring)
+    loans++
+    off = Math.max(off, Math.abs(card.elements[13] - ring.elements[13]))
+  }
+  for (const id of idsOf(bed)) if (bed.tierAt[id] >= 0 && bed.tierAt[id] < bed.ringCount) same(id, bed.tierAt[id], bed.slotAt[id])
+  for (const f of bed.fades) if (f.slot >= 0) same(f.id, f.tier, f.slot)
+  check(loans > 20 && ghosts > 0 && off < 1e-4, 'the near mesh and the one dissolving out move with the card', `${loans} on the rings, ${ghosts} dissolving, off by ${off.toFixed(4)} m`)
+  // The rocks follow the ground on their own turn, after the ferns have looked.
+  const onRock = idsOf(bed).filter((id) => bed.instX[id] < -6), before = onRock.map((id) => bed.instY[id])
+  top += 0.7
+  rocks.regrounds++
+  run(bed, 98, 6, 1.5)
+  const lag = onRock.reduce((w, id, k) => Math.max(w, Math.abs(bed.instY[id] - before[k] - 0.7)), onRock.length ? 0 : Infinity)
+  check(lag < 1e-4, 'a fern on a rock goes with it when the rock moves', `${onRock.length} on the rock, off by ${lag.toFixed(4)} m`)
+  bed.dispose(); onA.dispose(); onB.dispose()
 }
 
 // ---------------------------------------------------------------------------

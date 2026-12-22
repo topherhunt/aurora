@@ -52,20 +52,20 @@ export const DEAL = {
   rude: { any: ["{Price}. Coins are coins, whoever's holding them.", "{Price}. And then you leave."] },
   done: { any: ["Done, then.", "Good. There's your coin."], gruff: ["Good."], jolly: ["Done! I'd shake your hand, but I've seen your hand!"] },
   // The smith and the alchemist buy only in their own shops.
-  later: { any: ["Bring it to my shop, and I'll give you {price} for it. Not here."], gruff: ["{Price}. At my shop. Not here."] },
+  later: { any: ["Bring it to my shop, and I'll give you {price} for it. Not here.", "I'd give {price} for that, but the coins are at my shop. So am I, by day.", "{Price}, if you bring it to the shop. I don't carry a purse about."], gruff: ["{Price}. At my shop. Not here."] },
   no: { any: ["As you like. It's yours.", "Fair enough. I'll be here."], gruff: ["Suit yourself."] },
   replies: { deal: "Deal.", gift: "Keep it. It's a gift.", no: "On second thought, no." },
 }
 
 export const GIFT = {
   rare: {
-    proud: ["For me? This is... no, it's a fine piece. Truly. I don't know what to say, and I always know."], gruff: ["That's worth money. You're giving it to me. Why? ...Hm. Thank you."],
-    shy: ["For me? But that's... are you sure? I'll keep it by the bed. I'll look at it every day."], boastful: ["For me! I'll tell everybody I won it from you. In a fight. You did very well in it."],
-    kind: ["Oh, you mustn't! It's too much! Oh, look at it, though."], jolly: ["For me? What have you done? What did you break? Come on! No? Then I love it!"],
+    proud: ["For me? This is... no, it's a fine piece. Truly. I don't know what to say, and I always know.", "I have been given things before. Not like this. I shall take great care of it."], gruff: ["That's worth money. You're giving it to me. Why? ...Hm. Thank you.", "This is too good. ...I'm keeping it. Thank you."],
+    shy: ["For me? But that's... are you sure? I'll keep it by the bed. I'll look at it every day.", "Oh. Oh, it's beautiful. Nobody has ever... I need a moment. Thank you."], boastful: ["For me! I'll tell everybody I won it from you. In a fight. You did very well in it.", "At last, a gift the right size for me! No. Really. Thank you. I mean it."],
+    kind: ["Oh, you mustn't! It's too much! Oh, look at it, though.", "You could have sold this, dear. You gave it to me instead. I won't forget that."], jolly: ["For me? What have you done? What did you break? Come on! No? Then I love it!", "Is it real? Is it for me? Is it really real? I'm never letting go of it!"],
   },
   common: {
-    proud: ["How thoughtful. It's a good one, too. You chose it."], gruff: ["Hm. All right. Thanks."], shy: ["Oh! Thank you. Nobody brings me things."],
-    boastful: ["A gift! Word gets about. I accept."], kind: ["That's so kind of you. Have you kept some for yourself?"], jolly: ["For me? I'll treasure it! For about an hour, and then I'll eat it! Unless it isn't food!"],
+    proud: ["How thoughtful. It's a good one, too. You chose it.", "A considerate choice. Thank you."], gruff: ["Hm. All right. Thanks.", "For me? Hm. Useful. Thanks."], shy: ["Oh! Thank you. Nobody brings me things.", "You brought this for me? On purpose? Thank you."],
+    boastful: ["A gift! Word gets about. I accept.", "For me? Naturally! You've a good eye for people."], kind: ["That's so kind of you. Have you kept some for yourself?", "Oh, how lovely. You didn't have to do that, and you did."], jolly: ["For me? I'll treasure it! For about an hour, and then I'll eat it! Unless it isn't food!", "A present! And it's not even my birthday! It might be! I've lost count!"],
   },
   // Handed another thing in the same talk.
   again: { any: ["Another? You'll spoil me. Thank you.", "More! You don't have to buy me, you know. But thank you."], gruff: ["You already did this. Fine. Thanks."] },
@@ -73,16 +73,16 @@ export const GIFT = {
   cold: { any: ["Hm. I see what you're doing. ...Thank you.", "I'm still cross. I'll be cross with this in my hand."], gruff: ["Doesn't fix it. Helps."], shy: ["Oh. That's... all right. Thank you. I didn't expect that."] },
   // By thing: a line to anyone, or to one role.
   things: {
-    spider: { any: ["That's a spider. You've given me a spider. It's looking at me."], jolly: ["A spider! I'll call it Tiny! No, it's walking up my sleeve, I'll call it GET OFF!"], shy: ["Oh, hello. No, I don't mind them. They're quiet. Thank you."], boastful: ["A spider! Do you know what a green giant would do if it saw this? Run. I'll keep it on my hat."] },
-    chanterelle: { any: ["That's a chanterelle. Are you trying to kill me? Every beast on the island would be after me."], herb: ["Oh. A gold one. Thank you. I'll bury it, deep. You did right to bring it to me."], potion: ["You carried that through town in your bare hand. Give it here, and wash."] },
-    fish: { farmer: ["A fish! Do you know who'll be pleased? He'll be at the fence by evening. I'll tell him it's from you."], shepherd: ["For my fox? He'll sit up very straight for that. Come by at evening, and you can hand it to him yourself."], trapper: ["Fish. That's my road paid for. Good thinking."] },
-    porcini: { herb: ["A porcini! And you didn't squash it. Do you know how few people don't squash it?"] },
-    bogiron: { smith: ["Iron, for nothing? Hm. You're all right."] },
+    spider: { any: ["That's a spider. You've given me a spider. It's looking at me.", "Oh, good. Legs. So many legs. Thank you. I think.", "You've brought me a spider. I'll put it down over there, and we'll never speak of it."], jolly: ["A spider! I'll call it Tiny! No, it's walking up my sleeve, I'll call it GET OFF!"], shy: ["Oh, hello. No, I don't mind them. They're quiet. Thank you."], boastful: ["A spider! Do you know what a green giant would do if it saw this? Run. I'll keep it on my hat."] },
+    chanterelle: { any: ["That's a chanterelle. Are you trying to kill me? Every beast on the island would be after me.", "Is that... no. No, thank you. I like my bears a long way off.", "A chanterelle! What did I ever do to you? I'll bury it, before anything smells it."], herb: ["Oh. A gold one. Thank you. I'll bury it, deep. You did right to bring it to me.", "Give it here, gently. It's a pretty thing, and it would have half the hill hunting you. I'll see to it."], potion: ["You carried that through town in your bare hand. Give it here, and wash.", "Don't lick your fingers! Good. Now I'll take it, and nobody needs to run."] },
+    fish: { farmer: ["A fish! Do you know who'll be pleased? He'll be at the fence by evening. I'll tell him it's from you.", "That'll be for the fox, then. He'll pretend he isn't pleased. He's very bad at it."], shepherd: ["For my fox? He'll sit up very straight for that. Come by at evening, and you can hand it to him yourself.", "A fish! I know somebody with a red tail who's going to be unbearable about this."], trapper: ["Fish. That's my road paid for. Good thinking.", "A fish. I'll be riding tomorrow, then. A strider would carry me to the moon for that."] },
+    porcini: { herb: ["A porcini! And you didn't squash it. Do you know how few people don't squash it?", "Look at that. A porcini, whole, and not a thumbprint on it. You can come again."] },
+    bogiron: { smith: ["Iron, for nothing? Hm. You're all right.", "You dug that up, carried it here, and gave it away? Hm. Sit by the fire a bit."] },
     wreath: {
-      any: [{ when: (s) => s.hung, say: "A wreath! It smells like the whole hill. It's going on my door, this minute." }, { when: (s) => !s.hung, say: "A wreath! It smells like the whole hill. I'll hang it by my bed, and wake up in a wood." }],
-      gruff: [{ when: (s) => s.hung, say: "Wreath. That's going on my door. ...It's a good wreath." }, { when: (s) => !s.hung, say: "Wreath. Smells of pine. ...It's a good wreath." }],
+      any: [{ when: (s) => s.hung, say: "A wreath! It smells like the whole hill. It's going on my door, this minute." }, { when: (s) => s.hung, say: "For me? Smell it! I know just where it's going. It's going on my door." }, { when: (s) => !s.hung, say: "A wreath! It smells like the whole hill. I'll hang it by my bed, and wake up in a wood." }, { when: (s) => !s.hung, say: "You made this? It's all green and sharp and lovely. I'll hang it where I can smell it." }],
+      gruff: [{ when: (s) => s.hung, say: "Wreath. That's going on my door. ...It's a good wreath." }, { when: (s) => s.hung, say: "Hm. Green. It'll look well on my door." }, { when: (s) => !s.hung, say: "Wreath. Smells of pine. ...It's a good wreath." }, { when: (s) => !s.hung, say: "Hm. Green. It'll do the room good." }],
     },
-    candle: { any: [{ when: (s) => s.world.tree !== 'none', say: "Beeswax! Smell that. You fought bees for this. It's going on the tree." }, { when: (s) => s.world.tree === 'none', say: "Beeswax! Smell that. You fought bees for this. I'll keep it for the tree, if we ever get one." }] },
-    carrot: { miner: ["A carrot! I know a rabbit who'll think I'm a god!"] },
+    candle: { any: [{ when: (s) => s.world.tree !== 'none', say: "Beeswax! Smell that. You fought bees for this. It's going on the tree." }, { when: (s) => s.world.tree !== 'none', say: "A real beeswax candle! That'll be the best thing on the tree. I'll see that it is." }, { when: (s) => s.world.tree === 'none', say: "Beeswax! Smell that. You fought bees for this. I'll keep it for the tree, if we ever get one." }, { when: (s) => s.world.tree === 'none', say: "Real beeswax! I'll save it for a dark night. We get plenty of those." }] },
+    carrot: { miner: ["A carrot! I know a rabbit who'll think I'm a god!", "For the rabbits? Oh, they'll walk me out of any cave in the world for that!"] },
   },
 }

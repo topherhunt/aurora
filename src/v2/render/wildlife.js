@@ -101,36 +101,33 @@
 // to the tiles that happen to be loaded, and an animal she turns her back on
 // is exactly where the plan says when she looks again.
 //
-// DRAWN AS A PUPPET, THEN AS A CARD. A woken animal near enough for a mesh is
-// its own skeleton (a clone of the shipped one) with a mixer on it, drawn as
+// DRAWN AS A PUPPET, THEN AS A MARIONETTE. A woken animal near enough for a mesh
+// is its own skeleton (a clone of the shipped one) with a mixer on it, drawn as
 // whichever of the file's four skinned tiers the ladder's rungs call for
-// (critters.js critterTier). Under those four is one more rung, twice as far,
-// where it is one spun quad in the shared card pool instead: at 100 m a
-// stag is a dozen pixels tall and a photograph of it is the mesh, and what the
-// rung buys is that she sees the herd she is walking toward rather than watching
-// it appear. The card still walks, turns, grazes and goes home -- it is the same
-// animal, drawn cheaper -- it simply has no skeleton and no mixer, so a distant
-// herd costs a slot and four vertices each and nothing else.
+// (critters.js critterTier). Under those four is one more, the CARD RUNG, twice as
+// far, where it is a marionette: flat pictures of its parts, posed in the vertex
+// shader on the clip it is playing (marionettes.js). What the rung buys is that she
+// sees the herd she is walking toward rather than watching it appear, and it has no
+// skeleton and no mixer, so a distant herd costs a matrix and a clip time each.
 //
 // NOTHING POPS, at any of those edges. Every step of the ladder is a dissolve
 // (render/puppet.js), and so is the handover between the last mesh rung and the
-// card: the two read the same pixel hash and keep opposite halves of it, the
-// mesh through the puppet's uCut and the card through its pool fade slot
-// (critters.js setCardFadeAt), driven from the same ramp on the same frame. A TILE UNLOAD is a
-// dissolve too, so an animal whose tile goes while it is still in sight leaves
-// its puppet behind to fade where it stood (`fading`); a card's tile cannot go
-// while it is drawn, because RADIUS is set past the furthest card range. The
-// exception is `place()`, the terrain rebuild, where the ground an animal was
-// standing on no longer exists and there is nothing to fade on.
+// marionette: the two read the same pixel hash and keep opposite halves of it, the
+// mesh through the puppet's uCut and the marionette through `put`'s fade, driven
+// from the same ramp on the same frame. A TILE UNLOAD is a dissolve too, so an
+// animal whose tile goes while it is still in sight leaves its puppet behind to
+// fade where it stood (`fading`); a marionette's tile cannot go while it is drawn,
+// because RADIUS is set past the furthest card range. The exception is `place()`,
+// the terrain rebuild, where the ground an animal was standing on no longer exists
+// and there is nothing to fade on.
 //
 // THE PRICE is a draw call and a skeleton for each animal in MESH range -- a
 // dozen in the live world, twenty at the pool's cap, doubled per eye in XR while
-// the skeletons are not -- plus nothing for the cards behind them, which ride
-// the litter's one card draw. Each of those draws is a bone texture re-uploaded, so the mesh
-// range and not the herd is what the layer costs; the settled ones at least
-// share one material a species (puppet.js makePuppetMaterials).
-// design/27-creature-pipeline.md has the
-// numbers.
+// the skeletons are not -- plus one draw for all the marionettes behind them. Each
+// mesh draw is a bone texture re-uploaded, so the mesh range and not the herd is
+// what the layer costs; the settled ones at least share one material a species
+// (puppet.js makePuppetMaterials). design/27-creature-pipeline.md and
+// design/56-marionettes.md have the numbers.
 // ---------------------------------------------------------------------------
 
 import THREE from '../../three-instance.js'
@@ -140,7 +137,7 @@ import {
   CATCH_UP_TICKS, TICK_HZ, TICK_S, Score, chapterOf, hash32, keyHash, phraseRand, stepTo, swing, tickAfter, tickOf,
 } from '../../sim/score.js'
 import {
-  CARD_RUNGS, CRITTER_GLB, LOD_RUNGS, critterTier, cullRange, forgetRange, setCardFadeAt, tileKey, tileSeed, TileQueue, walkTiles,
+  CARD_RUNGS, CRITTER_GLB, LOD_RUNGS, SPUN_VIEWS, critterTexels, critterTier, cullRange, forgetRange, spunBounds, tileKey, tileSeed, TileQueue, walkTiles,
 } from './critters.js'
 import { stepLodFade, Puppet, groundFeet, loadSkinnedAsset, makePuppetMaterials, makeSettledMaterial } from './puppet.js'
 import { makePuppet, puppetMode, setSkins, tintFor, tintRange } from './baked-puppet.js'
@@ -150,9 +147,7 @@ import { Lasting } from '../lasting.js'
 import { EAT, MEAL, atMost } from '../eating.js'
 import { FELL, SINGE, SWORD, recut, redAt, reddened, touches } from '../singe.js'
 import { KEEP_UP, headway } from '../keep-up.js'
-import { getPropClock, setPropSolidAt } from '../../material.js'
-import { cardPicture } from './litter-cards.js'
-import { PropArena } from './prop-arena.js'
+import { marionetteId } from './marionettes.js'
 import { shapeAt } from '../walk.js'
 import { PET, Strokes, petClip, petCounts } from '../petting.js'
 
@@ -167,7 +162,7 @@ const STAG_BODY = { f: -0.06, s: 0, half: 0.24, r: 0.14, cross: false }
 export const CARD_BODY_M = 4
 // Tiles whose centre is within this of her are grown, so the furthest a spawn
 // can be is this plus half a tile's diagonal. Set past the card range of the
-// tallest body the layer holds, so a card is never waiting on its tile.
+// tallest body the layer holds, so a marionette is never waiting on its tile.
 export const RADIUS = Math.ceil(cullRange(CARD_BODY_M, CARD_RUNGS) + (TILE * Math.SQRT2) / 2)
 // Animals per square metre of the commonest species, the hare; each species scales it by its `rate`.
 export const DENSITY = 1 / 3000
@@ -177,7 +172,7 @@ export const DENSITY = 1 / 3000
 // thing and are sized for the MESH range alone: a starved animal is not drawn.
 export const MAX = 64
 export const PUPPETS = 20
-// Card ids past one a slot, for dropped kills still dissolving after their slot has gone back: a dragon drops one at a time.
+// Marionettes past one a slot, for dropped kills still dissolving after their slot has gone back: a dragon drops one at a time.
 const KILL_CARDS = 8
 
 // Ground an animal will not stand on: steeper than this, or this close under the snow line.
@@ -239,10 +234,9 @@ const REJOIN_PAD_S = 3
 // pixels tall while it does.
 export const PROBE_EVERY = [6, 8, 12, 16, 32]
 // On the card rung an animal is stepped only every CARD_EVERY frames, the
-// ticks between run then; on the others its card walks on in the shader at the
-// velocity of the tick it was last written in (_drawCard), and the CPU does not
-// touch it. The card rung's probe cadence is a multiple, so the probe lands on a
-// stepped frame.
+// ticks between run then; on the others its marionette plays on and is moved at
+// the velocity of the tick it was last stepped to (_walkCard). The card rung's
+// probe cadence is a multiple, so the probe lands on a stepped frame.
 export const CARD_EVERY = 4
 // Ticks between a live follower's look-ahead seat tests.
 const LIVE_PROBE_TICKS = 4
@@ -386,6 +380,9 @@ export const SPECIES = [
   },
 ]
 
+/** The most marionettes the layer puts in a frame: what the pool it is given must hold. */
+export const FAR_BODIES = SPECIES.length * MAX + KILL_CARDS
+
 const between = (rand, [lo, hi]) => lo + (hi - lo) * rand()
 /** The point `m` along the polyline `pts` across the ground, or its end. */
 function along(pts, m) {
@@ -413,6 +410,8 @@ const onGrid = (s) => ticksOf(s) * TICK_S
 const isSat = (c, t) => c.clip === 'sit' && t > c.cycle / 2 && t < c.dur - c.cycle / 2
 /** Where a one-shot is `t` seconds into its step, any sitting still left out. */
 const satAt = (c, t) => c.clip === 'sit' && t > c.cycle / 2 ? Math.max(c.cycle / 2, t - (c.dur - c.cycle)) : t
+/** Where in its clip the animal is, `t` seconds into its step: a one-shot holds its last frame rather than wrapping. */
+const clipAt = (c, t) => ONE_SHOT.has(c.clip) ? Math.min(satAt(c, t), c.cycle - 1e-3) : t * c.pace
 const WHITE = new THREE.Color(1, 1, 1)
 
 /** The coat and tint a baked puppet taken for the animal keyed `key` wears: its skin (`coats`, coats.js; plain where no skin array has loaded) and its per-animal tint, held in by that skin's share of it. */
@@ -445,8 +444,7 @@ const _mat = new THREE.Matrix4()
 // A quarter roll about the body's own forward axis: a standing body laid on its flank.
 const _lay = new THREE.Matrix4().makeRotationX(Math.PI / 2)
 const _cargo = new THREE.Matrix4()
-const _hang = new THREE.Matrix4()
-const _dim = new THREE.Color()
+const _walked = new THREE.Matrix4()
 const _rel = { x: 0, y: 0, z: 0 }
 const _norm = { x: 0, y: 1, z: 0 }
 const _stone = { x: 0, z: 0, r: 0 }
@@ -496,10 +494,11 @@ export class Wildlife {
    * @param opts.butt  (dragon key, hp, x, z, now) => whether the dragon a pet stag at (x, z) butts snaps back (BUTT)
    * @param opts.smallTreeNear  (x, z) => { x, z } of the nearest small tree, or null: what a tame red-nosed stag turns to face (RED_NOSE); none, and it does not
    * @param opts.posts  animals with a place of their own, `{ x, z, skin, ground }` each: farm-foxes.js, whose foxGround `ground` is; and `atPost`, (seconds) => whether they are at it
-   * @param opts.cards  the shared LitterCards the card rung is drawn by
+   * @param opts.marionettes  the shared Marionettes pool the card rung is drawn by, holding every species here; the caller runs its `begin` before update() and its `end` after the last carry() or drop()
    */
-  constructor(scene, height, water, { seed = 1, walk, posts = [], atPost = null, dayness = null, assets = null, species = null, avoid = null, eat = null, harm = null, butt = null, smallTreeNear = null, coats = new Coats(new Lasting(() => 1)), cards } = {}) {
-    if (!cards || typeof cards.claim !== 'function') throw new Error('Wildlife needs the LitterCards its card rung is drawn by')
+  constructor(scene, height, water, { seed = 1, walk, posts = [], atPost = null, dayness = null, assets = null, species = null, avoid = null, eat = null, harm = null, butt = null, smallTreeNear = null, coats = new Coats(new Lasting(() => 1)), marionettes } = {}) {
+    if (!marionettes || typeof marionettes.put !== 'function') throw new Error('Wildlife needs the Marionettes its card rung is drawn by')
+    this.marionettes = marionettes
     if (!height || typeof height.heightAt !== 'function' || typeof height.normalAt !== 'function' || typeof height.snowLineAt !== 'function') {
       throw new Error('Wildlife needs a height field with heightAt, normalAt and snowLineAt')
     }
@@ -610,19 +609,19 @@ export class Wildlife {
           goal: null, near: 0, mark: { x: 0, z: 0 },
           // The ladder rung it is on, CARD_RUNGS being past the last rung and so neither drawn nor simulated.
           lod: CARD_RUNGS, puppet: null,
-          // Whether the card is the thing this animal should be drawing, and how
+          // Whether the marionette is the thing this animal should be drawing, and how
           // far through the dissolve into or out of that it is (1 is settled).
           cardWant: false, cardP: 1,
-          // Where its card was last drawn, for the dissolve on a seized one's drop.
-          cardMat: new THREE.Matrix4(),
-          // Its id in the card pool while a card is drawn (-1 otherwise), and the frame it was last drawn on.
-          card: -1, cardDrawn: -1,
+          // Where its marionette stood when last stepped or carried, at what world time, and its velocity from there; the frame it was last drawn on.
+          cardMat: new THREE.Matrix4(), cardAt: 0, drift: new THREE.Vector3(), cardDrawn: -1,
+          // Seconds a seized one has been limp, which is how far through its dead clip it is.
+          limp: 0,
           // Where the ground under it was last read: a probe frame re-reads it only once the body has moved off that spot.
           px: NaN, pz: NaN,
         })
       }
-      // `picture`: the species' card in the pool, -1 until bakeCards, and the rung draws nothing until then.
-      return { ...sp, plain, materials, picture: -1, slots, free: slots.slice(), puppets: [], freePuppets: [], asset: null }
+      // `far`: the species' kind in the marionette pool. `runePicture`: its silhouette for the ward runes, null until photographRunes.
+      return { ...sp, plain, materials, far: null, runePicture: null, slots, free: slots.slice(), puppets: [], freePuppets: [], asset: null }
     })
 
     this.tiles = new Map()
@@ -657,19 +656,9 @@ export class Wildlife {
     this.fading = []
     // Animals her torches brought to 0 hp, lying where they fell ({ c, at, x, y, z, heading }), each seized off its spawn for good.
     this.corpses = []
-    // The card rung: ids in the shared pool, enough for every slot plus the dropped kills still dissolving ({ id, p }); the animals holding one.
-    const cardIds = this.species.length * MAX + KILL_CARDS
-    const cardBudget = cards.claim('wildlife', Math.min(32, cardIds))
-    this.litterCards = cards
-    this.cardView = PropArena.over(cards.meshes, cardIds, 'v2-wildlife-card', { budget: cardBudget })
-    for (let i = 0; i < cardIds; i++) {
-      this.cardView.addInstance(0)
-      this.cardView.setVisibleAt(i, false)
-    }
-    this.cardIds = Array.from({ length: cardIds }, (_, i) => i)
-    this.carded = new Set()
+    // The marionettes of dropped kills still dissolving: { kind, seconds, matrix, p, frame }, `frame` the one it was dropped on.
     this.fadingCards = []
-    // Her chanterelle's dark (madden), which the pooled cards take as a colour.
+    // Her chanterelle's dark (madden), which the marionettes take as a shade.
     this.dark = 0
     this.lures = NO_LURES
     // Her lit torch tips this frame (SINGE); her swung blade's points (SWORD), set by the caller, and when each animal was last cut.
@@ -693,14 +682,14 @@ export class Wildlife {
   }
 
   async load() {
-    const loaded = await Promise.all(this.species.map((sp) => loadQuadrupedGlb(sp.glb, [...CLIPS, ...sp.pets])))
+    const [loaded] = await Promise.all([Promise.all(this.species.map((sp) => loadQuadrupedGlb(sp.glb, [...CLIPS, ...sp.pets]))), this.marionettes.load()])
     // Alternate coats ride the baked body only; a skinned puppet is left in its plain one.
     if (puppetMode() === 'baked') await Promise.all(this.species.map(async (sp, i) => { loaded[i].skins = await loadSkins(sp.key) }))
     this.setAssets(Object.fromEntries(this.species.map((sp, i) => [sp.key, loaded[i]])))
     return true
   }
 
-  /** One loaded asset per species, keyed by SPECIES.key. */
+  /** One loaded asset per species, keyed by SPECIES.key. The marionette pool has its species by now. */
   setAssets(assets) {
     for (const sp of this.species) {
       const asset = assets[sp.key]
@@ -708,6 +697,7 @@ export class Wildlife {
       if (!(asset.span > 0) || !(asset.width > 0) || !(asset.height > 0)) throw new Error(`Wildlife.setAssets: ${sp.key} has no body extents -- re-ship it`)
       for (const gait of [...sp.gaits, ...sp.follow].map(([g]) => g).concat(sp.flee === undefined ? [] : [sp.flee])) if (!(asset.gait[gait] > 0)) throw new Error(`Wildlife.setAssets: ${sp.key} has no ground speed for its ${gait}`)
       sp.asset = asset
+      sp.far = this.marionettes.kind(marionetteId(sp.glb))
       // The ladder's rungs are a ratio of the body's LARGEST extent (critters.js), and `size` is its length: for a four-legged animal those are the same thing, and `bulk` says so rather than assuming it.
       sp.bulk = Math.max(asset.span, asset.width, asset.height) / asset.span
       sp.durations = Object.fromEntries(asset.clips.map((c) => [c.name, c.duration]))
@@ -733,27 +723,18 @@ export class Wildlife {
     this.loaded = true
   }
 
-  /**
-   * Photograph each species for its card rung: the body posed in `idle` through
-   * a throwaway puppet, because a quadruped's vertices sit on the rig's diagonal
-   * and mean nothing until the bones have moved them. Needs the renderer, so the
-   * world calls it once the GLBs have landed.
-   */
-  bakeCards(renderer) {
-    if (!this.loaded) throw new Error('Wildlife.bakeCards: the GLBs have not landed')
+  /** Photograph each species' side, standing in `idle`, into its `runePicture`: the silhouette of its ward rune (rune-atlas.js). */
+  photographRunes(renderer) {
+    if (!this.loaded) throw new Error('Wildlife.photographRunes: the GLBs have not landed')
     for (const sp of this.species) {
       const asset = sp.asset
       const flat = new THREE.MeshBasicMaterial({ map: asset.map, toneMapped: false })
-      // Puppet wants the three-material shape; unlit for the photograph, the same one for every state it might pick.
       const p = new Puppet(asset, { plain: flat, in: flat, out: flat, uCut: { value: 1 } }, { clipFade: FADE_S, oneShot: ONE_SHOT })
       p.show(0)
       p.play('idle')
       p.step(0)
       p.group.updateMatrixWorld(true)
-      // In the unit frame the puppet's meshes are in, so one `k` scales both and the handover is the same animal at the same size; as wide as the body's longest side, since the one picture stands in for every side of it.
-      const bounds = { halfX: asset.span / 2, halfZ: asset.width / 2, height: asset.height }
-      sp.picture = this.litterCards.addPicture({ ...cardPicture('heading', bounds), creature: true })
-      this.litterCards.bake(renderer, sp.picture, p.group, asset.map, bounds, 'heading')
+      sp.runePicture = critterTexels(renderer, p.group, asset.map, spunBounds({ halfX: asset.span / 2, halfZ: asset.width / 2, height: asset.height }), SPUN_VIEWS)
       p.release()
       p.skeleton.dispose()
       flat.dispose()
@@ -958,7 +939,7 @@ export class Wildlife {
     } else {
       this._releasePuppet(c)
     }
-    this._uncard(c)
+    c.cardDrawn = -1
     this.byKey.delete(c.key)
     this.score.forget(c.key)
     c.spawn = null
@@ -1048,7 +1029,6 @@ export class Wildlife {
     for (const s of this.waits.spawns) this._sleep(s, false)
     for (const f of this.fading) this._park(f.puppet, f.sp)
     this.fading.length = 0
-    for (const f of this.fadingCards) this._freeCard(f.id)
     this.fadingCards.length = 0
     this.tiles.clear()
     if (this.later) this.later.clear()
@@ -1148,11 +1128,12 @@ export class Wildlife {
     const puppets = {}
     // Drawn animals and the triangles they cost, split by MESH rung, so which rung a creature is on is a number to read and not a thing to squint at. The card rung has no tier and is counted on its own.
     const lod = Array.from({ length: LOD_RUNGS }, () => ({ n: 0, tris: 0 }))
-    const cards = this.carded.size + this.fadingCards.length
+    let cards = this.fadingCards.length
     for (const sp of this.species) {
       alive[sp.key] = MAX - sp.free.length
       puppets[sp.key] = sp.puppets.length - sp.freePuppets.length
       for (const c of sp.slots) {
+        if (c.cardDrawn === this.frame) cards++
         if (c.spawn === null || c.lod >= LOD_RUNGS) continue
         lod[c.lod].n++
         lod[c.lod].tris += sp.asset.tiers[c.lod].index.count / 3
@@ -1291,6 +1272,7 @@ export class Wildlife {
     c.cue++
     c.dur = c.sp.durations.dead
     c.stepStart = NaN
+    c.limp = 0
     c.cycle = c.dur
     c.speed = 0
     c.pace = 1
@@ -1300,13 +1282,12 @@ export class Wildlife {
   /**
    * One frame of a seized stag drawn from `matrix` -- the carrier's talons, or
    * a point on the nest floor -- `dist` metres from her head: its own species'
-   * mesh rungs while the ladder says mesh, and past them its card, standing
-   * upright under the talons (or on the nest spot) for as long as the carrier
-   * is drawn (`shown`) -- the kill's own card reach does not apply, because a
+   * mesh rungs while the ladder says mesh, and past them its marionette, for as
+   * long as the carrier is drawn (`shown`) -- the kill's own card reach does not apply, because a
    * dragon she can see carrying nothing is the wrong picture at any range.
    * Hanging, the body's back is at the matrix and the rest of it sags below;
-   * `lain`, the mesh is rolled onto its flank with the flank on the matrix.
-   * Called after update(), whose sweep would otherwise take the card back.
+   * `lain`, it is rolled onto its flank with the flank on the matrix.
+   * Called after update(), in the same frame of the marionette pool.
    */
   carry(c, matrix, dist, dt, lain = false, shown = true) {
     if (c.spawn !== null || c.act !== 'dead') throw new Error('Wildlife.carry: that animal was not seized')
@@ -1317,10 +1298,13 @@ export class Wildlife {
     const { width, height } = c.sp.asset
     this._wantCard(c, tier === LOD_RUNGS && shown)
     if (c.cardP < 1) c.cardP = stepLodFade(c.cardP, dt)
-    if (c.cardWant || c.cardP < 1) {
-      // Upright on the nest spot, or its feet GRIP of its height under the talons, where the mesh's would be.
-      this._cardAt(c, lain ? c.cardMat.copy(matrix) : c.cardMat.multiplyMatrices(matrix, _hang.makeTranslation(0, -GRIP * height, 0)))
-    }
+    const limp = c.limp
+    c.limp += dt
+    // Body-local offsets, so the matrix's own scale and yaw carry them.
+    const body = lain
+      ? _mat.makeTranslation(0, LAIN * width, 0).multiply(_lay)
+      : _mat.makeTranslation(0, -GRIP * height, 0)
+    if (c.cardWant || c.cardP < 1) this._putCard(c, c.cardMat.multiplyMatrices(matrix, body), clipAt(c, limp))
     if (tier >= LOD_RUNGS) {
       if (!c.puppet) return
       c.puppet.show(-1)
@@ -1328,7 +1312,7 @@ export class Wildlife {
       if (c.puppet.done) this._releasePuppet(c)
       return
     }
-    const puppet = this._takePuppet(c, 0)
+    const puppet = this._takePuppet(c, limp)
     if (!puppet) return
     puppet.show(tier)
     puppet.play(c.clip, c.cue)
@@ -1336,10 +1320,6 @@ export class Wildlife {
     puppet.unplant()
     puppet.mixer.timeScale = 1
     puppet.step(dt)
-    // Body-local offsets, so the matrix's own scale and yaw carry them.
-    const body = lain
-      ? _mat.makeTranslation(0, LAIN * width, 0).multiply(_lay)
-      : _mat.makeTranslation(0, -GRIP * height, 0)
     puppet.group.matrix.multiplyMatrices(matrix, body)
     puppet.group.matrixWorldNeedsUpdate = true
   }
@@ -1351,7 +1331,7 @@ export class Wildlife {
     this.corpses.push({ c, at, x, y, z, heading })
   }
 
-  /** A seized stag let go: its body -- puppet or card -- dissolves where it is (or vanishes, with `fade` off, when the ground has gone) and the slot goes back to the pool. */
+  /** A seized stag let go: its body -- puppet or marionette -- dissolves where it is (or vanishes, with `fade` off, when the ground has gone) and the slot goes back to the pool. */
   drop(c, fade = true) {
     if (c.spawn !== null || c.act !== 'dead') throw new Error('Wildlife.drop: that animal was not seized')
     if (fade && c.puppet) {
@@ -1361,15 +1341,14 @@ export class Wildlife {
     } else {
       this._releasePuppet(c)
     }
-    if (fade && c.card >= 0) {
-      // Where carry() last drew it; a card still arriving is sent out from as far as it got.
+    if (fade && (c.cardWant || c.cardP < 1)) {
+      // Where carry() last drew it; one still arriving is sent out from as far as it got.
       this._wantCard(c, false)
-      this.fadingCards.push({ id: c.card, p: c.cardP })
-      this.carded.delete(c)
-      c.card = -1
-    } else {
-      this._uncard(c)
+      const f = { kind: c.sp.far, seconds: clipAt(c, c.limp), matrix: c.cardMat.clone(), p: c.cardP, frame: this.frame }
+      this.fadingCards.push(f)
+      if (c.cardDrawn !== this.frame) this._putFading(f)
     }
+    c.cardDrawn = -1
     c.cardWant = false
     c.cardP = 1
     c.act = 'stand'
@@ -2743,8 +2722,8 @@ export class Wildlife {
       c.puppet = p
       dress(p, c.key, sp, this.coats)
       this.batch.add(p.group)
-      // Joined where the step already is, so an animal that walks into range is not caught halfway through bowing into a graze it began a minute ago; a one-shot holds its last frame rather than wrapping.
-      p.play(c.clip, c.cue, ONE_SHOT.has(c.clip) ? Math.min(satAt(c, offset), c.cycle - 1e-3) : offset * c.pace)
+      // Joined where the step already is, so an animal that walks into range is not caught halfway through bowing into a graze it began a minute ago.
+      p.play(c.clip, c.cue, clipAt(c, offset))
     }
     return c.puppet
   }
@@ -2766,7 +2745,7 @@ export class Wildlife {
   }
 
   /**
-   * Ask for the card, or ask for it to go. A reversal mid-dissolve rewinds the
+   * Ask for the marionette, or ask for it to go. A reversal mid-dissolve rewinds the
    * one already running rather than starting a third -- Puppet.show's rule, and
    * it has to be the same rule, because the two are halves of one dissolve.
    */
@@ -2776,60 +2755,46 @@ export class Wildlife {
     c.cardP = 1 - c.cardP
   }
 
-  /**
-   * This animal's card for this frame: where it stands,
-   * which way it faces (the card keeps that heading and turns toward her only
-   * to stay within 45 degrees of face-on: critters.js HEADING_CARD_VERTEX), how big it is and its turn round the colour wheel.
-   * On the world vertical, as the mesh it stands in for is.
-   *
-   * The fade is the dissolve, in material.js's FADE_FRAGMENT terms: positive
-   * keeps the low side of the pixel hash and negative the high side. The card
-   * arrives on the LOW side because the mesh it is replacing leaves through the
-   * puppet's `out`, which keeps the high one, and it leaves on the high side
-   * because the mesh arriving through `in` keeps the low one -- so between them
-   * they cover every pixel exactly once and the silhouette never thins.
-   */
-  _drawCard(c) {
+  /** This animal's marionette for this frame, on its step's clip at world time `now`: on the world vertical, as the mesh it stands in for is. */
+  _drawCard(c, now) {
     _pos.set(c.x, c.y, c.z)
     _quat.setFromAxisAngle(UP, c.heading)
     _scl.setScalar(c.k)
-    // The card walks on in the shader at the tick's own velocity (_pose lerps lx..sx across it), up the plane its feet walk between probes, so the frames it is not stepped on still move it.
+    // The tick's own velocity (_pose lerps lx..sx across it), up the plane its feet walk between probes, for the frames it is not stepped on (_walkCard).
     const vx = (c.sx - c.lx) / TICK_S
     const vz = (c.sz - c.lz) / TICK_S
-    this._cardAt(c, c.cardMat.compose(_pos, _quat, _scl), vx, -(c.nx * vx + c.nz * vz) / c.ny, vz)
+    c.drift.set(vx, -(c.nx * vx + c.nz * vz) / c.ny, vz)
+    c.cardAt = now
+    this._putCard(c, c.cardMat.compose(_pos, _quat, _scl), clipAt(c, Math.max(0, now - c.stepStart)))
   }
 
-  /** The card on `mat` -- a carried kill's is the carrier's matrix, not the slot's place and heading -- walking on at (vx, vy, vz) per second, with the slot's dissolve, taking a pool id if it has none. Nothing until the species' picture is baked. */
-  _cardAt(c, mat, vx = 0, vy = 0, vz = 0) {
-    const picture = c.sp.picture
-    if (picture < 0) return
-    const V = this.cardView
-    if (c.card < 0) {
-      if (!this.cardIds.length) throw new Error(`Wildlife: all ${this.species.length * MAX + KILL_CARDS} card ids are out`)
-      c.card = this.cardIds.pop()
-      V.setLayerShiftAt(c.card, picture)
-      this.carded.add(c)
-    }
+  /** The same on a frame it is not stepped on: walked on from where it last stood, its clip playing on. */
+  _walkCard(c, now) {
+    const s = now - c.cardAt, e = _walked.copy(c.cardMat).elements
+    e[12] += c.drift.x * s
+    e[13] += c.drift.y * s
+    e[14] += c.drift.z * s
+    this._putCard(c, _walked, clipAt(c, Math.max(0, now - c.stepStart)))
+  }
+
+  /**
+   * `c`'s marionette on `mat`, `seconds` into its clip, with the slot's dissolve. It
+   * arrives on the LOW side of the pixel hash (a positive fade) because the mesh it
+   * is replacing leaves through the puppet's `out`, which keeps the high one, and it
+   * leaves on the high side because the mesh arriving through `in` keeps the low one
+   * -- so between them they cover every pixel exactly once and the silhouette never thins.
+   */
+  _putCard(c, mat, seconds) {
     c.cardDrawn = this.frame
-    V.setMatrixAt(c.card, mat)
-    V.setDriftAt(c.card, vx, vy, vz, getPropClock())
-    setCardFadeAt(V, c.card, c.cardWant ? c.cardP : -(1 - c.cardP))
-    V.setColorAt(c.card, _dim.setScalar(1 - this.dark))
-    V.setVisibleAt(c.card, true)
+    this._put(c.sp.far, c.clip, mat, seconds, c.cardWant ? c.cardP : -(1 - c.cardP))
   }
 
-  /** `c`'s card id back to the pool at once. */
-  _uncard(c) {
-    if (c.card < 0) return
-    this._freeCard(c.card)
-    this.carded.delete(c)
-    c.card = -1
-  }
+  /** A dropped kill's, on its way out. */
+  _putFading(f) { this._put(f.kind, 'dead', f.matrix, f.seconds, -(1 - f.p)) }
 
-  _freeCard(id) {
-    this.cardView.setVisibleAt(id, false)
-    setPropSolidAt(this.cardView, id)
-    this.cardIds.push(id)
+  /** The pool is shared and not in `batch`, so a hidden layer puts nothing in it. */
+  _put(kind, clip, mat, seconds, fade) {
+    if (this.batch.visible) this.marionettes.put(kind, clip, mat, seconds, fade, 1 - this.dark)
   }
 
   * _stepped() {
@@ -2838,11 +2803,8 @@ export class Wildlife {
     yield this.waits
   }
 
-  /** Draw the whole layer or none of it; the cards are shared instances, so the batch's `visible` alone would leave them. */
-  setShown(shown) {
-    this.batch.visible = shown
-    this.cardView.setShown(shown)
-  }
+  /** Draw the whole layer or none of it. */
+  setShown(shown) { this.batch.visible = shown }
 
   /**
    * One frame at world time `now` (clock.js WorldClock.seconds): every animal
@@ -2879,8 +2841,6 @@ export class Wildlife {
       this.walkedX = hx
       this.walkedZ = hz
     }
-    // A card not drawn last frame (update or carry) is an animal no longer on the card rung.
-    for (const c of this.carded) if (c.cardDrawn !== this.frame) this._uncard(c)
     this.frame++
     this.replayed = 0
     this.behind = 0
@@ -2924,8 +2884,8 @@ export class Wildlife {
         // Asleep and past its card range, it stays asleep: the ladder is not asked.
         if (!live && d2 > s.card * s.card) continue
         const dist = Math.sqrt(d2)
-        // One rule decides all three: the rung it is drawn at, whether that rung is the card, and whether it is alive at all.
-        // A pet keeping up with her is a card at worst, so it is stepped however far behind it falls.
+        // One rule decides all three: the rung it is drawn at, whether that rung is the marionette, and whether it is alive at all.
+        // A pet keeping up with her is a marionette at worst, so it is stepped however far behind it falls.
         const pet = live && live.live !== null && live.live.mode === 'tame' && live.live.by === null && this.her !== null
         const tier = Math.min(pet ? CARD_RUNGS - 1 : CARD_RUNGS, critterTier(s.lodSize, dist, live ? live.lod : CARD_RUNGS, CARD_RUNGS))
 
@@ -2936,7 +2896,7 @@ export class Wildlife {
           this._wantCard(live, false)
           if (live.cardP < 1) {
             live.cardP = stepLodFade(live.cardP, dt)
-            this._drawCard(live)
+            this._drawCard(live, now)
           }
           if (live.puppet) {
             live.puppet.show(-1)
@@ -2962,14 +2922,12 @@ export class Wildlife {
         }
         const c = live ?? this._wake(s, now)
         if (!c) continue
-        // Woken where its score has it, which can be past the card though home is not: it waits there as if it had walked off, or a joiner draws what the others do not.
+        // Woken where its score has it, which can be past the card rung though home is not: it waits there as if it had walked off, or a joiner draws what the others do not.
         if (!live && critterTier(s.lodSize, Math.hypot(c.x - hx, c.y - hy, c.z - hz), CARD_RUNGS, CARD_RUNGS) === CARD_RUNGS) { c.lod = CARD_RUNGS; continue }
         c.lod = tier
-        // A card animal with no puppet left dissolving against it is stepped every CARD_EVERY frames (see the constant); with one, every frame, for the fade; and on its first frame after a placement, for the ground.
-        // Between steps its card walks on in the shader (_drawCard): only a dissolve's stamp is rewritten, which would otherwise run on.
+        // An animal on the card rung with no puppet left dissolving against it is stepped every CARD_EVERY frames (see the constant); with one, every frame, for the fade; and on its first frame after a placement, for the ground.
         if (tier === LOD_RUNGS && !c.puppet && !Number.isNaN(c.px) && (this.frame + c.id) % CARD_EVERY !== 0) {
-          if (c.cardWant || c.cardP < 1) c.cardDrawn = this.frame
-          if (c.cardP < 1 && c.card >= 0) setCardFadeAt(this.cardView, c.card, c.cardWant ? c.cardP : -(1 - c.cardP))
+          if (c.cardWant || c.cardP < 1) this._walkCard(c, now)
           continue
         }
         // A far body gliding through this tick (_glide) is carried by the shader until the tick turns.
@@ -3006,11 +2964,11 @@ export class Wildlife {
           c.y -= (c.nx * (c.x - wasX) + c.nz * (c.z - wasZ)) / c.ny
         }
 
-        // The card rung: one quad in the card pool, and whatever
+        // The card rung: its marionette, and whatever
         // puppet it still has finishing its dissolve out against it.
         this._wantCard(c, tier === LOD_RUNGS)
         if (c.cardP < 1) c.cardP = stepLodFade(c.cardP, dt)
-        if (c.cardWant || c.cardP < 1) this._drawCard(c)
+        if (c.cardWant || c.cardP < 1) this._drawCard(c, now)
         if (tier === LOD_RUNGS) {
           if (!c.puppet) continue
           c.puppet.show(-1)
@@ -3068,12 +3026,12 @@ export class Wildlife {
       }
     }
 
-    // The cards of dropped kills finishing their dissolve where they were let go.
+    // The marionettes of dropped kills finishing their dissolve where they were let go; one dropped this frame is already drawn.
     for (let i = this.fadingCards.length - 1; i >= 0; i--) {
       const f = this.fadingCards[i]
+      if (f.frame === this.frame) continue
       f.p = stepLodFade(f.p, dt)
-      if (f.p < 1) { setCardFadeAt(this.cardView, f.id, -(1 - f.p)); continue }
-      this._freeCard(f.id)
+      if (f.p < 1) { this._putFading(f); continue }
       this.fadingCards[i] = this.fadingCards[this.fadingCards.length - 1]
       this.fadingCards.pop()
     }

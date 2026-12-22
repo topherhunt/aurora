@@ -22,6 +22,7 @@ export const PLANK_METRES = 0.72
 // (public/terrain/cobble.webp). Each slot's tile metres.
 export const STONE_SLOT = 0, WOOD_SLOT = 1, DOOR_SLOT = 2, GATE_SLOT = 3, THATCH_SLOT = 4, LEAD_SLOT = 5, CLOTH_SLOT = 6, COBBLE_SLOT = 7
 const SLOTS = [UV_METRES, PLANK_METRES, 1, 1, 1.6, 0.5, 0.1, 3]
+export const SLOT_COUNT = SLOTS.length
 // castle_gate.png's arch rises this fraction of the doors' height, so the gate's arch is drawn to match it.
 const GATE_ARCH = 0.34
 // sRGB hex to linear, as THREE.Color(hex) gives it; three itself is a stub in the castle worker (vite.config.js noThreeInWorkers).

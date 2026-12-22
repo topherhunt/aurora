@@ -2,6 +2,7 @@ import THREE from '../../three-instance.js'
 import { mulberry32 } from '../../sim/mathx.js'
 import { taken, TOLERANCE_M } from '../taken.js'
 import { TILE as TREE_TILE } from './trees.js'
+import { checkDrawnGround, heightUnder, redrawnSince } from './drawn-ground.js'
 
 // ---------------------------------------------------------------------------
 // STICKS: dead twigs lying under the trees, each one pickable, stowable and --
@@ -120,15 +121,20 @@ const ZERO = new THREE.Matrix4().makeScale(0, 0, 0)
 
 export class Sticks {
   /**
-   * @param ground  `{ heightAt(x, z) }`, the walkable ground
+   * @param ground  `{ heightAt(x, z) }`, the field: what decides where a stick may lie
    * @param water   `{ levelAt(x, z, any) }`, null where dry; no stick lies under a lake
    * @param map     the grain texture (repeating, sRGB)
    * @param trees   Trees: pureTrunksInto, the trunks a stick must lie near
    * @param none    lay none (a village)
+   * @param drawn   TerrainV2, whose drawn ground each stick lies on (drawn-ground.js); without it, `ground`
    */
-  constructor(scene, ground, water, map, { seed = 1, none = false, cap = CAP, radius = REACH_M, trees = null } = {}) {
+  constructor(scene, ground, water, map, { seed = 1, none = false, cap = CAP, radius = REACH_M, trees = null, drawn = null } = {}) {
+    checkDrawnGround(drawn, 'Sticks')
     if (!none && (trees === null || typeof trees.pureTrunksInto !== 'function')) throw new Error('Sticks: the trees need pureTrunksInto')
     this.ground = ground
+    this.drawn = drawn
+    // The drawn ground every stick was last laid on.
+    this.gver = drawn ? drawn.groundVersion : 0
     this.water = water
     this.trees = trees
     // Trees tile key -> [x, z, trunk radius, ...].
@@ -180,8 +186,8 @@ export class Sticks {
     const dx = Math.cos(a), dz = Math.sin(a)
     const tx = x + dx * half, tz = z + dz * half
     const bx = x - dx * half, bz = z - dz * half
-    const ty = this.ground.heightAt(tx, tz) + RADIUS_M * k * (1 - SINK)
-    const by = this.ground.heightAt(bx, bz) + RADIUS_M * k * (1 - SINK)
+    const ty = heightUnder(this.drawn, this.ground, tx, tz) + RADIUS_M * k * (1 - SINK)
+    const by = heightUnder(this.drawn, this.ground, bx, bz) + RADIUS_M * k * (1 - SINK)
     this.ax[id] = tx; this.ay[id] = ty; this.az[id] = tz
     this.bx[id] = bx; this.by[id] = by; this.bz[id] = bz
     this.x[id] = x; this.y[id] = (ty + by) / 2; this.z[id] = z
@@ -275,6 +281,7 @@ export class Sticks {
       const dx = (cell.cx + 0.5) * CELL_M - x, dz = (cell.cz + 0.5) * CELL_M - z
       if (dx * dx + dz * dz > far) this._drop(key)
     }
+    if (this.drawn && this.drawn.groundVersion !== this.gver) this._reground()
     const want = []
     for (let dz = -reach; dz <= reach; dz++) {
       for (let dx = -reach; dx <= reach; dx++) {
@@ -288,15 +295,18 @@ export class Sticks {
     for (let i = 0; i < want.length && i < budget; i++) this._grow(want[i][1], want[i][2])
   }
 
-  /** Lay the ground again under every stick, after the relief moved. */
-  reground() {
+  /** Lay again every stick of the cells whose drawn ground has been redrawn. */
+  _reground() {
+    const since = this.gver
+    this.gver = this.drawn.groundVersion
+    // A stick reaches half its length past the cell its centre is in.
+    const pad = (LENGTH_M / 2) * SCALE[1]
     for (const cell of this.cells.values()) {
-      for (const id of cell.ids) {
-        const a = Math.atan2(this.az[id] - this.bz[id], this.ax[id] - this.bx[id])
-        this._lay(id, this.x[id], this.z[id], a, this.k[id])
-      }
+      const x0 = cell.cx * CELL_M, z0 = cell.cz * CELL_M
+      if (cell.ids.length === 0 || !redrawnSince(this.drawn, x0 - pad, z0 - pad, x0 + CELL_M + pad, z0 + CELL_M + pad, since)) continue
+      for (const id of cell.ids) this._lay(id, this.x[id], this.z[id], Math.atan2(this.az[id] - this.bz[id], this.ax[id] - this.bx[id]), this.k[id])
+      this.batch.instanceMatrix.needsUpdate = true
     }
-    this.batch.instanceMatrix.needsUpdate = true
   }
 
   /** Squared distance from (x, y, z) to stick `id`'s axis, less its radius as a distance: metres. */

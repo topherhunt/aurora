@@ -7,7 +7,7 @@ import { STRIDER } from './striders.js'
 import { Puppet, loadSkinnedAsset } from './puppet.js'
 import { LitterCards, cardPicture } from './litter-cards.js'
 import { PropArena } from './prop-arena.js'
-import { Marionettes } from './marionettes.js'
+import { Marionettes, loadMarionette, marionetteId } from './marionettes.js'
 
 export const COUNT = 100
 export const NEAR_M = 25
@@ -65,10 +65,6 @@ export function layLoops({ x, z, heading, n, kinds, dry }) {
   return loops
 }
 
-// The longest the photographing holds up a frame, past the one part it is on.
-const SLICE_MS = 12
-
-const breathe = () => new Promise((r) => setTimeout(r, 0))
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _p = new THREE.Vector3(), _s = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0)
 
 export class MarionetteTrial {
@@ -93,17 +89,14 @@ export class MarionetteTrial {
     const loops = layLoops({ x, z, heading, n: COUNT, kinds: ROSTER, dry })
     if (loops === null) return false
     this.busy = true
-    const cards = new LitterCards(COUNT), marionettes = new Marionettes(this.renderer, { max: COUNT })
+    const cards = new LitterCards(COUNT), marionettes = new Marionettes({ max: COUNT })
     const kinds = []
     let done = false
     try {
       for (const spec of ROSTER) {
         progress(kinds.length, ROSTER.length)
-        const asset = await loadSkinnedAsset(spec.url, { clips: ['idle', spec.clip], extras: spec.extras })
-        let since = performance.now()
-        for (const _ of marionettes.add(asset, spec.clip)) if (performance.now() - since > SLICE_MS) { await breathe(); since = performance.now() }
-        await breathe()
-        kinds.push(this._kind(cards, asset, spec))
+        const [asset, file] = await Promise.all([loadSkinnedAsset(spec.url, { clips: ['idle', spec.clip], extras: spec.extras }), loadMarionette(marionetteId(spec.url))])
+        kinds.push({ ...this._kind(cards, asset, spec), body: marionettes.add(file), clip: spec.clip })
         for (const g of asset.tiers) g.dispose()
         asset.map.dispose()
         if (gone()) return false
@@ -127,7 +120,7 @@ export class MarionetteTrial {
     return this.live !== null
   }
 
-  /** One species' card, photographed as wildlife.js bakeCards does, and what its bodies are placed by. */
+  /** One species' card, its body photographed standing in `idle`, and what its bodies are placed by. */
   _kind(cards, asset, spec) {
     const flat = new THREE.MeshBasicMaterial({ map: asset.map, toneMapped: false })
     const p = new Puppet(asset, { plain: flat, in: flat, out: flat, uCut: { value: 1 } })
@@ -174,7 +167,7 @@ export class MarionetteTrial {
       _m.compose(_p.set(x, L.ground(x, z) + K.aloft, z), _q, _s.setScalar(K.k * l.size))
       if (cards) L.view.setMatrixAt(i, _m)
       // A bigger body strides longer, so at one pace its clip runs slower.
-      if (puppets) L.marionettes.put(l.kind, _m, L.t / l.size + l.phase * K.clipS)
+      if (puppets) L.marionettes.put(K.body, K.clip, _m, L.t / l.size + l.phase * K.clipS)
     })
     L.marionettes.end()
     if (warm && (this.warming -= dt) <= 0) this.warmed()
@@ -183,7 +176,7 @@ export class MarionetteTrial {
   counts() {
     const L = this.live
     if (L === null) return null
-    return { bodies: L.loops.length, species: L.kinds.length, quads: L.loops.reduce((n, l) => n + L.marionettes.kinds[l.kind].rows.length, 0), pictures: L.marionettes.pictures, sheets: L.marionettes.textures.uPics.image.depth }
+    return { bodies: L.loops.length, species: L.kinds.length, quads: L.loops.reduce((n, l) => n + L.kinds[l.kind].body.rows, 0), pictures: L.marionettes.pictures, sheets: L.marionettes.uniforms.uPics.value.image.depth }
   }
 
   /** The crowd and everything it was drawn from, gone. */

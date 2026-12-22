@@ -13,6 +13,7 @@ import { RimFade } from './rim.js'
 import { shade } from '../terrain/chunk-mesh-v2.js'
 import { TREE_TUNING } from './trees.js'
 import { smoothstep } from '../../sim/mathx.js'
+import { checkDrawnGround, heightUnder, redrawnSince } from './drawn-ground.js'
 
 // ---------------------------------------------------------------------------
 // The rotting stump and the fallen log on the forest floor, /v2 route: two
@@ -454,14 +455,16 @@ export class Deadwood {
    * @param biome    BiomeField, or anything with coverAt(x, z) -> 0..1. Optional
    *                 on the forest's terms: without it every place is full cover,
    *                 which is what the gates measure against.
+   * @param ground   TerrainV2, whose drawn ground each piece lies on (drawn-ground.js); without it, the field.
    */
   constructor(
     scene,
     field,
     water,
     layers,
-    { seed = 1, density = DENSITY, radius = null, fullRadius = null, bank = null, biome = null, bounds = null, cards = null } = {}
+    { seed = 1, density = DENSITY, radius = null, fullRadius = null, bank = null, biome = null, bounds = null, cards = null, ground = null } = {}
   ) {
+    checkDrawnGround(ground, 'Deadwood')
     if (!cards || typeof cards.claim !== 'function') {
       throw new Error('Deadwood: needs the LitterCards its far tier is drawn by')
     }
@@ -493,6 +496,7 @@ export class Deadwood {
     }
 
     this.field = field
+    this.ground = ground
     this.water = water
     this.layers = layers
     this.paths = layers.paths
@@ -644,7 +648,7 @@ export class Deadwood {
     this.variantAt = new Uint16Array(this.maxInstances)
     this.tierAt = new Int8Array(this.maxInstances).fill(-1)
     // A stump's origin on its seat; a log's core axis at its midpoint, the
-    // mesh hung off it by its core offset (see `_growTile`).
+    // mesh hung off it by its core offset (see `_pose`).
     this.instX = new Float32Array(this.maxInstances)
     this.instY = new Float32Array(this.maxInstances)
     this.instZ = new Float32Array(this.maxInstances)
@@ -661,6 +665,10 @@ export class Deadwood {
     this.instR = new Float32Array(this.maxInstances)
     this.instHalf = new Float32Array(this.maxInstances)
     this.instTan = new Float32Array(this.maxInstances)
+    // What else `_pose` seats a piece by: the field's slope under it, and a stump's lean and the bearing of it.
+    this.instGroundTan = new Float32Array(this.maxInstances)
+    this.instTilt = new Float32Array(this.maxInstances)
+    this.instBearing = new Float32Array(this.maxInstances)
     this._spans = new Float64Array(16)
     // The rim dissolve: which pieces are drawn, which are hidden, and the
     // quarter second between. One fade slot per instance, shared with the tier
@@ -679,7 +687,7 @@ export class Deadwood {
     // update: a tile thickening into a standing world dithers its pieces in.
     this.settled = false
 
-    // key -> { tx, tz, ids, rank, n, q, u, near, queued }
+    // key -> { tx, tz, ids, rank, n, q, u, near, queued, gver }
     this.tiles = new Map()
     // key -> { tx, tz, n, at }: every piece a tile holds at full density, resident
     // or not. See `_plan`.
@@ -1037,12 +1045,12 @@ export class Deadwood {
    *
    * @param variant  bank variant id
    * @param x,z      where the piece stands
-   * @param h,tan    the centre height and slope already queried by the caller
+   * @param tan      the field's slope there
    * @param yaw      the piece's yaw, radians
    * @param scale    the instance's uniform scale
    * @param tilt     a stump's lean, radians; ignored for a log
    */
-  _seat(variant, x, z, h, tan, yaw, scale, tilt) {
+  _seat(variant, x, z, tan, yaw, scale, tilt) {
     const out = this._seated
     const r = this.vRadius[variant] * scale
     const bed = PLACEMENT.sink + PLACEMENT.bed * r
@@ -1056,14 +1064,14 @@ export class Deadwood {
       // what a plane cannot say -- on a ridge the ground falls away from under
       // the downhill rim faster than any slope at the centre predicts, and a
       // stump scaled up to 5x has a rim wide enough for that to show as daylight.
-      let low = h - tan * r
-      const hx0 = this.field.heightAt(x - r, z)
+      let low = this._groundAt(x, z) - tan * r
+      const hx0 = this._groundAt(x - r, z)
       if (hx0 < low) low = hx0
-      const hx1 = this.field.heightAt(x + r, z)
+      const hx1 = this._groundAt(x + r, z)
       if (hx1 < low) low = hx1
-      const hz0 = this.field.heightAt(x, z - r)
+      const hz0 = this._groundAt(x, z - r)
       if (hz0 < low) low = hz0
-      const hz1 = this.field.heightAt(x, z + r)
+      const hz1 = this._groundAt(x, z + r)
       if (hz1 < low) low = hz1
       out.y = low - bed - r * Math.sin(tilt)
       return
@@ -1073,14 +1081,14 @@ export class Deadwood {
     const half = this.vLong[variant] * scale * 0.5
     const dx = Math.sin(yaw) * half
     const dz = Math.cos(yaw) * half
-    const hA = this.field.heightAt(x - dx, z - dz)
-    const hB = this.field.heightAt(x + dx, z + dz)
+    const hA = this._groundAt(x - dx, z - dz)
+    const hB = this._groundAt(x + dx, z + dz)
     // THE CHORD IS NOT THE GROUND. Seated on the mean of its two ends a log is a
     // straight line across a curved surface, arched over wherever the ground rises
     // above that line. A rigid log cannot follow the ground, so the only honest fix
     // is to push the whole line DOWN until no ground sample is above it and let the
     // ends bury by whatever that costs -- which is what a log across a rise does.
-    // NEGATIVE, and the sign is the whole of it: `_growTile` rotates about
+    // NEGATIVE, and the sign is the whole of it: `_pose` rotates about
     // (cos yaw, 0, -sin yaw), which is up x axis, and a positive angle about
     // that tips the +Z end DOWN. The +Z end is the one at hB, so a log running
     // uphill needs the opposite sign to the one atan2 hands back.
@@ -1117,10 +1125,69 @@ export class Deadwood {
       const s = (i / steps) * 2 - 1
       // The point at `s` sits `half * sp * s` BELOW the origin once pitched, so
       // the ground there caps the origin at that much above itself.
-      const cap = this.field.heightAt(x + dx * cp * s, z + dz * cp * s) + half * sp * s
+      const cap = this._groundAt(x + dx * cp * s, z + dz * cp * s) + half * sp * s
       if (cap < low) low = cap
     }
     out.y = low - bury
+  }
+
+  _groundAt(x, z) {
+    return heightUnder(this.ground, this.field, x, z)
+  }
+
+  /** Seat instance `id` on the ground and write its matrix, from what `_growTile` stored of it. */
+  _pose(id) {
+    const variant = this.variantAt[id]
+    const x = this.instX[id], z = this.instZ[id], yaw = this.instYaw[id]
+    const tilt = this.instTilt[id], bearing = this.instBearing[id]
+    const scale = this.instSize[id] / this.vLod[variant]
+    this._seat(variant, x, z, this.instGroundTan[id], yaw, scale, tilt)
+    this._qYaw.setFromAxisAngle(this._up, yaw)
+    if (this.isLog[variant]) {
+      // Yaw, then pitch about a WORLD axis outside it -- qPitch * qYaw --
+      // because the pitch axis was derived in world space from the yaw. The
+      // axis is up x (the yawed long axis); a positive angle about it tips
+      // the +Z end down, which is why `_seat` hands back a negated atan2.
+      this._axis.set(Math.cos(yaw), 0, -Math.sin(yaw))
+      this._qPitch.setFromAxisAngle(this._axis, this._seated.pitch)
+      this._q.multiplyQuaternions(this._qPitch, this._qYaw)
+      // The axis in plan, foreshortened by the pitch.
+      this.instHalf[id] = this.vLong[variant] * scale * 0.5 * Math.cos(this._seated.pitch)
+      this.instTan[id] = Math.tan(this._seated.pitch)
+      // The instance is its core: the origin sits on the core axis a core
+      // radius over the seat, and the mesh hangs off it by its core offset
+      // turned with the whole attitude, so the cylinder `columnAt` answers
+      // is the wood and not the box's centre beside it.
+      this.instY[id] = this._seated.y + this.vRadius[variant] * scale
+      this._core.set(this.vCoreX[variant] * scale, this.vCoreY[variant] * scale, 0).applyQuaternion(this._q)
+      this._p.set(x - this._core.x, this.instY[id] - this._core.y, z - this._core.z)
+    } else {
+      // A stump leans about a world bearing that has nothing to do with its
+      // yaw; `_seat` has already sunk it by the rim lift the lean costs.
+      this._axis.set(Math.cos(bearing), 0, Math.sin(bearing))
+      this._qPitch.setFromAxisAngle(this._axis, tilt)
+      this._q.multiplyQuaternions(this._qPitch, this._qYaw)
+      this.instHalf[id] = 0
+      this.instTan[id] = 0
+      this.instY[id] = this._seated.y
+      this._p.set(x, this._seated.y, z)
+    }
+    this._s.set(scale, scale, scale)
+    this.batch.setMatrixAt(id, this._m.compose(this._p, this._q, this._s))
+  }
+
+  /** Lay the tile's pieces again where the drawn ground under any of them has been redrawn, and the ghost of a piece's last tier with it. */
+  _reground(tile, gver) {
+    const since = tile.gver
+    tile.gver = gver
+    const pad = this.maxHalf
+    const x0 = tile.tx * TILE - pad, z0 = tile.tz * TILE - pad
+    if (!redrawnSince(this.ground, x0, z0, x0 + TILE + 2 * pad, z0 + TILE + 2 * pad, since)) return
+    for (let k = 0; k < tile.n; k++) {
+      const id = tile.ids[k]
+      this._pose(id)
+      if (this.fadeAt[id] >= 0) this.batch.setMatrixAt(this.fades[this.fadeAt[id]].dup, this._m)
+    }
   }
 
   /**
@@ -1202,6 +1269,7 @@ export class Deadwood {
     let tris = 0
     let nearCount = 0
     this.rim.beginFrame(camX, camY, camZ)
+    const gver = this.ground ? this.ground.groundVersion : 0
     const scan = this.scanX === null || lift2 !== this.scanLift2 || (camX - this.scanX) ** 2 + (camZ - this.scanZ) ** 2 >= SCAN_STEP_SQ
     if (scan) {
       this.scanX = camX
@@ -1229,6 +1297,7 @@ export class Deadwood {
       }
       // Most of the grid, out where the thinning leaves a tile nothing.
       if (tile.n === 0) continue
+      if (tile.gver !== gver) this._reground(tile, gver)
 
       const dx = (tile.tx + 0.5) * TILE - camX
       const dz = (tile.tz + 0.5) * TILE - camZ
@@ -1406,8 +1475,6 @@ export class Deadwood {
         )
       }
 
-      this._seat(variant, x, z, h, tan, yaw, scale, tilt)
-
       const id = this.free[--this.freeCount]
       ids[n] = id
       rank[n] = u
@@ -1422,38 +1489,10 @@ export class Deadwood {
 
       this.instYaw[id] = yaw
       this.instR[id] = this.vSolid[variant] * scale
-      this._qYaw.setFromAxisAngle(this._up, yaw)
-      if (this.isLog[variant]) {
-        // Yaw, then pitch about a WORLD axis outside it -- qPitch * qYaw --
-        // because the pitch axis was derived in world space from the yaw. The
-        // axis is up x (the yawed long axis); a positive angle about it tips
-        // the +Z end down, which is why `_seat` hands back a negated atan2.
-        this._axis.set(Math.cos(yaw), 0, -Math.sin(yaw))
-        this._qPitch.setFromAxisAngle(this._axis, this._seated.pitch)
-        this._q.multiplyQuaternions(this._qPitch, this._qYaw)
-        // The axis in plan, foreshortened by the pitch.
-        this.instHalf[id] = this.vLong[variant] * scale * 0.5 * Math.cos(this._seated.pitch)
-        this.instTan[id] = Math.tan(this._seated.pitch)
-        // The instance is its core: the origin sits on the core axis a core
-        // radius over the seat, and the mesh hangs off it by its core offset
-        // turned with the whole attitude, so the cylinder `columnAt` answers
-        // is the wood and not the box's centre beside it.
-        this.instY[id] = this._seated.y + this.vRadius[variant] * scale
-        this._core.set(this.vCoreX[variant] * scale, this.vCoreY[variant] * scale, 0).applyQuaternion(this._q)
-        this._p.set(x - this._core.x, this.instY[id] - this._core.y, z - this._core.z)
-      } else {
-        // A stump leans about a world bearing that has nothing to do with its
-        // yaw; `_seat` has already sunk it by the rim lift the lean costs.
-        this._axis.set(Math.cos(bearing), 0, Math.sin(bearing))
-        this._qPitch.setFromAxisAngle(this._axis, tilt)
-        this._q.multiplyQuaternions(this._qPitch, this._qYaw)
-        this.instHalf[id] = 0
-        this.instTan[id] = 0
-        this.instY[id] = this._seated.y
-        this._p.set(x, this._seated.y, z)
-      }
-      this._s.set(scale, scale, scale)
-      this.batch.setMatrixAt(id, this._m.compose(this._p, this._q, this._s))
+      this.instGroundTan[id] = tan
+      this.instTilt[id] = tilt
+      this.instBearing[id] = bearing
+      this._pose(id)
 
       // The terrain's OWN vertex colour underfoot, renormalised to unit
       // luminance so only the hue survives. See ferns.js: the palette is
@@ -1506,6 +1545,7 @@ export class Deadwood {
     } else {
       this.tiles.set(key, {
         tx, tz, ids, rank, n, q, u: uNew, logs: grewLogs, maxSize, near: false, queued: false,
+        gver: this.ground ? this.ground.groundVersion : 0,
       })
     }
   }

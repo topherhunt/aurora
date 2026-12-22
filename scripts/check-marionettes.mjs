@@ -1,13 +1,18 @@
-// Node-side gates for the marionettes (src/v2/render/marionettes.js) and their trial crowd (marionette-trial.js), on the shipped creature files.
+// Node-side gates for the marionettes (design/56-marionettes.md): the cutter (src/v2/render/marionette-cut.js), the shipped files (public/creatures/marionettes/), the pool (marionettes.js) and the trial crowd (marionette-trial.js), on the shipped creature files.
 //
 //   node scripts/check-marionettes.mjs
 //
-// What can go wrong without throwing: a species whose rest and poses are in different frames (a body in pieces, or lying on its side); a bone no part carries (a limb left out of every picture); a loop that takes a body nearer or farther than the battery says.
+// What can go wrong without throwing: a species whose rest and poses are in different frames (a body in pieces, or lying on its side); a bone no part carries (a limb left out of every picture); a file baked from a mesh, skin or clip that has since changed; a loop that takes a body nearer or farther than the battery says.
+// Not checked: what the pictures look like. That needs eyes, in /models.
 
 import * as THREE from 'three'
-import { QUADS, TILE, bakePoses, buildSpecies, partsOf, rigOf } from '../src/v2/render/marionettes.js'
+import { createHash } from 'node:crypto'
+import { readFileSync, readdirSync } from 'node:fs'
+import { BlindStudio, bakePoses, cut, partsOf, rigOf } from '../src/v2/render/marionette-cut.js'
+import { Marionettes, TILE, parse } from '../src/v2/render/marionettes.js'
 import { COUNT, FAR_M, NEAR_M, ROSTER, layLoops } from '../src/v2/render/marionette-trial.js'
 import { cloneBones } from '../src/v2/render/puppet.js'
+import { SPECIES } from '../tools/marionettes/species.mjs'
 import { picturelessGlb } from './lib/people-rigs.mjs'
 
 let failures = 0
@@ -15,17 +20,20 @@ const check = (ok, label, detail = '') => {
   if (!ok) failures++
   console.log(`  ${ok ? 'ok  ' : 'FAIL'} ${label}${detail ? `   ${detail}` : ''}`)
 }
+const DIR = 'public/creatures/marionettes'
+const bytesOf = (path) => { const b = readFileSync(path); return b.buffer.slice(b.byteOffset, b.byteOffset + b.length) }
+const farthest = (a, b, of = (x) => x) => { let w = a.length === b.length ? 0 : Infinity; for (let i = 0; i < a.length && w < Infinity; i++) w = Math.max(w, Math.abs(of(a[i]) - of(b[i]))); return w }
 
-let pictures = 0
-for (const spec of ROSTER) {
-  console.log(spec.url)
+const files = []
+for (const spec of SPECIES) {
+  console.log(spec.id)
   const gltf = await picturelessGlb(spec.url)
   const meshes = []
   gltf.scene.traverse((o) => { if (o.isSkinnedMesh) meshes.push(o) })
   meshes.sort((a, b) => b.geometry.index.count - a.geometry.index.count)
   const { skeleton, geometry } = meshes[0]
   const extras = spec.extras === null ? null : gltf.scene.userData[spec.extras]
-  const asset = { root: skeleton.bones.find((b) => !b.parent?.isBone), skeleton, clips: gltf.animations, extras }
+  const asset = { root: skeleton.bones.find((b) => !b.parent?.isBone), skeleton, tiers: [geometry], clips: gltf.animations, extras }
   const rig = rigOf(skeleton.bones, skeleton.boneInverses, extras)
 
   const parts = partsOf(rig)
@@ -34,40 +42,68 @@ for (const spec of ROSTER) {
 
   const P = geometry.attributes.position, v = new THREE.Vector3(), box = new THREE.Box3()
   for (let i = 0; i < P.count; i++) box.expandByPoint(v.fromBufferAttribute(P, i).applyMatrix4(rig.square))
-  const size = box.getSize(new THREE.Vector3())
+  const size = box.getSize(new THREE.Vector3()), big = Math.max(size.x, size.y)
   const at = (n) => rig.joints.find((j) => j.name === n).at
-  check(Math.abs(box.min.y) < 0.03 * Math.max(size.x, size.y), 'at rest its feet are on the ground', `lowest ${box.min.y.toFixed(3)}`)
-  if (!spec.tall) check(at(rig.head.at(-1)).x > at(rig.spine[0]).x, 'its head is ahead of its hips, along +X')
+  check(Math.abs(box.min.y) < 0.03 * big, 'at rest its feet are on the ground', `lowest ${box.min.y.toFixed(3)}`)
+  if (!ROSTER.find((r) => r.url === spec.url).tall) check(at(rig.head.at(-1)).x > at(rig.spine[0]).x, 'its head is ahead of its hips, along +X')
 
-  // The clip through the table's poses against the clip through three's own skeleton, at a frame the baker did not start on.
-  const { data, frames, joints, seconds } = bakePoses(asset, rig, spec.clip)
-  const copies = new Map(), root = cloneBones(asset.root, copies), mixer = new THREE.AnimationMixer(root)
-  mixer.clipAction(asset.clips.find((c) => c.name === spec.clip)).play()
-  const f = Math.floor(frames / 3)
-  mixer.setTime((f / frames) * seconds)
-  root.updateMatrixWorld(true)
-  let worst = 0
-  const q = new THREE.Quaternion(), want = new THREE.Vector3(), got = new THREE.Vector3()
-  for (let i = 0; i < P.count; i += 37) {
-    const w = [0, 1, 2, 3].map((k) => geometry.attributes.skinWeight.getComponent(i, k)), j = geometry.attributes.skinIndex.getComponent(i, w.indexOf(Math.max(...w)))
-    want.fromBufferAttribute(P, i).applyMatrix4(skeleton.boneInverses[j]).applyMatrix4(copies.get(skeleton.bones[j]).matrixWorld)
-    if (extras === null) want.applyMatrix4(rig.square)
-    const o = (f * joints + j) * 8
-    got.fromBufferAttribute(P, i).applyMatrix4(rig.square).applyQuaternion(q.fromArray(data, o)).add(v.fromArray(data, o + 4))
-    worst = Math.max(worst, want.distanceTo(got))
+  // Each clip through the table's poses against the same clip through three's own skeleton, a third of the way in.
+  let worst = 0, off = ''
+  const all = rig.joints.map((_, i) => i), q = new THREE.Quaternion(), want = new THREE.Vector3(), got = new THREE.Vector3()
+  for (const { name, loops } of spec.clips) {
+    const { data, frames, seconds } = bakePoses(asset, rig, name, loops, all)
+    const copies = new Map(), root = cloneBones(asset.root, copies), mixer = new THREE.AnimationMixer(root)
+    mixer.clipAction(asset.clips.find((c) => c.name === name)).play()
+    const f = Math.floor(frames / 3)
+    mixer.setTime((f / (loops ? frames : frames - 1)) * seconds)
+    root.updateMatrixWorld(true)
+    for (let i = 0; i < P.count; i += 37) {
+      const w = [0, 1, 2, 3].map((k) => geometry.attributes.skinWeight.getComponent(i, k)), j = geometry.attributes.skinIndex.getComponent(i, w.indexOf(Math.max(...w)))
+      want.fromBufferAttribute(P, i).applyMatrix4(skeleton.boneInverses[j]).applyMatrix4(copies.get(skeleton.bones[j]).matrixWorld)
+      if (extras === null) want.applyMatrix4(rig.square)
+      const o = (f * all.length + j) * 8
+      got.fromBufferAttribute(P, i).applyMatrix4(rig.square).applyQuaternion(q.fromArray(data, o)).add(v.fromArray(data, o + 4))
+      if (want.distanceTo(got) > worst) { worst = want.distanceTo(got); off = name }
+    }
   }
-  check(worst < 0.01 * Math.max(size.x, size.y), 'its baked poses put its skin where the skeleton does', `worst ${worst.toFixed(4)} of ${Math.max(size.x, size.y).toFixed(2)}`)
+  check(worst < 0.01 * big, `its baked poses put its skin where the skeleton does, on all ${spec.clips.length} clips`, `worst ${worst.toFixed(4)} of ${big.toFixed(2)}, ${off}`)
 
-  // The table, with a studio that only counts.
-  const studio = { tiles: [], shoot() { this.tiles.push(null); return [0, 1, 0, 1] } }
-  const build = buildSpecies(studio, geometry, rig, Math.max(size.x, size.y), size.y, 0.3)
-  let step = build.next()
-  while (!step.done) step = build.next()
-  pictures += studio.tiles.length
-  check(step.value.length > parts.length / 2 && step.value.length <= QUADS && step.value.every((r) => r.every(Number.isFinite)), `its rows fit the shared mesh's ${QUADS} quads and are all numbers`, `${step.value.length} rows, ${studio.tiles.length} pictures`)
+  // The shipped file against the same cut made here, and against the skin its pictures were taken from.
+  const file = parse(spec.id, bytesOf(`${DIR}/${spec.id}.bin`)), made = cut(asset, spec.clips, new BlindStudio())
+  files.push(file)
+  const { skin, ...head } = file.head
+  const half = THREE.DataUtils.fromHalfFloat
+  const rows = farthest(file.rows, made.rows), poses = farthest(file.poses, made.poses, half)
+  const same = JSON.stringify(head) === JSON.stringify(made.head)
+  check(same && rows < 1e-3 * Math.max(1, big) && poses < 2e-3 * Math.max(1, big), 'its shipped file is what its mesh and clips cut to today (else: node tools/marionettes/bake.mjs)', `${head.rows} quads, ${head.pictures} pictures; rows off by ${rows.toExponential(1)}, poses by ${poses.toExponential(1)}${same ? '' : ', heads differ'}`)
+  check(skin === createHash('sha1').update(readFileSync(`public/${spec.url.replace(/\.glb$/, '.webp')}`)).digest('hex'), 'and its pictures were taken from the skin it ships')
+  check(file.rows.every(Number.isFinite) && file.poses.every((h) => Number.isFinite(half(h))), 'and every number in it is one')
 }
-console.log('the pictures')
-check(Math.ceil(pictures / (256 / TILE) ** 2) <= 256, "every species' pictures fit the 256 layers WebGL2 promises", `${pictures} pictures`)
+check(readdirSync(DIR).filter((f) => f.endsWith('.bin')).sort().join() === SPECIES.map((s) => `${s.id}.bin`).sort().join(), 'no file is shipped for a species off the list')
+
+console.log('the pool')
+const pool = new Marionettes({ max: 4 })
+for (const f of files) pool.add({ ...f, rgba: new Uint8Array(f.head.pictures * TILE * TILE * 4) })
+pool.finish()
+{
+  const { image } = pool.uniforms.uPics.value
+  check(image.depth <= 256, "every species' pictures fit the 256 layers WebGL2 promises", `${image.depth} layers`)
+  const threw = (f) => { try { f() } catch (e) { return e.message } return '' }
+  const stag = pool.kind('moor-stag'), M = new THREE.Matrix4()
+  const loop = stag.clips.get('walk'), once = stag.clips.get('dead')
+  const frame = (clip, s) => { pool.begin(); pool.put(stag, clip, M, s); return pool.a.getZ(0) }
+  check(Math.abs(frame('walk', loop.seconds * 1.25) - loop.frames * 0.25) < 1e-3 && Math.abs(frame('walk', -loop.seconds * 0.25) - loop.frames * 0.75) < 1e-3, 'a looping clip wraps, before its start too')
+  check(once.loops === false && frame('dead', 1e4) === once.frames - 1 && frame('dead', -1) === 0, 'one that plays once holds its last frame')
+  pool.end()
+  check(pool.mesh.visible && pool.mesh.count === 1, 'a body put is drawn')
+  pool.begin()
+  pool.end()
+  check(!pool.mesh.visible && pool.mesh.count === 0, 'and with none, the mesh is hidden')
+  check(threw(() => pool.put(stag, 'moonwalk', M, 0)).includes('no clip') && threw(() => pool.kind('yeti')).includes('no species'), 'a clip or species it does not have throws')
+  pool.begin()
+  for (let i = 0; i < 4; i++) pool.put(stag, 'walk', M, 0)
+  check(threw(() => pool.put(stag, 'walk', M, 0)).includes('full'), 'and so does a body past the most it holds')
+}
 
 console.log('the crowd')
 const heading = 2.1

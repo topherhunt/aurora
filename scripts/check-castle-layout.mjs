@@ -18,7 +18,8 @@ import { castlePlan, openPlan } from '../src/v2/castles/plan.js'
 import { castleSpot, ghostSpot } from '../src/v2/hideout-spot.js'
 import { castleLayout, CASTLE, LADDER, packLayout } from '../src/v2/castles/layout.js'
 import { WARDS, wardSearch } from '../src/v2/castles/wards.js'
-import { DOOR_SLOT, exteriorGeometry, GATE_SLOT, interiorGeometries, interiorWarp, LEAD_SLOT, rayHit, STONE_SLOT, warpedProp, warpOf, WOOD_SLOT } from '../src/v2/castles/shell.js'
+import { DOOR_SLOT, exteriorGeometry, toGeometry, GATE_SLOT, interiorGeometries, interiorWarp, LEAD_SLOT, rayHit, STONE_SLOT, warpedProp, warpOf, WOOD_SLOT } from '../src/v2/castles/shell.js'
+import { ropeArrays, ropeRange, ROPE_SLOT, withRope } from '../src/v2/castles/rope.js'
 import { castleWindows, roomLights } from '../src/v2/castles/light.js'
 import { SEG, SHAFT, SPIRAL, shaftsOf } from '../src/v2/castles/spiral.js'
 import { rampAt, castleSolids, exteriorSpans, interiorSpans, spiralTreadAt, SPANS, SPAN_CAP } from '../src/v2/castles/solids.js'
@@ -26,9 +27,10 @@ import { dungeonPlan } from '../src/v2/castles/dungeon.js'
 import { dungeonGeometry, dungeonLights } from '../src/v2/castles/dungeon-mesh.js'
 import { courtProps, dungeonProps, roofFrame, roofProps, roomPlan, roomProps } from '../src/v2/castles/furnish.js'
 import { courtGlow, GLOW } from '../src/v2/castles/glow.js'
-import { FOLK_SAYS, folkMoment, maidSays } from '../src/v2/render/castle-folk.js'
+import { CastleFolk, FOLK_SAYS, folkMoment, maidSays } from '../src/v2/render/castle-folk.js'
 import { atRampFoot, insideCast, outsideCast } from '../src/v2/castles/cast.js'
 import { fits } from '../src/v2/talk/caption.js'
+import THREE from '../src/three-instance.js'
 
 let failures = 0
 function check(ok, label, detail = '') {
@@ -581,23 +583,60 @@ const rolls = Array.from({ length: 400 }, () => folkMoment('gate', false, rand))
 const spoken = rolls.filter((m) => m !== null && m !== 'pass.nod')
 check(unvoiced.size === 0, 'every castle folk speaks, and talks among themselves, in recorded words', [...unvoiced].slice(0, 6).join(', '))
 check(folkMoment('gate', true, rand) === 'castle.halt' && !rolls.includes('castle.halt') && spoken.some((m) => m.startsWith('castle.')) && spoken.some((m) => !m.startsWith('castle.')), 'a gate guard halts her first, then speaks castle and everyday lines', spoken.slice(0, 4).join(' '))
+{
+  // A gate guard, by the layer itself: asks a stranger who she is, never someone she has talked with.
+  const at = new THREE.Vector3(), firstWords = (met) => {
+    const person = { obj: { visible: true, getWorldPosition: () => at }, held: false, peer: null, greet: null, near: false, spoke: 0, spec: { who: 'gate' }, mind: { id: 'castle.1.gate' } }
+    const F = Object.assign(Object.create(CastleFolk.prototype), { inner: { visible: false }, outer: { visible: true }, outside: { site: 1, people: [person] }, hailAt: -Infinity, tier: () => 0, household: () => ({ parts: {}, apart: {}, joined: {} }) })
+    return F.barks({ x: 1, y: 0, z: 0 }, 5, 100, (id) => { if (id !== person.mind.id) throw new Error(`asked about ${id}`); return met }).map((b) => b.moment)
+  }
+  const known = Array.from({ length: 60 }, () => firstWords(true)).flat()
+  check(firstWords(false).join() === 'castle.halt' && known.length > 10 && !known.includes('castle.halt'), 'a gate guard who has talked with her greets her as someone known', `${known.length} of 60 spoke`)
+}
 const silent = rolls.filter((m) => m === null).length / rolls.length, nods = rolls.filter((m) => m === 'pass.nod').length / rolls.length
 check(silent > 0.2 && nods > 0.1 && spoken.length / rolls.length < 0.6 && Array.from({ length: 20 }, () => folkMoment('maid', false, rand)).every((m) => m !== null && m !== 'pass.nod'), 'castle folk only sometimes speak to her, else nod or let her pass, but the maid always speaks', `${(silent * 100).toFixed(0)}% silent, ${(nods * 100).toFixed(0)}% nod`)
 check(offFloor.length === 0, 'everyone inside stands on clear floor, 1.7 m under the ceiling', `${offFloor.length}: ${offFloor.slice(0, 6).join(' ')}`)
 
 // The main thread reads a posted castlePlan and never lays a castle out itself: a layout costs a frame there several times over.
 const planOff = []
+// Deep equality that visits each object once: a layout is a graph with cycles, which node:util's compares over and over.
+const alike = (a, b, seen = new Map()) => {
+  if (typeof a !== 'object' || a === null || typeof b !== 'object' || b === null) return Object.is(a, b)
+  if (seen.has(a)) return seen.get(a) === b
+  seen.set(a, b)
+  const [ea, eb] = [a, b].map((o) => (o instanceof Map || o instanceof Set ? [...o].entries() : Object.entries(o))).map((e) => [...e])
+  return a.constructor === b.constructor && ea.length === eb.length && ea.every(([k, v], i) => k === eb[i][0] && alike(v, eb[i][1], seen))
+}
 for (const l of good.slice(0, 12)) {
   const fresh = castleLayout(l.seed), plan = openPlan(structuredClone(castlePlan(castleLayout(l.seed))))
-  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
+  fresh.stats.ms = plan.lay.stats.ms // how long each took
   const off = Object.entries({
     layout: [packLayout(plan.lay), packLayout(fresh)], rooms: [roomPlan(plan.lay), roomPlan(fresh)], inside: [plan.inside, insideCast(fresh)], outside: [plan.outside, outsideCast(fresh)],
     roomLights: [plan.lights.rooms, roomLights(fresh)], dungeonLights: [plan.lights.dungeon, dungeonLights(fresh)], hideout: [plan.hideout, castleSpot(fresh)], ghost: [plan.ghost, ghostSpot(fresh)],
     cells: [plan.lay.X(1), fresh.X(1)],
-  }).filter(([, [a, b]]) => a === undefined || !same(a, b)).map(([k]) => k)
+  }).filter(([, [a, b]]) => a === undefined || !alike(a, b)).map(([k]) => k)
   if (off.length) planOff.push(`${l.seed}: ${off.join()}`)
 }
 check(planOff.length === 0, 'a castle plan posted from the worker says what a fresh layout does', planOff.join(' '))
+const ropeOff = []
+for (const l of good.slice(0, 20)) {
+  const shell = exteriorGeometry(l), r = castleSolids(l).portals.rope, looks = ropeArrays(r), n = shell.position.length / 3
+  const geo = toGeometry(withRope({ ...shell, light: shell.light ?? new Float32Array(n * 3) }, looks)), P = geo.getAttribute('position'), N = geo.getAttribute('normal'), slot = geo.getAttribute('slot')
+  for (const [down, look] of [[false, looks.coil], [true, looks.hang]]) {
+    const [start, count] = ropeRange(geo.groups, down)
+    let ropes = 0, low = Infinity
+    for (let i = start; i < start + count; i++) if (slot.getX(i) === ROPE_SLOT) { ropes++; low = Math.min(low, P.getY(i)) }
+    if (count !== n + look.position.length / 3 || ropes !== look.position.length / 3) ropeOff.push(`${l.seed} ${down ? 'down' : 'coiled'} draws ${ropes} rope of ${count}`)
+    if (down ? low > 0 : Math.abs(low - r.top) > 0.01) ropeOff.push(`${l.seed} ${down ? 'hangs' : 'lies'} at ${low.toFixed(2)}`)
+  }
+  const at = (a, i) => new THREE.Vector3().fromBufferAttribute(a, i)
+  for (let i = 0; i < P.count; i += 3) {
+    if (slot.getX(i) !== ROPE_SLOT) continue
+    const p = at(P, i), face = at(P, i + 1).sub(p).cross(at(P, i + 2).sub(p))
+    if (face.dot(at(N, i)) <= 0) { ropeOff.push(`${l.seed} rope triangle ${i / 3} faces in`); break }
+  }
+}
+check(ropeOff.length === 0, "a castle's mesh draws its walls with the summit rope coiled on the roof, or hung to the ground", ropeOff.slice(0, 5).join(' | '))
 const layers = readdirSync(new URL('../src/v2/render/', import.meta.url)).map((f) => `render/${f}`).filter((f) => f.endsWith('.js'))
 const laidOut = ['main.js', ...layers].flatMap((f) => readFileSync(new URL(`../src/v2/${f}`, import.meta.url), 'utf8').split('\n').filter((s) => /\bcastleLayout\(/.test(s)).map((s) => `${f}: ${s.trim()}`))
 check(laidOut.length === 1 && laidOut[0].includes('CASTLE_CARD.seed'), 'the main thread lays out no castle but the far card\'s', laidOut.join(' | '))

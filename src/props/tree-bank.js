@@ -10,6 +10,7 @@ import { RAGGED_PINE_FACADE } from './pine-ragged-facade.js'
 import { buildScotsPine } from './pine-scots.js'
 import { SCOTS_PINE_FACADE } from './pine-scots-facade.js'
 import { FACADE_UP } from '../material.js'
+import { plainLimbNormals } from './limb.js'
 
 // ---------------------------------------------------------------------------
 // The tree variant bank: every tree mesh in the world, baked once at load.
@@ -86,10 +87,11 @@ import { FACADE_UP } from '../material.js'
  * meshes it swaps with, over the sun's compass (tools/trees/ragged/shoot.mjs
  * `measure`).
  *
- * ONLY THE `planted` ONES ARE BUILT, in equal numbers; the others cost no
- * geometry, no mesh and no bake. `pine` is what the tree battery compares the
- * forest with (near-pines.js). An index into `treeVariants()`, the planted
- * subset, is a variant id.
+ * ONLY THE `planted` ONES ARE BUILT, half the forest each, the taller trees
+ * likelier Scots (trees.js `_speciesOf`); the others cost no geometry, no mesh
+ * and no bake. `pine` is what the tree battery compares the forest with
+ * (near-pines.js). An index into `treeVariants()`, the planted subset, is a
+ * variant id.
  */
 export const TREE_BANK_SPECIES = {
   'ragged-pine': { generator: 'ragged', matLayer: LAYER.MAT_PINE, nearMat: null, impostorLayer: LAYER.IMPOSTOR_RAGGED_PINE, exposure: 1.42, billboardTri: 'up', facade: RAGGED_PINE_FACADE, planted: true },
@@ -177,7 +179,7 @@ const runOf = (count, value) => new Float32Array(count).fill(value)
  * Weld a generator's two geometries into one in the prop layout, `color` and
  * `hem` included -- see the header. With `photo` a species with a `nearMat`
  * tiles its crown from that and keeps the crown's own `hem`; every other weld
- * is solid to the edge, with hem 0 throughout. Returns a fresh geometry and disposes neither input; the caller owns all three.
+ * is solid to the edge, with hem 0 throughout. A photograph's limbs stay as they stand, so there they carry a plain normal. Returns a fresh geometry and disposes neither input; the caller owns all three.
  */
 export function weldTree(species, { trunk, foliage, stats }, { photo }) {
   const need = (geo, name, ...attrs) => {
@@ -205,6 +207,7 @@ export function weldTree(species, { trunk, foliage, stats }, { photo }) {
   geo.setAttribute('normal', cat(trunk.attributes.normal.array, foliage.attributes.normal.array, 3))
   geo.setAttribute('uvProj', cat(trunk.attributes.uvProj.array, foliage.attributes.uv.array, 2))
   geo.setAttribute('texLayer', cat(trunk.attributes.texLayer.array, runOf(nc, frayed ? sp.nearMat : sp.matLayer), 1))
+  if (photo) plainLimbNormals(geo.attributes.normal.array)
   const woodShade = trunk.attributes.color ? trunk.attributes.color.array : runOf(nw * 3, 1)
   geo.setAttribute('color', cat(woodShade, foliage.attributes.color.array, 3))
   geo.setAttribute('hem', cat(runOf(nw, 0), frayed ? foliage.attributes.hem.array : runOf(nc, 0), 1))

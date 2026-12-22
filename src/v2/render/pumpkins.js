@@ -5,6 +5,7 @@ import { LOD_DEG, distAt, ladderTier } from './critters.js'
 import { cardPicture } from './litter-cards.js'
 import { PropArena } from './prop-arena.js'
 import { RimFade } from './rim.js'
+import { checkDrawnGround, drawnHeight } from './drawn-ground.js'
 
 // ---------------------------------------------------------------------------
 // Pumpkins: a crop on the last row of every town field (layers/trades.js pumpkinSpots), pulled like a carrot (hands.js kind
@@ -249,13 +250,16 @@ function buildLanternMaterial(glow, carve) {
 
 /**
  * The pumpkins on the fields and the Hands source for both kinds. `plots` is `[{ spots: [[x, z, grow]] }]` (main.js); each
- * spot grows one, sat on `ground(x, z)`. A field pumpkin is the instanced mesh out to meshReach, a shared litter card
+ * spot grows one, sat on what `drawn` (TerrainV2) draws there, or on the field's `ground(x, z)` without it. A field pumpkin is the instanced mesh out to meshReach, a shared litter card
  * (`cards`, litter-cards.js) beyond, dissolved out at propCull; a dropped one the same card (drawFar).
  */
 export class Pumpkins {
-  constructor(scene, ground, plots, cards) {
+  constructor(scene, ground, plots, cards, { drawn = null } = {}) {
+    checkDrawnGround(drawn, 'Pumpkins')
     if (!cards || typeof cards.claim !== 'function') throw new Error('Pumpkins: needs the LitterCards its far card is drawn by')
     this.ground = ground
+    this.terrain = drawn
+    this.gver = drawn ? drawn.groundVersion : 0
     this.geometry = buildPumpkinGeometry()
     this.material = new THREE.MeshLambertMaterial({ vertexColors: true })
     this.heldGeometry = buildPumpkinGeometry({ segs: 40, rings: 20 })
@@ -281,7 +285,7 @@ export class Pumpkins {
         const h = Math.sin(x * 91.7 + z * 47.3) * 43758.5453
         const u = h - Math.floor(h)
         const scale = 0.55 + 0.6 * grow
-        this.spots.push({ id: this.spots.length, x, z, y: ground(x, z) + R * SQUASH * scale * 0.85, scale, yaw: u * Math.PI * 2, tint: 0.85 + 0.3 * u, gone: taken.has(KIND, x, z) })
+        this.spots.push({ id: this.spots.length, x, z, y: this._seat(x, z, scale), scale, yaw: u * Math.PI * 2, tint: 0.85 + 0.3 * u, gone: taken.has(KIND, x, z) })
       }
     }
     // For pickAt, asked many times a frame: the spots by PICK_CELL_M square of the map, and the widest belly among them.
@@ -350,10 +354,32 @@ export class Pumpkins {
     this.keep = { [LANTERN]: LANTERNS_KEPT }
   }
 
+  /** The height of a pumpkin's middle, sat at (x, z). */
+  _seat(x, z, scale) {
+    return drawnHeight(this.terrain, x, z, this.ground(x, z)) + R * SQUASH * scale * 0.85
+  }
+
+  /** Sit again every pumpkin whose drawn ground has been redrawn. */
+  _reground() {
+    const since = this.gver
+    this.gver = this.terrain.groundVersion
+    for (let k = 0; k < this.tile.n; k++) {
+      const s = this.spots[this.tile.ids[k]]
+      if (!this.terrain.groundChangedSince(s.x, s.z, since)) continue
+      s.y = this._seat(s.x, s.z, s.scale)
+      this.instY[s.id] = s.y
+      this.cards.getMatrixAt(s.id, this._m)
+      this._m.elements[13] = s.y + this.cardBase * s.scale
+      this.cards.setMatrixAt(s.id, this._m)
+      this.meshDirty = true
+    }
+  }
+
   /** Each frame: sweep the rim, put each pumpkin on its rung for the eye at (x, y, z), and redraw the mesh when a rung changed. */
   update(x, y, z) {
     this.frame++
     const tile = this.tile
+    if (this.terrain && this.terrain.groundVersion !== this.gver) this._reground()
     this.rim.beginFrame(x, y, z)
     this.rim.sweepTile(tile, this.instX, this.instY, this.instZ, x, y, z)
     for (let k = 0; k < tile.n; k++) {

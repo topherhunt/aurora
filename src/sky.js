@@ -37,8 +37,7 @@ import { SKY_GLSL, makeSkyUniforms, writeSkyUniforms } from './sky-glsl.js'
 // just where the numbers happen to be at 17:40.
 // ---------------------------------------------------------------------------
 
-// Comfortably inside the camera's 20000 m far plane, comfortably outside the
-// terrain's draw distance so no peak ever pokes through it.
+// Only its directions matter: the vertex stage puts its depth at the far plane.
 const RADIUS = 9000
 
 export class Sky {
@@ -57,6 +56,8 @@ export class Sky {
           // local position is already the world direction from its centre.
           vDir = position;
           gl_Position = projectionMatrix * modelViewMatrix * vec4( position, 1.0 );
+          // At the far plane, behind everything: the sea runs out past RADIUS, and a dome at its true depth would cut it in a depth tie, a horizon that jitters with every millimetre the head moves.
+          gl_Position.z = gl_Position.w;
         }
       `,
       fragmentShader: `
@@ -98,12 +99,6 @@ export class Sky {
     // IS the view ray -- exactly, at any density. Nothing here is shaded from
     // the geometry; the gradient, the sun disc and the moon are all computed
     // per fragment from that direction. A denser dome buys literally nothing.
-    //
-    // Detail 1 rather than a bare icosahedron because the chords cut the sphere
-    // inward: 20 faces put the nearest surface at 7152 m, 80 at 8408 m, against
-    // the 8914 m of the 960-triangle UV sphere this replaces. The dome has to
-    // stay outside everything the world draws, and holding that clearance is
-    // worth 60 triangles.
     this.mesh = new THREE.Mesh(new THREE.IcosahedronGeometry(RADIUS, 1), this.material)
     this.mesh.name = 'sky'
     // Drawn LAST among the opaques, depth-tested against everything they wrote,

@@ -17,11 +17,11 @@ const RUNG = /-lod(\d+)\.glb$/
 // The townsfolk (tools/characters/characters.json).
 const NPCS = new Set(JSON.parse(fs.readFileSync(new URL('../characters/characters.json', import.meta.url), 'utf8')).characters.map((c) => c.id))
 
-// The far card each model's layer bakes: wildlife.js, striders.js, frogs.js and bone-drakes.js 'heading'; crabs.js and spiders.js a
+// The far card each model's layer bakes: striders.js, frogs.js and bone-drakes.js 'heading'; crabs.js and spiders.js a
 // top-down 'top'; carrots.js and the skull of bones.js 'spun'; deadwood.js's log, bones.js's skeleton and
 // rowboats.js 'axial'; entrances.js 'fixed'. A model a layer starts baking a card for joins this table.
 const CARDS = {
-  'moor-stag': 'heading', 'red-fox': 'heading', 'snow-hare': 'heading', 'frost-strider': 'heading', bogpip: 'heading', 'bone-drake': 'heading',
+  'frost-strider': 'heading', bogpip: 'heading', 'bone-drake': 'heading',
   'shore-crab': 'top', 'birch-spider': 'top',
   carrot: 'spun', 'stump-rotting': 'spun', 'skull-elk': 'spun',
   'log-fallen': 'axial', 'skeleton-deer': 'axial', 'rowboat-viking': 'axial',
@@ -81,10 +81,10 @@ function origFile(root, set, id) {
 }
 
 /**
- * Every model as { id, kind, name, set, plan, glb, rungs, clips, baked, clipsNote, orig, unused, layers, card, batch, thumb, thumbKey, bytes }.
+ * Every model as { id, kind, name, set, plan, glb, rungs, clips, baked, clipsNote, orig, unused, layers, card, marionette, batch, thumb, thumbKey, bytes }.
  * `rungs` are the `<id>-lodN.glb` files beside it as [{ n, glb }]; `baked` is the URL of the `<id>-anim.bin` its clips live in, drawn by its
  * layer's shader (src/model-baked.js), or null; `layers` maps a mesh name to the texture the game draws it with in place of the GLB's stub, null for one coloured by its vertices (the props library);
- * `card` the far card the game bakes of it (CARDS); `clipsNote` CLIPS_UNPLAYED's; `orig` the URL of its generated mesh as picked (origFile).
+ * `card` the far card the game bakes of it (CARDS); `marionette` the bytes of its baked marionette (tools/marionettes/), or null; `clipsNote` CLIPS_UNPLAYED's; `orig` the URL of its generated mesh as picked (origFile).
  * A people mesh has `skins`, the trades it wears (TRADES.wear), and the wreath its looks (tools/props/wreath-skins/looks.json), each `{ name }` in the order of `strip`, the file they are in. The child, `of` the mesh it
  * is drawn on, wears `skin` (its 0-based layer) and is drawn at `scale` [x, y, z], its stature over the mesh's and its squash.
  */
@@ -101,6 +101,7 @@ export function modelIndex(root) {
         .sort((a, b) => a.n - b.n)
       const json = glbJson(path.join(root, dir, f))
       const bin = path.join(root, dir, `${id}-anim.bin`), baked = fs.existsSync(bin)
+      const far = path.join(root, dir, 'marionettes', `${id}.bin`)
       out.push({
         id, set, file: `${dir}/${f}`, glb: `${served}/${f}`, rungs,
         clips: (baked ? bakedClips(bin) : (json.animations ?? []).map((a) => a.name)).sort((x, y) => (y === 'idle') - (x === 'idle')),
@@ -108,7 +109,7 @@ export function modelIndex(root) {
         baked: baked ? `${served}/${id}-anim.bin` : null,
         clipsNote: CLIPS_UNPLAYED[id] ?? null,
         orig: origFile(root, set, id) && `/__models/orig/${set}/${id}.glb`,
-        unused: false, layers: null, card: CARDS[id] ?? null,
+        unused: false, layers: null, card: CARDS[id] ?? null, marionette: fs.existsSync(far) ? fs.statSync(far).size : null,
         images: (json.images ?? []).map((i) => i.uri).filter(Boolean).map((u) => `${dir}/${u}`),
         ...kindOf(id), ...extra(id),
       })
@@ -125,7 +126,7 @@ export function modelIndex(root) {
     out.push({
       id, set: 'preview', file: `${dir}/lod0.glb`, glb: base.glb, rungs, clips: [], plan: null, baked: null, clipsNote: null,
       orig: origFile(root, 'creatures', id) && `/__models/orig/creatures/${id}.glb`,
-      unused: true, layers: null, card: null, images: [], kind: 'creature', name: label,
+      unused: true, layers: null, card: null, marionette: null, images: [], kind: 'creature', name: label,
     })
   }
   scan('public/gen-props', 'gen-props', (id) => ({ kind: GEN_PROP_KIND[id] ?? 'prop', name: titleCase(id) }))
@@ -148,7 +149,7 @@ export function modelIndex(root) {
   for (const m of out) if (m.strip) m.images.push(m.strip)
   const mesh = Object.keys(TRADES.wear).find((id) => TRADES.wear[id].includes(CHILD)), base = out.find((m) => m.id === mesh)
   const k = TRADES.heightM[CHILD] / roster.get(mesh).sizeM, squash = TRADES.squash[CHILD]
-  out.push({ ...base, id: 'villager-child', name: 'Villager child', of: mesh, skins: null, skin: TRADES.wear[mesh].indexOf(CHILD), scale: [k, k * squash, k], orig: null, images: [...base.images] })
+  out.push({ ...base, id: 'villager-child', name: 'Villager child', of: mesh, skins: null, skin: TRADES.wear[mesh].indexOf(CHILD), scale: [k, k * squash, k], orig: null, marionette: null, images: [...base.images] })
 
   const seen = new Set()
   for (const m of out) {

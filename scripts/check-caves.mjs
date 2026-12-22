@@ -25,6 +25,7 @@ import { mouthBankFrom } from '../src/v2/render/entrances.js'
 import { readShippedLadder } from './lib/gen-prop-node.mjs'
 import { planShipped } from './lib/island.mjs'
 import { Fish } from '../src/v2/render/fish.js'
+import { shapes } from './lib/mushroom-shapes.mjs'
 
 const FISH_ASSETS = JSON.parse(readFileSync(new URL('../public/fauna/fish.json', import.meta.url), 'utf8'))
 // Six points spread over a triangle, as weights on its two edges from the first corner.
@@ -592,7 +593,7 @@ for (const sys of SYSTEMS) {
   check(worst < DRAWN_MAX, `${tag}: under ${DRAWN_MAX / 1000}k triangles drawn from any node`, `${(worst / 1000).toFixed(0)}k at node ${at}, ${(tris / 1000).toFixed(0)}k near-LOD in ${chunks.length} chunks, plan ${planMs.toFixed(0)} ms, mesh ${(meshMs / 1000).toFixed(1)} s`)
   {
     // The props as CaveRoom draws them (its constructor throws on a placeProps kind on no ladder): from every node, none past CULL_M and their triangles in budget.
-    const room = new CaveRoom(cave, 0, { uniforms: { uTorch: { value: [] }, uTorchInvReach: { value: [] }, uTorchTint: { value: [] } } }, new THREE.Texture(), new THREE.Texture(), new THREE.DataArrayTexture(), { uZenith: { value: 0 } })
+    const room = new CaveRoom(cave, 0, { uniforms: { uTorch: { value: [] }, uTorchInvReach: { value: [] }, uTorchTint: { value: [] } } }, new THREE.Texture(), new THREE.Texture(), new THREE.DataArrayTexture(), { uZenith: { value: 0 } }, shapes())
     let worstProps = 0, propsAt = -1, far = 0
     for (const n of graph.nodes) {
       const eye = { x: n.x, y: n.y + 1.6, z: n.z }

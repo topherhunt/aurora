@@ -1,7 +1,7 @@
 // models.html: every shipped model (tools/models/index.mjs) four to a row under a filter bar, each as a still the page draws once and the dev
 // server keeps; `#<id>` opens one in 3D with each of its clips side by side, turned, zoomed and panned together (a pool of clips the
 // game picks one of at random is one cell, playing them in turn; `#<id>/<pool>` shows each on its own), and a switch between its LOD
-// tiers, the far card the game bakes of it and the generated mesh it came from; a people mesh with a pick of the trades it wears as skins, and the wreath of its looks. One
+// tiers, its far marionette (v2/render/marionettes.js), the far card the game bakes of it and the generated mesh it came from; a people mesh with a pick of the trades it wears as skins, and the wreath of its looks. One
 // WebGL canvas fixed over the page draws each detail view into its element's rectangle.
 
 import THREE from './three-instance.js'
@@ -15,6 +15,7 @@ import { loadItemSkins } from './v2/items.js'
 import { loadWear } from './v2/render/people.js'
 import { BREATH, BREATH_LIGHT, TONGUES, mouthTrack, tongues } from './v2/render/dragon-fire.js'
 import { flicker } from './v2/render/fire.js'
+import { Marionettes, loadMarionette } from './v2/render/marionettes.js'
 import { TRI_WILDFIRE, TriFlames } from './v2/render/fire-tris.js'
 
 const $ = (s, el = document) => el.querySelector(s)
@@ -343,6 +344,24 @@ async function cardBody(m) {
   }
 }
 
+// --- the far marionette: the game's own pool, holding one body -----------------------------------------------
+
+const REST_S = 1 // a clip that plays once holds its end this long before it goes again
+
+function marionetteBody(file, clip, frame) {
+  const pool = new Marionettes({ max: 1 }), kind = pool.add(file), at = new THREE.Matrix4()
+  pool.finish()
+  return {
+    root: new THREE.Group().add(pool.mesh), frame,
+    tick(t) {
+      pool.begin()
+      pool.put(kind, clip.name, at, clip.loops ? t : t % (clip.seconds + REST_S))
+      pool.end()
+    },
+    dispose() { pool.dispose() },
+  }
+}
+
 // --- stills -------------------------------------------------------------------------
 
 const THUMB_PX = 512
@@ -488,7 +507,7 @@ applyFilters()
 
 // --- the detail view ----------------------------------------------------------------
 
-const modeLabel = (k) => (k === 'card' ? 'far card' : k === 'orig' ? 'original' : k === 'bb' ? 'billboard' : k)
+const modeLabel = (k) => (k === 'marionette' ? 'far marionette' : k === 'card' ? 'far card' : k === 'orig' ? 'original' : k === 'bb' ? 'billboard' : k)
 let mode = 'LOD0'
 
 const detailOrbit = orbitOf('three')
@@ -548,7 +567,7 @@ async function openDetail(id, pool, sameModel = false) {
 
   const tiers = await tiersOf(m)
   if (token !== openToken) return
-  const keys = [...tiers.map((t) => t.key), ...(m.card && !pool ? ['card'] : []), ...(m.orig && !pool ? ['orig'] : [])]
+  const keys = [...tiers.map((t) => t.key), ...(m.marionette && !pool ? ['marionette'] : []), ...(m.card && !pool ? ['card'] : []), ...(m.orig && !pool ? ['orig'] : [])]
   if (!keys.includes(mode)) mode = 'LOD0'
   for (const k of keys) {
     const b = h('button', `qa-lod qa-lod-${k}${k === mode ? ' on' : ''}`, modeLabel(k))
@@ -614,6 +633,11 @@ async function openDetail(id, pool, sameModel = false) {
     box.classList.add('one')
     stats.textContent = body.stats
     show(body, modeLabel(mode))
+  } else if (mode === 'marionette') {
+    const [file, gltf] = await Promise.all([loadMarionette(m.id), loadGlb(m.glb, m.layers)])
+    if (token !== openToken) return
+    stats.textContent = `far marionette: ${file.head.rows * 2} triangles, ${file.head.pictures} pictures of 32×32, ${kb(m.marionette)}. Every creature's marionette shares one draw; zoom out to see it as the game shows it.`
+    for (const clip of file.head.clips) show(marionetteBody(file, clip, tierFrame(gltf, 'LOD0')), clip.name).cell.dataset.clip = clip.name
   } else {
     const t = tiers.find((x) => x.key === mode)
     const gltf = await loadGlb(t.url, m.layers)

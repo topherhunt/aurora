@@ -13,7 +13,7 @@ const tex = buildTextureArray(); await loadImageLayers(tex); tex.needsUpdate = t
 TREE_BANK_SPECIES.pine.planted = true
 // The game's solid tree program (trees.js): no alpha test, no dissolve, no wind.
 const cardLayers = treeImpostorLayers()
-const options = { billboardLayers: cardLayers, billboardFacade: true, billboardMirror: true, billboardTilt: { amount: CARD_TILT, layers: [Math.min(...cardLayers), Math.max(...cardLayers)] }, layerShift: true, vertexColors: true, billboardFacing: cardFacing, meshGain: treeMeshGain }
+const options = { billboardLayers: cardLayers, billboardFacade: true, billboardMirror: true, billboardTilt: { amount: CARD_TILT, layers: [Math.min(...cardLayers), Math.max(...cardLayers)] }, layerShift: true, vertexColors: true, billboardFacing: cardFacing, meshGain: treeMeshGain, limbTurn: true }
 const material = createPropMaterial(tex, options)
 material.alphaTest = 0; material.userData.noDiscard = true
 // The far card's: the same, cut out of its picture.

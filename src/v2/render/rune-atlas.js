@@ -1,4 +1,4 @@
-// The ward runes' ten silhouettes (design/46-castle-wards.md), cut from the far cards the world already bakes, and from a photograph of the dragon, which has no card: white where a picture is
+// The ward runes' ten silhouettes (design/46-castle-wards.md), cut from the far cards the world already bakes, and from photographs of the dragon, the stag, the fox and the hare, which have no card: white where a picture is
 // opaque, clear elsewhere. A consumer tints them -- the runebook pages draw them black, the rune panel white.
 import THREE from '../../three-instance.js'
 import { LAYER, TEX_SIZE } from '../../textures.js'
@@ -12,13 +12,16 @@ const SOLID = 128
 /** The texels (top row first, `size` square) of picture `i` of the litter pool, or null before it has one. */
 const pooled = (name, cards, i) => (i >= 0 ? { name, size: TEX_SIZE, px: cards.pixels(i) } : null)
 
-/** The ten sources in RUNES order -- `{ name, size, px }`, or null for a card not baked yet -- off the room's layers; throws naming any not in this room. */
+/** A layer's own photograph (critters.js critterTexels), or null before it is taken. */
+const photographed = (name, px) => (px === null ? null : { name, size: TEX_SIZE, px })
+
+/** The ten sources in RUNES order -- `{ name, size, px }`, or null for a picture not taken yet -- off the room's layers; throws naming any not in this room. */
 function sources({ litterCards, propTextures, frogs, crabs, wildlife, wildStriders, dragons, castles }) {
   const need = (layer, name) => { if (layer === null) throw new Error(`rune atlas: ${name} is not in this room`); return layer }
   const wild = (key) => {
     const sp = need(wildlife, key).species.find((s) => s.key === key)
     if (sp === undefined) throw new Error(`rune atlas: no ${key} in this room's wildlife`)
-    return pooled(key, litterCards, sp.picture)
+    return photographed(key, sp.runePicture)
   }
   const layer = (name, l) => ({ name, size: TEX_SIZE, px: propTextures.image.data.subarray(l * TEX_SIZE * TEX_SIZE * 4, (l + 1) * TEX_SIZE * TEX_SIZE * 4) })
   const frog = () => {
@@ -32,7 +35,7 @@ function sources({ litterCards, propTextures, frogs, crabs, wildlife, wildStride
     rabbit: () => wild('hare'),
     deer: () => wild('stag'),
     fox: () => wild('fox'),
-    dragon: () => { const { runePicture } = need(dragons, 'dragons'); return runePicture === null ? null : { name: 'dragon', size: TEX_SIZE, px: runePicture } },
+    dragon: () => photographed('dragon', need(dragons, 'dragons').runePicture),
     pine: () => layer('pine', LAYER.IMPOSTOR_RAGGED_PINE),
     rock: () => layer('rock', ROCK_IMPOSTOR_LAYERS.boulder),
     castle: () => pooled('castle', litterCards, need(castles, 'castles').cardPicture),
@@ -40,7 +43,7 @@ function sources({ litterCards, propTextures, frogs, crabs, wildlife, wildStride
   return RUNES.map((r) => byRune[r]())
 }
 
-/** One white-on-clear strip of RUNE_CELL cells, one per RUNES entry, each source cropped to its opaque bounds and fitted to its cell; null while any card is unbaked or blank. */
+/** One white-on-clear strip of RUNE_CELL cells, one per RUNES entry, each source cropped to its opaque bounds and fitted to its cell; null while any picture is untaken or blank. */
 export function buildRuneAtlas(world) {
   const cards = sources(world)
   if (cards.includes(null)) return null

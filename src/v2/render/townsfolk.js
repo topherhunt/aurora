@@ -105,8 +105,9 @@ export const TOWNSFOLK = {
   pace: [0.85, 1.15],
   // Metres past a town's radius it comes alive at, and is let go past.
   live: [250, 330],
-  // Ticks of replay a frame, shared by the towns still catching up; a full chapter is 12000.
+  // Ticks of replay a frame, shared by the towns still catching up: `far` while she is `near` metres or more outside all of theirs; a full chapter is 12000.
   replay: 400,
+  far: { replay: 100, near: 100 },
   // The walk round the clearing, inside its edge, that the paths and roads join.
   ring: { r: 4, nodes: 10 },
   lane: 0.2,
@@ -1365,6 +1366,8 @@ export class Townsfolk {
     this.parts = { people: true, striders: true, fires: true }
     // Town index -> { life, hearth, forge } for each town alive.
     this.alive = new Map()
+    // The one town now waking (_waking), or null.
+    this.waking = null
     // The travellers on the roads near her, `${journey}:${member}` -> { j, k, c, m } (a person, and its mount if it rides).
     this.road = new Map()
     this.roadAt = -Infinity
@@ -1456,13 +1459,16 @@ export class Townsfolk {
     return Object.assign(c, { graph, pose: { x: 0, y: 0, z: 0, heading: 0, k: c.k, speed: 0, clip: 'idle', hop: 0, held: -1 }, lod: LOD_TIERS, puppet: null, greet: null, hand: null, storm: null, wire: null, told: null, tellAt: 0, lag: false, flee: null, scream: 0, saddle: null, cool: 0, gcue: 0, shove: { x: 0, z: 0 }, side: 1, stuck: 0, coast: -1, coasting: false, gliding: false, sim: null, fedKey: null, grow: 1, red: false })
   }
 
-  _wake(i) {
+  /** Town `i` woken a stage at a time, a yield between each, and alive after the last. */
+  *_waking(i) {
     const town = this.towns[i]
     const s = this.hearthScale
     const hearth = new Hearth(this.scene, this.hearthOpts.field, { ...this.hearthOpts, at: town, seed: hash32(this.seed, i, 0x4ea7), scale: s })
     const seats = hearth.stools.map((st) => ({ x: hearth.x + st.x * s, z: hearth.z + st.z * s, top: hearth.y + st.top * s, r: st.r * s, lookX: hearth.x, lookZ: hearth.z }))
+    yield
     const J = this.striders ? { journeys: this.journeys, strider: this.striders.sim } : {}
     const life = new TownLife(town, { index: i, seed: this.seed, bodies: this.bodies, seats, heightAt: (x, z, y) => this.walk.heightAt(x, z, y), hourAt: this.hourAt, ...J })
+    yield
     for (const c of life.all) {
       this._entity(c, life.graph)
       c.missing = this.missing.has(`${i}:${c.id}`)
@@ -1527,12 +1533,15 @@ export class Townsfolk {
     this.dread = dread
     this.torches = torches
     const [wake, sleep] = TOWNSFOLK.live
+    let behind = Infinity
+    if (this.waking !== null && this.waking.next().done) this.waking = null
     this.towns.forEach((town, i) => {
-      const d = Math.hypot(town.x - head.x, town.z - head.z) - town.radius
-      if (!this.alive.has(i) && d < wake) this._wake(i)
-      else if (this.alive.has(i) && d > sleep) this._sleep(i)
+      const d = Math.hypot(town.x - head.x, town.z - head.z) - town.radius, alive = this.alive.get(i)
+      if (!alive) { if (d < wake && this.waking === null) this.waking = this._waking(i) }
+      else if (d > sleep) this._sleep(i)
+      else if (!alive.life.caught) behind = Math.min(behind, d)
     })
-    this.settle(seconds)
+    this.settle(seconds, behind < TOWNSFOLK.far.near ? TOWNSFOLK.replay : TOWNSFOLK.far.replay)
     const parts = this.parts
     const drawn = [], mounts = []
     for (const { life, hearth, forge } of this.alive.values()) {
@@ -1611,10 +1620,9 @@ export class Townsfolk {
     })
   }
 
-  /** Each alive town stepped to the clock, those catching up sharing the replay budget; nothing drawn. */
-  settle(seconds) {
+  /** Each alive town stepped to the clock, those catching up sharing a replay of `budget` ticks; nothing drawn. */
+  settle(seconds, budget = TOWNSFOLK.replay) {
     if (!this.loaded) return
-    let budget = TOWNSFOLK.replay
     for (const { life } of this.alive.values()) {
       if (life.caught) life.advance(seconds)
       else budget -= life.advance(seconds, budget)
@@ -2789,6 +2797,7 @@ export class Townsfolk {
   }
 
   dispose() {
+    if (this.waking !== null) for (const _ of this.waking);
     for (const i of [...this.alive.keys()]) this._sleep(i)
     for (const key of [...this.road.keys()]) this._drop(key, this.road.get(key))
     this.batch.removeFromParent()

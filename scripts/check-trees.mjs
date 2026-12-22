@@ -1981,16 +1981,14 @@ console.log('\n-- the crown you stand in --')
   const settle = PROP_FADE_SECONDS + VEIL_SECONDS + 0.2
   stand(0, EYE, 0, settle)
 
-  // Every tree near the head, against the cone written out here from the tree's published numbers: `gap` is metres outside it.
+  // Every tree near the head, against the cone written out here from the tree's published numbers: `gap` is metres outside it, below 0 inside.
   const crownGap = (i, x, y, z) => {
     const v = wood.variantAt[i]
     const u = bank.tiers[0].geometries[v].userData.tree
     const tall = wood.instScale[i] * wood.instStretch[i]
     const base = wood.instY[i] + u.firstBranchHeight * tall
     const top = wood.instY[i] + u.height * tall
-    if (y < base) return base - y
-    if (y > top) return y - top
-    return Math.hypot(wood.instX[i] - x, wood.instZ[i] - z) - wood.unitCrownRadius[v] * wood.instScale[i] * (top - y) / (top - base)
+    return Math.max(base - y, y - top, Math.hypot(wood.instX[i] - x, wood.instZ[i] - z) - wood.unitCrownRadius[v] * wood.instScale[i] * Math.min(1, Math.max(0, (top - y) / (top - base))))
   }
   const ids = []
   for (const tile of wood.tiles.values()) for (let k = 0; k < tile.n; k++) ids.push(tile.ids[k])
@@ -2016,11 +2014,47 @@ console.log('\n-- the crown you stand in --')
     `and holds at ${VEIL_SHARE * 100}% of its pixels, drawn by its tier's twin, since the solid program cannot reject one`,
     `slot ${arena.fade[tree]}`)
   const near = ids.filter((i) => wood.tierAt[i] >= 0 && wood.tierAt[i] <= 2 && !wood.rim.isHidden(i))
-  const missedIn = near.filter((i) => crownGap(i, inX, inY, inZ) < 0 && arena.fade[i] !== VEIL_SHARE)
-  const strayOut = near.filter((i) => crownGap(i, inX, inY, inZ) > TREE_TUNING.VEIL_LEAVE && !whole(i))
+  const missedIn = near.filter((i) => crownGap(i, inX, inY, inZ) < -TREE_TUNING.VEIL_DEPTH && arena.fade[i] !== VEIL_SHARE)
+  const strayOut = near.filter((i) => crownGap(i, inX, inY, inZ) > -TREE_TUNING.VEIL_LEAVE && !whole(i))
   check(missedIn.length === 0 && strayOut.length === 0,
-    'every tree whose crown holds her head is see-through and every other is whole',
+    'every tree whose crown her head is 50 cm inside is see-through and every one it is barely in or out of is whole',
     `${wood.veiled.size} see-through of ${near.length} near trees, ${missedIn.length} missed, ${strayOut.length} strays`)
+
+  // Coming in from the side at that height: whole 40 cm into the cone, thinned 60 cm in.
+  {
+    const skin = wood.unitCrownRadius[wood.variantAt[tree]] * wood.instScale[tree] * 0.75, share = []
+    stand(wood.instX[tree] + skin + 1, inY, inZ, settle)
+    for (const deep of [0.4, 0.6]) { stand(wood.instX[tree] + skin - deep, inY, inZ, settle); share.push(arena.fade[tree]) }
+    check(TREE_TUNING.VEIL_DEPTH === 0.5 && share[0] === 1 && share[1] === VEIL_SHARE, 'a crown stays whole until her head is 50 cm inside it', share.join(' then '))
+    stand(inX, inY, inZ, settle)
+  }
+
+  // The taller a tree, the likelier a Scots pine, and half of them all are.
+  {
+    const big = ids.map((i) => [wood.instScale[i] * wood.instStretch[i], wood.variantName[wood.variantAt[i]] === 'scots-pine']).sort((a, b) => a[0] - b[0])
+    const share = (list) => list.filter((t) => t[1]).length / list.length, fifth = Math.floor(big.length / 5)
+    const all = share(big), low = share(big.slice(0, fifth)), high = share(big.slice(-fifth))
+    check(Math.abs(all - 0.5) < 0.04 && low > 0.15 && low < 0.4 && high > 0.6 && high < 0.9, 'half the wood is Scots pine, a taller tree likelier one, and both kinds stand at every size', `${(all * 100).toFixed(0)}% of ${big.length}; shortest fifth ${(low * 100).toFixed(0)}%, tallest ${(high * 100).toFixed(0)}%`)
+    let kept = 0, off = 0
+    for (const tile of [...wood.tiles.values()].slice(0, 40)) {
+      const pure = new Map(); wood._walkPure(tile.tx, tile.tz, (x, z, v) => pure.set(`${Math.fround(x)},${Math.fround(z)}`, v))
+      for (let k = 0; k < tile.n; k++) { const i = tile.ids[k], v = pure.get(`${wood.instX[i]},${wood.instZ[i]}`); if (v === undefined) continue; kept++; if (v !== wood.variantAt[i]) off++ }
+    }
+    check(kept > 100 && off === 0, 'and the pure walk names the same species the pool grew', `${kept} trees, ${off} off`)
+    let stands = 0, worst = 0
+    for (const tile of [...wood.tiles.values()].slice(0, 40)) {
+      const b = wood.pureStandsInto(tile.tx, tile.tz, []), at = new Map()
+      for (let o = 0; o < b.length; o += TRUNK_STRIDE) at.set(`${b[o]},${b[o + 2]}`, b.slice(o, o + TRUNK_STRIDE))
+      for (let k = 0; k < tile.n; k++) {
+        const i = tile.ids[k], p = at.get(`${wood.instX[i]},${wood.instZ[i]}`)
+        if (p === undefined) continue
+        stands++
+        const grown = [wood.instX[i], wood.instY[i], wood.instZ[i], wood.unitTrunkRadius[wood.variantAt[i]] * wood.instScale[i], wood.instScale[i], wood.instYaw[i], wood.variantAt[i], wood.instStretch[i]]
+        worst = Math.max(worst, ...grown.map((v, n) => Math.abs(v - p[n])))
+      }
+    }
+    check(stands > 100 && worst < 1e-3, 'and pureStandsInto stands, turns and sinks each as the pool did', `${stands} trees, worst off by ${worst.toExponential(1)}`)
+  }
 
   // Beside the trunk, under the lowest bough.
   stand(inX, underY, inZ, settle)
@@ -2045,7 +2079,7 @@ console.log('\n-- the crown you stand in --')
   const heldBefore = [...wood.veiled.keys()]
   wood.place(far, far)
   wood.update(far, EYE, far)
-  check(heldBefore.length > 0 && heldBefore.every((i) => !wood.veiled.has(i) || crownGap(i, far, EYE, far) < TREE_TUNING.VEIL_ENTER)
+  check(heldBefore.length > 0 && heldBefore.every((i) => !wood.veiled.has(i) || crownGap(i, far, EYE, far) < -TREE_TUNING.VEIL_LEAVE)
     && [...wood.tiles.values()].every((t) => t.ids.slice(0, t.n).every((i) => arena.fade[i] <= 0 || arena.fade[i] === 1 || wood.veiled.has(i))),
     'jumping away lets go of every tree she was in, so no reused id starts out see-through',
     `${heldBefore.length} held before`)
@@ -2785,7 +2819,7 @@ console.log('\n-- small trees and cut trees --')
   const none = world(); none.place(0, 0)
   SMALL.odds = was
   let changed = 0, nearSmall = 0, total = 0
-  const sig = (t, i) => `${t.instX[i]},${t.instZ[i]},${t.variantAt[i]},${t.instYaw[i]}`
+  const sig = (t, i) => `${t.instX[i]},${t.instZ[i]},${t.instYaw[i]}`
   for (const tile of none.tiles.values()) {
     const other = many.tiles.get(tileKey(tile.tx, tile.tz))
     const seen = new Map()
@@ -2796,9 +2830,10 @@ console.log('\n-- small trees and cut trees --')
       const b = seen.get(sig(none, a))
       if (b === undefined) { changed++; continue }
       if (many.instScale[b] !== none.instScale[a] || many.instStretch[b] !== none.instStretch[a] || many.instSink[b] !== none.instSink[a]) nearSmall++
+      else if (many.variantAt[b] !== none.variantAt[a]) changed++
     }
   }
-  check(changed === 0 && nearSmall > 0 && nearSmall < total * 0.1, 'no other tree moves: switching the small trees off changes only their own size', `${changed} gone of ${total}, ${nearSmall} resized`)
+  check(changed === 0 && nearSmall > 0 && nearSmall < total * 0.1, 'no other tree moves: switching the small trees off changes only their own size and species', `${changed} gone or changed of ${total}, ${nearSmall} resized`)
   many.dispose(); none.dispose()
 
   // The nearest standing small tree is the same whatever is loaded.
