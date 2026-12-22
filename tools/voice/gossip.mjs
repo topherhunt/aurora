@@ -9,13 +9,14 @@ import { readFileSync, writeFileSync, mkdirSync, existsSync, statSync, rmSync } 
 import { broken, wordsOf, PIECES, REUSED, WHOLE, HAPPENED, FELT } from '../../src/v2/dialogue/book/gossip.js'
 import { trim } from '../../src/v2/audio/stitch.js'
 import { speak, key } from './eleven-v4.mjs'
+import { WARM, KBPS, toMp3 } from './speech-mp3.mjs'
 
 const WORK = new URL('./work/', import.meta.url)
 const OUT = new URL('../../public/sounds/voice/', import.meta.url)
 const VOICES = { man: 'george', woman: 'alice' }
 // No "..." in a sentence to be cut: the voice drags every word around one, and the joins then sound slow.
 const NOTE = '[Scottish accent] [gossiping with a neighbour]'
-const RATE = 44100, KBPS = 48, AT_ONCE = 4
+const RATE = 44100, AT_ONCE = 4
 const PCM = new URL('gossip.f32', WORK).pathname
 
 // A piece is cut from the first sentence it stands in. Every opener is said before "helped": an 'h' leaves the word before it clean, where "the fisher gave" would leave a 'g' on the fisher. "A gem" and its like follow a hard 't', so the "a" has an edge to cut at.
@@ -104,9 +105,10 @@ for (const [pack, voice] of Object.entries(VOICES)) {
   let off = 0
   for (const k of Object.keys(PIECES)) {
     const samples = REUSED[k] ? trim(load(new URL(`tts/${voice}/${REUSED[k][1]}.mp3`, WORK).pathname), RATE) : cut.get(cuts[k][0])[k]
+    // WARM goes on after the cuts: on the whole recording it would move them.
     // Through a file: down a pipe, Node now and then never sends ffmpeg the end of its input, and both wait for ever.
     writeFileSync(PCM, Buffer.from(samples.buffer))
-    const mp3 = execFileSync('ffmpeg', ['-v', 'error', '-f', 'f32le', '-ar', String(RATE), '-ac', '1', '-i', PCM, '-c:a', 'libmp3lame', '-b:a', `${KBPS}k`, '-id3v2_version', '0', '-write_id3v1', '0', '-f', 'mp3', '-'], { maxBuffer: 1 << 26 })
+    const mp3 = execFileSync('ffmpeg', ['-v', 'error', '-f', 'f32le', '-ar', String(RATE), '-ac', '1', '-i', PCM, '-af', WARM, ...toMp3(KBPS)], { maxBuffer: 1 << 26 })
     lines[k] = [off, mp3.length, Math.round(samples.length / RATE * 1000) / 1000]
     bytes.push(mp3)
     off += mp3.length
