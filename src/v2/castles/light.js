@@ -68,50 +68,59 @@ export function castleWindows(lay) {
   return out
 }
 
-/** The rooms' light: `at(p, n)` [fill, torch, window] at raw interior point p on a face of unit normal n (null: lit from all round),
- * `body(p)` the same for a body at p, not remembered, and `split(p, n)` the cell a face centred there is cut into to carry it: 0 for a face no room sees, or one under a ceiling. */
-export function interiorLight(lay) {
-  const { chambers } = roomPlan(lay), wins = castleWindows(lay), T = BAKE.torch, Wn = BAKE.win
+const T = BAKE.torch, Wn = BAKE.win
+const inRect = (r, x, z, m) => x > r[0] - m && x < r[2] + m && z > r[1] - m && z < r[3] + m
+const find = (room, x, y, z, m) => room.find((q) => q.c.k === Math.floor(y / SH) && inRect(q.c.rect, x, z, m))
+const ao = (q, p, n) => {
+  const [x0, z0, x1, z1] = q.c.rect, yF = q.c.k * SH, yC = yF + SH - 0.3
+  const term = (d, sx, sy, sz) => (n && n[0] * sx + n[1] * sy + n[2] * sz < -0.5 ? 1 : 1 - BAKE.ao * Math.exp(-Math.max(0, d) / BAKE.aoReach))
+  let f = term(p[1] - yF, 0, -1, 0) * term(yC - p[1], 0, 1, 0)
+  if (q.c.round) {
+    const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, dx = p[0] - cx, dz = p[2] - cz, r = Math.hypot(dx, dz) || 1
+    f *= term((x1 - x0) / 2 - r, dx / r, 0, dz / r)
+  } else f *= term(p[0] - x0, -1, 0, 0) * term(x1 - p[0], 1, 0, 0) * term(p[2] - z0, 0, 0, -1) * term(z1 - p[2], 0, 0, 1)
+  return f
+}
+const torchSum = (q, p, n) => {
+  let sum = 0
+  for (const [lx, ly, lz, pw] of q.lights) {
+    const dx = lx - p[0], dy = ly - p[1], dz = lz - p[2], d = Math.max(0.05, Math.hypot(dx, dy, dz))
+    const ndl = n ? Math.max(0, (n[0] * dx + n[1] * dy + n[2] * dz) / d) : 0.6
+    sum += pw * (T.wrap + (1 - T.wrap) * ndl) / (1 + (d / T.reach) ** 2)
+  }
+  return sum
+}
+const winSum = (q, p, n) => {
+  let sum = 0
+  for (const w of q.wins) {
+    const cx = w.x, cy = w.y + w.h / 2, cz = w.z, dx = p[0] - cx, dy = p[1] - cy, dz = p[2] - cz, d = Math.max(0.05, Math.hypot(dx, dy, dz))
+    const lobe = Math.max(0, -(dx * w.nx + dz * w.nz) / d), lam = n ? Math.max(0, -(n[0] * dx + n[1] * dy + n[2] * dz) / d) : 0.6
+    sum += Wn.spill * w.w * w.h * lobe * lam / (1 + (d / Wn.reach) ** 2)
+  }
+  return sum
+}
+const bleedSum = (bleeds, i, p, n) => {
+  let t = 0, w = 0
+  for (const [lx, ly, lz, bt, bw] of bleeds[i]) {
+    const dx = lx - p[0], dy = ly - p[1], dz = lz - p[2], d = Math.max(0.05, Math.hypot(dx, dy, dz))
+    const f = (0.3 + 0.7 * (n ? Math.max(0, (n[0] * dx + n[1] * dy + n[2] * dz) / d) : 0.6)) / (1 + (d / T.reach) ** 2)
+    t += bt * f; w += bw * f
+  }
+  return [t, w]
+}
+
+/** What lights each chamber of `lay`, as plain data: `{ room, bleeds }`, its flames and windows, and what its doorways pass on. */
+export function roomLights(lay) {
+  const { chambers } = roomPlan(lay), wins = castleWindows(lay)
   const flames = propFlames(roomProps(lay))
   const room = chambers.map((c, i) => ({ c, i, lights: [], wins: wins.filter((w) => w.ci === i), share: 0 }))
-  const inRect = (r, x, z, m) => x > r[0] - m && x < r[2] + m && z > r[1] - m && z < r[3] + m
-  const find = (x, y, z, m) => room.find((q) => q.c.k === Math.floor(y / SH) && inRect(q.c.rect, x, z, m))
   for (let i = 0; i < flames.length; i += 5) {
-    const q = find(flames[i], flames[i + 1], flames[i + 2], 0.5)
+    const q = find(room, flames[i], flames[i + 1], flames[i + 2], 0.5)
     if (q) q.lights.push([flames[i], flames[i + 1], flames[i + 2], T.power * Math.min(2, Math.max(0.25, flames[i + 3] / 0.3))])
   }
   for (const q of room) {
     const [x0, z0, x1, z1] = q.c.rect
     q.share = Wn.share * q.wins.reduce((a, w) => a + w.w * w.h, 0) / Math.sqrt((x1 - x0) * (z1 - z0))
-  }
-
-  const ao = (q, p, n) => {
-    const [x0, z0, x1, z1] = q.c.rect, yF = q.c.k * SH, yC = yF + SH - 0.3
-    const term = (d, sx, sy, sz) => (n && n[0] * sx + n[1] * sy + n[2] * sz < -0.5 ? 1 : 1 - BAKE.ao * Math.exp(-Math.max(0, d) / BAKE.aoReach))
-    let f = term(p[1] - yF, 0, -1, 0) * term(yC - p[1], 0, 1, 0)
-    if (q.c.round) {
-      const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, dx = p[0] - cx, dz = p[2] - cz, r = Math.hypot(dx, dz) || 1
-      f *= term((x1 - x0) / 2 - r, dx / r, 0, dz / r)
-    } else f *= term(p[0] - x0, -1, 0, 0) * term(x1 - p[0], 1, 0, 0) * term(p[2] - z0, 0, 0, -1) * term(z1 - p[2], 0, 0, 1)
-    return f
-  }
-  const torchSum = (q, p, n) => {
-    let sum = 0
-    for (const [lx, ly, lz, pw] of q.lights) {
-      const dx = lx - p[0], dy = ly - p[1], dz = lz - p[2], d = Math.max(0.05, Math.hypot(dx, dy, dz))
-      const ndl = n ? Math.max(0, (n[0] * dx + n[1] * dy + n[2] * dz) / d) : 0.6
-      sum += pw * (T.wrap + (1 - T.wrap) * ndl) / (1 + (d / T.reach) ** 2)
-    }
-    return sum
-  }
-  const winSum = (q, p, n) => {
-    let sum = 0
-    for (const w of q.wins) {
-      const cx = w.x, cy = w.y + w.h / 2, cz = w.z, dx = p[0] - cx, dy = p[1] - cy, dz = p[2] - cz, d = Math.max(0.05, Math.hypot(dx, dy, dz))
-      const lobe = Math.max(0, -(dx * w.nx + dz * w.nz) / d), lam = n ? Math.max(0, -(n[0] * dx + n[1] * dy + n[2] * dz) / d) : 0.6
-      sum += Wn.spill * w.w * w.h * lobe * lam / (1 + (d / Wn.reach) ** 2)
-    }
-    return sum
   }
   // Each doorway two chambers share passes on what reaches it from either side, a light on the other.
   const bleeds = room.map(() => [])
@@ -122,19 +131,15 @@ export function interiorLight(lay) {
       bleeds[i].push([...at, BAKE.bleed * torchSum(b, at, null), BAKE.bleed * (winSum(b, at, null) + b.share)])
     }
   }))
-  const bleedSum = (i, p, n) => {
-    let t = 0, w = 0
-    for (const [lx, ly, lz, bt, bw] of bleeds[i]) {
-      const dx = lx - p[0], dy = ly - p[1], dz = lz - p[2], d = Math.max(0.05, Math.hypot(dx, dy, dz))
-      const f = (0.3 + 0.7 * (n ? Math.max(0, (n[0] * dx + n[1] * dy + n[2] * dz) / d) : 0.6)) / (1 + (d / T.reach) ** 2)
-      t += bt * f; w += bw * f
-    }
-    return [t, w]
-  }
+  return { room, bleeds }
+}
 
+/** The rooms' light from their roomLights: `at(p, n)` [fill, torch, window] at raw interior point p on a face of unit normal n (null: lit from all round),
+ * `body(p)` the same for a body at p, not remembered, and `split(p, n)` the cell a face centred there is cut into to carry it: 0 for a face no room sees, or one under a ceiling. */
+export function interiorLight({ room, bleeds }) {
   const near = (p, n) => {
     const x = p[0] + (n ? n[0] * 0.15 : 0), y = p[1] + (n ? n[1] * 0.15 : 0.05), z = p[2] + (n ? n[2] * 0.15 : 0)
-    return find(x, y, z, 0.05)
+    return find(room, x, y, z, 0.05)
   }
   // Grid vertices recur in up to six faces: memoized by centimetre and normal.
   const memo = new Map()
@@ -159,7 +164,7 @@ export function interiorLight(lay) {
       if (!list) return [BAKE.fill * 0.5, 0, 0]
       q = list.reduce((a, b) => (dist(b.c.rect) < dist(a.c.rect) ? b : a))
     }
-    const occ = ao(q, p, n), [bt, bw] = bleedSum(q.i, p, n), shade = n ? faceShade(n) : 1
+    const occ = ao(q, p, n), [bt, bw] = bleedSum(bleeds, q.i, p, n), shade = n ? faceShade(n) : 1
     const t = torchSum(q, p, n) + bt
     return [BAKE.fill * occ * shade, T.cap * (1 - Math.exp(-t / T.cap)), Math.min(1, winSum(q, p, n) + bw + q.share * occ)]
   }

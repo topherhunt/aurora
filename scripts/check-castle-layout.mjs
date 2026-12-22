@@ -13,18 +13,21 @@
 // a prop or the way up keeps her from.
 // What this can NOT check: whether the castle reads as a castle, or the maze is fun. That needs eyes, in gen-castle.html.
 
-import { readFileSync } from 'node:fs'
-import { castleLayout, CASTLE, LADDER } from '../src/v2/castles/layout.js'
+import { readdirSync, readFileSync } from 'node:fs'
+import { castlePlan, openPlan } from '../src/v2/castles/plan.js'
+import { castleSpot, ghostSpot } from '../src/v2/hideout-spot.js'
+import { castleLayout, CASTLE, LADDER, packLayout } from '../src/v2/castles/layout.js'
 import { WARDS, wardSearch } from '../src/v2/castles/wards.js'
 import { DOOR_SLOT, exteriorGeometry, GATE_SLOT, interiorGeometries, interiorWarp, LEAD_SLOT, rayHit, STONE_SLOT, warpedProp, warpOf, WOOD_SLOT } from '../src/v2/castles/shell.js'
-import { castleWindows } from '../src/v2/castles/light.js'
+import { castleWindows, roomLights } from '../src/v2/castles/light.js'
 import { SEG, SHAFT, SPIRAL, shaftsOf } from '../src/v2/castles/spiral.js'
-import { castleSolids, exteriorSpans, interiorSpans, spiralTreadAt, SPANS, SPAN_CAP } from '../src/v2/castles/solids.js'
+import { rampAt, castleSolids, exteriorSpans, interiorSpans, spiralTreadAt, SPANS, SPAN_CAP } from '../src/v2/castles/solids.js'
 import { dungeonPlan } from '../src/v2/castles/dungeon.js'
-import { dungeonGeometry } from '../src/v2/castles/dungeon-mesh.js'
+import { dungeonGeometry, dungeonLights } from '../src/v2/castles/dungeon-mesh.js'
 import { courtProps, dungeonProps, roofFrame, roofProps, roomPlan, roomProps } from '../src/v2/castles/furnish.js'
 import { courtGlow, GLOW } from '../src/v2/castles/glow.js'
-import { FOLK_SAYS, folkMoment, insideCast, maidSays, outsideCast } from '../src/v2/render/castle-folk.js'
+import { FOLK_SAYS, folkMoment, maidSays } from '../src/v2/render/castle-folk.js'
+import { atRampFoot, insideCast, outsideCast } from '../src/v2/castles/cast.js'
 import { fits } from '../src/v2/talk/caption.js'
 
 let failures = 0
@@ -435,7 +438,7 @@ check(ladderPenned.length === 0, 'ahead of every ladder there is room to walk pa
 const torchBad = [], glowBad = []
 for (const l of good) {
   const props = courtProps(l), posts = props.filter((o) => o.kind === 'torch'), well = props.find((o) => o.kind === 'well')
-  const gate = outsideCast(l, null, null).filter((o) => o.who === 'gate')
+  const gate = outsideCast(l).filter((o) => o.who === 'gate')
   if (posts.length < 2 || posts.length > 3 || posts.some((t, i) => posts.some((u, j) => j > i && Math.hypot(t.x - u.x, t.z - u.z) < 3)
     || (well !== undefined && Math.hypot(t.x - well.x, t.z - well.z) < 2.6) || gate.some((g) => Math.hypot(t.x - g.x, t.z - g.z) < 1))) torchBad.push(`${l.seed}:${posts.length}`)
 }
@@ -536,11 +539,21 @@ check(dungeonOpen.length === 0, 'a dungeon\'s chest is out of reach while its do
 check(dungeonShut.length === 0 && dungeonShare > 0.85, 'unlocked, she walks from the stair foot to its chest and most of the maze', `worst ${(dungeonShare * 100).toFixed(0)}% walked ${dungeonShut.slice(0, 5).join(' ')}`)
 check(dungeonTri < 25000, 'a dungeon stays under 25k triangles', `worst ${dungeonTri}`)
 
+// The gate guards on level ground and on a hill falling away from the gate: beside the ramp, clear of it and of the masonry, at its foot.
+const gateBad = []
+for (const l of good) for (const [name, fall] of [['level', 0], ['hill', 0.3]]) {
+  const ex = castleSolids(l).ex, r = ex.ramps[0], ground = (x, z) => -CASTLE.raise - fall * Math.max(0, (r.axis === 'x' ? x - r.x : z - r.z) * r.side - 2)
+  const pair = outsideCast(l).filter((o) => o.who === 'gate').map((q) => atRampFoot(q, ground)), t = (q) => (r.axis === 'x' ? q.x - r.x : q.z - r.z) * r.side
+  const across = pair.map((q) => (r.axis === 'x' ? q.z - r.z : q.x - r.x)), over = rampAt(r, t(pair[0])).top - ground(pair[0].x, pair[0].z)
+  if (pair.length !== 2 || across[0] * across[1] >= 0 || over > 0.05 || over < -0.3 || pair.some((q) => q.y !== ground(q.x, q.z) || exteriorSpans(ex, q.x, q.z) !== 0)) gateBad.push(`${l.seed} ${name}: ${over.toFixed(2)} m, ${pair.map((q) => exteriorSpans(ex, q.x, q.z))}`)
+}
+check(gateBad.length === 0, "two guards flank the ramp's foot on the open ground, on the level or a hillside", `${gateBad.length}: ${gateBad.slice(0, 4).join(' | ')}`)
+
 // The household and garrison (render/castle-folk.js), less the two travellers a castle without a trail lacks.
 const fewFolk = [], offFloor = [], noMaid = [], unvoiced = new Set(), noLore = []
 const voiced = JSON.parse(readFileSync(new URL('../public/sounds/voice/moments.json', import.meta.url), 'utf8')).human
 for (const l of good) {
-  const sol = castleSolids(l), it = sol.it, inside = insideCast(l), outside = outsideCast(l, { x: 0, y: 0, z: 0, yaw: 0 }, null)
+  const sol = castleSolids(l), it = sol.it, inside = insideCast(l), outside = outsideCast(l)
   const lore = outside.filter((p) => p.who === 'lore'), { rope, ladders, chest } = sol.portals
   if (lore.length !== 1) noLore.push(`${l.seed}: ${lore.length} summit guards`)
   else {
@@ -571,6 +584,23 @@ check(folkMoment('gate', true, rand) === 'castle.halt' && !rolls.includes('castl
 const silent = rolls.filter((m) => m === null).length / rolls.length, nods = rolls.filter((m) => m === 'pass.nod').length / rolls.length
 check(silent > 0.2 && nods > 0.1 && spoken.length / rolls.length < 0.6 && Array.from({ length: 20 }, () => folkMoment('maid', false, rand)).every((m) => m !== null && m !== 'pass.nod'), 'castle folk only sometimes speak to her, else nod or let her pass, but the maid always speaks', `${(silent * 100).toFixed(0)}% silent, ${(nods * 100).toFixed(0)}% nod`)
 check(offFloor.length === 0, 'everyone inside stands on clear floor, 1.7 m under the ceiling', `${offFloor.length}: ${offFloor.slice(0, 6).join(' ')}`)
+
+// The main thread reads a posted castlePlan and never lays a castle out itself: a layout costs a frame there several times over.
+const planOff = []
+for (const l of good.slice(0, 12)) {
+  const fresh = castleLayout(l.seed), plan = openPlan(structuredClone(castlePlan(castleLayout(l.seed))))
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
+  const off = Object.entries({
+    layout: [packLayout(plan.lay), packLayout(fresh)], rooms: [roomPlan(plan.lay), roomPlan(fresh)], inside: [plan.inside, insideCast(fresh)], outside: [plan.outside, outsideCast(fresh)],
+    roomLights: [plan.lights.rooms, roomLights(fresh)], dungeonLights: [plan.lights.dungeon, dungeonLights(fresh)], hideout: [plan.hideout, castleSpot(fresh)], ghost: [plan.ghost, ghostSpot(fresh)],
+    cells: [plan.lay.X(1), fresh.X(1)],
+  }).filter(([, [a, b]]) => a === undefined || !same(a, b)).map(([k]) => k)
+  if (off.length) planOff.push(`${l.seed}: ${off.join()}`)
+}
+check(planOff.length === 0, 'a castle plan posted from the worker says what a fresh layout does', planOff.join(' '))
+const layers = readdirSync(new URL('../src/v2/render/', import.meta.url)).map((f) => `render/${f}`).filter((f) => f.endsWith('.js'))
+const laidOut = ['main.js', ...layers].flatMap((f) => readFileSync(new URL(`../src/v2/${f}`, import.meta.url), 'utf8').split('\n').filter((s) => /\bcastleLayout\(/.test(s)).map((s) => `${f}: ${s.trim()}`))
+check(laidOut.length === 1 && laidOut[0].includes('CASTLE_CARD.seed'), 'the main thread lays out no castle but the far card\'s', laidOut.join(' | '))
 
 console.log(failures ? `\n${failures} CHECK(S) FAILED` : '\nALL CHECKS PASSED')
 if (failures) process.exit(1)

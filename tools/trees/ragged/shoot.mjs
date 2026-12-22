@@ -1,11 +1,11 @@
-// node tools/trees/ragged/shoot.mjs <outdir> <id> [tree|close|stand|tip|mix|far ...] : pictures of a tree in the game's material, the current pine at the left (design/55-ragged-trees.md). `mix` and `far` take two ids as ragged+scots. Its own server and Chrome; the dev server is not needed.
+// node tools/trees/ragged/shoot.mjs <outdir> <id> [tree|close|stand|tip|mix|far|swaps ...] : pictures of a tree in the game's material, the old pine at the left (design/55-ragged-trees.md). `mix` and `far` take two ids as ragged+scots. `swaps` shows a planted tree's tiers side by side at each band; `measure`, which draws nothing, prints how far each swap moves its outline at a run of distances. Its own server and Chrome; the dev server is not needed.
 import { createServer } from 'node:http'
 import { spawn } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { extname, join, normalize } from 'node:path'
 const [outdir, id, ...want] = process.argv.slice(2)
-if (!id) throw new Error('usage: shoot.mjs <outdir> <id> [tree|close|stand|tip|mix|far ...]')
+if (!id) throw new Error('usage: shoot.mjs <outdir> <id> [tree|close|stand|tip|mix|far|swaps|measure ...]')
 const views = want.length ? want : ['tree', 'close', 'stand'], ROOT = normalize(new URL('../../../', import.meta.url).pathname)
 mkdirSync(outdir, { recursive: true })
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
@@ -32,6 +32,13 @@ const ev = async (expression) => { const m = await send('Runtime.evaluate', { ex
 await send('Runtime.enable'); await send('Page.enable'); await send('Page.navigate', { url: `http://127.0.0.1:${server.address().port}/tools/trees/ragged/view.html` })
 let ready = false; for (let i = 0; i < 160 && !threw && !(ready = await ev('window.ready === true')); i++) await sleep(250)
 if (!ready) throw new Error('the page never became ready')
-for (const v of views) { const url = await ev(`shoot(${JSON.stringify(id)}, ${JSON.stringify(v)})`), f = join(outdir, `${id}-${v}.png`); writeFileSync(f, Buffer.from(url.split(',')[1], 'base64')); console.log(f) }
+const SWAPS = [[0, 1, [6, 8, 10, 12, 16, 24]], [1, 2, [16, 24, 32, 40, 50, 70]], [2, 3, [24, 32, 40, 50, 60, 80]]]
+for (const v of views) {
+  if (v === 'measure') {
+    for (const [a, b, at] of SWAPS) for (const d of at) { const s = await ev(`swap(${JSON.stringify(id)}, ${a}, ${b}, ${d})`); console.log(`${id} LOD${a} -> LOD${b} at ${String(d).padStart(2)} m: outline moves ${s.moved.toFixed(2)} px, ${(s.share * 100).toFixed(0)}% of the tree's pixels change, brightness ${s.light.toFixed(2)}x`) }
+    continue
+  }
+  const url = await ev(`shoot(${JSON.stringify(id)}, ${JSON.stringify(v)})`), f = join(outdir, `${id}-${v}.png`); writeFileSync(f, Buffer.from(url.split(',')[1], 'base64')); console.log(f)
+}
 ws.close(); server.close(); chrome.kill(); await sleep(300); try { rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }) } catch {}
 process.exit(0)

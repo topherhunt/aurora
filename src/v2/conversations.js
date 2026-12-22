@@ -159,6 +159,11 @@ export class Conversations {
     return this.chat !== null || this.dreaded ? null : aimedAt(origin, dir, TALK.hail * scale, scale, this._people([]))
   }
 
+  /** Everyone drawn near enough to talk to, `{ name, x, y, z }` each, at the feet. */
+  people() {
+    return this._people([]).map(({ c, mind }) => ({ name: mind.name, x: c.pose.x, y: c.pose.y, z: c.pose.z }))
+  }
+
   /** The hail of an aimed() `person`. */
   hailAimed(person) {
     this.pointed = person
@@ -787,6 +792,9 @@ export class Conversations {
     else this.townsfolk.storm(p.c, this.now, this.head)
     if (over === 'thrown' && this.room !== null) this.putOut()
   }
+
+  /** Whether she has ever talked with person `id` (a mind id). */
+  met(id) { return id in this.mem.people && this.mem.people[id].met }
 
   _hold(p) {
     if (p.res !== null) p.res.hold(p.c)

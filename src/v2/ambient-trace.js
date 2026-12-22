@@ -68,11 +68,11 @@ class DeviceProbe {
 export class AmbientTrace {
   /**
    * host: TraceWindows' host, plus {
-   *   active() -> bool (in XR, nothing open or running that skews a frame), context(), pulse(hand, intensity, ms),
+   *   active() -> bool (in XR, nothing open or running that skews a frame), context(), scene() (main.js sceneNow), pulse(hand, intensity, ms),
    *   audio() -> the sound's AudioContext, or null while it has none,
    *   sound() -> { music, mic, ... } (main.js), or null while there is no sound,
    *   mem() -> { heapMb, geometries, textures, programs },
-   *   env() -> { room: 'overworld' | 'glade' | 'house' | 'hut' | 'cave', town: bool, trunks, agl, dayness, precip, snow }
+   *   env() -> { room: 'overworld' | 'glade' | 'house' | 'hut' | 'cave' | 'castle', town: bool, trunks, agl, dayness, precip, snow }
    * }
    */
   constructor(host) {
@@ -175,7 +175,7 @@ export class AmbientTrace {
     const time = e.dayness > DAY[1] ? 'day' : e.dayness < DAY[0] ? 'night' : prev.time
     const wet = e.precip > WET[1] || (prev.sky !== 'dry' && e.precip > WET[0])
     const sky = wet ? (e.snow > SNOW ? 'snow' : 'rain') : 'dry'
-    const indoors = place === 'house' || place === 'hut' || place === 'cave'
+    const indoors = place === 'house' || place === 'hut' || place === 'cave' || place === 'castle'
     const key = indoors ? place : `${place}/${time}/${sky}`
     if (key !== prev.key) {
       this.envSince = now
@@ -240,6 +240,7 @@ export class AmbientTrace {
       startedAt: new Date(Date.now() - (now - t0)).toISOString(),
       seconds: r2((now - t0) / 1000),
       context: this.host.context(),
+      scene: this.host.scene(),
       device: this.probe.snapshot(),
       samples: samples.map(({ at, ...s }) => ({ ...s, t: r2((at - t0) / 1000) })),
     }
@@ -263,6 +264,7 @@ export class AmbientTrace {
       startedAt: new Date(Date.now() - (now - t0)).toISOString(),
       seconds: r2((now - t0) / 1000),
       context: this.host.context(),
+      scene: this.host.scene(),
       device: this.probe.snapshot(),
       sound: this.host.sound(),
       mem: this.host.mem(),

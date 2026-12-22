@@ -59,6 +59,7 @@ Source comments across the tree cite `DESIGN.md §N`. **Filenames carry the sect
 | 52 | `design/52-low-poly-trees.md` | Low-poly trees with opaque leaves (rejected on looks): the Open Heroes pipeline from a prompt to a 2000 / 1000 / 400 triangle tree with no alpha test, the pine wild, pine cone and aspen gold copied here with their prompts and settings, and what they cost on the headset |
 | 54 | `design/54-the-game.md` | The game (proposed): The Empty Chair, the main story round the Crown and its eight peak fires, with the story engine, attention, combat, enemies, progression, castles, asset budget and build order, one file each in `design/54-the-game/` |
 | 55 | `design/55-ragged-trees.md` | Ragged trees (on trial): how the ragged pine and the Scots pine are grown from full, torn-edged opaque boughs, the rules for looks and cost, the recipe for another species such as a gold aspen, and the `tree trace` battery that prices them |
+| 56 | `design/56-marionettes.md` | Marionettes (on trial): far creatures that keep walking, every species in one draw, and the `marionette trace` battery that prices them against the far cards |
 
 Plus two files with no section number:
 

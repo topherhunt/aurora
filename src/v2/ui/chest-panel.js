@@ -3,8 +3,8 @@
 // canvas plane for the frames, labels and counts, and one mesh of quads over a render target of item photographs, as the backpack view.
 // A press on a thing moves it to the other side, and with something in the hand puts that in the side pressed; the chest is one store shared by every inn and saved with her.
 import THREE from '../../three-instance.js'
-import { PACK, PACK_SLOTS, countOf, roomFor, stow } from '../backpack.js'
-import { SMALL, itemSlot, stackOf } from '../items.js'
+import { PACK, PACK_SLOTS, Faces, countOf, roomFor, stow } from '../backpack.js'
+import { sortOf, stackOf } from '../items.js'
 import { CELL_PITCH, cellPhoto, paintCell } from './slot-cell.js'
 import { SlotPop } from './slot-pop.js'
 
@@ -12,9 +12,9 @@ export const CHEST = { cols: 6, rows: 8 }
 export const CHEST_SLOTS = CHEST.cols * CHEST.rows
 export const CHEST_PANEL = { pad: 0.03, title: 0.07, cell: 0.088, split: 0.05, pxPerM: 800, photoPx: 128, photoCols: 10, ahead: 0.85, below: 0.2, leave: 5, order: 1005 }
 
-/** `slot` into the `chest`: a stack onto the chest's one stack of its kind, however tall, anything else to its first free slot. False when it has no room. */
+/** `slot` into the `chest`: a stack onto the chest's one stack of its sort, however tall, anything else to its first free slot. False when it has no room. */
 export function stowInChest(chest, slot) {
-  const stack = stackOf(slot.kind) > 1 ? chest.find((c) => c !== null && c.kind === slot.kind) : undefined
+  const stack = stackOf(slot.kind) > 1 ? chest.find((c) => c !== null && sortOf(c) === sortOf(slot)) : undefined
   if (stack !== undefined) { stack.count += countOf(slot); return true }
   const j = chest.indexOf(null)
   if (j < 0) return false
@@ -35,19 +35,19 @@ export function intoChest(s, i) {
 export function outOfChest(s, j) {
   const slot = s.chest[j]
   if (slot === null) return 'empty'
-  const n = countOf(slot), fit = Math.min(n, roomFor(s.backpack, slot.kind))
+  const n = countOf(slot), fit = Math.min(n, roomFor(s.backpack, slot))
   if (fit === 0) return 'full'
   if (fit === n) { stow(s.backpack, slot); s.chest[j] = null } else { stow(s.backpack, { ...slot, count: fit }); slot.count -= fit }
   return 'moved'
 }
 
-/** `held`, the record of what a hand holds, into the side of store `s` she pressed: its cell `i` if that is free, else the first free one; a stack onto its kind. `put()` empties the hand and returns the packed slot. 'full' or 'big' leaves it in the hand. */
+/** `held`, the record of what a hand holds, into the side of store `s` she pressed: its cell `i` if that is free, else the first free one; a stack onto its sort. `put()` empties the hand and returns the packed slot. 'full' or 'big' leaves it in the hand. */
 export function putIn(s, area, i, held, put) {
   if (!held.stowable) return 'big'
   const cells = area === 'pack' ? s.backpack : s.chest
-  const stack = stackOf(held.kind), joins = stack > 1 && cells.some((c) => c !== null && c.kind === held.kind)
+  const stack = stackOf(held.kind), joins = stack > 1 && cells.some((c) => c !== null && sortOf(c) === sortOf(held))
   if (cells[i] === null && !joins && countOf(held) <= stack) { cells[i] = put(); return 'moved' }
-  if (area === 'pack' ? roomFor(cells, held.kind) < countOf(held) : !joins && !cells.includes(null)) return 'full'
+  if (area === 'pack' ? roomFor(cells, held) < countOf(held) : !joins && !cells.includes(null)) return 'full'
   if (area === 'pack') stow(cells, put())
   else stowInChest(cells, put())
   return 'moved'
@@ -115,8 +115,7 @@ export class ChestPanel {
     this.quads.raycast = () => {}
     this.shots = shots
     this.shot = new Array(shots.length).fill(null)
-    // One unchanging slot of each small kind, so a stack is photographed once whatever its count.
-    this.one = Object.fromEntries(SMALL.map((k) => [k, itemSlot(k)]))
+    this.faces = new Faces()
     this.group = new THREE.Group()
     this.group.visible = false
     this.group.add(this.mesh, this.quads)
@@ -225,7 +224,6 @@ export class ChestPanel {
   _slot(c) { return (c.area === 'pack' ? this.store.backpack : this.store.chest)[c.i] }
 
   _shown(c) {
-    const slot = this._slot(c)
-    return slot !== null && stackOf(slot.kind) > 1 ? this.one[slot.kind] : slot
+    return this.faces.of(this._slot(c))
   }
 }

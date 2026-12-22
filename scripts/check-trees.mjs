@@ -4,7 +4,7 @@
 //   node scripts/check-trees.mjs
 //
 // A tree is the only prop in the world that the player sees at every range at
-// once -- one at 8 m with its bark readable, three hundred at 60 m, forty
+// once -- one at 12 m with its bark readable, three hundred at 60 m, forty
 // thousand out to the horizon -- so almost everything below is a failure that
 // is invisible in a screenshot of one tree and ruinous across a hillside of
 // them. In the order they cost the most:
@@ -13,7 +13,7 @@
 //   coarse tier, and it is LOD0 with cheaper WOOD and nothing else: a 3-sided
 //   trunk, one fin per limb, the same card per spray. Two
 //   parameters move and no count does, so buildTree walks an identical rng
-//   stream and lays out an identical tree, which is what makes the swap at 8 m
+//   stream and lays out an identical tree, which is what makes the swap at 12 m
 //   invisible. The moment a count moves, the crown moves with it: the note this
 //   replaced records a bundled coarse crown coming out 45% wider than its LOD0
 //   one on aspen, which reads as every distant tree inflating as you walk away
@@ -95,6 +95,7 @@ import {
   TREE_DEFAULTS, TREE_SPECIES, treeLod, resolveTree, buildTree, crownProfile,
 } from '../src/props/tree.js'
 import { buildTreeBank, buildPhotoTree, treeVariants, treeImpostorLayers, plantedSpecies, TREE_BANK_SPECIES } from '../src/props/tree-bank.js'
+import { composeTreeClump, clumpSubjectExtents, clumpSeed } from '../src/props/tree-clump.js'
 import { buildImpostorCard } from '../src/props/impostor.js'
 import {
   CARD_UP_MARK, FACADE_UP, PROP_FADE_SECONDS, setPropClock, getPropClock, setPropCoverageAt, setPropFadeTimerAt, setPropSolidAt, setDissolves, FADE_DECODE,
@@ -106,7 +107,7 @@ import { LitterCards } from '../src/v2/render/litter-cards.js'
 import { ROCK_STAND_MIN } from '../src/v2/render/rocks.js'
 import { RIM_AT } from '../src/v2/render/rim.js'
 import { GRASS_TUNING } from '../src/v2/render/grass.js'
-import { LAYER_COUNT, IMAGE_LAYERS, buildTextureArray } from '../src/textures.js'
+import { CLUMP_VARIANTS, LAYER_COUNT, IMAGE_LAYERS, buildTextureArray } from '../src/textures.js'
 import { readPng } from '../tools/props/png.mjs'
 
 let failures = 0
@@ -213,7 +214,7 @@ console.log('\n-- the triangle law --')
       `${s} LOD1 costs trunk 3 + one fin per limb + LOD0's own crown, and no roots`,
       `3 + ${r1.limbs} + ${r1.sprayTris} = ${r1.triangles}, roots ${r1.rootTris}`)
     // The root crown, which only LOD0 has: a flare the player stands next to,
-    // gone by the 8 m where the coarse tier takes over. Gated as a real cost
+    // gone by the 12 m where the coarse tier takes over. Gated as a real cost
     // rather than a free one -- 10 triangles is 1.2% of a pine and 2.8% of a
     // birch, and it is the only part of the tree that is mostly under the soil.
     check(r0.rootTris > 0 && r0.rootTris === r0.roots * 2 && a0 - a1 > r0.rootTris,
@@ -322,7 +323,7 @@ console.log('\n-- the trunk is not a pole --')
 // --- 2. the coarse mesh nests inside LOD0 -----------------------------------
 //
 // The strong form of the nesting claim tree-bank.js's header makes about the two
-// mesh tiers, and the reason the 8 m swap is not a pop: LOD1 must be the SAME
+// mesh tiers, and the reason the 12 m swap is not a pop: LOD1 must be the SAME
 // TREE as LOD0 -- not a similar one, not one within a tolerance -- because
 // treeLod moves nothing that feeds the layout and buildTree is deterministic in
 // its seed. Foliage only: the trunk and branches legitimately differ, since that
@@ -608,8 +609,8 @@ const bankSpecies = plantedSpecies()
     'the bank is exactly one variant per planted species', `${bank.variants.length} variants: ${bankSpecies.join(', ')}`)
   // The forest is pine-only until the broadleaf crowns look right; a broadleaf
   // reappearing here is a decision, not a drift.
-  check(bankSpecies.length === 1 && bankSpecies[0] === 'pine',
-    'the world plants only the pine', `planted: ${bankSpecies.join(', ')}`)
+  check(bankSpecies.join() === 'ragged-pine,scots-pine',
+    'the world plants the ragged pine and the Scots pine, one variant each', `planted: ${bankSpecies.join(', ')}`)
   check(bank.tiers.every((t) => t.geometries.length === bank.variants.length),
     'every tier holds one geometry per variant',
     bank.tiers.map((t) => t.geometries.length).join(' / '))
@@ -635,11 +636,11 @@ const bankSpecies = plantedSpecies()
   check(descends, 'every variant gets cheaper at every rung of its own ladder',
     bank.tiers.map((t, i) => `${lo[i]}-${hi[i]}`).join(' | ') + worstStep)
   // The one assertion that pins the far bill. Both ends of the range, because
-  // "every variant" is the claim: the billboard is one triangle for all four,
-  // whatever the species, and the rung above it is a mesh in the hundreds.
+  // "every variant" is the claim: the billboard is two triangles at most,
+  // whatever the species, and the rung above it is a mesh.
   const last = bank.tiers.length - 1
-  check(lo[last] === 1 && hi[last] === 1 && lo[last - 1] > 6,
-    'the far tier is a one-triangle billboard and the one before it a mesh',
+  check(lo[last] === 1 && hi[last] <= 2 && lo[last - 1] > 6,
+    'the far tier is a billboard of one or two triangles and the one before it a mesh',
     `${lo[last - 1]}-${hi[last - 1]} then ${lo[last]}-${hi[last]} triangles`)
 
   // One material and one program over the whole arena, so every geometry has
@@ -670,27 +671,30 @@ const bankSpecies = plantedSpecies()
   check(shaded, 'every LOD0 tree carries some baked shade in its colour, so the weld kept the bake')
 
   // NO TREE THAT STANDS IS FRAYED. Every tier is solid to the edge, because the
-  // mesh tiers draw on a program that cannot reject a pixel. The holed mat and
-  // the hem belong to the tree the far pictures are photographed from.
+  // mesh tiers draw on a program that cannot reject a pixel. A holed mat and
+  // its hem belong to the tree the far pictures are photographed from, and only
+  // to a species that has one.
   const layersOf = (g) => new Set(Array.from(g.attributes.texLayer.array))
   const hemMax = (g) => Math.max(...g.attributes.hem.array)
-  const photoHoled = bankSpecies.every((species) => {
+  const photoRight = Object.keys(TREE_BANK_SPECIES).every((species) => {
     const sp = TREE_BANK_SPECIES[species]
     const g = buildPhotoTree(species)
     g.dispose()
-    return layersOf(g).has(sp.nearMat) && !layersOf(g).has(sp.matLayer) && hemMax(g) === 1
+    const [worn, other, hem] = sp.nearMat === null ? [sp.matLayer, null, 0] : [sp.nearMat, sp.matLayer, 1]
+    return layersOf(g).has(worn) && !layersOf(g).has(other) && hemMax(g) === hem
   })
-  check(photoHoled, 'the tree the far pictures are taken of wears the holed mat and carries a hem to fray',
-    bankSpecies.map((s) => `${s} ${TREE_BANK_SPECIES[s].nearMat}`).join(', '))
+  check(photoRight, 'the tree the far pictures are taken of wears the holed mat and a hem to fray where its species has one, and is solid where not',
+    Object.keys(TREE_BANK_SPECIES).map((s) => `${s} ${TREE_BANK_SPECIES[s].nearMat}`).join(', '))
   const allSolid = bank.tiers.every((t) => t.geometries.every((g, i) => {
     const sp = TREE_BANK_SPECIES[variants[i].species]
     return !layersOf(g).has(sp.nearMat) && hemMax(g) === 0
   }))
   check(allSolid, 'every tier is solid to the edge, LOD0 included, with hem 0 and the solid mat')
-  // The holed mat is a real file of its own, not the solid one under a second
+  // A holed mat is a real file of its own, not the solid one under a second
   // name, and the alpha in it is the whole point.
-  const nearFiles = variants.map((v) => IMAGE_LAYERS[TREE_BANK_SPECIES[v.species].nearMat])
-  check(nearFiles.every((f, i) => f && f !== IMAGE_LAYERS[variants[i].matLayer]),
+  const holed = Object.values(TREE_BANK_SPECIES).filter((sp) => sp.nearMat !== null)
+  const nearFiles = holed.map((sp) => IMAGE_LAYERS[sp.nearMat])
+  check(holed.length > 0 && nearFiles.every((f, i) => f && f !== IMAGE_LAYERS[holed[i].matLayer]),
     'each holed mat is its own image in the array', nearFiles.join(', '))
   // The crown's mat is a layer of the array like every other prop's skin.
   const matsIn = variants.every((v) => Number.isInteger(v.matLayer) && v.matLayer >= 0 && v.matLayer < LAYER_COUNT)
@@ -722,26 +726,28 @@ const bankSpecies = plantedSpecies()
   check(cardUp, 'the billboard tier wears exactly (0, 1, 0), which is what marks it spinnable',
     `CARD_UP_MARK ${CARD_UP_MARK}`)
 
-  // THE FAR CARD IS ONE TRIANGLE. Which way up is a fact about the species'
-  // outline -- a conifer IS a triangle apex-up, a lollipop is close to one
-  // apex-down -- and impostor.js's `tri` note carries the rasterised fraction of
+  // THE FAR CARD IS CUT TO THE SPECIES' OUTLINE -- a conifer IS a triangle
+  // apex-up, a domed one a blunt triangle, a lollipop close to one apex-down --
+  // and impostor.js's `tri` note carries the rasterised fraction of
   // each silhouette that each choice keeps. Checked against the SPECIES TABLE
   // and then against the built geometry, because buildTreeBank throwing on a
   // missing billboardTri only helps if the field is still meaningful.
   const tris = Object.entries(TREE_BANK_SPECIES).map(([s, sp]) => [s, sp.billboardTri])
-  check(tris.every(([, t]) => t === 'up' || t === 'down'),
-    "every species says which way up its billboard is, 'up' or 'down'",
+  check(tris.every(([, t]) => ['up', 'down', 'blunt'].includes(t)),
+    "every species says what shape its billboard is, 'up', 'down' or 'blunt'",
     tris.map(([s, t]) => `${s} ${t}`).join(', '))
-  check(tris.every(([s, t]) => (t === 'up') === (s === 'pine')),
-    'the conifer is the only apex-up billboard; every broadleaf crown is a lollipop',
-    tris.filter(([, t]) => t === 'up').map(([s]) => s).join(', '))
+  check(tris.every(([s, t]) => (t !== 'down') === s.endsWith('pine')),
+    'the pines are the only billboards wide at the ground; every broadleaf crown is a lollipop',
+    tris.filter(([, t]) => t !== 'down').map(([s]) => s).join(', '))
 
-  // One plane, three corners, one triangle -- for every variant, not just the
-  // one that happened to be looked at. This is the single largest line in the
-  // forest's bill, so a variant that fell back to a quad doubles it silently.
-  const oneTri = card.every((g) =>
-    g.attributes.position.count === 3 && g.index.count === 3)
-  check(oneTri, 'every billboard is three vertices and one triangle',
+  // One plane, one triangle -- two for a blunt one -- for every variant. This is
+  // the single largest line in the forest's bill, so a variant that fell back to
+  // a quad doubles its fill silently.
+  const cut = card.every((g, i) => {
+    const n = variants[i].billboardTri === 'blunt' ? 2 : 1
+    return g.attributes.position.count === n + 2 && g.index.count === n * 3 && g.userData.impostor.tri === variants[i].billboardTri
+  })
+  check(cut, 'every billboard is one triangle, or the two of a blunt one',
     card.map((g) => `${g.attributes.position.count}v/${g.index.count / 3}t`).join(' '))
 
   // RepeatWrapping is global on the array (textures.js), so a uv outside the
@@ -756,7 +762,7 @@ const bankSpecies = plantedSpecies()
     }
   }
   check(uvOut === 0, 'every billboard uv lies inside the layer, which RepeatWrapping does not forgive',
-    `${uvOut} of ${card.length * 3} corners outside [0, 1]`)
+    `${uvOut} corners outside [0, 1]`)
 
   // SYMMETRY ABOUT u = 0.5 IS LOAD-BEARING, not tidiness. billboardVertex
   // mirrors u per instance (`if (bbA.x < 0.0) vUvProj.x = 1.0 - vUvProj.x`) to
@@ -783,7 +789,7 @@ const bankSpecies = plantedSpecies()
   check(throws(() => buildImpostorCard(1, 2, 0, 1, { tri: 'up', canopy: true })),
     'a triangle refuses a canopy fan rather than picking a sign at its apex')
   check(throws(() => buildImpostorCard(1, 2, 0, 1, { upNormal: true, tri: 'sideways' })),
-    "a tri that is not 'up', 'down' or false throws instead of quietly becoming a quad")
+    "a tri that is not 'up', 'down', 'blunt' or false throws instead of quietly becoming a quad")
   // The fern billboard is deliberately still a QUAD -- a rosette has no corner
   // it can spare -- and that is the default, so it has to stay the default.
   const quad = buildImpostorCard(1, 2, 0, 1, { upNormal: true })
@@ -791,6 +797,24 @@ const bankSpecies = plantedSpecies()
     'a card asked for without `tri` is still a quad, which is what the fern billboard takes',
     `${quad.userData.impostor.triangles} triangles`)
   quad.dispose()
+
+  // bakeTreeClumps throws on a clump past its card's frame, in the running game, and takes the far forest's pictures with it.
+  const clumps = bankSpecies.flatMap((name, v) => Array.from({ length: CLUMP_VARIANTS }, (_, i) => {
+    const tree = buildPhotoTree(name), frame = clumpSubjectExtents(tree), c = composeTreeClump(tree, { seed: clumpSeed(v, i) })
+    tree.dispose()
+    c.geometry.dispose()
+    return { name, ok: c.width <= frame.width && c.height <= frame.height, says: `${c.width.toFixed(1)}x${c.height.toFixed(1)} in ${frame.width.toFixed(1)}x${frame.height.toFixed(1)}` }
+  }))
+  check(clumps.length === bankSpecies.length * CLUMP_VARIANTS && clumps.every((c) => c.ok), 'every clump the far pictures are taken of fits its species\' card',
+    clumps.map((c) => `${c.name} ${c.says}`).join(', '))
+  // The published height sizes every card, so a crown that stands above it is cut off in all of them.
+  const tops = bankSpecies.map((name, v) => {
+    const g = bank.tiers[0].geometries[v]
+    g.computeBoundingBox()
+    return [name, g.boundingBox.max.y, g.userData.tree.height]
+  })
+  check(tops.every(([, top, height]) => Math.abs(top - height) < 1e-3), 'and each tree publishes its true top as its height',
+    tops.map(([n, top, h]) => `${n} ${top.toFixed(2)} of ${h.toFixed(2)}`).join(', '))
 
   note('bank size', `${Math.round(bank.bytes / 1024)} KB, ${bank.triangles} triangles across all tiers`)
 }
@@ -807,11 +831,11 @@ const bankSpecies = plantedSpecies()
 // looking wrong. One too many and update() indexes past the end of the ladder.
 //
 // The tiers are pinned BY INDEX and by absolute count here, not relative to the
-// end of the ladder the way the bank section's checks are. "The last tier is one
-// triangle" stays true when a tier is inserted or dropped, and a tier appearing
-// or disappearing is the exact change this section exists to catch. So: three
-// tiers with a billboard and two without, tier 2 one triangle for every variant,
-// and tiers 0 and 1 the only rungs that cost more than six.
+// end of the ladder the way the bank section's checks are. "The last tier is a
+// card" stays true when a tier is inserted or dropped, and a tier appearing
+// or disappearing is the exact change this section exists to catch. So: four
+// tiers with a billboard and two without, tier 3 a card for every variant,
+// and tiers 0 and 1 the only rungs that cost more than a facade.
 
 console.log('\n-- the shipped ladder --')
 
@@ -831,11 +855,11 @@ console.log('\n-- the shipped ladder --')
     'LOD_BANDS carries exactly one boundary fewer than the bank has tiers, so no tier is stranded',
     `${LOD_BANDS.length} bands [${LOD_BANDS.join(', ')}] against ${bank.tiers.length} tiers`)
 
-  // Both ends of the card tier, over every variant: the billboard is one
-  // triangle whatever the species or the size.
+  // The whole card tier, over every variant: one triangle, or two for the
+  // species whose crown is too blunt for one.
   const cardTris = bank.tiers[3].triangles
-  check(cardTris.every((t) => t === 1),
-    'every tier-3 geometry is exactly one triangle, the spun billboard',
+  check(cardTris.every((t, i) => t === (variants[i].billboardTri === 'blunt' ? 2 : 1)),
+    'every tier-3 geometry is the spun billboard, one triangle or the two of a blunt one',
     `${Math.min(...cardTris)}-${Math.max(...cardTris)} over ${cardTris.length} variants`)
 
   // LOD2 is the facade: every vertex carries the normal the shader spins it by and a mesh layer, never a card's, and it is the triangles the fit was chosen at.
@@ -846,8 +870,8 @@ console.log('\n-- the shipped ladder --')
     for (let i = 0; i < n.count; i++) if (n.getY(i) !== FACADE_UP || n.getX(i) !== 0 || n.getZ(i) !== 0 || cardLayerSet.has(l.getX(i))) return false
     return true
   })
-  check(lod2.triangles.every((t) => t === 40) && marked,
-    'every tier-2 geometry is a 40-triangle facade, marked for the spin by its normal and wearing no card layer',
+  check(lod2.triangles.every((t) => t >= 40 && t <= 80) && marked,
+    'every tier-2 geometry is a facade of 40 to 80 triangles, marked for the spin by its normal and wearing no card layer',
     `${lod2.triangles.join(' ')} triangles, marked: ${marked}`)
   // No other tier may reach the mark: a mesh vertex that did would be spun to the eye.
   const strays = [0, 1, 3].map((t) => bank.tiers[t].geometries.reduce((sum, g) => sum + Array.from({ length: g.attributes.normal.count }, (_, i) => g.attributes.normal.getY(i)).filter((y) => y >= FACADE_UP - 0.5).length, 0))
@@ -867,11 +891,11 @@ console.log('\n-- the shipped ladder --')
   // third mesh tier appearing on the ladder fails here rather than passing as a
   // slightly dearer forest -- and a mesh tier quietly becoming cards fails too,
   // which is the direction that costs the near field its silhouettes.
-  const overForty = bank.tiers.map((t) => t.triangles.filter((n) => n > 40).length)
-  check(overForty[0] === bank.variants.length && overForty[1] === bank.variants.length
-    && overForty.slice(2).every((n) => n === 0),
+  const overFacade = bank.tiers.map((t) => t.triangles.filter((n, v) => n > lod2.triangles[v]).length)
+  check(overFacade[0] === bank.variants.length && overFacade[1] === bank.variants.length
+    && overFacade.slice(2).every((n) => n === 0),
     'tiers 0 and 1 are the only tiers that cost more than the facade, so the near field is the only full mesh',
-    `variants over forty triangles per tier: ${overForty.join(' / ')}`)
+    `variants dearer than their facade, per tier: ${overFacade.join(' / ')}`)
 
   for (const t of noBillboard.tiers) for (const g of t.geometries) g.dispose()
 }
@@ -963,12 +987,11 @@ console.log('\n-- the vertical squash --')
   // is what actually decides the count.
   //
   // THE BOUND IS 3% OF RADIUS, and it is loose because it is a percentage of the
-  // wrong quantity: a fixed 2 m of eye height is a larger fraction of an 8 m
-  // band than of a 15 m one, so the tightest band is always the worst case here
+  // wrong quantity: a fixed 2 m of eye height is a larger fraction of a 12 m
+  // band than of a 24 m one, so the tightest band is always the worst case here
   // and shrinking it makes this number grow with nothing having gone wrong. At
-  // 8 m it is +2.5%, which is +5% of AREA, and at 0.05 trees per square metre
-  // that is half a tree. Half a tree is the honest size of the effect; the 2%
-  // this replaced was chosen against a 10 m band and would fail a 7 m one.
+  // 12 m it is +1.1%, which is +2% of AREA, and at 0.05 trees per square metre
+  // that is half a tree, the honest size of the effect.
   const EYE_OVER_ROOT = 2
   let inert = true
   const perBand = []
@@ -1208,7 +1231,9 @@ trees.place(0, 0)
   // Plus the cross-dissolve ghosts, which are drawn and are deliberately not in
   // the ladder walk above: a duplicate is not a tree, it is the tier a tree has
   // just left, still on screen for a quarter second.
-  check(s.tris === bill + trees.fadeTris,
+  // The report bills the far singles at the species' mean card, so it may be out
+  // by the forest's drift from an even mix: a hundredth of them at most.
+  check(Math.abs(s.tris - bill - trees.fadeTris) <= 0.01 * counts[trees.cardTier],
     'the reported triangle bill is the sum of what each instance actually draws',
     `${s.tris} reported, ${bill} from the ladder plus ${trees.fadeTris} in flight`)
 
@@ -1767,7 +1792,8 @@ console.log('\n-- the LOD swap dissolves --')
       const vc = walk.variantCount
       const ghostTier = pooled ? walk.clumpTier : Math.floor(g / vc)
       // A ghost is dissolving by definition, so it draws in the twin of any tier that has one.
-      if (g % vc !== walk.variantAt[fade.orig] || ghostTier === walk.tierAt[fade.orig] || (!pooled && drawnIn !== walk.batch.twin[g])) {
+      // A pooled card is every species' one geometry, and its picture, checked below, carries the species.
+      if ((!pooled && g % vc !== walk.variantAt[fade.orig]) || ghostTier === walk.tierAt[fade.orig] || (!pooled && drawnIn !== walk.batch.twin[g])) {
         wrongGhost++
         continue
       }
@@ -1775,7 +1801,7 @@ console.log('\n-- the LOD swap dissolves --')
       walk.batch.getMatrixAt(fade.dup, mDup)
       // The arena keeps its matrices in float32; the composed one is float64.
       for (let e = 0; e < 16; e++) if (Math.fround(mOrig.elements[e]) !== mDup.elements[e]) wrongGhost++
-      const wantShift = ghostTier === walk.clumpTier ? walk.instPicture[fade.orig] : 0
+      const wantShift = ghostTier === walk.clumpTier ? walk.clumpPicture[walk.variantAt[fade.orig]][walk.instPicture[fade.orig]] : 0
       if (walk.batch.layer[fade.dup] !== wantShift) wrongGhost++
       gap = walk.batch.fade[fade.orig] - walk.batch.fade[fade.dup]
       // A millisecond of slack: the fade-in half is packed against a bias of
@@ -2012,6 +2038,8 @@ console.log('\n-- the crown you stand in --')
   check(wasHeld && !wood.veiled.has(tree) && arena.fade[tree] < 0, 'and the rim takes the slot off one it hides')
 
   const far = 3 * DRAW_RADIUS
+  // The tree retired by hand above finishes dissolving first: a jump walks each tile once, and the walk leaves a tree in mid-fade alone.
+  stand(inX, inY, inZ, settle)
   stand(0, EYE, 0, settle)
   stand(inX, inY, inZ, settle)
   const heldBefore = [...wood.veiled.keys()]
@@ -2124,7 +2152,7 @@ console.log('\n-- the cursor names a tree --')
 {
   const names = trees.variantName
   check(names.length === trees.variantCount, 'every variant has a name', `${names.length} of ${trees.variantCount}`)
-  check(names.every((n, i) => n === species[i]),
+  check(names.length === bankSpecies.length && names.every((n, i) => n === bankSpecies[i]),
     'and the name is the species itself, not the bank index',
     names.join(' / '))
   check(new Set(names).size === names.length, 'and no two variants answer to the same name')

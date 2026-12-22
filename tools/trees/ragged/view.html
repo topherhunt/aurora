@@ -3,18 +3,28 @@
 <script type="module">
 import THREE from '/src/three-instance.js'
 import { buildTextureArray, loadImageLayers } from '/src/textures.js'
-import { treeImpostorLayers } from '/src/props/tree-bank.js'
-import { createPropMaterial } from '/src/material.js'
+import { TREE_BANK_SPECIES, bakeTreeImpostors, buildTreeBank, treeImpostorLayers } from '/src/props/tree-bank.js'
+import { cardFacing, createPropMaterial, treeMeshGain } from '/src/material.js'
+import { CARD_TILT } from '/src/v2/render/trees.js'
 import { buildTree } from '/tools/trees/ragged/trees.js'
 const renderer = new THREE.WebGLRenderer({ canvas: document.getElementById('c'), antialias: true, preserveDrawingBuffer: true })
 const tex = buildTextureArray(); await loadImageLayers(tex); tex.needsUpdate = true
-// The game's solid tree program: no alpha test, no dissolve.
-const material = createPropMaterial(tex, { billboardLayers: treeImpostorLayers(), billboardFacade: true, layerShift: true, vertexColors: true })
+// The old pine's tiers too, to measure the new ones against.
+TREE_BANK_SPECIES.pine.planted = true
+// The game's solid tree program (trees.js): no alpha test, no dissolve, no wind.
+const cardLayers = treeImpostorLayers()
+const options = { billboardLayers: cardLayers, billboardFacade: true, billboardMirror: true, billboardTilt: { amount: CARD_TILT, layers: [Math.min(...cardLayers), Math.max(...cardLayers)] }, layerShift: true, vertexColors: true, billboardFacing: cardFacing, meshGain: treeMeshGain }
+const material = createPropMaterial(tex, options)
 material.alphaTest = 0; material.userData.noDiscard = true
+// The far card's: the same, cut out of its picture.
+const cutout = createPropMaterial(tex, options)
+const bank = buildTreeBank(); bakeTreeImpostors(renderer, tex); tex.needsUpdate = true
+const SPECIES = { current: 'pine', ragged: 'ragged-pine', scots: 'scots-pine' }
+const tierGeo = (id, tier) => bank.tiers[tier].geometries[bank.variants.findIndex((v) => v.species === SPECIES[id])]
 const FOCAL = 16.2 * 180 / Math.PI // the Quest 2's pixels per radian
-const trees = (geo, list) => {
+const trees = (geo, list, mat = material) => {
   const g = geo.clone(); g.setAttribute('aLayerShift', new THREE.InstancedBufferAttribute(new Float32Array(list.length), 1))
-  const m = new THREE.InstancedMesh(g, material, list.length); m.frustumCulled = false
+  const m = new THREE.InstancedMesh(g, mat, list.length); m.frustumCulled = false
   list.forEach(([x, z, yaw, s], i) => m.setMatrixAt(i, new THREE.Matrix4().compose(new THREE.Vector3(x, 0, z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw), new THREE.Vector3(s, s, s))))
   return m
 }
@@ -34,6 +44,7 @@ VIEWS.tip = { w: 450, h: 600, panels: [['cur', 0], ['var', 0], ['var', 1.6], ['v
 const geos = {}
 const geoOf = (id) => (geos[id] ??= buildTree(id).geometry)
 window.shoot = async (id, view) => {
+  if (view === 'swaps') return window.swaps(id)
   const { w, h, panels } = VIEWS[view], [one, two = one] = id.split('+'), G = { cur: geoOf('current'), var: geoOf(one), two: geoOf(two) }
   renderer.setPixelRatio(1); renderer.setSize(w * panels.length, h); renderer.setScissorTest(true)
   panels.forEach(([who, list, eye, look, az], i) => {
@@ -46,6 +57,50 @@ window.shoot = async (id, view) => {
     renderer.setViewport(i * w, 0, w, h); renderer.setScissor(i * w, 0, w, h); renderer.render(s, cam)
   })
   return document.getElementById('c').toDataURL('image/png')
+}
+
+const lights = (az) => { const a = az * Math.PI / 180, e = 21 * Math.PI / 180, sun = new THREE.DirectionalLight(0xfff2dc, 2.1); sun.position.set(Math.sin(a) * Math.cos(e), Math.sin(e), Math.cos(a) * Math.cos(e)); return [sun, new THREE.HemisphereLight(0xbfd4ee, 0x2c3140, 0.85)] }
+/** One tree of one tier from `dist` m, on a clear ground, `px` square at the Quest's pixels: RGBA bytes. */
+const target = new Map()
+function alone(id, tier, dist, yaw, az, px) {
+  if (!target.has(px)) target.set(px, new THREE.WebGLRenderTarget(px, px, { samples: 4, colorSpace: THREE.SRGBColorSpace }))
+  const s = new THREE.Scene(), t = target.get(px), cam = new THREE.PerspectiveCamera(2 * Math.atan(px / 2 / FOCAL) * 180 / Math.PI, 1, 0.05, 700)
+  s.add(...lights(az), trees(tierGeo(id, tier), ONE(yaw), tier === 3 ? cutout : material))
+  cam.position.set(0, 1.6, dist); cam.lookAt(0, 5.6, 0)
+  renderer.setClearColor(0, 0); renderer.setRenderTarget(t); renderer.clear(); renderer.render(s, cam)
+  const out = new Uint8Array(px * px * 4); renderer.readRenderTargetPixels(t, 0, 0, px, px, out); renderer.setRenderTarget(null)
+  return out
+}
+/** How far the outline moves, on average along it, when tier `a` becomes tier `b` (pixels), and b's brightness over a's: the mean of eight yaws and four suns. `outline` is a's own length in pixels. */
+window.swap = (id, a, b, dist) => {
+  const px = 2 * Math.ceil(FOCAL * 13 / dist / 2) + 16; let moved = 0, edge = 0, area = 0, la = 0, lb = 0
+  for (let y = 0; y < 8; y++) {
+    const yaw = y * Math.PI / 4, az = 45 + 90 * (y % 4), A = alone(id, a, dist, yaw, az, px), B = alone(id, b, dist, yaw, az, px), on = (P, i) => P[i * 4 + 3] >= 128
+    let na = 0, nb = 0, sa = 0, sb = 0
+    for (let i = 0; i < px * px; i++) {
+      const p = on(A, i), q = on(B, i), L = (P) => 0.2126 * (P[i * 4] / 255) ** 2.2 + 0.7152 * (P[i * 4 + 1] / 255) ** 2.2 + 0.0722 * (P[i * 4 + 2] / 255) ** 2.2
+      if (p !== q) moved++
+      if (p) { na++; sa += L(A); if ((i % px) + 1 < px && !on(A, i + 1)) edge++; if (i % px && !on(A, i - 1)) edge++; if (!on(A, i + px)) edge++; if (!on(A, i - px)) edge++ }
+      if (q) { nb++; sb += L(B) }
+    }
+    area += na; la += sa / na; lb += sb / nb
+  }
+  // A pixel edge walks a slanted line 4/pi times too long.
+  return { moved: moved / (edge * Math.PI / 4), share: moved / area, light: lb / la }
+}
+/** Each swap at its band and either side of it, the tiers side by side at the Quest's own pixels, blown up `zoom` times, cropped from the tip down. */
+VIEWS.swaps = { sheet: [[12, 0, 1, 1], [24, 1, 2, 2], [36, 1, 2, 3], [50, 2, 3, 4]] }
+window.swaps = async (id) => {
+  const CELL = 620, rows = VIEWS.swaps.sheet, c = document.createElement('canvas'), x = c.getContext('2d'); c.width = CELL * 4; c.height = CELL * 2; x.fillStyle = '#a9c3dd'; x.fillRect(0, 0, c.width, c.height); x.imageSmoothingEnabled = false; x.font = '18px sans-serif'
+  rows.forEach(([dist, a, b, zoom], r) => [a, b].forEach((tier, k) => {
+    const px = 2 * Math.ceil(FOCAL * 11.6 / dist / 2), at = alone(id, tier, dist, 0.6, 45, px), d = new ImageData(px, px)
+    for (let y = 0; y < px; y++) d.data.set(at.subarray((px - 1 - y) * px * 4, (px - y) * px * 4), y * px * 4)
+    const o = document.createElement('canvas'); o.width = o.height = px; o.getContext('2d').putImageData(d, 0, 0)
+    const w = Math.min(CELL * 2, px * zoom), left = CELL * r + (CELL - Math.min(CELL, w)) / 2, crop = Math.min(px, CELL / zoom)
+    x.drawImage(o, (px - crop) / 2, 0, crop, crop, left, CELL * k, crop * zoom, crop * zoom)
+    x.fillStyle = '#000'; x.fillText(`LOD${tier} at ${dist} m, ${zoom}x`, CELL * r + 10, CELL * k + 22)
+  }))
+  return c.toDataURL('image/png')
 }
 window.ready = true
 </script>

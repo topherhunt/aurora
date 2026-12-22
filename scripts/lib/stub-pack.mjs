@@ -17,7 +17,7 @@ export function stubPack(have = {}, slots = PACK_SLOTS) {
     held: () => null,
     holds: () => false,
     add(k, n = 1) {
-      if (roomFor(cells, known(k)) < n) return false
+      if (roomFor(cells, { kind: known(k) }) < n) return false
       if (stackOf(k) > 1) stow(cells, { kind: k, count: n })
       else for (let i = 0; i < n; i++) stow(cells, { kind: k })
       return true

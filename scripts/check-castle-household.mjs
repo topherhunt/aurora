@@ -8,7 +8,7 @@ import { castleSolids } from '../src/v2/castles/solids.js'
 import { keyChamber } from '../src/v2/castles/furnish.js'
 import { householdWays, navGrid, navNode } from '../src/v2/castles/nav.js'
 import { VISIT, guestAt, householdTies, visitPlan } from '../src/v2/castles/household.js'
-import { insideCast } from '../src/v2/render/castle-folk.js'
+import { insideCast } from '../src/v2/castles/cast.js'
 import { castleCast } from '../src/v2/dialogue/cast.js'
 
 let failed = false

@@ -32,8 +32,17 @@ export const ITEMS = {
   knife: { name: 'knife', stack: 1, size: 0.26 },
   key: { name: 'iron key', stack: 1, size: 0.14, built: true },
 }
-/** How many of `kind` share a backpack cell: 1 for what doesn't stack, and for everything outside ITEMS. */
-export const stackOf = (kind) => (kind in ITEMS ? ITEMS[kind].stack : 1)
+// Food picked in the world that shares a cell: its records carry `count` as ITEMS' small kinds do, but a hand only ever holds one.
+const FOOD_STACK = { carrot: 5, mushroom: 5, cavecap: 5 }
+/** How many of `kind` share a backpack cell: 1 for what doesn't stack. */
+export const stackOf = (kind) => (kind in ITEMS ? ITEMS[kind].stack : FOOD_STACK[kind] ?? 1)
+/** What slots must have in common to share a cell: the kind, a mushroom's species, and a cave cap's glow, which decides what eating it does. */
+export function sortOf({ kind, name, glow }) {
+  if (kind !== 'mushroom' && kind !== 'cavecap') return kind
+  if (!name) throw new Error(`sortOf: a ${kind} with no species`)
+  return kind === 'cavecap' ? `${kind} ${name} ${glow}` : `${kind} ${name}`
+}
+/** The kinds a hand can hold a fistful of. */
 export const SMALL = Object.keys(ITEMS).filter((k) => ITEMS[k].stack > 1)
 
 /** `count` of `kind`, packed for a cell or a hand. */

@@ -2,7 +2,7 @@
 //
 //   node scripts/check-backpack.mjs
 
-import { PACK, PACK_SLOTS, countIn, fits, roomFor, sortPack, stow, takeOut } from '../src/v2/backpack.js'
+import { Faces, PACK, PACK_SLOTS, countIn, fits, roomFor, sortPack, stow, takeOut } from '../src/v2/backpack.js'
 import { ITEMS, itemSlot, stackOf } from '../src/v2/items.js'
 import { GEMS, ORES } from '../src/v2/talk/trade.js'
 
@@ -23,7 +23,7 @@ check(ORES.every((k) => stackOf(k) === 1) && ['sword', 'shield', 'pickaxe', 'egg
   const c = empty(3)
   stow(c, itemSlot('coin', 90))
   check(stow(c, itemSlot('coin', 30)) && show(c) === 'coin:100 coin:20 -', 'coins top up their stack before they open another cell', show(c))
-  check(roomFor(c, 'coin') === 180 && roomFor(c, 'ruby') === 20, 'the room for a kind counts its part stacks and the free cells')
+  check(roomFor(c, itemSlot('coin')) === 180 && roomFor(c, itemSlot('ruby')) === 20, 'the room for a kind counts its part stacks and the free cells')
   const was = show(c)
   check(!stow(c, itemSlot('coin', 181)) && show(c) === was, 'a stack that does not all fit is refused whole')
   const sword = itemSlot('sword')
@@ -56,6 +56,24 @@ check(ORES.every((k) => stackOf(k) === 1) && ['sword', 'shield', 'pickaxe', 'egg
   const middle = c.filter((s) => s !== null && s.kind !== 'coin' && !GEMS.includes(s.kind) && !ORES.includes(s.kind))
   check(kinds.every((k) => countIn(c, k) === 1), 'one of everything survives the sort')
   check(middle.every((s, i) => i === 0 || middle[i - 1].size <= s.size), 'and what is neither money nor ore runs from the smallest to the largest', show(c))
+}
+
+{
+  const cap = (name, size = 0.2) => ({ kind: 'mushroom', name, variant: 1, size, count: 1 }), carrot = () => ({ kind: 'carrot', name: 'carrot', size: 0.2, count: 1 })
+  const c = empty(4), list = () => c.map((s) => (s === null ? '-' : `${s.name}:${s.count}`)).join(' ')
+  for (let i = 0; i < 6; i++) stow(c, carrot())
+  check(list() === 'carrot:5 carrot:1 - -', 'carrots stack to five, and the sixth opens another cell', list())
+  stow(c, cap('porcini')); stow(c, cap('chanterelle')); stow(c, cap('porcini', 0.3))
+  check(list() === 'carrot:5 carrot:1 porcini:2 chanterelle:1' && c[2].size === 0.2, 'mushrooms stack by species, taking the look of the first', list())
+  check(roomFor(c, cap('porcini')) === 3 && roomFor(c, cap('parasol')) === 0 && !stow(c, cap('parasol')), 'and a third species has no room on the others\' stacks')
+  const faces = new Faces()
+  check(faces.of(c[0]) === faces.of(c[1]) && faces.of(c[2]) !== faces.of(c[3]) && faces.of(c[2]).name === 'porcini' && faces.of(null) === null, 'one photograph serves every stack of a sort')
+  const lit = (glow) => ({ kind: 'cavecap', name: 'porcini', species: 0, glow, size: 0.3, count: 1 }), d = empty(3)
+  for (const g of [null, [0, 1, 0], [0, 1, 0]]) stow(d, lit(g))
+  check(d[0].count === 1 && d[1].count === 2 && d[2] === null, 'a glowing cave cap stacks only with caps of its glow')
+  let threw = false
+  try { stow(empty(), { kind: 'mushroom', count: 1 }) } catch { threw = true }
+  check(threw, 'a mushroom of no species throws')
 }
 
 console.log(failures ? `\n${failures} FAILED` : '\nall ok')

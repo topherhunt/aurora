@@ -55,8 +55,8 @@ const lambert = (path) => new THREE.MeshLambertMaterial({ vertexColors: true, ma
 const material = [stoneMat, plankMat, doorMat, gateMat, lambert('/buildings/thatch.png'), lambert('/interiors/window.webp'), lambert('/interiors/linen.webp')]
 // Interior metres per exterior metre on each axis.
 const INNER = new THREE.Vector3(CASTLE.scale, CASTLE.tall, CASTLE.scale)
-// The road's flagstones, 3 m a tile (COBBLE_METRES in terrain-material.js).
-const courtMat = new THREE.MeshLambertMaterial({ vertexColors: true, map: loadTile('/terrain/cobble.webp', 3) })
+// The road's flagstones, their UVs already in their tile's metres.
+const courtMat = new THREE.MeshLambertMaterial({ vertexColors: true, map: loadTile('/terrain/cobble.webp', UV_METRES) })
 const court = new THREE.Mesh(new THREE.BufferGeometry(), courtMat)
 const ghostMat = new THREE.MeshBasicMaterial({ color: 0x9fc6ff, transparent: true, opacity: 0.1, depthWrite: false, wireframe: false })
 const exterior = new THREE.Mesh(new THREE.BufferGeometry(), material)

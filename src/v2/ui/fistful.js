@@ -11,10 +11,10 @@ export class Fistful {
     this.on = null
   }
 
-  /** Hand `key`, with `small` (the small kind in it, or null), presses `cell`, a stack of `kind` or empty (null). A fistful goes back, but on a stack of its own kind, where a hold would add to it, only at the release. */
-  press(key, cell, small, kind) {
+  /** Hand `key`, with `small` (the sort of stacking thing in it, or null), presses `cell`, a stack it can hold more of (that sort) or not (null), or empty (null). A fistful goes back, but on a stack of its own sort, where a hold would add to it, only at the release. */
+  press(key, cell, small, more) {
     this.on = null
-    if (small !== null && small !== kind) this.stow(key)
+    if (small !== null && small !== more) this.stow(key)
     else if (small !== null || this.take(key, cell)) this.on = { key, cell, t: 0, next: FIST.holdS, back: small !== null }
   }
 

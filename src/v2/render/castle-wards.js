@@ -1,12 +1,14 @@
 // The wards, their anchor gems and the runebooks of a castle (design/46-castle-wards.md), built on the main thread from the worker's
 // portals: indoors a child of the interior mesh, in interior metres; the tower tops' books a set of their own on the exterior.
 import THREE from '../../three-instance.js'
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { RUNES } from '../castles/wards.js'
 
+// `runesM`: how near her eye must be for a book's runes to be drawn; past it one is under 5 px.
 export const WARD_LOOK = {
   tint: [0.42, 0.78, 1.0], deep: [0.5, 0.22, 1.0],
   gem: 0.085, grab: 0.24, bob: 0.04,
-  book: [0.5, 0.36], open: 1.4, fail: 0.9, spend: 1.2,
+  book: [0.5, 0.36], runesM: 30, open: 1.4, fail: 0.9, spend: 1.2,
 }
 
 const VERT = /* glsl */ `
@@ -45,7 +47,7 @@ function glowMaterial(seed, blending) {
   return new THREE.ShaderMaterial({
     vertexShader: VERT, fragmentShader: FRAG,
     uniforms: { uTime: { value: 0 }, uFade: { value: 0 }, uFlash: { value: 0 }, uSeed: { value: seed }, uTint: { value: new THREE.Color(...WARD_LOOK.tint) }, uDeep: { value: new THREE.Color(...WARD_LOOK.deep) } },
-    transparent: true, blending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false,
+    transparent: true, blending, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true, toneMapped: false,
   })
 }
 
@@ -83,7 +85,7 @@ export class WardSet {
     this.group = new THREE.Group()
     this.group.name = 'qa-castle-wards'
     this.halo = haloTexture()
-    this.runeMat = new THREE.MeshBasicMaterial({ map: runes, visible: runes !== null, color: 0x000000, transparent: true, depthWrite: false, side: THREE.DoubleSide, toneMapped: false })
+    this.runeMat = new THREE.MeshBasicMaterial({ map: runes, visible: runes !== null, color: 0x000000, transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true, toneMapped: false })
     this.gemGeo = new THREE.OctahedronGeometry(WARD_LOOK.gem, 0).scale(1, 1.7, 1)
     this.gemMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(...WARD_LOOK.tint).multiplyScalar(1.6), toneMapped: false })
     this.haloMat = new THREE.SpriteMaterial({ map: this.halo, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, color: new THREE.Color(...WARD_LOOK.tint) })
@@ -107,11 +109,7 @@ export class WardSet {
     this.books = P.books.map((b, j) => {
       const g = new THREE.Group(), mat = glowMaterial(j * 0.53 + 2.1, THREE.NormalBlending), [W, D] = WARD_LOOK.book
       const tilt = new THREE.Group()
-      for (const s of [-1, 1]) {
-        const page = new THREE.Mesh(new THREE.PlaneGeometry(W / 2, D).translate(s * W / 4, 0, 0), mat)
-        page.rotation.y = -s * 0.22
-        tilt.add(page)
-      }
+      tilt.add(new THREE.Mesh(mergeGeometries([-1, 1].map((s) => new THREE.PlaneGeometry(W / 2, D).translate(s * W / 4, 0, 0).rotateY(-s * 0.22))), mat))
       const strip = new THREE.Mesh(runeStrip(b.code, W * 0.92), this.runeMat)
       strip.position.z = 0.035
       strip.renderOrder = 1
@@ -165,12 +163,12 @@ export class WardSet {
       b.mat.uniforms.uTime.value = t % 512
       if (b.going) {
         b.fade = Math.min(1, b.fade + dt / WARD_LOOK.spend)
-        b.strip.visible = b.fade < 0.5
         if (b.fade >= 1) b.g.visible = false
       }
       b.mat.uniforms.uFade.value = b.fade
       b.g.position.y = b.at[1] + Math.sin(t * 1.3 + j) * WARD_LOOK.bob
       if (eye) b.g.rotation.y = Math.atan2(eye.x - b.at[0], eye.z - b.at[2])
+      b.strip.visible = b.fade < 0.5 && (!eye || Math.hypot(eye.x - b.at[0], eye.y - b.at[1], eye.z - b.at[2]) < WARD_LOOK.runesM)
     })
     if (this.burst !== null) {
       const B = this.burst, p = this.burstGeo.getAttribute('position')

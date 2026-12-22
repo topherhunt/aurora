@@ -2,8 +2,6 @@
 // one of the townsfolk's bodies in white, nearly invisible, drifting over a back corner of the dungeon, bobbing and turning slowly to her.
 
 import THREE from '../../three-instance.js'
-import { ghostSpot } from '../hideout-spot.js'
-import { castleLayout } from '../castles/layout.js'
 import { toWorld } from '../layers/castles.js'
 import { TRADES, wearOf } from '../layers/trades.js'
 import { hash32 } from '../../sim/score.js'
@@ -55,9 +53,8 @@ export class CastleGhost {
     this.said.length = 0
   }
 
-  /** Into castle `site` (floor `oy`): its dungeon corner, and the body its seed picks. */
-  into(site, oy) {
-    const spot = ghostSpot(castleLayout(site.seed))
+  /** Into castle `site` (floor `oy`), to drift at `spot` (hideout-spot.js ghostSpot), in the body its seed picks. */
+  into(site, spot, oy) {
     this.body = wearOf(TRADES.bodies[hash32(site.seed, 0x6057) % TRADES.bodies.length]).mesh
     if (spot === null) { this.at = null; return }
     const [x, z] = toWorld(site, spot.lx, spot.lz)

@@ -174,11 +174,11 @@ const site = { id: '3,4', seed: 3, x: 100, z: 50, yaw: 0.4 }
   const w = makeWorld()
   const clock = { now: 0 }
   check(placeKey({ kind: 'castle', site: '3,4' }) === 'castle:3,4' && placeKey({ kind: 'cave', system: 7 }) === 'cave:7', 'a hideout names its place as the layer keys the place she is in')
-  w.layer.intoCastle({ ...site, id: '9,9' }, 320, w.walk)
+  w.layer.intoCastle({ ...site, id: '9,9' }, castleSpot(castleLayout(3)), 320, w.walk)
   run(w, 0.5, () => ({ x: 0, y: 320, z: 0 }), clock)
   check(w.layer.list.length === 0 && w.layer.boy === null && w.layer.lying.length === 0, 'a castle that is no town\'s hideout has no skeleton, boy or bones')
 
-  w.layer.intoCastle(site, 320, w.walk)
+  w.layer.intoCastle(site, castleSpot(castleLayout(3)), 320, w.walk)
   const far = () => ({ x: site.x + 30, y: 320, z: site.z })
   run(w, 0.5, far, clock)
   const b = w.layer.list[0]
@@ -333,7 +333,7 @@ const bodyOpen = (it, x, z, y, r, head) => floorOpen(it, x, z, y, head, 0.15) &&
 for (const seed of [1, 3, 8, 215679, 311021]) {
   const lay = castleLayout(seed), it = castleSolids(lay).it, w = makeWorld(interiorWalk(it))
   const there = { id: '3,4', seed, x: 0, z: 0, yaw: 0 }
-  w.layer.intoCastle(there, 0, w.walk)
+  w.layer.intoCastle(there, castleSpot(lay), 0, w.walk)
   run(w, 0.2, () => ({ x: 40, y: 0, z: 40 }))
   const b = w.layer.list[0], boy = w.layer.boy, y = w.layer.place.y
   check(b !== undefined && boy !== null && b.y === y, `castle ${seed}: the skeleton and the lost boy stand on the dungeon floor`)
@@ -345,7 +345,7 @@ for (const seed of [1, 3, 8, 215679, 311021]) {
 {
   // Walking at a wall: a stand-in slab across its way.
   const w = makeWorld()
-  w.layer.intoCastle({ ...site, id: '9,9' }, 0, w.walk)
+  w.layer.intoCastle({ ...site, id: '9,9' }, castleSpot(castleLayout(3)), 0, w.walk)
   w.friends.add('castle:3,4')
   const clock = { now: 0 }
   run(w, 0.2, () => ({ x: 0, y: 0, z: 0 }), clock)
@@ -367,7 +367,7 @@ for (const seed of [1, 3, 8, 215679, 311021]) {
   const far = d.rooms.filter((r, i) => i !== at.room && r.rect[2] - r.rect[0] >= 3 && Math.hypot(r.node.i + d.x0 - at.lx, r.node.j + d.z0 - at.lz) < 25).map((r) => ({ r, x: d.x0 + r.node.i + 0.5, z: d.z0 + r.node.j + 0.5 })).filter(({ x, z }) => { for (let t = 0.1; t < 0.9; t += 0.05) if (!floorOpen(it, at.lx + (x - at.lx) * t, at.lz + (z - at.lz) * t, at.ly, 0.5)) return true; return false })
   check(far.length > 0, 'a dungeon room beyond rock from the hideout to walk her to')
   w.friends.add('castle:3,4')
-  w.layer.intoCastle({ id: '3,4', seed, x: 0, z: 0, yaw: 0 }, 0, w.walk)
+  w.layer.intoCastle({ id: '3,4', seed, x: 0, z: 0, yaw: 0 }, at, 0, w.walk)
   const clock = run(w, 0.3, () => ({ x: at.lx, y: at.ly, z: at.lz }))
   const b = w.layer.list[0], goal = far[0]
   let inStone = 0, frames = 0
@@ -450,7 +450,7 @@ for (const seed of [1, 3, 8, 215679, 311021]) {
   }
   const ghost = new CastleGhost(new THREE.Scene())
   const site = { id: '3,4', seed: 3, x: 100, z: 50, yaw: 0.4 }
-  ghost.into(site, 320)
+  ghost.into(site, ghostSpot(castleLayout(3)), 320)
   check(ghost.at !== null && Math.abs(ghost.at.y - 320 - ghostSpot(castleLayout(3)).ly - GHOST.lift) < 1e-9 && Object.keys(TRADES.wear).includes(ghost.body), 'in its castle, it floats over the dungeon floor in a person mesh', ghost.at && `${ghost.at.y} ${ghost.body}`)
   const her = { x: ghost.at.x, z: ghost.at.z + 5 }
   for (let i = 0; i < 300; i++) ghost.update(1 / 30, i / 30, her, true)

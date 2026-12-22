@@ -9,16 +9,21 @@ import { ARM_CLIPS, armClip } from '../../src/v2/render/arm-clips.js'
 const pad = (b, fill) => Buffer.concat([b, Buffer.alloc((4 - (b.length % 4)) % 4, fill)])
 const chunk = (type, data) => { const h = Buffer.alloc(8); h.writeUInt32LE(data.length, 0); h.writeUInt32LE(type, 4); return Buffer.concat([h, data]) }
 
-/** Mesh `name` (TOWNSFOLK.meshes) as Townsfolk.setAssets has its asset, less the pictures: `{ name, root, clips, arms, height, .. }`, the arm clips made. */
-export async function personRig(name) {
-  const { json, bin } = readGlbChunks(`public/creatures/${name}.glb`)
+/** `public/<url>` as GLTFLoader parses it, its materials blank. */
+export async function picturelessGlb(url) {
+  const { json, bin } = readGlbChunks(`public/${url}`)
   for (const k of ['images', 'textures', 'extensionsUsed', 'extensionsRequired']) delete json[k]
   json.materials = json.materials.map(() => ({}))
   const body = Buffer.concat([chunk(0x4e4f534a, pad(Buffer.from(JSON.stringify(json)), 0x20)), chunk(0x004e4942, pad(bin, 0))])
   const head = Buffer.alloc(12)
   head.writeUInt32LE(0x46546c67, 0); head.writeUInt32LE(2, 4); head.writeUInt32LE(12 + body.length, 8)
   const glb = Buffer.concat([head, body])
-  const gltf = await new GLTFLoader().parseAsync(glb.buffer.slice(glb.byteOffset, glb.byteOffset + glb.length), '')
+  return new GLTFLoader().parseAsync(glb.buffer.slice(glb.byteOffset, glb.byteOffset + glb.length), '')
+}
+
+/** Mesh `name` (TOWNSFOLK.meshes) as Townsfolk.setAssets has its asset, less the pictures: `{ name, root, clips, arms, height, .. }`, the arm clips made. */
+export async function personRig(name) {
+  const gltf = await picturelessGlb(`creatures/${name}.glb`)
   let skeleton = null
   gltf.scene.traverse((o) => { if (o.isSkinnedMesh) skeleton = o.skeleton })
   const asset = { name, root: skeleton.bones.find((b) => !b.parent?.isBone), clips: gltf.animations, ...gltf.scene.userData.biped }

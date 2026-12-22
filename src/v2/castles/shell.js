@@ -8,7 +8,7 @@ import { makeWarp } from '../../buildings/v2/warp.js'
 import { CASTLE, LADDER } from './layout.js'
 import { courtProps, roofProps, roomProps, roomPlan, PARTITION } from './furnish.js'
 import { SEG, SHAFT, shaftsOf, SPIRAL } from './spiral.js'
-import { castleWindows, faceShade, interiorLight, PANE } from './light.js'
+import { castleWindows, faceShade, interiorLight, PANE, roomLights } from './light.js'
 import { Mesher as HouseMesher, bedMesh, frame, kit } from '../render/house-mesher.js'
 
 const C = CASTLE.cell, H = CASTLE.storey, S = CASTLE.scale, V = CASTLE.tall
@@ -18,9 +18,10 @@ export const UV_METRES = 4
 export const PLANK_METRES = 0.72
 // Material slots, as geometry groups: castle stone, planks, door leaves (public/buildings/door.png once across each), gates
 // (public/buildings/castle_gate.png once across both leaves), straw (public/buildings/thatch.png, as roofs) and leaded panes
-// (render/town-interior.js leadedTexture, as town windows), and book cloth (public/interiors/linen.webp). Each slot's tile metres.
-export const STONE_SLOT = 0, WOOD_SLOT = 1, DOOR_SLOT = 2, GATE_SLOT = 3, THATCH_SLOT = 4, LEAD_SLOT = 5, CLOTH_SLOT = 6
-const SLOTS = [UV_METRES, PLANK_METRES, 1, 1, 1.6, 0.5, 0.1]
+// (render/town-interior.js leadedTexture, as town windows), book cloth (public/interiors/linen.webp), and the court's flagstones
+// (public/terrain/cobble.webp). Each slot's tile metres.
+export const STONE_SLOT = 0, WOOD_SLOT = 1, DOOR_SLOT = 2, GATE_SLOT = 3, THATCH_SLOT = 4, LEAD_SLOT = 5, CLOTH_SLOT = 6, COBBLE_SLOT = 7
+const SLOTS = [UV_METRES, PLANK_METRES, 1, 1, 1.6, 0.5, 0.1, 3]
 // castle_gate.png's arch rises this fraction of the doors' height, so the gate's arch is drawn to match it.
 const GATE_ARCH = 0.34
 // sRGB hex to linear, as THREE.Color(hex) gives it; three itself is a stub in the castle worker (vite.config.js noThreeInWorkers).
@@ -127,7 +128,8 @@ export class Mesher {
   }
 }
 
-/** A shell mesh's arrays as a BufferGeometry. */
+/** A shell mesh's arrays as a BufferGeometry: a group per slot, and each vertex's slot for a material that draws them all at once
+ * (render/castles.js tiled). */
 export function toGeometry(d) {
   const g = new THREE.BufferGeometry()
   g.setAttribute('position', new THREE.BufferAttribute(d.position, 3))
@@ -135,7 +137,9 @@ export function toGeometry(d) {
   g.setAttribute('color', new THREE.BufferAttribute(d.color, 3))
   g.setAttribute('uv', new THREE.BufferAttribute(d.uv, 2))
   if (d.light) g.setAttribute('light', new THREE.BufferAttribute(d.light, 3))
-  for (const [start, count, slot] of d.groups) g.addGroup(start, count, slot)
+  const slots = new Float32Array(d.position.length / 3)
+  for (const [start, count, slot] of d.groups) { g.addGroup(start, count, slot); slots.fill(slot, start, start + count) }
+  g.setAttribute('slot', new THREE.BufferAttribute(slots, 1))
   return g
 }
 
@@ -518,11 +522,12 @@ function ramp(m, d) {
 }
 
 /** The court's flagstone floor, solid so no terrain need show under it, and a ramp out of every door the entry uses. Unwarped, so
- * both stay true. UVs are in UV_METRES. The floor runs COURT_RUN into the ring's cells, under the walls' court faces (0.8 m in,
+ * both stay true. The floor runs COURT_RUN into the ring's cells, under the walls' court faces (0.8 m in,
  * then flared and warped) but short of their outer faces. */
 export const COURT_RUN = 1.6
 export function courtGeometry(lay, glow = null) {
   const m = new Mesher(lay.seed, null, true, glow)
+  m.slot = COBBLE_SLOT
   m.box(lay.X(0) - COURT_RUN, -1, lay.Z(0) - COURT_RUN, lay.X(lay.cw) + COURT_RUN, 0.05, lay.Z(lay.cd) + COURT_RUN, FLAG)
   for (const e of lay.edges) if (e.a.kind === 'entry') ramp(m, e.doors[0])
   return m.arrays()
@@ -1117,7 +1122,7 @@ const SEATED = { tapestry: [0, 1.2, 3.4], banner: [0.08, 1.4, 3.3] }
 /** One geometry per storey, so a cut can hide the storeys above it. Interior units are exterior metres times CASTLE.scale. */
 export function interiorGeometries(lay) {
   const { X, Z } = lay
-  const meshers = new Map(), warp = interiorWarp(lay), light = interiorLight(lay), flat = { at: light.at, split: () => 0 }, shafts = shaftsOf(lay)
+  const meshers = new Map(), warp = interiorWarp(lay), light = interiorLight(roomLights(lay)), flat = { at: light.at, split: () => 0 }, shafts = shaftsOf(lay)
   const at = (k) => { if (!meshers.has(k)) meshers.set(k, new Mesher(lay.seed * 31 + k, warp, true, k >= 0 ? light : flat)); return meshers.get(k) }
   const SH = H * V, WT = 0.3, INSET = 0.4
   lay.nodes.forEach((n, ni) => {

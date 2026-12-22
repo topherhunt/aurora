@@ -29,7 +29,7 @@
 import fs from 'node:fs'
 import {
   SoundEngine, LoopVoice, LOOP_XFADE_S, LOOP_RATE, LOOP_STEP, VOICE_FLOOR, MAX_VOICES,
-  SPEED_OF_SOUND, LP_MAX, LP_MIN, AIR_M, WET_M, WET_MAX, REVERB_S, REVERB_RT60, REVERB_PRE_S, ECHO_TAPS, CAVE_TAPS, CAVE_LP, CAVE_LEVEL, HALL, INDOORS, WALLED,
+  SPEED_OF_SOUND, LP_MAX, LP_MIN, AIR_M, airCutoff, WET_M, WET_MAX, REVERB_S, REVERB_RT60, REVERB_PRE_S, ECHO_TAPS, CAVE_TAPS, CAVE_LP, CAVE_LEVEL, HALL, INDOORS, WALLED,
   LIMIT,
 } from '../src/v2/audio/sound-engine.js'
 import { Voices } from '../src/v2/audio/voices.js'
@@ -449,8 +449,8 @@ console.log('far')
   let threw = 0
   try { engine.play('clip', { distance: -1 }) } catch { threw++ }
   try { engine.play('clip', { echo: 2 }) } catch { threw++ }
-  try { engine.play('clip', { distance: 5, air: 0.5 }) } catch { threw++ }
-  check(threw === 3, 'a negative distance, an echo past 1 or air under 1 throws')
+  try { engine.play('clip', { distance: 5, air: 0 }) } catch { threw++ }
+  check(threw === 3, 'a negative distance, an echo past 1 or no air throws')
 }
 
 // --- the sense, against a synthetic world -------------------------------------
@@ -1459,12 +1459,13 @@ for (const rule of ['voice', 'villagerVoice']) {
   check(waves.length >= 60 / W.interval[1] - 2 && waves.length <= 60 / W.interval[0] + 2, `a wave every ${W.interval[0]}-${W.interval[1]} s at the water`, `${waves.length} in 60 s`)
   check(waves.every((p) => within(p.gain, ...W.gain) && p.at.x > HEAD.x && p.distance === 2), 'waves at full volume from the water side, 2 m off')
   check(engine.loops.lakeBed.active && engine.loops.lakeBed.at.x > HEAD.x, 'the lapping bed loops from the water side')
-  const bedLevel = engine.loops.lakeBed.level
+  const bedLevel = engine.loops.lakeBed.level, bedCut = engine.loops.lakeBed.cutoff
+  check(waves.every((p) => p.air === W.air) && bedCut === airCutoff(2 * W.air) && bedCut > 12000, 'the waves and the bed are bright at the water', `${bedCut} Hz`)
   sense.s.lakeShore = 12
   run(amb, 60, {})
   const midWaves = engine.plays.filter((p) => p.name === 'wave').slice(waves.length)
   check(midWaves.length > 10 && midWaves.every((p) => p.gain <= W.gain[1] * 0.5 && p.distance === 12), 'at 12 m the waves are faded well down and given their metres', `max ${Math.max(...midWaves.map((p) => p.gain)).toFixed(2)}`)
-  check(engine.loops.lakeBed.level < bedLevel * 0.6, 'the bed fades with distance too')
+  check(engine.loops.lakeBed.level < bedLevel * 0.6 && engine.loops.lakeBed.cutoff < bedCut * 0.6, 'the bed fades and dulls with distance too', `${engine.loops.lakeBed.cutoff} Hz`)
   sense.s.lakeShore = 18
   run(amb, 60, {})
   const farWaves = engine.plays.filter((p) => p.name === 'wave').slice(waves.length + midWaves.length)

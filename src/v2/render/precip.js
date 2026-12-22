@@ -159,6 +159,7 @@ export class Precip {
       transparent: true,
       depthWrite: false,
       side: THREE.DoubleSide,
+      forceSinglePass: true,
       fog: false,
     })
     this.mesh = new THREE.Mesh(geometry, this.material)

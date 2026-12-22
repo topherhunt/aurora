@@ -1,6 +1,6 @@
-// Her backpack's one grid of cells (design/42-valuables.md, Carrying): each null or a packed slot (hands.js pack), a kind that stacks (items.js `stack`) sharing a cell by its `count`.
+// Her backpack's one grid of cells (design/42-valuables.md, Carrying): each null or a packed slot (hands.js pack), things of a sort that stacks (items.js stackOf, sortOf) sharing a cell by its `count`.
 // Every function works on the array of cells in place. Draws nothing.
-import { stackOf } from './items.js'
+import { sortOf, stackOf } from './items.js'
 import { GEMS, ORES } from './talk/trade.js'
 
 export const PACK = { cols: 5, rows: 4 }
@@ -15,20 +15,20 @@ export function countOf(slot) {
 
 export const countIn = (cells, kind) => cells.reduce((n, s) => n + (s !== null && s.kind === kind ? countOf(s) : 0), 0)
 
-/** How many more of `kind` fit, on the stacks of it and in the free cells. */
-export function roomFor(cells, kind) {
-  const stack = stackOf(kind)
-  return cells.reduce((n, s) => n + (s === null ? stack : s.kind === kind ? stack - countOf(s) : 0), 0)
+/** How many more things of `slot`'s sort fit, on the stacks of it and in the free cells. */
+export function roomFor(cells, slot) {
+  const stack = stackOf(slot.kind), sort = sortOf(slot)
+  return cells.reduce((n, s) => n + (s === null ? stack : sortOf(s) === sort ? stack - countOf(s) : 0), 0)
 }
 
-/** `slot` into the cells, whole or not at all: onto the stacks of its kind, then the first free cells. False when it does not fit. */
+/** `slot` into the cells, whole or not at all: onto the stacks of its sort, whose look it takes, then the first free cells. False when it does not fit. */
 export function stow(cells, slot) {
   let left = countOf(slot)
-  const stack = stackOf(slot.kind)
-  if (roomFor(cells, slot.kind) < left) return false
+  const stack = stackOf(slot.kind), sort = sortOf(slot)
+  if (roomFor(cells, slot) < left) return false
   if (stack === 1) { cells[cells.indexOf(null)] = slot; return true }
   for (const s of cells) {
-    if (s === null || s.kind !== slot.kind) continue
+    if (s === null || sortOf(s) !== sort) continue
     const n = Math.min(left, stack - s.count)
     s.count += n
     left -= n
@@ -64,12 +64,24 @@ export function fits(cells, take, give) {
 
 const rank = ({ kind }) => (kind === 'coin' ? 0 : GEMS.includes(kind) ? 1 : ORES.includes(kind) ? 3 : 2)
 
-/** The cells in order: coins, gems, everything else from the smallest up, ores, then the free ones. Part stacks of a kind join. */
+/** The cells in order: coins, gems, everything else from the smallest up, ores, then the free ones. Part stacks of a sort join. */
 export function sortPack(cells) {
   const slots = cells.filter((s) => s !== null)
   cells.fill(null)
   for (const s of slots) if (stackOf(s.kind) === 1) stow(cells, s)
   for (const s of slots) if (stackOf(s.kind) > 1) stow(cells, s)
-  const sorted = cells.filter((s) => s !== null).sort((a, b) => rank(a) - rank(b) || a.size - b.size || (a.kind < b.kind ? -1 : a.kind > b.kind ? 1 : countOf(b) - countOf(a)))
+  const sorted = cells.filter((s) => s !== null).sort((a, b) => rank(a) - rank(b) || a.size - b.size || (sortOf(a) < sortOf(b) ? -1 : sortOf(a) > sortOf(b) ? 1 : countOf(b) - countOf(a)))
   cells.forEach((_, i) => { cells[i] = i < sorted.length ? sorted[i] : null })
+}
+
+/** What stands for a cell in its photograph: one of a stack, the same object for a sort however many there are, so it is photographed once; any other slot itself. */
+export class Faces {
+  constructor() { this.one = new Map() }
+
+  of(slot) {
+    if (slot === null || stackOf(slot.kind) === 1) return slot
+    const sort = sortOf(slot)
+    if (!this.one.has(sort)) this.one.set(sort, { ...slot, count: 1 })
+    return this.one.get(sort)
+  }
 }

@@ -45,6 +45,10 @@ console.log('a save of the island')
 const here = { ...now, x: 10, z: 20, hp: 5, loot: [['r1', [0]]], room: 'leafkin' }
 check(same(migrateSave(structuredClone(here), null), { ...here }), 'comes back as it was')
 
+const foods = { ...here, backpack: here.backpack.with(5, { kind: 'carrot', name: 'carrot' }).with(6, { kind: 'mushroom', name: 'porcini' }), held: { right: { kind: 'mushroom', name: 'chanterelle' }, left: sword }, chest: here.chest.with(2, { kind: 'carrot', name: 'carrot' }) }
+const larder = migrateSave(structuredClone(foods), null)
+check([larder.backpack[5], larder.backpack[6], larder.held.right, larder.chest[2]].every((s) => s.count === 1) && same(larder.held.left, sword) && same(migrateSave(structuredClone(larder), null), larder), 'carrots and mushrooms from before they stacked each count one')
+
 const met = migrateSave({ ...structuredClone(here), talk: { topics: ['x'] } }, null).talk
 check(same(met, { topics: ['x'], day: 1, knows: ['striders', 'caves', 'yule'], people: {}, quests: [] }) && same(migrateSave({ ...structuredClone(here), talk: met }, null).talk, met), "and one that kept only leafkin's topics has met nobody")
 

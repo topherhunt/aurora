@@ -5,7 +5,7 @@ import { hideouts } from '../../src/v2/talk/quests.js'
 import { castleCast, townCast } from '../../src/v2/dialogue/cast.js'
 import { keyChamber } from '../../src/v2/castles/furnish.js'
 import { castleLayout } from '../../src/v2/castles/layout.js'
-import { insideCast, outsideCast } from '../../src/v2/render/castle-folk.js'
+import { insideCast, outsideCast, travellers } from '../../src/v2/castles/cast.js'
 import { directions } from '../../src/v2/talk/castle-ways.js'
 import { toWorld } from '../../src/v2/layers/castles.js'
 import { castleSolids } from '../../src/v2/castles/solids.js'
@@ -35,7 +35,7 @@ export function castsOf(plan) {
     castles: sites.map((site) => {
       // The way in is a stub: only who walks it matters here.
       const lay = castleLayout(site.seed)
-      const folk = [...insideCast(lay).map((s, i) => ({ group: INSIDE, i, spec: s })), ...outsideCast(lay, site, [[site.x, site.y, site.z, 1]]).map((s, i) => ({ group: OUTSIDE, i, spec: s }))]
+      const folk = [...insideCast(lay).map((s, i) => ({ group: INSIDE, i, spec: s })), ...[...outsideCast(lay), ...travellers(site, [[site.x, site.y, site.z, 1]])].map((s, i) => ({ group: OUTSIDE, i, spec: s }))]
       const cast = castleCast(site, folk, { towns, caves, key: keyChamber(lay).c.role }), specs = Object.fromEntries(Object.keys(cast.people).map((id, i) => [id, folk[i].spec])), every = (1 << lay.wards.length) - 1
       // Who of the household can walk to whom (a talk's world.parts, apart and joined, castles/household.js) with every ward shut, open,
       // and some open: `some` one ward open or shut that reunites people and keeps others apart, `most` one that reunites and keeps

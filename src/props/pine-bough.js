@@ -1,18 +1,21 @@
 import THREE from '../three-instance.js'
 import { LAYER } from '../textures.js'
 import { mulberry32 } from '../sim/mathx.js'
-import { buildFoliageV8, buildTrunkV8, treeV8Species } from './tree-v8.js'
+import { buildFoliageV8, buildTrunkV8, treeV8Lod, treeV8Species } from './tree-v8.js'
 
 // What the ragged pine and the Scots pine are made of: one bough as one connected sheet of opaque needles, and the frame that turns a crown of them into the `{ trunk, foliage, stats }` tree-bank.js welds. The method, and how to grow another species by it: design/55-ragged-trees.md.
 
 const UP = new THREE.Vector3(0, 1, 0)
 
-/** A pine standing on tree-v8.js's own trunk, with `crown(ctx)` for its boughs: `{ position, normal, uv, shade, index, bark }` as plain arrays, `bark` 1 on a vertex of wood. */
-export function buildPine(seed, crown) {
+/** A pine standing on tree-v8.js's own trunk, with `crown(ctx)` for its boughs: `{ position, normal, uv, shade, index, bark }` as plain arrays, `bark` 1 on a vertex of wood. `tier` 1 is LOD1: the same tree off the same draws, `ctx.coarse` asking the crown for its fewer triangles. */
+export function buildPine(seed, crown, tier) {
+  if (tier !== 0 && tier !== 1) throw new Error(`buildPine: no mesh tier ${tier}`)
   const params = treeV8Species('pine')
-  const { geometry: wood, frame, tree } = buildTrunkV8(params)
+  const { geometry: full, frame, tree } = buildTrunkV8(params)
+  const wood = tier === 0 ? full : buildTrunkV8(treeV8Lod(params, tier)).geometry
+  if (wood !== full) full.dispose()
   const c = crown({
-    H: frame.height, trunkAt: frame.at, rand: mulberry32(seed),
+    H: frame.height, trunkAt: frame.at, rand: mulberry32(seed), coarse: tier === 1,
     /** tree-v8.js's crown, for a pine that starts from it. */
     current() {
       const g = buildFoliageV8(params, frame), a = g.attributes
@@ -26,7 +29,8 @@ export function buildPine(seed, crown) {
   return {
     trunk, foliage,
     stats: {
-      height: tree.height, belowGround: tree.belowGround, trunkDiameter: tree.trunkDiameter, trunkProfile: tree.trunkProfile,
+      // A leader's tuft may stand above the trunk's own top; every card is framed to this.
+      height: Math.max(tree.height, box.max.y), belowGround: tree.belowGround, trunkDiameter: tree.trunkDiameter, trunkProfile: tree.trunkProfile,
       crownWidth: radius * 2, crownBase: box.min.y, crownTop: box.max.y, triangles: (trunk.index.count + foliage.index.count) / 3,
     },
   }
@@ -76,6 +80,43 @@ function skyNormal(n, sky) {
 
 export const emptyCrown = () => ({ position: [], normal: [], uv: [], shade: [], index: [], bark: [] })
 
+// How many points of a bough's spine and of each side's outline LOD1 keeps between butt and end.
+const COARSE = { spine: 1, hem: 3 }
+
+const cross2 = (pts, a, b, c) => pts[b].clone().sub(pts[a]).cross(pts[c].clone().sub(pts[a])).length()
+
+/** How far across the thinnest way a triangle is, metres. */
+const fat = (pts, a, b, c) => cross2(pts, a, b, c) / Math.max(pts[a].distanceTo(pts[b]), pts[b].distanceTo(pts[c]), pts[c].distanceTo(pts[a]), 1e-6)
+
+/** The chain `ids` with its ends and the `keep` inner points its shape needs most: the one spanning the least area goes first. */
+function thin(pts, ids, keep) {
+  const out = [...ids]
+  while (out.length > keep + 2) {
+    let least = Infinity, at = 0
+    for (let i = 1; i < out.length - 1; i++) { const a = cross2(pts, out[i - 1], out[i], out[i + 1]); if (a < least) { least = a; at = i } }
+    out.splice(at, 1)
+  }
+  return out
+}
+
+/** Fills between two chains that share both ends: of every way to zip them, the one with the fewest slivers. */
+function zip(pts, spine, hem, face) {
+  const m = spine.length - 1, n = hem.length - 1, memo = new Map()
+  const from = (i, j) => {
+    if (i === m && j === n) return [0, null]
+    const key = i * 100 + j; if (memo.has(key)) return memo.get(key)
+    let best = [-1e9, null]
+    for (const [a, b] of [[i + 1, j], [i, j + 1]]) {
+      if (a > m || b > n) continue
+      const t = [spine[i], a > i ? spine[a] : hem[b], hem[j]], real = t[0] !== t[1] && t[1] !== t[2] && t[0] !== t[2], w = real ? fat(pts, ...t) : 1
+      const score = from(a, b)[0] + Math.min(w, 0.3) - (w < 0.06 ? 1 : 0)
+      if (score > best[0]) best = [score, [a, b, real && t]]
+    }
+    memo.set(key, best); return best
+  }
+  for (let i = 0, j = 0; i < m || j < n;) { const [a, b, t] = from(i, j)[1]; if (t) face(...t); i = a; j = b }
+}
+
 /**
  * Adds one bough to the crown `out`: a spine of points, zipped each side to a chain of notch bottoms, with blunt teeth outside it, all one connected sheet.
  * `hem(side, u)` is the full-width outline, `teeth` a side's count, `cut` how deep ordinary notches go and `split` the rare big ones.
@@ -106,21 +147,8 @@ export function sheet(out, ctx, o) {
     }
     val.push(ids[lastSpine])
     const face = (a, b, c) => (side > 0 ? tris.push(a, b, c) : tris.push(a, c, b))
-    const fat = (a, b, c) => { const [A, B, C] = [pts[a], pts[b], pts[c]]; return B.clone().sub(A).cross(C.clone().sub(A)).length() / Math.max(A.distanceTo(B), B.distanceTo(C), C.distanceTo(A), 1e-6) }
-    // Of every way to zip the two chains, the one with the fewest slivers.
-    const memo = new Map(), zip = (i, j) => {
-      if (i === lastSpine && j === n) return [0, null]
-      const key = i * 100 + j; if (memo.has(key)) return memo.get(key)
-      let best = [-1e9, null]
-      for (const [a, b] of [[i + 1, j], [i, j + 1]]) {
-        if (a > lastSpine || b > n) continue
-        const t = [ids[i], a > i ? ids[a] : val[b], val[j]], real = t[0] !== t[1] && t[1] !== t[2] && t[0] !== t[2], w = real ? fat(...t) : 1
-        const score = zip(a, b)[0] + Math.min(w, 0.3) - (w < 0.06 ? 1 : 0)
-        if (score > best[0]) best = [score, [a, b, real && t]]
-      }
-      memo.set(key, best); return best
-    }
-    for (let i = 0, j = 0; i < lastSpine || j < n;) { const [a, b, t] = zip(i, j)[1]; if (t) face(...t); i = a; j = b }
+    const outline = [ids[0]]
+    if (!ctx.coarse) zip(pts, ids, val, face)
     for (let k = 0; k < n; k++) {
       const du = us[k + 1] - us[k], lift = R(-1, 0.6) * ripple
       const tip = (f, m = 1) => { const u = Math.min(0.97, us[k] + du * f), [p, x] = on(u, R(...reach) * m, lift); return add(p, x, u, 1) }
@@ -129,10 +157,12 @@ export function sheet(out, ctx, o) {
       for (let go = 0; go < 6; go++) {
         const mark = pts.length, x = two ? tip(R(0.2, 0.4), R(0.9, 1)) : tip(R(0.5, 0.85)), y = two ? tip(R(0.72, 0.98)) : x
         const faces = two ? [[val[k], x, y], [val[k], y, val[k + 1]]] : [[val[k], x, val[k + 1]]]
-        if (faces.every((f) => fat(...f) >= 0.07)) { faces.forEach((f) => face(...f)); break }
+        if (faces.every((f) => fat(pts, ...f) >= 0.07)) { if (!ctx.coarse) faces.forEach((f) => face(...f)); outline.push(...new Set([x, y])); break }
         pts.length = uvs.length = sh.length = mark
       }
+      outline.push(val[k + 1])
     }
+    if (ctx.coarse) zip(pts, thin(pts, ids, COARSE.spine), thin(pts, outline, COARSE.hem), face)
   }
   const nrm = pts.map(() => new THREE.Vector3())
   for (let t = 0; t < tris.length; t += 3) {

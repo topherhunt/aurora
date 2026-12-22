@@ -187,6 +187,9 @@ export const LAYER = {
   IMPOSTOR_OAK: 27,
   IMPOSTOR_BIRCH: 28,
   IMPOSTOR_ASPEN: 29,
+  // The two pines of the live forest. Next to each other because the cards that tilt are named to the shader as a run of layers (trees.js `billboardTilt`).
+  IMPOSTOR_RAGGED_PINE: 44,
+  IMPOSTOR_SCOTS_PINE: 45,
 
   // --- fern impostors (src/props/fern-bank.js) ------------------------------
   //
@@ -332,7 +335,7 @@ export const LAYER = {
   IMPOSTOR_MUSHROOM_PARASOL: 42,
   IMPOSTOR_MUSHROOM_INKCAP: 43,
 
-  // 44-47 are unallocated. The gaps are left rather than closed because the
+  // 46-47 are unallocated. The gaps are left rather than closed because the
   // gates only assert no collisions and no overflow, and closing one renumbers
   // every layer above it.
 
@@ -520,6 +523,8 @@ export const SNOW_LAYERS = [
   LAYER.IMPOSTOR_OAK,
   LAYER.IMPOSTOR_BIRCH,
   LAYER.IMPOSTOR_ASPEN,
+  LAYER.IMPOSTOR_RAGGED_PINE,
+  LAYER.IMPOSTOR_SCOTS_PINE,
   // The two dead-wood cards, and they are here rather than with the wood they
   // replace because of what a card IS, not what it is a picture of. Wood snows
   // through the HARD-SURFACE recipe, which leans hard on which way the surface
@@ -569,6 +574,8 @@ export const SNOW_CARD_LAYERS = [
   LAYER.IMPOSTOR_OAK,
   LAYER.IMPOSTOR_BIRCH,
   LAYER.IMPOSTOR_ASPEN,
+  LAYER.IMPOSTOR_RAGGED_PINE,
+  LAYER.IMPOSTOR_SCOTS_PINE,
   LAYER.IMPOSTOR_DEADWOOD_SNAG,
   LAYER.IMPOSTOR_DEADWOOD_LOG,
 ]

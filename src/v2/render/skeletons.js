@@ -12,8 +12,7 @@ import { makePuppet } from './baked-puppet.js'
 import { loadBipedGlb } from './snowmen.js'
 import { TOWNSFOLK } from './townsfolk.js'
 import { KIND as PUMPKIN, SIZE_M as PUMPKIN_M } from './pumpkins.js'
-import { caveSpot, castleSpot } from '../hideout-spot.js'
-import { castleLayout } from '../castles/layout.js'
+import { caveSpot } from '../hideout-spot.js'
 import { toWorld } from '../layers/castles.js'
 
 export const SKELETON = {
@@ -201,11 +200,10 @@ export class Skeletons {
     this._enter(walk, spot && { key, x: spot.x, y: spot.y + oy, z: spot.z, heading: Math.random() * Math.PI * 2, boy: null })
   }
 
-  /** Into castle `site`'s interior, its floor at world height `oy`, walked on `walk`. */
-  intoCastle(site, oy, walk) {
+  /** Into castle `site`'s interior, its floor at world height `oy`, walked on `walk`; `hideout` its hideout-spot.js castleSpot. */
+  intoCastle(site, hideout, oy, walk) {
     const key = `castle:${site.id}`
-    const lay = this._isHideout(key) ? castleLayout(site.seed) : null
-    const spot = lay && castleSpot(lay)
+    const spot = this._isHideout(key) ? hideout : null
     const at = spot && toWorld(site, spot.lx, spot.lz)
     this._enter(walk, spot && { key, x: at[0], y: oy + spot.ly, z: at[1], heading: spot.face + site.yaw, boy: toWorld(site, spot.boy.lx, spot.boy.lz) })
   }

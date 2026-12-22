@@ -35,11 +35,12 @@ function lightAt(g, lights, p, n) {
 /** Its lights: sconce flames `records` hold and one down the stairwell. */
 const lightsOf = (g, records) => propFlames(records).reduce((a, v, i, all) => (i % 5 ? a : [...a, all.slice(i, i + 3)]), []).concat([[g.foot.x, -1.5, g.foot.z]])
 
-/** The dungeon's light on a body at raw interior point p, as light.js's `body`. */
-export function dungeonLight(lay) {
-  const g = dungeonPlan(lay), lights = lightsOf(g, dungeonProps(lay))
-  return (p) => lightAt(g, lights, p, [0, 0, 0])
+/** What lights the dungeon of `lay`, as plain data, and from it the light on a body at raw interior point p, as light.js's `body`. */
+export function dungeonLights(lay) {
+  const g = dungeonPlan(lay)
+  return { g, lights: lightsOf(g, dungeonProps(lay)) }
 }
+export const dungeonLight = ({ g, lights }) => (p) => lightAt(g, lights, p, [0, 0, 0])
 
 /** The dungeon's mesh arrays, its water's (null when it has none) and its locked door's. */
 export function dungeonGeometry(lay) {

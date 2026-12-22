@@ -112,17 +112,20 @@ const suite = new URLSearchParams(location.search).get('suite')
 if (suite !== null && !(suite in SUITES)) throw new Error(`?suite=${suite} is not a battery; the choices are ${Object.keys(SUITES).join(', ')}`)
 export const SUITE = { name: suite ?? 'default', settleMs: SETTLE_MS, groups: suite === null ? GPU_GROUPS : SUITES[suite] }
 
-// The `tree trace` button's battery (design/55-ragged-trees.md): the near trees all swapped for one new pine, one step a pine. A `swap` step puts something in instead of taking it away, so its saving is negative where the new trees cost more.
+// The `tree trace` button's battery (design/55-ragged-trees.md): the old pine swapped in for the near trees, twice, so the samples run new, old, new, old, new. A `swap` step puts something in instead of taking it away, so its saving is negative where the old pine costs more.
 export const TREE_SUITE = {
   name: 'trees', settleMs: SETTLE_MS,
-  groups: [
-    { name: 'ragged pine', off: ['treeRagged'], swap: true, drill: [] },
-    { name: 'Scots pine', off: ['treeScots'], swap: true, drill: [] },
-  ],
+  groups: [{ name: 'old pine', off: ['treeNew'], swap: true, drill: [] }],
 }
 
 // The `water trace` button's battery: the live-cube water swapped in for the baked, twice, so the samples run baked, live, baked, live, baked. The long settle covers the live water's compile and the filling of its cubes, which only it captures.
 export const WATER_SUITE = {
   name: 'water', settleMs: 5000,
   groups: [{ name: 'old water', off: ['bakedWater'], swap: true, drill: [] }],
+}
+
+// The `marionette trace` button's battery (design/56-marionettes.md): its crowd's far cards against the same bodies as marionettes, then the crowd taken away, which prices it on cards.
+export const MARIONETTE_SUITE = {
+  name: 'marionettes', settleMs: SETTLE_MS,
+  groups: [{ name: 'marionettes', off: ['farCards'], swap: true, drill: [] }, { name: 'crowd', off: ['testCrowd'], drill: [] }],
 }

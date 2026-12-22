@@ -211,6 +211,8 @@ function nodePortals(lay, n) {
 }
 
 const plans = new WeakMap()
+/** Gives `lay` a room plan made in another thread from the same layout. */
+export const seatRoomPlan = (lay, plan) => plans.set(lay, plan)
 /**
  * A layout's room plan: `chambers` { node, k, rect (its air, interior metres), cells, round, role, portals } and `walls` { k, axis,
  * at, lo, hi, door: [g0, g1] } -- a partition on the plane axis = at from lo to hi, open over door. A used room node's cells less those

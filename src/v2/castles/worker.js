@@ -1,6 +1,7 @@
-// Builds one castle off the main thread (design/44-castles.md, Tiers): its layout, the full and mid-distance exteriors, the court,
+// Builds one castle off the main thread (design/44-castles.md, Tiers): its layout, the full and mid-distance exteriors with the court,
 // the interior and dungeon as one mesh, the dungeon's water and door, its collision and portals, and its props' flames. Replies
-// { id, seed, full, low, court, interior, water (or null), door, solids, flames: { exterior, interior } }, or { id, seed, error }.
+// { id, seed, full, low, interior, water (or null), door, solids, flames: { exterior, interior }, plan (plan.js) }, or
+// { id, seed, error }.
 // Posts { ready: true } once loaded: Chrome can deliver a job while the imports still evaluate, to a null onmessage, which drops it
 // without a sound and leaves the castle on its card. The main thread holds its jobs until then.
 import { castleLayout } from './layout.js'
@@ -9,9 +10,10 @@ import { courtProps, dungeonProps, propFlames, roofProps, roomProps } from './fu
 import { dungeonGeometry } from './dungeon-mesh.js'
 import { castleSolids } from './solids.js'
 import { courtGlow } from './glow.js'
+import { castlePlan } from './plan.js'
 
-/** Storey meshes as one, its groups per material slot spanning every storey. */
-function mergeStoreys(list) {
+/** Meshes as one, its groups per material slot spanning every one of them. */
+function mergeMeshes(list) {
   const slots = list[0].groups.length, parts = []
   for (let s = 0; s < slots; s++) for (const d of list) {
     const [start, count] = d.groups[s]
@@ -41,16 +43,16 @@ self.onmessage = (ev) => {
     const lay = castleLayout(seed)
     if (!lay.stats.ok) throw new Error(`castle worker: seed ${seed} has no good layout`)
     const solids = castleSolids(lay), glow = courtGlow(lay, solids)
-    const full = exteriorGeometry(lay, { glow }), low = exteriorGeometry(lay, { full: false, glow }), court = courtGeometry(lay, glow)
+    const court = courtGeometry(lay, glow), full = mergeMeshes([exteriorGeometry(lay, { glow }), court]), low = mergeMeshes([exteriorGeometry(lay, { full: false, glow }), court])
     const dungeon = dungeonGeometry(lay)
-    const interior = mergeStoreys([dungeon.geometry, ...interiorGeometries(lay).map((s) => s.geometry)]), { door, water } = dungeon
+    const interior = mergeMeshes([dungeon.geometry, ...interiorGeometries(lay).map((s) => s.geometry)]), { door, water } = dungeon
     const warp = interiorWarp(lay), inner = [...roomProps(lay), ...dungeonProps(lay)].map((o) => warpedProp(warp, o))
     const flames = { exterior: new Float32Array(propFlames([...courtProps(lay), ...roofProps(lay)])), interior: new Float32Array(propFlames(inner)) }
-    reply = { id, seed, full, low, court, interior, water, door, solids, flames }
+    reply = { id, seed, full, low, interior, water, door, solids, flames, plan: castlePlan(lay) }
   } catch (e) {
     self.postMessage({ id, seed, error: e.stack ?? e.message })
     return
   }
-  self.postMessage(reply, [...[reply.full, reply.low, reply.court, reply.interior, reply.door, ...(reply.water ? [reply.water] : [])].flatMap(buffers), reply.flames.exterior.buffer, reply.flames.interior.buffer])
+  self.postMessage(reply, [...[reply.full, reply.low, reply.interior, reply.door, ...(reply.water ? [reply.water] : [])].flatMap(buffers), reply.flames.exterior.buffer, reply.flames.interior.buffer])
 }
 self.postMessage({ ready: true })

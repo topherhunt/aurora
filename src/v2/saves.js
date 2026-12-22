@@ -2,7 +2,7 @@
 import { hash32 } from '../sim/score.js'
 import { PACK_SLOTS, roomFor, stow } from './backpack.js'
 import { newMemory } from './dialogue/talk.js'
-import { ITEMS, itemSlot } from './items.js'
+import { ITEMS, itemSlot, stackOf } from './items.js'
 import { LANTERN, UNCUT } from './render/pumpkins.js'
 import { CHEST_SLOTS, stowInChest } from './ui/chest-panel.js'
 import { MAX_HP } from './vitals.js'
@@ -27,7 +27,16 @@ export function migrateSave(doc, spawn) {
       hp: MAX_HP, loot: [], lasting: [], lanterns: {},
     }
   }
-  return wreathed(taled(talked(pursed(doc))))
+  return counted(wreathed(taled(talked(pursed(doc)))))
+}
+
+/** `doc` with a count of one on every carrot and mushroom from before they stacked. */
+function counted(doc) {
+  const slot = (s) => (s === null || stackOf(s.kind) === 1 || s.count !== undefined ? s : { ...s, count: 1 })
+  return {
+    ...doc, backpack: doc.backpack.map(slot), chest: doc.chest.map(slot),
+    ...(doc.held !== undefined && { held: Object.fromEntries(Object.entries(doc.held).map(([key, s]) => [key, slot(s)])) }),
+  }
 }
 
 /** `doc` with a skin on every wreath: one from before they had any gets its by its door, so every save of a room agrees, or by its cell. A hung one's stamp moves on, to win over the room's copy. */
@@ -72,7 +81,7 @@ function pursed(doc) {
   const { purse = {}, ...rest } = doc
   const backpack = [...doc.backpack, ...new Array(PACK_SLOTS - doc.backpack.length).fill(null)], chest = [...doc.chest]
   for (const [kind, n] of Object.entries(purse)) {
-    const here = Math.min(n, roomFor(backpack, kind))
+    const here = Math.min(n, roomFor(backpack, { kind }))
     if (here > 0) stow(backpack, itemSlot(kind, here))
     if (n > here && !stowInChest(chest, itemSlot(kind, n - here))) throw new Error(`v2: a save with no room for ${n - here} ${kind}`)
   }

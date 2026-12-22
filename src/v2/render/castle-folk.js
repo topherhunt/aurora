@@ -7,13 +7,13 @@
 
 import THREE from '../../three-instance.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
-import { CASTLE, castleLayout } from '../castles/layout.js'
-import { courtProps, keyChamber, roomPlan, roomProps } from '../castles/furnish.js'
-import { toLocal, toWorld } from '../layers/castles.js'
+import { atRampFoot, STAND, facing, travellers } from '../castles/cast.js'
+import { keyChamber } from '../castles/furnish.js'
+import { toWorld } from '../layers/castles.js'
 import { hash32 } from '../../sim/score.js'
 import { LOD_RUNGS, critterTier } from './critters.js'
 import { makePuppetMaterials } from './puppet.js'
-import { makePuppet } from './baked-puppet.js'
+import { makePuppet, puppetMode } from './baked-puppet.js'
 import { TRADES } from '../layers/trades.js'
 import { Flames, TORCH, flicker } from './fire.js'
 import { bodyVoice, VOICE } from '../talk/mind.js'
@@ -51,18 +51,13 @@ export const FOLK = {
   turns: 4,
   turnS: [4.4, 3],
   overhearM: 16,
-  // Clear metres round a chamber stand: from a prop's footprint, and from a portal.
-  clear: 0.45,
-  portal: 1.4,
-  // A guard comes to her (conversations.js) at `come` m/s from within `comeM`, on her own level; the summit guard stands `lore` m
-  // off the summit's centre.
+  // A guard comes to her (conversations.js) at `come` m/s from within `comeM`, on her own level.
   come: 1.3,
   comeM: 8,
   // One done with her walks off for `stormS`; more than `runM` behind its round, it runs back to it at `run` m/s.
   stormS: 4,
   runM: 5,
   run: 2.8,
-  lore: 1.2,
   // The guards on the walls and at the gate carry torches lit above `torchNight` (lighting.js's dynamic slots, `torchReach` m): a
   // stave `len` m long held `grip` m up it.
   torchNight: 0.05,
@@ -79,21 +74,11 @@ export const FOLK = {
   giftAgainS: 90,
 }
 const TORCH_BEARERS = new Set(['watch', 'gate'])
+// The most torches lit at once.
+const TORCHES = 8
 // The rooms nobody but the lord's own may be in (`trespassed`).
 const LORDS = new Set(['treasury', 'bedchamber'])
 
-// Who is inside: their body, the chamber roles they may stand in (first found), what they stand by, and their clip.
-const INSIDE = [
-  { who: 'lord', body: 'jarlsthane', rooms: ['throne'], by: 'dais', clip: 'idle' },
-  { who: 'steward', body: 'skald', rooms: ['throne'], by: 'steward', clip: 'talk-gesture' },
-  { who: 'cook', body: 'farmer', rooms: ['hall'], by: ['hearth', 'oven', 'cauldron'], clip: 'gather' },
-  { who: 'maid', body: 'innkeeper', rooms: ['hall'], by: ['longtable'], clip: 'idle' },
-  { who: 'servant', body: 'shepherd', rooms: ['library', 'hall'], by: ['dresser', 'shelf', 'longtable', 'table'], clip: 'gather' },
-  { who: 'servant', body: 'herbalist', rooms: ['bedchamber', 'guest'], by: ['fourposter', 'wardrobe', 'bed'], clip: 'gather' },
-  { who: 'servant', body: 'healer', rooms: ['pantry', 'cellar', 'store', 'granary'], by: ['barrel', 'sacks', 'grain', 'cask'], clip: 'gather' },
-  { who: 'guard', body: 'guard', rooms: ['barracks', 'armoury', 'guard'], by: ['rack', 'anvil', 'grind', 'bunk'], clip: 'idle' },
-  { who: 'guard', body: 'guard', rooms: ['treasury', 'bedchamber'], by: ['chest', 'fourposter', 'table'], clip: 'idle' },
-]
 // Who says what: [castle moments, everyday moments] (tools/voice/atoms.js). A gate guard halts her first.
 export const FOLK_SAYS = {
   lord: [['castle.lord'], ['greet.stranger']],
@@ -109,7 +94,7 @@ export const FOLK_SAYS = {
   lore: [['castle.watch'], ['greet.stranger', 'mood.content']],
 }
 
-/** The moment `who` says as she comes near, or null to let her pass: `first` the first time in this visit, `rand` in [0, 1).
+/** The moment `who` says as she comes near, or null to let her pass: `first` the first time in this visit from one she has never talked with, `rand` in [0, 1).
  * A gate guard halts her first, and the maid always speaks, for the hint her caption carries. */
 export function folkMoment(who, first, rand) {
   if (who === 'gate' && first) return 'castle.halt'
@@ -119,16 +104,6 @@ export function folkMoment(who, first, rand) {
   const pool = FOLK_SAYS[who][rand() < FOLK.color ? 0 : 1]
   return pool[(rand() * pool.length) | 0]
 }
-
-const WALL_GUARDS = ['shieldmaiden', 'battlemage', 'guard']
-const GATE_GUARDS = ['guard', 'shieldmaiden']
-const TRAVELLERS = ['hunter', 'trapper']
-// Props a stand may overlap: flat on the floor, or on the wall above head height.
-const UNDERFOOT = new Set(['rug', 'carpet', 'chandelier', 'sconce', 'banner', 'tapestry', 'herbs', 'hams', 'chains', 'shields'])
-
-const SH = CASTLE.storey * CASTLE.tall
-const frame = (o, u, v) => [o.x + u * Math.cos(o.yaw) + v * Math.sin(o.yaw), o.z - u * Math.sin(o.yaw) + v * Math.cos(o.yaw)]
-const facing = (nx, nz) => Math.atan2(-nz, nx)
 
 // What the kitchen maid opens with by wardTier, `shut` as `kept` when a shut ward keeps some of the household from the rest
 // (castles/household.js someKept); the keep's wards are none of her business when the caller passes no tier.
@@ -149,104 +124,6 @@ export function maidSays(lay, haunted, unlocked, tier = null, kept = false) {
   const hint = { throne: 'The lord keeps its key about his hall.', treasury: 'Its key lies in the treasury, they say.', bedchamber: 'The lord keeps its key in his bedchamber.' }[keyChamber(lay).c.role]
   const tale = unlocked ? 'You went down the dungeons? Rather you than me. I still hear it, some nights.' : `${haunted ? 'I saw a ghost, all white and drifting! ' : ''}Things scratch and moan behind the dungeon door at night. ${hint}`
   return ward === '' || fits(ward + tale) ? ward + tale : ward.trimEnd()
-}
-
-/** A stand in chamber `c` of the props `props`: the clear floor point nearest `want` (interior [x, z]), kept from `taken`. */
-function standIn(c, props, taken, want) {
-  const [x0, z0, x1, z1] = c.rect, cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, near = props.filter((o) => o.k === c.k && !UNDERFOOT.has(o.kind))
-  let best = null, bestD = Infinity
-  for (let x = x0 + 0.5; x <= x1 - 0.5; x += 0.25) for (let z = z0 + 0.5; z <= z1 - 0.5; z += 0.25) {
-    if (c.round && Math.hypot(x - cx, z - cz) > (x1 - x0) / 2 - 0.6) continue
-    if (c.portals.some((p) => Math.hypot(p[0] - x, p[1] - z) < FOLK.portal)) continue
-    if (taken.some((t) => Math.hypot(t[0] - x, t[1] - z) < 1.1)) continue
-    if (near.some((o) => {
-      const dx = x - o.x, dz = z - o.z, u = dx * Math.cos(o.yaw) - dz * Math.sin(o.yaw), v = dx * Math.sin(o.yaw) + dz * Math.cos(o.yaw)
-      return Math.hypot(Math.max(0, Math.abs(u) - o.w / 2), Math.max(0, Math.abs(v) - o.d / 2)) < FOLK.clear
-    })) continue
-    const d = Math.hypot(x - want[0], z - want[1])
-    if (d < bestD) { bestD = d; best = [x, z] }
-  }
-  return best
-}
-
-/** The inside cast of `lay`, in interior metres: `{ who, body, clip, x, y, z, h, room }`, h the local heading, room its chamber. */
-export function insideCast(lay) {
-  const { chambers } = roomPlan(lay), props = roomProps(lay), taken = [], out = []
-  for (const p of INSIDE) {
-    const c = p.rooms.map((r) => chambers.find((q) => q.role === r)).find((q) => q !== undefined)
-    if (c === undefined) continue
-    const y = c.k * SH, mine = props.filter((o) => o.k === c.k && o.x > c.rect[0] && o.x < c.rect[2] && o.z > c.rect[1] && o.z < c.rect[3])
-    const dais = mine.find((o) => o.kind === 'dais')
-    if (p.by === 'dais' && dais !== undefined) {
-      // On the dais at the throne's side, looking down the hall.
-      const [x, z] = frame(dais, Math.min(1, dais.w / 2 - 0.35), -0.2)
-      out.push({ ...p, x, y: y + 0.3, z, h: facing(Math.sin(dais.yaw), Math.cos(dais.yaw)), room: c })
-      taken.push([x, z])
-      continue
-    }
-    let want = [(c.rect[0] + c.rect[2]) / 2, (c.rect[1] + c.rect[3]) / 2], look = null
-    if (p.by === 'steward' && dais !== undefined) { want = frame(dais, 0, dais.d / 2 + 1.4); look = [dais.x, dais.z] }
-    else if (Array.isArray(p.by)) {
-      const o = mine.filter((q) => p.by.includes(q.kind)).sort((a, b) => Math.hypot(a.x - want[0], a.z - want[1]) - Math.hypot(b.x - want[0], b.z - want[1]))[0]
-      if (o !== undefined) { want = frame(o, 0, o.d / 2 + 0.55); look = [o.x, o.z] }
-    }
-    const at = standIn(c, props, taken, want)
-    if (at === null) continue
-    taken.push(at)
-    const [lx, lz] = look === null ? [want[0] + 1, want[1]] : look
-    out.push({ ...p, x: at[0], y, z: at[1], h: look === null ? facing(Math.cos(lay.seed), Math.sin(lay.seed)) : facing(lx - at[0], lz - at[1]), room: c })
-  }
-  return out
-}
-
-/** The outside cast of `lay` in exterior metres, heights unset but the summit guard's: on the longest wall walks a guard pacing
- * `{ path: [[x, z], [x, z]] }` (or on one cell, standing to look out), gate, well and summit stands, and travellers along `trail`
- * ([[x, y, z, w]] world) converted by `site`. */
-export function outsideCast(lay, site, trail) {
-  const out = [], span = (n) => Math.max(n.sec.w, n.sec.d)
-  const walks = lay.nodes.filter((n) => n.kind === 'walk').sort((p, q) => span(q) - span(p))
-  walks.slice(0, WALL_GUARDS.length).forEach((n, i) => {
-    const s = n.sec, a = [lay.X(s.x0), lay.Z(s.z0)], b = [lay.X(s.x0 + s.w), lay.Z(s.z0 + s.d)], mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]
-    const alongX = s.w > s.d, half = (alongX ? b[0] - a[0] : b[1] - a[1]) / 2 - 1.5
-    if (half < 1) { out.push({ who: 'watch', body: WALL_GUARDS[i], clip: 'idle', x: mid[0], z: mid[1], h: facing(mid[0], mid[1]) }); return }
-    const path = alongX ? [[mid[0] - half, mid[1]], [mid[0] + half, mid[1]]] : [[mid[0], mid[1] - half], [mid[0], mid[1] + half]]
-    out.push({ who: 'watch', body: WALL_GUARDS[i], clip: 'walk', path, x: mid[0], z: mid[1], h: 0 })
-  })
-  const entry = lay.nodes.find((n) => n.kind === 'entry')
-  GATE_GUARDS.forEach((body, i) => out.push({ who: 'gate', body, clip: 'idle', x: entry.pos[0] + (i ? 2.2 : -2.2), z: entry.pos[2] - 3, h: facing(0, 1) }))
-  // The summit guard, on the side of the chest farthest from the rope and the way up, looking out. The chest can stand off the
-  // middle of a small round lookout, so a spot must lie 0.6 m inside its outer face.
-  const summit = lay.nodes.find((n) => n.kind === 'summit'), [sx, sy, sz] = summit.pos, rope = lay.edges.find((e) => e.rope).rope
-  const sec = summit.sec, cx = (lay.X(sec.x0) + lay.X(sec.x0 + sec.w)) / 2, cz = (lay.Z(sec.z0) + lay.Z(sec.z0 + sec.d)) / 2
-  const hx = (lay.X(sec.x0 + sec.w) - lay.X(sec.x0)) / 2 - 0.6, hz = (lay.Z(sec.z0 + sec.d) - lay.Z(sec.z0)) / 2 - 0.6
-  const onFloor = (x, z) => (sec.round ? Math.hypot(x - cx, z - cz) <= hx : Math.abs(x - cx) <= hx && Math.abs(z - cz) <= hz)
-  const keep = [[rope.x, rope.z]]
-  for (const e of lay.edges) {
-    if (e.a !== summit && e.b !== summit) continue
-    // The hatch, and where solids.js portals sets her off it: spotNear's first bearing 1.2 m out, fanning from the castle's middle,
-    // clear of the chest.
-    if (e.ladder) {
-      const { x, z } = e.ladder, a0 = Math.atan2(-z, -x)
-      const off = Array.from({ length: 16 }, (_, i) => a0 + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * Math.PI / 8).map((a) => [x + Math.cos(a) * 1.2, z + Math.sin(a) * 1.2])
-      const land = off.find(([px, pz]) => onFloor(px, pz) && Math.hypot(px - sx, pz - sz) > 0.7)
-      if (land === undefined) throw new Error(`castle ${lay.seed}: no landing off the summit hatch`)
-      keep.push([x, z], land)
-    }
-    if (e.kind === 'step') keep.push([e.pts[1][0], e.pts[1][2]])
-    for (const d of e.doors) if (Math.abs(d.y - (sy - 0.4)) < 0.1) keep.push([d.x, d.z])
-  }
-  const clear = ([ux, uz]) => Math.min(...keep.map(([x, z]) => Math.hypot(sx + ux * FOLK.lore - x, sz + uz * FOLK.lore - z)))
-  const bearings = Array.from({ length: 8 }, (_, i) => [Math.cos(i * Math.PI / 4), Math.sin(i * Math.PI / 4)]).filter(([ux, uz]) => onFloor(sx + ux * FOLK.lore, sz + uz * FOLK.lore))
-  if (!bearings.length) throw new Error(`castle ${lay.seed}: no floor for the summit guard`)
-  const [ux, uz] = bearings.reduce((a, b) => (clear(b) > clear(a) ? b : a))
-  out.push({ who: 'lore', body: 'guard', clip: 'idle', x: sx + ux * FOLK.lore, y: sy - 0.4, z: sz + uz * FOLK.lore, h: facing(ux, uz) })
-  const well = courtProps(lay).find((o) => o.kind === 'well')
-  if (well !== undefined) out.push({ who: 'yard', body: 'woodcutter', clip: 'gather', x: well.x + 1.35, z: well.z, h: facing(-1, 0) })
-  if (trail !== null) {
-    const pts = trail.map((p) => { const [x, z] = toLocal(site, p[0], p[2]); return [x, p[1] - site.y, z] })
-    TRAVELLERS.forEach((body, i) => out.push({ who: 'traveller', body, clip: 'walk', trail: pts, offset: i * 0.5, x: pts[0][0], z: pts[0][2], h: 0 }))
-  }
-  return out
 }
 
 /** Where the clock has the person of `spec`: stood at their post, pacing their wall at FOLK.pace with FOLK.standS at each end, or out along the trail from the castle to the roads
@@ -321,10 +198,13 @@ export class CastleFolk {
     this.her = { x: 0, y: 0, z: 0 }
     const T = FOLK.torch, wood = new THREE.CylinderGeometry(0.022, 0.03, T.len, 6).translate(0, T.len / 2, 0), head = new THREE.CylinderGeometry(0.045, 0.034, 0.12, 6).translate(0, T.len - 0.04, 0)
     for (const [g, c] of [[wood, 0x4a3422], [head, 0x1c1612]]) g.setAttribute('color', new THREE.Float32BufferAttribute(Array.from({ length: g.attributes.position.count }, () => new THREE.Color(c).toArray()).flat(), 3))
-    this.torchGeometry = mergeGeometries([wood.deleteAttribute('uv'), head.deleteAttribute('uv')])
+    const stave = mergeGeometries([wood.deleteAttribute('uv'), head.deleteAttribute('uv')])
     wood.dispose(); head.dispose()
-    this.flames = new Flames(8, TORCH)
-    scene.add(this.flames.group)
+    this.staves = new THREE.InstancedMesh(stave, patch(new THREE.MeshLambertMaterial({ vertexColors: true }), 'v2-castle-folk-torch'), TORCHES)
+    this.staves.name = 'v2-castle-folk-torches'
+    this.staves.visible = false
+    this.flames = new Flames(TORCHES, TORCH)
+    scene.add(this.staves, this.flames.group)
     // The lit torches' flames this frame (world points with their flicker phase), and the night they were lit by.
     this.lights = []
     this.night = 0
@@ -355,18 +235,18 @@ export class CastleFolk {
   _known(site) {
     let known = this.casts.get(site.id)
     if (known === undefined) {
-      const lay = castleLayout(site.seed), of = (group, specs) => specs.map((spec, i) => ({ group: group.name, i, spec }))
-      const folk = [...of(this.inner, insideCast(lay)), ...of(this.outer, outsideCast(lay, site, this._trail(site)))]
+      const { lay, inside, outside } = this.castles.planOf(site), of = (group, specs) => specs.map((spec, i) => ({ group: group.name, i, spec }))
+      const folk = [...of(this.inner, inside), ...of(this.outer, [...outside, ...travellers(site, this._trail(site))])]
       known = { lay, cast: castleCast(site, folk, { ...this.region(), key: keyChamber(lay).c.role }), specs: Object.fromEntries(folk.map(({ group, i, spec }) => [`castle:${site.seed}:${group}:${i}`, spec])) }
       this.casts.set(site.id, known)
     }
     return known
   }
 
-  /** Into `group`, a cast of `specs` for site `site`, each drawn as its pool loads. */
+  /** Into `group`, a cast of `specs` for site `site`, who come in one a frame (_step) once the townsfolk are loaded. */
   _cast(site, lay, specs, group) {
     this._clear(group)
-    const cast = { site, lay, group, people: [], home: null }, rooms = lay.nodes.filter((n) => n.kind === 'room' && !n.unused).length
+    const cast = { site, lay, group, people: [], home: null, folk: null }, rooms = lay.nodes.filter((n) => n.kind === 'room' && !n.unused).length
     // Inside, the household's walks between rooms: who they are, where each one's post is, and those the lord's rooms keep in.
     if (group === this.inner) {
       const whos = specs.map((q) => q.who)
@@ -377,46 +257,40 @@ export class CastleFolk {
       const voice = { pack, he, rate: 1 + ((h % 201) / 100 - 1) * VOICE.rate, tilt: (((h >>> 8) % 201) / 100 - 1) * VOICE.tilt }
       const mind = { id, kind: 'human', voice, who: spec.who, name: this.castOf(site).people[id].name, castle: site.seed }
       const size = TRADES.heightM[spec.body] * (1 + FOLK.sizeVar * (((hash32(site.seed, i) % 200) / 100) - 1))
-      // `greet` while coming to her or waiting there (conversations.js), `held` while she talks with them, `storm` while walking off from her; `off` until it is back on its round after. `peer` whose talk it is when not hers. `hand` where what they are taking came from (reach), `fed` their meals as they show (Townsfolk.fedNow), `scared` the time of the last one they ran from.
-      const p = { i, leg: null, spec, obj: null, puppet: null, mats: null, b: null, clip: null, cue: 0, mind, near: false, spoke: 0, lod: -1, size, pose: { x: 0, y: 0, z: 0, heading: 0 }, grow: 1, hand: null, fed: {}, scared: null, red: false, rooms, site, lay, greet: null, held: false, storm: null, off: false, peer: null, wire: `kf:${site.seed}:${group === this.inner ? 'i' : 'o'}${i}`, told: null, tellAt: 0, gestureUntil: 0, torch: null }
+      // `greet` while coming to her or waiting there (conversations.js), `held` while she talks with them, `storm` while walking off from her; `off` until it is back on its round after. `peer` whose talk it is when not hers. `torch` the flicker phase of the one they carry, or null. `hand` where what they are taking came from (reach), `fed` their meals as they show (Townsfolk.fedNow), `scared` the time of the last one they ran from.
+      const p = { i, leg: null, spec, obj: null, puppet: null, mats: null, b: null, clip: null, cue: 0, mind, near: false, spoke: 0, lod: -1, size, pose: { x: 0, y: 0, z: 0, heading: 0 }, grow: 1, hand: null, fed: {}, scared: null, red: false, rooms, site, lay, greet: null, held: false, storm: null, off: false, peer: null, wire: `kf:${site.seed}:${group === this.inner ? 'i' : 'o'}${i}`, told: null, tellAt: 0, gestureUntil: 0, torch: TORCH_BEARERS.has(spec.who) ? (h % 628) / 100 : null }
       p.fedKey = p.wire
       cast.people.push(p)
-      this._folk().then((folk) => {
-        if (group.userData.cast !== cast) return
-        const at = TRADES.bodies.indexOf(spec.body)
-        if (at < 0) throw new Error(`CastleFolk: ${spec.body} is no townsfolk trade`)
-        const b = folk.bodies[at], mesh = folk.pools[b.pool].id
-        for (const name of ['idle', 'walk', spec.clip]) if (!(b.durations[name] > 0)) throw new Error(`CastleFolk: ${mesh} has no ${name} clip`)
-        // Its fade pair, lit as the pool's material is.
-        p.mats = makePuppetMaterials(`townsfolk-${mesh}`, folk.pools[b.pool].plain)
-        for (const m of [p.mats.in, p.mats.out]) { m.map = b.asset.map; this.patch(m, 'v2-townsfolk') }
-        const puppet = makePuppet(b.asset, p.mats, { clipFade: 0.25 })
-        puppet.skin = b.skin
-        const k = size / b.height
-        puppet.group.matrix.makeScale(k, k * b.squash, k)
-        puppet.group.matrixWorldNeedsUpdate = true
-        const body = new THREE.Group()
-        body.add(puppet.group)
-        body.position.set(spec.x, spec.y, spec.z)
-        body.rotation.y = spec.h
-        group.add(body)
-        p.obj = body
-        p.puppet = puppet
-        p.b = b
-        if (TORCH_BEARERS.has(spec.who)) {
-          const torch = new THREE.Mesh(this.torchGeometry, this.patch(new THREE.MeshLambertMaterial({ vertexColors: true }), 'v2-castle-folk-torch'))
-          torch.visible = false
-          body.add(torch)
-          p.torch = { mesh: torch, phase: (h % 628) / 100 }
-        }
-        p.clip = spec.clip
-        puppet.play(spec.clip, p.cue, (hash32(site.seed, i + 40) % 1000) / 100)
-      })
     })
+    this._folk().then((folk) => { cast.folk = folk })
     group.userData.cast = cast
     group.position.set(site.x, 0, site.z)
     group.rotation.y = site.yaw
     return cast
+  }
+
+  /** Person `p` of `cast` drawn from now on. */
+  _enter(p, cast) {
+    const { spec, i, site } = p, at = TRADES.bodies.indexOf(spec.body)
+    if (at < 0) throw new Error(`CastleFolk: ${spec.body} is no townsfolk trade`)
+    const b = cast.folk.bodies[at], { id: mesh, plain } = cast.folk.pools[b.pool]
+    for (const name of ['idle', 'walk', spec.clip]) if (!(b.durations[name] > 0)) throw new Error(`CastleFolk: ${mesh} has no ${name} clip`)
+    // A baked body wears the pool's material; a skinned one also a fade pair of its own, lit as that is.
+    p.mats = puppetMode() === 'baked' ? { plain, in: null, out: null } : makePuppetMaterials(`townsfolk-${mesh}`, plain)
+    if (p.mats.in !== null) for (const m of [p.mats.in, p.mats.out]) { m.map = b.asset.map; this.patch(m, 'v2-townsfolk') }
+    p.b = b
+    p.puppet = makePuppet(b.asset, p.mats, { clipFade: 0.25 })
+    p.puppet.skin = b.skin
+    const k = p.size / b.height
+    p.puppet.group.matrix.makeScale(k, k * b.squash, k)
+    p.puppet.group.matrixWorldNeedsUpdate = true
+    p.obj = new THREE.Group()
+    p.obj.add(p.puppet.group)
+    p.obj.position.set(spec.x, spec.y, spec.z)
+    p.obj.rotation.y = spec.h
+    cast.group.add(p.obj)
+    p.clip = spec.clip
+    p.puppet.play(spec.clip, p.cue, (hash32(site.seed, i + 40) % 1000) / 100)
   }
 
   _play(p, clip) {
@@ -432,26 +306,27 @@ export class CastleFolk {
       if (p.puppet === null) continue
       p.puppet.release()
       p.puppet.skeleton.dispose()
-      p.mats.in.dispose()
-      p.mats.out.dispose()
-      if (p.torch !== null) p.torch.mesh.material.dispose()
+      if (p.mats.in !== null) { p.mats.in.dispose(); p.mats.out.dispose() }
     }
     group.clear()
     group.userData.cast = undefined
   }
 
-  /** Who of the drawn cast has just come within `near` m of `her` ({ x, y, z }) at `seconds`, each once a time she comes:
+  /** Who of the drawn cast has just come within `near` m of `her` ({ x, y, z }) at `seconds`, each once a time she comes, `met(id)` telling whether she has ever talked with person `id`:
    * `[{ who, tier, kept, mind, moment, feet, mouth }]` (maidSays has tier and kept), world points. The maid comes with a null moment when another spoke too lately. */
-  barks(her, near, seconds) {
+  barks(her, near, seconds, met) {
     const cast = this.inner.visible ? this.inside : this.outer.visible ? this.outside : null
     if (cast === null) return []
     const out = []
     for (const p of cast.people) {
-      if (p.obj === null || !p.obj.visible || p.held || p.greet !== null) continue
+      if (p.obj === null || !p.obj.visible) continue
+      // Whoever talks with her has had their say until she leaves and comes again.
+      if (p.held && p.peer === null) p.near = true
+      if (p.held || p.greet !== null) continue
       const feet = p.obj.getWorldPosition(new THREE.Vector3()), d = Math.hypot(her.x - feet.x, her.z - feet.z)
       const close = d < near && Math.abs(her.y - feet.y) < 3
       if (close && !p.near) {
-        let moment = folkMoment(p.spec.who, p.spoke === 0, Math.random)
+        let moment = folkMoment(p.spec.who, p.spoke === 0 && !met(p.mind.id), Math.random)
         if (moment !== null && seconds - this.hailAt < FOLK.hailGapS) moment = null
         if (moment !== null) this.hailAt = seconds
         if (moment !== null || p.spec.who === 'maid') out.push({ who: p.spec.who, tier: this.tier(cast.site), kept: someKept(this.household(cast.site)), mind: p.mind, moment, feet, mouth: { x: feet.x, y: feet.y + FOLK.mouth, z: feet.z } })
@@ -621,8 +496,8 @@ export class CastleFolk {
     this.night = night
     if (site !== null) {
       if (this.inside === null || this.inside.site !== site) {
-        const lay = this.castles.inside.lay
-        this.inside = this._cast(site, lay, insideCast(lay), this.inner)
+        const { lay, inside } = this.castles.planOf(site)
+        this.inside = this._cast(site, lay, inside, this.inner)
       }
       this.inner.position.y = oy
       this.inner.visible = true
@@ -635,9 +510,10 @@ export class CastleFolk {
     const s = this.castles.nearestDrawn(her, FOLK.drawM)
     if (s === null) { this.outer.visible = false; this._torches(null, t); return }
     if (this.outside === null || this.outside.site !== s) {
-      const lay = castleLayout(s.seed), specs = outsideCast(lay, s, this._trail(s))
-      for (const spec of specs) if (spec.trail === undefined && spec.y === undefined) spec.y = this.ground(...toWorld(s, spec.x, spec.z)) - s.y
-      this.outside = this._cast(s, lay, specs, this.outer)
+      const { lay, outside } = this.castles.planOf(s)
+      const ground = (x, z) => this.ground(...toWorld(s, x, z)) - s.y
+      const stood = outside.map((q) => (q.who === 'gate' ? atRampFoot(q, ground) : q.y === undefined ? { ...q, y: ground(q.x, q.z) } : q))
+      this.outside = this._cast(s, lay, [...stood, ...travellers(s, this._trail(s))], this.outer)
     }
     this.outer.position.y = s.y
     this.outer.visible = true
@@ -651,16 +527,17 @@ export class CastleFolk {
     this.lights.length = 0
     if (cast !== null) for (const p of cast.people) {
       if (p.torch === null) continue
-      const on = lit && p.lod < LOD_RUNGS && !(p.puppet.baked && p.puppet.baking), mesh = p.torch.mesh
-      mesh.visible = on
-      if (!on) continue
+      if (!lit || p.obj === null || p.lod >= LOD_RUNGS || (p.puppet.baked && p.puppet.baking)) continue
       _v.setFromMatrixPosition(p.puppet.skeleton.bones[p.b.wrist].matrixWorld).applyMatrix4(p.puppet.group.matrix)
-      mesh.position.set(_v.x, _v.y - T.grip, _v.z)
-      mesh.updateWorldMatrix(true, false)
-      mesh.localToWorld(_v.set(0, T.len, 0))
-      this.flames.place(this.lights.length, _v.x, _v.y, _v.z, { height: TORCH.height, radius: TORCH.radius, phase: p.torch.phase })
-      this.lights.push({ x: _v.x, y: _v.y, z: _v.z, phase: p.torch.phase })
+      p.obj.updateWorldMatrix(true, false)
+      this.staves.setMatrixAt(this.lights.length, _m.makeTranslation(_v.x, _v.y - T.grip, _v.z).premultiply(p.obj.matrixWorld))
+      _v.set(0, T.len, 0).applyMatrix4(_m)
+      this.flames.place(this.lights.length, _v.x, _v.y, _v.z, { height: TORCH.height, radius: TORCH.radius, phase: p.torch })
+      this.lights.push({ x: _v.x, y: _v.y, z: _v.z, phase: p.torch })
     }
+    this.staves.count = this.lights.length
+    this.staves.visible = this.staves.count > 0
+    if (this.staves.visible) { this.staves.instanceMatrix.needsUpdate = true; this.staves.computeBoundingSphere() }
     this.flames.count = this.lights.length
     this.flames.update(t, [this.night, this.night, this.night])
   }
@@ -681,6 +558,8 @@ export class CastleFolk {
   }
 
   _step(cast, dt, seconds) {
+    const next = cast.folk === null ? undefined : cast.people.find((p) => p.obj === null)
+    if (next !== undefined) this._enter(next, cast)
     cast.group.updateMatrixWorld()
     cast.group.worldToLocal(_her.set(this.her.x, this.her.y, this.her.z))
     for (const p of cast.people) {
@@ -810,7 +689,7 @@ export class CastleFolk {
       const along = Math.max(0, Math.min(L, (o.x - a[0]) * ux + (o.z - a[1]) * uz + Math.sign(s.ux * ux + s.uz * uz || 1) * step))
       x = a[0] + ux * along; z = a[1] + uz * along
     } else if (room !== undefined) {
-      const [x0, z0, x1, z1] = room.rect, c = FOLK.clear
+      const [x0, z0, x1, z1] = room.rect, c = STAND.clear
       x = Math.max(x0 + c, Math.min(x1 - c, x)); z = Math.max(z0 + c, Math.min(z1 - c, z))
     }
     const dx = x - o.x, dz = z - o.z, d = Math.hypot(dx, dz)
@@ -967,6 +846,9 @@ export class CastleFolk {
     for (const g of [this.inner, this.outer]) { this._clear(g); g.removeFromParent() }
     this.flames.group.removeFromParent()
     this.flames.dispose()
-    this.torchGeometry.dispose()
+    this.staves.removeFromParent()
+    this.staves.geometry.dispose()
+    this.staves.material.dispose()
+    this.staves.dispose()
   }
 }

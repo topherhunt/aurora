@@ -47,6 +47,7 @@
 
 import { clamp, smoothstep } from '../../sim/mathx.js'
 import { Score, CHAPTER_S } from '../../sim/score.js'
+import { airCutoff } from './sound-engine.js'
 import { WorldSense, SENSE_HZ, SHORE_REACH } from './sense.js'
 
 /** Every clip the ambience uses, by the name the rules call it. Paths are public/-relative like every other asset. */
@@ -330,8 +331,8 @@ export const RULES = {
   rockslideNear: { interval: [20, 60], gain: [0.025, 0.075], range: [10, 30], rise: [0, 10], near: 10, reach: 60, minBoulders: 6 },
   // ...and a scatter of stones under her own feet, `chance` per second while she moves across a boulder.
   rockslideFoot: { chance: 0.15, gain: [0.075, 0.175] },
-  // Lake: a wave every so often from the shore while one is within `reach` of her, on land or wading, and her head within `height` of the water; open water with no shore in reach is silent, since waves lap on a shore. Full volume up to `near` metres off the shore or above the surface, fading to nothing at the reach or the height, and the shot is given its metres as the engine's far treatment, so a distant shore is dull and washed rather than quiet at her ear.
-  wave: { interval: [2, 5], gain: [0.3, 0.8], reach: 20, near: 3, height: 20 },
+  // Lake: a wave every so often from the shore while one is within `reach` of her, on land or wading, and her head within `height` of the water; open water with no shore in reach is silent, since waves lap on a shore. Full volume up to `near` metres off the shore or above the surface, fading to nothing at the reach or the height, and the shot is given `air` times its metres as the engine's far treatment, so a distant shore is dull and washed rather than quiet at her ear. The lapping bed's low-pass follows the same distance.
+  wave: { interval: [2, 5], gain: [0.3, 0.8], reach: 20, near: 3, height: 20, air: 6 },
   lakeBed: { level: 0.5, gain: [0.6, 1.0] },
   // Brook: a loop from the river while her head is within `reach` metres of its shore, horizontally and up, full volume up to `near` and falling to `far` of it at the reach.
   brook: { reach: 10, near: 2, far: 0.2, level: 0.9, gain: [0.7, 1.0] },
@@ -463,7 +464,7 @@ export class Ambience {
       cavePool: engine.loop('lakeBed', { bus: 'near', directional: true, gain: RULES.cavePool.gain }),
       underwater: engine.loop('underwater', { bus: 'water', gain: RULES.underwater.gain }),
       brook: engine.loop('brook', { directional: true, gain: RULES.brook.gain }),
-      lakeBed: engine.loop('lakeBed', { directional: true, gain: RULES.lakeBed.gain }),
+      lakeBed: engine.loop('lakeBed', { directional: true, muffle: true, gain: RULES.lakeBed.gain }),
       leaves: engine.loop('leaves', { gain: RULES.leaves.gain }),
       wind: engine.loop('wind', { gain: RULES.wind.gain }),
       rain: engine.loop('rain', { gain: RULES.rain.gain }),
@@ -1140,7 +1141,7 @@ export class Ambience {
     const W = RULES.wave
     const ear = this.lakeEar(head, s)
     if (this.due('wave', ear.on && this.waves, W.interval, dt)) {
-      this.fire('wave', { rate: this.rate(), gain: this.between(...W.gain) * ear.fade, at: ear.at, distance: ear.dist })
+      this.fire('wave', { rate: this.rate(), gain: this.between(...W.gain) * ear.fade, at: ear.at, ...farOf(W, ear.dist) })
     }
   }
 
@@ -1148,6 +1149,7 @@ export class Ambience {
     const L = RULES.lakeBed
     const ear = this.lakeEar(head, s)
     this._loop('lakeBed', ear.on, L.level * ear.fade, ear.at)
+    if (ear.on) this.loops.lakeBed.setCutoff(airCutoff(RULES.wave.air * ear.dist))
 
     const B = RULES.brook
     const rd = Math.hypot(s.riverShore, head.y - s.fieldH)

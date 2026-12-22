@@ -88,7 +88,7 @@ import { PLACEMENT, TREELINE, BIOME, forestKeepAt, forestScaleAt } from '../laye
 // the departing tier is held by a second instance in THAT TIER'S OWN MESH for a
 // quarter second, tracked through the same swap-remove packing as everything
 // else. `_crossFade` is that duplicate, at both boundaries -- the barrel
-// leaving the limbs at 8 m is as visible as the mesh becoming a card at 24 m.
+// leaving the limbs at 12 m is as visible as the mesh becoming a card at 24 m.
 // It costs one extra tree's triangles per swap in flight (26 at a walk,
 // ceilinged at FADE_MAX_INFLIGHT under a fast flight, where refusals go back to
 // being the cut this used to be everywhere).
@@ -119,29 +119,25 @@ import { PLACEMENT, TREELINE, BIOME, forestKeepAt, forestScaleAt } from '../laye
 // THE LADDER. Five tiers, and the two far ones carry almost every instance.
 // Measured on a flat headless world at standing eye height (check-trees):
 //
-//   tier 0   LOD0 mesh     < 8 m               8 instances    2.8k triangles
-//   tier 1   LOD1 mesh     8 - 24 m           77             15.5k
-//   tier 2   LOD2 facade   24 - 50 m          311             12.4k
-//   tier 3   far card      50 - 1500 m     11,506             11.5k
+//   tier 0   LOD0 mesh     < 12 m             19 instances   12.9k triangles
+//   tier 1   LOD1 mesh     12 - 24 m          66             20.1k
+//   tier 2   LOD2 facade   24 - 50 m          311             18.4k
+//   tier 3   far card      50 - 1500 m     11,506             17.2k
 //   tier 4   clump card    55 - 1500 m      7,832             15.7k
 //
-// 57.9k against §5's 350k ceiling with terrain taking 45k. The clump tier is the SAME instances the single cards would be, not more of them: see THE CLUMP TIER below.
+// 84.3k against §5's 350k ceiling with terrain taking 45k. The clump tier is the SAME instances the single cards would be, not more of them: see THE CLUMP TIER below.
 //
 // FILL IS THE BILL ON THE HEADSET, NOT TRIANGLES OR DISTANCE: the trees inside 24 m are a hundredth of the instances and most of the layer's shaded pixels, which is solid angle. So what the near tiers draw WITH matters more than what they draw.
 //
-// THE SOLID PROGRAM. The three mesh tiers draw with a program that has no `discard` in it: no alpha test, no dissolve. A discard anywhere in a fragment shader takes the draw off the tiler's early depth reject, so a cut-out near tree is overdrawn by the forest behind it where a solid one occludes it (_notes/perf-ledger.md). All three are solid art, LOD2 a facade of the tree's boughs as flat fans in LOD1's own tile (props/pine-facade.js), so none has a pixel to reject.
+// THE SOLID PROGRAM. The three mesh tiers draw with a program that has no `discard` in it: no alpha test, no dissolve. A discard anywhere in a fragment shader takes the draw off the tiler's early depth reject, so a cut-out near tree is overdrawn by the forest behind it where a solid one occludes it (_notes/perf-ledger.md). All three are solid art, LOD2 a facade of the tree's boughs as flat fans in LOD1's own tile (tools/trees/ragged/facade.mjs), so none has a pixel to reject.
 //
 // A DISSOLVE STILL NEEDS A DISCARD, so a tree whose fade slot is in use -- either half of an LOD swap, the rim's fade in or out, the hold of THE CROWN YOU STAND IN -- is drawn by its tier's TWIN: the same geometry in an InstancedMesh of its own, on a program that differs from the solid one by the dissolve alone, so moving between the two changes no pixel. TreeArena moves it off the fade slot itself, so nothing that starts or ends a fade knows, and a twin holds instances, and costs a draw, only while one does. The far card and the clump card keep a cutout program and dissolve in place.
 //
 // THE CROWN YOU STAND IN goes see-through: while her head is inside a tree's canopy, taken as a cone from its lowest bough to its tip, `_veil` holds that tree at VEIL_SHARE of its pixels, so she can see out of a low bough instead of walking blind. It is her own view and nobody else's, so it is not synced.
 //
 // THE TWO MESH TIERS ARE THE SAME TREE FROM THE SAME SEED (tree-bank.js): the
-// pine's LOD1 keeps every bough and drops a station from each, a broadleaf's
-// keeps every scoop as two triangles on LOD0's own corners and straightens the
-// wood to one five-sided segment a limb. Nothing moves at the 8 m boundary;
-// what pops is a limb losing its crook and a scoop its cup, on a limb ~15 px
-// wide and mostly behind its own leaves, which is why the swap can be spent
-// this close in.
+// LOD1 keeps every bough where it stood and most of its outline's points,
+// so nothing moves at the 12 m boundary; what pops is a tooth or a notch.
 //
 // LOD2 AND THE FAR CARD ARE REAL CAMERA-FACING BILLBOARDS, spun about their own trunk in
 // the vertex shader (material.js, billboardVertex): no CPU,
@@ -279,15 +275,15 @@ export const DENSITY = 0.05
 // than any amount of work at the horizon.
 const FULL_RADIUS = 50
 
-// Metres: LOD0 inside 8, LOD1 to 24, LOD2 to 50, the far card past it. One entry per tier of tree-bank.js below its card, which check-trees asserts.
+// Metres: LOD0 inside 12, LOD1 to 24, LOD2 to 50, the far card past it. One entry per tier of tree-bank.js below its card, which check-trees asserts.
 //
 // 24 m IS WHERE FLATNESS STOPS BEING OBVIOUS. Stereo acuity of half an arcminute over a 65 mm baseline resolves depth to about d^2 x eta / IPD: 1.3 m at 24 m, 5.6 m at 50 m, against a crown 3 to 6 m deep. So a tree is a mesh inside 24 m, a flat picture with its own outline to 50 m, and one triangle past that.
-const LOD_BANDS = [8, 24, 50]
+const LOD_BANDS = [12, 24, 50]
 
 // The band test measures to a tree's ROOT, and a tree is not at its root -- it
 // is nine metres of canopy standing on it. So the sphere is centred low, and
 // height reads as distance: step onto a ledge level with a nearby crown and the
-// vertical leg alone eats the whole 8 m budget twice over. You can be closer to
+// vertical leg alone eats most of the 12 m budget. You can be closer to
 // the tree than a player standing at its foot and still be handed a coarser tier, while
 // your face is in the leaves. On foot this never comes up, which is why the
 // bands measured fine when they were tuned; on a ledge or in the air it is the
@@ -302,8 +298,8 @@ const LOD_BANDS = [8, 24, 50]
 //
 // AT GROUND LEVEL IT DOES ALMOST NOTHING, which is the property that makes it
 // safe to land without re-tuning the bands: eye height over a tree's root is a
-// metre or two, and at 2 m the tightest band widens from a 7.75 m disc to a
-// 7.94 m one, 2.5% -- five percent of its AREA, which is half a tree. At 100 m
+// metre or two, and at 2 m the tightest band widens from an 11.83 m disc to an
+// 11.96 m one, 1.1% -- two percent of its AREA, which is half a tree. At 100 m
 // it is under a tenth of a percent. The
 // ellipsoid meets the ground plane in very nearly the same disc the sphere did.
 // It only opens up where the sphere was wrong.
@@ -312,8 +308,8 @@ const LOD_BANDS = [8, 24, 50]
 // without re-deriving the ladder's instance counts. A band's population is the
 // area of its horizontal cross-section through the ellipsoid, and that section
 // is WIDEST AT ZERO ALTITUDE and shrinks from there: at height y the tier-0 disc
-// has radius sqrt(8^2 - (y/2)^2), which is 8 m on the ground, 6.2 m at 10 m up,
-// and gone by 16 m. So the instance counts in the ladder above are the
+// has radius sqrt(12^2 - (y/2)^2), which is 12 m on the ground, 10.9 m at 10 m up,
+// and gone by 24 m. So the instance counts in the ladder above are the
 // maximum, not a typical case, and climbing only ever moves trees to
 // coarser tiers. The stretch buys back a tier the old test wrongly took away; it
 // never hands out a tier the old test would have refused on the ground.
@@ -379,6 +375,8 @@ export const TILE = 25
 // over 0, so _goneFor reads it as the whole draw radius rather than NaN.
 const PLANT_U = Math.fround(1e-9)
 // The small trees' own stream (`_smallOf`): one more seed salt beside the keep and form streams'.
+/** The species that also stand as small trees. */
+const SMALL_SPECIES = new Set(['ragged-pine', 'scots-pine'])
 const SMALL_SEED = 0x3c6ef372
 const SMALL_CACHE = 256
 // How far a cut tree's key may sit from its resident instance, metres: the key rounds to a centimetre, the instance to a float.
@@ -822,6 +820,7 @@ export class Trees {
       this.tierIds.push(bank.tiers[t].geometries.map((_, v) => meshOf(t, v)))
       this.tierTris.push(bank.tiers[t].triangles.slice())
     }
+    this.meanCardTris = this.tierTris[this.cardTier].reduce((a, b) => a + b, 0) / this.variantCount
     // The clump tier is the card pool's one quad: every species' geometry id is the pool's first, and the picture is the instance's layer shift (`_clumpShift`).
     const cardBase = arenaTiers.length * this.variantCount
     this.tierIds.push(new Array(this.variantCount).fill(cardBase))
@@ -854,9 +853,8 @@ export class Trees {
     // instance scale 1. Read by `anchorsInto` and `trunkAt`; see there for what
     // it is for.
     //
-    // TAKEN FROM THE GENERATOR RATHER THAN MEASURED OFF THE MESH, because both
-    // generators (tree-v8.js's pine, tree-oak.js's broadleaves) publish it
-    // exactly: the trunk radius their taper law starts from at the foot ring
+    // TAKEN FROM THE GENERATOR RATHER THAN MEASURED OFF THE MESH, because every
+    // generator publishes it exactly: the trunk radius their taper law starts from at the foot ring
     // on y = 0, doubled and already carrying the tree's rescale to its height,
     // so the number is in metres and is the radius AT THE BASE, not an average
     // up the trunk.
@@ -1594,7 +1592,8 @@ export class Trees {
     tierN[this.clumpTier] += this.farClumps
     // The duplicates are drawn too, and are counted after the loop rather than
     // inside it so this frame's own swaps are in this frame's number.
-    this.tris = tris + farSingles * this.tierTris[cardTier][0]
+    // The far singles are counted whole, not by species, so they are billed at the species' mean card.
+    this.tris = tris + Math.round(farSingles * this.meanCardTris)
       + this.farClumps * this.tierTris[this.clumpTier][0] + this.fadeTris
     this.nearTiles = nearList.length
     // The whole of this call, smoothed over ~20 frames: the layer's main-thread
@@ -2298,7 +2297,7 @@ export class Trees {
       // Born as its far card -- the clump card if its rank is in this level's
       // clump band and it stands in a wood, the single otherwise. `update`
       // promotes the near ones on the very next frame, and being briefly a
-      // billboard at 8 m is invisible next to the alternative, which is a
+      // billboard at 12 m is invisible next to the alternative, which is a
       // frame where the tier is undefined. Which clump picture this tree
       // wears, off the tint roll so no draw is added to the stream above.
       this.instPicture[id] = ((tintG * 4096) | 0) % CLUMP_VARIANTS
@@ -2494,12 +2493,12 @@ export class Trees {
     return out
   }
 
-  /** A candidate's three draws off the small-tree stream (always taken, so the stream stays in step): its look when it is one of the one in `SMALL.odds` pines, else null. */
+  /** A candidate's three draws off the small-tree stream (always taken, so the stream stays in step): its look when it is one of the one in `SMALL.odds` conifers, else null. */
   _smallOf(smallRand, variant) {
     const roll = smallRand()
     const hRoll = smallRand()
     const stRoll = smallRand()
-    if (roll >= SMALL.odds || this.variantName[variant] !== 'pine') return null
+    if (roll >= SMALL.odds || !SMALL_SPECIES.has(this.variantName[variant])) return null
     return smallLook(variant, hRoll, STRETCH[0] + stRoll * (STRETCH[1] - STRETCH[0]))
   }
 
@@ -2729,8 +2728,8 @@ export class Trees {
    * complementary thresholds. Called with the ORIGINAL already switched, so
    * everything here is about the ghost.
    *
-   * EVERY BOUNDARY GETS ONE, the 8 m LOD0/LOD1 swap included. Little changes
-   * there -- a limb loses its crook, a scoop its cup -- and the limb is 15-19 px
+   * EVERY BOUNDARY GETS ONE, the 12 m LOD0/LOD1 swap included. Little changes
+   * there -- a limb loses its crook, a scoop its cup -- and the limb is 10-13 px
    * wide at that range, which is small but is a hard edge appearing between
    * two frames on the tree the player is standing under.
    * A quarter second of dither is the cheapest place in the ladder to spend it:

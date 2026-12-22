@@ -89,6 +89,9 @@ export const SUPERSAMPLE = 4
 const CANOPY_SPREAD = 0.55
 const CANOPY_SKIRT_UP = 0.45
 
+// How wide a 'blunt' card's top is, as a share of its foot.
+const BLUNT_TOP = 0.3
+
 // The bake rig's two intensities, in the same units clock.js's palette uses --
 // a daylight row there is a 2.1 sun against a 0.85 hemisphere, and these are
 // deliberately a weaker, flatter version of that. They have to be, because the
@@ -657,6 +660,10 @@ export function dilate(px, size = TEX_SIZE) {
  * choice. `tri: 'up'` is apex at the top, base across the ground, and drops the
  * two top corners; `tri: 'down'` is the inverse and drops the two at the foot.
  *
+ * `tri: 'blunt'` is apex-up with its top cut off square at BLUNT_TOP of the
+ * width: two triangles over 0.65 of the quad's area, for a crown too domed for
+ * the point (the Scots pine loses 13.9% of its outline to 'up' and 1.1% to this).
+ *
  * THE FIT IS A SPECIES FACT, not a taste one. A conifer IS a triangle apex-up,
  * and a lollipop -- a round crown over a bare trunk -- is close to one apex-down,
  * because the ground corners either side of a trunk hold nothing.
@@ -740,8 +747,8 @@ export function buildImpostorCard(
   if (azimuth !== 0 && upNormal) {
     throw new Error('buildImpostorCard: a spun card has no fixed azimuth to be baked at')
   }
-  if (tri && tri !== 'up' && tri !== 'down') {
-    throw new Error(`buildImpostorCard: tri must be 'up', 'down' or false, not ${tri}`)
+  if (tri && tri !== 'up' && tri !== 'down' && tri !== 'blunt') {
+    throw new Error(`buildImpostorCard: tri must be 'up', 'down', 'blunt' or false, not ${tri}`)
   }
   // A canopy fan signs its outward lean off `x < 0 ? -SPREAD : SPREAD`, and a
   // triangle has a corner sitting exactly ON x = 0 where that sign is not
@@ -793,6 +800,8 @@ export function buildImpostorCard(
       ? [[-hw, y0, 0, 1], [hw, y0, 1, 1], [0, y1, 0.5, 0]]
       : tri === 'down'
         ? [[0, y0, 0.5, 1], [hw, y1, 1, 0], [-hw, y1, 0, 0]]
+        : tri === 'blunt'
+          ? [[-hw, y0, 0, 1], [hw, y0, 1, 1], [hw * BLUNT_TOP, y1, 0.5 + BLUNT_TOP / 2, 0], [-hw * BLUNT_TOP, y1, 0.5 - BLUNT_TOP / 2, 0]]
         : [
           [-hw, y0, 0, 1],
           [hw, y0, 1, 1],
@@ -819,7 +828,7 @@ export function buildImpostorCard(
       uvs.push(u, v)
       layers.push(layer)
     }
-    if (tri) indices.push(base, base + 1, base + 2)
+    if (corners.length === 3) indices.push(base, base + 1, base + 2)
     else indices.push(base, base + 1, base + 2, base, base + 2, base + 3)
   }
 
@@ -853,7 +862,7 @@ export function buildImpostorCard(
   geo.computeBoundingSphere()
 
   geo.userData.impostor = {
-    width, height, planes: n, layer, triangles: n * (tri ? 1 : 2), mirrored: n > 1,
+    width, height, planes: n, layer, triangles: indices.length / 3, mirrored: n > 1,
     upNormal, canopy, tri, sink, azimuth,
   }
   return geo

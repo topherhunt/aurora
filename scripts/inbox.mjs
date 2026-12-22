@@ -11,6 +11,7 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, unlinkSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { sceneLines } from '../src/v2/scene-context.js'
 
 const INBOX = new URL('../tmp/inbox/', import.meta.url).pathname
 const MODEL = process.env.WHISPER_MODEL || join(homedir(), '.cache/whisper-cpp/ggml-large-v3-turbo.bin')
@@ -50,7 +51,8 @@ const notes = ids()
 console.log(`${notes.length} note(s) in tmp/inbox\n`)
 for (const id of notes) {
   const c = JSON.parse(readFileSync(join(INBOX, `${id}.json`), 'utf8'))
-  const where = [c.cave === null ? null : `cave ${c.cave}`, c.indoors ? 'indoors' : null, c.castle ? 'castle' : null, c.flying ? 'flying' : null].filter(Boolean).join(', ')
-  console.log(`${id}  ${c.seconds}s  at (${c.at.x}, ${c.at.y}, ${c.at.z}) looking (${c.look.x}, ${c.look.y}, ${c.look.z})${where ? `  ${where}` : ''}  ${c.clock} ${c.weather}  commit ${c.git.commit}`)
+  console.log(`${id}  ${c.seconds}s  at (${c.at.x}, ${c.at.y}, ${c.at.z}) looking (${c.look.x}, ${c.look.y}, ${c.look.z})  ${c.clock} ${c.weather}  commit ${c.git.commit}`)
+  // Notes filed before scenes were recorded have none.
+  if (c.scene !== undefined) for (const line of sceneLines(c.scene)) console.log(`    ${line}`)
   console.log(`  ${readFileSync(join(INBOX, `${id}.txt`), 'utf8').trim().replace(/\s*\n\s*/g, ' ')}\n`)
 }

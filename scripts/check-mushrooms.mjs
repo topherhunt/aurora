@@ -1377,8 +1377,8 @@ console.log('\ndistance bands')
       return n
     },
   }
-  const grow = () => {
-    const m = new Mushrooms(new THREE.Scene(), field, water, layers, textures, [grove], { seed: 7, cards: new LitterCards(4096) })
+  const grow = (ground = null) => {
+    const m = new Mushrooms(new THREE.Scene(), field, water, layers, textures, [grove], { seed: 7, cards: new LitterCards(4096), ground })
     m.place(0, 0)
     // One sweep turns the fresh placements solid; until then the rim hides them from a hand.
     m.update(0, GROUND + 1.6, 0)
@@ -1395,6 +1395,32 @@ console.log('\ndistance bands')
     return rows.sort().join('|')
   }
   taken.clear()
+  {
+    // The drawn terrain stands off the field, then a chunk over x >= 5 (mid-tile) redraws at another height. The matrix is what is drawn, so it is what is read.
+    const SINK = 0.012
+    let lift = () => -0.15
+    let changed = null
+    const ground = { groundVersion: 1, groundAt: (x, z) => GROUND + lift(x, z), groundChangedSince: (x, z, v) => changed !== null && v < 2 && changed(x, z) }
+    const g = grow(ground)
+    const mat = new THREE.Matrix4()
+    const off = () => {
+      let worst = 0
+      for (const tile of g.tiles.values()) for (let k = 0; k < tile.n; k++) {
+        const id = tile.ids[k]
+        g.batch.getMatrixAt(id, mat)
+        const scale = g.instSpan[id] / g.variantSpan[g.variantAt[id]]
+        const want = GROUND + lift(g.instX[id], g.instZ[id]) - SINK * scale
+        worst = Math.max(worst, Math.abs(mat.elements[13] - want), Math.abs(g.instY[id] - want))
+      }
+      return worst
+    }
+    check(g.placed > 0 && off() < 1e-3, 'every cap stands on the drawn terrain, not the field', `worst ${(off() * 100).toFixed(1)} cm`)
+    lift = (x) => (x >= 5 ? 0.1 : -0.15)
+    changed = (x) => x >= 5
+    ground.groundVersion = 2
+    g.update(0, GROUND + 1.6, 0)
+    check(off() < 1e-3, 'and follows it when a chunk over part of its tile redraws', `worst ${(off() * 100).toFixed(1)} cm`)
+  }
   const m = grow()
   const before = m.placed
   check(before > 0, 'a grove grows mushrooms', `${before} caps`)

@@ -32,7 +32,8 @@ import { PACKABLE, stubPack } from './lib/stub-pack.mjs'
 import { walkTalks } from './lib/talk-walk.mjs'
 import { wardTier } from '../src/v2/talk/castle.js'
 import { GIFT, GIFT_KINDS, allGiftLines, giftSays, offerable, planGifts } from '../src/v2/talk/castle-gifts.js'
-import { maidSays, insideCast, outsideCast } from '../src/v2/render/castle-folk.js'
+import { maidSays } from '../src/v2/render/castle-folk.js'
+import { insideCast, outsideCast } from '../src/v2/castles/cast.js'
 import { directions, hereName, route, standing, steps, townWay } from '../src/v2/talk/castle-ways.js'
 import { castleLayout } from '../src/v2/castles/layout.js'
 import { roomPlan } from '../src/v2/castles/furnish.js'
@@ -1040,7 +1041,7 @@ check(walked.refer.length === 0, 'sending her on to someone else is voiced as a 
   check(barred !== null && barred.place.ward.startsWith('the ') && barred.open.ward === null && /^(up|down|across|out|over|north|south|east|west|along)/.test(barred.open.way), 'a room a shut ward cuts off is said to be shut, and where the ward is; with the wards open there is a way', JSON.stringify(barred))
   const odd = []
   for (let seed = 1; seed <= 60; seed++) {
-    const l = castleLayout(seed), folk = Object.fromEntries([...insideCast(l), ...outsideCast(l, { yaw: YAW }, null)].map((q, i) => [i, q]))
+    const l = castleLayout(seed), folk = Object.fromEntries([...insideCast(l), ...outsideCast(l)].map((q, i) => [i, q]))
     if (l.wards === null) continue
     for (const id of Object.keys(folk)) for (const open of [0, every(l)]) {
       const d = directions(l, YAW, folk, id, open)

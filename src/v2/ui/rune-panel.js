@@ -19,7 +19,7 @@ export class RunePanel {
     this.texture.colorSpace = THREE.SRGBColorSpace
     this.texture.generateMipmaps = false
     this.texture.minFilter = THREE.LinearFilter
-    this.mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: this.texture, side: THREE.DoubleSide, transparent: true, toneMapped: false, depthTest: false, depthWrite: false }))
+    this.mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: this.texture, side: THREE.DoubleSide, forceSinglePass: true, transparent: true, toneMapped: false, depthTest: false, depthWrite: false }))
     this.mesh.renderOrder = P.order
     this.mesh.name = 'qa-rune-panel'
     this.group = new THREE.Group()

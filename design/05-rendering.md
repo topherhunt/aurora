@@ -148,7 +148,7 @@ The forest before it, every tier on one program with an alpha test, a dissolve a
 What follows for rendering:
 
 - **Whatever covers real screen area compiles with no `discard` at all.** `userData.noDiscard` in `createPropMaterial` strips the fade and the hem fray, and with `alphaTest` 0 nothing is left. An effect that needs one (a dissolve) lives on a twin program and is worn only for as long as it runs; a branch that is never taken is not free.
-- **A silhouette near the eye is geometry.** The pine's LOD2 is its boughs as 40 solid triangles spun like a card (`src/props/pine-facade.js`), and the grass blades below are the same trade.
+- **A silhouette near the eye is geometry.** Each pine's LOD2 is its boughs as 40 or 60 solid triangles spun like a card (`design/55-ragged-trees.md`), and the grass blades below are the same trade.
 - **The return falls with screen area.** Inside 24 m is nearly all of the 4 ms, 24 to 50 m is 0.3 to 0.4, and everything past 50 m is under 0.8 together. A cutout is still the right picture for what is small on screen, which is why no solid tier is pushed past 50 m: it would cost 98 vertices a tree with no per-tree cull, on a frame the main thread now holds.
 - **The ground draws last** (`GROUND_ORDER`, `src/v2/main.js`), so everything solid hides it, and a cutout hides it where its pixels survive.
 - **Still cut out or blended:** the far cards, the clump cards in the litter pool, strip tiling, and the water, which at 1.7 to 1.9 ms is the largest GPU row left.
@@ -214,7 +214,7 @@ Regenerate the table with `node scripts/probe-trideg.mjs`.
 | Class | Mesh tiers | Card | LOD0 to | Card from | Cull | Mesh class |
 | --- | --- | --- | --- | --- | --- | --- |
 | **structure** (cabins, tower, mill) | 2700, 460, 140 | 2 quads at 90°, **no billboard** | 60 / 140 m | 200 m | 1,500 m | Batched |
-| **tree** (trees) | 352, 201, then a 40-triangle solid facade from 24 m | 1 triangle | 8 m | 50 m | 1,500 m + clumps | Instanced, a mesh per tier and species |
+| **tree** (trees) | 549, 254 or 820, 350, then a 40- or 80-triangle solid facade from 24 m | 1 or 2 triangles | 12 m | 50 m | 1,500 m + clumps | Instanced, a mesh per tier and species |
 | **bush** (ferns, bushes, stumps, logs) | 84, 56, 28 | 2 quads | 5 m | 26 m | 500 m + clumps | Batched, then Instanced |
 | **rock** (pebbles to crags) | 320, 80, then an 8-triangle card | spherical: a baked photo stood up to the head in the rock's own matrix, on the stone program | 3 / 18 m per metre of the rock's longest axis | -- | 80 to 4,200 m by bed | Batched |
 | **litter** (strewn pebbles) | one T20 pebble, no ladder | \-- | \-- | \-- | 28 m, thinned from 8 m | Instanced |
@@ -264,7 +264,7 @@ These thresholds are deliberately tighter than a pixel-error argument gives: hol
 | creatures, deadwood, bones | longest axis | 12.7 / 6.4 / 3.2 / 1.6 deg | card to 0.8 deg, then culled | the standard |
 | rocks (`ROCK_LOD_AT` 3 / 18 m per m) | rock size | 19.1 / 3.2 deg | card, per-bed radius | T320 ends early; T80 runs to the standard's rung 2 |
 | ferns (`LOD_BANDS` 5 / 10 m, 0.55 m fern) | none, absolute | 6.3 / 3.2 deg | card to 90 m, 0.4 deg, thinned by the density field | rungs 1-2 of the standard for a median fern; LOD0 stops early on purpose (frond arc legible to 5 m) |
-| trees (`LOD_BANDS` 8 / 24 / 50 m, ~8 m tree) | none, absolute | 53 / 19 / 9 deg | facade to 50 m, card to 1.5 km, 0.3 deg | four times the standard's arc: a 550-triangle tree at 0.05/m^2 cannot afford 12.7 deg (36 m of LOD0, twenty times the mesh trees) |
+| trees (`LOD_BANDS` 12 / 24 / 50 m, ~8 m tree) | none, absolute | 37 / 19 / 9 deg | facade to 50 m, card to 1.5 km, 0.3 deg | four times the standard's arc: a 550- to 820-triangle tree at 0.05/m^2 cannot afford 12.7 deg (36 m of LOD0, twenty times the mesh trees) |
 | mushrooms | max(height, spread) | the animals' arc rule (`LOD_DEG`, `MUSHROOM_STEPS`) | `propCull` of the biggest cap | two mesh rungs, then the shared litter card (§24) |
 | grass (one tier), litter (one tier) | -- | -- | 70 m / 28 m, ~0.8 / 0.3 deg | no ladder; the tile thinning is the LOD |
 

@@ -34,7 +34,8 @@ import { describeReason, installLogShip, reportFatal, reportLog, reportWarning }
 import { cardStats, loadBakedCards, packCards, recordCards } from '../props/card-cache.js'
 import { lazyLoad, openLoads } from './lazy-load.js'
 import { PerfTrace, lookAngles, postTrace, r2 } from './perf-trace.js'
-import { SUITE, TREE_SUITE, WATER_SUITE } from './perf-suite.js'
+import { SUITE, TREE_SUITE, WATER_SUITE, MARIONETTE_SUITE } from './perf-suite.js'
+import { MarionetteTrial } from './render/marionette-trial.js'
 import { Census } from './perf-census.js'
 import { DrawAudit } from './perf-audit.js'
 import { halveDraw, dropDiscard, setXrSamples, readXrSamples } from './render/ab-switch.js'
@@ -127,8 +128,8 @@ import { SKIN_GLOW } from './render/skins.js'
 import { ALTAR, LABYRINTH, altarY, entranceOf, labyrinthAt, timeLimit } from './layers/labyrinths.js'
 import { mulberry32 } from '../sim/mathx.js'
 import { SAVE_WORLD, migrateSave } from './saves.js'
-import { ITEMS, SMALL, Items, buildBauble, buildBough, itemUrl, loadItemSkins, stackOf } from './items.js'
-import { PACK, PACK_SLOTS, countIn, countOf, fits, roomFor, sortPack, stow, takeOut } from './backpack.js'
+import { ITEMS, SMALL, Items, buildBauble, buildBough, itemUrl, loadItemSkins, sortOf, stackOf } from './items.js'
+import { Faces, PACK, PACK_SLOTS, countIn, countOf, fits, roomFor, sortPack, stow, takeOut } from './backpack.js'
 import { Christmas, PLANT_ROOM } from './christmas.js'
 import { hearthPot } from './kettles.js'
 import { SINGE, SWORD, landed, recut, shielded, touches } from './singe.js'
@@ -138,7 +139,10 @@ import { Rapport } from './talk/rapport.js'
 import { newMemory } from './dialogue/talk.js'
 import { Sightings, loadTalk, saveTalk } from './dialogue/game.js'
 import { QuestLog, hideouts as townHideouts } from './talk/quests.js'
-import { toWorld as castleToWorld } from './layers/castles.js'
+import { toLocal as castleToLocal, toWorld as castleToWorld } from './layers/castles.js'
+import { CASTLE } from './castles/layout.js'
+import { roleName, sectionName } from './talk/castle-ways.js'
+import { SCENE, sceneContext } from './scene-context.js'
 import { Hobs } from './render/hobs.js'
 import { Roosts, loadEggBank } from './render/roosts.js'
 import { Dragons } from './render/dragons.js'
@@ -1941,12 +1945,14 @@ const QUEST_TOGGLE_ROWS = [
   { key: 'skip5h', text: '+5h', action: () => skipTime() },
   // The whole debug grid as a one-press battery, uploaded to the dev server; see perf-trace.js.
   { key: 'perfTrace', text: 'perf trace', action: () => { if (!recordTrace.recording) perfTrace.start() }, value: () => `${perfTrace.label(SUITE)} >` },
-  // The near trees as they are against the ragged pine and the Scots pine (perf-suite.js TREE_SUITE).
+  // The near trees as they ship against the old pine (perf-suite.js TREE_SUITE).
   { key: 'treeTrace', text: 'tree trace', action: () => startTreeTrace(), value: () => `${treeTraceStatus ?? perfTrace.label(TREE_SUITE)} >` },
-  // The near trees as they ship, then all as the ragged pine, then all as the Scots pine.
-  { key: 'treeLook', text: 'near trees', action: () => cycleTreeLook(), value: () => `${TREE_LOOKS[treeLook()]} >` },
+  // The near trees as they ship, then all as the old pine.
+  { key: 'treeLook', text: 'near trees', action: () => cycleTreeLook(), value: () => (questToggles.treeNew ? 'new >' : 'old pine >') },
   // The baked water against the live-cube water (perf-suite.js WATER_SUITE); run it on a shore with much water in view.
   { key: 'waterTrace', text: 'water trace', action: () => { if (!recordTrace.recording) perfTrace.start(WATER_SUITE) }, value: () => `${perfTrace.label(WATER_SUITE)} >` },
+  // A hundred creatures put in view, as far cards and then as marionettes (perf-suite.js MARIONETTE_SUITE).
+  { key: 'marionetteTrace', text: 'marionette trace', action: () => startMarionetteTrace(), value: () => `${marionetteTraceStatus ?? perfTrace.label(MARIONETTE_SUITE)} >` },
   // Uploads the failed-programs list at once (a one-second stand-in for a full battery when only shader compile errors matter).
   { key: 'programCheck', text: 'program check', action: () => sendProgramCheck(), value: () => `${programCheckLabel} >` },
   { key: 'perfRecord', text: 'record trace', action: () => { if (!perfTrace.running) recordTrace.toggle() }, value: () => `${recordTrace.label()} >` },
@@ -1963,7 +1969,7 @@ const QUEST_TOGGLE_ROWS = [
 ]
 
 // Toggles the perf-trace battery drives (perf-suite.js) that have no cell on the panel: one per animal species under the `animals` row, the parts of `townsfolk` and `litter`, the A/B rows (off applies the experiment the key names), and `world` (the scene's render hooks beside `questToggles`).
-const TRACE_ONLY_ROWS = ['world', 'terrainStipple', 'terrainFlat', 'terrainSort', 'terrainLast', 'treeClumps', 'treeMeshes', 'treeCutout', 'treeSolid', 'treeLod2', 'treeRagged', 'treeScots', 'bakedWater', 'msaa4', 'msaa0', 'fish', 'frogs', 'crabs', 'butterflies', 'grasshoppers', 'fireflies', 'spiders', 'wildlife', 'snowmen', 'leafkin', 'dragons', 'townsPeople', 'townsStriders', 'townsFires', 'cardsHalf', 'litterHalf', 'litterDiscard', 'grassHalf', 'grassDiscard', 'litterPebbles', 'litterSticks', 'litterMushrooms', 'litterDeadwood', 'litterBones'].map((key) => ({ key, text: key }))
+const TRACE_ONLY_ROWS = ['world', 'terrainStipple', 'terrainFlat', 'terrainSort', 'terrainLast', 'treeClumps', 'treeMeshes', 'treeCutout', 'treeSolid', 'treeLod2', 'treeNew', 'bakedWater', 'farCards', 'testCrowd', 'msaa4', 'msaa0', 'fish', 'frogs', 'crabs', 'butterflies', 'grasshoppers', 'fireflies', 'spiders', 'wildlife', 'snowmen', 'leafkin', 'dragons', 'townsPeople', 'townsStriders', 'townsFires', 'cardsHalf', 'litterHalf', 'litterDiscard', 'grassHalf', 'grassDiscard', 'litterPebbles', 'litterSticks', 'litterMushrooms', 'litterDeadwood', 'litterBones'].map((key) => ({ key, text: key }))
 
 // The ground's renderOrder: after every opaque layer at 0, before the boat lids' depth mask (900, boats.js), which must follow all it masks, and the sky (950).
 const GROUND_ORDER = 800
@@ -2007,8 +2013,11 @@ function applyQuestToggle(key) {
     case 'treeSolid': trees.setSolid(enabled); break
     // Off, the far card starts at LOD1's edge.
     case 'treeLod2': trees.setLod2(enabled); break
-    // Off, the near trees are all that pine. Read from both rows, since the battery flips one off and the other back on in the same frame, in either order.
-    case 'treeRagged': case 'treeScots': nearPines.wear(!questToggles.treeRagged ? 'ragged' : !questToggles.treeScots ? 'scots' : null); break
+    // Off, the near trees are all the old pine.
+    case 'treeNew': nearPines.wearOld(!enabled); break
+    // Off, the marionette trace's crowd is marionettes, or not there at all.
+    case 'farCards': marionetteTrial.setCards(enabled); break
+    case 'testCrowd': marionetteTrial.setShown(enabled); break
     // Off, the XR target is rebuilt at 4 samples (three's own count) or at none. Read from both rows, since the battery flips one off and the other
     // back on in the same frame, in either order.
     case 'msaa4': case 'msaa0': xrMsaa.ask = !renderer.xr.isPresenting ? null : !questToggles.msaa0 ? 0 : !questToggles.msaa4 ? 4 : XR_SAMPLES; break
@@ -2538,8 +2547,7 @@ function buildBackpackView() {
   })
   // Row 0 is the top row, and the target's rows run upward from its bottom.
   const rectOf = (n) => ({ x: (n % cols) * PX, y: (rows - 1 - Math.floor(n / cols)) * PX, w: PX, h: PX })
-  // One unchanging slot a small kind, so a stack is photographed once whatever its count.
-  const one = Object.fromEntries(SMALL.map((k) => [k, items.slot(k, 1)]))
+  const standIns = new Faces()
   const stacked = (slot) => slot !== null && stackOf(slot.kind) > 1
   // The quads: one loose quad a cell, just inside the frame, over the target as an atlas; a stack's over its count, an empty cell's shut.
   const seatOf = (cell, { half, up }) => ({ x: cell.x, y: cell.y + up * QUEST_SLOT, z: 0.03, half: half * QUEST_SLOT })
@@ -2550,7 +2558,7 @@ function buildBackpackView() {
   const shot = new Array(cells.length).fill(null)
   paintBackpack = () => {
     ctx.clearRect(0, 0, canvas.width, canvas.height)
-    const faces = backpack.map((slot) => (stacked(slot) ? one[slot.kind] : slot))
+    const faces = backpack.map((slot) => standIns.of(slot))
     for (const face of new Set(faces)) {
       if (face === null || shot.includes(face)) continue
       const n = shot.findIndex((f) => f === null || !faces.includes(f))
@@ -2586,7 +2594,7 @@ function buildBackpackView() {
   geometry.setIndex(new THREE.BufferAttribute(indices, 1))
   group.add(new THREE.Mesh(geometry, questCanvasMaterial(photos.texture)))
 
-  // The name of the small thing pointed at, over its cell.
+  // The name of the stack pointed at, over its cell.
   const tag = questCanvasTexture(Math.round(QUEST_TAG_W * px), Math.round(QUEST_TAG_H * px))
   const name = new THREE.Mesh(new THREE.PlaneGeometry(QUEST_TAG_W, QUEST_TAG_H), questCanvasMaterial(tag.texture))
   name.position.z = 0.07
@@ -2598,10 +2606,10 @@ function buildBackpackView() {
     if (!name.visible) return
     name.position.x = cell.x
     name.position.y = cell.y + QUEST_SLOT / 2 + QUEST_TAG_H / 2 + 0.02
-    if (named === backpack[cell.i].kind) return
-    named = backpack[cell.i].kind
+    if (named === backpack[cell.i].name) return
+    named = backpack[cell.i].name
     const { width, height } = tag.canvas
-    paintQuestTag(tag.ctx, width, height, ITEMS[named].name[0].toUpperCase() + ITEMS[named].name.slice(1), 34)
+    paintQuestTag(tag.ctx, width, height, named[0].toUpperCase() + named.slice(1), 34)
     uploadQuestTexture(tag.texture)
   }
   // The pointer lands on the frames' plane, which stays put under a picture that pops out.
@@ -2633,7 +2641,7 @@ function pressBackpackSlot(i) {
   if (held !== null && !held.stowable) { console.warn('[v2] backpack: what the hand holds is too big for a slot'); return }
   backpack[i] = null
   if (held !== null) {
-    if (roomFor(backpack, held.kind) < countOf(held)) { backpack[i] = was; console.warn(`[v2] backpack: no room for the ${held.kind} the hand holds`); return }
+    if (roomFor(backpack, held) < countOf(held)) { backpack[i] = was; console.warn(`[v2] backpack: no room for the ${held.kind} the hand holds`); return }
     if (stackOf(held.kind) > 1) stow(backpack, hands.put(key))
     else backpack[i] = hands.put(key)
     playStow()
@@ -2642,12 +2650,14 @@ function pressBackpackSlot(i) {
   paintBackpack()
 }
 
-/** One off the stack in cell `i` into a hand: onto the fistful of it there, or in place of a large thing, which goes to a free cell. False when it cannot be. */
+/** One off the stack in cell `i` into a hand: onto the fistful of it there (food is held one at a time), or in place of a large thing, which goes to a free cell. False when it cannot be. */
 function takeSmall(key, i) {
   const stack = backpack[i]
   if (stack === null) return false
-  const { kind } = stack, held = hands.holding(key), adding = held !== null && held.kind === kind
-  if (items.dress({ kind }) === null) { console.warn(`[v2] backpack: the ${kind} has not landed its asset yet`); return false }
+  const { kind } = stack, held = hands.holding(key), same = held !== null && sortOf(held) === sortOf(stack), adding = same && SMALL.includes(kind)
+  if (same && !adding) return false
+  const one = { ...stack, count: 1 }
+  if (hands.dressed(one) === null) { console.warn(`[v2] backpack: the ${kind} has not landed its asset yet`); return false }
   if (held !== null && !adding) {
     if (!held.stowable) { console.warn('[v2] backpack: what the hand holds is too big for a slot'); return false }
     if (stack.count > 1 && !backpack.includes(null)) { console.warn('[v2] backpack: no free slot for what the hand holds'); return false }
@@ -2659,17 +2669,17 @@ function takeSmall(key, i) {
     hands.rehold(key)
   } else {
     if (held !== null) { stow(backpack, hands.put(key)); playStow() }
-    hands.give(key, items.slot(kind, 1), handsHead())
+    hands.give(key, one, handsHead())
   }
   playPick()
   paintBackpack()
   return true
 }
 
-/** The small kind a hand holds, or null. */
+/** The sort of stacking thing a hand holds, or null. */
 const smallIn = (key) => {
   const rec = hands.holding(key)
-  return rec !== null && SMALL.includes(rec.kind) ? rec.kind : null
+  return rec !== null && stackOf(rec.kind) > 1 ? sortOf(rec) : null
 }
 
 const fistful = new Fistful({
@@ -2677,8 +2687,8 @@ const fistful = new Fistful({
   stow(key) {
     // Let go of since the press.
     if (smallIn(key) === null) return
-    const { kind, count } = hands.holding(key)
-    if (roomFor(backpack, kind) < count) { console.warn(`[v2] backpack: no room for the ${count} ${kind} the hand holds`); return }
+    const held = hands.holding(key)
+    if (roomFor(backpack, held) < held.count) { console.warn(`[v2] backpack: no room for the ${held.count} ${held.name} the hand holds`); return }
     stow(backpack, hands.put(key))
     playStow()
     paintBackpack()
@@ -2687,7 +2697,9 @@ const fistful = new Fistful({
 /** Whether a press on cell `i` is the fistful's, acted on as it goes down so that it can be held: a stack, or small things to an empty cell. */
 const fistCell = (i) => (backpack[i] === null ? smallIn(pressKey()) !== null : stackOf(backpack[i].kind) > 1)
 function pressCell(i) {
-  if (fistCell(i)) fistful.press(pressKey(), i, smallIn(pressKey()), backpack[i]?.kind ?? null)
+  // Food is held one at a time, so a hand holding some puts it back at the press, on its own stack too.
+  const slot = backpack[i]
+  if (fistCell(i)) fistful.press(pressKey(), i, smallIn(pressKey()), slot !== null && SMALL.includes(slot.kind) ? sortOf(slot) : null)
   else pressBackpackSlot(i)
 }
 
@@ -2713,7 +2725,7 @@ const pack = {
   holds(kind) { return HAND_KEYS.some((key) => hands.holding(key)?.kind === kind) },
   add(kind, n = 1) {
     if (!(ITEMS[kind] || kind === FLINT) || !Number.isInteger(n) || n < 1) throw new Error(`pack.add: ${n} of ${kind}`)
-    if (roomFor(backpack, kind) < n) return false
+    if (roomFor(backpack, { kind }) < n) return false
     if (stackOf(kind) > 1) stow(backpack, items.slot(kind, n))
     else for (let k = 0; k < n; k++) stow(backpack, kind === FLINT ? flints.slot() : items.slot(kind))
     paintBackpack()
@@ -2744,14 +2756,15 @@ const pack = {
     if (key !== undefined) { hands.empty(key); return }
     const i = backpack.findIndex(is)
     if (i < 0) throw new Error(`pack.drop: she carries no ${name ?? kind}`)
-    backpack[i] = null
+    if (countOf(backpack[i]) > 1) backpack[i].count--
+    else backpack[i] = null
     paintBackpack()
   },
   /** A sword in a hand into the backpack: false while one is still in her hand, for want of room. */
   stowSword() {
     for (const key of HAND_KEYS) {
       if (hands.holding(key)?.kind !== 'sword') continue
-      if (roomFor(backpack, 'sword') < 1) return false
+      if (roomFor(backpack, { kind: 'sword' }) < 1) return false
       stow(backpack, hands.put(key))
       playStow()
       paintBackpack()
@@ -3193,7 +3206,7 @@ function updatePicks(dt) {
 /** Vein `v` pried loose by the pick in hand `key`: taken in the ledger, gone from the wall, into her other hand if it is free, else the backpack; left in the wall when neither has room. */
 function mineVein(key, v) {
   const free = (renderer.xr.isPresenting ? ['left', 'right'] : ['desk']).find((k) => k !== key && hands.holding(k) === null && items.dress({ kind: v.kind }) !== null)
-  if (free === undefined && roomFor(backpack, v.kind) < 1) { console.warn(`[v2] pickaxe: no free hand or backpack slot for the ${v.kind}; it stays in the wall`); return }
+  if (free === undefined && roomFor(backpack, v) < 1) { console.warn(`[v2] pickaxe: no free hand or backpack slot for the ${v.kind}; it stays in the wall`); return }
   const { sys, room } = caveBuild
   if (loot.take(place('c', sys.seed), caveBuild.veins.indexOf(v))) {
     if (free !== undefined) hands.give(free, items.slot(v.kind), handsHead())
@@ -4862,7 +4875,7 @@ const questToggles = {
   teleport: true, standHeight: true,
   world: true,
   // Trace-only A/B rows: true is the world as it ships.
-  terrainStipple: true, terrainFlat: true, terrainSort: true, terrainLast: true, treeClumps: true, treeMeshes: true, treeCutout: true, treeSolid: true, treeLod2: true, treeRagged: true, treeScots: true, bakedWater: true, msaa4: true, msaa0: true,
+  terrainStipple: true, terrainFlat: true, terrainSort: true, terrainLast: true, treeClumps: true, treeMeshes: true, treeCutout: true, treeSolid: true, treeLod2: true, treeNew: true, bakedWater: true, farCards: true, testCrowd: true, msaa4: true, msaa0: true,
 }
 // `world` off draws the dome and what rides on her rig and nothing else, whichever layer added it and whatever its update
 // sets: every other top-level object is hidden for the length of each render of the scene. A row's own switch can miss
@@ -4908,6 +4921,8 @@ const perfTrace = new PerfTrace({
   present: (key) => (key === 'huts' ? roomProps !== null : key === 'towns' ? towns !== null : key === 'townsfolk' ? townsfolk !== null : true),
   anyPress: () => ['left', 'right'].some((hand) => Object.values(input.state[hand].buttons).some((b) => b.justPressed)),
   hidePanel: () => { if (questPanelGroup.visible) toggleQuestPanel() },
+  open: () => openNow(),
+  scene: () => sceneNow(),
   context: () => {
     const session = renderer.xr.getSession()
     return {
@@ -4920,33 +4935,73 @@ const perfTrace = new PerfTrace({
       xr: renderer.xr.isPresenting, refreshHz: session ? session.frameRate ?? null : null, offeredHz: session ? [...(session.supportedFrameRates ?? [])] : null, foveation: renderer.xr.getFoveation(),
       fbScale: FB_SCALE, multiDraw: hasMultiDraw(), search: location.search, userAgent: navigator.userAgent,
       nearTrees: nearPines.counts(),
+      crowd: marionetteTrial.counts(),
       toggles: { ...questToggles },
     }
   },
   play: (clip, rate, gain) => { if (ambience) sound.play(clip, { bus: 'near', rate, gain }) },
   pulse: (intensity, ms) => { questPulse('left', intensity, ms); questPulse('right', intensity, ms) },
-  refresh: () => { refreshQuestRow('perfTrace'); refreshQuestRow('treeTrace'); refreshQuestRow('waterTrace') },
+  refresh: () => { refreshQuestRow('perfTrace'); refreshQuestRow('treeTrace'); refreshQuestRow('waterTrace'); refreshQuestRow('marionetteTrace') },
 })
 /** What the `tree trace` row shows where no tree stands near enough to swap; null leaves the row to the trace. */
 let treeTraceStatus = null
 function startTreeTrace() {
   if (perfTrace.running || recordTrace.recording) return
   // The battery's baseline is the trees that ship, whatever the `near trees` row had up.
-  setTreeLook(0)
+  setTreeNew(true)
   const near = nearPines.counts()
   treeTraceStatus = near.high + near.mid === 0 ? 'no trees near' : null
   if (treeTraceStatus === null) perfTrace.start(TREE_SUITE)
   refreshQuestRow('treeTrace')
 }
-const TREE_LOOKS = ['current', 'ragged pine', 'Scots pine']
-/** The TREE_LOOKS index standing now, read off the two toggles the tree battery drives, so a trace records it. */
-const treeLook = () => (!questToggles.treeRagged ? 1 : !questToggles.treeScots ? 2 : 0)
-function setTreeLook(look) {
-  for (const [key, on] of [['treeRagged', look !== 1], ['treeScots', look !== 2]]) if (questToggles[key] !== on) applyQuestToggle(key)
+function setTreeNew(on) {
+  if (questToggles.treeNew !== on) applyQuestToggle('treeNew')
   refreshQuestRow('treeLook')
 }
 function cycleTreeLook() {
-  if (!perfTrace.running) setTreeLook((treeLook() + 1) % TREE_LOOKS.length)
+  if (!perfTrace.running) setTreeNew(!questToggles.treeNew)
+}
+const marionetteTrial = new MarionetteTrial(renderer, {
+  // The shipped card pool's lighting, so the two pools share a program.
+  patchCards: (m) => lighting.patch(m, { mode: 'vertex', cacheKey: 'v2-litter-card', torchFlat: true, liftAlbedo: { ...TREE_LIFT, weight: 'vCardCanopy' } }),
+  patchMarionettes: (m) => lighting.patch(m, { mode: 'vertex', cacheKey: 'v2-marionette', torchFlat: true }),
+})
+scene.add(marionetteTrial.group)
+worldProbe.exclude(marionetteTrial.group)
+/** What the `marionette trace` row shows while the crowd loads or where it cannot stand; null leaves the row to the trace. */
+let marionetteTraceStatus = null
+let marionetteTraceStarted = false
+async function startMarionetteTrace() {
+  if (marionetteTrial.busy || perfTrace.running || recordTrace.recording) return
+  const say = (text) => { marionetteTraceStatus = text; refreshQuestRow('marionetteTrace') }
+  if (!ready || indoors !== null || inCastle !== null || cave !== null) { say('go outdoors'); return }
+  const room = roomSpec, land = height, water = waterSurfaces, e = camera.matrixWorld.elements
+  say('loading')
+  try {
+    const up = await marionetteTrial.raise({
+      x: e[12], z: e[14], heading: Math.atan2(-e[8], -e[10]),
+      ground: (x, z) => land.heightAt(x, z),
+      dry: (x, z) => !water.isSubmerged(x, z, land.heightAt(x, z)),
+      gone: () => roomSpec !== room,
+      progress: (done, of) => say(`loading ${done}/${of}`),
+    })
+    if (!up) { say(roomSpec === room ? 'too wet here' : null); return }
+  } catch (err) {
+    say('failed')
+    throw err
+  }
+  say(null)
+  if (perfTrace.running || recordTrace.recording) { marionetteTrial.clear(); return }
+  perfTrace.start(MARIONETTE_SUITE)
+  marionetteTraceStarted = true
+}
+/** Each frame: the crowd walks, and goes once its battery stops, finished or not. */
+function stepMarionetteTrial(dt) {
+  if (marionetteTraceStarted && !perfTrace.running) {
+    marionetteTraceStarted = false
+    marionetteTrial.clear()
+  }
+  marionetteTrial.update(dt)
 }
 const GL_ERRORS = { 1280: 'INVALID_ENUM', 1281: 'INVALID_VALUE', 1282: 'INVALID_OPERATION', 1285: 'OUT_OF_MEMORY', 1286: 'INVALID_FRAMEBUFFER_OPERATION' }
 /** GL errors raised by the draw calls of the next renderer.render, counted by call, error and program; the headset has no console. */
@@ -5006,21 +5061,27 @@ async function sendProgramCheck() {
 window.v2perfTrace = perfTrace // console: `v2perfTrace.start()` runs it on the desktop
 window.v2treeTrace = startTreeTrace
 window.v2waterTrace = () => perfTrace.start(WATER_SUITE)
+window.v2marionetteTrace = startMarionetteTrace
+window.v2marionetteTrial = marionetteTrial
 window.v2treeLook = cycleTreeLook
 /** Whether an animal layer runs this frame: its own row and the `animals` row both on. */
 const animalOn = (key) => questToggles.animals && questToggles[key]
 
-// Main-thread ms each animal layer's step spent this frame, keyed by its toggle row; the trace windows fold it into a
-// mean and a slowest frame per layer, and frameBody zeroes it once they have read it. performance.now() is coarsened to
-// 100 us on this page, so one frame reads 0 or 0.1 for a cheap step: read the window mean, not a single frame.
-const ANIMAL_LAYERS = ['fish', 'frogs', 'crabs', 'butterflies', 'grasshoppers', 'fireflies', 'spiders', 'wildlife', 'snowmen', 'leafkin', 'dragons']
+// Main-thread ms each animal layer's step spent this frame, keyed by its toggle row, or by its own name where it has none;
+// the trace windows fold it into a mean and a slowest frame per layer, and frameBody zeroes it once they have read it.
+// performance.now() is coarsened to 100 us on this page, so one frame reads 0 or 0.1 for a cheap step: read the window
+// mean, not a single frame.
+const ANIMAL_LAYERS = ['fish', 'frogs', 'crabs', 'butterflies', 'grasshoppers', 'fireflies', 'spiders', 'wildlife', 'snowmen', 'leafkin', 'dragons', 'skeletons', 'wisps', 'castleGhost', 'castleFolk']
 const animalFrameMs = Object.fromEntries(ANIMAL_LAYERS.map((k) => [k, 0]))
-/** Run `fn` if its layer's rows are on, and bank what it cost. */
-function stepAnimal(key, fn) {
-  if (!animalOn(key)) return
+/** Run `fn` and bank what it cost. */
+function timeAnimal(key, fn) {
   const t0 = performance.now()
   fn()
   animalFrameMs[key] += performance.now() - t0
+}
+/** timeAnimal, if its layer's rows are on. */
+function stepAnimal(key, fn) {
+  if (animalOn(key)) timeAnimal(key, fn)
 }
 const perfTraceFrame = { jsMs: 0, renderMs: 0, calls: 0, tris: 0, uploadCalls: 0, uploadBytes: 0, parts: { builds: buildScheduler.spent, animals: animalFrameMs } }
 
@@ -5386,6 +5447,7 @@ function disposeRoom() {
     for (const node of [layer.batch, layer.group, layer.mesh, layer.hulls, layer.lids, layer.holes]) node?.removeFromParent()
     if (Array.isArray(layer.meshes)) for (const m of layer.meshes) m.removeFromParent()
   }
+  marionetteTrial.clear()
   if (ambience) { ambience.dispose(); ambience = null; window.v2ambience = null }
   if (conversations) { conversations.dispose(); conversations = talkRegion = null }
   if (christmas) { christmas.dispose(); christmas = window.v2christmas = null }
@@ -5771,8 +5833,9 @@ function openCastle(site, back) {
   peerAvatars.ground(inner)
   handsInto({ id: `castle ${site.id}`, x: site.x, z: site.z, r: 150, floor: stone.base - 1 }, inner)
   if (christmas !== null) christmas.enterRoom(castles.cauldronsInside().map((c, i) => ({ id: `c${castleKey(site)}.${i}`, ...c })))
-  skeletons.intoCastle(site, stone.oy, inner)
-  castleGhost.into(site, stone.oy)
+  const plan = castles.planOf(site)
+  skeletons.intoCastle(site, plan.hideout, stone.oy, inner)
+  castleGhost.into(site, plan.ghost, stone.oy)
   castleGhost.dress().catch(reportRuntimeError)
 }
 
@@ -6394,7 +6457,7 @@ function gazeOf(i, by, x, y, z, q) {
 /** A gift the Rumpus let fall, as a slot Hands.toss can dress: a carrot, a pebble the size of a litter one, or a diamond. */
 function rumpusGift(kind) {
   if (kind === 'diamond') return items.slot('diamond')
-  if (kind === 'carrot') return { kind, name: kind, variant: 0, size: carrots.size, scale: [1, 1, 1], color: null, stowable: true }
+  if (kind === 'carrot') return { kind, name: kind, variant: 0, size: carrots.size, scale: [1, 1, 1], color: null, stowable: true, count: 1 }
   if (kind !== 'pebble') throw new Error(`rumpusGift: no gift ${kind}`)
   const e = litter.pebbleExt, s = 0.06 / Math.max(e.width, e.height, e.depth)
   return { kind, name: kind, size: 0.06, scale: [s, s, s], color: null, stowable: true }
@@ -6916,7 +6979,7 @@ async function buildRoom(room, at) {
   // would be the one surface the night lift never reaches.
   // The cacheKey MUST differ from the ferns' below. three keys its program cache
   // on it, and these materials compile DIFFERENT shader source -- the trees'
-  // uBillboardLayers is four long, the ferns' is one -- so sharing a
+  // uBillboardLayers is one per planted species, the ferns' is one -- so sharing a
   // key would hand one of them the other's program. The trees' three differ in their own keys (material.js).
   for (const material of Object.values(trees.materials)) lighting.patch(material, { mode: 'vertex', cacheKey: 'v2-tree-bb', torchFlat: true, liftAlbedo: TREE_LIFT })
   // So a tree and the ground it stands on cross the snow line together.
@@ -6924,7 +6987,7 @@ async function buildRoom(room, at) {
   nearPines = new NearPines(trees)
   window.v2nearPines = nearPines
   // A new room's near trees are the shipped ones until the row is pressed.
-  questToggles.treeRagged = questToggles.treeScots = true
+  questToggles.treeNew = true
   refreshQuestRow('treeLook')
   trees.place(spawn.x, spawn.z)
   // Loose sticks under the trees; a village lays none (render/sticks.js).
@@ -7095,7 +7158,7 @@ async function buildRoom(room, at) {
   await bootStep('mushrooms')
   // A village grows no mushroom and no bone (DESIGN.md §30): the layers still
   // exist so a mushroom she carried in stays hers.
-  mushrooms = new Mushrooms(scene, height, waterSurfaces, layers, propTextures, [trees, rocks], { seed, none: !!room.village, bounds, cards: litterCards })
+  mushrooms = new Mushrooms(scene, height, waterSurfaces, layers, propTextures, [trees, rocks], { seed, ground: terrain, none: !!room.village, bounds, cards: litterCards })
   // Its own cacheKey: three keys its program cache on this string, and this material's flags differ from the ferns'.
   lighting.patch(mushrooms.material, { mode: 'vertex', cacheKey: 'v2-mushroom-bb', torchFlat: true })
   // So a clump and the ground it stands on cross the snow line together, and so
@@ -7355,7 +7418,7 @@ async function buildRoom(room, at) {
     water: waterSurfaces,
     haptic: questPulse,
     stow: (rec) => {
-      if (roomFor(backpack, rec.kind) < countOf(rec)) return false
+      if (roomFor(backpack, rec) < countOf(rec)) return false
       // A stowed torch goes out.
       rec.lit = false
       stow(backpack, hands.pack(rec))
@@ -8467,11 +8530,84 @@ function traceLayers() {
   rungs('dragons', dragons)
   return out
 }
+/** What is open in front of her, or null: each costs draws and hides others, so every trace window names it. */
+function openNow() {
+  if (health.dead) return 'death'
+  if (questPanelGroup !== null && questPanelGroup.visible) return `panel ${questView}`
+  if (conversations !== null && conversations.open) return `talk ${conversations.chat.p.mind.name}`
+  if (runePanel !== null && runePanel.open) return 'runes'
+  if (chestPanel !== null && chestPanel.open) return 'chest'
+  if (dropDials.showing) return 'drop dial'
+  return vitalsHold() ? 'bed' : null
+}
+
+/** The castle room her feet are in, by role and section, 'dungeon', or null between rooms and on the walls. */
+function castleRoom() {
+  const { site, stone } = inCastle, feet = player.originPosition()
+  const [x, z] = castleToLocal(site, feet.x, feet.z), k = Math.floor((feet.y - stone.oy + 0.5) / (CASTLE.storey * CASTLE.tall))
+  if (k < 0) return 'dungeon'
+  const c = castles.planOf(site).rooms.chambers.find(({ k: at, rect }) => at === k && x >= rect[0] && x <= rect[2] && z >= rect[1] && z <= rect[3])
+  return c === undefined ? null : `${roleName(c.role)}, ${sectionName(site.yaw, c.node)}`
+}
+
+/** Where she is, for sceneNow. Inside, `at` is in the interior's own place and `door` is the way out in the world. */
+function sceneWhere() {
+  const p = player.rig.position, whole = ({ x, y, z }) => ({ x: Math.round(x), y: Math.round(y), z: Math.round(z) })
+  const inside = cave !== null ? { cave: cave.sys.id, door: whole(cave.back) }
+    : indoors !== null ? { house: indoors.town ? `${townsfolk.towns[indoors.town.t].name} ${indoors.town.i}` : `hut ${indoors.e.k}`, door: whole(indoors.back) }
+    : inCastle !== null ? { castle: inCastle.site.id, room: castleRoom(), door: whole(inCastle.back) }
+    : { world: currentRoom.id }
+  return { at: whole(p), ...inside, flying: player.flying, swimming: player.swimming, boating: boats !== null && boats.aboard, riding: wildStriders !== null && wildStriders.riding }
+}
+
+const sceneGaze = new THREE.Vector3()
+/** The moment as a sceneContext (scene-context.js), for a trace or a voice note; `{ error }` where it cannot be read, so neither is lost to it. Marches a ray and walks every body: once a capture, never every frame. */
+function sceneNow() {
+  try {
+    const eye = new THREE.Vector3().setFromMatrixPosition(camera.matrixWorld), gaze = camera.getWorldDirection(sceneGaze)
+    const outside = cave === null && indoors === null && inCastle === null
+    const ground = outside ? raymarchGround(height, eye, gaze) : null
+    const prop = outside && boundPicks !== null ? pickProp(boundPicks, eye, gaze, Math.min(SCENE.gazeM, ground === null ? Infinity : eye.distanceTo(ground))) : null
+    const creatures = []
+    const add = (name, bodies) => { for (const b of bodies) creatures.push({ name: name ?? b.sp.key, x: b.x, y: b.y, z: b.z }) }
+    const drawn = (layer) => { const into = []; if (layer !== null) layer.bodies(into); return into }
+    add('skeleton', drawn(skeletons))
+    add('bone drake', drawn(boneDrakes))
+    if (outside) {
+      add(null, drawn(wildlife))
+      for (const [name, layer] of [['strider', wildStriders], ['dragon', dragons], ['snowman', snowmen], ['green giant', giants], ['spider', spiders], ['crab', crabs], ['grasshopper', grasshoppers], ['leafkin', leafkin]]) add(name, drawn(layer))
+    }
+    if (cave !== null) {
+      for (const [name, layer] of [['dreaper', dreapers], ['lithian', lithians], ['chimeskink', chimeskinks], ['rumpus', rumpuses]]) add(name, layer.alive())
+      add('cave spider', caveBuild.room.spiders.list().filter((s) => s.state !== 'dead'))
+    }
+    const people = conversations === null ? [] : conversations.people()
+    for (const peer of netplay.peers.values()) if (peer.alpha > 0) people.push({ name: `player ${peer.id}`, x: peer.pose[0], y: peer.pose[1], z: peer.pose[2] })
+    const feet = player.originPosition(), named = (name, sites) => sites.map((s) => ({ name, x: s.x, z: s.z }))
+    const places = !outside ? [] : [
+      ...(townPlan ? townPlan.towns : []).map((t) => ({ name: t.name, x: t.x, z: t.z })),
+      ...named('dragon roost', roosts ? roosts.sites() : []), ...named('leafkin door', entrances ? entrances.sites() : []),
+      ...named('cave mouth', capMouths()), ...named('labyrinth gate', capGates(feet)),
+      ...(castles ? castles.sites : []).map((s) => ({ name: s.id, x: s.x, z: s.z })),
+    ]
+    return sceneContext({
+      eye, gaze, open: openNow(), where: sceneWhere(), ground, prop: prop === null ? null : { name: `${prop.label} ${prop.name}`, t: prop.dist }, creatures, people, places,
+      held: Object.fromEntries(HAND_KEYS.map((key) => [key, hands === null ? null : hands.holding(key)?.kind ?? null])),
+      pack: backpack, body: { hp: health.hp, scale: r2(herScale()) },
+    })
+  } catch (err) {
+    console.error('[scene]', err)
+    return { error: `${err.name}: ${err.message}` }
+  }
+}
+
 const traceHost = {
   spikes,
   gpuTake: () => gpuTimer.take(),
   position: () => player.rig.position,
   flying: () => player.flying,
+  open: openNow,
+  scene: sceneNow,
   layers: traceLayers,
   camera,
 }
@@ -8491,8 +8627,7 @@ const voiceNote = new VoiceNote({
     const p = player.rig.position, l = camera.getWorldDirection(noteLook)
     return {
       at: { x: Math.round(p.x), y: Math.round(p.y), z: Math.round(p.z) }, look: { x: r2(l.x), y: r2(l.y), z: r2(l.z) },
-      cave: cave === null ? null : cave.sys.id, indoors: indoors !== null, castle: inCastle !== null, flying: player.flying,
-      clock: clock.clockText, weather: weatherLabel(), peers: netplay.peers.size, search: location.search,
+      scene: sceneNow(), clock: clock.clockText, weather: weatherLabel(), peers: netplay.peers.size, search: location.search,
     }
   },
   refresh: () => refreshQuestRow('voiceNote'),
@@ -8523,9 +8658,9 @@ const ambientTrace = new AmbientTrace({
   }),
   env: () => {
     const p = player.rig.position
-    const out = !indoors && cave === null
+    const out = !indoors && cave === null && inCastle === null
     return {
-      room: cave !== null ? 'cave' : indoors ? (indoors.town ? 'house' : 'hut') : currentRoom.village ? 'glade' : 'overworld',
+      room: cave !== null ? 'cave' : inCastle !== null ? 'castle' : indoors ? (indoors.town ? 'house' : 'hut') : currentRoom.village ? 'glade' : 'overworld',
       town: out && towns !== null && towns.nearBuildingAt(p.x, p.z, 30),
       trunks: out && trees !== null ? trees.trunksInto(p.x - 20, p.z - 20, p.x + 20, p.z + 20, ambientTrunks) : 0,
       agl: out ? p.y - height.heightAt(p.x, p.z) : 0,
@@ -8917,7 +9052,7 @@ function ensureTeleportGfx() {
   const ring = new THREE.Mesh(
     new THREE.RingGeometry(0.28, 0.42, 28).rotateX(-Math.PI / 2),
     new THREE.MeshBasicMaterial({
-      color: TELEPORT_OK, toneMapped: false, side: THREE.DoubleSide, transparent: true, opacity: 0.85,
+      color: TELEPORT_OK, toneMapped: false, side: THREE.DoubleSide, forceSinglePass: true, transparent: true, opacity: 0.85,
       depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4,
     })
   )
@@ -9794,6 +9929,7 @@ function tick() {
 
   player.headPosition(headTmp)
   setHeadEye(headTmp.x, headTmp.y, headTmp.z)
+  stepMarionetteTrial(dt)
   const [pose, poseHands] = currentPose()
   const boatNet = boats ? boats.netState() : null
   const foot = player.originPosition().y
@@ -10091,20 +10227,24 @@ function stepOverworld(dt, now) {
   // The snowmen run on the room's clock too, live on her head or a peer's relayed one (creature-sync.md).
   stepAnimal('snowmen', () => snowmen.update(headTmp.x, headTmp.y, headTmp.z, clock.seconds, peerHeadsNow(), dt))
   skeletons.blades = blades
-  skeletons.update(dt, clock.seconds, player.originPosition(), headTmp)
-  // The wisps lead to the hideouts whose skeleton is not hers yet; a village's talk has none.
-  const wispPlaces = conversations === null ? [] : conversations.world.hideouts.filter((h) => h !== null && !boneFriends.has(placeKey(h))).map((h) => ({ key: placeKey(h), x: h.x, z: h.z }))
-  wisps.update(dt, clock.seconds, player.originPosition(), { dayness, outdoors: cave === null && inCastle === null && indoors === null, places: wispPlaces, heightAt: (x, z) => walk.heightAt(x, z) })
-  const ghostQuest = inCastle !== null && castleGhost.at !== null && conversations !== null ? conversations.ghostOf(inCastle.site.id) : null
-  castleGhost.update(dt, clock.seconds, headTmp, ghostQuest !== null && conversations.haunt(ghostQuest, castleGhost.at, headTmp, GHOST.near * herScale(), () => castleGhost.whisper(clock.seconds)))
+  timeAnimal('skeletons', () => skeletons.update(dt, clock.seconds, player.originPosition(), headTmp))
+  timeAnimal('wisps', () => {
+    // The wisps lead to the hideouts whose skeleton is not hers yet; a village's talk has none.
+    const places = conversations === null ? [] : conversations.world.hideouts.filter((h) => h !== null && !boneFriends.has(placeKey(h))).map((h) => ({ key: placeKey(h), x: h.x, z: h.z }))
+    wisps.update(dt, clock.seconds, player.originPosition(), { dayness, outdoors: cave === null && inCastle === null && indoors === null, places, heightAt: (x, z) => walk.heightAt(x, z) })
+  })
+  timeAnimal('castleGhost', () => {
+    const quest = inCastle !== null && castleGhost.at !== null && conversations !== null ? conversations.ghostOf(inCastle.site.id) : null
+    castleGhost.update(dt, clock.seconds, headTmp, quest !== null && conversations.haunt(quest, castleGhost.at, headTmp, GHOST.near * herScale(), () => castleGhost.whisper(clock.seconds)))
+  })
   if (runePanel !== null) runePanel.keep(headTmp, herScale())
   if (ambience && inCastle !== null) {
     if (wardHum === null) wardHum = new WardHum(sound)
     wardHum.update(castles.nearShutWard(headTmp))
   }
-  if (castleFolk) {
+  if (castleFolk) timeAnimal('castleFolk', () => {
     castleFolk.update(dt, clock.seconds, headTmp, inCastle === null ? null : inCastle.site, inCastle === null ? 0 : inCastle.stone.oy, lampNight(), fireNow())
-    if (conversations !== null) for (const b of castleFolk.barks(headTmp, FOLK.near * herScale(), clock.seconds)) {
+    if (conversations !== null) for (const b of castleFolk.barks(headTmp, FOLK.near * herScale(), clock.seconds, (id) => conversations.met(id))) {
       if (b.moment !== null) conversations.bark(b.mind, b.moment, b.mouth, headTmp)
       if (b.who === 'maid') conversations.say('Kitchen maid', maidSays(castleFolk.inside.lay, conversations.ghostOf(inCastle.site.id) !== null, loot.taken(place('k', castleKey(inCastle.site)), DUNGEON_BITS.unlocked), b.tier, b.kept), b.feet)
     }
@@ -10116,7 +10256,7 @@ function stepOverworld(dt, now) {
         conversations.bark(e.mind, 'give.thanks', e.mouth, headTmp)
       }
     }
-  }
+  })
   if (giants) {
     giants.dread = HAND_KEYS.some((key) => hands.holding(key)?.kind === 'spider') || herLantern
     giants.glow = herLantern

@@ -68,7 +68,7 @@ export class CaveCaps {
     if (this.material === null) throw new Error('CaveCaps: no world material yet')
     const g = this._geometry(species)
     const k = h / g.height
-    return { kind: KIND, name: mushroomVariants()[species].species, species, glow, size: h, geometry: g.geometry, material: this.material, color: null, scale: [k, k, k], stowable: true }
+    return { kind: KIND, name: mushroomVariants()[species].species, species, glow, size: h, geometry: g.geometry, material: this.material, color: null, scale: [k, k, k], stowable: true, count: 1 }
   }
 
   dress(slot) {

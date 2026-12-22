@@ -42,7 +42,7 @@ export function sectionName(yaw, n) {
   throw new Error(`castle-ways: no name for section ${s.kind}`)
 }
 
-/** Where `spec` (castle-folk.js insideCast / outsideCast) stands: `{ node, chamber }`, chamber null outdoors. */
+/** Where `spec` (castles/cast.js) stands: `{ node, chamber }`, chamber null outdoors. */
 export function standing(lay, spec) {
   if (spec.room !== undefined) return { node: spec.room.node, chamber: spec.room }
   const find = (kind) => {

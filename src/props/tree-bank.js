@@ -5,6 +5,10 @@ import { buildTreeV8, treeV8Lod, treeV8Species, HEM_FRAY } from './tree-v8.js'
 import { buildTreeOak, treeOakLod, treeOakSpecies } from './tree-oak.js'
 import { bakeImpostor, buildImpostorCard, impostorCardExtents } from './impostor.js'
 import { PINE_FACADE } from './pine-facade.js'
+import { buildRaggedPine } from './pine-ragged.js'
+import { RAGGED_PINE_FACADE } from './pine-ragged-facade.js'
+import { buildScotsPine } from './pine-scots.js'
+import { SCOTS_PINE_FACADE } from './pine-scots-facade.js'
 import { FACADE_UP } from '../material.js'
 
 // ---------------------------------------------------------------------------
@@ -16,12 +20,10 @@ import { FACADE_UP } from '../material.js'
 // disk would buy nothing and cost a build step, a cache to invalidate and a
 // way for the mesh to disagree with the generator.
 //
-// TWO GENERATORS, ONE BANK. The pine is tree-v8.js's -- a stack of whorls,
-// each broken into boughs -- and the three broadleaves are tree-oak.js's, a
-// bole of crooked limbs under a litter of scoops. Each species is built at
-// its generator's own tuned parameters and seed, which is the tree that was
-// signed off on the /gen-tree-v8 bench; the bank takes no seed of its own,
-// since a re-rolled tree would be one nobody has looked at. ONE VARIANT PER
+// ONE BANK OVER SEVERAL GENERATORS. The forest is pine-ragged.js and
+// pine-scots.js, half and half (design/55-ragged-trees.md). Each species is built
+// at its generator's own tuned parameters and seed; the bank takes no seed of its
+// own, since a re-rolled tree would be one nobody has looked at. ONE VARIANT PER
 // PLANTED SPECIES (TREE_BANK_SPECIES) at that species' own height, and each
 // instance picks a variant, a yaw and a size multiplier on the MATRIX
 // (trees.js SCALE), so the trees a player sees outnumber the meshes stored by
@@ -43,17 +45,15 @@ import { FACADE_UP } from '../material.js'
 //
 //   0  LOD0   the generator's full tree, in the solid mat like every mesh tier:
 //             no holes and no frayed edge, so it draws with no `discard`.
-//   1  LOD1   the generator's own LOD1: the pine keeps every bough and drops a
-//             station from each; a broadleaf keeps every scoop as two
-//             triangles on LOD0's own corners and straightens its wood to one
-//             five-sided segment a tube. Both are the SAME tree walked from the
-//             same seed, so nothing moves at the switch.
+//   1  LOD1   the generator's own LOD1: every bough of LOD0 where it stood, off
+//             the same draws, with fewer points to its outline, so nothing moves
+//             at the switch.
 //   2  LOD2   the species' `facade`: its boughs and trunk as a few solid fans in the card's frame, wearing LOD1's own tile and shade, squeezed almost flat and spun to the eye like the card. Solid art like the two above it (trees.js THE SOLID PROGRAM).
-//   3  card   the impostor as ONE spun plane, and that plane is ONE triangle:
-//             apex up for the pine, apex down for the three broadleaves, which
-//             is the shape each species already is.
+//   3  card   the impostor as ONE spun plane, cut to the species' own outline
+//             (`billboardTri`): one triangle, apex up or down, or two for the
+//             Scots pine's domed crown.
 //
-// Tiers 2 and 3 are only built when `billboard` is set; without it tier 1 is the last. Both generators also carry a thinned-crown LOD2 of their own, which the world's ladder does not ask for.
+// Tiers 2 and 3 are only built when `billboard` is set; without it tier 1 is the last.
 //
 // THE CARD. Why one triangle is the right shape for a tree, with the measured
 // fraction of each silhouette it keeps and the SINK that keeps an apex-down
@@ -77,25 +77,38 @@ import { FACADE_UP } from '../material.js'
  * builder grows it, `matLayer` the array layer its crown is tiled from, and
  * `nearMat` the holed one its photographs wear instead, if it has one -- the
  * hem fray rides with it, so a species without a `nearMat` is photographed
- * solid to the edge. `facade` is its LOD2 (pine-facade.js), which a planted
+ * solid to the edge. `facade` is its LOD2 (pine-ragged-facade.js), which a planted
  * species must have.
  *
- * ONLY THE `planted` ONES ARE BUILT: the world is a pine forest until the
- * broadleaf crowns look right, so the three scoop species stay here, ready,
- * and cost no geometry, no mesh and no bake. An index into `treeVariants()`,
- * the planted subset, is a variant id.
+ * `exposure` lights the photographs, the clumps' too. A card's normal is close
+ * to straight up, so under this latitude's low sun it collects about a third of
+ * the direct light; the bake makes that up until the card is as bright as the
+ * meshes it swaps with, over the sun's compass (tools/trees/ragged/shoot.mjs
+ * `measure`).
+ *
+ * ONLY THE `planted` ONES ARE BUILT, in equal numbers; the others cost no
+ * geometry, no mesh and no bake. `pine` is what the tree battery compares the
+ * forest with (near-pines.js). An index into `treeVariants()`, the planted
+ * subset, is a variant id.
  */
 export const TREE_BANK_SPECIES = {
-  pine: { generator: 'v8', matLayer: LAYER.MAT_PINE, nearMat: LAYER.MAT_PINE_ALPHA, impostorLayer: LAYER.IMPOSTOR_PINE, billboardTri: 'up', facade: PINE_FACADE, planted: true },
-  oak: { generator: 'oak', matLayer: LAYER.MAT_OAK, nearMat: null, impostorLayer: LAYER.IMPOSTOR_OAK, billboardTri: 'down', facade: null, planted: false },
-  birch: { generator: 'oak', matLayer: LAYER.MAT_BIRCH, nearMat: null, impostorLayer: LAYER.IMPOSTOR_BIRCH, billboardTri: 'down', facade: null, planted: false },
-  aspen: { generator: 'oak', matLayer: LAYER.MAT_ASPEN, nearMat: null, impostorLayer: LAYER.IMPOSTOR_ASPEN, billboardTri: 'down', facade: null, planted: false },
+  'ragged-pine': { generator: 'ragged', matLayer: LAYER.MAT_PINE, nearMat: null, impostorLayer: LAYER.IMPOSTOR_RAGGED_PINE, exposure: 1.42, billboardTri: 'up', facade: RAGGED_PINE_FACADE, planted: true },
+  'scots-pine': { generator: 'scots', matLayer: LAYER.MAT_PINE, nearMat: null, impostorLayer: LAYER.IMPOSTOR_SCOTS_PINE, exposure: 1.38, billboardTri: 'blunt', facade: SCOTS_PINE_FACADE, planted: true },
+  pine: { generator: 'v8', matLayer: LAYER.MAT_PINE, nearMat: LAYER.MAT_PINE_ALPHA, impostorLayer: LAYER.IMPOSTOR_PINE, exposure: 1.75, billboardTri: 'up', facade: PINE_FACADE, planted: false },
+  oak: { generator: 'oak', matLayer: LAYER.MAT_OAK, nearMat: null, impostorLayer: LAYER.IMPOSTOR_OAK, exposure: 1.75, billboardTri: 'down', facade: null, planted: false },
+  birch: { generator: 'oak', matLayer: LAYER.MAT_BIRCH, nearMat: null, impostorLayer: LAYER.IMPOSTOR_BIRCH, exposure: 1.75, billboardTri: 'down', facade: null, planted: false },
+  aspen: { generator: 'oak', matLayer: LAYER.MAT_ASPEN, nearMat: null, impostorLayer: LAYER.IMPOSTOR_ASPEN, exposure: 1.75, billboardTri: 'down', facade: null, planted: false },
 }
 
 /** The species the world plants, in table order. */
 export const plantedSpecies = () => Object.keys(TREE_BANK_SPECIES).filter((s) => TREE_BANK_SPECIES[s].planted)
 
+/** A pine standing on tree-v8.js's trunk with a crown of its own, whose only parameter is the tier. */
+const onPineTrunk = (build) => ({ species: () => treeV8Species('pine'), lod: (_, tier) => tier, build })
+
 const GENERATORS = {
+  ragged: onPineTrunk(buildRaggedPine),
+  scots: onPineTrunk(buildScotsPine),
   v8: { species: treeV8Species, lod: treeV8Lod, build: buildTreeV8 },
   oak: { species: treeOakSpecies, lod: treeOakLod, build: buildTreeOak },
 }
@@ -223,8 +236,8 @@ export function weldTree(species, { trunk, foliage, stats }, { photo }) {
   return geo
 }
 
-/** One mesh tier of one species, welded; the generator's own buffers are let go. */
-function buildTier(species, tier, { photo = false } = {}) {
+/** One mesh tier of one species, planted or not, welded; the generator's own buffers are let go. */
+export function buildTreeTier(species, tier, { photo = false } = {}) {
   const built = grow(species, tier)
   const geo = weldTree(species, built, { photo })
   built.trunk.dispose()
@@ -233,11 +246,11 @@ function buildTier(species, tier, { photo = false } = {}) {
 }
 
 /**
- * The tree the far pictures are taken of: LOD0's shape in the holed `nearMat`
- * with a hem to fray, which at a card's distance is what gives it a needled
- * outline. Bake it with `hemFray`. The caller owns the geometry.
+ * The tree the far pictures are taken of: LOD0's shape, in the holed `nearMat`
+ * with a hem to fray where the species has one. Bake it with `hemFray`. The
+ * caller owns the geometry.
  */
-export const buildPhotoTree = (species) => buildTier(species, 0, { photo: true })
+export const buildPhotoTree = (species) => buildTreeTier(species, 0, { photo: true })
 
 // How much fatter the bark gets than the mean. `trunkDiameter` on a built tree
 // is the MEAN diameter at the foot and the trunk's lobing takes the skin to
@@ -275,7 +288,7 @@ function buildFacade(v, ext) {
   if (!Number.isFinite(v.barkLayer)) throw new Error(`buildFacade: ${species}'s generator names no barkLayer for the facade's trunk`)
   for (const k of ['width', 'height', 'sink']) {
     if (Math.abs(ext[k] - facade.card[k]) > 1e-3) {
-      throw new Error(`buildFacade: ${species}'s card ${k} is ${ext[k]} and its facade was fitted at ${facade.card[k]} -- refit it (pine-facade.js)`)
+      throw new Error(`buildFacade: ${species}'s card ${k} is ${ext[k]} and its facade was fitted at ${facade.card[k]} -- refit it (design/55-ragged-trees.md)`)
     }
   }
   const n = facade.shade.length
@@ -335,9 +348,9 @@ export function buildTreeBank({ billboard = true } = {}) {
   const cards = []
 
   for (const v of variants) {
-    const g0 = buildTier(v.species, 0)
+    const g0 = buildTreeTier(v.species, 0)
     lod0.push(g0)
-    lod1.push(buildTier(v.species, 1))
+    lod1.push(buildTreeTier(v.species, 1))
 
     // The card is framed on tier 0's measured crown AND on its measured trunk,
     // which is the tree the impostor is a photograph OF and what
@@ -348,8 +361,8 @@ export function buildTreeBank({ billboard = true } = {}) {
     // the eye must NOT also turn its normal, or N.L becomes a function of where
     // the player stands and the whole forest brightens and dims as they turn on
     // the spot. A vertical normal is stable and, for a canopy seen from 30 m
-    // out, closer to true anyway. `tri` is what makes this tier one triangle
-    // rather than two, and the species picks which way up; `sink` is the other
+    // out, closer to true anyway. `tri` cuts the card's empty corners
+    // off, and the species picks which; `sink` is the other
     // half of `tri`, out of the same call that sized the card, so an apex-down
     // triangle hangs below the ground and still has the trunk's width where the
     // trunk is. bakeTreeImpostors asks `cardFoot` the same question so the
@@ -402,18 +415,6 @@ export function buildTreeBank({ billboard = true } = {}) {
  * size is a uniform scale on its matrix, so the photograph is stretched evenly
  * with the card and stays exact at every size in the range.
  */
-// WHY THE CARDS BAKE BRIGHTER THAN THE RIG'S DEFAULT. A card is a billboard
-// with a straight-up normal (impostor.js, UP), so under the 21-degree sun this
-// latitude never climbs past it collects about a third of the direct light,
-// every hour and from every side. The mesh it stands in for is a crown of
-// leaves that face the sun, and at the swap it is brighter than the card by
-// this much averaged over the sun's compass -- front-lit more, back-lit about
-// even. Measured, not derived: the 8-24 m band drawn as LOD1 and then as cards
-// (setCardsOnly) at the four compass headings, 09:00 and 13:00, mean linear luma
-// over the tree pixels, cards lit at cardFacing 0.25. The clump cards
-// (tree-clump.js) are the same picture six times over and bake at the same.
-export const CARD_EXPOSURE = 1.75
-
 export function bakeTreeImpostors(renderer, texArray) {
   const done = []
   for (const v of treeVariants()) {
@@ -429,7 +430,7 @@ export function bakeTreeImpostors(renderer, texArray) {
       // The baked occlusion is in the mesh's `color`, and the photograph has to
       // show the same shaded crown the mesh does or the swap is a colour step.
       vertexColors: true,
-      exposure: CARD_EXPOSURE,
+      exposure: TREE_BANK_SPECIES[v.species].exposure,
     })
     geo.dispose()
     done.push({ species: v.species, layer: v.impostorLayer, ...ext })

@@ -2,10 +2,10 @@ import THREE from '../three-instance.js'
 import { buildPine, emptyCrown, sheet } from './pine-bough.js'
 
 /** The Scots pine: grown limb by limb, each limb taking the emptiest side of the trunk and carrying one broad ragged pad, with bare wood showing inside. */
-export const buildScotsPine = () => buildPine(9, crown)
+export const buildScotsPine = (tier = 0) => buildPine(9, crown, tier)
 
-// `rise`, `sag` and `lift` bend a limb; `wide` is a pad's half width as [base, per metre of limb, most]; `bare` is the share of a limb left without needles; `dome` drops a pad's edges.
-const C = { limbs: 36, yLow: 3.2, yHigh: 10.1, crowd: 0.92, R: 3.1, taper: 0.7, skirt: 0.85, runt: 0.15, rise: [-0.05, 0.5], sag: 0.16, lift: 0.1, wide: [0.36, 0.34, 1.35], roll: 0.5, dome: [0, 0.42], bare: 0.18, butt: 0.1, dark: 0.32, light: 0.38, teeth: 1.7, cut: [0.1, 0.34], split: 0.25 }
+// `rise`, `sag` and `lift` bend a limb; `wide` is a pad's half width as [base, per metre of limb, most]; `bare` is the share of a limb left without needles; `dome` drops a pad's edges. `turn` spins the crown round its trunk, radians: the far card and the facade picture it from +z, and this side has a pointed top.
+const C = { turn: -Math.PI * 0.75, limbs: 36, yLow: 3.2, yHigh: 10.1, crowd: 0.92, R: 3.1, taper: 0.7, skirt: 0.85, runt: 0.15, rise: [-0.05, 0.5], sag: 0.16, lift: 0.1, wide: [0.36, 0.34, 1.35], roll: 0.5, dome: [0, 0.42], bare: 0.18, butt: 0.1, dark: 0.32, light: 0.38, teeth: 1.7, cut: [0.1, 0.34], split: 0.25 }
 
 function crown(ctx) {
   const { H, rand } = ctx, out = emptyCrown(), Y = new THREE.Vector3(0, 1, 0), R = (a, b) => a + (b - a) * rand()
@@ -18,7 +18,7 @@ function crown(ctx) {
     // The emptiest side of the trunk at this height gets the limb.
     let az = 0, best = 1e9
     for (let k = 0; k < 14; k++) {
-      const a = R(0, Math.PI * 2); let s = rand() * 0.25
+      const a = C.turn + R(0, Math.PI * 2); let s = rand() * 0.25
       for (const q of placed) { const d = Math.abs(Math.atan2(Math.sin(a - q.a), Math.cos(a - q.a))); s += Math.exp(-d * d / 0.7 - (y - q.y) ** 2 / 1.1) }
       if (s < best) { best = s; az = a }
     }
@@ -45,12 +45,12 @@ function crown(ctx) {
         const q = p.at(t).addScaledVector(p.side, x * 0.75).addScaledVector(Y, x * 0.65)
         out.position.push(q.x, q.y, q.z); out.normal.push(p.dir.x * 0.6, 0.8, p.dir.z * 0.6); out.uv.push(x, t * p.len); out.shade.push(0.3 + 0.2 * t); out.bark.push(1)
       }
-      out.index.push(...[0, 1, 2, 1, 3, 2, 2, 3, 4].map((i) => i + n0))
+      out.index.push(...(ctx.coarse ? [0, 1, 4] : [0, 1, 2, 1, 3, 2, 2, 3, 4]).map((i) => i + n0))
     }
   }
   // The leader: one small three-sided tuft closing the top.
   for (let k = 0; k < 4; k++) {
-    const a = k * 1.7 + 0.4, d = new THREE.Vector3(Math.cos(a), 0, Math.sin(a)), s = new THREE.Vector3(-d.z, 0, d.x), b = axis(10.2 + k * 0.17), l = 0.8 - k * 0.12, r = 0.35 + k * 0.4
+    const a = C.turn + k * 1.7 + 0.4, d = new THREE.Vector3(Math.cos(a), 0, Math.sin(a)), s = new THREE.Vector3(-d.z, 0, d.x), b = axis(10.2 + k * 0.17), l = 0.8 - k * 0.12, r = 0.35 + k * 0.4
     const at = (t) => b.clone().addScaledVector(d, l * t).addScaledVector(Y, l * r * t)
     sheet(out, ctx, { rand, spine: [at(0), at(0.5), at(1)], hem: (q, u) => at(u).addScaledVector(s, q * 0.36 * Math.sin(Math.PI * Math.min(1, 0.12 + 0.86 * u))).addScaledVector(Y, -0.1), teeth: 2, cut: [0.1, 0.3], split: [0.4, 0.5], splitChance: 0, reach: [1, 1.2], ripple: 0.15, sky: 0.4, outward: 0.3, shade: (q, u, e) => 0.45 + 0.25 * u + 0.35 * e })
   }

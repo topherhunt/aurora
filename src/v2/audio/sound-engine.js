@@ -68,6 +68,8 @@ export const SPEED_OF_SOUND = 343
 export const LP_MAX = 18000
 export const LP_MIN = 800
 export const AIR_M = 40
+/** The far treatment's low-pass cutoff in Hz at `metres`. */
+export const airCutoff = (metres) => Math.max(LP_MIN, (LP_MAX * AIR_M) / (AIR_M + metres))
 // `bright` on a shot: the lows under `hp` Hz cut and a `db` shelf over `shelf` Hz, for a clip recorded muffled heard in the open air.
 export const BRIGHT = { hp: 300, shelf: 1500, db: 9 }
 export const TILT_HZ = 1200
@@ -387,7 +389,7 @@ export class SoundEngine {
     if (distance > 0) {
       const lp = ctx.createBiquadFilter()
       lp.type = 'lowpass'
-      lp.frequency.value = Math.max(LP_MIN, (LP_MAX * AIR_M) / (AIR_M + air * distance))
+      lp.frequency.value = airCutoff(air * distance)
       src.connect(lp)
       head = lp
       nodes.push(lp)

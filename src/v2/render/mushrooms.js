@@ -258,8 +258,9 @@ function triangleCount(geo) {
  *                      contract this creates. Only x, z and the solid radius
  *                      are read: the y a source reports is its own seating
  *                      plane, which for a bedded rock sits a sink depth BELOW
- *                      the drawn ground, so every member takes its height from
- *                      the field itself.
+ *                      the drawn ground, so every member takes its own height.
+ * @param opts.ground   TerrainV2, whose drawn surface the caps stand on; the
+ *                      field, up to 17 cm off it, serves where nothing is drawn.
  */
 export class Mushrooms {
   constructor(
@@ -269,7 +270,7 @@ export class Mushrooms {
     layers,
     textureArray,
     anchors,
-    { seed = 1, radius = DRAW_RADIUS, fullRadius = FULL_RADIUS, none = false, bounds = null, cards = null } = {}
+    { seed = 1, radius = DRAW_RADIUS, fullRadius = FULL_RADIUS, none = false, bounds = null, cards = null, ground = null } = {}
   ) {
     if (!cards || typeof cards.claim !== 'function') throw new Error('Mushrooms: needs the shared LitterCards (litter-cards.js)')
     if (typeof field.heightAt !== 'function' || typeof field.heightAndSlopeAt !== 'function') {
@@ -286,6 +287,9 @@ export class Mushrooms {
     if (!Array.isArray(anchors) || anchors.length === 0) {
       throw new Error('Mushrooms: needs at least one anchor source (trees, rocks)')
     }
+    if (ground && (typeof ground.groundAt !== 'function' || typeof ground.groundVersion !== 'number' || typeof ground.groundChangedSince !== 'function')) {
+      throw new Error('Mushrooms: `ground` lacks groundAt, groundVersion or groundChangedSince -- pass the TerrainV2 or nothing')
+    }
     for (const a of anchors) {
       if (typeof a.anchorsInto !== 'function') {
         throw new Error('Mushrooms: every anchor source must expose anchorsInto(x0,z0,x1,z1,out)')
@@ -293,6 +297,7 @@ export class Mushrooms {
     }
 
     this.field = field
+    this.ground = ground
     this.water = water
     this.layers = layers
     this.paths = layers.paths
@@ -445,6 +450,8 @@ export class Mushrooms {
     this.instX = new Float32Array(this.maxInstances)
     this.instY = new Float32Array(this.maxInstances)
     this.instZ = new Float32Array(this.maxInstances)
+    // Metres of cap below the ground it stands on, so `_reground` can re-seat it.
+    this.instSink = new Float32Array(this.maxInstances)
     // The rim dissolve: which caps are drawn, which are hidden, and the quarter
     // second between. No LOD cross-fade in this bed for it to preempt.
     this.rim = new RimFade(this.batch, this.maxInstances)
@@ -568,7 +575,9 @@ export class Mushrooms {
     let nearCount = 0
 
     this.rim.beginFrame(camX, camY, camZ)
+    const gver = this.ground ? this.ground.groundVersion : 0
     for (const tile of this.tiles.values()) {
+      if (tile.gver !== gver) this._reground(tile, gver)
       const nx = Math.max(tile.tx * TILE, Math.min(camX, (tile.tx + 1) * TILE))
       const nz = Math.max(tile.tz * TILE, Math.min(camZ, (tile.tz + 1) * TILE))
       const near2 = (nx - camX) ** 2 + (nz - camZ) ** 2 + lift2
@@ -858,6 +867,7 @@ export class Mushrooms {
           q,
           u: uNew,
           clumps: 0,
+          gver: this.ground ? this.ground.groundVersion : 0,
           span: 0,
           nearSq: 0,
           near: false,
@@ -953,7 +963,8 @@ export class Mushrooms {
         this.instSpan[id] = span
         if (span > biggest) biggest = span
         this.instX[id] = mx
-        this.instY[id] = h - PLACEMENT.sink * scale
+        this.instSink[id] = PLACEMENT.sink * scale
+        this.instY[id] = this._groundFor(mx, mz, h) - this.instSink[id]
         this.instZ[id] = mz
 
         // Spin about the stalk first, then tip the whole thing away from the
@@ -1019,7 +1030,40 @@ export class Mushrooms {
       this.tiles.set(key, {
         tx, tz, ids, rank, n, q, u: uNew, clumps: grewClumps,
         span: biggest, nearSq, near: false, queued: false,
+        gver: this.ground ? this.ground.groundVersion : 0,
       })
+    }
+  }
+
+  /** The drawn terrain's height at (x, z), or the field's `h` where no chunk is drawn. */
+  _groundFor(x, z, h = null) {
+    const g = this.ground ? this.ground.groundAt(x, z) : null
+    if (g !== null) return g
+    return h === null ? this.field.heightAt(x, z) : h
+  }
+
+  /**
+   * Re-seat the tile's caps if a chunk over any of its corners has changed.
+   * Every cap asks for itself: a chunk underfoot is smaller than a tile, so the
+   * one key at the centre that trees.js compares would miss its neighbours.
+   */
+  _reground(tile, gver) {
+    const x0 = tile.tx * TILE
+    const z0 = tile.tz * TILE
+    const since = tile.gver
+    tile.gver = gver
+    if (tile.n === 0) return
+    const g = this.ground
+    if (!g.groundChangedSince(x0, z0, since) && !g.groundChangedSince(x0 + TILE, z0, since)
+      && !g.groundChangedSince(x0, z0 + TILE, since) && !g.groundChangedSince(x0 + TILE, z0 + TILE, since)) return
+    for (let k = 0; k < tile.n; k++) {
+      const id = tile.ids[k]
+      const y = Math.fround(this._groundFor(this.instX[id], this.instZ[id]) - this.instSink[id])
+      if (y === this.instY[id]) continue
+      this.instY[id] = y
+      this.batch.getMatrixAt(id, this._m)
+      this._m.elements[13] = y
+      this.batch.setMatrixAt(id, this._m)
     }
   }
 
@@ -1136,6 +1180,7 @@ export class Mushrooms {
       color,
       scale: [scale, scale, scale],
       stowable: true,
+      count: 1,
     }
   }
 
@@ -1168,7 +1213,7 @@ export class Mushrooms {
   /** A mushroom of the bank's variant `n` (wrapped to the bank), at the variant's span and untinted, grown nowhere: one a villager brings home (villagers.js). */
   record(n) {
     const variant = n % this.bank.variants.length
-    return { kind: 'mushroom', name: this.bank.variants[variant].species, variant, size: this.variantSpan[variant], geometry: this.bank.tiers[0].geometries[variant], material: this.material, color: null, scale: [1, 1, 1], stowable: true }
+    return { kind: 'mushroom', name: this.bank.variants[variant].species, variant, size: this.variantSpan[variant], geometry: this.bank.tiers[0].geometries[variant], material: this.material, color: null, scale: [1, 1, 1], stowable: true, count: 1 }
   }
 
   /** Hide a tile's instances and return their ids to the pool. */

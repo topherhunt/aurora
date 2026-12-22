@@ -322,17 +322,23 @@ export function castleLayout(seed) {
   const onRoute = new Set(best.route.edges)
   for (const e of edges) e.onRoute = onRoute.has(e)
   const count = (list, f) => list.reduce((m, x) => ((m[f(x)] = (m[f(x)] ?? 0) + 1), m), {})
-  return {
-    seed, cw, cd, sections: secs, nodes, edges, X, Z, shafts: planned && planned.shafts, dungeon: planned && planned.dungeon,
+  return openLayout({
+    seed, cw, cd, ox, oz, occ, sections: secs, nodes, edges, shafts: planned && planned.shafts, dungeon: planned && planned.dungeon,
     route: best.route, wards: wards && wards.wards, books: wards && wards.books,
-    occAt: (x, z) => occ.get(key(x, z)) ?? null,
     stats: {
       ok: best.ok && planned !== null && wards !== null, wardsToSummit: wards && wards.toSummit, spine: best.spine, trial: best.trial, rooms: rooms.length, outdoor: nodes.filter((n) => n.out && !n.unused).length,
       candidates: cands.length, edges: best.pick.size, loops: best.loops, routeEdges: best.route.edges.length,
       switches: best.switches, descents: best.descents, deadEnds: best.deadEnds, stranded: best.stranded,
       sections: count(secs, (s) => s.kind), kinds: count([...best.pick], (e) => e.kind), ms: performance.now() - t0,
     },
-  }
+  })
+}
+
+/** Layout `lay` as plain data to post between threads, and back: its grid lines `X`, `Z` and `occAt(x, z)`, the section on a cell. */
+export const packLayout = ({ X, Z, occAt, ...plain }) => plain
+export function openLayout(plain) {
+  const { ox, oz, occ } = plain
+  return { ...plain, X: (gx) => gx * C - ox, Z: (gz) => gz * C - oz, occAt: (x, z) => occ.get(key(x, z)) ?? null }
 }
 
 // Cardinal c faces SIDES[c]: +x, +z, -x, -z, at bearing c * 90 deg (4c of a helix's 16 segments).

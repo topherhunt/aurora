@@ -1,11 +1,11 @@
-// The sited castles (design/44-castles.md, Tiers): a far card per site spun to her, then the worker's full or mid-distance exterior and
-// its court near by, and the exterior as stone. A castle's interior is set down CASTLE_RISE over it while she is inside, as its own
+// The sited castles (design/44-castles.md, Tiers): a far card per site spun to her, then the worker's full or mid-distance exterior
+// near by, and the exterior as stone. A castle's interior is set down CASTLE_RISE over it while she is inside, as its own
 // stone (CastleInteriorStone) under her own walk; main.js swaps walks. Portals: `portalAt`.
 import THREE from '../../three-instance.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { mulberry32 } from '../../sim/mathx.js'
 import { castleLayout, CASTLE, LADDER } from '../castles/layout.js'
-import { courtGeometry, exteriorGeometry, toGeometry, UV_METRES } from '../castles/shell.js'
+import { courtGeometry, exteriorGeometry, toGeometry } from '../castles/shell.js'
 import { exteriorSpans, interiorSpans, ladderFoot, ladderRung, stoneBetween, onFlight, spiralTreadAt, SPANS } from '../castles/solids.js'
 import { castleExtents, toLocal } from '../layers/castles.js'
 import { Flames, TORCH, FLAME_ASPECT } from './fire.js'
@@ -16,6 +16,7 @@ import { HELD_TORCH, HELD_TORCH_GLSL, skyThroughGlass } from './interior.js'
 import { leadedTexture } from './town-interior.js'
 import { GLASS, interiorLight } from '../castles/light.js'
 import { dungeonLight } from '../castles/dungeon-mesh.js'
+import { openPlan } from '../castles/plan.js'
 import { TORCHES } from '../../lighting.js'
 import { WorldProbe, WORLD_PROBE } from '../../world-probe.js'
 import { WATER, RIPPLE_GLSL } from '../../water.js'
@@ -28,8 +29,9 @@ export const CASTLE_BANDS = { build: 220, drop: 260, mesh: 200, full: 50, low: 5
 export const CASTLE_CARD = { seed: 3, bottom: -3 }
 // How far over its site a castle's interior is set down.
 export const CASTLE_RISE = 320
-// The texture of each shell.js material slot.
-export const MAP_KEYS = ['stone', 'plank', 'door', 'gate', 'thatch', 'leaded', 'cloth']
+// The picture of each shell.js material slot, a layer each of one TILE_PX texture array, so a castle is one draw; null is leadedTexture.
+const TILES = ['/buildings/castle_stone.webp', '/buildings/timber_plank.png', '/buildings/door.png', '/buildings/castle_gate.png', '/buildings/thatch.png', null, '/interiors/linen.webp', '/terrain/cobble.webp']
+const TILE_PX = 256
 // Plan metres round a rope or a roof hatch where each fires, and how near her feet must be to its height. The rope hangs a
 // metre off the lookout's face, past its 1.3 m battlement band, which she cannot step onto: she takes it over the band. A door
 // fires within `door` of its leaves' face, which is solid, so touching them is going through. A ladder inside is climbed (ladderAt).
@@ -46,13 +48,14 @@ const MIRROR_REACH = 30
 
 const INNER_VERT = /* glsl */ `
 attribute vec3 light;
-varying vec2 vUv;
+attribute float slot;
+varying vec3 vTile;
 varying vec3 vCol;
 varying vec3 vLight;
 varying vec3 vPos;
 varying vec3 vNrm;
 void main() {
-  vUv = uv;
+  vTile = vec3(uv, slot);
   vCol = color;
   vLight = light;
   vec4 w = modelMatrix * vec4(position, 1.0);
@@ -62,14 +65,14 @@ void main() {
 }`
 // Glass (a window channel past GLASS) shows its leading lit by the sky alone.
 const INNER_FRAG = /* glsl */ `
-uniform sampler2D map;
+uniform sampler2DArray uTiles;
 uniform vec3 uFill;
 uniform vec3 uFire;
 uniform float uWin;
 uniform vec3 uSky;
 uniform float uFlicker;
 uniform vec4 uTorch[${TORCHES}];
-varying vec2 vUv;
+varying vec3 vTile;
 varying vec3 vCol;
 varying vec3 vLight;
 varying vec3 vPos;
@@ -77,11 +80,11 @@ varying vec3 vNrm;
 ${HELD_TORCH_GLSL}
 void main() {
   vec3 c;
-  if (vLight.z > ${GLASS.toFixed(2)}) c = texture2D(map, vUv).rgb * vCol * (uSky * vLight.z * uWin + 0.06 * uFill);
+  if (vLight.z > ${GLASS.toFixed(2)}) c = texture(uTiles, vTile).rgb * vCol * (uSky * vLight.z * uWin + 0.06 * uFill);
   else {
     vec3 lit = uFill * vLight.x + uFire * vLight.y * uFlicker + uSky * vLight.z * uWin;
     lit += heldTorch(vPos, normalize(vNrm)) * vec3(${HELD_TORCH.color.map((v) => v.toFixed(2)).join(', ')});
-    c = texture2D(map, vUv).rgb * vCol * lit;
+    c = texture(uTiles, vTile).rgb * vCol * lit;
   }
   gl_FragColor = vec4(c, 1.0);
   #include <tonemapping_fragment>
@@ -137,27 +140,50 @@ void main() {
   #include <colorspace_fragment>
 }`
 
-const loadTile = (path, metres, done) => {
-  const t = new THREE.TextureLoader().load(path, done, undefined, () => { throw new Error(`Castles: ${path} failed to load`) })
-  t.colorSpace = THREE.SRGBColorSpace
-  t.wrapS = t.wrapT = THREE.RepeatWrapping
-  t.anisotropy = 4
-  t.repeat.setScalar(UV_METRES / metres)
-  return t
+function leadedPane() {
+  const { data, width, height } = leadedTexture(128, 0x1ead).image
+  return createImageBitmap(new ImageData(new Uint8ClampedArray(data), width, height))
+}
+/** TILES as a texture array, `ready` once their pictures are in it. Each is drawn as a repeating pattern, so one scaled up blends across
+ * its tile's edge, and bottom row first, as a TextureLoader's flipY uploads. */
+function loadTiles() {
+  const texture = new THREE.DataArrayTexture(new Uint8Array(TILE_PX * TILE_PX * 4 * TILES.length), TILE_PX, TILE_PX, TILES.length)
+  texture.colorSpace = THREE.SRGBColorSpace
+  texture.wrapS = texture.wrapT = THREE.RepeatWrapping
+  texture.magFilter = THREE.LinearFilter
+  texture.minFilter = THREE.LinearMipmapLinearFilter
+  texture.generateMipmaps = true
+  texture.anisotropy = 4
+  const ready = Promise.all(TILES.map((path) => (path === null ? leadedPane() : new THREE.ImageLoader().loadAsync(path)))).then((pictures) => {
+    const canvas = document.createElement('canvas')
+    canvas.width = canvas.height = TILE_PX
+    const ctx = canvas.getContext('2d', { willReadFrequently: true })
+    pictures.forEach((p, i) => {
+      ctx.fillStyle = ctx.createPattern(p, 'repeat')
+      ctx.setTransform(TILE_PX / p.width, 0, 0, -TILE_PX / p.height, 0, TILE_PX)
+      ctx.fillRect(0, 0, p.width, p.height)
+      texture.image.data.set(ctx.getImageData(0, 0, TILE_PX, TILE_PX).data, i * TILE_PX * TILE_PX * 4)
+    })
+    texture.needsUpdate = true
+  })
+  return { texture, ready }
 }
 const tmpBox = new THREE.Box3()
 const tmpV = new THREE.Vector3()
 // Castle-local direction to world (layers/castles.js toWorld's turn).
 const turn = (s, u, v) => [u * Math.cos(s.yaw) + v * Math.sin(s.yaw), -u * Math.sin(s.yaw) + v * Math.cos(s.yaw)]
 
-// The court's baked firelight (castles/glow.js, the `light` attribute's x) added to a Lambert material, `uGlow` its colour by the hour.
-// Set before lighting.js's patch, which chains it.
-function glowed(material, uGlow) {
+// The exterior's Lambert material: each vertex's slot picks its layer of `tiles`, and the baked firelight (castles/glow.js, the `light`
+// attribute's x) is added in `uGlow`, its colour by the hour. Set before lighting.js's patch, which chains it.
+function tiled(tiles, uGlow) {
+  const material = new THREE.MeshLambertMaterial({ vertexColors: true })
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uCastleGlow = uGlow
-    shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 light;\nvarying float vGlow;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGlow = light.x;')
-    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vGlow;\nuniform vec3 uCastleGlow;')
+    shader.uniforms.uTiles = { value: tiles }
+    shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 light;\nattribute float slot;\nvarying float vGlow;\nvarying vec3 vTile;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGlow = light.x;\nvTile = vec3(uv, slot);')
+    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vGlow;\nvarying vec3 vTile;\nuniform vec3 uCastleGlow;\nuniform sampler2DArray uTiles;')
+      .replace('#include <map_fragment>', 'diffuseColor.rgb *= texture(uTiles, vTile).rgb;')
       .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\nreflectedLight.directDiffuse += diffuseColor.rgb * uCastleGlow * vGlow;')
   }
   return material
@@ -175,12 +201,12 @@ function flamesOf(site, list, y0) {
   return f
 }
 
-/** The interior's materials, a slot each for `maps` in MAP_KEYS (shell.js SLOTS), and the dungeon water's, with their shared uniforms:
+/** The interior's material over the texture array `tiles`, and the dungeon water's, with their shared uniforms:
  * lit by the bake (castles/light.js), the hour through the windows (uSky) and the held torches in `uTorch` (lighting.js's). */
-export function interiorMaterials(maps, uTorch) {
+function interiorMaterials(tiles, uTorch) {
   const L = INNER_LIGHT
   const innerUniforms = { uFill: { value: new THREE.Color(...L.fill) }, uFire: { value: new THREE.Color(...L.fire) }, uWin: { value: L.win }, uSky: { value: new THREE.Color() }, uFlicker: { value: 1 }, uTorch }
-  const innerMaterial = MAP_KEYS.map((k) => new THREE.ShaderMaterial({ uniforms: { ...innerUniforms, map: { value: maps[k] } }, vertexShader: INNER_VERT, fragmentShader: INNER_FRAG, vertexColors: true }))
+  const innerMaterial = new THREE.ShaderMaterial({ uniforms: { ...innerUniforms, uTiles: { value: tiles } }, vertexShader: INNER_VERT, fragmentShader: INNER_FRAG, vertexColors: true })
   const waterUniforms = {
     ...innerUniforms, uTime: { value: 0 }, uChop: { value: WATER.chop }, uFlow: { value: WATER.flow }, uMirrorA: { value: null }, uMirrorB: { value: null }, uMirrorFade: { value: 0 },
     uTint: { value: new THREE.Color(WATER.tint) }, uMirrorDown: { value: WATER.mirrorDown }, uReflTint: { value: new THREE.Color(WATER.reflTint).multiplyScalar(WATER.reflDim) },
@@ -201,14 +227,12 @@ export class Castles {
     if (!Array.isArray(probeHidden)) throw new Error('Castles: needs the world probe\'s hidden list')
     this.scene = scene
     this.sites = sites
-    let left = 7, loaded
-    this.texturesReady = new Promise((resolve) => { loaded = resolve })
-    const done = () => { if (--left === 0) loaded() }
-    this.maps = { stone: loadTile('/buildings/castle_stone.webp', UV_METRES, done), plank: loadTile('/buildings/timber_plank.png', UV_METRES, done), cobble: loadTile('/terrain/cobble.webp', 3, done), door: loadTile('/buildings/door.png', UV_METRES, done), gate: loadTile('/buildings/castle_gate.png', UV_METRES, done), thatch: loadTile('/buildings/thatch.png', UV_METRES, done), cloth: loadTile('/interiors/linen.webp', UV_METRES, done), leaded: leadedTexture(128, 0x1ead) }
+    const tiles = loadTiles()
+    this.tiles = tiles.texture
+    this.texturesReady = tiles.ready
     this.glow = { value: new THREE.Color(0, 0, 0) }
-    this.material = MAP_KEYS.map((k) => patch(glowed(new THREE.MeshLambertMaterial({ vertexColors: true, map: this.maps[k] }), this.glow), `v2-castle-${k}`))
-    this.courtMaterial = patch(glowed(new THREE.MeshLambertMaterial({ vertexColors: true, map: this.maps.cobble }), this.glow), 'v2-castle-court')
-    Object.assign(this, interiorMaterials(this.maps, uTorch))
+    this.material = patch(tiled(this.tiles, this.glow), 'v2-castle')
+    Object.assign(this, interiorMaterials(this.tiles, uTorch))
     this.probeHidden = probeHidden
     this.runes = runes
     this.spentOf = spentOf
@@ -249,9 +273,9 @@ export class Castles {
     shell.computeBoundingBox()
     const half = Math.max(ext.hx, ext.hz) + 1.5, F = { half, bottom: CASTLE_CARD.bottom, top: shell.boundingBox.max.y + 0.5, size: Math.max(ext.hx, ext.hz) }
     const scene = new THREE.Scene()
-    const mats = MAP_KEYS.map((k) => new THREE.MeshLambertMaterial({ vertexColors: true, map: this.maps[k] }))
-    const courtMat = new THREE.MeshLambertMaterial({ vertexColors: true, map: this.maps.cobble })
-    scene.add(new THREE.Mesh(shell, mats), new THREE.Mesh(court, courtMat))
+    // No `light` on these meshes, so its glow must be nothing.
+    const material = tiled(this.tiles, { value: new THREE.Color(0, 0, 0) })
+    scene.add(new THREE.Mesh(shell, material), new THREE.Mesh(court, material))
     const key = new THREE.DirectionalLight(0xffffff, 1.6)
     key.position.set(half * 0.8, half * 2, half * 2)
     scene.add(key, new THREE.HemisphereLight(0xffffff, 0x6f6658, 1.1))
@@ -274,7 +298,7 @@ export class Castles {
     renderer.setRenderTarget(prev.target)
     renderer.setClearColor(prev.clear, prev.alpha)
     target.dispose()
-    for (const m of [...mats, courtMat]) m.dispose()
+    material.dispose()
     shell.dispose()
     court.dispose()
     const px = downsample(raw, big, TEX_SIZE)
@@ -406,21 +430,21 @@ export class Castles {
     group.rotation.y = s.yaw
     c.full = new THREE.Mesh(toGeometry(d.full), this.material)
     c.low = new THREE.Mesh(toGeometry(d.low), this.material)
-    c.court = new THREE.Mesh(toGeometry(d.court), this.courtMaterial)
-    group.add(c.full, c.low, c.court)
+    group.add(c.full, c.low)
     c.rope = ropeMeshes(d.solids.portals.rope, this.ropeMaterial)
     c.rope.hang.visible = this.ropesDown.has(s.id)
     c.rope.coil.visible = !c.rope.hang.visible
     group.add(c.rope.hang, c.rope.coil)
     group.visible = false
     group.updateMatrixWorld(true)
-    for (const m of [c.full, c.low, c.court, c.rope.hang, c.rope.coil]) m.matrixAutoUpdate = false
+    for (const m of [c.full, c.low, c.rope.hang, c.rope.coil]) m.matrixAutoUpdate = false
     this.scene.add(group)
     c.group = group
     c.interior = d.interior
     c.water = d.water
     c.door = d.door
     c.solids = d.solids
+    c.plan = openPlan(d.plan)
     c.flames = flamesOf(s, d.flames.exterior, s.y)
     if (c.flames !== null) this.scene.add(c.flames.group)
     c.innerFlameList = d.flames.interior
@@ -435,7 +459,7 @@ export class Castles {
     this.live.delete(c.site.id)
     if (c.state !== 'ready') return
     c.group.removeFromParent()
-    for (const m of [c.full, c.low, c.court, c.rope.hang, c.rope.coil]) m.geometry.dispose()
+    for (const m of [c.full, c.low, c.rope.hang, c.rope.coil]) m.geometry.dispose()
     if (c.flames !== null) { c.flames.group.removeFromParent(); c.flames.dispose() }
     if (c.roofSet !== null) c.roofSet.dispose()
   }
@@ -620,6 +644,13 @@ export class Castles {
     return best
   }
 
+  /** Built castle `site`'s plan (castles/plan.js). */
+  planOf(site) {
+    const c = this.live.get(site.id)
+    if (c === undefined || c.state !== 'ready') throw new Error(`Castles: castle ${site.id} is not built`)
+    return c.plan
+  }
+
   /** Built castles, for the chests' loot. */
   *built() {
     for (const c of this.live.values()) if (c.state === 'ready') yield c.site
@@ -636,8 +667,7 @@ export class Castles {
     mesh.frustumCulled = false
     this.scene.add(mesh)
     this.inside = c
-    c.lay = castleLayout(site.seed)
-    c.lightOn = { rooms: interiorLight(c.lay).body, dungeon: dungeonLight(c.lay) }
+    c.lightOn = { rooms: interiorLight(c.plan.lights.rooms).body, dungeon: dungeonLight(c.plan.lights.dungeon) }
     c.innerMesh = mesh
     c.solids.it.unlocked = false
     c.doorMesh = new THREE.Mesh(toGeometry(c.door), this.innerMaterial)
@@ -682,7 +712,7 @@ export class Castles {
     if (c.innerFlames !== null) { c.innerFlames.group.removeFromParent(); c.innerFlames.dispose() }
     if (c.waterMesh !== null) { c.waterMesh.geometry.dispose(); c.probe.dispose() }
     c.wardSet.dispose()
-    c.lay = c.lightOn = c.innerMesh = c.innerStone = c.innerFlames = c.doorMesh = c.waterMesh = c.probe = c.wardSet = null
+    c.lightOn = c.innerMesh = c.innerStone = c.innerFlames = c.doorMesh = c.waterMesh = c.probe = c.wardSet = null
     this.inside = null
     this._zone = null
   }
@@ -795,8 +825,8 @@ export class Castles {
     this.closeInterior()
     if (this.worker !== null) this.worker.terminate()
     this.cards.dispose()
-    for (const m of [...this.material, ...this.innerMaterial, this.waterMaterial, this.courtMaterial, this.ropeMaterial]) m.dispose()
-    for (const t of [...Object.values(this.maps), this.ropeMaterial.map]) t.dispose()
+    for (const m of [this.material, this.innerMaterial, this.waterMaterial, this.ropeMaterial]) m.dispose()
+    for (const t of [this.tiles, this.ropeMaterial.map]) t.dispose()
   }
 }
 

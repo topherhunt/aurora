@@ -659,13 +659,14 @@ export class Carrots {
       color,
       scale: [scale, scale, scale],
       stowable: true,
+      count: 1,
     }
   }
 
   /** A carrot of the bank's variant `n` (wrapped to the bank), at its built size and untinted, grown nowhere: one a giant picks (giants.js). */
   record(n) {
     const variant = n % this.materials.length
-    return { kind: 'carrot', name: 'carrot', variant, size: this.size, geometry: this.bank.tiers[0].geometries[variant], material: this.materials[variant], color: null, scale: [1, 1, 1], stowable: true }
+    return { kind: 'carrot', name: 'carrot', variant, size: this.size, geometry: this.bank.tiers[0].geometries[variant], material: this.materials[variant], color: null, scale: [1, 1, 1], stowable: true, count: 1 }
   }
 
   /**

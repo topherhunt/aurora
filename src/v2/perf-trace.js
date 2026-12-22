@@ -175,6 +175,7 @@ export class PerfTrace {
    *   anyPress(),                     whether any controller button went down this frame
    *   hidePanel(),                    close the menu, whose stats texture would be measured too
    *   context(),                      what to record about where and how the run happened
+   *   open(), scene(),                what is open in front of her, or null; the moment as a sceneContext (scene-context.js)
    *   play(clip, rate, gain), pulse(intensity, ms)
    *   refresh(),                      repaint the debug row that shows label()
    * }
@@ -218,6 +219,7 @@ export class PerfTrace {
       startedAt: new Date().toISOString(),
       suite: { name: suite.name, SETTLE_MS: suite.settleMs, MEASURE_MS, BASELINE_EVERY, DRILL_MIN_MS, MAX_DRILL, ALWAYS_DRAWN },
       context: this.host.context(),
+      scene: this.host.scene(),
       // { targetMs, bareMs, steps, ms, ladder: [[steps, frame ms]] } once sized: `steps` is the count every loaded step ran, `ms` the frame it gave.
       ballast: null,
       samples: [],
@@ -407,7 +409,7 @@ export class PerfTrace {
     // Where this step stood and faced and its sky, which a replay on the desktop has to match.
     const { at, look, clock, weather } = this.host.context()
     this.trace.samples.push({
-      at, look, clock, weather,
+      at, look, clock, weather, open: this.host.open(),
       census: this.censusOut,
       // One frame's draws by layer and name, taken after the measured frames (perf-audit.js).
       drawn,

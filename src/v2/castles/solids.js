@@ -281,7 +281,7 @@ export function exteriorSpans(ex, x, z) {
   for (const r of ex.ramps) {
     const t = (r.axis === 'x' ? x - r.x : z - r.z) * r.side, u = Math.abs(r.axis === 'x' ? z - r.z : x - r.x)
     if (t < -0.3 || t > RAMP_END) continue
-    const hw = r.hw + 0.3 + Math.max(0, t - RAMP_FLAT) / 11 * 0.9, top = 0.05 - Math.max(0, t - RAMP_FLAT) * RAMP_SLOPE
+    const { hw, top } = rampAt(r, t)
     if (u > hw + 0.3) continue
     put(RAMP_DEEP, u <= hw ? top : top - (u - hw))
   }
@@ -307,7 +307,11 @@ function flightT(f, x, z) {
 }
 /** Whether local (x, z) is on one of the exterior's flights. */
 export const onFlight = (ex, x, z) => ex.flights.some((f) => flightT(f, x, z) >= 0)
-const RAMP_FLAT = ROOT + 0.4, RAMP_SLOPE = Math.tan(Math.PI / 6), RAMP_END = RAMP_FLAT + 11, RAMP_DEEP = 0.05 - 11 * RAMP_SLOPE - 0.5
+/** How far out of its door a ramp runs. */
+export const RAMP_END = ROOT + 0.4 + 11
+/** Ramp `r` of an exterior's `t` m out of its door: half its width, and its top in castle-local y. */
+export const rampAt = (r, t) => ({ hw: r.hw + 0.3 + Math.max(0, t - RAMP_FLAT) / 11 * 0.9, top: 0.05 - Math.max(0, t - RAMP_FLAT) * RAMP_SLOPE })
+const RAMP_FLAT = ROOT + 0.4, RAMP_SLOPE = Math.tan(Math.PI / 6), RAMP_DEEP = 0.05 - 11 * RAMP_SLOPE - 0.5
 
 /** The interior's spans at interior (x, z) into LO/HI: solid but for the air of storeys within one of `ref`'s, then what stands in
  * that air. A column holding every storey of a tall tower would pass the walk's cap, so the storeys far from her are left solid. */

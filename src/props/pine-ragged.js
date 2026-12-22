@@ -2,7 +2,7 @@ import THREE from '../three-instance.js'
 import { buildPine, emptyCrown, sheet } from './pine-bough.js'
 
 /** The ragged pine: tree-v8.js's boughs in their own seats, each one a connected sheet with a mildly ragged hem, and a closed tip. */
-export const buildRaggedPine = () => buildPine(11, crown)
+export const buildRaggedPine = (tier = 0) => buildPine(11, crown, tier)
 
 function crown(ctx) {
   const { rand } = ctx, cur = ctx.current(), out = emptyCrown(), Y = new THREE.Vector3(0, 1, 0)
@@ -20,9 +20,10 @@ function crown(ctx) {
     S.forEach(seat); H.flat().forEach(seat)
     const rows = H.map((h) => [S[0], ...h, S[3]]), at = [0, 0.24, 0.55, 0.83, 1]
     const hem = (side, u) => { const h = rows[side > 0 ? 0 : 1]; let j = 0; while (j < 3 && u > at[j + 1]) j++; return h[j].clone().lerp(h[j + 1], (u - at[j]) / (at[j + 1] - at[j])) }
+    // LOD1's fewer points miss the dark notches, so its boughs are toned down to LOD0's brightness.
     const s = [0, 1, 2, 3].map((j) => cur.shade[v + j]), L = S[0].distanceTo(S[3])
     sheet(out, ctx, {
-      rand, spine: S, hem, teeth: Math.round(Math.min(5, Math.max(2, L * 1.25))), cut: [0.08, 0.3], split: [0.42, 0.62], splitChance: 0.2, reach: [1.02, 1.2], ripple: 0.16, tone: R(0.86, 1.1),
+      rand, spine: S, hem, teeth: Math.round(Math.min(5, Math.max(2, L * 1.25))), cut: [0.08, 0.3], split: [0.42, 0.62], splitChance: 0.2, reach: [1.02, 1.2], ripple: 0.16, tone: R(0.86, 1.1) * (ctx.coarse ? 0.87 : 1),
       shade: (p, u, e) => { const k = Math.min(2.999, u * 3), j = Math.floor(k), a = s[j] + (s[j + 1] - s[j]) * (k - j); return (0.25 + 0.75 * u) * (a + (1 - a) * e * 0.9) },
     })
   }
@@ -46,6 +47,7 @@ function cap(out, ctx) {
   for (let k = 0; k <= SIDES; k++) { const c = col[k % SIDES], turn = c.a + (k === SIDES ? Math.PI * 2 : 0); ring.push(add(c.a, c.r, c.y, 0.85, turn)); notch.push(add(c.a, c.hr, c.hy, 0.8, turn)) }
   for (let k = 0; k < SIDES; k++) {
     const c = col[k], next = col[(k + 1) % SIDES].a + (k === SIDES - 1 ? Math.PI * 2 : 0), tooth = add(c.a + (next - c.a) * c.lean, c.tr, c.ty, 1)
-    for (const i of [top, ring[k + 1], ring[k], ring[k], ring[k + 1], notch[k + 1], ring[k], notch[k + 1], notch[k], notch[k], notch[k + 1], tooth]) out.index.push(base + i)
+    const body = ctx.coarse ? [top, notch[k + 1], notch[k]] : [top, ring[k + 1], ring[k], ring[k], ring[k + 1], notch[k + 1], ring[k], notch[k + 1], notch[k]]
+    for (const i of [...body, notch[k], notch[k + 1], tooth]) out.index.push(base + i)
   }
 }

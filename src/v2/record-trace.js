@@ -23,7 +23,8 @@ const PART_MAX_MS = 1
  * Frames folded into WINDOW_MS samples: frame ms quantiles, js/render/wait/GPU ms, uploads, mean laps per stage,
  * each part's mean and slowest frame, the window's slowest frame with its laps and parts, and host.layers() (what
  * each layer drew) as the window closes.
- * host: { spikes, gpuTake(), position() -> {x, y, z}, flying() -> bool, layers() -> object, camera }
+ * host: { spikes, gpuTake(), position() -> {x, y, z}, flying() -> bool, open() -> string or null, layers() -> object, camera }
+ * A sample's `open` lists every panel or conversation up during the window, null for none; a slow frame's is that frame's own.
  * A sample's yaw and pitch are the camera's as the window closes; `turn` is the most either moved from its first frame, in degrees.
  * A frame `f` is { jsMs, renderMs, calls, tris, uploadCalls, uploadBytes, parts }; `parts` is { group: { name: ms } },
  * this frame's ms inside a stage by who spent it (the tile builds by layer, the animal steps by layer).
@@ -42,6 +43,7 @@ export class TraceWindows {
     this.js = this.render = this.calls = this.tris = this.upCalls = this.upBytes = 0
     this.stages = {}
     this.parts = {}
+    this.opened = new Set()
     this.worst = null
     this.worstMs = SPIKES.ms
     this.look0 = null
@@ -54,6 +56,8 @@ export class TraceWindows {
     const { spikes } = this.host
     if (this.n < MAX_FRAMES) this.frameMs[this.n] = ms
     this.n++
+    const open = this.host.open()
+    if (open !== null) this.opened.add(open)
     this.look = lookAngles(this.host.camera)
     this.look0 ??= this.look
     const dYaw = Math.abs(this.look.yaw - this.look0.yaw)
@@ -80,7 +84,7 @@ export class TraceWindows {
     }
     if (ms > this.worstMs) {
       this.worstMs = ms
-      this.worst = { ms: r2(ms), stages: lapsOf(spikes, ms, sum), parts: partsOf(f.parts) }
+      this.worst = { ms: r2(ms), open, stages: lapsOf(spikes, ms, sum), parts: partsOf(f.parts) }
     }
     return sum
   }
@@ -106,7 +110,7 @@ export class TraceWindows {
       }
       sample = {
         t: r2((now - this.originAt) / 1000),
-        x: Math.round(p.x), y: Math.round(p.y), z: Math.round(p.z), flying: this.host.flying(), yaw: this.look.yaw, pitch: this.look.pitch, turn: this.turn,
+        x: Math.round(p.x), y: Math.round(p.y), z: Math.round(p.z), flying: this.host.flying(), yaw: this.look.yaw, pitch: this.look.pitch, turn: this.turn, open: this.opened.size === 0 ? null : [...this.opened].join(', '),
         frames: n, ms: r2(span / n), p50: r2(quantile(sorted, 0.5)), p95: r2(quantile(sorted, 0.95)), max: r2(sorted[kept - 1]),
         jsMs: r2(this.js / n), renderMs: r2(this.render / n), waitMs: r2(Math.max(0, (span - this.js - this.render) / n)), gpuMs: gpu === null ? null : r2(gpu),
         calls: Math.round(this.calls / n), tris: Math.round(this.tris / n),
@@ -139,7 +143,7 @@ function lapsOf(spikes, ms, sum) {
 export class RecordTrace {
   /**
    * host: TraceWindows' host, plus {
-   *   context(), hidePanel(), play(clip, rate, gain), pulse(intensity, ms), refresh(),
+   *   context(), scene() (main.js sceneNow), hidePanel(), play(clip, rate, gain), pulse(intensity, ms), refresh(),
    *   census,   a Census (perf-census.js), run over the first window only; that window is marked `census` because its hooks cost frame time
    * }
    */
@@ -174,6 +178,7 @@ export class RecordTrace {
       mode: 'record',
       startedAt: new Date().toISOString(),
       context: this.host.context(),
+      scene: this.host.scene(),
       samples: [],
       spikes: [],
     }
@@ -210,7 +215,7 @@ export class RecordTrace {
     const spikeList = this.trace.spikes
     if (spikeList.length >= MAX_SPIKES && ms <= spikeList[spikeList.length - 1].ms) return
     const p = this.host.position()
-    spikeList.push({ t: r2((now - this.startedAt) / 1000), ms: r2(ms), x: Math.round(p.x), y: Math.round(p.y), z: Math.round(p.z), flying: this.host.flying(), stages: lapsOf(this.host.spikes, ms, sum), parts: partsOf(f.parts) })
+    spikeList.push({ t: r2((now - this.startedAt) / 1000), ms: r2(ms), x: Math.round(p.x), y: Math.round(p.y), z: Math.round(p.z), flying: this.host.flying(), open: this.host.open(), stages: lapsOf(this.host.spikes, ms, sum), parts: partsOf(f.parts) })
     spikeList.sort((a, b) => b.ms - a.ms)
     if (spikeList.length > MAX_SPIKES) spikeList.pop()
   }

@@ -33,7 +33,7 @@ function sources({ litterCards, propTextures, frogs, crabs, wildlife, wildStride
     deer: () => wild('stag'),
     fox: () => wild('fox'),
     dragon: () => { const { runePicture } = need(dragons, 'dragons'); return runePicture === null ? null : { name: 'dragon', size: TEX_SIZE, px: runePicture } },
-    pine: () => layer('pine', LAYER.IMPOSTOR_PINE),
+    pine: () => layer('pine', LAYER.IMPOSTOR_RAGGED_PINE),
     rock: () => layer('rock', ROCK_IMPOSTOR_LAYERS.boulder),
     castle: () => pooled('castle', litterCards, need(castles, 'castles').cardPicture),
   }

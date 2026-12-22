@@ -634,7 +634,7 @@ export const BUSH_OVERRIDES = {
  * tier is a re-run of the generator with different numbers, the way the fern
  * bank's three tiers are 6, 4 and 2 segments per frond.
  *
- * THREE NUMBERS MOVE AND NOTHING ELSE DOES. The tier covers 8-24 m (LOD_BANDS in
+ * THREE NUMBERS MOVE AND NOTHING ELSE DOES. The tier covers 12-24 m (LOD_BANDS in
  * v2/render/trees.js), close enough that the tree is still a tree, so the only
  * cuts it can afford come out of the parts you are not looking at -- the wood:
  *
@@ -645,7 +645,7 @@ export const BUSH_OVERRIDES = {
  *                   width is unchanged. What goes is the barrel's gradient.
  *   roots 0         the one cut that DELETES a part rather than drawing it
  *                   cheaper, and it can be: the flare is centimetres of
- *                   silhouette at the foot and this tier starts at 8 m.
+ *                   silhouette at the foot and this tier starts at 12 m.
  *
  * Measured over the bank: 480 triangles a tree becomes 338, a 30% cut, all of it
  * out of wood. Per species at the base size, LOD0 -> LOD1: pine 802 -> 547, oak
@@ -656,7 +656,7 @@ export const BUSH_OVERRIDES = {
  * range: fewer sprays thins the tree and bigger ones put a two-foot needle on a
  * spruce. That is also why the tier stops at 24 m and a photograph takes over.
  *
- * IT NESTS EXACTLY, which is what makes the swap at 8 m invisible. Every count
+ * IT NESTS EXACTLY, which is what makes the swap at 12 m invisible. Every count
  * is inherited, so buildTree walks the identical rng stream and the sprays are
  * not merely the same NUMBER of cards -- they are the same cards, in the same
  * places, at the same size.

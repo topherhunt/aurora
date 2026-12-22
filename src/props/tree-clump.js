@@ -4,7 +4,7 @@ import { mulberry32 } from '../sim/mathx.js'
 import { CLUMP_VARIANTS } from '../textures.js'
 import { bakeImpostor, impostorCardExtents } from './impostor.js'
 import { HEM_FRAY } from './tree-v8.js'
-import { CARD_EXPOSURE, buildPhotoTree } from './tree-bank.js'
+import { TREE_BANK_SPECIES, buildPhotoTree } from './tree-bank.js'
 
 // ---------------------------------------------------------------------------
 // Forest clump cards: one photograph of SEVERAL trees standing together, for
@@ -44,8 +44,9 @@ const SPREAD_Z = 2.5
 const SIZE = [0.6, 1.3]
 // Metres a trunk may stand above the card's ground line.
 const LIFT_MAX = 1.5
-// Seeds: variant i of planted species v composes from SEED_BASE + v * CLUMP_VARIANTS + i.
 const SEED_BASE = 1000
+/** The seed variant `i` of planted species `v` composes from. */
+export const clumpSeed = (v, i) => SEED_BASE + v * CLUMP_VARIANTS + i
 
 /**
  * The subject extents every variant of one species is framed to, from the
@@ -54,7 +55,7 @@ const SEED_BASE = 1000
  * and both variants share one quad. bakeTreeClumps throws if a composed clump
  * outgrows it.
  */
-function clumpSubjectExtents(treeGeo) {
+export function clumpSubjectExtents(treeGeo) {
   const u = treeGeo.userData.tree
   if (!u) throw new Error('clumpSubjectExtents: the tree carries no userData.tree')
   return {
@@ -126,7 +127,7 @@ export function treeClumpCards(bank) {
 
 /**
  * Photograph CLUMP_VARIANTS clumps per planted species, each framed to the
- * species' shared extents and lit at the single card's CARD_EXPOSURE, since it
+ * species' shared extents and lit at the single card's `exposure`, since it
  * stands in the same forest beside those cards. Call once, after
  * `loadImageLayers()` has resolved, beside bakeTreeImpostors: the bake samples
  * bark and leaf from `texArray` but writes nothing into it. Returns one
@@ -140,7 +141,7 @@ export function bakeTreeClumps(renderer, texArray, bank, { count = CLUMP_TREES }
     const treeGeo = buildPhotoTree(v.species)
     const subject = clumpSubjectExtents(treeGeo)
     for (let i = 0; i < CLUMP_VARIANTS; i++) {
-      const seed = SEED_BASE + vi * CLUMP_VARIANTS + i
+      const seed = clumpSeed(vi, i)
       const clump = composeTreeClump(treeGeo, { seed, count })
       if (clump.width > subject.width || clump.height > subject.height) {
         throw new Error(`bakeTreeClumps: ${v.species} clump ${i} is ${clump.width.toFixed(2)}x${clump.height.toFixed(2)}, past its ${subject.width.toFixed(2)}x${subject.height.toFixed(2)} frame`)
@@ -149,7 +150,7 @@ export function bakeTreeClumps(renderer, texArray, bank, { count = CLUMP_TREES }
         ...subject,
         hemFray: HEM_FRAY,
         vertexColors: true,
-        exposure: CARD_EXPOSURE,
+        exposure: TREE_BANK_SPECIES[v.species].exposure,
       })
       clump.geometry.dispose()
       out.push({

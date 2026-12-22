@@ -82,12 +82,12 @@ async function run() {
   const tex = buildTextureArray()
   await loadImageLayers(tex)
   const bank = buildTreeBank({ billboard: true })
-  const pineIdx = bank.variants.findIndex((v) => v.species === 'pine')
-  if (pineIdx < 0) throw new Error('no pine in the bank')
+  const pineIdx = bank.variants.findIndex((v) => v.species === 'ragged-pine')
+  if (pineIdx < 0) throw new Error('no ragged pine in the bank')
   const pineCard = bank.tiers[bank.tiers.length - 1].geometries[pineIdx]
   const pineCardBox = treeClumpCards(bank)[pineIdx]
   const singles = bakeTreeImpostors(renderer, tex)
-  const clumps = bakeTreeClumps(renderer, tex, bank).filter((c) => c.species === 'pine')
+  const clumps = bakeTreeClumps(renderer, tex, bank).filter((c) => c.species === 'ragged-pine')
   tex.needsUpdate = true
 
   const pool = new LitterCards(8192)
@@ -96,13 +96,13 @@ async function run() {
     pool.setPixels(i, c.pixels)
     return i
   })
-  drawLayers(tex, [LAYER.IMPOSTOR_PINE], clumps.map((c) => c.pixels))
+  drawLayers(tex, [LAYER.IMPOSTOR_RAGGED_PINE], clumps.map((c) => c.pixels))
 
   // The singles' material as trees.js builds it, leaning away from the eye by half its elevation.
   const material = createPropMaterial(tex, {
-    billboardLayers: [LAYER.IMPOSTOR_PINE],
+    billboardLayers: [LAYER.IMPOSTOR_RAGGED_PINE],
     vertexColors: true,
-    billboardTilt: { amount: 0.5, layers: [LAYER.IMPOSTOR_PINE, LAYER.IMPOSTOR_PINE] },
+    billboardTilt: { amount: 0.5, layers: [LAYER.IMPOSTOR_RAGGED_PINE, LAYER.IMPOSTOR_RAGGED_PINE] },
   })
 
   // The forest, tile by tile as trees.js plants it: `perTile` candidates each
@@ -211,7 +211,7 @@ async function run() {
   await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
   return {
     renderer: renderer.getContext().getParameter(renderer.getContext().RENDERER),
-    single: singles.find((b) => b.species === 'pine'),
+    single: singles.find((b) => b.species === 'ragged-pine'),
     clumps: clumps.map(({ pixels, ...c }) => c),
     counts: { every: every.count, shipped: shipped.count, clumps: clumpCount },
   }

@@ -1,10 +1,10 @@
 # Ragged trees: how to grow a full, torn-edged tree that is cheap to shade
 
-**Status: two pines built, neither planted.** The ragged pine and the Scots pine are Topher's picks on looks. The forest still wears `tree-v8.js`'s pine; the new two stand in for it only in the `tree trace` battery and the `near trees` row, until a headset run prices them. The rest of this file is the method, written so another species can be grown by it. [A new species](#a-new-species) is the recipe.
+**Status: the forest is these two pines, about half and half.** `tree-v8.js`'s pine is no longer planted; it is worn only by the `tree trace` battery and the `near trees` row, for comparison. With both near tiers in the full mesh the new pines cost 0.5 to 0.7 ms on a Quest 2 (`_notes/perf-ledger.md`); with LOD1 coarse, as planted, they are unpriced. The rest of this file is the method, written so another species can be grown by it. [A new species](#a-new-species) is the recipe.
 
 ![A wood of both pines, from standing height](55-ragged-trees/wood.webp)
 
-| | Today's pine | Ragged pine | Scots pine |
+| | Old pine | Ragged pine | Scots pine |
 |---|---|---|---|
 | Code | `src/props/tree-v8.js` | `src/props/pine-ragged.js` | `src/props/pine-scots.js` |
 | Triangles, vertices | 352, 385 | 549, 579 | 820, 911 |
@@ -32,7 +32,7 @@ The shading figures are a software estimate (`tools/trees/ragged/measure.mjs`), 
 - **Shaded pixels are the bill, not triangles.** Each layer of foliage is shaded, and the GPU shades whole 2x2 blocks once per triangle that touches them, so every edge has a price, shared inner edges included. Cut foliage away to pay for the edges the cutting adds; never lay new pieces over an old crown.
 - **No slivers.** A leaf triangle under 6 cm across is nearly all wasted blocks. Teeth are fat: 10 to 40 cm.
 - **Few connected sheets.** One bough is one sheet with shared vertices. Loose cards need more vertices and more overlap to look as full.
-- **Budget:** at most 1000 triangles a tree, no slivers, at most 45 pieces, and no more shading than today's pine at 8 and 16 m with every layer counted. `scripts/check-ragged-trees.mjs` fails a tree that breaks any of these, or whose leaves hang under 2 m, where she walks.
+- **Budget:** at most 1000 triangles a tree, no slivers, at most 45 pieces, and no more shading than the old pine at 8 and 16 m with every layer counted. `scripts/check-ragged-trees.mjs` fails a tree that breaks any of these, or whose leaves hang under 2 m, where she walks.
 
 ## How a bough is made
 
@@ -52,7 +52,7 @@ All randomness comes from one seeded generator, so a seed is a tree. Try several
 
 **Ragged pine: re-cut a crown that already works.** Each of `tree-v8.js`'s boughs keeps its seat and gives its spine and outline to `sheet`. Before cutting, each is varied: length 0.84 to 1.16, width 0.86 to 1.06, turn and roll within 0.2 radians, height within 0.16 m, and droop flattened to 0.86. The top three boughs give way to `cap`, a closed six-sided cone with a toothed hem.
 
-![Today's pine, then the ragged pine from three sides, the last with the sun behind it](55-ragged-trees/ragged.webp)
+![The old pine, then the ragged pine from three sides, the last with the sun behind it](55-ragged-trees/ragged.webp)
 
 **Scots pine: grow limbs, hang one pad on each.** The settings are the const `C`.
 
@@ -62,7 +62,7 @@ All randomness comes from one seeded generator, so a seed is a tree. Try several
 - Shade falls 11% for each pad overhead, up to three.
 - Four small tufts at different heights and turns close the leader.
 
-![Today's pine, then the Scots pine from three sides, the last with the sun behind it](55-ragged-trees/scots.webp)
+![The old pine, then the Scots pine from three sides, the last with the sun behind it](55-ragged-trees/scots.webp)
 
 ## A new species
 
@@ -73,7 +73,7 @@ What carries over is `sheet`, the limb placement, the limits above and the tools
 3. **Add it to `tools/trees/ragged/trees.js`**, which gives it the tools and the gate.
 4. **Loop.** Build, `node tools/trees/ragged/measure.mjs <id>`, `node tools/trees/ragged/shoot.mjs <outdir> <id>`, then open the pictures and judge them against [the look](#what-it-should-look-like), always beside a tree already liked. Look at `tree` (three sides, one backlit), `close` (5.5 m, and up from the trunk), `stand` (a wood at eye height), `tip`, and `mix` and `far` with a second species (`ragged+scots`). Problems hide in single views: the hooked tip showed only in `tip`, flat slabs only in `close`.
 5. **Fix looks in this order:** outline, bough size and spacing, shade, then the edge. More teeth never rescue a bad outline.
-6. **Price it** with a step in `TREE_SUITE`, then plant it. Planting needs `planted: true` in `TREE_BANK_SPECIES` (`src/props/tree-bank.js`), a facade and a card made from the new mesh so the swap at 24 m does not show, and a coarser mesh for 8 to 24 m only if the battery says the full one costs too much there.
+6. **Price it** with a step in `TREE_SUITE`, then plant it: a row in `TREE_BANK_SPECIES` (`src/props/tree-bank.js`) with `planted: true` and a card layer of its own in `src/textures.js`, and [its far tiers](#the-far-tiers). Planted species share the forest equally. Then run the real game in a wood and read its console: the far pictures are taken there, and `scripts/check-trees.mjs` covers only their framing.
 
 **Broadleaves, and a gold aspen: a starting point, not yet tried.** A broadleaf's clumps are rounder than a pine's boughs and hang all round a limb rather than lying along it.
 
@@ -90,14 +90,52 @@ Ten variants were built to one brief that asked for porous, frayed crowns, and n
 - **Porosity was the wrong goal.** Every crown that let the most sky through its boughs read as shards. The liked trees show sky between boughs.
 - Loose sprays, torn shells and cross-hung scraps each looked real in one view and like paper or floating cloth in another.
 - A dark core inside a frayed shell showed as flat black shapes.
-- Leaf cards fitted to a detailed mesh (`design/52-low-poly-trees.md`) looked worse than today's pine and cost about 1 ms at best.
+- Leaf cards fitted to a detailed mesh (`design/52-low-poly-trees.md`) looked worse than the old pine and cost about 1 ms at best.
 
 The two kept trees came from the slashed-bough variant and the Scots pine variant, each made fuller and more connected.
 
+## The far tiers
+
+Each tree has four rungs, and `LOD_BANDS` in `src/v2/render/trees.js` is where they change.
+
+| Rung | From | What it is | Ragged | Scots |
+|---|---|---|---|---|
+| LOD0 | 0 m | the full mesh | 549 triangles | 820 |
+| LOD1 | 12 m | the same boughs, fewer points, no teeth | 254 | 350 |
+| LOD2 | 24 m | the facade: solid fans that turn to face her | 40 | 80 |
+| LOD3 | 50 m | the card: a cut-out picture; some become clump cards of six trees (`src/props/tree-clump.js`) | 1 | 2 |
+
+- **LOD1 is the same crown built `coarse`.** Every random draw is made as for LOD0, so each bough keeps its seat. `sheet` then thins the spine to one inner point and each outline to three. With no notches the crown comes out brighter, so the ragged pine's is toned down.
+- **LOD2 is fitted, never drawn by hand:** `node tools/trees/ragged/facade.mjs <ragged|scots> <triangles>` places fans to match the far card's outline and shade, and writes `src/props/pine-<name>-facade.js`. Refit whenever the tree changes size; the bank throws until you do. A full crown needs about 40 triangles, one with sky between its boughs about 80: on fewer, the small boughs at the top are cut to three or four corners and read as loose puzzle pieces.
+- **Choose the side the far tiers show.** The facade and the card both picture the tree from +z, so turn the crown until that side has a pointed top and no big bough seen flat on. The Scots pine's is `turn` in `src/props/pine-scots.js`: from its first side, and from 90 degrees round, the leader showed as separate blocks at any triangle count, and from 135 it closes to a point. Turning the crown turns every tier alike, and a planted tree's yaw is random, so nothing else changes. Refit after it. Judge the tip in `swaps`, which is cropped from the tip down.
+- **LOD3 is photographed from LOD0 at boot.** A conifer fits one triangle. A crown broad at the top is cut off by it, so the Scots pine's card is `blunt`, a trapezoid of two. The pictures are framed by the tree's published `height`, which must be the crown's true top: a tuft above it is cut off, or stops the clump pictures being taken at all.
+- **Match brightness last.** Each species has an `exposure` for its card (`TREE_BANK_SPECIES`) and a `gain` for its facade. `shoot.mjs <outdir> <id> swaps measure` shows each swap side by side and prints how far it moves the outline and the brightness.
+
+## Choosing the distances
+
+A swap belongs at the nearest distance that passes both tests, since every metre nearer is cheaper.
+
+1. **Outline.** On a Quest 2 a gap of 1 m is 928 pixels divided by the distance in metres. Find the size of the largest thing the next rung gets wrong, and how many pixels that is.
+2. **Depth.** Two eyes tell depths apart to about 1.3 m at 24 m and 5.6 m at 50 m. A crown is 6 to 7 m deep, so a flat rung is safe on this test from about 50 m, and seen at 24 m it relies on the eye not looking for it.
+
+Then check the price: trees in a disc grow with its radius squared, so about 19 stand inside 12 m, 66 from there to 24 m and 311 from there to 50 m.
+
+Measured outline shift, in pixels, with the old pine as the yardstick:
+
+| Swap | Old pine | Ragged | Scots | Farther out |
+|---|---|---|---|---|
+| LOD0 to 1 at 8 m | 7.2 | 7.8 | 5.2 | at 12 m, where it is: 5.1 and 3.4 |
+| LOD1 to 2 at 24 m | 5.0 | 5.8 | 5.4 | at 32 m: 4.3 and 3.8 |
+| LOD2 to 3 at 50 m | 2.4 | 0.9 | 0.6 | at 24 m: 1.7 and 1.2 |
+
+- **LOD0 runs to 12 m, not the old pine's 8.** What LOD1 drops is the teeth, 10 to 40 cm, and the torn edge is the point of the tree: they are 12 to 46 pixels at 8 m and 8 to 31 at 12.
+- **24 m moves the outline for a reason no better fit removes:** the facade always shows the tree's front, whichever way the tree was turned. The quarter-second dissolve hides it.
+- **50 m could come in on outline alone.** What holds it is price: a card's `discard` costs more than the facade's 40 solid triangles (`design/05-rendering.md`).
+
 ## The tree battery
 
-`tree trace` on the debug panel runs `TREE_SUITE` (`src/v2/perf-suite.js`): today's trees, all ragged pines, all Scots pines, today's again, then the two in reverse and today's once more, about 40 s in all. Stand in dense forest. `near trees` beside it cycles the same swap by hand. A new room, or starting the trace, puts today's trees back.
+`tree trace` on the debug panel runs `TREE_SUITE` (`src/v2/perf-suite.js`): the shipped forest, the old pine, and so on in turn. Stand in dense forest. `near trees` beside it makes the same swap by hand. A new room, or starting the trace, puts the shipped trees back.
 
-`src/v2/render/near-pines.js` swaps the geometry on the trees' own near meshes, so instances, material, wind, snow and dissolves are the shipped ones and the reading is the price of the shape. Every near tree changes, out to 24 m, and **both near tiers wear the full mesh**, where today's pine drops to 201 triangles past 8 m. So the reading is on the high side of what a planted tree with a coarser middle tier would cost. Facades and cards from 24 m do not change.
+`src/v2/render/near-pines.js` puts `tree-v8.js`'s pine on the trees' own near meshes, each tier wearing the old pine's mesh of that tier, so instances, material, wind, snow and dissolves are the shipped ones and the reading is the price of the shape. Facades and cards from 24 m do not change, and neither does the number of draws: the old pine is drawn as two variants too, so the extra draws of a second species are not in the reading.
 
-Read it with `node scripts/trace-report.mjs`: the "swapped" table gives each pine's cost over today's trees, twice. If the two readings of one pine differ by as much as the cost, run it again.
+Read it with `node scripts/trace-report.mjs`: the "swapped" table gives the old pine's cost against the shipped trees, twice, so a saving there is what the new trees cost. If the two readings differ by as much as the cost, run it again.
