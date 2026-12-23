@@ -359,8 +359,8 @@ export const RULES = {
   brook: { reach: 10, near: 2, far: 0.2, level: 0.9, gain: [0.7, 1.0] },
   // Leaves: the wood's canopy, heard from the ground; it thins to nothing across the `aloft` band of metres her head is above the ground.
   leaves: { on: 0.5, off: 0.4, full: 0.8, level: 0.7, gain: [0.6, 1.0], aloft: [12, 20] },
-  // Wind: a quiet loop that rises across the `snow` band of metres about the snowline, or the `height` band of metres her head is above the ground, whichever is stronger; the weather's cover raises the floor of that by `cover` at full overcast (§10).
-  wind: { snow: [-30, 30], height: [10, 30], on: 0.05, off: 0.02, level: 0.35, gain: [0.5, 1.0], cover: 0.6 },
+  // Wind: a quiet loop that rises across the `snow` band of metres about the snowline, or the `height` band of metres her head is above the ground or the lake's surface, or the `sail` band of a boat's top speed she is carried at, whichever is stronger; the weather's cover raises the floor of that by `cover` at full overcast (§10).
+  wind: { snow: [-30, 30], height: [10, 30], on: 0.05, off: 0.02, level: 0.35, gain: [0.5, 1.0], cover: 0.6, sail: [0.5, 1] },
   // Rain: a loop at `level` times the share of the fall that is rain, precip times how far she is under the snow line's `sleet` band (the precip draw's band, check-ambience pins them equal); snow is silent, so on a summit the loop is off (§10). The patter is the drops on the ground, the leaves and the water, so it thins to nothing across the `aloft` band of metres her head is above the ground or the lake's surface and is off above it.
   rain: { on: 0.02, off: 0.01, level: 0.35, sleet: [-60, 60], aloft: [2, 20], gain: [0.7, 1.0] },
   underwater: { level: 0.5, gain: [0.8, 1.0] },
@@ -628,12 +628,13 @@ export class Ambience {
    * @param afoot     she is walking, not flying, swimming or in a travel arc
    * @param swimming  she is swimming: strokes, not footsteps
    * @param sliding   0..1, how loud she scrabbles down a slope (Player.sliding over LOCOMOTION.slideSpeed, at most 1)
+   * @param sailing   0..1 of its top speed, how fast the boat she is aboard is going; 0 ashore
    * @param now       the room's world clock in seconds (clock.js), which the dragons' roars are scored against
    * @param indoors   she is inside a house: the fiddles are silent
    * @param hushed    the birds, crickets and rustling leaves are silent (a chanterelle, design/33-vitals.md §Eating)
    * @param cave      null above ground; underground `{ river, pool }`, the nearest point {x, y, z} of the cave's river and of its still water (pool or sump) within RULES.caveRiver / cavePool reach, each or null
    */
-  update(dt, { head, dayness, submerged, speed, afoot, swimming = false, sliding = 0, cover = 0, precip = 0, now, indoors = false, hushed = false, cave = null }) {
+  update(dt, { head, dayness, submerged, speed, afoot, swimming = false, sliding = 0, sailing = 0, cover = 0, precip = 0, now, indoors = false, hushed = false, cave = null }) {
     if (!(dt >= 0)) throw new Error(`Ambience.update: dt must be non-negative, got ${dt}`)
     if (!Number.isFinite(now)) throw new Error(`Ambience.update: needs the room's world seconds, got ${now}`)
     this.frame++
@@ -667,7 +668,7 @@ export class Ambience {
     this.hushed = hushed
     this._loop('underwater', submerged, RULES.underwater.level)
     this._loop('slide', sliding > 0 && !submerged, RULES.slide.level * sliding)
-    this._loops(head, s, cover, precip)
+    this._loops(head, s, cover, precip, sailing)
     this._fiddlers(dt, head, indoors)
     this._campfires(head)
     this._blaze(head)
@@ -1190,7 +1191,7 @@ export class Ambience {
     this.creakLeft = this.engine.duration(name) / rate + this.between(...C.wait)
   }
 
-  _loops(head, s, cover, precip) {
+  _loops(head, s, cover, precip, sailing) {
     const L = RULES.lakeBed
     const ear = this.lakeEar(head, s)
     this._loop('lakeBed', ear.on, L.level * ear.fade, ear.at)
@@ -1207,15 +1208,16 @@ export class Ambience {
     if (this.leavesOn ? canopy < V.off : canopy > V.on) this.leavesOn = !this.leavesOn
     this._loop('leaves', this.leavesOn && !this.hushed, V.level * smoothstep(V.off, V.full, canopy))
 
+    // The surface under her: out over a lake (lakeShore negative) the water's, not the bed's.
+    const under = s.lakeShore < 0 ? Math.max(s.groundH, s.lakeLevel) : s.groundH
+
     const D = RULES.wind
-    // Three ways up into the wind: over the snowline on foot, aloft over anything, or a sky closing in.
-    const wind = Math.max(smoothstep(D.snow[0], D.snow[1], s.aboveSnow), smoothstep(D.height[0], D.height[1], head.y - s.groundH), D.cover * cover)
+    // Four ways into the wind: over the snowline on foot, aloft over anything, a boat at speed, or a sky closing in.
+    const wind = Math.max(smoothstep(D.snow[0], D.snow[1], s.aboveSnow), smoothstep(D.height[0], D.height[1], head.y - under), smoothstep(D.sail[0], D.sail[1], sailing), D.cover * cover)
     if (this.windOn ? wind < D.off : wind > D.on) this.windOn = !this.windOn
     this._loop('wind', this.windOn, D.level * wind)
 
     const R = RULES.rain
-    // What the drops land on: out over a lake (lakeShore negative) its surface, not the bed.
-    const under = s.lakeShore < 0 ? Math.max(s.groundH, s.lakeLevel) : s.groundH
     const rain = precip * (1 - smoothstep(R.sleet[0], R.sleet[1], s.aboveSnow)) * (1 - smoothstep(R.aloft[0], R.aloft[1], head.y - under))
     if (this.rainOn ? rain < R.off : rain > R.on) this.rainOn = !this.rainOn
     this._loop('rain', this.rainOn, R.level * rain)

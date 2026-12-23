@@ -67,7 +67,7 @@ console.log('\nthe slope')
   check(q.rig.position.x > 6 && q.rig.position.z === 0, `landing on one of ${L.slideDeg + 2}, she slides straight down it`, `${(q.rig.position.x - 5).toFixed(2)} m along`)
 }
 const pace = (deg) => L.slideSpeed * (1 + (deg - L.slideDeg) / L.slideStepDeg)
-check(L.slideDeg === 30 && pace(60) === 2 * pace(30), 'she slides from 30 degrees, twice as fast at 60')
+check(L.slideDeg === 30 && pace(30) === 1 && pace(60) === 4, 'she slides from 30 degrees at 1 m/s, and at 4 m/s down 60')
 for (const deg of [35, 60, 75]) for (const hz of [36, 72]) {
   const p = stand(hill(deg, 60), 1)
   run(p, 2, STILL, 1 / hz)

@@ -80,7 +80,7 @@ import { Pumpkins, KIND as PUMPKIN, LANTERN, FLAME, LIGHT_M as LANTERN_LIGHT_M, 
 import { TIP as KNIFE_TIP, HEEL as KNIFE_HEEL } from './knife.js'
 import { buildKey } from './castle-key.js'
 import { Rowboats, loadRowboatsBank } from './render/rowboats.js'
-import { Boats } from './boats.js'
+import { Boats, V_MAX as BOAT_V_MAX } from './boats.js'
 import { Fish } from './render/fish.js'
 import { SeaweedScatter } from './render/seaweed-scatter.js'
 import { FishLeap } from './render/fish-leap.js'
@@ -8688,6 +8688,7 @@ function updateAmbience(dt, state) {
     swimming: player.swimming,
     // Player.update is skipped while she rides or lies down, and leaves its last slide standing.
     sliding: vitalsHold() || (wildStriders && wildStriders.riding) ? 0 : Math.min(1, player.sliding / LOCOMOTION.slideSpeed),
+    sailing: boats !== null && boats.ride !== null ? Math.abs(boats.ride.v) / BOAT_V_MAX : 0,
     cover: state.cover,
     precip: state.precip,
     indoors: !!indoors || cave !== null,

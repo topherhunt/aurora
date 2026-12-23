@@ -44,7 +44,7 @@ export const LOCOMOTION = {
   // Bare ground steeper than this slides her down it (_slip), at `slideSpeed` m/s along the slope and as much again for every `slideStepDeg` steeper, eased over `slideTau` s. While she slides, her steps and teleports straight uphill are cut to `slideUphill` (uphillShare).
   slideDeg: 30,
   slideSpeed: 1.0,
-  slideStepDeg: 30,
+  slideStepDeg: 10,
   slideUphill: 0.5,
   slideTau: 0.25,
   // How far an obstacle has to keep going uphill before it counts as a wall.

@@ -848,7 +848,7 @@ const SONGBIRDS = ['songbird1', 'songbird2', 'songbird3', 'songbird4', 'songbird
   run(amb, 1, { precip: 1 })
   run(amb, 1, { precip: R.off / 2 })
   check(!rain.active && rain.stops === 2, 'and it stops once the precip is under the off threshold')
-  // Out over deep water the drops land on its surface, not on the bed far under it.
+  // Out over deep water, the rain and the wind go by her height over its surface, not over the bed far under it.
   {
     const engine = fakeEngine(), sense = scripted()
     Object.assign(sense.s, { aboveSnow: R.sleet[0] - 50, lakeShore: -SHORE_REACH, lakeLevel: GROUND + 30 })
@@ -856,8 +856,16 @@ const SONGBIRDS = ['songbird1', 'songbird2', 'songbird3', 'songbird4', 'songbird
     const over = (m) => ({ x: 0, y: GROUND + 30 + m, z: 0 })
     run(sea, 1, { precip: 1, head: over(1.6) })
     check(engine.loops.rain.active && Math.abs(engine.loops.rain.level - R.level) < 1e-9, 'afloat over 30 m of water a downpour is at full level', `level ${engine.loops.rain.level?.toFixed(3)}`)
+    check(!engine.loops.wind.active, 'and under a clear sky there is no wind of height')
+    const blow = (sailing) => { run(sea, 1, { sailing, head: over(1.6) }); return engine.loops.wind.active ? engine.loops.wind.level : 0 }
+    check(blow(0.5) === 0, 'a boat at half its top speed raises no wind')
+    const some = blow(0.75), full = blow(1)
+    check(some > 0 && some < full && Math.abs(full - W.level) < 1e-9, 'faster, the wind rises to full at top speed', `${some.toFixed(3)} then ${full.toFixed(3)}`)
+    check(blow(0.6) < some && blow(0) === 0, 'and dies away as the boat slows')
     run(sea, 1, { precip: 1, head: over(R.aloft[1] + 1) })
     check(!engine.loops.rain.active, 'and above 20 m over that water the loop is off')
+    run(sea, 1, { head: over(W.height[1]) })
+    check(engine.loops.wind.active && Math.abs(engine.loops.wind.level - W.level) < 1e-9, 'flying high over that water is full wind')
   }
   // Aloft: the patter is on the ground, so it thins as she climbs off it and is gone at the top of the band.
   const rainAt = (m) => ({ x: 0, y: GROUND + m, z: 0 })

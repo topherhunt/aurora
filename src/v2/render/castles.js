@@ -21,11 +21,12 @@ import { TORCHES } from '../../lighting.js'
 import { WorldProbe, WORLD_PROBE } from '../../world-probe.js'
 import { WATER, RIPPLE_GLSL } from '../../water.js'
 import { WardSet } from './castle-wards.js'
+import { CARD_TILT } from './trees.js'
 
 // Metres from the site: built within `build`, dropped past `drop`; its meshes drawn within `mesh` (the card past it), the full
 // exterior within `full` and the mid-distance one past `low`.
 export const CASTLE_BANDS = { build: 220, drop: 260, mesh: 200, full: 50, low: 55 }
-// The far card, one picture of the shared litter cards: baked off seed `seed`'s castle from the front (its gate's side), scaled to each site's size.
+// The far card, one picture of the shared litter cards: baked off seed `seed`'s castle from a corner of its gate's side, scaled to each site's size.
 export const CASTLE_CARD = { seed: 3, bottom: -3 }
 // How far over its site a castle's interior is set down.
 export const CASTLE_RISE = 320
@@ -239,9 +240,9 @@ export class Castles {
     // Sites whose summit rope she has let down, for the session.
     this.ropesDown = new Set()
 
-    // A unit picture standing on its bottom edge's middle and spun to her, which _placeCards' matrix sizes: X and Z alike, or the spin would squash it.
+    // A picture one unit tall standing on its bottom edge's middle, spun to her and leaning away from an eye above as the tree cards do. bakeCard sets its width; _placeCards' scale must stay uniform, or the spin and the lean would skew it.
     this.litterCards = cards
-    this.cardPicture = cards.addPicture({ kind: 'spun', cx: 0, cy: 0.5, hw: 0.5, hh: 0.5 })
+    this.cardPicture = cards.addPicture({ kind: 'spun', cx: 0, cy: 0.5, hw: 0.5, hh: 0.5, tilt: CARD_TILT })
     this.cards = PropArena.over(cards.meshes, sites.length, 'v2-castle-card', { budget: cards.claim('castles', sites.length) })
     this.cardIds = sites.map(() => {
       const id = this.cards.addInstance(0)
@@ -261,7 +262,7 @@ export class Castles {
     this.stats = { built: 0, live: 0, full: 0, low: 0, cards: 0 }
   }
 
-  /** Photograph seed CASTLE_CARD.seed's exterior and court from its gate's side into the far card, once its textures are in. */
+  /** Photograph seed CASTLE_CARD.seed's exterior and court from its gate's corner into the far card, once its textures are in. */
   async bakeCard(renderer) {
     if (this._baking) return
     this._baking = true
@@ -269,8 +270,10 @@ export class Castles {
     const lay = castleLayout(CASTLE_CARD.seed)
     if (!lay.stats.ok) throw new Error(`Castles: card seed ${CASTLE_CARD.seed} has no good layout`)
     const ext = castleExtents(lay), shell = toGeometry(exteriorGeometry(lay)), court = toGeometry(courtGeometry(lay))
+    // The corner between the gate's side (+Z) and +X, brought round to the camera.
+    for (const g of [shell, court]) g.rotateY(-Math.PI / 4)
     shell.computeBoundingBox()
-    const half = Math.max(ext.hx, ext.hz) + 1.5, F = { half, bottom: CASTLE_CARD.bottom, top: shell.boundingBox.max.y + 0.5, size: Math.max(ext.hx, ext.hz) }
+    const half = Math.max(-shell.boundingBox.min.x, shell.boundingBox.max.x) + 0.5, F = { half, bottom: CASTLE_CARD.bottom, top: shell.boundingBox.max.y + 0.5, size: Math.max(ext.hx, ext.hz) }
     const scene = new THREE.Scene()
     // No `light` on these meshes, so its glow must be nothing.
     const material = tiled(this.tiles, { value: new THREE.Color(0, 0, 0) })
@@ -304,6 +307,7 @@ export class Castles {
     flipY(px, TEX_SIZE)
     dilate(px, TEX_SIZE)
     this.litterCards.setPixels(this.cardPicture, px)
+    this.litterCards.box[this.cardPicture].z = F.half / (F.top - F.bottom)
     this.cardFrame = F
     this._placeCards()
   }
@@ -316,7 +320,7 @@ export class Castles {
     this.sites.forEach((s, i) => {
       const c = this.live.get(s.id), f = Math.max(s.hx, s.hz) / F.size, hide = c !== undefined && c.shown
       p.set(s.x, s.y + F.bottom * f, s.z)
-      sc.set(2 * F.half * f, (F.top - F.bottom) * f, 2 * F.half * f)
+      sc.setScalar((F.top - F.bottom) * f)
       this.cards.setMatrixAt(this.cardIds[i], m.compose(p, q, sc))
       this.cards.setVisibleAt(this.cardIds[i], !hide)
       if (!hide) n++
