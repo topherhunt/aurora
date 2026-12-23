@@ -12,11 +12,11 @@
 
 import * as THREE from 'three'
 import {
-  CARD_ROLL, CARD_TURN, DRAFT, KEEL_CLEAR, LENGTH, ROWBOATS_PER_M, RUNGS, SHORE_M, Rowboats, hullYaw, rowboatCull, rowboatsBankFrom,
+  DRAFT, KEEL_CLEAR, LENGTH, ROWBOATS_PER_M, RUNGS, SHORE_M, Rowboats, hullYaw, rowboatCull, rowboatsBankFrom,
 } from '../src/v2/render/rowboats.js'
 import { PROP_STEPS, propReach } from '../src/v2/render/gen-props.js'
-import { LOD_DEG, LOD_HYSTERESIS, critterCardExtents, distAt } from '../src/v2/render/critters.js'
-import { LitterCards } from '../src/v2/render/litter-cards.js'
+import { LOD_DEG, LOD_HYSTERESIS, distAt } from '../src/v2/render/critters.js'
+import { LitterCards, TOP_VIEW_DEG } from '../src/v2/render/litter-cards.js'
 import { GEN_PROPS_DIR, readShippedAsset } from './lib/gen-prop-node.mjs'
 import path from 'node:path'
 
@@ -88,11 +88,23 @@ const eachBoat = (r, fn) => {
   }
   check(kz > kx * 2, 'the keel itself is at least twice as long along Z as it is across X', `keel band ${(2 * kx).toFixed(2)} across, ${(2 * kz).toFixed(2)} along`)
   check(bank.tiers.length === 1 && RUNGS === 2, 'one mesh tier, the pick, and the shared card past it: one rung each', `${bank.tiers.length} mesh tiers, ${RUNGS} rungs`)
-  // One axial quad along the keel, centred on the bake's middle so the upright card stands where the hull does, turned a quarter and rolled half way toward the eye.
-  const c = bank.card
-  const ext = critterCardExtents(bank.cardBounds)
-  check(c.kind === 'axial' && c.roll === CARD_ROLL && CARD_ROLL === 0.5 && c.turn === CARD_TURN && CARD_TURN === 0.25 && 2 * c.hw >= b.long - 1e-3 && 2 * c.hh >= b.height - 1e-3 && Math.abs(c.cy - (ext.y0 + ext.y1) / 2) < 1e-6,
-    'the card is one axial picture the boat\'s length and height, centred on its bake, turned a quarter and rolled half way', `${c.kind}, roll ${c.roll}, turn ${c.turn}, ${(2 * c.hw).toFixed(2)} x ${(2 * c.hh).toFixed(2)} at y ${c.cy.toFixed(2)}`)
+  // Four pictures, each covering the boat (tiller included) as seen from its side: across for the side, end-on for the end, the diagonal for the quarter, the plan for the top.
+  const [side, quarter, end, top] = bank.views
+  const reach = [0, 0, 0]
+  for (let i = 0; i < pos.length; i += 3) {
+    reach[0] = Math.max(reach[0], Math.abs(pos[i + 2]))
+    reach[1] = Math.max(reach[1], Math.abs(pos[i] * Math.SQRT1_2 - pos[i + 2] * bank.hull.bow * Math.SQRT1_2))
+    reach[2] = Math.max(reach[2], Math.abs(pos[i]))
+  }
+  const covers = (have, need) => have >= need && have < need * 1.2
+  check(bank.views.length === 4 && covers(side.hw, reach[0]) && covers(quarter.hw, reach[1]) && covers(end.hw, reach[2]) && covers(top.hw, reach[2]) && covers(top.hh, reach[0]),
+    'the card has a side, a quarter, an end and a top picture, each as wide as the boat is from there', bank.views.map((v) => `${(2 * v.hw).toFixed(2)} x ${(2 * v.hh).toFixed(2)}`).join(', '))
+  const box = bank.tiers[0].geometries[0].boundingBox
+  check([side, quarter, end].every((v) => v.cy - v.hh <= box.min.y && v.cy + v.hh >= box.max.y) && top.cy === bank.hull.gunwaleY && top.cy > bank.hull.waterline,
+    'the upright pictures stand from keel to figurehead, and the top one lies at the gunwale, clear of the water', `top at ${top.cy.toFixed(3)}, waterline ${bank.hull.waterline.toFixed(3)}`)
+  // The bow is brought round to the end picture's camera (+Z), and lies on one side of the picture in the side and the quarter.
+  const bowAt = bank.views.map((v) => new THREE.Vector3(0, 0, bank.hull.bow).transformDirection(v.turn))
+  check(bowAt[2].z > 0.99 && bowAt[0].x * bowAt[1].x > 0 && bowAt[1].z > 0.7, 'the end picture is of the bow, and the bow keeps its side of the picture from the side to the quarter', bowAt.slice(0, 3).map((b) => `${b.x.toFixed(2)},${b.z.toFixed(2)}`).join(' '))
   check(Math.abs(propReach(1, 1) - distAt(1, LOD_DEG) * PROP_STEPS[1]) < 1e-9 && rowboatCull(1) === propReach(1, PROP_STEPS.length - 1),
     'the mesh holds to the props\' second rung and the card to their card reach',
     `per metre of length: mesh to ${propReach(1, 1).toFixed(1)} m, culled at ${rowboatCull(1).toFixed(1)} m; a ${LENGTH[1]} m boat is gone past ${rowboatCull(LENGTH[1]).toFixed(0)} m`)
@@ -226,8 +238,9 @@ const eachBoat = (r, fn) => {
     carded++
     if (a.batch.layer[id] !== a.cardPicture) wrongPicture++
   })
-  check(carded > 0 && wrongPicture === 0 && cards.stats.used >= carded && cards.stats.pictures === 1 && cards.mode[a.cardPicture].y === CARD_ROLL && cards.mode[a.cardPicture].z === CARD_TURN,
-    'a far boat is an instance of the shared card quad, its picture axial, rolled CARD_ROLL and turned CARD_TURN', `${carded} carded boats, ${cards.stats.used} card instances, ${wrongPicture} on another picture`)
+  const m0 = cards.mode[a.cardPicture]
+  check(carded > 0 && wrongPicture === 0 && cards.stats.used >= carded && cards.stats.pictures === 4 && m0.x === 6 && Math.abs(m0.y - Math.sin((TOP_VIEW_DEG * Math.PI) / 180)) < 1e-9,
+    'a far boat is one instance of the shared card quad, on the first of its four pictures, turned to the top view past TOP_VIEW_DEG', `${carded} carded boats, ${cards.stats.used} card instances, ${wrongPicture} on another picture`)
 
   const before = keyOf(a)
   a.update(9000, 1.6, 9000)

@@ -1,6 +1,6 @@
 # 57 -- Archery
 
-**Status: requirements agreed, nothing built.** The checklist at the end tracks what works. "Required" sections are Topher's words, condensed; "Defaults" are choices made to fill gaps, stated to Topher and not objected to, and free to tune.
+**Status: built, checked by script and with two desktop clients; not yet tried in a headset.** The checklist at the end tracks what works. "Required" sections are Topher's words, condensed; "Defaults" are choices made to fill gaps, stated to Topher and not objected to, and free to tune.
 
 ## Required: the bow, the quiver and the draw
 
@@ -40,7 +40,7 @@ Holding the bow, aiming, drawing, the arrow's flight, its landing and every effe
 
 Up to four extra draws per eye while a bow is out: bows, quivers, strings, and one pool for every arrow, whether in a quiver, in a hand, flying or stuck. Each is one InstancedMesh **shared by every player**, so two players with bows drawn cost the same draws as one. A pool holding nothing is hidden, so with no bow or arrow about the cost is zero.
 
-Her bow, nocked arrow and string are held things and draw in `heldLayer` with her hands (AGENTS.md "Held things"). That layer moves to an overlay pass while the menu is open, and one InstancedMesh cannot be in two passes, so sharing one pool between her own bow and a peer's needs settling in stage 1.
+Her bow, nocked arrow and string are held things and draw in `heldLayer` with her hands (AGENTS.md "Held things"). That layer moves to an overlay pass while the menu is open, and one InstancedMesh cannot be in two passes, so while the menu is open what is in her hands goes to a second small set of meshes in the overlay (`archery-pools.js` `overMesh`), hidden the rest of the time.
 
 ## Required: getting a bow
 
@@ -69,11 +69,14 @@ A shot is one relayed event: id, room, start, velocity, power and time. Every cl
 
 **Known exception, approved by Topher.** People at home in the towns' houses and the cave spiders each run on every client separately (`_notes/creature-sync.md`), so two players can already see them in different places. Arrows and hits on them are synced now; syncing how they move is a separate job.
 
-## What exists to build on, and what doesn't
+## Where it lives
 
-- **Reused:** held-item grips and pools (`hands.js`, `items.js` `HOLDS`), the relay's flare events (`flaregun.js`, `render/flares.js`, `server/src/main.js`) as the pattern for a shot, floating and rolling for dropped things (`hands.js`), the red flash and scars (`singe.js`), the hive's knock-down (`christmas.js` `_knock`), and the townsfolk's screams and flight (`townsfolk.js` `_flee`).
-- **Missing:** nothing can harm a person today, not even the sword. Townsfolk have no charge, weapon draw, fall or lie clip; the nearest is `strike`, a smith's and woodcutter's work swing.
-- **Unverified:** how precisely an arrow's path can be tested against house walls, trunks, boulders and castle stone. `WalkSurface` answers in vertical columns (`columnAt`) and circles (`obstacleAt`), which may be too coarse for a thin arrow. This is the first thing to settle in stage 2.
+- `src/v2/archery.js`: the bow as a held thing, the quiver, the draw, the flights and what surface an arrow struck. `src/v2/render/archery-pools.js` draws all of it.
+- `src/v2/arrow-targets.js`: which creatures and people an arrow meets, whose client acts on the hurt, and the frame a stuck arrow rides. Not targets: the ambush dreaper, the townsfolk's own striders, the leafkin with their villagers and hobs, and the tiny critters.
+- `src/v2/render/brawls.js`: people hurt, fighting and yielding, over the towns, roads, houses and castles. Outdoors a fighter feels their way round what is in the way; in a house they take the residents' walking grid (`navRoute`), stair included; in a castle they walk home the way they came. Someone riding only flinches and screams. A guard who sees a villager shot does not join in, only one who sees another guard shot.
+- The clips (`arm-clips.js`: `threaten`, `charge`, `fall`, `fallen`, `rise`) are also in the far bodies' files, so changing one means a re-bake (§56).
+- The voices: `node tools/voice/brawl.mjs`. The models: `tools/props/gen/items.json`.
+- Checks: `scripts/check-archery.mjs`, `scripts/check-brawls.mjs`.
 
 ## Budget
 
@@ -82,25 +85,29 @@ Up to **$3** of paid generation is authorized for this feature: images, meshes, 
 ## Checklist
 
 1. **Bow, draw and flight**
-   - [ ] Spawn Bow button in the debug panel
-   - [ ] bow, quiver and arrow models
-   - [ ] quiver on the opposite hip, in either hand
-   - [ ] take, nock, draw, string, ticks, release kicks
-   - [ ] power by draw; flight
-   - [ ] pools shared by every player
-   - [ ] desktop control
-   - [ ] synced hold, nock, draw and flight
+   - [x] Spawn Bow button in the debug panel
+   - [x] bow, quiver and arrow models
+   - [x] quiver on the opposite hip, in either hand
+   - [x] take, nock, draw, string, ticks, release kicks
+   - [x] power by draw; flight
+   - [x] pools shared by every player
+   - [x] desktop control
+   - [x] synced hold, nock, draw and flight
 2. **Surfaces**
-   - [ ] ground, wood, stone, water, each with its sound and motion
-   - [ ] beehives
-   - [ ] sticking to another player
-   - [ ] landings synced, late joiners included
+   - [x] ground, wood, stone, water, each with its sound and motion
+   - [x] beehives
+   - [x] sticking to another player
+   - [x] landings synced, late joiners included
 3. **Creatures**
-   - [ ] damage scaled by draw, red flash, arrow stays in the body
-   - [ ] Lithians as stone
+   - [x] damage scaled by draw, red flash, arrow stays in the body
+   - [x] Lithians as stone
 4. **People**
-   - [ ] others scream and run
-   - [ ] guards draw, yell, charge and strike
-   - [ ] fall, lie, "I yield" and "Mercy", never killed
-   - [ ] all of it synced
-5. **Later:** the quest that earns the bow
+   - [x] others scream and run
+   - [x] guards draw, yell, charge and strike
+   - [x] fall, lie, "I yield" and "Mercy", never killed
+   - [x] all of it synced
+5. **To judge in the headset**
+   - [ ] the draw's feel, the ticks and the release kicks
+   - [ ] the sounds and voices by ear (`npc-mercy-man` is quieter than the rest)
+   - [ ] frame rate with bows out and a fight on, on a Quest 2
+6. **Later:** the quest that earns the bow

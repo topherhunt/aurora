@@ -142,6 +142,8 @@ export const SOUNDS = {
   brook: 'sounds/water-babbling-brook-1.mp3',
   lakeBed: 'sounds/water-lapping-quiet-1.mp3',
   wave: 'sounds/water-lapping-wave-1.mp3',
+  creak1: 'sounds/wood-creak-1.mp3',
+  creak2: 'sounds/wood-creak-2.mp3',
   leaves: 'sounds/wind-leaves-rustling-1.mp3',
   wind: 'sounds/wind-blowing-1.mp3',
   rain: 'sounds/weather-rain-1.mp3',
@@ -204,6 +206,7 @@ const RAPTORS = ['crow', 'eagle', 'hawk']
 const SONGBIRDS = ['songbird1', 'songbird2', 'songbird3', 'songbird4', 'songbird5', 'songbird6']
 const ROCKSLIDES = ['rockslide1', 'rockslide2']
 const CAMPFIRES = ['campfire1', 'campfire2', 'campfire3', 'campfire4']
+const CREAKS = ['creak1', 'creak2']
 const CAVE_TAKES = ['cave1', 'cave2', 'cave3']
 // What still sounds underground (Ambience._underground); everything else is the overworld's.
 const CAVE_LOOPS = new Set(['underwater', 'cave', 'caveRiver', 'cavePool', 'blaze'])
@@ -349,13 +352,16 @@ export const RULES = {
   // Lake: a wave every so often from the shore while one is within `reach` of her, on land or wading, and her head within `height` of the water; open water with no shore in reach is silent, since waves lap on a shore. Full volume up to `near` metres off the shore or above the surface, fading to nothing at the reach or the height, and the shot is given `air` times its metres as the engine's far treatment, so a distant shore is dull and washed rather than quiet at her ear. The lapping bed's low-pass follows the same distance.
   wave: { interval: [2, 5], gain: [0.3, 0.8], reach: 20, near: 3, height: 20, air: 6 },
   lakeBed: { level: 0.5, gain: [0.6, 1.0] },
+  // The nearest boat, within `reach` metres of her head: full up to `near`, falling as near/distance past it. Its timbers creak, `wait` seconds from the end of one creak to the next; `boost` lifts each clip, both recorded very quiet, to just under the softest wave's loudness. The lapping bed loops slowed to `rate` against its hull, by as much as the shore's own is faded.
+  creak: { reach: 10, near: 3, wait: [1, 6], gain: [0.7, 1.0], boost: { creak1: 2.7, creak2: 5 } },
+  hullLap: { reach: 10, near: 3, level: 0.5, rate: [0.8, 0.9], gain: [0.6, 1.0] },
   // Brook: a loop from the river while her head is within `reach` metres of its shore, horizontally and up, full volume up to `near` and falling to `far` of it at the reach.
   brook: { reach: 10, near: 2, far: 0.2, level: 0.9, gain: [0.7, 1.0] },
   // Leaves: the wood's canopy, heard from the ground; it thins to nothing across the `aloft` band of metres her head is above the ground.
   leaves: { on: 0.5, off: 0.4, full: 0.8, level: 0.7, gain: [0.6, 1.0], aloft: [12, 20] },
   // Wind: a quiet loop that rises across the `snow` band of metres about the snowline, or the `height` band of metres her head is above the ground, whichever is stronger; the weather's cover raises the floor of that by `cover` at full overcast (§10).
   wind: { snow: [-30, 30], height: [10, 30], on: 0.05, off: 0.02, level: 0.35, gain: [0.5, 1.0], cover: 0.6 },
-  // Rain: a loop at `level` times the share of the fall that is rain, precip times how far she is under the snow line's `sleet` band (the precip draw's band, check-ambience pins them equal); snow is silent, so on a summit the loop is off (§10). The patter is the drops on the ground and the leaves, so it thins to nothing across the `aloft` band of metres her head is above the ground and is off above it.
+  // Rain: a loop at `level` times the share of the fall that is rain, precip times how far she is under the snow line's `sleet` band (the precip draw's band, check-ambience pins them equal); snow is silent, so on a summit the loop is off (§10). The patter is the drops on the ground, the leaves and the water, so it thins to nothing across the `aloft` band of metres her head is above the ground or the lake's surface and is off above it.
   rain: { on: 0.02, off: 0.01, level: 0.35, sleet: [-60, 60], aloft: [2, 20], gain: [0.7, 1.0] },
   underwater: { level: 0.5, gain: [0.8, 1.0] },
   // Underground, dry: the cave bed loops on the near bus (the house walls are not the rock), and every `swap` seconds one pass of it is one of CAVE_TAKES instead. The clips are mastered ~18 dB hotter than the brook, which is why the level is low.
@@ -401,8 +407,9 @@ export class Ambience {
    * @param hearth    the flame of the hearth in the house she is in, `{ x, y, z }` or null, heard as a campfire.
    * @param torches   the room's torches, if any: `{ at: [{ x, y, z }], lit }`, each flame's position and lit() how lit they all are now, 0..1 (RULES.torch).
    * @param drums     drums(head): the labyrinth drums heard at her head, `{ x, y, z, near }` (RULES.drums), or null.
+   * @param boat      boat(head, reach): the nearest boat within `reach` metres of her, `{ x, y, z, aboard }`, `aboard` true when she stands in it, or null.
    */
-  constructor({ engine, sense, rand = Math.random, herds = [], crawlers = [], startlers = [], dragons = null, fish = null, grasshoppers = null, voiced = [], waves = true, fiddlers = [], campfires = [], torches = null, blaze = () => [], hearth = () => null, drums = () => null }) {
+  constructor({ engine, sense, rand = Math.random, herds = [], crawlers = [], startlers = [], dragons = null, fish = null, grasshoppers = null, voiced = [], waves = true, fiddlers = [], campfires = [], torches = null, blaze = () => [], hearth = () => null, drums = () => null, boat = () => null }) {
     if (!engine) throw new Error('Ambience: missing engine')
     for (const v of voiced) {
       if (!v?.layer || typeof v.layer.voices !== 'function') throw new Error('Ambience: a voiced layer needs voices()')
@@ -479,6 +486,7 @@ export class Ambience {
       cavePool: engine.loop('lakeBed', { bus: 'near', directional: true, gain: RULES.cavePool.gain }),
       underwater: engine.loop('underwater', { bus: 'water', gain: RULES.underwater.gain }),
       brook: engine.loop('brook', { directional: true, gain: RULES.brook.gain }),
+      hullLap: engine.loop('lakeBed', { directional: true, rate: RULES.hullLap.rate, gain: RULES.hullLap.gain }),
       lakeBed: engine.loop('lakeBed', { directional: true, muffle: true, gain: RULES.lakeBed.gain }),
       leaves: engine.loop('leaves', { gain: RULES.leaves.gain }),
       wind: engine.loop('wind', { gain: RULES.wind.gain }),
@@ -514,6 +522,9 @@ export class Ambience {
     this.blazeAt = { x: 0, y: 0, z: 0 }
     this.drums = drums
     this.loops.drums = engine.loop('drums', { directional: true, muffle: true, exact: RULES.drums.span, rate: [1, 1], drift: 0, gain: RULES.drums.gain })
+    this.boat = boat
+    // Seconds till the next creak may start; it runs down away from boats too.
+    this.creakLeft = 0
     this.leavesOn = false
     this.hushed = false
     this.windOn = false
@@ -616,7 +627,7 @@ export class Ambience {
    * @param speed     rig speed in m/s
    * @param afoot     she is walking, not flying, swimming or in a travel arc
    * @param swimming  she is swimming: strokes, not footsteps
-   * @param sliding   0..1 of full pace she is slipping down a slope at (Player.sliding)
+   * @param sliding   0..1, how loud she scrabbles down a slope (Player.sliding over LOCOMOTION.slideSpeed, at most 1)
    * @param now       the room's world clock in seconds (clock.js), which the dragons' roars are scored against
    * @param indoors   she is inside a house: the fiddles are silent
    * @param hushed    the birds, crickets and rustling leaves are silent (a chanterelle, design/33-vitals.md §Eating)
@@ -662,6 +673,7 @@ export class Ambience {
     this._blaze(head)
     this._torches(head)
     this._drums(head, indoors)
+    this._boat(dt, head, s, submerged)
     this._crawl(head)
     this._fish(head)
     this._strokes(dt, speed, swimming, submerged)
@@ -1163,6 +1175,21 @@ export class Ambience {
     }
   }
 
+  /** The nearest boat's creaks and the water against its hull, by RULES.creak and RULES.hullLap. */
+  _boat(dt, head, s, submerged) {
+    const C = RULES.creak, H = RULES.hullLap
+    this.creakLeft = Math.max(0, this.creakLeft - dt)
+    const b = this.boat(head, Math.max(C.reach, H.reach))
+    const d = b === null ? Infinity : Math.hypot(b.x - head.x, b.y - head.y, b.z - head.z)
+    const lap = d < H.reach ? 1 - this.lakeEar(head, s).fade : 0
+    this._loop('hullLap', lap > 0, H.level * lap * (H.near / Math.max(H.near, d)), b)
+    if (submerged || !(d < C.reach) || this.creakLeft > 0) return
+    const name = this.pick(CREAKS), rate = this.rate()
+    // Unplaced while she is aboard: a placed shot stays where it began, and the boat would sail out from under it.
+    this.fire(name, { rate, gain: C.boost[name] * this.between(...C.gain) * (C.near / Math.max(C.near, d)), at: b.aboard ? null : { x: b.x, y: b.y, z: b.z } })
+    this.creakLeft = this.engine.duration(name) / rate + this.between(...C.wait)
+  }
+
   _loops(head, s, cover, precip) {
     const L = RULES.lakeBed
     const ear = this.lakeEar(head, s)
@@ -1187,7 +1214,9 @@ export class Ambience {
     this._loop('wind', this.windOn, D.level * wind)
 
     const R = RULES.rain
-    const rain = precip * (1 - smoothstep(R.sleet[0], R.sleet[1], s.aboveSnow)) * (1 - smoothstep(R.aloft[0], R.aloft[1], head.y - s.groundH))
+    // What the drops land on: out over a lake (lakeShore negative) its surface, not the bed.
+    const under = s.lakeShore < 0 ? Math.max(s.groundH, s.lakeLevel) : s.groundH
+    const rain = precip * (1 - smoothstep(R.sleet[0], R.sleet[1], s.aboveSnow)) * (1 - smoothstep(R.aloft[0], R.aloft[1], head.y - under))
     if (this.rainOn ? rain < R.off : rain > R.on) this.rainOn = !this.rainOn
     this._loop('rain', this.rainOn, R.level * rain)
   }

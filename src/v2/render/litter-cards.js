@@ -9,7 +9,7 @@ import { PropMeshes } from './prop-arena.js'
 // ---------------------------------------------------------------------------
 // THE LITTER CARDS. Every far card of the ground litter (stumps, logs, skeletons, skulls, mushrooms) is one instance of ONE unit quad in ONE InstancedMesh, so the whole band is a single draw call however many kinds there are. A layer's instance carries its picture index in `aLayerShift` (PropArena `cards`); the quad's extents come from a uniform row per picture and its picture from a layer of one 128 px array.
 //
-// A picture is SPUN (the quad turns about the instance's Y to face her, billboardVertex), CANOPY (spun, and lit as a tree card is: material.js facingNormal at the trees' cardFacing and the trees' albedo-weighted night lift, so a clump matches the single cards around it; every other picture is facingNormal at 1, CARD_NORMAL), AXIAL (the piece lies along its own Z and its card stands along it: turned about Y from the piece's X toward her by its picture's turn share, then rolled about its axis from upright toward her by its roll share; a log takes no turn and the whole roll, a boat half the roll and a quarter of the turn, so a boat seen from above leans toward her and never lies flat on the water, and one seen end-on shows some of its side; a felled tree is an axial CANOPY), FIXED (the quad stays in the XY plane the instance matrix put it in: a face on a wall) or HEADING (the side view along the instance's +X, turned toward her only as far as keeps it within 45 degrees of face-on: critters.js HEADING_CARD_VERTEX, the wildlife cards' rule).
+// A picture is SPUN (the quad turns about the instance's Y to face her, billboardVertex), CANOPY (spun, and lit as a tree card is: material.js facingNormal at the trees' cardFacing and the trees' albedo-weighted night lift, so a clump matches the single cards around it; every other picture is facingNormal at 1, CARD_NORMAL), AXIAL (the piece lies along its own Z and its card stands along it: turned about Y from the piece's X toward her by its picture's turn share, then rolled about its axis from upright toward her by its roll share; a log takes no turn and the whole roll; a felled tree is an axial CANOPY), FIXED (the quad stays in the XY plane the instance matrix put it in: a face on a wall) or HEADING (the side view along the instance's +X, turned toward her only as far as keeps it within 45 degrees of face-on: critters.js HEADING_CARD_VERTEX, the wildlife cards' rule) or VIEWS (a long thing lying along its Z, a boat, with four pictures in consecutive slots: its side, its quarter, its end and its top, addViews; the card wears whichever is nearest to how she sees it).
 //
 // Pictures are stored top row first (the prop atlas's order); critter bakes arrive bottom row first and `setCritterPixels` flips them.
 // ---------------------------------------------------------------------------
@@ -22,6 +22,10 @@ const FIXED = 2
 const CANOPY = 3
 const HEADING = 4
 const AXIAL_CANOPY = 5
+const VIEWS = 6
+
+// How far above a VIEWS card her eye must be, in degrees, for it to lie flat and wear the top picture.
+export const TOP_VIEW_DEG = 25
 
 // Seconds a card walks on from its last write (PropArena.setDriftAt) before it holds, unless its picture asks another reach (addPicture `drift`): a layer writes a moving card more often than its reach.
 export const CARD_DRIFT_S = 0.25
@@ -40,7 +44,7 @@ const VERTEX_COMMON = /* glsl */ `
   flat varying float vCardCanopy;
   ${HEAD_EYE_DECL}`
 
-// uCardBox is (cx, cy, halfWidth, halfHeight) in the instance's frame; uCardMode is (kind, tilt or roll share, turn share, drift reach in seconds), one vec4 row so the table costs one uniform register per picture. Spun and fixed: the picture stands in the XY plane centred at (cx, cy). Axial: the picture runs along -Z through (cx, cy, 0), turned about Y and rolled about its own length toward the eye by the two shares. A turn share under 1 flips sides as she crosses the keel's line end-on: both oblique views are equally right there.
+// uCardBox is (cx, cy, halfWidth, halfHeight) in the instance's frame; uCardMode is (kind, tilt or roll share, turn share, drift reach in seconds), one vec4 row so the table costs one uniform register per picture. Spun and fixed: the picture stands in the XY plane centred at (cx, cy). Axial: the picture runs along -Z through (cx, cy, 0), turned about Y and rolled about its own length toward the eye by the two shares. A turn share under 1 flips sides as she crosses the keel's line end-on: both oblique views are equally right there. Views: the slot is the side's, the quarter, end and top following it, and the tilt column is the sine of TOP_VIEW_DEG. An upright picture is mirrored for an eye on the -X side, which keeps the bow where it lies; the end's stands in for both ends.
 const VERTEX_BODY = /* glsl */ `
   {
     float cardId = floor( aLayerShift + 0.5 );
@@ -68,6 +72,21 @@ const VERTEX_BODY = /* glsl */ `
       float cl = -2.0 * position.x * cb.z;
       float cv = 2.0 * position.y * cb.w;
       transformed = vec3( cb.x + cp.x * cu.x * cv - cp.y * cl, cb.y + cu.y * cv, cp.y * cu.x * cv + cp.x * cl );
+    } else if ( ck > 5.5 ) {
+      mat4 vim = modelMatrix * instanceMatrix;
+      vec3 ve = ( ${HEAD_EYE_GLSL} - vim[ 3 ].xyz ) * mat3( vim ) / dot( vim[ 0 ].xyz, vim[ 0 ].xyz ) - vec3( 0.0, cb.y, 0.0 );
+      if ( ve.y > cm.y * length( ve ) ) {
+        vCardLayer = cardId + 3.0;
+        cb = uCardBox[ ci + 3 ];
+        transformed = vec3( 2.0 * position.x * cb.z, cb.y, -2.0 * position.y * cb.w );
+      } else {
+        float vk = length( ve.xz ) > 1e-4 ? floor( atan( abs( ve.z ), abs( ve.x ) ) / 0.78539816 + 0.5 ) : 0.0;
+        vec2 vn = length( ve.xz ) > 1e-4 ? normalize( ve.xz ) : vec2( 1.0, 0.0 );
+        vCardLayer = cardId + vk;
+        cb = uCardBox[ ci + int( vk ) ];
+        if ( ve.x < 0.0 ) vCardUv.x = 1.0 - vCardUv.x;
+        transformed = vec3( vn.y * 2.0 * position.x * cb.z, cb.y + 2.0 * position.y * cb.w, -vn.x * 2.0 * position.x * cb.z );
+      }
     } else {
       transformed = vec3( cb.x + 2.0 * position.x * cb.z, cb.y + 2.0 * position.y * cb.w, 0.0 );
       ${billboardVertex(false, 'vCardUv', 'cm.y')}
@@ -100,6 +119,34 @@ export function cardPicture(kind, bounds, core = { x: 0, y: 0 }) {
   }
   const ext = critterCardExtents(spunBounds(bounds))
   return { kind, cx: 0, cy: (ext.y0 + ext.y1) / 2, hw: ext.hx, hh: (ext.y1 - ext.y0) / 2 }
+}
+
+/**
+ * The four pictures of a long thing standing on y = 0 along its own Z, for `addViews` and `bakeViews`: side, quarter, end, top.
+ * Each is `{ turn, bounds, cx, cy, hw, hh }`, `turn` the matrix that brings the side to be photographed round to +Z.
+ * `front` is the sign of z its front lies on, and `topY` the height its top picture lies at.
+ */
+export function viewPictures(geometry, { front, topY }) {
+  const pos = geometry.attributes.position
+  const p = new THREE.Vector3()
+  const end = front > 0 ? 0 : Math.PI
+  const upright = [Math.PI / 2, front > 0 ? Math.PI / 4 : (3 * Math.PI) / 4, end].map((a) => new THREE.Matrix4().makeRotationY(-a))
+  return [...upright, new THREE.Matrix4().makeRotationX(Math.PI / 2)].map((turn, k) => {
+    const top = k === 3
+    let halfX = 0, low = Infinity, high = -Infinity
+    for (let i = 0; i < pos.count; i++) {
+      p.fromBufferAttribute(pos, i).applyMatrix4(turn)
+      halfX = Math.max(halfX, Math.abs(p.x))
+      low = Math.min(low, p.y)
+      high = Math.max(high, p.y)
+    }
+    // The top's picture is centred on the origin, where its quad is; an upright one stands on its own foot.
+    if (top) low = -(high = Math.max(high, -low))
+    turn.premultiply(new THREE.Matrix4().makeTranslation(0, -low, 0))
+    const bounds = { halfX, halfZ: halfX, height: high - low }
+    const box = cardPicture('fixed', bounds)
+    return { ...box, turn, bounds, cy: top ? topY : box.cy + low }
+  })
 }
 
 export class LitterCards {
@@ -184,6 +231,23 @@ export class LitterCards {
     if (creature) this.creatures[i >> 5] |= 1 << (i & 31)
     this.mode[i].set(kind === 'axial' ? (canopy ? AXIAL_CANOPY : AXIAL) : kind === 'fixed' ? FIXED : kind === 'heading' ? HEADING : canopy ? CANOPY : SPUN, kind === 'axial' ? roll : tilt, turn, drift)
     return i
+  }
+
+  /** Four consecutive picture slots from `viewPictures`' answer; returns the first, the value a layer writes with `setLayerShiftAt`. */
+  addViews(views) {
+    if (views.length !== 4) throw new Error(`LitterCards: a thing with views has 4 pictures, got ${views.length}`)
+    const slots = views.map(({ cx, cy, hw, hh }) => this.addPicture({ kind: 'fixed', cx, cy, hw, hh }))
+    this.mode[slots[0]].set(VIEWS, Math.sin((TOP_VIEW_DEG * Math.PI) / 180), 0, CARD_DRIFT_S)
+    return slots[0]
+  }
+
+  /** Photograph `geometry` (wearing `map`) into the four slots from `first`. */
+  bakeViews(renderer, first, geometry, map, views) {
+    views.forEach(({ turn, bounds }, k) => {
+      const turned = geometry.clone().applyMatrix4(turn)
+      this.bake(renderer, first + k, turned, map, bounds, 'fixed')
+      turned.dispose()
+    })
   }
 
   /** Picture `i`'s texels, top row first, for a bake to write in place; call `upload` after. */

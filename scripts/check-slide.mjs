@@ -66,7 +66,9 @@ console.log('\nthe slope')
   run(q, 3)
   check(q.rig.position.x > 6 && q.rig.position.z === 0, `landing on one of ${L.slideDeg + 2}, she slides straight down it`, `${(q.rig.position.x - 5).toFixed(2)} m along`)
 }
-for (const deg of [35, 50, 75]) for (const hz of [36, 72]) {
+const pace = (deg) => L.slideSpeed * (1 + (deg - L.slideDeg) / L.slideStepDeg)
+check(L.slideDeg === 30 && pace(60) === 2 * pace(30), 'she slides from 30 degrees, twice as fast at 60')
+for (const deg of [35, 60, 75]) for (const hz of [36, 72]) {
   const p = stand(hill(deg, 60), 1)
   run(p, 2, STILL, 1 / hz)
   const paces = []
@@ -76,48 +78,60 @@ for (const deg of [35, 50, 75]) for (const hz of [36, 72]) {
     fell = Math.max(fell, run(p, 0.5, STILL, 1 / hz).fell)
     paces.push(Math.hypot(p.rig.position.x - x, p.standY - y) / 0.5)
   }
-  check(paces.every((v) => Math.abs(v - L.slideSpeed) < 0.01) && fell === 0, `down ${deg} degrees at ${hz} fps she keeps one even pace and takes no fall`, paces.map((v) => v.toFixed(3)).join(' '))
+  check(paces.every((v) => Math.abs(v - pace(deg)) < 0.02) && fell === 0, `down ${deg} degrees at ${hz} fps she keeps an even ${pace(deg).toFixed(2)} m/s and takes no fall`, paces.map((v) => v.toFixed(3)).join(' '))
 }
 {
-  const p = stand(hill(40, 5), 1)
+  const p = stand(hill(50, 5), 1)
   run(p, 15)
   const x = p.rig.position.x
   check(run(p, 1).slid === 0 && p.rig.position.x === x && Math.abs(x - 5) < 0.5, 'she comes to rest at its foot', `x = ${x.toFixed(2)} of 5`)
-  const half = stand(hill(40), 5, { scale: 0.5 })
+  const half = stand(hill(50), 5, { scale: 0.5 })
   run(half, 2)
   const at = half.rig.position.x
   run(half, 1)
-  check(Math.abs((half.rig.position.x - at) * Math.hypot(1, tan(40)) - L.slideSpeed / 2) < 0.01, 'at half size, at half the pace')
+  check(Math.abs((half.rig.position.x - at) * Math.hypot(1, tan(50)) - pace(50) / 2) < 0.01, 'at half size, at half the pace')
 }
 
 console.log('walking')
 {
-  const p = stand(hill(40), -1, { yaw: DOWN })
+  const p = stand(hill(50), -1, { yaw: DOWN })
   run(p, 2, FORWARD)
   const x = p.rig.position.x
   check(x > 0.5 && run(p, 1).slid === 72 && p.rig.position.x > x + 0.5, 'walking onto the slope and letting go, she slides on')
-  for (const deg of [35, 45]) {
-    const q = stand(hill(deg), 15, { yaw: UP })
-    run(q, 6, FORWARD)
-    check(q.rig.position.x < 14 && q.rig.position.x > 15 - 6 * L.maxSpeed * 0.7, `she still climbs ${deg} degrees on foot, slower than she walks`, `${((15 - q.rig.position.x) / 6).toFixed(2)} m/s`)
+  const climb = (deg, input = FORWARD) => {
+    const q = stand(hill(deg, 60), 30, { yaw: UP })
+    run(q, 3, input)
+    const x = q.rig.position.x
+    run(q, 3, input)
+    return (x - q.rig.position.x) / 3
   }
+  const under = climb(L.slideDeg - 1)
+  check(Math.abs(under - L.maxSpeed) < 0.02, `up ${L.slideDeg - 1} degrees she walks at her full pace`, `${under.toFixed(2)} m/s`)
+  for (const deg of [32, 45]) {
+    const gain = climb(deg), desk = climb(deg, { ...FORWARD, instant: true }), back = pace(deg) * Math.cos((deg * Math.PI) / 180)
+    check(Math.abs(gain - (L.maxSpeed / 2 - back)) < 0.02 && Math.abs(desk - (L.deskSpeed / 2 - back)) < 0.02, `up ${deg} at half of it, less the slide`, `headset ${gain.toFixed(2)} m/s, desk ${desk.toFixed(2)} m/s`)
+  }
+  const r = stand(hill(50, 60), 10)
+  check(r.uphillShare(-1, 0) === 1, 'before she slides nothing is cut')
+  run(r, 1)
+  check(Math.abs(r.uphillShare(-3, 0) - 0.5) < 1e-9 && r.uphillShare(1, 0) === 1 && r.uphillShare(0, 1) === 1 && r.uphillShare(-1, 1) > 0.5 && r.uphillShare(-1, 1) < 1, 'sliding, a step or teleport straight uphill is halved, one down or across is not', `${r.uphillShare(-1, 1).toFixed(2)} on the diagonal`)
 }
 
 console.log('what holds her')
 {
-  const steps = Array.from({ length: 20 }, (_, i) => [i * 0.25, (i + 1) * 0.25, TOP - 20, TOP + 0.05 - tan(40) * i * 0.25])
-  check(run(stand(hill(40), 2.1, { rocks: stone(steps) }), 2).slid === 0, 'a stair up a steep hill does not slide her')
-  check(run(stand(hill(40), 2, { rocks: stone([[1, 3, TOP - 9, TOP + 0.5]]) }), 2).slid === 0, 'nor a boulder lying on it')
+  const steps = Array.from({ length: 20 }, (_, i) => [i * 0.25, (i + 1) * 0.25, TOP - 20, TOP + 0.05 - tan(50) * i * 0.25])
+  check(run(stand(hill(50), 2.1, { rocks: stone(steps) }), 2).slid === 0, 'a stair up a steep hill does not slide her')
+  check(run(stand(hill(50), 2, { rocks: stone([[1, 3, TOP - 9, TOP + 0.5]]) }), 2).slid === 0, 'nor a boulder lying on it')
   const lip = { heightAt: (x) => (x < 0 ? TOP : TOP - 30) }
   check(run(stand(lip, -0.5), 2).slid === 0, 'nor the level ground at the lip of a cliff')
   const trunk = { trunkAt: (x, z, pad, out) => { if (Math.hypot(x - 6, z) > 0.3 + pad) return null; out.x = 6; out.z = 0; out.r = 0.3 + pad; return out } }
-  const p = stand(hill(40), 4, { trees: trunk })
+  const p = stand(hill(50), 4, { trees: trunk })
   run(p, 6)
   check(run(p, 1).slid === 0 && p.rig.position.x > 5.4 && p.rig.position.x < 5.6, 'a tree in her way stops her against it', `x = ${p.rig.position.x.toFixed(2)}`)
-  const lake = stand(hill(40), 2, { level: TOP - 6 })
+  const lake = stand(hill(50), 2, { level: TOP - 6 })
   run(lake, 15)
   check(!lake.swimming && run(lake, 1).slid === 0 && lake.rig.position.x > 5, 'and deep water stops her at its edge')
-  const held = stand(hill(40), 4)
+  const held = stand(hill(50), 4)
   held.hold(held.standY)
   check(run(held, 1).slid === 0 && held.rig.position.x === 4, 'held on a ladder she stays put')
 }

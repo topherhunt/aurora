@@ -997,6 +997,8 @@ async function mazeKick(s) {
   doorBusy = false
 }
 const drumsAt = { x: 0, y: 0, z: 0, near: 0 }
+// The boat last handed to the ambience.
+const boatHeard = { x: 0, y: 0, z: 0, aboard: false }
 // Her pets in every room but this one (wildlife.js LOST), by petRoom, saved; and this room's name there.
 const petsIn = new Map()
 let petRoom = null
@@ -7910,6 +7912,13 @@ async function buildRoom(room, at) {
         drumsAt.x = s.cx; drumsAt.y = head.y; drumsAt.z = s.cz; drumsAt.near = drumsHere.near
         return drumsAt
       },
+      // The boat creaking and lapped at beside her: her own while aboard, else the nearest.
+      boat: (head, reach) => {
+        const b = boats.ride ?? rowboats.near(head.x, head.z, reach)[0]
+        if (b === undefined) return null
+        boatHeard.x = b.x; boatHeard.y = b.y; boatHeard.z = b.z; boatHeard.aboard = b === boats.ride
+        return boatHeard
+      },
     })
     window.v2ambience = ambience
   })
@@ -8678,7 +8687,7 @@ function updateAmbience(dt, state) {
     afoot: !player.flying && !player.travel && !player.swimming,
     swimming: player.swimming,
     // Player.update is skipped while she rides or lies down, and leaves its last slide standing.
-    sliding: vitalsHold() || (wildStriders && wildStriders.riding) ? 0 : player.sliding,
+    sliding: vitalsHold() || (wildStriders && wildStriders.riding) ? 0 : Math.min(1, player.sliding / LOCOMOTION.slideSpeed),
     cover: state.cover,
     precip: state.precip,
     indoors: !!indoors || cave !== null,
@@ -9555,7 +9564,8 @@ function aimTeleport(origin, dir) {
   const mount = wildStriders && wildStriders.riding ? wildStriders.ridden : null
   const feet = mount ? mount.pose : player.originPosition()
   const k = herScale()
-  const scale = mount ? wildStriders.hopReach : 1
+  // Sliding down a slope, a throw uphill is scaled down the same way.
+  const scale = mount ? wildStriders.hopReach : player.uphillShare(dir.x, dir.z)
   const full = TELEPORT_RANGE * k * scale
   const reach = full * (mount ? teleportAllowance(Math.max(teleportFiredAt, teleportArmedAt), RIDE_GROW_S) * wildStriders.hopAim(dir.x, dir.z) : teleportAllowance(teleportFiredAt))
   const lob = Math.sqrt(scale)

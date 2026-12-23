@@ -10,14 +10,15 @@
 // eviction; a hull that is not stone; a rider not carried; a sample that
 // lands as a step; a drive that never stops; a tiller that steers the wrong way, or that a peer sees at another angle; a river that does not carry the
 // boat, or carries it through the bank; a lake's edge that stops it; and
-// water drawn before the lid, so it fills the hull.
+// water drawn before the lid, or lapping over its top, so it shows in the hull.
 
 import * as THREE from 'three'
 import { LitterCards } from '../src/v2/render/litter-cards.js'
-import { DRAFT, PAD_SHARE, Rowboats, inLoop, loopArea, rowboatsBankFrom, sliceLoops, soleAt } from '../src/v2/render/rowboats.js'
+import { DRAFT, LENGTH, PAD_SHARE, Rowboats, inLoop, loopArea, rowboatsBankFrom, sliceLoops, soleAt } from '../src/v2/render/rowboats.js'
 import { Boats, MAX_LIVE, TILLER_DOWN, TILLER_UP, TILLER_YAW, V_MAX } from '../src/v2/boats.js'
 import { WaterSurfaces } from '../src/v2/render/water-surfaces.js'
 import { Layers } from '../src/v2/layers/layers.js'
+import { lapAt } from '../src/water.js'
 import { GEN_PROPS_DIR, readShippedAsset } from './lib/gen-prop-node.mjs'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
@@ -108,26 +109,17 @@ const firstBoat = (r) => {
   for (let i = 0; i < pos.length; i += 3) if (pos[i + 1] > top) { top = pos[i + 1]; topZ = pos[i + 2] }
   check(Math.sign(topZ - h.cz) === h.bow, 'and it is the end the figurehead rises from')
 
-  // The lid is watertight: every edge of the prism is shared by exactly two triangles.
-  const lid = h.lid
-  const idx = lid.index.array
-  const edges = new Map()
-  for (let t = 0; t < idx.length; t += 3) {
-    for (let e = 0; e < 3; e++) {
-      const a = idx[t + e]
-      const b = idx[t + ((e + 1) % 3)]
-      const k = a < b ? `${a}-${b}` : `${b}-${a}`
-      edges.set(k, (edges.get(k) || 0) + 1)
-    }
-  }
-  let open = 0
-  for (const n of edges.values()) if (n !== 2) open++
-  check(open === 0, 'the lid is a closed prism', `${idx.length / 3} triangles, ${edges.size} edges, ${open} open`)
-  const lp = lid.attributes.position.array
-  let lo = Infinity
-  let hi = -Infinity
-  for (let i = 1; i < lp.length; i += 3) { lo = Math.min(lo, lp[i]); hi = Math.max(hi, lp[i]) }
-  check(lo < h.waterline && hi > h.waterline && hi < h.gunwaleY, 'the lid straddles the waterline under the gunwale', `${lo.toFixed(3)}..${hi.toFixed(3)}`)
+  // The lid is one flat sheet that fills the inner skin at its height, with no gap for the water and no side to come out through the planks.
+  const lp = h.lid.attributes.position.array
+  const idx = h.lid.index.array
+  const hi = lp[1]
+  let flat = true
+  for (let i = 1; i < lp.length; i += 3) if (lp[i] !== hi) flat = false
+  let filled = 0
+  for (let t = 0; t < idx.length; t += 3) filled += Math.abs(loopArea([0, 1, 2].map((k) => [lp[idx[t + k] * 3], lp[idx[t + k] * 3 + 2]])))
+  const skins = sliceLoops(geo, hi).filter((l) => inLoop(l, h.cx, h.cz)).map((l) => Math.abs(loopArea(l))).sort((p, q) => q - p)
+  check(flat && skins.length >= 2 && Math.abs(filled - skins[1]) < 1e-3, 'the lid is a flat sheet that fills the inner skin', `${idx.length / 3} triangles, area ${filled.toFixed(4)} of ${skins[1]?.toFixed(4)}`)
+  check(hi > h.waterline && hi < h.gunwaleY, 'over the waterline and under the gunwale', hi.toFixed(3))
   // Its plan reaches past the bilge's flat to where the floor climbs clear of its top.
   let lidZ0 = Infinity
   let lidZ1 = -Infinity
@@ -417,6 +409,29 @@ const firstBoat = (r) => {
   check(heaveMax > 0.005 && heaveMax <= 0.03 && rollMax > 0.005 && rollMax <= 3 * Math.PI / 180, 'it rocks, within three centimetres and three degrees',
     `heave to ${(heaveMax * 100).toFixed(1)} cm, roll to ${(rollMax * 180 / Math.PI).toFixed(2)} deg`)
   check(boats.lids.count === 1 && boats.hulls.count === 1, 'one hull, one lid drawn')
+
+  // The lake laps up the hull while the boat heaves, rolls, pitches and trims by the stern: its surface never clears the lid's top.
+  {
+    const top = boats.lids.geometry.attributes.position
+    const v = new THREE.Vector3()
+    const was = { length: b.length, v: b.v, phase: b.phase }
+    let least = Infinity
+    let slowed = 0
+    for (const length of LENGTH) for (const way of [0, V_MAX]) for (const phase of [0, 1.3, 2.9, 4.6]) {
+      Object.assign(b, { length, phase })
+      for (let t = 0; t < 300; t += 0.13) {
+        b.v = way
+        boats._step(b, 0, t, 0)
+        if (b.v !== way) slowed++
+        boats.lids.getMatrixAt(0, m)
+        const lake = b.y + DRAFT * length + lapAt(t)
+        for (let i = 0; i < top.count; i++) least = Math.min(least, v.fromBufferAttribute(top, i).applyMatrix4(m).y - lake)
+      }
+    }
+    Object.assign(b, was)
+    tick(1)
+    check(slowed === 0 && least > 0, 'the lapping lake never clears the lid, still or at full speed, in the smallest boat or the largest', `${(least * 100).toFixed(1)} cm to spare, ${slowed} steps aground`)
+  }
 
   // The lid keeps out only water drawn after it, and only what was drawn before it shows through it.
   const opaque = new THREE.MeshBasicMaterial()

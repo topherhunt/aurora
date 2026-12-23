@@ -4,7 +4,7 @@ import { boundedRadius, tileOutOfBounds } from './tile-pool.js'
 
 import { PROP_STEPS, createGenPropMaterial, ladderBounds, ladderGeometries, propReach } from './gen-props.js'
 import { LOD_DEG, distAt, ladderTier, loadCritterGlb } from './critters.js'
-import { cardPicture } from './litter-cards.js'
+import { viewPictures } from './litter-cards.js'
 import { PROP_FADE_SECONDS, dissolvesOn, getPropClock, setPropFadeTimerAt, setPropSolidAt } from '../../material.js'
 import { PropArena } from './prop-arena.js'
 import { RimFade } from './rim.js'
@@ -27,9 +27,9 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 //
 // THE PICK IS SHIPPED WITHOUT A LADDER, so the tiers are the pick and its card:
 // the mesh holds to the props' second rung and the card past it to the props'
-// card reach. The card is an axial picture in the shared litter-card quad
-// (litter-cards.js), upright along the keel, turned a quarter and rolled half the way
-// toward her eye (CARD_TURN, CARD_ROLL). The pick lies DIAGONALLY in its own frame (the keel runs
+// card reach. The card is the shared litter-card quad wearing the boat's side,
+// quarter, end or top, whichever is nearest to how she sees it
+// (litter-cards.js VIEWS). The pick lies DIAGONALLY in its own frame (the keel runs
 // about 42 degrees off X), so `hullYaw` finds the keel's axis from the lowest
 // vertices and the geometry is turned so the hull runs along Z, the
 // axis a lying prop is measured, headed and carded along. The tiller
@@ -73,9 +73,6 @@ export const KEEL_CLEAR = 0.3
 // The rungs: the pick to the props' second reach, the card to their last.
 const STEPS = [PROP_STEPS[1], PROP_STEPS[PROP_STEPS.length - 1]]
 export const RUNGS = STEPS.length
-// The shares of the roll about the keel and the turn about Y toward her eye the card takes: a whole roll would lay a boat seen from above flat on the water, and no turn would show one seen end-on as a sliver.
-export const CARD_ROLL = 0.5
-export const CARD_TURN = 0.25
 /** Past this a boat of `size` metres is not drawn at all. */
 export const rowboatCull = (size) => distAt(size, LOD_DEG) * STEPS[RUNGS - 1]
 
@@ -86,13 +83,13 @@ const FADE_MAX_INFLIGHT = 16
 // The share of the pick's height whose vertices are the keel, for `hullYaw`.
 const KEEL_BAND = 0.2
 
-// The lid, in the pick's units (a unit of length is LENGTH metres): its top
-// this far over the waterline and its skirt this far under, so the lake's
-// plane cuts the skirt however the boat heaves and rolls (boats.js ROCK) and
-// never clears the top. Its plan is the inner skin at the top's height, so it
-// reaches to where the floor climbs clear of the plane fore and aft.
-const LID_TOP = 0.03
-const LID_SKIRT = 0.015
+// The lid, in the pick's units (a unit of length is LENGTH metres): a flat cap
+// across the inner skin this far over the waterline. It clears the lake's
+// highest lap (WATER.lapHeight) at the boat's deepest heave, roll and trim
+// (boats.js), and stays under the gunwale's lowest point, 0.054 up, past which
+// the slice finds no closed skin. It has no sides: the hull narrows below it,
+// so they would come out through the planks and hold the lake off the hull.
+const LID_TOP = 0.053
 // A loop the slice finds must enclose at least this share of the largest
 // loop's area to count as the hull's skin: a thwart post cut at the waterline
 // is a loop too, and so is a rivet.
@@ -335,27 +332,17 @@ export function grownLoop(loop, cx, cz, k) {
   return loop.map(([x, z]) => [cx + (x - cx) * k, cz + (z - cz) * k])
 }
 
-/** The lid: a closed prism on `loop` from y0 to y1, its caps triangulated. */
-function lidGeometry(loop, y0, y1) {
-  const n = loop.length
-  const verts = []
-  for (const [x, z] of loop) verts.push(x, y0, z, x, y1, z)
-  const index = []
-  for (let i = 0; i < n; i++) {
-    const j = (i + 1) % n
-    index.push(i * 2, j * 2, i * 2 + 1, j * 2, j * 2 + 1, i * 2 + 1)
-  }
-  const caps = THREE.ShapeUtils.triangulateShape(loop.map(([x, z]) => new THREE.Vector2(x, z)), [])
-  for (const [a, b, c] of caps) index.push(a * 2 + 1, b * 2 + 1, c * 2 + 1, a * 2, c * 2, b * 2)
+/** The lid: `loop` filled flat at height y. */
+function lidGeometry(loop, y) {
   const geo = new THREE.BufferGeometry()
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3))
-  geo.setIndex(index)
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(loop.flatMap(([x, z]) => [x, y, z]), 3))
+  geo.setIndex(THREE.ShapeUtils.triangulateShape(loop.map(([x, z]) => new THREE.Vector2(x, z)), []).flat())
   return geo
 }
 
 /**
  * The bank from the loaded pick (critters.js loadCritterGlb's shape): the hull
- * turned along Z, the card built on its bounds, the metres the scatter seats
+ * turned along Z, the card's four views of it, the metres the scatter seats
  * it by, and the hull's section (see the header). Pure, so the gate builds it
  * in node.
  */
@@ -408,7 +395,7 @@ export function rowboatsBankFrom(pick) {
   }
   if (!(gunwaleY > waterline && floorY < gunwaleY)) throw new Error(`Rowboats: floor ${floorY.toFixed(3)}, waterline ${waterline.toFixed(3)}, gunwale ${gunwaleY.toFixed(3)} are not a hull`)
   const [, lidLoop] = skinsAt(waterline + LID_TOP, 'the lid')
-  const lid = lidGeometry(lidLoop, waterline - LID_SKIRT, waterline + LID_TOP)
+  const lid = lidGeometry(lidLoop, waterline + LID_TOP)
   const [shell, walk] = skinsAt(waterline + SOLE_SHARE * (gunwaleY - waterline), 'the sole')
   const pad = grownLoop(shell, cx, cz, PAD_SHARE)
   const sole = soleGrid(geo, walk, pad, gunwaleY, floorY)
@@ -433,14 +420,13 @@ export function rowboatsBankFrom(pick) {
   geo.computeBoundingBox()
   geo.computeBoundingSphere()
   const tiers = [{ geometries: [geo] }]
-  // The card's frame is centred on the origin, so it reaches as far forward as the rudder does aft.
-  const cardBounds = { ...bounds, halfZ: Math.max(-geo.boundingBox.min.z, geo.boundingBox.max.z) }
-  const card = { ...cardPicture('axial', cardBounds, { x: 0, y: bounds.height / 2 }), roll: CARD_ROLL, turn: CARD_TURN }
+  // The top picture lies at the gunwale, clear of the water.
+  const views = viewPictures(geo, { front: bow, topY: gunwaleY })
 
   let bytes = geometryBytes(lid) + sole.h.byteLength
   for (const tier of tiers) for (const g of tier.geometries) bytes += geometryBytes(g)
   return {
-    tiers, card, cardBounds, map: pick.map, bounds, bytes,
+    tiers, views, map: pick.map, bounds, bytes,
     // The hull's own frame, all in the pick's units: its centre in plan, which
     // sign of z the bow lies on, the keel's bottom and the section heights;
     // the lid; and the sole she walks, bounded by `walk` inside `pad`, its
@@ -464,7 +450,7 @@ export class Rowboats {
    * @param cards    LitterCards, the shared quad the far tier is drawn by. Required.
    */
   constructor(scene, field, water, { seed = 1, radius = null, bank = null, none = false, bounds = null, cards = null, moored = [] } = {}) {
-    if (!bank || !Array.isArray(bank.tiers) || !bank.bounds || !bank.card) throw new Error('Rowboats: needs the bank from loadRowboatsBank (or rowboatsBankFrom)')
+    if (!bank || !Array.isArray(bank.tiers) || !bank.bounds || !bank.views) throw new Error('Rowboats: needs the bank from loadRowboatsBank (or rowboatsBankFrom)')
     if (!cards || typeof cards.claim !== 'function') throw new Error('Rowboats: needs the LitterCards its far tier is drawn by')
     if (!field || typeof field.heightAndSlopeAt !== 'function' || typeof field.heightAt !== 'function') {
       throw new Error('Rowboats: needs a V2Height with heightAt and heightAndSlopeAt')
@@ -502,7 +488,7 @@ export class Rowboats {
     this.bank = bank
     this.long = bank.bounds.long
     this.height = bank.bounds.height
-    // The far tier is the shared card quad, one id past the mesh tiers; it draws nothing until `bakeCards` photographs its picture.
+    // The far tier is the shared card quad, one id past the mesh tiers; it draws nothing until `bakeCards` photographs its pictures.
     this.cards = cards
     this.cardTier = bank.tiers.length
     this.tierCount = this.cardTier + 1
@@ -511,7 +497,7 @@ export class Rowboats {
     this.materials = [this.meshMaterial]
 
     const budget = cards.claim('rowboats', Math.min(12, this.maxInstances))
-    this.cardPicture = cards.addPicture(bank.card)
+    this.cardPicture = cards.addViews(bank.views)
     this.batch = new PropArena(
       this.maxInstances,
       bank.tiers,
@@ -925,7 +911,7 @@ export class Rowboats {
   bakeCards(renderer) {
     if (this.none) return
     const t0 = performance.now()
-    this.cards.bake(renderer, this.cardPicture, this.bank.tiers[0].geometries[0], this.bank.map, this.bank.cardBounds, 'axial')
+    this.cards.bakeViews(renderer, this.cardPicture, this.bank.tiers[0].geometries[0], this.bank.map, this.bank.views)
     this.cardBakeMs = performance.now() - t0
   }
 

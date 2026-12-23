@@ -17,9 +17,9 @@ Gulches, cliffs, and gorges then function exactly as intended: hard visual barri
 
 ### Slippery slopes
 
-Bare ground steeper than `LOCOMOTION.slideDeg` (30°) slides her down it at `slideSpeed` (1 m/s along the slope, so a cliff face takes her no faster than a bank), however she came to stand there, to soft rockslide clips on a loop (`RULES.slide`, ambience.js). It is judged every frame from under her feet (`Player._slip`), so a teleport's landing needs no case of its own.
+Bare ground steeper than `LOCOMOTION.slideDeg` (30°) slides her down it at `slideSpeed` (1 m/s along the slope) plus as much again for every `slideStepDeg` (30°) steeper, so 1.5 m/s at 45° and 2 at 60°, however she came to stand there, to soft rockslide clips on a loop (`RULES.slide`, ambience.js). It is judged every frame from under her feet (`Player._slip`), so a teleport's landing needs no case of its own.
 
-- **She can still climb.** The slide is slower than her walk (1.45 m/s in the headset), so up to the 50° limit she gains about half a metre a second on foot, and §4's reachability holds. A `slideSpeed` past her walk would close every slope over 30°.
+- **Uphill is halved while she slides**, walking and teleporting alike (`Player.uphillShare`; across the slope costs nothing, a diagonal in between). In the headset half her walk (0.72 m/s) is slower than the slide, so on foot she cannot climb bare ground past 30° and must teleport up it or go round; the desktop's faster walk still gains. The 50° limit below is therefore the teleport's and the desktop's, not the headset walker's.
 - **Only the ground slides her** (`WalkSurface.slipAt` reads the field): not stairs, decks, boulders or dead wood, and not a cave's floor. It reads 0.4 m either side of her, not a stride, or it would drag her off the lip of a cliff she stands back from.
 - **A slide is never a fall**: it moves her before the frame's fall accounting, which prices only her own steps. Trunks, stone, a drop past `PUSH_DROP` and water over her head stop her.
 - **30° is a lot of the island**: 38% of its land, though 0.2% of the roads and 3% of the trails. `scripts/check-slide.mjs` holds her still at the spawn, the towns and the cave mouths.

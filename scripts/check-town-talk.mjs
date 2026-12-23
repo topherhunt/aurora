@@ -8,6 +8,7 @@ import * as THREE from 'three'
 import { planBuilding } from '../src/buildings/plan.js'
 import { rollTownInterior } from '../src/v2/rooms/town-interior.js'
 import { TownResidents } from '../src/v2/render/town-residents.js'
+import { Conversations } from '../src/v2/conversations.js'
 import { Handovers, HANDOVER } from '../src/v2/render/handovers.js'
 import { TOWNSFOLK, Townsfolk } from '../src/v2/render/townsfolk.js'
 import { ARM_CLIPS } from '../src/v2/render/arm-clips.js'
@@ -149,6 +150,16 @@ check(tally.houses >= 10 && all('freed'), 'released, it goes about its house aga
   step(ARM_CLIPS.take.s + 0.2, [])
   check(thanks.length === 1 && items.length === 0 && r.state !== 'hand', 'then thanks her and goes about its house again', `${thanks.length} thanks, ${r.state}`)
   res.dispose()
+}
+
+{
+  // A house's room is numbered through every town (main.js, `t * 256 + i`), its building only within its own.
+  const C = Object.create(Conversations.prototype)
+  const buildings = ['home', 'inn', 'home'].map((trade, i) => ({ trade, x: i * 10, z: 5 }))
+  C.townsfolk = { towns: [{ buildings: [] }, { buildings }] }
+  const cast = { kind: 'town', person: () => ({ at: 'square', home: 'house', shop: false, guest: false, lodger: false }) }
+  const [home, inn] = [2, 1].map((i) => C._place({ kind: 'town', t: 1, mind: { id: 6 }, res: { room: { index: 256 + i } }, c: { pose: { x: 0, z: 0 } } }, cast))
+  check(home.place === 'home' && home.at.x === 20 && inn.place !== 'home' && inn.at.x === 10, 'in a house of any town, they know which house they are in', `${home.place} at ${home.at.x}, ${inn.place} at ${inn.at.x}`)
 }
 
 console.log(failures === 0 ? '\nall ok' : `\n${failures} failing`)

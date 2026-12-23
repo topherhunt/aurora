@@ -18,12 +18,12 @@ const RUNG = /-lod(\d+)\.glb$/
 const NPCS = new Set(JSON.parse(fs.readFileSync(new URL('../characters/characters.json', import.meta.url), 'utf8')).characters.map((c) => c.id))
 
 // The far card each model's layer bakes: crabs.js and spiders.js a
-// top-down 'top'; carrots.js and the skull of bones.js 'spun'; deadwood.js's log, bones.js's skeleton and
-// rowboats.js 'axial'; entrances.js 'fixed'. A model a layer starts baking a card for joins this table.
+// top-down 'top'; carrots.js and the skull of bones.js 'spun'; deadwood.js's log and bones.js's skeleton
+// 'axial'; rowboats.js 'views'; entrances.js 'fixed'. A model a layer starts baking a card for joins this table.
 const CARDS = {
   'shore-crab': 'top', 'birch-spider': 'top',
   carrot: 'spun', 'stump-rotting': 'spun', 'skull-elk': 'spun',
-  'log-fallen': 'axial', 'skeleton-deer': 'axial', 'rowboat-viking': 'axial',
+  'log-fallen': 'axial', 'skeleton-deer': 'axial', 'rowboat-viking': 'views',
   'cave-mouth': 'fixed',
 }
 // Models whose GLB clips the game never plays, and what moves them instead.

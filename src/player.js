@@ -41,9 +41,11 @@ export const LOCOMOTION = {
   //
   // IF THE SHADER'S RAMP MOVES, THIS MOVES WITH IT. They are one decision.
   maxSlopeDeg: 50,
-  // Bare ground steeper than this slides her down it (_slip), at `slideSpeed` m/s along the slope, eased in over `slideTau` s. Under maxSpeed, so she can still climb it on foot, slowly.
+  // Bare ground steeper than this slides her down it (_slip), at `slideSpeed` m/s along the slope and as much again for every `slideStepDeg` steeper, eased over `slideTau` s. While she slides, her steps and teleports straight uphill are cut to `slideUphill` (uphillShare).
   slideDeg: 30,
   slideSpeed: 1.0,
+  slideStepDeg: 30,
+  slideUphill: 0.5,
   slideTau: 0.25,
   // How far an obstacle has to keep going uphill before it counts as a wall.
   // See _walkable: without it the slope limiter's baseline is one FRAME of
@@ -200,7 +202,7 @@ export class Player {
     // rise. null until she has stood somewhere.
     this.standY = null
     this.blocked = false // true when the slope limiter refused a move, for the HUD
-    this.sliding = 0 // 0..1 of slideSpeed she is slipping downhill at (_slip)
+    this.sliding = 0 // m/s along the slope she is slipping downhill at, at her full size (_slip)
     // A drop steeper than she could climb is a fall: `_fallTop` is where it began,
     // `_fallLow` the footing it drops her to (what she walks down after is not part of it),
     // and `_dropTop` the top of the steep run she is on. `fell` is how far she landed
@@ -235,7 +237,6 @@ export class Player {
     this._step = new THREE.Vector3()
     this._q = new THREE.Quaternion()
     this._maxTan = Math.tan((LOCOMOTION.maxSlopeDeg * Math.PI) / 180)
-    this._slideTan = Math.tan((LOCOMOTION.slideDeg * Math.PI) / 180)
   }
 
   /** Her size against the world, from now (see the constructor); her walk surface takes its own (WalkSurface.setScale). */
@@ -449,19 +450,28 @@ export class Player {
     return true
   }
 
-  /** Slides her down the bare ground under her feet where it is steeper than slideDeg, from `slid` of full speed last frame, moving `origin` with her. A trunk, stone, a drop or deep water in the way stops her. */
+  /** Slides her down the bare ground under her feet where it is steeper than slideDeg, from `slid` m/s last frame, moving `origin` with her. A trunk, stone, a drop or deep water in the way stops her. */
   _slip(dt, slid, origin) {
     if (this.slippery === null || this.standY === null || this._fallTop !== null) return
     const L = LOCOMOTION
     const tan = this.slippery.slipAt(origin.x, origin.z, this.standY, this._down)
-    if (tan <= this._slideTan) return
-    const share = slid + (1 - slid) * (1 - Math.exp(-dt / L.slideTau))
-    const dist = (share * L.slideSpeed * this.scale * dt) / Math.hypot(1, tan)
+    const over = (Math.atan(tan) * 180) / Math.PI - L.slideDeg
+    if (over <= 0) return
+    const speed = slid + (L.slideSpeed * (1 + over / L.slideStepDeg) - slid) * (1 - Math.exp(-dt / L.slideTau))
+    const dist = (speed * this.scale * dt) / Math.hypot(1, tan)
     const { x, z } = this._down
     if (!this._trunkAt(origin.x, origin.z) && this._trunkAt(origin.x + x * dist, origin.z + z * dist)) return
     if (!this.push(x, z, dist, dist)) return
-    this.sliding = share
+    this.sliding = speed
     this.originPosition(origin)
+  }
+
+  /** How much of a step or a teleport toward (dx, dz) she makes: 1, but while she slides its uphill part counts for slideUphill of itself. */
+  uphillShare(dx, dz) {
+    const len = Math.hypot(dx, dz)
+    if (this.sliding === 0 || len < 1e-6) return 1
+    const up = -(dx * this._down.x + dz * this._down.z) / len
+    return up <= 0 ? 1 : Math.sqrt(1 - up * up * (1 - LOCOMOTION.slideUphill ** 2))
   }
 
   // Carried by her mount: moved by (dx, dy, dz), then turned `turn` about the vertical through (px, pz), her own pose in the play space untouched.
@@ -1005,6 +1015,7 @@ export class Player {
     // test and the contour slide -- is about where she is going, not where she
     // is looking, and those differ as soon as strafing exists.
     this._fwd.set(this._step.x / len, 0, this._step.z / len)
+    dist *= this.uphillShare(this._fwd.x, this._fwd.z)
 
     let dx = this._fwd.x * dist
     let dz = this._fwd.z * dist

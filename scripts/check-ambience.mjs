@@ -848,6 +848,17 @@ const SONGBIRDS = ['songbird1', 'songbird2', 'songbird3', 'songbird4', 'songbird
   run(amb, 1, { precip: 1 })
   run(amb, 1, { precip: R.off / 2 })
   check(!rain.active && rain.stops === 2, 'and it stops once the precip is under the off threshold')
+  // Out over deep water the drops land on its surface, not on the bed far under it.
+  {
+    const engine = fakeEngine(), sense = scripted()
+    Object.assign(sense.s, { aboveSnow: R.sleet[0] - 50, lakeShore: -SHORE_REACH, lakeLevel: GROUND + 30 })
+    const sea = new Ambience({ engine, sense, rand: mulberry32(9) })
+    const over = (m) => ({ x: 0, y: GROUND + 30 + m, z: 0 })
+    run(sea, 1, { precip: 1, head: over(1.6) })
+    check(engine.loops.rain.active && Math.abs(engine.loops.rain.level - R.level) < 1e-9, 'afloat over 30 m of water a downpour is at full level', `level ${engine.loops.rain.level?.toFixed(3)}`)
+    run(sea, 1, { precip: 1, head: over(R.aloft[1] + 1) })
+    check(!engine.loops.rain.active, 'and above 20 m over that water the loop is off')
+  }
   // Aloft: the patter is on the ground, so it thins as she climbs off it and is gone at the top of the band.
   const rainAt = (m) => ({ x: 0, y: GROUND + m, z: 0 })
   run(amb, 1, { precip: 1, head: rainAt(R.aloft[0] - 0.5) })
@@ -1510,6 +1521,45 @@ for (const rule of ['voice', 'villagerVoice']) {
   check(!open.loops.lakeBed.active && count(open, 'wave') === bank + risen.length, `${W.height} m above the shore the lake goes quiet`)
   run(aloft, 5, {})
   check(open.loops.lakeBed.active, 'and back on the bank it returns')
+}
+{
+  // A boat: its creaks one after another at random, and the lapping bed slowed against its hull where the shore's own is faded.
+  const C = RULES.creak, H = RULES.hullLap, W = RULES.wave, CLIP_S = 7
+  const drive = (boat, seconds, { shore = -SHORE_REACH, ctx = {}, seed = 21 } = {}) => {
+    const engine = fakeEngine(), sense = scripted(), at = []
+    engine.duration = () => CLIP_S
+    sense.s.aboveSnow = -200
+    sense.s.lakeShore = shore
+    sense.s.lakeDirX = 1
+    sense.s.lakeLevel = GROUND
+    let t = 0
+    const play = engine.play
+    engine.play = (name, opts) => { if (name.startsWith('creak')) at.push(t); play(name, opts) }
+    const amb = new Ambience({ engine, sense, rand: mulberry32(seed), boat: () => boat })
+    for (let i = 0; i < seconds * 60; i++) { t = i / 60; step(amb, 1 / 60, ctx) }
+    return { at, creaks: engine.plays.filter((p) => p.name.startsWith('creak')), lap: amb.loops.hullLap, bed: amb.loops.lakeBed }
+  }
+  const boatAt = (x, aboard = false) => ({ x, y: HEAD.y, z: 0, aboard })
+  const by = drive(boatAt(2), 600)
+  const waits = by.at.slice(1).map((t, i) => t - by.at[i] - CLIP_S / by.creaks[i].rate)
+  check(waits.length > 40 && waits.every((w) => w >= C.wait[0] - 0.02 && w <= C.wait[1] + 0.02), `each creak starts ${C.wait[0]}-${C.wait[1]} s after the last one ends`, `${Math.min(...waits).toFixed(2)}-${Math.max(...waits).toFixed(2)} s, ${waits.length} waits`)
+  check(new Set(waits.map((w) => w.toFixed(1))).size > 15, 'the waits are random')
+  const repeats = by.creaks.slice(1).filter((p, i) => p.name === by.creaks[i].name).length
+  check(repeats > waits.length * 0.25 && repeats < waits.length * 0.75, 'which creak comes next is random, not a cycle', `${repeats} repeats in ${waits.length}`)
+  check(by.creaks.every((p) => within(p.rate, ...RATE)) && new Set(by.creaks.map((p) => p.rate.toFixed(3))).size > 20, `creaks are pitched ${RATE[0]}-${RATE[1]}x`)
+  check(by.creaks.every((p) => within(p.gain / C.boost[p.name], ...C.gain) && p.at.x === 2), 'creaks come from the boat, at their boosted loudness')
+  const far = drive(boatAt(9.9), 60), out = drive(boatAt(10.1), 60)
+  check(far.creaks.length > 3 && far.creaks.every((p) => p.gain < C.boost[p.name] * 0.31) && far.lap.active, 'at 9.9 m a boat is still heard, fainter')
+  check(out.creaks.length === 0 && !out.lap.active, 'past 10 m a boat is silent')
+  check(drive(boatAt(0, true), 60).creaks.every((p) => p.at === null), 'aboard, the creaks are unplaced')
+  check(drive(boatAt(2), 60, { ctx: { submerged: true } }).creaks.length === 0, 'no creak while she is under the water')
+  const { lap } = by
+  check(lap.active && lap.name === 'lakeBed' && lap.at.x === 2 && lap.level === H.level && !by.bed.active, 'off any shore the lapping loops from the boat')
+  check(lap.opts.rate[0] === 0.8 && lap.opts.rate[1] === 0.9, 'the hull lapping runs at 0.8-0.9x')
+  const mid = drive(boatAt(2), 2, { shore: -12 }), ashore = drive(boatAt(2), 2, { shore: W.near })
+  check(Math.abs(mid.lap.level + mid.bed.level - H.level) < 1e-9 && mid.lap.level > 0 && mid.bed.level > 0, 'between, the hull and the shore share one lapping level', `${mid.lap.level.toFixed(2)} + ${mid.bed.level.toFixed(2)}`)
+  check(!ashore.lap.active && ashore.bed.active, 'at the shore only the shore laps')
+  check(drive(null, 30).creaks.length === 0, 'no boat, no creak')
 }
 {
   // The brook loops within 10 m of a river, from its bearing, fading with distance.

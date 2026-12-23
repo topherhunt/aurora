@@ -9,6 +9,9 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js'
 import { cullTripoBackfaces } from './tripo-culling.js'
 import { AXIS_VIEWS, SPUN_VIEWS, bakeCritterCard, setCritterCard, spunBounds } from './v2/render/critters.js'
+import { LitterCards } from './v2/render/litter-cards.js'
+import { PropArena } from './v2/render/prop-arena.js'
+import { loadRowboatsBank } from './v2/render/rowboats.js'
 import { facingNormal } from './material.js'
 import { TEX_SIZE } from './textures.js'
 import { loadBaked } from './model-baked.js'
@@ -316,7 +319,25 @@ function cardMaterial(map) {
   return material
 }
 
+/** The boat's card, drawn by the game's own pool, which picks among its four pictures. */
+async function boatCardBody(m) {
+  const gltf = await loadGlb(m.glb, m.layers), bank = await loadRowboatsBank(), cards = new LitterCards(1)
+  const first = cards.addViews(bank.views)
+  cards.bakeViews(renderer, first, bank.tiers[0].geometries[0], bank.map, bank.views)
+  const one = PropArena.over(cards.meshes, 1, 'models-boat-card', { budget: cards.claim('models', 1) })
+  const id = one.addInstance(0)
+  one.setMatrixAt(id, new THREE.Matrix4())
+  one.setLayerShiftAt(id, first)
+  one.setVisibleAt(id, true)
+  return {
+    root: cards.group, tick() {}, frame: tierFrame(gltf, 'LOD0'),
+    stats: `far card, views: 2 triangles · side, quarter, end and top pictures ${TEX_SIZE}×${TEX_SIZE} each`,
+    dispose: () => cards.dispose(),
+  }
+}
+
 async function cardBody(m) {
+  if (m.card === 'views') return boatCardBody(m)
   const gltf = await loadGlb(m.glb, m.layers)
   const subject = cloneTier(gltf, 'LOD0')
   subject.traverse((o) => {
