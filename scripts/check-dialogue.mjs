@@ -26,6 +26,7 @@ import { ITEMS, WARES } from '../src/v2/dialogue/book/goods.js'
 import * as MOMENTS from '../src/v2/dialogue/book/moments.js'
 import * as TOPIC_BOOK from '../src/v2/dialogue/book/topics.js'
 import * as GOODS from '../src/v2/dialogue/book/goods.js'
+import { clipFor } from '../src/v2/dialogue/book/clips.js'
 import { islandCasts } from './lib/casts.mjs'
 import { stubPack } from './lib/stub-pack.mjs'
 
@@ -206,14 +207,14 @@ for (const [id, l] of Object.entries(LEADS)) {
   const raisers = (l.who ?? roles).filter((r) => having[r] && (!l.local || having[r].some(([c]) => c.kind === 'town')))
   if (!raisers.length) dead.push(`${id}: nobody on the island raises it`)
   for (const role of raisers) for (const temper of tempers) for (let round = 0; round < 2; round++) {
-    const found = someone(role, (c, who) => (!l.local || c.kind === 'town') && placesFor(c, who).some((p) => l.where === null || l.where.includes(p)) && (id !== 'fox' || c.foxes[who]) && (id !== 'missing' || c.child) && (id !== 'freed' || someReunited(c.households.some)))
+    const found = someone(role, (c, who) => (!l.local || c.kind === 'town') && placesFor(c, who).some((p) => l.where === null || l.where.includes(p)) && (id !== 'fox' || c.foxes[who]) && (id !== 'missing' || c.child) && (id !== 'freed' || someReunited(c.households.some)) && (id !== 'wellfree' || someReunited(c.households.all, who)))
     if (found === null) { if (!l.where || l.where.includes('castle') || having[role].some(([c]) => c.kind === 'town')) dead.push(`${id}: ${role} is never where it can be raised`); continue }
     const [cast, who] = found, mem = newMemory(), place = placesFor(cast, who).find((p) => l.where === null || l.where.includes(p))
     for (let k = 0; k < 10; k++) {
       setRegard(mem, cast, who, temper, l.friend ? 3 : 0, k)
       mem.carry = ['chanterelle']
       person(mem, who).met = false
-      const world = worldIn(cast, { tree: id === 'trimtree' ? 'bare' : 'none', doors: id === 'doors' ? 'bare' : 'none', missing: id === 'missing', dragon: id === 'dragon', strider: true, carved: true, trespass: true, wards: id === 'freed' ? ['some', 'most', 'all'][k % 3] : 'shut' })
+      const world = worldIn(cast, { tree: id === 'trimtree' ? 'bare' : 'none', doors: id === 'doors' ? 'bare' : 'none', missing: id === 'missing', dragon: id === 'dragon', strider: true, carved: true, trespass: true, wards: id === 'freed' ? ['some', 'most', 'all'][k % 3] : id === 'wellfree' ? 'all' : 'shut' })
       play({ ...CLEAR, cast, who, temper, place, world, hurt: id === 'hurt', lead: id, seed: seed++ }, mem, rand)
     }
   }
@@ -236,6 +237,19 @@ for (const cast of casts.filter((c) => c.kind === 'town' && c.who('skald') !== n
   if (!greeted(skald) || greeted(skald)) spread.push(`${cast.name}: the skald says it other than once`)
 }
 check("the skald's verse about you goes round the town the next day", spread)
+
+// The man at the well: what he brings you first, and one of the things you can ask him, is that he is always there, or once the wards let him, that he can leave and likes it best there.
+const wellSilent = []
+for (const cast of casts.filter((c) => c.kind === 'castle' && c.who('yard') !== null)) for (const wards of ['shut', 'all']) {
+  const who = cast.who('yard'), world = worldIn(cast, { wards }), free = someReunited(world, who), scene = { ...CLEAR, cast, who, place: 'castle', world }
+  if (free !== (wards === 'all')) wellSilent.push(`${cast.name}, wards ${wards}: he ${free ? 'can' : 'cannot'} call on someone new`)
+  for (let k = 0; k < 20; k++) {
+    const came = new Talk({ ...scene, start: 'them', seed: seed++ }, newMemory(), cast), asked = new Talk({ ...scene, start: 'you', seed: seed++ }, newMemory(), cast)
+    if (came.lead?.id !== (free ? 'wellfree' : 'well')) wellSilent.push(`${cast.name}, wards ${wards}: he raises ${came.lead?.id}`)
+    if (!asked.choices().some((c) => c.id === (free ? 'ask-roam' : 'ask-atwell'))) wellSilent.push(`${cast.name}, wards ${wards}: he cannot be asked about it`)
+  }
+}
+check('the man at the well brings up the well before anything else, and can be asked about it', wellSilent)
 
 // A lead about the world is raised only while it is so.
 for (const cast of casts) for (const who of cast.grown()) {
@@ -491,6 +505,17 @@ check('every turn of gossip can be reached', [...turnsIn, ...Object.entries(TALE
 }).map(([p, t]) => `${p}: ${t}`))
 check('every line fits the headset caption', long)
 check('every line has a recorded clip that fits it, or is silent on purpose', mute)
+{
+  // What each clip would say over a line it clashes with, by temper.
+  const clash = [], want = (id, temper, moment) => { const got = clipFor(id, 'x', temper); if (got !== moment) clash.push(`${id}, ${temper}: ${got}`) }
+  for (const temper of tempers) {
+    for (const [id, l] of Object.entries(LEADS)) for (const r of l.replies ?? []) if (r.say.endsWith('?') && r.good && !['missing.when', 'fox.heard', 'tree.which', 'strider.dontknow', 'dragon.you'].includes(`${id}.${r.id}`)) want(`${id}.${r.id}.good.0`, temper, 'say.easy')
+    for (const [role, list] of Object.entries(SMALL)) for (const f of list) if (f.good) { const got = clipFor(`SMALL.${role}.${f.id}.good.0`, 'x', temper); if ((got === 'say.easy') !== (f.ask.endsWith('?') || f.id === 'story')) clash.push(`SMALL.${role}.${f.id}, ${temper}: ${got}`) }
+    want('WHERE.shut.any.0', temper, 'say.easy')
+  }
+  for (const temper of ['shy', 'kind']) for (const [id, moment] of [['GREET.cold.0', 'say.greet.cold.soft'], ['BYE.cold.0', 'say.bye.cold.soft'], ['trespass.say.0', 'say.trespass.soft'], ['visitor.say.0', 'say.visitor.soft'], ['grudge.say.0', 'say.grudge.soft'], ['SHUT.0', 'say.shut.soft']]) want(id, temper, moment)
+  check('an answer sounds like an answer, and the shy and the kind never sound stern', clash)
+}
 check('every clip of the dialogue book is used by some line', Object.keys(clips).filter((m) => /^say\./.test(m) && !voiced.has(m)))
 check('nothing is ever said to you in the only way it could be', [...single])
 check('no talk is left with nothing to choose', dead)

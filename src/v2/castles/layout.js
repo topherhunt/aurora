@@ -223,7 +223,7 @@ export function castleLayout(seed) {
   // Two flights may not share court: each claims its plan rect, and one that would overlap a claim is not offered.
   // A flight climbs at 32-40 deg in 0.2 m steps: a walk's over 3 cells, a first floor's over 2. FOOT of court before its foot stays
   // clear to turn onto it, its foot set in that far where the court stops at the flight's end.
-  const FOOT = 1, STEP = 0.2
+  const FOOT = 1, STEP = 0.2, NOOK = 1
   const claimed = []
   const claim = (f) => {
     const foot = f.a0 - Math.sign(f.a1 - f.a0) * FOOT
@@ -244,7 +244,11 @@ export function castleLayout(seed) {
     const A = w.axis === 'x' ? X : Z, B = w.axis === 'x' ? Z : X
     const g = w.cells[i][w.axis === 'x' ? 0 : 1], across = B(w.axis === 'x' ? w.z0 : w.x0) + C / 2 + inn * CASTLE.wallT / 2
     const a0 = A(dir > 0 ? g : g + 3) + (clear ? 0 : dir * FOOT), a1 = A(dir > 0 ? g + 3 : g), mid = across + inn * 0.7
-    const flight = { axis: w.axis, a0, a1, c0: across, c1: across + inn * 1.4, rise: 2 * H, steps: Math.round(2 * H / STEP), landing: 1.6 }
+    // Where a building backs the wall past the landing, the landing runs on between the two, or it leaves a shaft nobody could climb out of; and into what the wall ends on by NOOK, over the corner their insets leave.
+    let shut = 0
+    for (let j = dir > 0 ? i + 3 : i - 1; j >= 0 && j < L && occ.has(key(w.cells[j][0] + w.inner[0], w.cells[j][1] + w.inner[1])); j += dir) shut += C
+    if (shut) shut += NOOK
+    const flight = { axis: w.axis, a0, a1: a1 + dir * shut, c0: across, c1: across + inn * 1.4, rise: 2 * H, steps: Math.round(2 * H / STEP), landing: 1.6 + shut }
     if (!claim(flight)) continue
     cand(courtNode, w.walk, 'outstair', {
       flight,

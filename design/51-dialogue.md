@@ -167,6 +167,7 @@ So a friend hiding a runaway child doesn't lie about it. They say "I promised I 
 - **A running story becomes a lead only once it's true.** Bertil the goat became Bertil the fox, because the game has foxes.
 - **Nothing ever has only one answer.** Whatever is said to you is picked from at least two lines that were true just then, and three or more for what you ask most, so asking the same thing twice never means hearing the same thing twice. `check-dialogue` fails on any moment with a single line, for any temperament. A line that is true only sometimes doesn't count toward the two when it isn't.
 - **They remember what they said.** A person works through all their lines before repeating one, and a neighbour picks one you haven't heard from anybody while there is such a line.
+- **The man at the castle well knows it's odd that he is always there.** It is a running joke with the player, so he brings it up before any other news (`own` in `leads.js`), and it can always be asked about. Once opened wards let him go visiting, the joke is that he can stand anywhere, and the well is still his favourite.
 - **News is told once.** What one neighbour has raised with you, another raises only when they have nothing else to say.
 - **A thing you can do is hinted at, never announced.** Someone wishes for it, and is glad if you ask; nobody gives you a task. "Not one door with a bit of green on it" is the hint, and the knife, the pine and the three boughs are each there for whoever asks.
 - **One answer at a time.** Asked about something with steps to it, people say what they wish for first, then one thing per question. An answer never lays out the next step; it makes you want to ask.
@@ -176,7 +177,7 @@ So a friend hiding a runaway child doesn't lie about it. They say "I promised I 
 
 ## Voice
 
-**In a talk with you, the words are text and the voice carries only the act and the mood** (asking for help, remembering, refusing), never a fact, so the two can't disagree. A line's id finds its clip in `book/clips.js`, where the longest matching front of the id wins, and a line with no fitting clip fails `check-dialogue` unless it is silent on purpose. Rewording a line needs no new recording as long as its act and mood stay the same.
+**In a talk with you, the words are text and the voice carries only the act and the mood** (asking for help, remembering, refusing), never a fact, so the two can't disagree. A line's id finds its clip in `book/clips.js`, where the longest matching front of the id wins, and a line with no fitting clip fails `check-dialogue` unless it is silent on purpose. An answer to a question you asked opens as an answer ("Let me see..."), and only a reply to something you told them opens with pleasure ("Ha!"). A shy or kind person has a softer clip for each stern moment. The kitchen maid's caption and the clip under it come from one function (`maidSays`), the ghost at rest whispers a farewell, and castle folk away from their post only nod. Rewording a line needs no new recording as long as its act and mood stay the same.
 
 The recordings are `tools/voice/atoms.js` in the four human voices (`_notes/conversation-and-quests.md` §Voice says how they are made). A new batch costs well under a dollar.
 

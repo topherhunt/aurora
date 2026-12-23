@@ -312,8 +312,8 @@ export class Talk {
 
   chooseLead() {
     const all = leadsFor(this.ctx).length ? leadsFor(this.ctx) : leadsFor(this.ctx, false)
-    // What is happening right now comes before small news, and a friend's secret before a stranger's question.
-    const now = all.filter((id) => ['hurt', 'chanterelle', 'dragon', 'strider', 'trespass'].includes(id))
+    // What is happening right now, and what is theirs alone to say, come before small news, and a friend's secret before a stranger's question.
+    const now = all.filter((id) => ['hurt', 'chanterelle', 'dragon', 'strider', 'trespass'].includes(id) || (LEADS[id].own && !this.me.leads.includes(id)))
     const secrets = all.filter((id) => LEADS[id].friend)
     // Small news you have had from a neighbour comes last, or a whole street tells you the same thing.
     const told = new Set(Object.keys(this.cast.people).flatMap((id) => this.mem.people[id]?.leads ?? []))
@@ -461,11 +461,11 @@ export class Talk {
     const menus = [{ id: 'where', text: 'Where is...', run: () => this.whereMenu() }, { id: 'about', text: 'Tell me about...', run: () => this.aboutMenu() }]
     const word = errand?.lead.ask && !this.asked.has('errand') && (errand.id !== 'askword' || me.regard >= 0) ? [{ id: 'errand', text: this.mine(errand.lead.ask), run: () => this.takeUp() }] : []
     const room = Math.min(2 - word.length, MAX_CHOICES - 1 - word.length - menus.length - shop.length - give.length - sorry.length)
-    // Small talk fills what the follow-ups leave: what you've never asked this person first, and always one that would please them, so you can choose to be nice.
+    // Small talk fills what the follow-ups leave: what you've never asked this person first (an `own` topic before the rest), and always one that would please them, so you can choose to be nice.
     const queue = this.queue.filter(open).filter((f) => this.fits(f)).slice(0, room), slots = room - queue.length
     const small = this.shuffle(smallFor(this.cast, this.who).filter((f) => (!f.when || f.when(this.ctx)) && this.fits(f)).filter(open))
     const before = (f) => me.used.some((id) => id.startsWith(`SMALL.${this.role}.${f.id}.`)), pleases = (f) => land(f.land, this.temper) > 0
-    small.sort((a, b) => before(a) - before(b))
+    small.sort((a, b) => before(a) - before(b) || Boolean(b.own) - Boolean(a.own))
     const chat = small.slice(0, slots), kind = small.find(pleases)
     if (chat.length && kind && !chat.some(pleases)) chat[chat.length - 1] = kind
     const follow = [...queue, ...this.shuffle(chat)]

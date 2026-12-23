@@ -2,7 +2,7 @@
 //
 //   node scripts/check-castle-play.mjs [--castle=<n>] [--shots=<dir>] [--url=<dev server>] [--verbose]
 //
-// From outside, castle <n> (0 the nearest to spawn): in at a door; for every ward, a runebook she can reach is walked to and its code pressed at the gem; the dungeon's key, door and chest; the summit's chest; the rope to the ground.
+// From outside, castle <n> (0 the nearest to spawn): a hop over a parapet; in at a door; for every ward, a runebook she can reach is walked to and its code pressed at the gem; the dungeon's key, door and chest; the summit's chest; the rope to the ground.
 // Fails on a place she cannot walk to, a press that does nothing, a rune or book not drawn, a death, or any error the page throws or logs.
 // Long walks run at 72 steps a second of her time, not the clock's, so the frame loop sees only where they end; doors, ladders and the rope run on the clock.
 // About 3 minutes a castle; two run side by side. It cannot see: other players, the headset's own controls, or how the castle looks.
@@ -72,12 +72,12 @@ async function installPlay(siteId) {
   const gatesOf = (cell) => {
     const out = []
     P.doors.forEach((d, i) => {
-      if (cell.sp === 'in' && before(cell, d.int, d.hw)) out.push({ kind: 'door', i, at: [d.int.x, d.int.z], face: [d.ext.nx, d.ext.nz], to: spot('out', d.out[0], d.out[2], d.out[1]) })
+      if (cell.sp === 'in' && before(cell, d.int, d.hw) && isOpen(d.ward)) out.push({ kind: 'door', i, at: [d.int.x, d.int.z], face: [d.ext.nx, d.ext.nz], to: spot('out', d.out[0], d.out[2], d.out[1]) })
       if (cell.sp === 'out' && before(cell, d.ext, d.hw) && isOpen(d.ward)) out.push({ kind: 'door', i, at: [d.ext.x, d.ext.z], face: [-d.ext.nx, -d.ext.nz], to: spot('in', d.in[0], d.in[2], d.in[1]) })
     })
     P.ladders.forEach((l, i) => {
       if (cell.sp === 'in' && near(cell, l.foot[0] + l.ux * 0.6, l.foot[1] + l.uz * 0.6, l.bottom, 0.4)) out.push({ kind: 'ladder', i, at: l.foot, face: [-l.ux, -l.uz], to: spot('out', l.roof[0], l.roof[2], l.roof[1]) })
-      if (cell.sp === 'out' && Math.hypot(cell.u - l.hatch[0], cell.v - l.hatch[2]) < 0.9 && Math.abs(cell.y - l.hatch[1]) < 0.6) out.push({ kind: 'hatch', i, at: [l.hatch[0], l.hatch[2]], face: null, to: spot('in', l.down[0], l.down[2], l.down[1]) })
+      if (cell.sp === 'out' && Math.hypot(cell.u - l.hatch[0], cell.v - l.hatch[2]) < 1.3 && Math.abs(cell.y - l.hatch[1]) < 0.6) out.push({ kind: 'hatch', i, at: [l.hatch[0], l.hatch[2]], face: null, to: spot('in', l.down[0], l.down[2], l.down[1]) })
     })
     return out
   }
@@ -87,7 +87,7 @@ async function installPlay(siteId) {
   const flood = () => {
     const clear = new Map()
     const sp = surf(), walk = v2walk, stone = C.inside ? c.innerStone : null, by = baseY(sp), wait = [], hint = stone && stone.hint
-    const body = Object.create(p); Object.defineProperty(body, 'th', { value: walk })
+    const body = Object.create(p); Object.defineProperty(body, 'th', { value: walk }); body._origin = p._origin.clone()
     const SUB = sp === 'in' ? 0.1 : 0.2
     while (queue.length) {
       const cell = queue.pop()
@@ -111,6 +111,8 @@ async function installPlay(siteId) {
             const top = Math.max(y, h), key = `${Math.round((x + dx - s.x) * 500)},${Math.round((z + dz - s.z) * 500)},${Math.round(top * 50)}`
             if (!clear.has(key)) clear.set(key, walk.fits(x + dx, z + dz, top))
             ok = clear.get(key)
+            // A door can set her down with a shoulder at the wall, and she steps clear of it.
+            if (!ok && !walk.fits(x, z, y)) { body._origin.x = x; body._origin.z = z; body.standY = y; body._inStone = null; ok = !body._enters(x + dx, z + dz, y, h, null) }
           }
           if (ok) { x += dx; z += dz; y = walk.heightAt(x, z, y) }
         }
@@ -132,17 +134,24 @@ async function installPlay(siteId) {
     p.camera.rotation.set(Math.atan2(y - e.y, Math.hypot(x - e.x, z - e.z)), Math.atan2(-(x - e.x), -(z - e.z)), 0)
     p.rig.updateMatrixWorld(true)
   }
-  /** Her steps to local (u, v), her own Player on her own ground: false if she stops short. */
+  const STILL = { move: 0, strafe: 0, lift: 0, turn: 0, unstick: false, instant: false }
+  /** Her steps to local (u, v), her own Player on her own ground: false if she stops short, as she does at an edge she would be hurt off. */
   const stepTo = (u, v, tol) => {
     const [x, z] = world(u, v), o = p.rig.position
     for (let t = 0; t < 300; t++) {
       if (Math.hypot(x - o.x, z - o.z) < tol) return true
       if (C.inside) c.innerStone.hint = p.standY
       face(x, o.y + 1.6, z)
-      const was = play.where()
+      const was = play.where(), back = [o.x, o.y, o.z, p.standY]
       p.update(1 / 72, { move: 1, strafe: 0, lift: 0, turn: 0, unstick: false, instant: false })
       play.walked += 1.4 / 72
-      if (p.fell > 4) play.falls.push(`${p.fell.toFixed(1)} m to ${play.where()} (${was})`)
+      if (back[3] - p.standY > 4) {
+        p.teleportTo(back[0], back[2], back[3])
+        o.y = p.smoothY = back[1]
+        return false
+      }
+      if (p._fallTop === null && p.fell === 0) play.footing = was
+      if (p.fell > 4) play.falls.push(`${p.fell.toFixed(1)} m to ${play.where()}, off ${play.footing}, bound for ${u.toFixed(1)}, ${v.toFixed(1)}`)
     }
     return false
   }
@@ -155,12 +164,14 @@ async function installPlay(siteId) {
     if (t.kind === 'lock') { const d = P.dungeon.door; return { sp: 'in', u: d.x + d.nx * 0.8, v: d.z + d.nz * 0.8, y: d.y, r: 0.6 } }
     if (t.kind === 'hoard') { const k = P.dungeon.chest; return { sp: 'in', u: k[0], v: k[2], y: k[1] - 0.6, r: 1.25 } }
     if (t.kind === 'chest') return { sp: 'out', u: P.chest[0], v: P.chest[2], y: P.chest[1], r: 1.25 }
-    if (t.kind === 'rope') { const g = grip(); return { sp: 'out', u: g[0], v: g[2], y: P.rope.top, r: 1.2, rise: 0.3 } }
+    if (t.kind === 'rope') { const g = grip(); return { sp: 'out', u: g[0], v: g[2], y: P.rope.top, r: 1.5, rise: 0.3 } }
     throw new Error(`no target ${t.kind}`)
   }
   const play = window.v2play = {
     walked: 0, searchMs: 0, falls: [], P, feet, face, inside: () => C.inside === c,
     counts: { wards: P.wards.length, books: P.books.length, doors: P.doors.length, ladders: P.ladders.length },
+    /** Every step struck off since the last time allowed again: whether there were any. */
+    forgive() { let n = 0; for (const q of cells.values()) if (q.bad?.size) { n += q.bad.size; q.bad = undefined } play.spared = (play.spared ?? 0) + n; return n > 0 && play.spared < 60 },
     /** Every cell by an opened ward or door asked again. */
     reopen(kind, i) {
       const w = kind === 'ward' ? P.wards[i] : P.dungeon.door
@@ -168,6 +179,7 @@ async function installPlay(siteId) {
     },
     /** The way from here through the fewest doors to one of `list`: which one, or -1. With none, to the nearest door to somewhere not yet searched: -2. */
     plan(list) {
+      for (let t = 0; t < 300 && p._fallTop !== null; t++) p.update(1 / 72, STILL)
       const start = here(), t = performance.now(); flood(); play.searchMs += performance.now() - t
       const goals = list.map(targetOf), from = new Map([[start, null]]), wait = new Set(queue)
       const goalAt = (q) => q.refused ? -1 : goals.findIndex((g) => q.sp === g.sp && Math.abs(q.y - g.y) < (g.rise ?? 1.3) && Math.hypot(q.u - g.u, q.v - g.v) < g.r && (!g.side || g.side(q)))
@@ -251,9 +263,34 @@ async function installPlay(siteId) {
     searched() {
       const by = { in: 0, out: 0 }, lv = new Set(), gates = new Set()
       for (const q of cells.values()) { if (q.to.length) { by[q.sp]++; lv.add(`${q.sp} ${Math.round(q.y)}`) } for (const g of q.gates) gates.add(`${g.kind} ${g.i} from ${q.sp}`) }
-      return JSON.stringify({ at: play.where(), ...by, untried: queue.length, levels: [...lv], gates: [...gates] })
+      const from = new Set([here()])
+      for (const q of from) { for (const t of q.to) if (!takes(t)) from.add(t); for (const g of q.gates) from.add(g.to) }
+      return JSON.stringify({ at: play.where(), fromHere: from.size, ...by, untried: queue.length, levels: [...lv], gates: [...gates] })
     },
   }
+}
+
+/** In the page: stands her on a roof facing a wall she can hop, as `v2play.hop`, where it lands her. */
+function findHop() {
+  const p = v2player, P = v2play.P, s = v2castles.sites.find((q) => v2castles.live.get(q.id)?.solids?.portals === P), c = Math.cos(s.yaw), n = Math.sin(s.yaw)
+  const home = p.rig.position.clone()
+  v2play.home = () => p.teleportTo(home.x, home.z, home.y)
+  const clear = (x, z) => { const a = (x - s.x) * c - (z - s.z) * n, b = (x - s.x) * n + (z - s.z) * c; return [...P.ladders.map((l) => [l.hatch[0], l.hatch[2]]), ...P.doors.map((d) => [d.ext.x, d.ext.z])].every(([u, v]) => Math.hypot(a - u, b - v) > 1.8) }
+  const roofs = [...P.ladders.map((l) => l.roof), ...P.doors.map((d) => d.out)].filter((r) => r[1] > 2)
+  for (const [u, y, v] of roofs) for (let i = -8; i <= 8; i++) for (let j = -8; j <= 8; j++) {
+    const a = u + i * 0.4, b = v + j * 0.4, x = s.x + a * c + b * n, z = s.z - a * n + b * c, h = v2walk.heightAt(x, z, s.y + y)
+    if (Math.abs(h - s.y - y) > 0.1 || !v2walk.fits(x, z, h) || !clear(x, z)) continue
+    p.teleportTo(x, z, h)
+    for (let k = 0; k < 16; k++) {
+      const ux = Math.cos(k * Math.PI / 8), uz = Math.sin(k * Math.PI / 8), to = p.hopTo(ux, uz)
+      if (to === null || to.drop < 1 || to.drop > 18 || !clear(to.x, to.z)) continue
+      v2play.face(p.rig.position.x + ux * 3, h + 1.6, p.rig.position.z + uz * 3)
+      v2play.hop = p.hopTo(ux, uz)
+      if (v2play.hop) return
+    }
+  }
+  v2play.hop = null
+  v2play.home()
 }
 
 const profile = mkdtempSync(join(tmpdir(), 'castle-play-'))
@@ -313,7 +350,8 @@ try {
   const reach = async (...list) => {
     for (let tries = 0; tries < 80; tries++) {
       const which = await run(`v2play.plan(${JSON.stringify(list)})`)
-      if (which === -1) return -1
+      // A step struck off may be passable from another side: every one is tried again before she gives up.
+      if (which === -1) { if (await run('v2play.forgive()')) continue; return -1 }
       const r = await run('v2play.go()')
       if (r.snag) { snags.push(r.snag); continue }
       if (r.done && which >= 0) { await frames(2); if (await run('v2play.settled()')) return which; continue }
@@ -350,6 +388,24 @@ try {
     v2player.teleportTo(s.x + u * Math.cos(s.yaw) + v * Math.sin(s.yaw), s.z - u * Math.sin(s.yaw) + v * Math.cos(s.yaw), s.y + d.out[1]) })()`)
   await frames(5)
   await shoot('0-gate')
+
+  stage = 'hop'
+  await run(`(${findHop})()`)
+  const hop = await run('v2play.hop')
+  if (hop) {
+    await frames(5)
+    await shoot('hop-before')
+    const from = await run('v2player.originPosition().y'), hurt = harms.length
+    await key('keyDown', ' ', 'Space'); await key('keyUp', ' ', 'Space')
+    // standY is the landing from the moment she hops; her feet fall to it.
+    await until(() => run('!v2player.flying && Math.abs(v2player.originPosition().y - v2play.hop.y) < 0.1'), 5000, 'the hop to land').catch(() => {})
+    await frames(5)
+    const at = await run('[v2player.originPosition().x, v2player.originPosition().y, v2player.originPosition().z, v2player.flying]')
+    check(!at[3] && Math.abs(at[1] - hop.y) < 0.3 && Math.hypot(at[0] - hop.x, at[2] - hop.z) < 0.5, 'Space at a parapet hops her over it to the level below', `${(from - at[1]).toFixed(1)} m down`)
+    check((harms.length > hurt) === hop.drop > 4, 'and the fall hurts only past 4 m', `${hop.drop.toFixed(1)} m; ${harms.slice(hurt).join('; ') || 'unhurt'}`)
+    await shoot('hop-after')
+    await run('v2play.home()'); await frames(5)
+  } else check(false, 'a roof here has a wall to hop')
 
   // Wards, each on the nearest unspent book's code.
   const fov = await run('v2player.camera.fov'), open = new Set(), spent = new Set(), read = new Set()

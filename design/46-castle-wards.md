@@ -1,6 +1,6 @@
 # Castle wards
 
-Glowing barriers on castle doorways and spiral tunnels, opened with 3-rune codes read off floating runebooks (`src/v2/castles/wards.js`). Gated by `scripts/check-castle-layout.mjs` (planning) and `scripts/check-castle-walk.mjs` (a shut ward stops her, an opened one does not). Previewed with `tmp/ward-probe/drive.mjs <outdir> <seed> --torch`.
+Glowing barriers on castle doorways and spiral tunnels, opened with 3-rune codes read off floating runebooks (`src/v2/castles/wards.js`). Gated by `scripts/check-castle-layout.mjs` (planning) and `scripts/check-castle-walk.mjs` (a shut ward stops her, an opened one does not) and `scripts/check-castle-drops.mjs` (no order of wards locks one of the island's castles). Previewed with `tmp/ward-probe/drive.mjs <outdir> <seed> --torch`.
 
 ## Planning
 
@@ -33,7 +33,7 @@ Drawing: `render/castle-wards.js` `WardSet` draws, as children of the interior m
 
 Interaction: the trigger or a click on a gem opens `ui/rune-panel.js`, but only from the gem's side of the membrane (`CastleWards.gemOn`), as the search assumes. It has three slots over the ten runes, plus Clear and Close. The third rune either opens the ward on the first unspent book with that code, or bursts the ward and does 10 damage (main.js `pressRunes`).
 
-Persistence: the loot ledger holds ward i at bit 20 + i and book j at bit 40 + j, under the castle's `k` place. `openCastle` re-applies these through `Castles.setWards`; a tower top's `WardSet` reads the spent books every frame through `spentOf`. While she is inside, a ledger merge from the relay plays the opening of any ward another player opened (main.js `catchUpCastle`), and closes her rune panel on it. `pressRunes` refuses a ward the ledger already holds open, so no second code is spent on it. Two players pressing within one round trip can still each spend a code, since the relay arbitrates bits, not wards.
+Persistence: the loot ledger holds ward i at bit 20 + i and book j at bit 40 + j, under the castle's `k` place. `openCastle` re-applies these through `Castles.setWards`; a tower top's `WardSet` reads the spent books every frame through `spentOf`. While she is inside, a ledger merge from the relay plays the opening of any ward another player opened (main.js `catchUpCastle`), and closes her rune panel on it. `pressRunes` refuses a ward the ledger already holds open, so no second code is spent on it. Two players opening one ward within a round trip each mark a book, since the relay arbitrates bits, not wards; so `spentBooks` counts no more books spent than wards open, lowest index first, and the other's code comes back.
 
 Folk: while wards are shut, folk warn her and ask her to unknot them, and warm as they open (see Gratitude and gifts). Inside folk keep to their chambers, so none stand behind a ward.
 

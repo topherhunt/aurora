@@ -97,6 +97,15 @@ check(FALL.riddenM === 2 * FALL.safeM && fallDamage(8, FALL.riddenM) === 0 && fa
   check(Math.abs(p.standY - (GROUND - 8)) < 1e-6 && fell === 0, 'going down a stair at the desktop pace is no fall', `down ${(GROUND - p.standY).toFixed(1)} m, fell ${fell.toFixed(1)}`)
 }
 {
+  // A 1.2 m ledge onto a stair 8 m high: the ledge is the drop, the stair is walked.
+  const { p, fell } = walkOff({ heightAt: (x) => GROUND - (x < 10 ? 0 : 1.2 + 0.2 * Math.min(40, Math.floor((x - 10) / 0.25))) }, { seconds: 8 })
+  check(Math.abs(p.standY - (GROUND - 9.2)) < 1e-6 && fell < 2.5, 'stepping off a ledge onto a stair is priced for the ledge, not the stair', `down ${(GROUND - p.standY).toFixed(1)} m, fell ${fell.toFixed(1)}`)
+}
+{
+  const { p, fell } = walkOff({ heightAt: (x) => GROUND - (x < 10 ? 0 : x < 10.3 ? 5 : 10) }, { seconds: 5 })
+  check(Math.abs(fell - 10) < 1e-6, 'a fall that clips a ledge on its way down is one fall of the whole height', `fell ${fell.toFixed(1)}`)
+}
+{
   const { p, fell } = walkOff(cliff(9), { level: GROUND - 2 })
   check(p.swimming && fell === 0, 'a 9 m drop into water 7 m deep is no fall', `swimming ${p.swimming}, fell ${fell}`)
 }

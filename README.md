@@ -45,7 +45,7 @@ npm start
 | `W` `A` `S` `D` | Move; while flying, level over the ground wherever the camera points. The same places on a Dvorak keyboard work too |
 | Up / Down | Move forward / back |
 | Left / Right | Turn |
-| Space | Double tap to start flying; hold to rise while flying |
+| Space | Hop a castle's waist-high wall she faces; elsewhere, double tap to start flying; hold to rise while flying |
 | Shift | Sink while flying |
 | `T` | Teleport to where she looks |
 | `U` | Get unstuck |

@@ -348,7 +348,7 @@ export class Conversations {
         this.panel.show(q.ghost.name, line.text, EMPTY)
         spoke()
         const voice = { pack: q.ghost.she ? 'woman' : 'man', he: !q.ghost.she, rate: 0.92, tilt: -2 }
-        this.bark({ id: `ghost:${q.id}`, kind: 'human', voice }, 'castle.ghost', { x: at.x, y: at.y + 1.5, z: at.z }, head, { reply: true })
+        this.bark({ id: `ghost:${q.id}`, kind: 'human', voice }, line.mood === null ? 'castle.ghost' : 'castle.ghost.rest', { x: at.x, y: at.y + 1.5, z: at.z }, head, { reply: true })
       }
     }
     return this.log.state(q.id) !== 'done' || (this.scold !== null && this.scold.ghost === q.id)
@@ -766,7 +766,7 @@ export class Conversations {
   _keep(head, scale, indoors) {
     const { p, closing } = this.chat
     const d = Math.hypot(p.c.pose.x - head.x, p.c.pose.z - head.z)
-    if (indoors || p.res !== this._res || (p.res !== null && !p.res.held(p.c)) || d > TALK.leave * scale || (closing !== null && this.now >= closing)) { this._end(); return }
+    if (indoors || (p.kind === 'castle' && !p.c.held) || p.res !== this._res || (p.res !== null && !p.res.held(p.c)) || d > TALK.leave * scale || (closing !== null && this.now >= closing)) { this._end(); return }
     if (this.chat.answerAt !== null) {
       if (this.now < this.chat.answerAt) return
       this._open(head)

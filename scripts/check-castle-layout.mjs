@@ -563,9 +563,9 @@ for (const l of good) {
     if (n === 0 || Math.abs(SPANS.HI[n - 1] - g.y) > 0.1 || clear < 0.9) noLore.push(`${l.seed}: top ${n ? SPANS.HI[n - 1].toFixed(2) : '-'} at ${g.y.toFixed(2)}, ${clear.toFixed(2)} m clear`)
   }
   if (inside.length + outside.length < 10 || outside.filter((p) => p.who === 'watch').length < 3) fewFolk.push(l.seed)
-  if (!inside.some((p) => p.who === 'maid') || ![true, false].every((h) => [true, false].every((u) => [null, 'shut', 'some', 'most', 'all'].every((t) => [true, false].every((k) => fits(maidSays(l, h, u, t, k)) && maidSays(l, h, u, t, k).length > 0))))) noMaid.push(l.seed)
+  if (!inside.some((p) => p.who === 'maid') || ![true, false].every((h) => [true, false].every((u) => [null, 'shut', 'some', 'most', 'all'].every((t) => [true, false].every((k) => fits(maidSays(l, h, u, t, k).text) && maidSays(l, h, u, t, k).text.length > 0 && voiced[maidSays(l, h, u, t, k).moment]?.length > 0))))) noMaid.push(l.seed)
   for (const p of [...inside, ...outside]) {
-    if (FOLK_SAYS[p.who] === undefined || FOLK_SAYS[p.who].flat().some((m) => !(m in voiced) || voiced[m].length === 0)) unvoiced.add(p.who)
+    if (p.who !== 'maid') if (FOLK_SAYS[p.who] === undefined || FOLK_SAYS[p.who].flat().some((m) => !(m in voiced) || voiced[m].length === 0)) unvoiced.add(p.who)
   }
   for (const p of inside) {
     const n = interiorSpans(it, p.x, p.z, p.y + 0.5)
@@ -576,7 +576,7 @@ for (const l of good) {
 }
 check(fewFolk.length === 0, 'every castle has 10+ folk besides its travellers, 3 of them on the walls', fewFolk.slice(0, 5).join(' '))
 check(noLore.length === 0, 'every castle keeps a guard on its summit floor, 0.9 m clear of the chest, the rope and the way up', noLore.slice(0, 5).join(' | '))
-check(noMaid.length === 0, 'every castle has its kitchen maid, her line within the caption at every ward tier', noMaid.slice(0, 5).join(' '))
+check(noMaid.length === 0, 'every castle has its kitchen maid, her line within the caption and voiced at every ward tier', noMaid.slice(0, 5).join(' '))
 let roll = 12345
 const rand = () => ((roll = (roll * 16807) % 2147483647) / 2147483647)
 const rolls = Array.from({ length: 400 }, () => folkMoment('gate', false, rand))
@@ -586,15 +586,22 @@ check(folkMoment('gate', true, rand) === 'castle.halt' && !rolls.includes('castl
 {
   // A gate guard, by the layer itself: asks a stranger who she is, never someone she has talked with.
   const at = new THREE.Vector3(), firstWords = (met) => {
-    const person = { obj: { visible: true, getWorldPosition: () => at }, held: false, peer: null, greet: null, near: false, spoke: 0, spec: { who: 'gate' }, mind: { id: 'castle.1.gate' } }
-    const F = Object.assign(Object.create(CastleFolk.prototype), { inner: { visible: false }, outer: { visible: true }, outside: { site: 1, people: [person] }, hailAt: -Infinity, tier: () => 0, household: () => ({ parts: {}, apart: {}, joined: {} }) })
+    const person = { out: 1, puppet: {}, obj: { visible: true, getWorldPosition: () => at }, held: false, peer: null, greet: null, near: false, spoke: 0, leg: null, spec: { who: 'gate' }, mind: { id: 'castle.1.gate' } }
+    const F = Object.assign(Object.create(CastleFolk.prototype), { inner: { visible: false }, outer: { visible: true }, cast: { site: 1, people: [person] }, hailAt: -Infinity, night: 0, tier: () => 0, household: () => ({ parts: {}, apart: {}, joined: {} }) })
     return F.barks({ x: 1, y: 0, z: 0 }, 5, 100, (id) => { if (id !== person.mind.id) throw new Error(`asked about ${id}`); return met }).map((b) => b.moment)
   }
   const known = Array.from({ length: 60 }, () => firstWords(true)).flat()
   check(firstWords(false).join() === 'castle.halt' && known.length > 10 && !known.includes('castle.halt'), 'a gate guard who has talked with her greets her as someone known', `${known.length} of 60 spoke`)
 }
 const silent = rolls.filter((m) => m === null).length / rolls.length, nods = rolls.filter((m) => m === 'pass.nod').length / rolls.length
-check(silent > 0.2 && nods > 0.1 && spoken.length / rolls.length < 0.6 && Array.from({ length: 20 }, () => folkMoment('maid', false, rand)).every((m) => m !== null && m !== 'pass.nod'), 'castle folk only sometimes speak to her, else nod or let her pass, but the maid always speaks', `${(silent * 100).toFixed(0)}% silent, ${(nods * 100).toFixed(0)}% nod`)
+check(silent > 0.2 && nods > 0.1 && spoken.length / rolls.length < 0.6, 'castle folk only sometimes speak to her, else nod or let her pass', `${(silent * 100).toFixed(0)}% silent, ${(nods * 100).toFixed(0)}% nod`)
+{
+  const said = (o) => new Set(Object.keys(FOLK_SAYS).flatMap((who) => Array.from({ length: 200 }, () => folkMoment(who, false, rand, o))).filter((m) => m !== null))
+  const heard = (o) => [...said(o)].flatMap((m) => voiced[m].map((l) => l.replace(/\.r\d$/, '')))
+  check([...said({ away: true })].join() === 'pass.nod' && [...said({ away: true, night: true })].join() === 'greet.evening', 'nobody visiting away from their post says what only fits there', [...said({ away: true })].join(' '))
+  const day = heard({ night: false }).filter((l) => ['evening', 'late-to-be-out', 'long-night'].includes(l)), night = heard({ night: true }).filter((l) => ['morning', 'up-early', 'fine-day', 'good-day'].includes(l))
+  check(day.length === 0 && night.length === 0 && heard({ night: true }).includes('long-night'), 'castle folk speak of the night by night and of the day by day', [...day, ...night].join(' '))
+}
 check(offFloor.length === 0, 'everyone inside stands on clear floor, 1.7 m under the ceiling', `${offFloor.length}: ${offFloor.slice(0, 6).join(' ')}`)
 
 // The main thread reads a posted castlePlan and never lays a castle out itself: a layout costs a frame there several times over.

@@ -143,6 +143,7 @@ import { Sightings, loadTalk, saveTalk } from './dialogue/game.js'
 import { QuestLog, hideouts as townHideouts } from './talk/quests.js'
 import { toLocal as castleToLocal, toWorld as castleToWorld } from './layers/castles.js'
 import { CASTLE } from './castles/layout.js'
+import { spentBooks } from './castles/wards.js'
 import { roleName, sectionName } from './talk/castle-ways.js'
 import { SCENE, sceneContext } from './scene-context.js'
 import { Hobs } from './render/hobs.js'
@@ -3417,7 +3418,7 @@ function wardMasks(site) {
   let open = 0, spent = 0
   for (let i = 0; i < wards; i++) if (loot.taken(k, WARD_BITS.ward + i)) open |= 1 << i
   for (let j = 0; j < books; j++) if (loot.taken(k, WARD_BITS.book + j)) spent |= 1 << j
-  return { open, spent, wards }
+  return { open, spent: spentBooks(open, spent), wards }
 }
 
 /** Built castle `site`'s wards `{ open, total, mask }` off the loot ledger: how many are open, of how many, and which. */
@@ -3524,7 +3525,7 @@ function pressRunes(hit) {
   if (r.code === null) return true
   const site = inCastle.site, k = place('k', castleKey(site))
   if (loot.taken(k, WARD_BITS.ward + r.ward)) { catchUpCastle(site); return true }
-  const j = castles.bookCodes().findIndex((c, j) => c.join() === r.code.join() && !loot.taken(k, WARD_BITS.book + j))
+  const { spent } = wardMasks(site), j = castles.bookCodes().findIndex((c, j) => c.join() === r.code.join() && !(spent & (1 << j)))
   if (j < 0) {
     castles.failWard(r.ward)
     if (ambience) sound.play('wardCast', { bus: 'near', at: runePanel.gem, gain: 0.8 })
@@ -3534,6 +3535,7 @@ function pressRunes(hit) {
   loot.take(k, WARD_BITS.ward + r.ward)
   loot.take(k, WARD_BITS.book + j)
   castles.openWard(r.ward, j)
+  catchUpCastle(site)
   if (ambience) sound.play('wardUnlock', { bus: 'near', at: runePanel.gem, gain: 0.8 })
   return true
 }
@@ -7994,7 +7996,31 @@ function setFlying(want) {
   refreshQuestRow('fly')
 }
 
+// The furthest from a castle's middle its walls may be hopped, metres: past the corner of the widest.
+const HOP_CASTLE_M = 40
+
+/** Whether she is on foot outdoors at a castle, whose waist-high walls she may hop or teleport over. */
+function atCastleWalls() {
+  return castles !== null && inCastle === null && cave === null && !indoors && player.th === walk && !(wildStriders && wildStriders.riding) && castles.nearestDrawn(player.originPosition(), HOP_CASTLE_M) !== null
+}
+
+/** Over the waist-high castle wall she faces, down to what lies beyond; false where there is none. */
+function hopWall() {
+  if (doorBusy || !ready || health.dead || vitalsHold() || !atCastleWalls()) return false
+  camera.getWorldDirection(_eyeDir)
+  const len = Math.hypot(_eyeDir.x, _eyeDir.z)
+  if (len < 1e-3) return false
+  const to = player.hopTo(_eyeDir.x / len, _eyeDir.z / len)
+  if (to === null) return false
+  player.hop(to)
+  return true
+}
+
 function onSpacePress(now) {
+  if (hopWall()) {
+    lastSpaceTap = -Infinity
+    return
+  }
   if (now - lastSpaceTap < DOUBLE_TAP_MS) {
     lastSpaceTap = -Infinity
     setFlying(false)
@@ -9422,9 +9448,12 @@ function aimTeleport(origin, dir) {
   // the end -- so stone over either is headroom, not a wall. The line must end
   // at the landing's height, not under it (across a pit, on the floor below),
   // except in water, whose landing is the surface over the bed she walks.
+  // At a castle a waist-high wall in the line is no bar (Player.vaults). A drop into a gap she could not walk out of is refused.
   // A door's landing is always one: the blink takes her through it.
+  const vault = !mount && atCastleWalls()
   const lands = (h) => !h.wall && (onWater || h.y <= feet.y || walk.slopeAt(h.x, h.z, undefined, h.y) <= TELEPORT_MAX_SLOPE) &&
-    !walk.obstacleAt(h.x, h.z, teleportObstacle) && !overhead(walk, h, feet.y) && player.pathFrom(feet.x, feet.z, h.x, h.z, feet.y, onWater ? -Infinity : h.y)
+    !walk.obstacleAt(h.x, h.z, teleportObstacle) && !overhead(walk, h, feet.y) && (onWater || !player.dropsInSlot(h.x, h.z, h.y)) &&
+    (player.pathFrom(feet.x, feet.z, h.x, h.z, feet.y, onWater ? -Infinity : h.y) || vault && !onWater && player.vaults(h.x, h.z, h.y))
   // The lob stops AT a wall or a table's edge, where her shoulder never fits: refused there, the landing slides back toward her, up to TELEPORT_SNAP, to the first spot that lands.
   const settle = () => {
     if (lands(hit)) return true
@@ -9638,6 +9667,7 @@ function readInput(dt) {
         if (grip?.justPressed && (hand === 'left' ? leftHand : rightHand).connected) askDrop(hand)
         if (st[hand].buttons.PRIMARY?.justPressed && holdsGun(hand)) cycleFlareColor(hand)
         else if (st[hand].buttons.PRIMARY?.justPressed && wildStriders && wildStriders.riding) wildStriders.dismount(player)
+        else if (st[hand].buttons.PRIMARY?.justPressed) hopWall()
       }
     }
     // On a strider a flick to the side snaps it and her round by LOCOMOTION.snapDeg; a push lobs where it hops (fireTeleport) with teleport on, and with it off or afloat (as in a boat) nudges it forward and back.
@@ -10332,8 +10362,9 @@ function stepOverworld(dt, now) {
   if (castleFolk) timeAnimal('castleFolk', () => {
     castleFolk.update(dt, clock.seconds, headTmp, inCastle === null ? null : inCastle.site, inCastle === null ? 0 : inCastle.stone.oy, lampNight(), fireNow())
     if (conversations !== null) for (const b of castleFolk.barks(headTmp, FOLK.near * herScale(), clock.seconds, (id) => conversations.met(id))) {
-      if (b.moment !== null) conversations.bark(b.mind, b.moment, b.mouth, headTmp)
-      if (b.who === 'maid') conversations.say('Kitchen maid', maidSays(castleFolk.inside.lay, conversations.ghostOf(inCastle.site.id) !== null, loot.taken(place('k', castleKey(inCastle.site)), DUNGEON_BITS.unlocked), b.tier, b.kept), b.feet)
+      const told = b.who === 'maid' ? maidSays(castleFolk.cast.lay, conversations.ghostOf(inCastle.site.id) !== null, loot.taken(place('k', castleKey(inCastle.site)), DUNGEON_BITS.unlocked), b.tier, b.kept) : null
+      if (b.moment !== null) conversations.bark(b.mind, told === null ? b.moment : told.moment, b.mouth, headTmp)
+      if (told !== null) conversations.say('Kitchen maid', told.text, b.feet)
     }
     if (conversations !== null) for (const e of castleFolk.gifts(clock.seconds, conversations.idle())) {
       if (e.type === 'end') items.unlay(place('k', castleKey(e.site)), e.bit)

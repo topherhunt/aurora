@@ -143,7 +143,7 @@ Gunnhild, a shy farmer, in Mirevik. Somebody has been at the crop with a knife.
 
 ### The skald's dragon
 
-Sten, a boastful skald, in Mirevik. He is boasting, he knows it, and he is watching your face.
+Njal, a boastful skald, in Graydale. He is boasting, he knows it, and he is watching your face.
 
 - **They say one of 2:**
   - "I wrestled a dragon once. Twice, in fact. The second time, it asked for me by name."
@@ -179,13 +179,13 @@ Sten, a boastful skald, in Mirevik. He is boasting, he knows it, and he is watch
       - "There! Was that so hard? It would be, for some."
   - **You:** "I think you're making too much of it."
     - **They say one of 3:**
-      - "You've just lost the finest company in Mirevik. Think about that tonight."
+      - "You've just lost the finest company in Graydale. Think about that tonight."
       - "I walk away from few fights. This one's beneath me."
       - "I'm leaving, and you'll notice how well I do it."
     - *(the talk is over: walked)*
   - **You:** "I was dropped on my head as a baby."
     - **They say one of 3:**
-      - "You've just lost the finest company in Mirevik. Think about that tonight."
+      - "You've just lost the finest company in Graydale. Think about that tonight."
       - "I walk away from few fights. This one's beneath me."
       - "I'm leaving, and you'll notice how well I do it."
     - *(the talk is over: walked)*
@@ -218,16 +218,16 @@ Sten, a boastful skald, in Mirevik. He is boasting, he knows it, and he is watch
 
 ### The dragon came down
 
-Eirik, a shy miner, in Mirevik. Nobody is quite themselves yet.
+Leif, a gruff miner, in Mirevik. Nobody is quite themselves yet.
 
 - **They say one of 3:**
-  - "Did you see it? I hid. I'm still a bit hidden, really. Is it gone?"
+  - "Dragon came down. You see it?"
   - "Did you see it? The dragon? It came down just outside town, and I ran until I ran out of town."
   - "I haven't stopped shaking. A dragon, right there. Did you see it come down?"
-- **You:** "I saw it. Are you all right?" *(pleases)*
+- **You:** "I saw it. Are you all right?"
   - **They say one of 2:**
-    - "I am now. Thank you for asking. Everybody else only wants to talk about how big it was."
-    - "I think so. I've counted, and I have all my arms."
+    - "Yes. Fine. Fire missed."
+    - "Perfectly. I was never in any danger, once I was indoors."
   - **You:** "Will it come back?"
     - **They say one of 2:**
       - "They nest up on the peaks, in twos. When they're hungry, they look down here. So, yes."
@@ -250,10 +250,10 @@ Eirik, a shy miner, in Mirevik. Nobody is quite themselves yet.
       - "With a sword and a shield, and more stomach than I have. Any smith sells the first two."
       - "They say so. A hard swing, and a shield up in front of you. They say it leaves gems where it falls. I'd leave them there."
   - Also open: "Where is...", "Tell me about...", "Goodbye."
-- **You:** "I ran too. I may have screamed." *(pleases)*
+- **You:** "I ran too. I may have screamed."
   - **They say one of 2:**
-    - "Ha! That was you? It was a fine scream. It got me moving."
-    - "Oh, good. I thought it was only me."
+    - "Everyone did. Don't be ashamed of it."
+    - "You're here to say so. That's what running is for."
   - **You:** "Will it come back?"
     - **They say one of 2:**
       - "They nest up on the peaks, in twos. When they're hungry, they look down here. So, yes."
@@ -267,27 +267,11 @@ Eirik, a shy miner, in Mirevik. Nobody is quite themselves yet.
   - **They say one of 2:**
     - "From one dragon. How many do you wait for?"
     - "It breathes fire. I'm made of meat. I did the sums."
-  - **They say one of 2:**
-    - "Why would you say that?"
-    - "That was... did you mean that?"
-  - **You:** "I spoke before I thought. I'm sorry."
-    - **They say one of 2:**
-      - "Oh. Thank you. Most people don't bother."
-      - "It's all right. I think. Yes."
-  - **You:** "I'd have run too. I was frightened."
-    - **They say one of 2:**
-      - "Oh. Thank you. Most people don't bother."
-      - "It's all right. I think. Yes."
-  - **You:** "I think you're making too much of it."
-    - **They say one of 3:**
-      - "I... I have to go. Don't follow me."
-      - "I should never have come over. Goodbye."
-      - "I knew it. I knew I shouldn't talk to people."
-    - *(the talk is over: walked)*
-  - **You:** "I take it back. I'm sorry."
-    - **They say one of 2:**
-      - "Oh. Thank you. Most people don't bother."
-      - "It's all right. I think. Yes."
+  - **They say one of 3:**
+    - "We're done."
+    - "Right. That's me gone."
+    - "Go boil your head."
+  - *(the talk is over: walked)*
 
 ### In the lord's rooms
 
@@ -562,27 +546,26 @@ One player, one memory. Each walks up to somebody, asks the first question offer
 
 ### Two guards
 
-- Esben (proud), visit 1
-  - Esben: "Good day. You're new here, or I'd know your face."
+- Arne (proud), visit 1
+  - Arne: "Good day. You're new here, or I'd know your face."
+  - You: "How do you stay awake on watch?"
+  - Arne: "I name the stars. Not their real names. There's one called Liv, because it's always up late."
+- Arne (proud), visit 2
+  - Arne: "Good day. I have a moment, for you."
+  - You: "You seem to know what you're doing."
+  - Arne: "I do. It's good of you to notice. Most people only notice afterwards."
+- Arne (proud), visit 3
+  - Arne: "Ah, it's you. Someone worth stopping for."
   - You: "Is it always this quiet?"
-  - Esben: "You should see it at night. There's even less."
-- Esben (proud), visit 2
-  - Esben: "Good day. I remember you."
-  - You: "What do you do if a dragon comes?"
-  - Esben: "I've a plan. The first part is 'don't look up'. I always look up."
-- Esben (proud), visit 3
-  - Esben: "Ah, it's you. Someone worth stopping for."
-  - You: "Do your feet hurt, standing all day?"
-  - Esben: "My feet are on duty. So is the rest of me."
-  - Esben: "We are finished here."
-- Torvald (gruff), visit 1
-  - Torvald: "What."
-  - You: "Is it always this quiet?"
-  - Torvald: "If I do it right. You're the first to see it."
-- Torvald (gruff), visit 2
-  - Torvald: "Hm. You. You're all right."
-  - You: "I'll be quick. I know you're busy."
-  - Torvald: "Quick's good. Go on."
+  - Arne: "It was. Then you came."
+- Odd (proud), visit 1
+  - Odd: "Yes? I can spare you a moment. Spend it well."
+  - You: "How do you stay awake on watch?"
+  - Odd: "Cold helps. So does a stone in your boot. Not a big one. You want to choose it."
+- Odd (proud), visit 2
+  - Odd: "You're welcome here. I don't say that often."
+  - You: "You seem to know what you're doing."
+  - Odd: "Years of it. You've an eye, to see that."
 
 ### Two farmers
 

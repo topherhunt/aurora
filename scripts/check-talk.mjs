@@ -17,6 +17,7 @@ import { storyNames, tellTown } from '../src/v2/talk/town-news.js'
 import { Rapport } from '../src/v2/talk/rapport.js'
 import { QuestLog, questsFor, missingChild, hideouts, MESSAGES, GHOST_WORDS, QUESTS, ODD } from '../src/v2/talk/quests.js'
 import { ghostSays } from '../src/v2/talk/ghost.js'
+import { Conversations } from '../src/v2/conversations.js'
 import { Conversation, SPEAK, gossip, strHash } from '../src/v2/talk/speak.js'
 import { MANNERS } from '../src/v2/talk/manners.js'
 import { LK } from '../src/v2/talk/leafkin.js'
@@ -271,6 +272,13 @@ check(heir.cls !== 'child' && heir.town === gq.town && GHOST_WORDS.includes(gq.w
 check(JSON.stringify(questsFor(world, EPOCH + 3).get(gq.id)) === JSON.stringify(gq), 'the ghost asks the same of every epoch')
 const hctx = ctxAt(fire(world.townOf(heir)))
 check(!new Conversation(heir, hctx).menu().some((c) => c.topic === `deliver:${gq.id}`), 'the heir offers no word from the ghost before she has met it')
+const whispered = (log) => {
+  let moment = null
+  const at = { x: 0, y: 0, z: 0 }
+  Conversations.prototype.haunt.call({ haunting: null, chat: null, scold: null, now: 0, log, world, panel: { show() {} }, bark: (_, m) => { moment = m } }, gq, at, at, 3, () => {})
+  return moment
+}
+const whisper0 = whispered(ctxAt(fire(world.townOf(heir))).log)
 const ask0 = ghostSays(gq, hctx.log, world)
 check(hctx.log.state(gq.id) === 'accepted' && ask0.text.includes(gq.words[0]) && ask0.text.includes(heir.name) && ask0.text.includes(gq.ghost.name), 'met, the ghost names itself and gives her its words for the heir', ask0.text)
 const keepAt = world.hideouts[gq.town], heirTown = world.townOf(heir), errandWay = `${heirTown.name} is ${gq.bond}, ${townWay(keepAt, heirTown.town)} of this castle`
@@ -283,6 +291,13 @@ const recall = hc.say(`deliver:${gq.id}`)
 check(recall.text.includes(gq.ghost.name) && hc.menu().filter((c) => c.topic.startsWith('word:')).length === 4, 'the heir knows the name from old stories and asks what was said', recall.text)
 const heard = hc.say(`word:0:${gq.id}`)
 check(heard.mood === 'warm' && hctx.log.state(gq.id) === 'delivered', 'the true words warm the heir', heard.text)
+const wctx = ctxAt(fire(world.townOf(heir)))
+ghostSays(gq, wctx.log, world)
+const wc = new Conversation(heir, wctx)
+wc.say(`deliver:${gq.id}`)
+wc.say(`word:0:${gq.id}`)
+const whisper1 = whispered(wctx.log)
+check(whisper0 === 'castle.ghost' && whisper1 === 'castle.ghost.rest', 'the ghost whispers a plea as it asks and only a farewell as it goes to its rest', `${whisper0}, ${whisper1}`)
 const rest = ghostSays(gq, hctx.log, world)
 check(rest.mood === 'warm' && hctx.log.state(gq.id) === 'done' && ghostSays(gq, hctx.log, world) === null, 'back at the castle the ghost thanks her and is at rest', rest.text)
 const sctx = ctxAt(fire(world.townOf(heir)))
@@ -1023,8 +1038,10 @@ check(walked.refer.length === 0, 'sending her on to someone else is voiced as a 
   try { wardTier(8, 7) } catch { threw = true }
   check(threw, 'more wards open than there are fails explicitly', '')
   const lay = castleLayout(1)
-  check(maidSays(lay, false, true, 'shut').includes('locked down') && maidSays(lay, false, true, 'all').includes('dungeons') && !maidSays(lay, false, true, 'all').includes('locked down') && /owe it all/.test(maidSays(lay, false, true, 'all')) && /Nearly the whole keep/.test(maidSays(lay, false, true, 'most')) && /Some of the wards/.test(maidSays(lay, false, true, 'some')), 'the kitchen maid tells of the keep by how many wards are open, and her tale after it when it fits', '')
-  check(/shut in/.test(maidSays(lay, true, false, 'shut', true)) && !/shut in/.test(maidSays(lay, true, false, 'shut', false)) && !/shut in/.test(maidSays(lay, true, false, 'some', true)), 'the kitchen maid says some of the household are shut in only when a shut ward keeps them apart', '')
+  check(maidSays(lay, false, true, 'shut').text.includes('locked down') && maidSays(lay, false, true, 'all').text.includes('dungeons') && !maidSays(lay, false, true, 'all').text.includes('locked down') && /owe it all/.test(maidSays(lay, false, true, 'all').text) && /Nearly the whole keep/.test(maidSays(lay, false, true, 'most').text) && /Some of the wards/.test(maidSays(lay, false, true, 'some').text), 'the kitchen maid tells of the keep by how many wards are open, and her tale after it when it fits', '')
+  check(/shut in/.test(maidSays(lay, true, false, 'shut', true).text) && !/shut in/.test(maidSays(lay, true, false, 'shut', false).text) && !/shut in/.test(maidSays(lay, true, false, 'some', true).text), 'the kitchen maid says some of the household are shut in only when a shut ward keeps them apart', '')
+  const clip = (...a) => maidSays(lay, true, false, ...a).moment
+  check(clip('shut') === 'castle.maid.wards' && ['some', 'most', 'all'].every((t) => clip(t) === 'castle.maid.glad') && clip() === 'castle.maid', 'the kitchen maid sounds thankful when she thanks her, alarmed when she warns her, and scared when she only tells her tale', '')
 
   // Ways: where they stand and the way to a room, over the real layout.
   const YAW = 0.7, SEED_WAY = 215679, wl = castleLayout(SEED_WAY), chambers = roomPlan(wl).chambers, every = (l) => (1 << l.wards.length) - 1

@@ -132,7 +132,7 @@ export const LOCOMOTION = {
   fallPlunge: 0.25,
   // A fall lands, and is priced, once her damped eye is within this of where it stops (her metres).
   fallArrive: 0.1,
-  // A drop to footing no deeper than this (her metres) is a step down, not a fall: her damped eye never catches a stair up, and would price the whole flight.
+  // An unbroken drop no deeper than this (her metres) is a step down, not a fall, nor any part of one: her damped eye never catches a stair up, and would price the whole flight.
   fallStep: 0.5,
 }
 
@@ -146,6 +146,11 @@ const PATH_SHOULDER = 0.5
 const PATH_UNDER = 0.5
 // The deepest step down she may be pushed (footing), her metres: off a kerb, never off a ledge.
 const PUSH_DROP = 0.5
+// The room she needs to drop into a gap (_slot), in her shoulders' widths, and how far round its foot that is looked for, her metres: past that width off a wall, and off two at a corner.
+const SLOT_ROOM = 4 / 3
+const SLOT_REACH = [0.2, 0.35, 0.5, 0.65]
+// The hop (hopTo), her metres: how far it lifts her feet, how far out it looks for a landing and by what step, how near a wall must begin and by where it must end, how high it must stand to count as one, and how deep a drop before it calls the hop off.
+const HOP = { lift: 0.35, reach: 2.6, step: 0.1, near: 0.9, last: 1.6, rise: 0.5, drop: 0.6 }
 // pathFrom's fan: bearings round her (half a degree: 3 cm wide at the 6 m teleport), and how far her feet may drift before it is walked again.
 const FAN_BEARINGS = 720
 const FAN_SLOP = 0.05
@@ -192,10 +197,13 @@ export class Player {
     this.standY = null
     this.blocked = false // true when the slope limiter refused a move, for the HUD
     // A drop steeper than she could climb is a fall: `_fallTop` is where it began,
-    // and `fell` is how far she landed below it, in her own metres, for the one
-    // frame her damped eye arrives (v2/vitals.js). Only a step can start one: the ground
-    // sinking under her as a room builds, or arriving any way but walking, never counts.
-    this._fallTop = null
+    // `_fallLow` the footing it drops her to (what she walks down after is not part of it),
+    // and `_dropTop` the top of the steep run she is on. `fell` is how far she landed
+    // below `_fallTop`, in her own metres, for the one frame her damped eye arrives
+    // (v2/vitals.js). Only a step can start one: the ground sinking under her as a room
+    // builds, or arriving any way but walking, never counts.
+    this._fallTop = this._dropTop = null
+    this._fallLow = -Infinity
     this.fell = 0
     this.flying = false
     // Her flight's top speed, eased, the nearest terrain it is taken from and how long ago that was found (_flyTopSpeed).
@@ -267,7 +275,7 @@ export class Player {
   _landAt(ground, feetY) {
     const p = this.rig.position
     this.swimming = this.held = false
-    this._fallTop = null
+    this._fallTop = this._dropTop = null
     this.smoothY = this.standY = p.y = ground
     const level = this._waterAt(p.x, p.z)
     if (level === null) return
@@ -279,7 +287,7 @@ export class Player {
 
   _startSwim(headUp, y) {
     this.swimming = true
-    this._fallTop = null
+    this._fallTop = this._dropTop = null
     this._headUp = headUp
     this.swimY = y
     this._bobGain = 0
@@ -383,7 +391,7 @@ export class Player {
     this.flying = this.swimming = this.held = false
     this.speed = 0
     this.fell = 0
-    this._fallTop = null
+    this._fallTop = this._dropTop = null
     const head = this.headPosition().clone()
     this._q.setFromAxisAngle(UP, Math.atan2(Math.cos(heading), -Math.sin(heading)) - this.headYaw())
     this.rig.position.sub(head).applyQuaternion(this._q).add(head)
@@ -398,7 +406,7 @@ export class Player {
     this.travel = null
     this.flying = this.swimming = false
     this.speed = 0
-    this._fallTop = null
+    this._fallTop = this._dropTop = null
     this.held = true
     this.smoothY = this.standY = this.rig.position.y = y
   }
@@ -409,7 +417,7 @@ export class Player {
     p.x += dx
     p.z += dz
     this.held = false
-    this._fallTop = null
+    this._fallTop = this._dropTop = null
     this.standY = this._floorAt(p.x, p.z, this.standY) ?? this.standY
   }
 
@@ -652,16 +660,21 @@ export class Player {
     const run = Math.hypot(origin.x - fromX, origin.z - fromZ)
     const level = this._waterAt(origin.x, origin.z)
     const steep = fromY !== null && fromY - ground > this._maxTan * run + 0.01 * this.scale
-    if (steep && this._fallTop === null && run > 0) this._fallTop = fromY
-    else if (!steep && this._fallTop !== null && this._fallTop - ground <= L.fallStep * this.scale) this._fallTop = null
+    if (!steep) this._dropTop = null
+    else if (this._dropTop === null && run > 0) this._dropTop = fromY
+    if (this._dropTop !== null && this._dropTop - ground > L.fallStep * this.scale) {
+      this._fallTop ??= this._dropTop
+      this._fallLow = ground
+    }
     // Falling, her eye drops to the bed, or in deep water to her plunge.
     const deep = this._fallTop !== null && level !== null && level - ground >= L.fallWaterDeep * this.scale
     const bottom = deep ? Math.max(ground, level - (this._fallTop - level) * L.fallPlunge) : ground
     if (this.smoothY === null) this.smoothY = ground
     this.smoothY += (bottom - this.smoothY) * (1 - Math.exp(-dt / L.vertTau))
     this.rig.position.y = this.smoothY
-    if (!steep && this._fallTop !== null && this.smoothY - bottom < L.fallArrive * this.scale) {
-      if (!deep) this.fell = (this._fallTop - ground) / this.scale
+    const land = deep ? bottom : Math.max(ground, this._fallLow)
+    if (this._dropTop === null && this._fallTop !== null && this.smoothY - land < L.fallArrive * this.scale) {
+      if (!deep) this.fell = Math.max(0, this._fallTop - land) / this.scale
       this._fallTop = null
     }
 
@@ -1133,13 +1146,14 @@ export class Player {
   }
 
   // Whether a step from feet at `y` to (x, z), feet at `h`, would take her INTO
-  // stone at head height that she is not already in. If she is already in it
-  // -- a tile regrown under her, a spawn inside a boulder -- every step out
-  // would be refused too, so the check is waived, the same way a trunk only
-  // blocks on entry. Whether she is in stone is asked once per _tryMove and
-  // only on the frames a step is refused, which are the frames she is not
-  // moving anyway. `_origin` is the origin _tryMove was handed, and `standY`
-  // her feet there.
+  // stone at head height, or down a slot too narrow for her (_slot). `out` gets
+  // the way off it, as fits() gives it. `_origin` is the origin _tryMove was
+  // handed, and `standY` her feet there; `_inStone` is asked once per _tryMove.
+  //
+  // With her shoulder already in stone -- dropped close beside a wall, a tile
+  // regrown under her -- she may move with it there, or could never get out;
+  // her own line still never goes into stone it is not in, or she would walk on
+  // through the wall. Only with that inside too is every step free.
   //
   // JUDGED FROM THE HIGHER OF THE TWO FOOT HEIGHTS. Stepping off a ledge drops
   // her feet by up to reach in one 2 cm step, and judged from the lower height
@@ -1147,11 +1161,106 @@ export class Player {
   // climb every step and get down off none. A body that has not fallen yet is
   // still at the upper height, so that is where the head volume is taken.
   _enters(x, z, y, h, out) {
-    if (!this.capsule || this.capsule.fits(x, z, y > h ? y : h, out)) return false
-    if (this._inStone === null) {
-      this._inStone = !this.capsule.fits(this._origin.x, this._origin.z, this.standY, null)
+    if (!this.capsule) return false
+    const top = y > h ? y : h, o = this._origin
+    if (this.capsule.fits(x, z, top, out)) return y - h > this.capsule.reach && this._slot(x, z, y, h, out)
+    if (this._inStone === null) this._inStone = !this.capsule.fits(o.x, o.z, this.standY, null)
+    if (!this._inStone) return true
+    if (this.capsule.fits(x, z, top, null, 0) || !this.capsule.fits(o.x, o.z, this.standY, null, 0)) return false
+    if (out) this.capsule.fits(o.x, o.z, this.standY, out)
+    return true
+  }
+
+  /** Whether she could stand at (x, z), feet at `h`, with room to spare (SLOT_ROOM). */
+  _roomAt(x, z, h) {
+    return this.capsule.fits(x, z, h, null, this.capsule.radius * SLOT_ROOM) && !this._trunkAt(x, z)
+  }
+
+  /**
+   * Where a hop along unit (ux, uz) over a waist-high wall lands her, { x, y, z, drop } with `drop` how far below her feet in her own metres, or null: no such wall within reach, no head room over it, or no room to stand beyond it. She never lands on the wall itself, nor in a gap (_slot).
+   */
+  hopTo(ux, uz) {
+    if (!this.capsule || this.standY === null || this.flying || this.swimming || this.held || this.travel || this._fallTop !== null) return null
+    const k = this.scale, y = this.standY, up = y + HOP.lift * k, o = this.originPosition()
+    let over = false
+    for (let d = HOP.step; d <= HOP.reach; d += HOP.step) {
+      const x = o.x + ux * d * k, z = o.z + uz * d * k
+      if (this._trunkAt(x, z) || !this.capsule.fits(x, z, up)) return null
+      const h = this._floorAt(x, z, up)
+      if (h === null) return null
+      if (h > y + HOP.rise * k) {
+        if (d > HOP.last) return null
+        over = true
+      } else if (!over) {
+        if (d > HOP.near || h < y - HOP.drop * k) return null
+      } else if (this._landing(x, z, y, h)) return { x, y: h, z, drop: Math.max(0, y - h) / k }
     }
-    return !this._inStone
+    return null
+  }
+
+  /** Whether a teleport from where she stands may cross waist-high walls to land at (x, z), feet at `h`: head room at the hop's height all the way, and a landing the hop would take. */
+  vaults(x, z, h) {
+    if (!this.capsule || this.standY === null || this._fallTop !== null) return false
+    const k = this.scale, y = this.standY, up = y + HOP.lift * k, o = this.originPosition()
+    const n = Math.ceil(Math.hypot(x - o.x, z - o.z) / (HOP.step * k))
+    if (h > y + HOP.rise * k) return false
+    for (let i = 1; i <= n; i++) {
+      const px = o.x + (x - o.x) * i / n, pz = o.z + (z - o.z) * i / n
+      if (this._trunkAt(px, pz) || !this.capsule.fits(px, pz, up) || this._floorAt(px, pz, up) === null) return false
+    }
+    return this._landing(x, z, y, h)
+  }
+
+  /** Whether a drop from where she stands to `h` at (x, z) is into a gap too narrow for her. */
+  dropsInSlot(x, z, h) {
+    return !!this.capsule && this.standY !== null && this.standY - h > this.capsule.reach && this._slot(x, z, this.standY, h, null)
+  }
+
+  // Whether she can come down from feet at `y` onto `h` at (x, z): a clear fall, room to stand, and not the top of a wall, which falls away on both sides of her.
+  _landing(x, z, y, h) {
+    if (!this._clearDown(x, z, y, h) || !this._roomAt(x, z, h)) return false
+    const w = this.capsule, low = (a) => { const g = this._floorAt(x + Math.cos(a) * w.radius, z + Math.sin(a) * w.radius, h); return g === null || g < h - w.reach }
+    for (let i = 0; i < 4; i++) if (low(i * Math.PI / 4) && low(i * Math.PI / 4 + Math.PI)) return false
+    return true
+  }
+
+  /** Whether nothing stands in her shoulders' way falling from feet at `y` to `h` at (x, z). */
+  _clearDown(x, z, y, h) {
+    const w = this.capsule
+    for (let i = 0; i < 8; i++) if (w.crossed(x + Math.cos(i * Math.PI / 4) * w.radius, z + Math.sin(i * Math.PI / 4) * w.radius, h + w.reach, Math.max(y, h) + w.height)) return false
+    return true
+  }
+
+  /** Hop to `to` (hopTo): her feet cross at once and fall from where she stood, `fell` charged as any fall when they land. */
+  hop(to) {
+    const p = this.rig.position, o = this.originPosition()
+    p.x += to.x - o.x
+    p.z += to.z - o.z
+    this.speed = 0
+    this.blocked = false
+    if (to.drop > LOCOMOTION.fallStep) [this._fallTop, this._fallLow] = [this.standY, to.y]
+    this.standY = to.y
+  }
+
+  // Whether the drop from feet at `y` to `h` at (x, z) goes down a gap with no room for her at the bottom, within SLOT_REACH of there; `out` gets the way back to the ground she stands on.
+  _slot(x, z, y, h, out) {
+    const w = this.capsule, k = this.scale, room = w.radius * SLOT_ROOM
+    if (w.fits(x, z, h, null, room)) return false
+    for (const r of SLOT_REACH) for (let i = 0; i < 16; i++) {
+      const px = x + Math.cos(i * Math.PI / 8) * r * k, pz = z + Math.sin(i * Math.PI / 8) * r * k, g = this._floorAt(px, pz, h)
+      if (g !== null && w.fits(px, pz, g, null, room)) return false
+    }
+    if (out) {
+      let ox = 0, oz = 0
+      for (let i = 0; i < 16; i++) {
+        const cx = Math.cos(i * Math.PI / 8), cz = Math.sin(i * Math.PI / 8), g = this._floorAt(x + cx * w.radius, z + cz * w.radius, y)
+        if (g !== null && g >= y - w.reach) { ox += cx; oz += cz }
+      }
+      const len = Math.hypot(ox, oz)
+      out.x = len > 1e-9 ? ox / len : 0
+      out.z = len > 1e-9 ? oz / len : 0
+    }
+    return true
   }
 
   /**

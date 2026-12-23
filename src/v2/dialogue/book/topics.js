@@ -1,6 +1,8 @@
 // "Tell me about...": the answers. Every fact is what the game does (src/v2/talk/lore.js holds the same facts); a boast is about the boaster and never where a fact should be. `words` is how a topic is
 // heard: a line anyone says that holds one makes it a thing you can ask about. `who` know it (roles, or null for everyone), the rest send you to `expert`. `trust`: only told to someone they have warmed to.
 
+import { someReunited } from '../../castles/household.js'
+
 export const TOPICS = {
   yule: {
     ask: 'the Yule tree', words: /yule|\btree in the square/i, who: null, expert: 'inn',
@@ -419,6 +421,8 @@ export const SMALL = {
     { id: 'ghostlore', ask: 'Is the castle haunted?', land: { any: 1, gruff: 0 }, good: ["At my age, half the people I know are. I nod to them. Some of them nod back.", "Of course. You don't get walls this old for nothing. They're no trouble. It's the living who leave the doors open.", "I should hope so. I plan to stay on, myself."], flat: ["Yes. Mind the stairs.", "Not where I'm standing."] },
   ],
   yard: [
+    { id: 'atwell', own: true, when: (s) => !someReunited(s.world, s.who), ask: 'Are you always at the well?', land: { any: 1 }, good: ["So it seems! I don't know why. I just always find myself here. It's the best place to be, you know?", "Every time you look, anyway. I can't speak for the rest of the time.", "I've stopped asking. You wake up, and there's the well. It could be worse. It could be a pigsty."] },
+    { id: 'roam', own: true, when: (s) => someReunited(s.world, s.who), ask: 'Do you ever leave the well now?', land: { any: 1 }, good: ["All the time! And then I'm back. Even when I'm away from it, I'm at the well, if you see what I mean.", "I get about now! In and out, up and down. And then home to the well. It's still my favourite.", "I can stand anywhere I like, these days. I've made a list of the best places. There's one thing on it."] },
     { id: 'busy', ask: 'Can I help with anything?', land: { any: 1 }, good: ["You're the first person to ask that since I got here. No. But I'll remember it.", "You could stand there and look busy. Then there'd be two of us at it.", "That's good of you. If I say yes, though, I'll have to find something."] },
     { id: 'idle', ask: 'Is standing about your job?', land: { any: -1, jolly: 1 }, grudge: 'said I was standing about', good: ["I'm very good at it! It took years!", "Somebody has to hold the yard down! It might blow off!"], bad: ["I've carried half this yard to the other half today.", "I put a barrow down one moment ago. One moment."], sorry: "You've earned a rest. I'm sorry." },
     { id: 'jobs', ask: 'What have you got to do today?', land: { any: 1 }, good: ["Move that over there. Then somebody will say it was better here. Then it's supper.", "Sweep the yard. The wind helps. It's not on my side, but it helps.", "Everything that isn't somebody else's job. You'd be surprised how little is somebody else's."] },

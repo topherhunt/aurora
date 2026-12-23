@@ -6,6 +6,8 @@ import { roomPlan, courtProps } from '../castles/furnish.js'
 import { CASTLE } from '../castles/layout.js'
 
 export const WAYS = { maxSteps: 3, hopM: 5 }
+// Metres between the interior's floors.
+const SH = CASTLE.storey * CASTLE.tall
 
 const ROLE = {
   throne: 'the throne room', hall: 'the hall and kitchen', pantry: 'the pantry', guard: 'the guardroom', passage: 'the gate passage', armoury: 'the armoury', barracks: 'the barracks',
@@ -55,6 +57,18 @@ export function standing(lay, spec) {
   if (spec.who === 'yard') return { node: find('court'), chamber: null }
   if (spec.who === 'gate' || spec.who === 'traveller') return { node: find('entry'), chamber: null }
   throw new Error(`castle-ways: ${spec.who} stands nowhere known`)
+}
+
+/** Where someone at `at` ([x, y, z, out], castles/nav.js) is, as `standing` has it: indoors the chamber they are in or, on a stair or in a doorway, the nearest on its storey. */
+export function whereabouts(lay, [x, y, z, out]) {
+  const nearest = (list, d) => list.reduce((a, b) => (d(b) < d(a) ? b : a))
+  if (out === 0) {
+    const { chambers } = roomPlan(lay), k = Math.min(...chambers.map((c) => Math.abs(c.k * SH - y)))
+    const c = nearest(chambers.filter((q) => Math.abs(q.k * SH - y) === k), ({ rect: [x0, z0, x1, z1] }) => Math.hypot(Math.max(x0 - x, 0, x - x1), Math.max(z0 - z, 0, z - z1)))
+    return { node: c.node, chamber: c }
+  }
+  if (y < CASTLE.storey / 2) return { node: lay.nodes.find((n) => n.kind === 'court'), chamber: null }
+  return { node: nearest(lay.nodes.filter((n) => n.kind === 'walk'), (n) => Math.hypot(n.pos[0] - x, n.pos[1] - y, n.pos[2] - z)), chamber: null }
 }
 
 /** Where she is, as `{ phrase, k }`: 'in the throne room, one floor up, in the keep' or 'on the south wall walk'. */
@@ -159,12 +173,12 @@ export function steps(yaw, path) {
 }
 
 /**
- * What person `id` of castle `lay` (its gate turned by `yaw`) can tell her of the way about it, with the wards of bitmask `open` opened; `specs` is every person's castle-folk.js spec, by id.
+ * What person `id` of castle `lay` (its gate turned by `yaw`) can tell her of the way about it, with the wards of bitmask `open` opened; `specs` is every person's castle-folk.js spec, by id, and `away` where those off their posts are (whereabouts), by id.
  * `{ here, places, people }`: `here` where they stand, `places` `[{ id, name, way, ward }]` with `way` null when they stand in it, 'near' for a room a door or two away, and `ward` the section a shut ward
- * bars the way in, else null; `people` where each other person's post is, null for one beside them.
+ * bars the way in, else null; `people` where each other person is, null for one beside them.
  */
-export function directions(lay, yaw, specs, id, open) {
-  const at = standing(lay, specs[id]), shut = shutEdges(lay, open), beside = (q) => q.node === at.node && q.chamber === at.chamber
+export function directions(lay, yaw, specs, id, open, away = {}) {
+  const stood = (who) => away[who] ?? standing(lay, specs[who]), at = stood(id), shut = shutEdges(lay, open), beside = (q) => q.node === at.node && q.chamber === at.chamber
   const to = places(lay).map(({ id: place, label, goals }) => {
     const here = { id: place, name: label, way: null, ward: null }
     if (goals.has(at.node)) return at.chamber !== null && at.chamber.role !== place ? { ...here, way: 'near' } : here
@@ -177,7 +191,7 @@ export function directions(lay, yaw, specs, id, open) {
     const free = route(lay, at.node, goals, new Set())
     return { ...here, way: 'shut', ward: sectionName(yaw, free.nodes[free.edges.findIndex((e) => shut.has(e))]) }
   })
-  const people = Object.fromEntries(Object.entries(specs).filter(([who]) => who !== id).map(([who, spec]) => { const q = standing(lay, spec); return [who, beside(q) ? null : hereName(lay, yaw, q)] }))
+  const people = Object.fromEntries(Object.keys(specs).filter((who) => who !== id).map((who) => { const q = stood(who); return [who, beside(q) ? null : hereName(lay, yaw, q)] }))
   return { here: hereName(lay, yaw, at), places: to, people }
 }
 

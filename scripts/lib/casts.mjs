@@ -10,7 +10,7 @@ import { directions } from '../../src/v2/talk/castle-ways.js'
 import { toWorld } from '../../src/v2/layers/castles.js'
 import { castleSolids } from '../../src/v2/castles/solids.js'
 import { navGrid, navNode, navParts } from '../../src/v2/castles/nav.js'
-import { someKept, someReunited } from '../../src/v2/castles/household.js'
+import { ofHousehold, someKept, someReunited } from '../../src/v2/castles/household.js'
 import { planShipped } from './island.mjs'
 
 // castle-folk.js's groups, as its people's ids name them.
@@ -40,8 +40,8 @@ export function castsOf(plan) {
       // Who of the household can walk to whom (a talk's world.parts, apart and joined, castles/household.js) with every ward shut, open,
       // and some open: `some` one ward open or shut that reunites people and keeps others apart, `most` one that reunites and keeps
       // nobody apart, each where there is one.
-      const g = navGrid(castleSolids(lay).it), inside = folk.filter((f) => f.group === INSIDE), ids = inside.map(({ i }) => `castle:${site.seed}:${INSIDE}:${i}`)
-      const label = (mask) => { const L = navParts(g, mask); return Object.fromEntries(inside.map(({ spec }, k) => { const n = navNode(g, spec.x, spec.y, spec.z, mask); return [ids[k], n < 0 ? -1 : L[n]] })) }
+      const g = navGrid(castleSolids(lay)), house = folk.filter((f) => ofHousehold(f.spec)), ids = house.map(({ group, i }) => `castle:${site.seed}:${group}:${i}`)
+      const label = (mask) => { const L = navParts(g, mask); return Object.fromEntries(house.map(({ group, spec }, k) => { const n = navNode(g, group === INSIDE ? [spec.x, spec.y, spec.z, 0] : [spec.x, 0, spec.z, 1], mask); return [ids[k], n < 0 ? -1 : L[n]] })) }
       const apart = label(0), joined = label(every), reach = (mask) => ({ parts: label(mask), apart, joined })
       const masks = lay.wards.flatMap((_, k) => [1 << k, every & ~(1 << k)]).map(reach), shut = reach(0)
       const some = masks.find((h) => someReunited(h) && someKept(h)) ?? shut, most = masks.find((h) => someReunited(h) && !someKept(h)) ?? shut

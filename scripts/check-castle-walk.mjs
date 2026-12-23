@@ -219,7 +219,7 @@ check(!popped.length, "driving down a spiral never pops her up onto a landing's 
 globalThis.document = { createElement: () => ({ getContext: () => ({ createRadialGradient: () => ({ addColorStop() {} }), fillRect() {} }) }) }
 const { castleExtents } = await import('../src/v2/layers/castles.js')
 const { WardSet, WARD_LOOK } = await import('../src/v2/render/castle-wards.js')
-const wrongSide = [], rightSide = [], caught = [], wrongPlace = [], unspied = []
+const wrongSide = [], rightSide = [], caught = [], back = [], wrongPlace = [], unspied = []
 for (const seed of [1, 3, 215679, 311021]) {
   const lay = castleLayout(seed), P = castleSolids(lay).portals
   const set = new WardSet(P, null, 0, 0)
@@ -234,6 +234,8 @@ for (const seed of [1, 3, 215679, 311021]) {
   set.catchUp(0b101, 0b11)
   set.update(0, WARD_LOOK.open + 0.1, null)
   if (set.wards[0].g.visible || set.wards[2].g.visible || !set.wards[1].g.visible || set.books[1].live || !set.books[2].live) caught.push(seed)
+  set.catchUp(0b101, 0b1)
+  if (!set.books[1].live || set.books[1].shown !== !P.books[1].roof || set.books[0].live) back.push(seed)
   const up = P.books.flatMap((b, j) => (b.roof ? [j] : []))
   if (!up.length) throw new Error(`castle ${seed} has no tower-top runebook; pick a seed that has`)
   const inRooms = new WardSet(P, null, 0, 0), onRoofs = new WardSet({ wards: [], books: P.books }, null, 0, 1 << up[0], true)
@@ -260,6 +262,7 @@ check(!wrongPlace.length, 'indoors draws only the rooms\' runebooks, the exterio
 check(!unspied.length, "from any tower-top runebook she sees all the castle's others, and from past the castle's width none", unspied.join(' | '))
 check(!rightSide.length, "she can aim at a shut ward's gem from its own side", rightSide.slice(0, 6).join(' '))
 check(!wrongSide.length, "she cannot aim at a shut ward's gem through its membrane", wrongSide.slice(0, 6).join(' '))
+check(!back.length, 'a book whose code comes back is drawn again', back.join(' '))
 check(!caught.length, 'wards and books another player opened and spent dissolve here, and no others', caught.join(' '))
 
 // Beds: landing on the middle of one is lying in it, and getting up finds floor beside it.

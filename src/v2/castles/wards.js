@@ -222,3 +222,11 @@ function shuffleCode(r) {
   while (out.length < 3) { const i = Math.floor(r() * WARDS.runes); if (!out.includes(i)) out.push(i) }
   return out
 }
+
+/** Which of the runebooks marked used (bitmask `used`) count as spent with wards `open`: never more than there are wards open, the lowest first. Two players opening one ward at once each mark a book, and the second code must come back or the castle could run out. */
+export function spentBooks(open, used) {
+  let left = 0, spent = 0
+  for (let o = open; o; o &= o - 1) left++
+  for (let u = used; u && left > 0; u &= u - 1, left--) spent |= u & -u
+  return spent
+}

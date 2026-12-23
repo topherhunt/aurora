@@ -152,7 +152,7 @@ export class WardSet {
     })
     this.books = P.books.map((b, j) => {
       const live = !(spent & (1 << j))
-      return { shown: live && b.roof === roof, at: b.at.slice(), code: b.code.slice(), live, fade: live ? 0 : 1, going: false }
+      return { shown: live && b.roof === roof, mine: b.roof === roof, at: b.at.slice(), code: b.code.slice(), live, fade: live ? 0 : 1, going: false }
     })
     this.blank = noRunes()
     this.bookMat = new THREE.ShaderMaterial({
@@ -277,10 +277,16 @@ export class WardSet {
     b.live = false; b.going = true
   }
 
-  /** Wards `open` and books `spent` (bitmasks) that someone else opened or spent since: each dissolves or fades as if opened here. */
+  /** To wards `open` and books `spent` (bitmasks) as the ledger now has them: a ward opened since dissolves, a book spent since fades, and one whose code came back (wards.js spentBooks) is drawn again. */
   catchUp(open, spent) {
     this.wards.forEach((w, i) => { if (w.shut && open & (1 << i)) { w.shut = false; w.opening = true } })
-    this.books.forEach((b, j) => { if (b.live && spent & (1 << j)) { b.live = false; b.going = true } })
+    this.books.forEach((b, j) => {
+      const live = !(spent & (1 << j))
+      if (b.live === live) return
+      b.live = live
+      b.going = !live
+      if (live) { b.shown = b.mine; b.fade = 0 }
+    })
   }
 
   /** Ward `i` shimmers and bursts at its gem. */

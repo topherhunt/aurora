@@ -1,6 +1,6 @@
 // What people come up to you about. Each lead: `who` may bring it (parts, cast.js `is`, or null for anyone), `local` only of people of the town, at home in it, `where` (null: anywhere they can be), `when` it is true (a scene, talk.js), `real` what in the
 // game it points at, with `build` for what must exist before it ships, `with` what a line may name besides who and what is here, and `replies`. A reply `land`s by temperament (1 pleases, 0 neither, -1 insults) and is
-// answered from `good`, `flat` or `bad`; `then` are the follow-ups it opens, `sorry` its own convincing apology, `grudge` how they'd put it later ("You {grudge}"). `needs`: words the opening must have held; `notFor`: roles it is not said to.
+// answered from `good`, `flat` or `bad`; `then` are the follow-ups it opens, `sorry` its own convincing apology, `grudge` how they'd put it later ("You {grudge}"). `own`: theirs alone, and raised before other news until you have heard it. `needs`: words the opening must have held; `notFor`: roles it is not said to.
 // `gossip` and `praise` are the tale others tell of you for it (chatter.js TALES), 'deed' or 'deed/what it was about'; an insult with none is 'rude'. Every lead keeps a reply that is safe for every temper (check-dialogue).
 
 import { someKept, someReunited } from '../../castles/household.js'
@@ -738,6 +738,52 @@ export const LEADS = {
     follow: {
       chest: { ask: 'Is there anything up there?', say: { any: ["A guard, a chest and a great deal of wind. The guard's friendly, if you say hello first.", "The top of the world. And a chest. People always ask about the chest."] } },
       way: { ask: 'Which way is it?', say: { any: ["Up. When in doubt, up. If a stair goes down, it's the wrong stair.", "Find a stair, and follow it until it gives in."] } },
+    },
+  },
+
+  // The man at the castle well, who has noticed that he is always there. A running joke with the player: keep him in on it.
+  well: {
+    title: 'Always at the well',
+    who: ['yard'], where: ['castle'], own: true, when: (s) => !someReunited(s.world, s.who),
+    real: { file: 'src/v2/render/castle-folk.js', what: "the man whose post is the castle well, stooping for something that isn't there" },
+    say: {
+      any: ["Yes, it's me. At the well. I don't know why. I always seem to find myself at this well.", "Go on, say it. Every time you see me, I'm at the well. I've noticed it too."],
+      jolly: ["You again! And me again! And the well again! One of us ought to try something new, and it won't be the well!", "Guess where I was yesterday! The well! Guess where I'll be tomorrow! I'll give you a hint, it's round and it's wet!"],
+      kind: ["Hello, dear. Yes, still at the well. I couldn't tell you why. I set off for somewhere else, and it turns out to be the well.", "There you are, dear. And here I am. I always am. It's a bit odd, isn't it? I've decided not to think about it."],
+      shy: ["Oh. You've noticed. That I'm always at the well. I was hoping it was only me who'd noticed.", "Um. Can I ask you something? Am I ever anywhere else, when you come? Only I can't remember being anywhere else."],
+    },
+    replies: [
+      { id: 'why', say: 'Why are you always at the well?', land: { any: 1 }, good: ["I don't know! It's just the best place to be, you know? I've never looked into it. I've looked into the well.", "I've wondered. It's as if somebody put me down beside it one day and went off to see to something else.", "Some people have a calling. I have a well."], then: ['doing', 'leave'] },
+      { id: 'metoo', say: 'I was starting to wonder about you.', land: { any: 1 }, good: ["So was I! It's a comfort that it's not only me.", "Everybody does, in the end. They walk past, they walk back, and there I am. I see them counting."], then: ['doing', 'gone'] },
+      { id: 'nice', say: "It's a nice well.", land: { any: 1 }, good: ["Isn't it? Thank you. People look at the towers. Nobody ever says a word about the well.", "It's the best one here. It's the only one here. But it would be the best one."], then: ['gone', 'leave'] },
+      { id: 'odd', say: "It's a bit strange, you know.", land: { any: 0, jolly: 1 }, good: ["It's very strange! I've had a lot of time to think about how strange it is! I had it at the well!", "You're telling me! I'm the one who's here when you're not! At least, I think I am!"], flat: ["It is. I try not to pull at it. I'm afraid of what would come loose.", "I know. But you keep coming back to look, so which of us is stranger?"], then: ['doing', 'gone'] },
+    ],
+    follow: {
+      doing: { ask: 'What do you keep picking up?', say: { any: ["Nothing. I bend down, I pick it up, I look, and there's nothing there. So I bend down again. It might be there this time.", "I was hoping you could see it. No? No. Well, it keeps my hands busy.", "I've never found out. My back does it, and I go along."] } },
+      leave: { ask: 'Have you tried standing somewhere else?', say: { any: ["Where would I go? People would come to the well, and there'd be nobody there. They'd be worried.", "I thought about the gate once. I thought about it for a whole day. At the well.", "I have. It didn't feel like me."] } },
+      gone: { ask: "What do you do when I'm not here?", say: { any: ["Do you know, I've no idea. You go, and then you're back. I couldn't swear to anything in the middle.", "This, I suppose. It would be a lot of trouble to go to if nobody was looking."] } },
+    },
+  },
+
+  wellfree: {
+    title: 'Out and about, but the well is best',
+    who: ['yard'], where: ['castle'], own: true, when: (s) => someReunited(s.world, s.who),
+    real: { file: 'src/v2/castles/household.js', what: 'the man at the well, free since the wards opened to go in and call on people, and back at his well after each visit' },
+    say: {
+      any: ["I can get about the castle now, did you know? It's lovely. I went in, I saw everybody, and I went straight back to my well.", "The doors are open, and I can go wherever I like. It turns out that where I like is the well."],
+      jolly: ["I've been indoors! They've got a roof in there! It's very good! It's no well, though!", "I'm a free man! I can stand anywhere in this castle! I've tried a few places, and I'll tell you a secret! The well's still the best!"],
+      kind: ["I get to see my friends now, dear. In I go, and out I come. But I do sleep better knowing the well's been stood beside.", "It's a joy, going visiting again. They always ask me to stay. And I say, that's kind, but who's with the well?"],
+      shy: ["I went inside. All on my own. It was nice. I did miss the well. Is that silly?", "I can go visiting now. I do, sometimes. They're very nice about it when I start talking about the well."],
+    },
+    replies: [
+      { id: 'glad', say: "I'm glad you can get about at last.", land: { any: 1 }, good: ["So am I! All that time, I thought I only liked the well because I couldn't leave. No. I just like the well.", "Thank you. My legs were surprised. They'd thought they were for show."], then: ['inside', 'best'] },
+      { id: 'thought', say: 'I thought you were stuck to that well.', land: { any: 1 }, good: ["So did I! I'd have put money on it. I lifted one foot, and it came right up.", "You and everybody else. The first time I walked in, the whole room went quiet. Somebody asked who was minding the well."], then: ['inside', 'visit'] },
+      { id: 'miss', say: 'Did the well miss you?', land: { any: 1 }, good: ["It didn't say. But it looked deeper.", "I'd like to think so. It was right where I'd left it. That's loyalty."], then: ['best', 'visit'] },
+    ],
+    follow: {
+      inside: { ask: 'What is it like inside?', say: { any: ["Warm. Full of people. Not a drop of water in the middle of any of it. I don't know how they manage.", "Very nice, if you like walls. I kept looking for where to stand, and there was nothing to stand beside."] } },
+      best: { ask: "What's so good about the well?", say: { any: ["It's round, so you can't stand on the wrong side of it. You can't say that of a table.", "I don't know. I've been all over the castle now, so I've something to compare it with, and I still don't know. It's just the best place to be.", "You always know where you are with a well. And so does everybody else. That's how you found me."] } },
+      visit: { ask: 'Do your friends come and see you?', say: { any: ["They do, now. They come out, they stand by the well, and they say, so this is it. And I say, yes, this is it.", "Now and then, now the doors are open. I show them the well. They've all been very polite."] } },
     },
   },
 

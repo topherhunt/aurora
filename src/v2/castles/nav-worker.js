@@ -8,7 +8,7 @@ let built = null
 self.onmessage = (ev) => {
   const { id, seed, mask, at } = ev.data
   try {
-    if (built === null || built.seed !== seed) built = { seed, g: navGrid(castleSolids(castleLayout(seed)).it) }
+    if (built === null || built.seed !== seed) built = { seed, g: navGrid(castleSolids(castleLayout(seed))) }
     self.postMessage({ id, seed, ways: householdWays(built.g, at, mask) })
   } catch (e) {
     self.postMessage({ id, seed, error: e.stack ?? e.message })
