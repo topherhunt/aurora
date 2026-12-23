@@ -1,6 +1,6 @@
 # Castles
 
-Procedural castles: a 3D path graph of rooms and edges (`src/v2/castles/layout.js`), the exterior and interior shells it implies (`shell.js`), previewed in `gen-castle.html`. Gated by `scripts/check-castle-layout.mjs` and, for walking the interior with the real player, `scripts/check-castle-walk.mjs`. Its warded doors and runebooks: `46-castle-wards.md`.
+Procedural castles: a 3D path graph of rooms and edges (`src/v2/castles/layout.js`), the exterior and interior shells it implies (`shell.js`), previewed in `gen-castle.html`. Gated by `scripts/check-castle-layout.mjs` and, for walking the interior with the real player, `scripts/check-castle-walk.mjs`. `npm run check-castle-play` plays one through in the real game, gate to rope (its header says what it covers); run it after touching castles, wards, doors or her walking. Its warded doors and runebooks: `46-castle-wards.md`.
 
 ## Layout
 

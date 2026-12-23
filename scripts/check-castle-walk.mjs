@@ -11,6 +11,7 @@
 // beside to get up onto. A teleport lob into the side of a prop that lands under the floor it stands on. A ward's gem she can aim at through its membrane, and
 // wards another player opened that do not dissolve. A runebook drawn in the wrong one of the interior and the exterior.
 
+import { fallDamage } from '../src/v2/vitals.js'
 import THREE from '../src/three-instance.js'
 import { Player } from '../src/player.js'
 import { WalkSurface, lobLanding } from '../src/v2/walk.js'
@@ -174,7 +175,7 @@ check(!snagged.length, `walking past a ladder along its wall never climbs it (${
 
 // Drive: forward only (as in VR), steering a lead point round the helix at radius RAD, down from each column's top and up from its foot.
 const LEAD = 0.6, RADS = [SPIRAL.post + 0.35, (SPIRAL.post + SPIRAL.well) / 2, SPIRAL.well - 0.25]
-const stalled = [], popped = []
+const stalled = [], popped = [], hurt = []
 let runs = 0
 for (let seed = 1; seed <= 5; seed++) {
   const lay = castleLayout(seed)
@@ -193,7 +194,7 @@ for (let seed = 1; seed <= 5; seed++) {
     const start = dir < 0 ? hi : lo, goal = dir < 0 ? lo : hi, p = group.position
     p.set(cx + Math.cos(a) * RAD, start, cz + Math.sin(a) * RAD)
     player.smoothY = player.standY = start; player._fallTop = null
-    let prev = start, pops = 0
+    let prev = start, pops = 0, fell = 0
     for (let t = 0; t < 700 * col.length && Math.abs(player.standY - goal) > 0.05; t++) {
       const ang = Math.atan2(p.z - cz, p.x - cx) + dir * hand * LEAD / RAD
       group.rotation.set(0, Math.atan2(-(cx + Math.cos(ang) * RAD - p.x), -(cz + Math.sin(ang) * RAD - p.z)), 0)
@@ -201,14 +202,17 @@ for (let seed = 1; seed <= 5; seed++) {
       at.hint = player.standY
       player.update(1 / 72, { move: 1, strafe: 0, lift: 0, turn: 0, unstick: false, instant: false })
       if (dir < 0 && player.standY > prev + 0.25) pops++
+      fell = Math.max(fell, player.fell)
       prev = player.standY
     }
     const tag = `${seed}:${cx},${cz}k${col[0].k}-${col.at(-1).k} r${RAD.toFixed(2)} ${dir < 0 ? 'down' : 'up'}`
     if (Math.abs(player.standY - goal) > 0.05) stalled.push(`${tag} at ${player.standY.toFixed(1)}`)
     if (pops) popped.push(tag)
+    if (fallDamage(fell) > 0) hurt.push(`${tag} ${fell.toFixed(1)} m`)
   }
 }
 check(!stalled.length, `she can drive every spiral down and up, along its post, treads and drum (${runs} runs)`, stalled.slice(0, 6).join(' | '))
+check(!hurt.length, 'walking a spiral never costs her a fall', `${hurt.length} do: ${hurt.slice(0, 4).join(' | ')}`)
 check(!popped.length, "driving down a spiral never pops her up onto a landing's slab", popped.slice(0, 6).join(' | '))
 
 // The wards' gems as main.js aims at them, on a stubbed canvas (WardSet draws its halo on one).

@@ -10107,7 +10107,7 @@ function tick() {
     roomProps.setGlow(lamps.breath)
   }
   if (indoors) indoors.view.update((now / 1000) % 1024, dayness, headTmp)
-  roomLight.step(dt, indoors ? indoors.view : inCastle ? castles : null, headTmp)
+  if (!inCastle) roomLight.step(dt, indoors ? indoors.view : null, headTmp)
   if (indoors) {
     if (!indoors.town) houseHost.update(indoors.within, player.originPosition(), netplay.id, peerHeadsNow(), clock.seconds)
     indoors.residents.sync(indoors.town ? townInside(indoors.town.t, indoors.town.i) : new Map(villagers.all.filter((c) => c.home === villagers.graph.doorNodes[indoors.e.k] && c.state === 'inside').map((c) => [c.id, c])))
@@ -10197,6 +10197,8 @@ function stepOverworld(dt, now) {
   if (bridges) bridges.update(headTmp)
   if (palisades) palisades.update(headTmp, fireNow())
   if (castles) castles.update(headTmp, fireNow(), lampNight(), dayness)
+  // Before the castle's folk, who are tinted by it.
+  if (inCastle) roomLight.step(dt, castles, headTmp)
   if (townsfolk && questToggles.townsfolk) {
     dreadTmp.length = dragonTmp.length = 0
     if (dragons) for (const d of dragons.bodies(dragonTmp)) if (d.fell === null) dreadTmp.push(d)

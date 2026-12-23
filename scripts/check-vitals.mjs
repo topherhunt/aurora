@@ -93,6 +93,10 @@ check(FALL.riddenM === 2 * FALL.safeM && fallDamage(8, FALL.riddenM) === 0 && fa
   check(p.standY < GROUND - 5 && fell === 0, 'walking down a 30 degree hillside is no fall', `down ${(GROUND - p.standY).toFixed(1)} m, fell ${fell}`)
 }
 {
+  const { p, fell } = walkOff({ heightAt: (x) => GROUND - 0.2 * Math.min(40, Math.floor(Math.max(0, x - 10) / 0.25)) }, { seconds: 8 })
+  check(Math.abs(p.standY - (GROUND - 8)) < 1e-6 && fell === 0, 'going down a stair at the desktop pace is no fall', `down ${(GROUND - p.standY).toFixed(1)} m, fell ${fell.toFixed(1)}`)
+}
+{
   const { p, fell } = walkOff(cliff(9), { level: GROUND - 2 })
   check(p.swimming && fell === 0, 'a 9 m drop into water 7 m deep is no fall', `swimming ${p.swimming}, fell ${fell}`)
 }

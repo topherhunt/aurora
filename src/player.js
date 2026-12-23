@@ -132,6 +132,8 @@ export const LOCOMOTION = {
   fallPlunge: 0.25,
   // A fall lands, and is priced, once her damped eye is within this of where it stops (her metres).
   fallArrive: 0.1,
+  // A drop to footing no deeper than this (her metres) is a step down, not a fall: her damped eye never catches a stair up, and would price the whole flight.
+  fallStep: 0.5,
 }
 
 const UP = new THREE.Vector3(0, 1, 0)
@@ -651,6 +653,7 @@ export class Player {
     const level = this._waterAt(origin.x, origin.z)
     const steep = fromY !== null && fromY - ground > this._maxTan * run + 0.01 * this.scale
     if (steep && this._fallTop === null && run > 0) this._fallTop = fromY
+    else if (!steep && this._fallTop !== null && this._fallTop - ground <= L.fallStep * this.scale) this._fallTop = null
     // Falling, her eye drops to the bed, or in deep water to her plunge.
     const deep = this._fallTop !== null && level !== null && level - ground >= L.fallWaterDeep * this.scale
     const bottom = deep ? Math.max(ground, level - (this._fallTop - level) * L.fallPlunge) : ground
