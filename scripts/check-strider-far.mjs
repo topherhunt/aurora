@@ -2,7 +2,7 @@
 //
 //   node scripts/check-strider-far.mjs
 //
-// What can go wrong without throwing: a far body stepped every frame again (the cost this exists to cut); a marionette that stops short of the step's spot and jumps there each second; a near body stepped once a beat.
+// What can go wrong without throwing: a far body stepped every frame again (the cost this exists to cut); a marionette that stops short of the step's spot and jumps there each second; a near body stepped once a beat. And a strider with no silhouette for its ward rune, which leaves every runebook in the castles blank.
 
 import { readFileSync } from 'node:fs'
 import * as THREE from 'three'
@@ -11,6 +11,9 @@ import { CARD_DRIFT_S, LitterCards } from '../src/v2/render/litter-cards.js'
 import { FAR } from '../src/v2/render/critters.js'
 import { STRIDER, Striders } from '../src/v2/render/striders.js'
 import { WILD, WildStriders } from '../src/v2/render/wild-striders.js'
+import { TEX_SIZE } from '../src/textures.js'
+import { RUNES } from '../src/v2/castles/wards.js'
+import { buildRuneAtlas } from '../src/v2/render/rune-atlas.js'
 
 let failures = 0
 const check = (ok, label, detail = '') => {
@@ -219,6 +222,34 @@ console.log('just past the switch')
   for (let i = W; i < zs.length; i++) least = Math.min(least, (zs[i] - zs[i - W]) / (W * DT))
   check(per === 1 / DT && m.glide !== null && m.lod === FAR, 'one near is stepped every frame, and dozes once she has gone', `${per} steps in ${1 / DT} frames`)
   check(least > 0.75 * V, 'walking on as it dozes off, with no stall', `${least.toFixed(3)} m/s at least over 0.1 s`)
+}
+
+console.log('the strider\'s ward rune')
+{
+  // The real layer over a one-bone body, and a camera that sees white; the other nine pictures are already taken.
+  globalThis.ImageData = class { constructor(w, h) { this.data = new Uint8ClampedArray(w * h * 4) } }
+  const drawn = []
+  globalThis.document = { createElement: () => ({ getContext: () => ({ putImageData() {}, drawImage: (...a) => drawn.push(a) }) }) }
+  const renderer = { xr: { enabled: false }, getRenderTarget: () => null, setRenderTarget() {}, getClearColor: (c) => c, getClearAlpha: () => 0, setClearColor() {}, clear() {}, render() {}, readRenderTargetPixels: (...a) => a[5].fill(255) }
+  const root = new THREE.Bone(), geo = new THREE.BoxGeometry(1, 1, 1), n = geo.getAttribute('position').count
+  geo.setAttribute('skinIndex', new THREE.BufferAttribute(new Uint16Array(n * 4), 4))
+  geo.setAttribute('skinWeight', new THREE.BufferAttribute(new Float32Array(n * 4).map((_, i) => (i % 4 ? 0 : 1)), 4))
+  geo.computeBoundingSphere()
+  const inner = new Striders(new THREE.Scene(), { walk })
+  inner.asset = { root, skeleton: new THREE.Skeleton([root]), tiers: [geo], clips: [new THREE.AnimationClip('idle', 1, [])], map: new THREE.Texture(), span: 1, width: 1, height: 1, sizeM: 1 }
+  const px = new Uint8Array(TEX_SIZE * TEX_SIZE * 4).fill(255), shot = { runePicture: px }
+  const world = {
+    litterCards: { pixels: () => px }, propTextures: { image: { data: { subarray: () => px } } }, frogs: shot, crabs: { cardPicture: 0 }, dragons: shot, castles: { cardPicture: 1 },
+    wildlife: { species: ['hare', 'stag', 'fox'].map((key) => ({ key, ...shot })) }, wildStriders: { inner },
+  }
+  check(buildRuneAtlas(world) === null, 'there is no rune atlas until the strider is photographed')
+  inner.photographRune(renderer)
+  const atlas = buildRuneAtlas(world)
+  check(atlas !== null && drawn.length === RUNES.length, 'its photograph completes the atlas, a picture in every cell', `${drawn.length} of ${RUNES.length}`)
+  let threw = false
+  try { buildRuneAtlas({ ...world, crabs: {} }) } catch { threw = true }
+  try { buildRuneAtlas({ ...world, wildStriders: { inner: {} } }); threw = false } catch {}
+  check(threw, 'a layer that no longer has a picture is refused, not waited for')
 }
 
 // A field named like a method hides it, and nothing says so until something calls the method: the ambience's bodies(), say, once the GLB is in.

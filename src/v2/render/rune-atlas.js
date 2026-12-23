@@ -1,4 +1,4 @@
-// The ward runes' ten silhouettes (design/46-castle-wards.md), cut from the far cards the world already bakes, and from photographs of the dragon, the stag, the fox, the hare and the frog, which have no card: white where a picture is
+// The ward runes' ten silhouettes (design/46-castle-wards.md), cut from the far cards the world already bakes, and from photographs of the strider, the dragon, the stag, the fox, the hare and the frog, which have no card: white where a picture is
 // opaque, clear elsewhere. A consumer tints them -- the runebook pages draw them black, the rune panel white.
 import THREE from '../../three-instance.js'
 import { LAYER, TEX_SIZE } from '../../textures.js'
@@ -9,11 +9,17 @@ export const RUNE_CELL = 128
 const MARGIN = 8
 const SOLID = 128
 
-/** The texels (top row first, `size` square) of picture `i` of the litter pool, or null before it has one. */
-const pooled = (name, cards, i) => (i >= 0 ? { name, size: TEX_SIZE, px: cards.pixels(i) } : null)
+/** The texels (top row first, `size` square) of picture `i` of the litter pool, or null while `i` is -1, before it has one. */
+function pooled(name, cards, i) {
+  if (!Number.isInteger(i)) throw new Error(`rune atlas: ${name} has no card picture`)
+  return i >= 0 ? { name, size: TEX_SIZE, px: cards.pixels(i) } : null
+}
 
 /** A layer's own photograph (critters.js critterTexels), or null before it is taken. */
-const photographed = (name, px) => (px === null ? null : { name, size: TEX_SIZE, px })
+function photographed(name, px) {
+  if (px === undefined) throw new Error(`rune atlas: ${name} takes no photograph`)
+  return px === null ? null : { name, size: TEX_SIZE, px }
+}
 
 /** The ten sources in RUNES order -- `{ name, size, px }`, or null for a picture not taken yet -- off the room's layers; throws naming any not in this room. */
 function sources({ litterCards, propTextures, frogs, crabs, wildlife, wildStriders, dragons, castles }) {
@@ -25,7 +31,7 @@ function sources({ litterCards, propTextures, frogs, crabs, wildlife, wildStride
   }
   const layer = (name, l) => ({ name, size: TEX_SIZE, px: propTextures.image.data.subarray(l * TEX_SIZE * TEX_SIZE * 4, (l + 1) * TEX_SIZE * TEX_SIZE * 4) })
   const byRune = {
-    strider: () => pooled('strider', litterCards, need(wildStriders, 'striders').inner.picture),
+    strider: () => photographed('strider', need(wildStriders, 'striders').inner.runePicture),
     crab: () => pooled('crab', litterCards, need(crabs, 'crabs').cardPicture),
     frog: () => photographed('frog', need(frogs, 'frogs').runePicture),
     rabbit: () => wild('hare'),

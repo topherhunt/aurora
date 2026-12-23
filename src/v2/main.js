@@ -7386,6 +7386,7 @@ async function buildRoom(room, at) {
     for (const m of wildStriders.materials) lighting.patch(m, { mode: 'vertex', cacheKey: 'v2-striders' })
     walk.addBody(wildStriders)
     window.v2wildStriders = wildStriders // console: `v2wildStriders.stats`
+    wildStriders.ready.then(() => { if (build === roomBuild) wildStriders.inner.photographRune(renderer) })
   }
   // The room's creatures over the relay (creature-net.js): a lured animal's
   // anchors out, everyone else's in, routed to its layer by the key's first word.

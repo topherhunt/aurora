@@ -1,8 +1,8 @@
 import THREE from '../../three-instance.js'
 import { getPropClock } from '../../material.js'
 import { LAYER } from '../../textures.js'
-import { FAR, LOD_RUNGS, WIDE_REACH, critterTier, cullRange } from './critters.js'
-import { cloneBones, groundFeet, loadSkinnedAsset, makePuppetMaterials, makeSettledMaterial } from './puppet.js'
+import { FAR, LOD_RUNGS, SPUN_VIEWS, WIDE_REACH, critterTexels, critterTier, cullRange, spunBounds } from './critters.js'
+import { Puppet, cloneBones, groundFeet, loadSkinnedAsset, makePuppetMaterials, makeSettledMaterial } from './puppet.js'
 import { makePuppet, tintFor, tintRange } from './baked-puppet.js'
 import { addGeometry } from './signposts.js'
 import { PADDLE, paddleHz, striderClips } from './strider-clips.js'
@@ -218,6 +218,8 @@ export class Striders {
     this.frame = 0
     this.starved = 0
     this.dark = 0
+    // Its silhouette for the ward runes, null until photographRune.
+    this.runePicture = null
   }
 
   /** Every body drawn `dark` 0..1 of the way to black: her chanterelle (eating.js). */
@@ -238,6 +240,22 @@ export class Striders {
     }
     this.free = this.puppets.slice()
     this.clipS = new Map(asset.clips.map((c) => [c.name, c.duration]))
+  }
+
+  /** Photograph the body's side, standing in `idle`, into `runePicture`: the silhouette of its ward rune (rune-atlas.js). */
+  photographRune(renderer) {
+    if (!this.asset) throw new Error('Striders.photographRune: the asset has not landed')
+    const a = this.asset
+    const flat = new THREE.MeshBasicMaterial({ map: a.map, toneMapped: false })
+    const p = new Puppet(a, { plain: flat, in: flat, out: flat, uCut: { value: 1 } })
+    p.show(0)
+    p.play('idle')
+    p.step(0)
+    p.group.updateMatrixWorld(true)
+    this.runePicture = critterTexels(renderer, p.group, a.map, spunBounds({ halfX: a.span / 2, halfZ: a.width / 2, height: a.height }), SPUN_VIEWS)
+    p.release()
+    p.skeleton.dispose()
+    flat.dispose()
   }
 
   /** What the sim needs of it: its walk in m/s and its fidget clip's seconds. */
