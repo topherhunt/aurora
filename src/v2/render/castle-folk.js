@@ -255,7 +255,9 @@ export class CastleFolk {
 
   _drawn(p) { return p.puppet !== null && p.out === this.view && p.obj.visible }
 
-  /** The cast's people drawn now. */
+  /** The cast's people drawn now, for brawls.js. */
+  drawn() { return this._seen() }
+
   _seen() { return this.cast === null ? [] : this.cast.people.filter((p) => this._drawn(p)) }
 
   /** The cast of castle `site`, whose bodies come in one a frame (_step) as they are to be seen, once the townsfolk are loaded. */
@@ -573,7 +575,8 @@ export class CastleFolk {
       if (p.peer === null && p.out !== view && (p.held || p.greet !== null)) this.release(p)
       const at = p.peer === null ? _her : p.peer.her
       const m = this._meal(p, seconds)
-      if (p.storm !== null) this._storming(p, dt, seconds)
+      if (p.brawl) this._brawling(p)
+      else if (p.storm !== null) this._storming(p, dt, seconds)
       else if (p.hand !== null) this._face(p, p.hand)
       else if (m !== null && !p.held && p.greet === null && (m.still || m.wonderAt !== null)) this._wonder(p, m)
       else if (p.held || p.greet !== null) this._attend(p, at.x, at.z, dt, seconds)
@@ -592,6 +595,22 @@ export class CastleFolk {
       p.red = red > 0
     }
     this._tellTalks(cast, seconds)
+  }
+
+  /** In a fight or beaten in one, posed by brawls.js (`p.brawl`, in the world). */
+  _brawling(p) {
+    const b = p.brawl
+    this.release(p)
+    this.talking.delete(p)
+    p.off = true
+    p.storm = p.hand = null
+    this._group(p.out).worldToLocal(p.obj.position.set(b.x, b.y, b.z))
+    p.obj.rotation.y = b.heading - p.site.yaw
+    if (p.fought === b && p.foughtCue === b.cue) return
+    p.fought = b
+    p.foughtCue = b.cue
+    p.clip = b.clip
+    p.puppet.play(b.clip, ++p.cue, b.from)
   }
 
   /** What `p` has eaten as it shows on them now (Townsfolk.fedNow) or null: their size set, and a run begun from a meal that scares them. */
@@ -719,7 +738,7 @@ export class CastleFolk {
 
   /** Into `into`, the drawn cast she may talk with: on her level, drawn on the ladder and not away on the road. */
   talkers(into) {
-    for (const p of this._seen()) if (p.lod < LOD_RUNGS && Math.abs(this.her.y - p.pose.y - FOLK.mouth) < 2) into.push(p)
+    for (const p of this._seen()) if (!p.brawl && p.lod < LOD_RUNGS && Math.abs(this.her.y - p.pose.y - FOLK.mouth) < 2) into.push(p)
     return into
   }
 

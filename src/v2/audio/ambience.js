@@ -88,6 +88,12 @@ export const SOUNDS = {
   humanScreamWoman2: 'sounds/npc-human-scream-woman-2.mp3',
   humanScreamChild1: 'sounds/npc-human-scream-child-1.mp3',
   humanScreamChild2: 'sounds/npc-human-scream-child-2.mp3',
+  fightYellMan: 'sounds/npc-fight-yell-man.mp3',
+  fightYellWoman: 'sounds/npc-fight-yell-woman.mp3',
+  yieldMan: 'sounds/npc-yield-man.mp3',
+  yieldWoman: 'sounds/npc-yield-woman.mp3',
+  mercyMan: 'sounds/npc-mercy-man.mp3',
+  mercyWoman: 'sounds/npc-mercy-woman.mp3',
   // A bone friend's (render/skeletons.js).
   skeletonRattle: 'sounds/skeleton-rattle.mp3',
   skeletonClack: 'sounds/skeleton-clack.mp3',
@@ -299,6 +305,9 @@ export const RULES = {
   dreaperScream: { reach: 60, near: 8, edge: 20, level: 1.0, gain: [0.9, 1.0], cave: 0.5 },
   // A townsperson's scream fleeing a dragon, heard across the town.
   humanScream: { reach: 50, near: 4, edge: 15, level: 0.9, gain: [0.85, 1.0] },
+  // A fighter's yell as they draw on someone, and one beaten begging (render/brawls.js).
+  fightYell: { reach: 50, near: 4, edge: 15, level: 1.0, gain: [0.85, 1.0] },
+  plea: { reach: 25, near: 3, edge: 10, level: 0.9, gain: [0.9, 1.0] },
   // A hob weevil's cry: at half volume up close, carrying as far as a villager's voice.
   hobCry: { reach: 10, near: 2, edge: 5, level: 0.5, gain: [0.8, 1.0] },
   // A strider's chirp or fidget flutter, heard across a town's rails.

@@ -8,6 +8,8 @@ import { cardPicture } from './litter-cards.js'
 import { PROP_FADE_SECONDS, dissolvesOn, getPropClock, setPropFadeTimerAt, setPropSolidAt } from '../../material.js'
 import { PropArena } from './prop-arena.js'
 import { RimFade } from './rim.js'
+import { tillerGeometry } from './tiller.js'
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 
 // ---------------------------------------------------------------------------
 // The viking rowboat (gen-props/rowboat-viking.glb, DESIGN.md §29): a generated
@@ -27,13 +29,14 @@ import { RimFade } from './rim.js'
 // the mesh holds to the props' second rung and the card past it to the props'
 // card reach. The card is an axial picture in the shared litter-card quad
 // (litter-cards.js), upright along the keel, turned a quarter and rolled half the way
-// toward her eye (CARD_TURN, CARD_ROLL). Tripo laid this hull DIAGONALLY in its own frame (the keel runs
+// toward her eye (CARD_TURN, CARD_ROLL). The pick lies DIAGONALLY in its own frame (the keel runs
 // about 42 degrees off X), so `hullYaw` finds the keel's axis from the lowest
-// vertices -- the oars overhang the gunwales and would pull a whole-mesh fit
-// off the hull -- and the geometry is turned so the hull runs along Z, the
-// axis a lying prop is measured, headed and carded along.
+// vertices and the geometry is turned so the hull runs along Z, the
+// axis a lying prop is measured, headed and carded along. The tiller
+// (tiller.js) joins it at rest once the hull is measured, so a boat's length
+// and section are the hull's alone.
 //
-// A BOAT CAN BE BOARDED AND ROWED (v2/boats.js), so the bank also carries what
+// A BOAT CAN BE BOARDED AND STEERED (v2/boats.js), so the bank also carries what
 // a walker and the water need of the hull, all cut from the pick at build:
 // the hull's section at the waterline as two loops, the inner skin (`deck`,
 // the floor she stands on and the lid's outline) and the outer skin (`rail`,
@@ -106,7 +109,9 @@ const FLOOR_LIFT = 0.004
 // gunwale: the shell's top is the step in from the shallows and out again.
 const SOLE_SHARE = 0.55
 const SOLE_CELL = 0.02
-const PAD_SHARE = 1.08
+export const PAD_SHARE = 1.08
+// The tiller's hinge over the top of the stern post, in the pick's units.
+const HINGE_LIFT = 0.016
 // A tile seats its own roll and up to this many boats moored in it after a
 // row; the pool grows by MAX_MOORED, and by the boats given moored, since a
 // mooring can stand in any tile.
@@ -355,13 +360,11 @@ function lidGeometry(loop, y0, y1) {
  * in node.
  */
 export function rowboatsBankFrom(pick) {
-  const [geo] = ladderGeometries([pick])
+  let [geo] = ladderGeometries([pick])
   geo.rotateY(hullYaw(geo))
   geo.computeBoundingBox()
   const bounds = ladderBounds(geo)
   if (!(bounds.long > bounds.width)) throw new Error(`Rowboats: the hull is ${bounds.width.toFixed(2)} across and ${bounds.long.toFixed(2)} long after turning; hullYaw found no keel`)
-  const card = { ...cardPicture('axial', bounds, { x: 0, y: bounds.height / 2 }), roll: CARD_ROLL, turn: CARD_TURN }
-  const tiers = [{ geometries: [geo] }]
 
   // The section. The waterline is DRAFT of the length over the keel whatever
   // the boat's scale, so it is one height in the pick's units.
@@ -381,7 +384,7 @@ export function rowboatsBankFrom(pick) {
   }
   const [rail, deck] = skinsAt(waterline, 'the waterline')
   // The hull's centre in plan: the middle of the inner skin at the waterline,
-  // not of the bounds, which the figurehead and the emblem stretch.
+  // not of the bounds, which the figurehead stretches.
   let cx = 0
   let cz = 0
   {
@@ -415,19 +418,35 @@ export function rowboatsBankFrom(pick) {
   let bow = 0
   for (let i = 0; i < pos.length; i += 3) if (pos[i + 1] > topY) { topY = pos[i + 1]; bow = Math.sign(pos[i + 2] - cz) }
   if (bow === 0) throw new Error('Rowboats: the highest point of the hull is amidships; no bow')
-  // How far ahead of the centre the pad reaches at the bow: the furthest forward she can stand.
-  let tip = 0
-  for (const [, z] of pad) tip = Math.max(tip, (z - cz) * bow)
+
+  // The tiller on the stern post's tip, the highest vertex of the last tenth of the hull. Its pin's foot is in the post.
+  const hinge = { x: 0, y: -Infinity, z: 0 }
+  const stern = bow > 0 ? b.min.z : b.max.z
+  for (let i = 0; i < pos.length; i += 3) {
+    if (Math.abs(pos[i + 2] - stern) < bounds.long * 0.1 && pos[i + 1] > hinge.y) { hinge.x = pos[i]; hinge.y = pos[i + 1]; hinge.z = pos[i + 2] }
+  }
+  hinge.y += HINGE_LIFT
+  const steer = tillerGeometry(hinge, bow)
+  const tiller = { ...hinge, from: pos.length / 3 + steer.moving }
+  geo = mergeGeometries([geo, steer.geometry])
+  if (geo === null) throw new Error('Rowboats: the tiller does not merge onto the hull')
+  geo.computeBoundingBox()
+  geo.computeBoundingSphere()
+  const tiers = [{ geometries: [geo] }]
+  // The card's frame is centred on the origin, so it reaches as far forward as the rudder does aft.
+  const cardBounds = { ...bounds, halfZ: Math.max(-geo.boundingBox.min.z, geo.boundingBox.max.z) }
+  const card = { ...cardPicture('axial', cardBounds, { x: 0, y: bounds.height / 2 }), roll: CARD_ROLL, turn: CARD_TURN }
 
   let bytes = geometryBytes(lid) + sole.h.byteLength
   for (const tier of tiers) for (const g of tier.geometries) bytes += geometryBytes(g)
   return {
-    tiers, card, map: pick.map, bounds, bytes,
+    tiers, card, cardBounds, map: pick.map, bounds, bytes,
     // The hull's own frame, all in the pick's units: its centre in plan, which
     // sign of z the bow lies on, the keel's bottom and the section heights;
     // the lid; and the sole she walks, bounded by `walk` inside `pad`, its
-    // heights in `sole`, reaching `tip` ahead of the centre at the bow.
-    hull: { cx, cz, bow, tip, keelY: b.min.y, waterline, floorY, gunwaleY, lid, walk, pad, sole },
+    // heights in `sole`; and the tiller's hinge, with the first of the mesh's
+    // vertices that turn about it (`from`, to the last).
+    hull: { cx, cz, bow, tiller, keelY: b.min.y, waterline, floorY, gunwaleY, lid, walk, pad, sole },
   }
 }
 
@@ -906,7 +925,7 @@ export class Rowboats {
   bakeCards(renderer) {
     if (this.none) return
     const t0 = performance.now()
-    this.cards.bake(renderer, this.cardPicture, this.bank.tiers[0].geometries[0], this.bank.map, this.bank.bounds, 'axial')
+    this.cards.bake(renderer, this.cardPicture, this.bank.tiers[0].geometries[0], this.bank.map, this.bank.cardBounds, 'axial')
     this.cardBakeMs = performance.now() - t0
   }
 

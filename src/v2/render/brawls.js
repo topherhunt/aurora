@@ -8,6 +8,7 @@ import { CARRIERS } from '../hands.js'
 import { itemSlot } from '../items.js'
 import { recut, touches } from '../singe.js'
 import { TRADES } from '../layers/trades.js'
+import { levelAt, navRoute } from '../rooms/town-interior.js'
 import { ARM_CLIPS, FALL_S, RISE_S } from './arm-clips.js'
 import { ANCHOR_S, ANCHOR_STALE_S, CORRECT_S } from './snowmen.js'
 import { SCREAMS, TOWNSFOLK, VOICE } from './townsfolk.js'
@@ -19,6 +20,8 @@ const FIGHTING = new Set(['draw', 'charge', 'strike'])
 const TURN = 8
 // Metres between the points kept of a chase, walked back along afterwards in a castle, whose people have no other way home through its doors.
 const TRAIL_M = 0.5
+// Indoors the way to their quarry is looked up again this often, in seconds, but not half way up a stair, which the grid leaves out.
+const ROUTE_S = 0.4
 // A clip that runs once is left this long before its end, where a slow frame would start it again.
 const TAIL_S = 0.1
 // The sword from its grip to its middle, metres (items.js), and how far past the wrist the fist closes, by height.
@@ -46,6 +49,7 @@ export class Brawls {
     // fedKey -> what is being done about it: `by` who they are after (null her), `T` the room time of the last word on them, `since` when `mode` began.
     this.live = new Map()
     this.cuts = new Map()
+    this.crowd = null
     this.outbox = []
     this.cries = []
     this.now = 0
@@ -53,8 +57,10 @@ export class Brawls {
 
   // -- the people ------------------------------------------------------------------------------------------------
 
-  /** Everyone drawn where she is: `{ key, c, res, keep }` as Handovers has them. */
-  all() {
+  /** Everyone drawn where she is, as the frame began: `{ key, c, res, keep }` as Handovers has them. */
+  all() { return this.crowd ?? (this.crowd = this._crowd()) }
+
+  _crowd() {
     const at = this.place(), out = [], add = (c, res, keep) => out.push({ key: c.fedKey, c, res, keep })
     if (at === 'house') { if (this.folk.inside !== null) for (const r of this.folk.inside.all) if (r.state !== 'gone') add(r, this.folk.inside, null) }
     else if (at !== null) {
@@ -76,7 +82,10 @@ export class Brawls {
   _fights(him) { return TRADES.roles[this._trade(him)] === 'guard' }
 
   /** Up in a saddle, from where they neither run, fight nor fall. */
-  _rides({ c, res, keep }) { return res === null && keep === null && (c.saddle !== null || c.hop > 0 && c.mount !== null) }
+  _rides({ c, res, keep }) { return res === null && keep === null && (!c.brawl && (c.saddle !== null || c.hop > 0)) }
+
+  /** Their scale, their mesh's metres to theirs. */
+  _k(him) { return (him.c.size / this._body(him).height) * him.c.grow }
 
   _heading({ c, res }) { return res === null ? c.pose.heading : c.heading - Math.PI / 2 }
 
@@ -123,7 +132,7 @@ export class Brawls {
   }
 
   _record(key) {
-    const rec = { key, hits: 0, hurt: -Infinity, by: null, mode: 'calm', since: this.now, T: -Infinity, heard: this.now, toldAt: 0, x: 0, y: 0, z: 0, heading: 0, ex: 0, ez: 0, ready: 0, landed: false, best: Infinity, stuck: 0, blow: 0, side: 1, said: 0, trail: [], shown: null, arms: null, item: null }
+    const rec = { key, hits: 0, hurt: -Infinity, by: null, mode: 'calm', since: this.now, T: -Infinity, heard: this.now, toldAt: 0, x: 0, y: 0, z: 0, heading: 0, ex: 0, ez: 0, fx: 0, fz: 0, ready: 0, landed: false, best: Infinity, stuck: 0, blow: 0, side: 1, said: 0, trail: [], route: [], look: 0, shown: null, arms: null, item: null }
     this.live.set(key, rec)
     return rec
   }
@@ -142,6 +151,8 @@ export class Brawls {
     rec.heading = this._heading(him)
     rec.ex = rec.ez = 0
     rec.trail.length = 0
+    rec.route = []
+    rec.look = 0
   }
 
   _scare(rec, him) {
@@ -217,6 +228,7 @@ export class Brawls {
   /** Once a frame, before the people's own layers: `seconds` the room's clock. */
   update(seconds, dt) {
     this.now = seconds
+    this.crowd = null
     if (this.live.size === 0) return
     const here = new Map(this.all().map((h) => [h.key, h]))
     for (const rec of [...this.live.values()]) this._step(rec, here.get(rec.key) ?? null, dt)
@@ -230,6 +242,7 @@ export class Brawls {
     if (rec.shown !== null && rec.shown !== him?.c) this._letGo(rec)
     const mine = rec.by === null
     if (rec.mode === 'down') {
+      this._sheathe(rec)
       if (this.now - rec.since >= BRAWL.downS + RISE_S - TAIL_S) { rec.hits = 0; this._home(rec); return }
       if (him !== null) this._lie(rec, him)
       return
@@ -282,10 +295,11 @@ export class Brawls {
       if (mine && this.now >= rec.ready) { this._mode(rec, 'strike'); this._tell(rec) }
       return
     }
-    const v = this._body(him).gait.run * c.k * c.grow, ran = this._stepTo(rec, c, dx / d, dz / d, Math.min(v * dt, d), dt)
-    if (d < rec.best - 0.1) { rec.best = d; rec.stuck = 0 } else rec.stuck += dt
-    // She is outrunning it, not out of its reach: only what stands in its way counts against it.
-    if (ran && rec.stuck > 1) rec.best = Math.max(rec.best, d)
+    const v = this._body(him).gait.run * this._k(him), ran = him.res !== null ? this._follow(rec, him.res, foe, v * dt, dt) : this._stepTo(rec, c, dx / d, dz / d, Math.min(v * dt, d), dt)
+    // Afresh whenever its quarry moves off: only one that stays where it cannot be got at counts against it.
+    if (Math.hypot(foe.x - rec.fx, foe.z - rec.fz) > 2) { rec.fx = foe.x; rec.fz = foe.z; rec.best = Infinity }
+    const far = him.res !== null ? this._length(rec) : d
+    if (far < rec.best - 0.1) { rec.best = far; rec.stuck = 0 } else rec.stuck += dt
     this._leave(rec)
     this._pose(rec, him, ran ? 'charge' : 'idle', v)
   }
@@ -319,6 +333,36 @@ export class Brawls {
     return false
   }
 
+  /** `rec` moved `m` m round the furniture and by the stair toward `foe` in the house `res`; whether there was any way left to go. */
+  _follow(rec, res, foe, m, dt) {
+    const { room, group: { position: g } } = res, y = rec.y - g.y, level = levelAt(room, y)
+    if (this.now >= rec.look && (rec.route.length === 0 || Math.abs(y - room.nav.floors[level]) < 0.05)) {
+      rec.look = this.now + ROUTE_S
+      const way = navRoute(room, { x: rec.x - g.x, z: rec.z - g.z, level }, { x: foe.x - g.x, z: foe.z - g.z, level: levelAt(room, foe.y - g.y) })
+      rec.route = way === null ? [] : way.map((p) => ({ x: p.x + g.x, y: p.y + g.y, z: p.z + g.z })).reverse()
+    }
+    return this._along(rec, rec.route, m, dt) < m
+  }
+
+  /** The metres left of the way through the house. */
+  _length(rec) {
+    let m = 0, x = rec.x, z = rec.z
+    for (let i = rec.route.length - 1; i >= 0; i--) { const p = rec.route[i]; m += Math.hypot(p.x - x, p.z - z); x = p.x; z = p.z }
+    return m
+  }
+
+  /** `rec` moved up to `left` m through `points`, the last of them first, each dropped once reached; the metres left over. */
+  _along(rec, points, left, dt) {
+    while (left > 0 && points.length > 0) {
+      const p = points.at(-1), dx = p.x - rec.x, dz = p.z - rec.z, d = Math.hypot(dx, dz), m = Math.min(left, d)
+      if (d > 1e-3) { rec.x += (dx / d) * m; rec.z += (dz / d) * m; this._face(rec, dx, dz, dt) }
+      rec.y += (p.y - rec.y) * (d > 1e-3 ? m / d : 1)
+      left -= m
+      if (d - m < 0.02) points.pop()
+    }
+    return left
+  }
+
   /** The way they came, less any loop in it. */
   _leave(rec) {
     const t = rec.trail, last = t.at(-1)
@@ -330,14 +374,7 @@ export class Brawls {
 
   /** One of a castle's walking back the way they came, their sword away; false once there. */
   _back(rec, him, dt) {
-    let left = this._body(him).gait.walk * him.c.k * 1.5 * dt
-    while (left > 0 && rec.trail.length > 0) {
-      const p = rec.trail.at(-1), dx = p.x - rec.x, dz = p.z - rec.z, d = Math.hypot(dx, dz), m = Math.min(left, d)
-      if (d > 1e-3) { rec.x += (dx / d) * m; rec.z += (dz / d) * m; this._face(rec, dx, dz, dt) }
-      rec.y += (p.y - rec.y) * (d > 1e-3 ? m / d : 1)
-      left -= m
-      if (d - m < 0.02) rec.trail.pop()
-    }
+    this._along(rec, rec.trail, this._body(him).gait.walk * this._k(him) * 1.5 * dt, dt)
     if (rec.trail.length === 0) return false
     this._pose(rec, him, 'walk', this._body(him).gait.walk)
     return true
@@ -358,7 +395,8 @@ export class Brawls {
   /** Their pose for their own layer to draw: `clip` at `speed` m/s, `from` seconds in when it is one that runs by the room's clock. */
   _pose(rec, him, clip, speed = 0, from = -1) {
     const { c } = him, b = c.brawl ?? (c.brawl = { cue: 0, clip: null }), again = b.clip === clip && !(clip === 'strike' && b.since !== rec.since)
-    if (!again) { b.clip = clip; b.cue++; b.from = from > 0.15 ? from : -1 }
+    if (!again) { b.clip = clip; b.cue++; }
+    b.from = again || from > 0.15 ? from : -1
     b.since = rec.since
     b.flat = rec.mode === 'down'
     b.x = rec.x; b.y = rec.y; b.z = rec.z

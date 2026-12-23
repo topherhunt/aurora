@@ -158,6 +158,16 @@ const KINDS = {
       if (s !== undefined && s.state !== 'dead') L.hurt(s.id, points(share, SINGE.hp))
     },
   },
+  // A person: brawls.js has them wherever she is.
+  h: {
+    layer: 'people',
+    bodies: (L) => L.targets(),
+    key: (c) => c.fedKey,
+    find: (L, key) => L.find(key)?.c,
+    frame: (c, L, out) => L.frame(c.fedKey, out),
+    shape: (c) => upright(c.size * c.grow, 0.14),
+    wound: (L, key, share, now, mine) => { if (mine) L.hit(key) },
+  },
   p: null, // a player's, main.js arrowBody
   e: { layer: 'dreapers', ...caveKind((d, L) => upright(L.asset.height * scaleOf(d)), (L, id, share) => L.hurt(id, points(share, SINGE.hp))) },
   c: { layer: 'chimeskinks', ...caveKind((s, L) => boxed(L.asset, scaleOf(s)), (L, id) => L.hurt(id)) },

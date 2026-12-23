@@ -166,7 +166,10 @@ export const TOWNSFOLK = {
   meal: { mouth: 0.35, mouthUp: 0.9, chestUp: 0.72, holdS: 1, easeS: 4, sizeS: 300, min: 0.25, max: 4, scareS: 8, wonderS: 60, lookS: 3, stillS: 1, flinchS: 5, poisonS: 30 },
 }
 
-export const CLIPS = ['idle', 'walk', 'run', 'sit', 'idle-sit', 'wave', 'beckon', 'ride', 'ride-idle', 'gather', 'strike', ...TALKS, 'take', 'munch']
+// What a townsperson who has had no meal and no hurt has to show for it (hadMeal, struck).
+const unfed = () => ({ last: -Infinity, size: null, scare: null, wonder: -Infinity, hurt: -Infinity, poison: -Infinity })
+
+export const CLIPS = ['idle', 'walk', 'run', 'sit', 'idle-sit', 'wave', 'beckon', 'ride', 'ride-idle', 'gather', 'strike', ...TALKS, 'take', 'munch', 'threaten', 'charge', 'fall', 'fallen', 'rise']
 
 // The scream each body's voice gives as it flees a dragon (ambience.js SOUNDS).
 export const VOICE = {
@@ -2249,7 +2252,7 @@ export class Townsfolk {
     const sx = c.px + (c.x - c.px) * a, sy = c.py + (c.y - c.py) * a, sz = c.pz + (c.z - c.pz) * a
     pose.hop = c.phop + (c.hop - c.phop) * a
     const G = TOWNSFOLK.greet
-    if (this._flee(c, seconds, dt) || this._handPose(c, seconds, dt) || this._fedPose(c, seconds, dt) || this._stormPose(c, seconds, dt)) return
+    if (this._brawlPose(c) || this._flee(c, seconds, dt) || this._handPose(c, seconds, dt) || this._fedPose(c, seconds, dt) || this._stormPose(c, seconds, dt)) return
     if (c.greet !== null && c.greet.by !== undefined) this._follow(c, seconds, dt)
     if (c.greet === null && !c.lag && !c.hidden && c.job === null && seconds >= c.cool && (c.state === 'walk' || c.state === 'stand' || c.state === 'talk') && Math.hypot(pose.x - feet.x, pose.z - feet.z) < G.m) {
       c.cool = seconds + G.cool
@@ -2354,6 +2357,18 @@ export class Townsfolk {
     pose.cue = c.cue
     pose.from = c.from
     pose.scale = 1
+  }
+
+  /** In a fight or beaten in one, posed by brawls.js (`c.brawl`), whether it is; `c.lag` walks it back after. */
+  _brawlPose(c) {
+    const b = c.brawl
+    if (!b) return false
+    const { x, y, z, heading, clip, speed, from } = b
+    c.greet = c.flee = c.hand = c.storm = null
+    c.lag = true
+    c.stuck = 0
+    Object.assign(c.pose, { x, y, z, heading, clip, speed, from, hop: 0, cue: 2e6 + b.cue, scale: 1 / c.pace })
+    return true
   }
 
   /** Its flight from the nearest dragon or dreaper in `dread` (TOWNSFOLK.dread), or from where she fed it a scare (TOWNSFOLK.meal), posed, whether it is fleeing: `c.lag` held through it, so the talk and the drawing treat it as off its sim and it walks back after. One held in talk with her, riding or indoors does not flee. */
@@ -2464,7 +2479,7 @@ export class Townsfolk {
     let lure = null, to = null
     for (const l of lures) {
       if (l.by !== null) continue
-      const at = (c) => c.flee === null && !c.hand && this.atMouth(c, l)
+      const at = (c) => c.flee === null && !c.hand && !c.brawl && this.atMouth(c, l)
       to = this.shown.find(at) ?? (this.inside === null ? null : this.inside.all.find(at) ?? null)
       if (to !== null) { lure = l; break }
     }
@@ -2486,7 +2501,7 @@ export class Townsfolk {
   /** Townsperson `key` (their fedKey) fed at room time `T` a meal (eating.js mealOf) by someone standing at `from`; heard fresh, its line is owed (drainAte). A meal had already is not had again. */
   hadMeal(key, T, meal, from, now) {
     const M = TOWNSFOLK.meal
-    const f = this.fed.get(key) ?? { last: -Infinity, size: null, scare: null, wonder: -Infinity, hurt: -Infinity, poison: -Infinity }
+    const f = this.fed.get(key) ?? unfed()
     if (T <= f.last) return
     f.last = T
     if (meal.size !== 1) {
@@ -2499,6 +2514,14 @@ export class Townsfolk {
     if (meal.hurt) f.hurt = T
     this.fed.set(key, f)
     if (now - T < M.holdS) this.ate.push({ key, react: meal.react, hurt: meal.hurt, until: meal.react === 'wonder' ? T + M.wonderS : T })
+  }
+
+  /** Townsperson `key` (their fedKey) hurt at room time `T`: red, and off in fright from `from` unless that is null. */
+  struck(key, T, from) {
+    const f = this.fed.get(key) ?? unfed()
+    f.hurt = T
+    if (from !== null) f.scare = { at: T, x: from.x, y: from.y, z: from.z }
+    this.fed.set(key, f)
   }
 
   /** Its size at room time `t` as a share of its own (TOWNSFOLK.meal): eased in ratio to the meal's, and back after sizeS. */

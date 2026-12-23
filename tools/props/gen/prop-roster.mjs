@@ -160,6 +160,8 @@ export const PROPS = [
     label: 'Viking Rowboat',
     category: 'other',
     sizeM: 3.5,
+    // The two oars, each a blade, its grip and the rope and pin that held it: a boat is driven by its tiller (src/v2/boats.js).
+    cut: [[0.343, -0.054, -0.438], [-0.075, -0.11, -0.249], [-0.069, -0.069, -0.274], [0.011, -0.128, 0.399], [0.114, -0.101, 0.138], [0.087, -0.085, 0.19], [0.089, -0.081, 0.157]],
     aspectRatio: '16:9',
     description:
       'a small open wooden rowboat of medieval viking make, about three and a half metres long, clinker-built ' +

@@ -245,7 +245,7 @@ export class Conversations {
     if (p.kind === 'road') return { place: 'road', at: { x: pose.x, z: pose.z } }
     const who = cast.person(p.mind.id)
     if (p.res !== null) {
-      const b = this.townsfolk.towns[p.t].buildings[p.res.room.index]
+      const b = this.townsfolk.towns[p.t].buildings[p.res.room.index % 256]
       return { place: b.trade === 'inn' || b.trade === 'potions' ? one(...(who.shop ? ['work'] : []), 'inn', 'work', 'street') : one('home', 'street'), at: { x: b.x, z: b.z } }
     }
     const at = { x: pose.x, z: pose.z }, within = (id, m) => Math.hypot(at.x - cast.places[id].x, at.z - cast.places[id].z) < m
@@ -410,13 +410,13 @@ export class Conversations {
     if (this.townsfolk) {
       for (const [t, { life }] of this.townsfolk.alive) {
         for (const c of life.all) {
-          if (!c.puppet || c.missing || (c.hidden && c.greet === null)) continue
+          if (!c.puppet || c.missing || c.brawl || (c.hidden && c.greet === null)) continue
           const mind = this._mindOf(t, c)
           if (mind !== null) into.push({ kind: 'town', c, mind, t, res: null, trip: mind.town === t ? null : { to: t, arrived: true } })
         }
       }
       for (const { c, j, k } of this.townsfolk.road.values()) {
-        if (!c.puppet || (c.hidden && c.greet === null)) continue
+        if (!c.puppet || c.brawl || (c.hidden && c.greet === null)) continue
         into.push({ kind: 'road', c, mind: this.world.folk(j.from, this.townsfolk.journeys.bodies[j.members[k].body]), t: null, res: null, trip: { to: j.to, arrived: false } })
       }
     }
@@ -766,7 +766,7 @@ export class Conversations {
   _keep(head, scale, indoors) {
     const { p, closing } = this.chat
     const d = Math.hypot(p.c.pose.x - head.x, p.c.pose.z - head.z)
-    if (indoors || (p.kind === 'castle' && !p.c.held) || p.res !== this._res || (p.res !== null && !p.res.held(p.c)) || d > TALK.leave * scale || (closing !== null && this.now >= closing)) { this._end(); return }
+    if (indoors || p.c.brawl || (p.kind === 'castle' && !p.c.held) || p.res !== this._res || (p.res !== null && !p.res.held(p.c)) || d > TALK.leave * scale || (closing !== null && this.now >= closing)) { this._end(); return }
     if (this.chat.answerAt !== null) {
       if (this.now < this.chat.answerAt) return
       this._open(head)

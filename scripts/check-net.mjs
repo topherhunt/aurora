@@ -80,10 +80,15 @@ try {
   // fourth number of `aboard` carries the same height in the hull's frame.
   if (peer.foot !== 12.5) throw new Error(`foot round-trip mismatch: got ${JSON.stringify(peer.foot)}`)
   if (peer.aboard?.join(',') !== '7,0.1,0.2,0.3') throw new Error(`aboard round-trip mismatch: got ${JSON.stringify(peer.aboard)}`)
+  // At the tiller the handle's two angles follow.
+  await wait(30)
+  first.send(JSON.stringify({ version: 1, type: 'pose', pose, hands: [false, true], avatar: 'blacksmith', aboard: [7, 0.1, 0.2, 0.3, 0.5, -0.1] }))
+  const steering = await nextSnapshot(second, (p) => p.hands[1] === true && p.hands[0] === false)
+  if (steering.aboard?.join(',') !== '7,0.1,0.2,0.3,0.5,-0.1') throw new Error(`tiller round-trip mismatch: got ${JSON.stringify(steering.aboard)}`)
   // A client too old to send the rise sends three, and is relayed as it always was.
   await wait(30)
   first.send(JSON.stringify({ version: 1, type: 'pose', pose, hands: [true, true], avatar: 'blacksmith', aboard: [7, 0.1, 0.2] }))
-  const older = await nextSnapshot(second, (p) => p.hands[1] === true)
+  const older = await nextSnapshot(second, (p) => p.hands[0] === true && p.hands[1] === true)
   if (older.aboard?.length !== 3) throw new Error(`a three-number aboard should still relay: got ${JSON.stringify(older.aboard)}`)
   // Without the field the relay says null, which the client reads as "dress by id hash".
   await wait(30)

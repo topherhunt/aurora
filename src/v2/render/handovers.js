@@ -49,7 +49,7 @@ export class Handovers {
   _near() {
     const res = this.folk.inside
     if (res !== null) return res.talkers([]).map((c) => ({ key: c.fedKey, c, res, keep: null }))
-    const keep = this.castle(), folk = this.folk.shown.filter((c) => c.fedKey !== null && !c.hidden && c.flee === null).map((c) => ({ key: c.fedKey, c, res: null, keep: null }))
+    const keep = this.castle(), folk = this.folk.shown.filter((c) => c.fedKey !== null && !c.hidden && !c.brawl && c.flee === null).map((c) => ({ key: c.fedKey, c, res: null, keep: null }))
     if (keep !== null) for (const c of keep.talkers([])) if (c.storm === null) folk.push({ key: c.fedKey, c, res: null, keep })
     return folk
   }

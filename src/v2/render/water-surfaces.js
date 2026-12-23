@@ -16,6 +16,11 @@ import { unpackKey } from '../terrain/quadtree-v2.js'
  * WHAT THIS DOES NOT INHERIT FROM v1: the rivers. §11 records rivers as built, measured and removed, and the measurement is not about ribbons -- 47.4% of v1's river segments run uphill on the rendered surface because Phase A routes flow over a carved field the mesher never sees. v2 has no such split: a river here is an XZ spline whose water level PathSet solves from the ground it runs through, never rising in the flow direction; the carve cuts the channel down from that level and the ribbon is drawn at it. The surface cannot climb because the solver does not let it.
  */
 
+// The opaque water's renderOrder: after the props and the boats' lids (LID_ORDER, boats.js), whose depth keeps it out of the hulls, and before the ground (GROUND_ORDER, main.js), so no lakebed is shaded under it.
+export const WATER_ORDER = 790
+// The live-cube water is transparent, so it follows every opaque thing whatever its order; at 0 it stays under the smoke and flames.
+const orderOf = (material) => (material.transparent ? 0 : WATER_ORDER)
+
 // Bucket edge for the river lookup index, in metres. A query reads every bucket within its own reach of the point (the widest half-width, plus the shore reach), so a smaller bucket scans fewer far segments at the price of more entries for a long one.
 const BUCKET = 32
 
@@ -173,6 +178,7 @@ export class WaterSurfaces {
     if (verts > 0) geo.boundingSphere = sphere
     const mesh = new THREE.Mesh(geo, this.material)
     mesh.name = 'v2-water'
+    mesh.renderOrder = orderOf(this.material)
     this.merged = mesh
     this.group.add(mesh)
     this.composeRung()
@@ -202,6 +208,7 @@ export class WaterSurfaces {
   wear(material) {
     this.material = material
     this.merged.material = material
+    this.merged.renderOrder = orderOf(material)
   }
 
   /** The merged index: each body's drawn indices, offset to its place in the merged vertex buffers. */

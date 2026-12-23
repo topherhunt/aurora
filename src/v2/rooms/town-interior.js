@@ -1406,6 +1406,12 @@ function levelRoute(room, level, ax, az, bx, bz) {
   return out
 }
 
+/** The level whose floor is nearest height `y` in the house. */
+export function levelAt(room, y) {
+  const f = room.nav.floors
+  return f.length > 1 && Math.abs(y - f[1]) < Math.abs(y - f[0]) ? 1 : 0
+}
+
 /**
  * The way from `from` to `to` (each { x, z, level }) through the house: points { x, y, z, level } after the start, up or down the stair between levels; null when the grid does not join them.
  */

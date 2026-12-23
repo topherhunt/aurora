@@ -158,6 +158,7 @@ import { InteriorStone, flatField, rAt, rollInterior } from './rooms/interior.js
 import { TownInteriorView } from './render/town-interior.js'
 import { TownResidents } from './render/town-residents.js'
 import { Handovers } from './render/handovers.js'
+import { BRAWL, Brawls } from './render/brawls.js'
 import { BeastGifts } from './render/beast-gifts.js'
 import { CELLAR, STORAGE_CHEST, TownInteriorStone, rollTownInterior, townFloorAt, within } from './rooms/town-interior.js'
 import { LAMP, Lamps, loadLampBank } from './render/lamps.js'
@@ -188,7 +189,7 @@ import { Hands, REACH_M, sameThing } from './hands.js'
 import { HoverGlow } from './render/hover-glow.js'
 import { DIAL, RING, DropDials, dropNeedsHold } from './render/drop-dial.js'
 import { HandsNet } from './hands-net.js'
-import { Archery, BOW_GLB, Bows, Flights, KIND as BOW, QUIVER_GLB, Surfaces, landingFromWire, landingOf, landingToWire, shotFromWire, shotToWire, strikeBody } from './archery.js'
+import { Archery, BOW_GLB, Bows, Flights, KIND as BOW, QUIVER_GLB, Surfaces, damageOf, landingFromWire, landingOf, landingToWire, shotFromWire, shotToWire, strikeBody } from './archery.js'
 import { creatureFrame, strikeCreature, woundCreature } from './arrow-targets.js'
 import { ArcheryPools } from './render/archery-pools.js'
 import { FLAREGUN_GLB, FlareGuns, GunWindows, ShotFlash, KIND as FLAREGUN, CHARGES as FLARE_CHARGES, PALETTE, MUZZLE, RECALL_M, RECALL_DEG, aimTarget, strikeAt, pressSafety, roomKey } from './flaregun.js'
@@ -1983,7 +1984,7 @@ const QUEST_TOGGLE_ROWS = [
 // Toggles the perf-trace battery drives (perf-suite.js) that have no cell on the panel: one per animal species under the `animals` row, the parts of `townsfolk` and `litter`, the A/B rows (off applies the experiment the key names), and `world` (the scene's render hooks beside `questToggles`).
 const TRACE_ONLY_ROWS = ['world', 'terrainStipple', 'terrainFlat', 'terrainSort', 'terrainLast', 'treeClumps', 'treeMeshes', 'treeCutout', 'treeSolid', 'treeLod2', 'treeNew', 'bakedWater', 'farCards', 'testCrowd', 'msaa4', 'msaa0', 'fish', 'frogs', 'crabs', 'butterflies', 'grasshoppers', 'fireflies', 'spiders', 'wildlife', 'snowmen', 'leafkin', 'dragons', 'townsPeople', 'townsStriders', 'townsFires', 'cardsHalf', 'litterHalf', 'litterDiscard', 'grassHalf', 'grassDiscard', 'litterPebbles', 'litterSticks', 'litterMushrooms', 'litterDeadwood', 'litterBones'].map((key) => ({ key, text: key }))
 
-// The ground's renderOrder: after every opaque layer at 0, before the boat lids' depth mask (900, boats.js), which must follow all it masks, and the sky (950).
+// The ground's renderOrder: after every opaque layer at 0, the boat lids' depth mask (LID_ORDER, boats.js) and the water (WATER_ORDER, water-surfaces.js), and before the sky (950).
 const GROUND_ORDER = 800
 
 function questRowByKey(key) {
@@ -2916,7 +2917,22 @@ function surfacesHere() {
 /** The layers whose creatures an arrow can meet where she is (arrow-targets.js), by name. */
 function creaturesHere() {
   if (cave !== null) return { dreapers, lithians, chimeskinks, rumpuses, skeletons, spiders: caveBuild?.room?.spiders ?? null }
-  return indoors === null && inCastle === null ? { wildlife, wildStriders, snowmen, giants, dragons, boneDrakes, skeletons } : { skeletons }
+  const people = questToggles.townsfolk ? brawls : null
+  return indoors === null && inCastle === null ? { wildlife, wildStriders, snowmen, giants, dragons, boneDrakes, skeletons, people } : { skeletons, people }
+}
+
+const sightFrom = new THREE.Vector3(), sightTo = new THREE.Vector3()
+/** The feet of player `id` (null her) into `out`, for whoever is after them (brawls.js); false for one gone or dead. */
+function foeAt(id, out) {
+  if (id === null || id === netplay.id) {
+    const p = player.originPosition()
+    out.x = p.x; out.y = p.y; out.z = p.z
+    return !health.dead
+  }
+  const peer = netplay.peers.get(id)
+  if (peer === undefined || !(peer.alpha > 0) || !Number.isFinite(peer.foot)) return false
+  out.x = peer.pose[0]; out.y = peer.foot; out.z = peer.pose[2]
+  return true
 }
 
 const arrowDir = new THREE.Vector3()
@@ -2932,8 +2948,9 @@ function testArrow(a, b, shot, t, dt) {
     const at = strikeBody(a, b, p.eye, p.scale)
     if (at !== null && at < k) { k = at; who = p }
   }
-  const beast = shot.power === 0 ? null : strikeCreature(a, b, k, creaturesHere())
+  const here = creaturesHere(), beast = shot.power === 0 ? null : strikeCreature(a, b, k, here)
   if (beast !== null) k = beast.k
+  if (here.people && damageOf(shot.power) > 0) here.people.spook(a, k < 1 ? arrowAt.lerpVectors(a, b, k) : b)
   const hive = christmas === null || cave !== null || shot.power === 0 ? null : christmas.shootHive(a, b, k)
   if (hive !== null) return landingOf(shot.id, t + hive.k * dt, { kind: 'hive', x: hive.x, y: hive.y, z: hive.z, nx: -arrowDir.x, ny: -arrowDir.y, nz: -arrowDir.z }, arrowDir, shot.power, surfaces)
   if (beast !== null) {
@@ -4000,6 +4017,7 @@ function buildQuestPanel() {
       const key = xrHand.key
       if (archery.take(key, bowWorld)) return
       if (takeRung(key)) return
+      if (hands.holding(key) === null && boats !== null && boats.takeHelm(key, gripAt(key), herScale())) { xrHand.pulse(...HOVER_PULSE); return }
       // A finger at a tamed strider's jowl takes its rein; on a friendly one's back, from its side, it puts her on it.
       const finger = hands.pointOf(key, new THREE.Vector3())
       if (takeRein((layer, tamed) => layer.leadableAt(finger, tamed), key)) return
@@ -4088,6 +4106,9 @@ function buildQuestPanel() {
     // An empty hand's click on a tamed pet of hers pets it.
     if (hands.holding('desk') === null && (wildlife.petAlong(raycaster.ray.origin, raycaster.ray.direction, DESK_CLICK_M * herScale()) || (wildStriders && wildStriders.loaded && wildStriders.petAlong(raycaster.ray.origin, raycaster.ray.direction, DESK_CLICK_M * herScale())))) return
     if (touchWard(raycaster.ray.origin, raycaster.ray.direction)) return
+    // In the back half of a boat an empty hand's click takes the tiller, and the next lets it go.
+    if (boats !== null && boats.helm === 'desk') { boats.letGo(); return }
+    if (hands.holding('desk') === null && boats !== null && boats.takeHelmAft()) return
     if (pullRope('desk', raycaster.ray.origin, raycaster.ray.direction)) return
     if (holdsGun('desk')) fireFlare('desk', raycaster.ray.direction)
     else if (holdsFlint('desk') && !hands.wouldStow('desk', handsHead())) strikeFlint('desk')
@@ -4163,6 +4184,9 @@ function stepHover() {
   }
   for (const xrHand of xrHands) {
     const h = hovers.get(xrHand.key)
+    const atHelm = !idle(xrHand) && boats !== null && boats.helmAt(gripAt(xrHand.key), herScale())
+    if (atHelm && !h.helm) xrHand.pulse(...HOVER_PULSE)
+    h.helm = atHelm
     if (idle(xrHand)) h.at = null
     if (h.at === null) hoverGlow.hide(xrHand.key)
     else hoverGlow.show(xrHand.key, h.at.hit.x, h.at.hit.y, h.at.hit.z, h.at.hit.size, _hoverEye)
@@ -4936,6 +4960,7 @@ let townPlan = null
 let towns = null
 let townsfolk = null
 let handovers = null
+let brawls = null
 let beastGifts = null
 // The children's sheet costumes after dark (render/sheets.js), with the townsfolk.
 let sheets = null
@@ -5702,14 +5727,14 @@ function disposeRoom() {
   if (hands) lanternsIn.set(petRoom, roomLanterns())
   if (nearPines) { nearPines.dispose(); nearPines = window.v2nearPines = null }
   for (const layer of [
-    leafkin, villagers, hobs, entrances, dragons, roosts, creatureNet, handsNet, handovers, skeletons, wisps, treats, castleGhost, hands, snowmen, wildlife, spiders, fireflies, grasshoppers, butterflies, crabs, frogs, fishLeap, fish, seaweed,
+    leafkin, villagers, hobs, entrances, dragons, roosts, creatureNet, handsNet, brawls, handovers, skeletons, wisps, treats, castleGhost, hands, snowmen, wildlife, spiders, fireflies, grasshoppers, butterflies, crabs, frogs, fishLeap, fish, seaweed,
     boats, rowboats, carrots, pumpkins, bones, mushrooms, litter, grass, ferns, trees, deadwood, litterCards, sticks, wildfire, rocks, roomProps, lamps, hearth, stools, boulders, shell, terrainWire, terrain,
   ]) gone(layer)
   buildScheduler.clear()
   if (overworld !== null && waterSurfaces === overworld.waterSurfaces) waterSurfaces.detach()
   else gone(waterSurfaces)
   lighting.clearLamps()
-  leafkin = villagers = hobs = entrances =dragons = roosts = creatureNet = handsNet = handovers = skeletons = wisps = treats = castleGhost = hands =snowmen = wildlife = spiders = fireflies = grasshoppers = butterflies = crabs = frogs = fishLeap = fish = seaweed = null
+  leafkin = villagers = hobs = entrances =dragons = roosts = creatureNet = handsNet = brawls = handovers = skeletons = wisps = treats = castleGhost = hands =snowmen = wildlife = spiders = fireflies = grasshoppers = butterflies = crabs = frogs = fishLeap = fish = seaweed = null
   boats = rowboats = carrots = pumpkins = bones = mushrooms = litter = grass = ferns = trees = deadwood = litterCards = sticks = wildfire = rocks = roomProps = lamps = hearth = stools = boulders = shell = waterSurfaces = terrainWire = terrain = null
   roofPlants = []
   terrainTint = player = bodyPush = walk = height = layers = roomSpec = roomHeightmap = null
@@ -7464,6 +7489,7 @@ async function buildRoom(room, at) {
   // And the boats she can board: near ones come off the scatter and move,
   // rock and carry her (boats.js); the hull is stone to the walker.
   boats = new Boats(scene, rowboats, waterSurfaces, player, netplay)
+  lighting.patch(boats.material, { mode: 'vertex', cacheKey: 'v2-gen-prop' })
   walk.addStone(boats)
   window.v2boats = boats // console: `v2boats.stats`, `v2boats.live`
 
@@ -7700,6 +7726,14 @@ async function buildRoom(room, at) {
     handovers = new Handovers({ folk: townsfolk, castle: () => castleFolk, hands, take: takeHeld, bite: (x, y, z) => { if (ambience) sound.play('eat', { bus: 'near', gain: 0.7, at: heardAt({ x, y, z }) }) } })
     creatureNet.add(handovers, ['gv'])
     window.v2handovers = handovers
+    brawls = new Brawls({
+      folk: townsfolk, castle: () => castleFolk, hands, walk: () => walk,
+      place: () => (cave !== null ? null : indoors !== null ? 'house' : inCastle !== null ? 'castle' : 'out'),
+      sees: (a, b) => surfacesHere().strike(sightFrom.copy(a), sightTo.copy(b)) === null,
+      foeAt, strike: (at) => harm(BRAWL.hp, 'a fighter\'s sword', at),
+    })
+    creatureNet.add(brawls, ['bw'])
+    window.v2brawls = brawls
   }
   // Pebbles are not picked up; the source still dresses one already in a backpack.
   hands.addSource({ pickAt: () => null, take: () => { throw new Error('a pebble is not picked up') }, dress: (slot) => litter.dress(slot) }, 'pebble')
@@ -7848,7 +7882,7 @@ async function buildRoom(room, at) {
       sense: new WorldSense({ field: height, water: waterSurfaces, rocks, biome: trees.biome }),
       // Whose feet are heard: each herd's walking bodies against the footfalls of its clip library, the fox's yip and the stag's grunt on top; the crabs together hold one loop and a startled spider fires it once; the dragons beat, roar and growl; the fish swoosh as they set off.
       herds: [{ layer: wildlife, clips: 'quadruped', calls: { fox: 'foxYip', stag: 'deerGrunt' }, steps: { stag: { sound: 'tread', rule: 'hoof' } } }, { layer: snowmen, clips: 'human', sound: 'tread', rule: 'thud' }, { layer: bonesWithHer(skeletons, true), clips: 'human', bus: 'near', sound: 'footstep', rule: 'villagerStep' }, { layer: bonesWithHer(skeletons, false), clips: 'human', sound: 'footstep', rule: 'villagerStep' }, giants && { layer: giants, clips: 'human', sound: 'tread', rule: 'giantThud' }, boneDrakes && { layer: boneDrakes, clips: 'bone-drake', sound: 'lithianStep', rule: 'lithianStep' }, boneDrakes && { layer: boneDrakes, clips: 'bone-drake', bus: 'near', cave: true, sound: 'lithianStep', rule: 'lithianStep' }, { layer: dreapers, clips: 'human', bus: 'near', cave: true, sound: 'tread', rule: 'dreaperThud' }, { layer: lithians, clips: 'lithian', bus: 'near', cave: true, sound: 'lithianStep', rule: 'lithianStep' }, { layer: rumpuses, clips: 'rumpus', bus: 'near', cave: true, sound: 'footfall', rule: 'rumpusPatter' }, leafkin && { layer: leafkin, clips: 'human' }, villagers && { layer: villagers, clips: 'human', sound: 'footstep', rule: 'villagerStep' }, folk && { layer: { bodies: (into) => folk.walkers(into) }, clips: 'human', sound: 'footstep', rule: 'villagerStep' }, { layer: atHome, clips: 'human', bus: 'near', sound: 'footstep', rule: 'villagerStep' }, townsfolk && townsfolk.striders && { layer: townsfolk.striders, clips: 'bird', sound: 'tread', rule: 'stride' }, wildStriders && { layer: wildStriders, clips: 'bird', sound: 'tread', rule: 'stride' }].filter(Boolean),
-      voiced: [leafkin && { layer: leafkin, rule: 'voice' }, villagers && { layer: villagers, rule: 'villagerVoice' }, hobs && { layer: hobs, rule: 'hobCry' }, giants && { layer: giants, rule: 'giantScream' }, boneDrakes && { layer: boneDrakes, rule: 'lithianGrowl' }, boneDrakes && { layer: boneDrakes, rule: 'lithianGrowl', bus: 'near', cave: true }, { layer: dreapers, rule: 'dreaperChatter', bus: 'near', cave: true }, { layer: ambush, rule: 'dreaperChatter' }, { layer: lithians, rule: 'lithianGrowl', bus: 'near', cave: true }, { layer: chimeskinks, rule: 'chimeskinkChime', bus: 'near', cave: true }, { layer: rumpuses, rule: 'rumpusVoice', bus: 'near', cave: true }, { layer: { voices: (into) => (caveBuild === null ? into : caveBuild.room.spiders.voices(into)) }, rule: 'caveSpider', bus: 'near', cave: true }, snowmen && { layer: snowmen, rule: 'giantScream' }, { layer: bonesWithHer(skeletons, true), rule: 'villagerVoice', bus: 'near' }, { layer: bonesWithHer(skeletons, false), rule: 'villagerVoice' }, { layer: castleGhost, rule: 'villagerVoice', bus: 'near' }, townsfolk && { layer: { voices: (into) => townsfolk.screams(into) }, rule: 'humanScream' }, { layer: atHome, rule: 'villagerVoice', bus: 'near' }, townDoors && { layer: townDoors, rule: 'door' }, { layer: frogs, rule: 'frogHop' }, { layer: fishLeap, rule: 'splash' }, townsfolk && townsfolk.striders && { layer: townsfolk.striders, rule: 'striderCall' }, wildStriders && { layer: wildStriders, rule: 'striderCall' }, { layer: wildlife, rule: 'contented' }].filter(Boolean),
+      voiced: [leafkin && { layer: leafkin, rule: 'voice' }, villagers && { layer: villagers, rule: 'villagerVoice' }, hobs && { layer: hobs, rule: 'hobCry' }, giants && { layer: giants, rule: 'giantScream' }, boneDrakes && { layer: boneDrakes, rule: 'lithianGrowl' }, boneDrakes && { layer: boneDrakes, rule: 'lithianGrowl', bus: 'near', cave: true }, { layer: dreapers, rule: 'dreaperChatter', bus: 'near', cave: true }, { layer: ambush, rule: 'dreaperChatter' }, { layer: lithians, rule: 'lithianGrowl', bus: 'near', cave: true }, { layer: chimeskinks, rule: 'chimeskinkChime', bus: 'near', cave: true }, { layer: rumpuses, rule: 'rumpusVoice', bus: 'near', cave: true }, { layer: { voices: (into) => (caveBuild === null ? into : caveBuild.room.spiders.voices(into)) }, rule: 'caveSpider', bus: 'near', cave: true }, snowmen && { layer: snowmen, rule: 'giantScream' }, { layer: bonesWithHer(skeletons, true), rule: 'villagerVoice', bus: 'near' }, { layer: bonesWithHer(skeletons, false), rule: 'villagerVoice' }, { layer: castleGhost, rule: 'villagerVoice', bus: 'near' }, townsfolk && { layer: { voices: (into) => townsfolk.screams(into) }, rule: 'humanScream' }, brawls && { layer: { voices: (into) => (indoors === null && inCastle === null ? brawls.voices(into) : into) }, rule: 'plea' }, brawls && { layer: { voices: (into) => (indoors === null && inCastle === null ? into : brawls.voices(into)) }, rule: 'plea', bus: 'near' }, { layer: atHome, rule: 'villagerVoice', bus: 'near' }, townDoors && { layer: townDoors, rule: 'door' }, { layer: frogs, rule: 'frogHop' }, { layer: fishLeap, rule: 'splash' }, townsfolk && townsfolk.striders && { layer: townsfolk.striders, rule: 'striderCall' }, wildStriders && { layer: wildStriders, rule: 'striderCall' }, { layer: wildlife, rule: 'contented' }].filter(Boolean),
       crawlers: [crabs],
       startlers: [spiders],
       dragons,
@@ -9095,8 +9129,8 @@ const castleHere = []
 const standingPeople = peopleLayer((add) => {
   const g = TOWNSFOLK.girth
   if (townsfolk) {
-    for (const c of townsfolk.shown) if (c.pose.hop === 0) add(c.pose.x, c.pose.y, c.pose.z, g, c.size)
-    if (townsfolk.inside !== null) for (const r of townsfolk.inside.all) add(r.pose.x, r.pose.y, r.pose.z, g, r.size)
+    for (const c of townsfolk.shown) if (c.pose.hop === 0 && !c.brawl?.flat) add(c.pose.x, c.pose.y, c.pose.z, g, c.size)
+    if (townsfolk.inside !== null) for (const r of townsfolk.inside.all) if (!r.brawl?.flat) add(r.pose.x, r.pose.y, r.pose.z, g, r.size)
   }
   if (castleFolk) {
     castleHere.length = 0
@@ -9143,6 +9177,7 @@ function dreapersNow(head) {
 //   A / X             the next flare colour, on a hand holding the flare gun
 //   triggers          a hand's act (hands.js): take, stow, use what it holds --
 //                     or, at a ladder, hold its rung, whatever the hand holds
+//                     or, empty at a boat's tiller, hold it (boats.js)
 //   grips             let go of what the hand holds
 //
 // A grip is the button a hand presses by accident just holding a controller (a
@@ -9164,14 +9199,15 @@ function dreapersNow(head) {
 // every layer being profiled looks identical from one standing spot.
 // ---------------------------------------------------------------------------
 
-// A world hand's position on a ladder (climb.take, climb.pull).
-const climbHand = new THREE.Vector3()
+// Where a headset hand is in the world, for a ladder (climb.js) and a boat's tiller (boats.js). One vector, rewritten each call.
+const gripTmp = new THREE.Vector3()
+const gripAt = (key) => (key === 'left' ? leftGrip : rightGrip).getWorldPosition(gripTmp)
 /** Her hand `key`'s trigger at a ladder: true when the hand touches a rung. Her reach runs from where her feet are, at CHEST_M, by where she stands in the room, to the hand. */
 function takeRung(key) {
   if (climb === null || player.th !== walk || (wildStriders && wildStriders.riding)) return false
   const feet = player.originPosition(), head = player.headPosition(), y = feet.y + CHEST_M * herScale()
   const body = [{ x: feet.x, y, z: feet.z }, { x: head.x, y: Math.min(y, head.y), z: head.z }]
-  return climb.take(key, (key === 'left' ? leftGrip : rightGrip).getWorldPosition(climbHand), body)
+  return climb.take(key, gripAt(key), body)
 }
 // Landing on a palisade's points: the HP it costs, and the metres she is pushed off across the wall.
 const WALL_TOP = { harm: 30, shove: 0.55 }
@@ -9848,8 +9884,9 @@ function readInput(dt) {
     if (hands) {
       for (const hand of ['left', 'right']) {
         const grip = st[hand].buttons.GRIP
-        if (climb !== null && player.th === walk) climb.pull(hand, !!st[hand].buttons.TRIGGER?.pressed, (hand === 'left' ? leftGrip : rightGrip).getWorldPosition(climbHand))
+        if (climb !== null && player.th === walk) climb.pull(hand, !!st[hand].buttons.TRIGGER?.pressed, gripAt(hand))
         // With no controller its buttons are the last it sent.
+        if (boats !== null && boats.helm === hand && !(st[hand].buttons.TRIGGER?.pressed && (hand === 'left' ? leftHand : rightHand).connected)) boats.letGo()
         if (grip?.justPressed && (hand === 'left' ? leftHand : rightHand).connected) askDrop(hand)
         if (st[hand].buttons.PRIMARY?.justPressed && holdsGun(hand)) cycleFlareColor(hand)
         else if (st[hand].buttons.PRIMARY?.justPressed && wildStriders && wildStriders.riding) wildStriders.dismount(player)
@@ -10198,7 +10235,13 @@ function tick() {
     mazeTick(dt, o)
   }
   stepKnock()
-  if (boats) boats.settle()
+  if (boats) {
+    boats.settle()
+    // Entering or leaving VR lets go of the tiller.
+    if (boats.helm !== null && (boats.helm === 'desk') === renderer.xr.isPresenting) boats.letGo()
+    if (boats.helm === 'desk') boats.steerToward(player.headYaw(), dt)
+    else if (boats.helm !== null) boats.steer(gripAt(boats.helm))
+  }
   portalTest()
   spikes.lap('player')
   // A mouth she stepped into has just torn the room down under this frame.
@@ -10246,6 +10289,7 @@ function tick() {
   else if (indoors && !indoors.town && villagers) stepAnimal('leafkin', () => villagers.settle(clock.seconds, dt))
   // In a town's house the town goes on without her too, so its folk come home and go out (TownResidents.sync).
   else if (indoors && indoors.town && townsfolk && questToggles.townsfolk) townsfolk.stepInside(clock.seconds, player.originPosition(), lures, dt)
+  if (brawls && questToggles.townsfolk) brawls.update(clock.seconds, dt)
   if (handovers && questToggles.townsfolk) handovers.update(lures, clock.seconds, dt, player.originPosition(), cave !== null || effects.dreaper)
   if (beastGifts) beastGifts.update(lures, clock.seconds, dt)
   // After the townsfolk and villagers, whose chatter of this frame it voices; in a house she talks with its residents, and in a cave it only ends her conversation.
@@ -10569,6 +10613,7 @@ function stepOverworld(dt, now) {
     if (blades.length > 0) giants.cut(blades, clock.seconds)
     for (const b of giants.drainBlows()) harm(b.hp, 'the green giant', { x: b.x, z: b.z })
   }
+  if (brawls) brawls.cut(blades)
   // The bone drakes of the overworld, or of her cave, where it is always night. Indoors her eye wakes none.
   if (boneDrakes) {
     stepAnimal('wildlife', () => {
@@ -10618,7 +10663,7 @@ const shotFlash = new ShotFlash(scene)
 worldProbe.exclude(shotFlash.mesh)
 const flarePx = new THREE.Vector2()
 /** Before the frame, after hands.update: her hands seated on their grips and, with what they hold, into the world, or over it while the menu or a drop dial is open. */
-const heldTurn = new THREE.Quaternion()
+const heldTurn = new THREE.Quaternion(), fistTurn = new THREE.Matrix4(), fistMove = new THREE.Vector3()
 function placeHeld() {
   if (hands.over.parent !== heldLayer) heldLayer.add(hands.over)
   if (chimeskinks.held.parent !== heldLayer) heldLayer.add(chimeskinks.held)
@@ -10630,6 +10675,7 @@ function placeHeld() {
     hand.matrix.makeScale(hand.scale.x, hand.scale.y, hand.scale.z).premultiply(xrHand.grip.matrixWorld)
     const stuck = hands.stuckBy(xrHand.key)
     if (stuck !== null) hand.matrix.premultiply(stuck)
+    if (boats !== null && boats.helm === xrHand.key) hand.matrix.premultiply(fistTurn.makeTranslation(boats.fistShift(gripAt(xrHand.key), fistMove)))
     hand.matrixWorldNeedsUpdate = true
   }
   heldCounts.update(hands, questPanelGroup.visible, SMALL, camera.getWorldQuaternion(heldTurn), herScale())

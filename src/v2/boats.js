@@ -4,14 +4,13 @@
 // rocked and moved here until she is far from it and it has come to rest,
 // when it is moored back into the scatter where it lies.
 //
-// THE DRIVE IS THE RIDERS' WEIGHT. Nobody rows: the mean position of everyone
-// aboard, in the hull's frame, is the tiller and the oars both. Weight forward
-// of the hull's centre eases the boat ahead, to V_MAX a third of a length
-// forward and on to V_TIP right at the bow; weight aft eases it astern at a
-// third of the pace, and weight to one side swings the bow that way. Speed
-// and yaw rate relax toward what the weight asks over TAU_DRAG and TAU_YAW,
-// so a step to the bow is a slow gathering of way and a step back to the
-// centre is a long glide to a stop; no weight aboard is the same glide.
+// THE TILLER DRIVES AND STEERS. While a rider holds it (`helm`) the boat gathers
+// way at ACCEL to V_MAX, and the bow swings against the handle as an outboard's
+// does: handle right, bow left. Let go, the way dies over TAU_DRAG and the
+// swing over TAU_YAW. A headset hand turns the handle to where the hand is, and
+// the boat turns her with it, or her hand would slide round the boat as it
+// swung. The desktop's handle is worked by her gaze: the bow comes round to
+// where she faces, so there the boat turns under her and leaves her view alone.
 //
 // A RIVER CARRIES THE BOAT. The current under the hull (WaterSurfaces.flowAt,
 // the direction the shader drifts the water in) moves every live boat
@@ -22,9 +21,10 @@
 // enough -- and moored where it lies beyond that, since a moored boat is a
 // record at rest; the river takes it up again when she comes back to it.
 //
-// ONE CLIENT MOVES A BOAT AND THE REST FOLLOW. The authority is the rider
-// with the lowest client id (a peer aboard announces itself with its pose),
-// or, once everyone is off, the last rider to have been it for as long as it
+// ONE CLIENT MOVES A BOAT AND THE REST FOLLOW. The authority is the rider at
+// the tiller, or with nobody there the one aboard with the lowest client id (a
+// peer announces with its pose that it is aboard, and the handle's angles while
+// it has the tiller), or, once everyone is off, the last rider to have been it for as long as it
 // stays live here, so a boat left adrift keeps reporting where the river
 // took it. Its pose message carries the boat's position, heading, speed and
 // yaw rate. Every other client runs the same integration from the last
@@ -43,8 +43,8 @@
 // other two and for a different reason: a peer's feet are not on the wire,
 // so avatar-rig.js otherwise reconstructs them from its head and a villager's
 // neck and asks the walk surface what is under THAT. The estimate is off by
-// the neck's setback, the pad's edge is a cliff, and a rider carried to the
-// bow to drive the boat stands where the pad is a quarter of a metre wide --
+// the neck's setback, the pad's edge is a cliff, and a rider in the bow
+// or at the tiller stands where the pad is a quarter of a metre wide --
 // the estimate lands outside it and the peer drops through the boards. So
 // `aboard` carries the rider's height over the hull's own datum (`ry`, heave
 // included) and every client puts its feet back exactly where they were.
@@ -60,6 +60,10 @@
 // two incommensurate rates so no boat repeats, offset by the boat's own
 // phase so no two boats agree. No vertex work at all.
 //
+// THE TILLER TURNS IN THE HULL'S OWN DRAW: its vertices are the last of the
+// hull's mesh (render/tiller.js), marked by `aTiller` and turned about the
+// hinge by the instance's `aHelm`.
+//
 // THE LID (Rowboats' bank) is drawn with every live hull: a depth-only prism
 // on the inner skin at the waterline, so the lake plane fails the depth test
 // inside the hull and there is no water in the boat.
@@ -67,6 +71,12 @@
 
 import * as THREE from 'three'
 import { DRAFT, inLoop, soleAt } from './render/rowboats.js'
+import { createGenPropMaterial } from './render/gen-props.js'
+import { HANDLE } from './render/tiller.js'
+import { WATER_ORDER } from './render/water-surfaces.js'
+
+// The lids' renderOrder: after every opaque thing the eye could see through one (the floor, her feet, a dropped carrot) and before the water they keep out.
+export const LID_ORDER = WATER_ORDER - 10
 
 // Metres from her within which a moored boat is taken live, and the extra
 // beyond which a boat at rest is moored again.
@@ -78,29 +88,30 @@ export const MAX_LIVE = 6
 // A boat the current is moving stays live out to this far from her.
 const DRIFT_LIVE_M = 250
 
-// The river's pull, metres a second at full flow weight: a brisk walk, so a
-// rider amidships holds against it and one at the bow beats it upstream.
+// The river's pull, metres a second at full flow weight: a brisk walk, which
+// a boat under way soon beats upstream.
 export const CURRENT_MPS = 1.0
 // A stale sample is carried downstream in steps this long, since the current
 // bends with the river.
 const DRIFT_STEP_S = 1
 
-// The drive. Speed relaxes toward the weight's ask over TAU_DRAG; the yaw
-// rate over TAU_YAW. V_MAX is a rowed pace, a little over walking, and the
-// weight right in the bow's tip doubles it.
-const V_MAX = 2.4
-const V_TIP = 4.8
-const V_BACK = 0.8
+// The drive: metres a second squared at the tiller, the top speed, how the way
+// dies once it is let go, the hardest swing in radians a second and how fast
+// the swing follows the tiller.
+const ACCEL = 1
+export const V_MAX = 9.6
 const TAU_DRAG = 4
-const W_MAX = 0.35
-const TAU_YAW = 2
-// The lever arms: weight this far ahead of the centre (a share of the length)
-// or this far to one side is full ask; ahead of LEVER_FWD the ask climbs on
-// to V_TIP at TIP_SHARE of the way to the stem, the last of the pad wide
-// enough to stand in.
-const LEVER_FWD = 0.3
-const TIP_SHARE = 0.85
-const LEVER_TURN = 0.12
+const W_MAX = 0.6
+const TAU_YAW = 1
+// The handle's reach either way of the keel's line, and over and under its rest, radians.
+export const TILLER_YAW = 50 * Math.PI / 180
+export const TILLER_UP = 16 * Math.PI / 180
+export const TILLER_DOWN = 25 * Math.PI / 180
+// The drawn handle comes to a peer's, a gaze's or its rest this fast; a headset hand's it follows at once.
+const TAU_TILLER = 0.12
+// Metres from the handle, at her full size, within which a hand takes it, and how far off the bow her gaze asks for the hardest swing.
+const GRAB_M = 0.2
+const GAZE_FULL = Math.PI / 3
 // What the keel wants under it under way, less than the scatter asks to seat
 // a boat so she can nose nearer the shore than one was moored.
 const KEEL_CLEAR_M = 0.15
@@ -109,8 +120,7 @@ const CORRECT_S = 0.25
 const SNAP_M = 5
 // The net's guess at a sample's flight time on top of the relay's own age.
 const NET_LAG_S = 0.05
-// A rider's feet are aboard within this of the sole, and the head's place
-// is what a peer reports and the drive weighs.
+// A rider's feet are aboard within this of the sole.
 const ABOARD_BAND_M = 0.8
 
 // The rocking, in metres and radians, two rates each.
@@ -153,8 +163,13 @@ export class Boats {
     // index in `live`. The hull geometry is cloned because the arena's copy
     // carries the arena's per-instance fade attribute.
     const hullGeo = rowboats.bank.tiers[0].geometries[0].clone()
+    hullGeo.setAttribute('aTiller', new THREE.BufferAttribute(new Float32Array(hullGeo.attributes.position.count).fill(1, hull.tiller.from), 1))
+    this.helms = new THREE.InstancedBufferAttribute(new Float32Array(MAX_LIVE * 2), 2)
+    this.helms.setUsage(THREE.DynamicDrawUsage)
+    hullGeo.setAttribute('aHelm', this.helms)
+    this.material = tillerMaterial(rowboats.bank.map, hull.tiller)
     hullGeo.setAttribute('aPropFade', new THREE.InstancedBufferAttribute(new Float32Array(MAX_LIVE).fill(1), 1))
-    this.hulls = new THREE.InstancedMesh(hullGeo, rowboats.meshMaterial, MAX_LIVE)
+    this.hulls = new THREE.InstancedMesh(hullGeo, this.material, MAX_LIVE)
     this.hulls.name = 'v2-boats'
     this.hulls.frustumCulled = false
     this.hulls.count = 0
@@ -166,13 +181,13 @@ export class Boats {
     this.lids.frustumCulled = false
     this.lids.count = 0
     this.lids.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
-    // After every opaque thing the eye could see through the lid -- the floor,
-    // her feet, a dropped carrot -- and before the water, which is transparent.
-    this.lids.renderOrder = 900
+    this.lids.renderOrder = LID_ORDER
     scene.add(this.hulls, this.lids)
 
     // Rowboats records, each carrying its sim while live: v, w, the residuals
-    // ex, ez, eyaw, the drawn rx, ry, rz, ryaw and the drawn heave/roll/pitch.
+    // ex, ez, eyaw, the drawn rx, ry, rz, ryaw, and the tiller's drawn angles:
+    // `helmYaw` about the hinge as the boat's own yaw turns (over the handle's left
+    // is positive) and `helmUp` over its rest.
     this.live = []
     this.liveAt = -Infinity
     this.appliedSerial = 0
@@ -188,6 +203,9 @@ export class Boats {
     this.rideRise = 0
     this.headU = 0
     this.headV = 0
+    this.rideYaw = 0
+    // What of hers holds the tiller of the boat she rides: 'left', 'right', 'desk' or null.
+    this.helm = null
     // The boat she is authority of, or null: the one she rides, or the one
     // she last rode while it is live and nobody else is aboard.
     this.authorityOf = null
@@ -197,13 +215,16 @@ export class Boats {
     this._q = new THREE.Quaternion()
     this._e = new THREE.Euler()
     this._s = new THREE.Vector3()
+    this._t = new THREE.Vector3()
     this._c = new THREE.Color()
     this._o = new THREE.Vector3()
     this._f = { x: 0, z: 0 }
     this._localX = 0
     this._localZ = 0
     this._sample = [0, 0, 0, 0, 0, 0]
-    this._aboardMsg = [0, 0, 0, 0]
+    this._hinge = new THREE.Vector3()
+    this._end = new THREE.Vector3()
+    this._up = new THREE.Vector3(0, 1, 0)
     this.aground = false
     this.simMs = 0
   }
@@ -234,6 +255,9 @@ export class Boats {
       const s = Math.sin(b.ryaw)
       rig.x += b.rx + this.rideU * c + this.rideV * s - this.rideX
       rig.z += b.rz - this.rideU * s + this.rideV * c - this.rideZ
+      if (this.helm === 'left' || this.helm === 'right') {
+        this.player.rig.quaternion.premultiply(this._q.setFromAxisAngle(this._up, wrapAngle(b.ryaw - this.rideYaw)))
+      }
     }
     this.hulls.count = this.live.length
     this.lids.count = this.live.length
@@ -241,6 +265,7 @@ export class Boats {
     if (this.live.length) {
       this.hulls.instanceMatrix.needsUpdate = true
       this.lids.instanceMatrix.needsUpdate = true
+      this.helms.needsUpdate = true
     }
     this.simMs = performance.now() - t0
   }
@@ -253,6 +278,7 @@ export class Boats {
     for (const b of this.live) {
       if (this._inHull(b, origin.x, origin.z, this.hull.pad) && Math.abs(origin.y - this._soleAt(b)) <= ABOARD_BAND_M) { ride = b; break }
     }
+    if (ride !== this.ride) this.helm = null
     this.ride = ride
     if (!ride) {
       const a = this.authorityOf
@@ -265,6 +291,7 @@ export class Boats {
     let dz = origin.z - ride.rz
     this.rideU = dx * c - dz * s
     this.rideV = dx * s + dz * c
+    this.rideYaw = ride.ryaw
     this.rideX = this.player.rig.position.x
     this.rideZ = this.player.rig.position.z
     // Her feet against the hull's datum rather than against the sole under them: `ry` is one number both clients hold,
@@ -274,7 +301,91 @@ export class Boats {
     dz = head.z - ride.rz
     this.headU = dx * c - dz * s
     this.headV = dx * s + dz * c
+    // A peer who took the tiller in the same instant and outranks her keeps it.
+    if (this._peerAuthority(ride) !== null) this.helm = null
     this.authorityOf = this._peerAuthority(ride) === null ? ride : null
+  }
+
+  // --- the tiller ------------------------------------------------------------
+
+  /** Whether a hand at `p` touches the handle of the boat she rides, and nobody has it. */
+  helmAt(p, scale) {
+    const b = this.ride
+    if (b === null || this.helm !== null || this._peerHelm(b) !== null) return false
+    return this._onHandle(b, p, this._end).distanceTo(p) <= GRAB_M * scale
+  }
+
+  /** Her headset hand `key` at `p` onto the handle; whether it took it. */
+  takeHelm(key, p, scale) {
+    if (!this.helmAt(p, scale)) return false
+    this.helm = key
+    return true
+  }
+
+  /** The desktop's hand onto the tiller, from anywhere in the back half of the boat; whether it took it. */
+  takeHelmAft() {
+    const b = this.ride
+    if (b === null || this.helm !== null || this._peerHelm(b) !== null) return false
+    if ((this.headV - this.hull.cz * (b.length / this.long)) * this.hull.bow >= 0) return false
+    this.helm = 'desk'
+    return true
+  }
+
+  letGo() {
+    this.helm = null
+  }
+
+  /** After settle, the headset hand that has the tiller at `p`: the handle turned to it. */
+  steer(p) {
+    const b = this.ride
+    const bow = this.hull.bow
+    const d = this._toHinge(b, p)
+    b.helmYaw = THREE.MathUtils.clamp(Math.atan2(d.x * bow, d.z * bow), -TILLER_YAW, TILLER_YAW)
+    b.helmUp = THREE.MathUtils.clamp(Math.atan2(d.y, Math.hypot(d.x, d.z)) + HANDLE.slope, -TILLER_DOWN, TILLER_UP)
+    this._poseHelm(b, this.live.indexOf(b))
+  }
+
+  /** The desktop's tiller: the handle eased to where it brings the bow round to `yaw`, her gaze's bearing (Player.headYaw). */
+  steerToward(yaw, dt) {
+    const b = this.ride
+    const off = wrapAngle(yaw - b.yaw - (this.hull.bow < 0 ? Math.PI : 0))
+    this._easeHelm(b, -THREE.MathUtils.clamp(off / GAZE_FULL, -1, 1) * TILLER_YAW, 0, dt)
+    this._poseHelm(b, this.live.indexOf(b))
+  }
+
+  /** From a hand at `p` that has the tiller to the nearest of the handle, into `out`: what seats her fist on it. */
+  fistShift(p, out) {
+    return this._onHandle(this.ride, p, out).sub(p)
+  }
+
+  /** The point of `b`'s handle nearest `p`, in the world. */
+  _onHandle(b, p, out) {
+    const t = this.hull.tiller
+    const up = b.helmUp - HANDLE.slope
+    const flat = Math.cos(up) * HANDLE.long * this.hull.bow
+    this._frame(b)
+    const hinge = this._hinge.set(t.x, t.y, t.z).applyMatrix4(this._m)
+    out.set(t.x + Math.sin(b.helmYaw) * flat, t.y + Math.sin(up) * HANDLE.long, t.z + Math.cos(b.helmYaw) * flat).applyMatrix4(this._m).sub(hinge)
+    const f = THREE.MathUtils.clamp(this._p.copy(p).sub(hinge).dot(out) / out.lengthSq(), 0.2, 1)
+    return out.multiplyScalar(f).add(hinge)
+  }
+
+  /** From `b`'s hinge to the world point `p`, in the hull's frame. */
+  _toHinge(b, p) {
+    this._frame(b)
+    return this._hinge.copy(p).applyMatrix4(this._m.invert()).sub(this.hull.tiller)
+  }
+
+  _easeHelm(b, yaw, up, dt) {
+    const k = 1 - Math.exp(-dt / TAU_TILLER)
+    b.helmYaw += (yaw - b.helmYaw) * k
+    b.helmUp += (up - b.helmUp) * k
+  }
+
+  _poseHelm(b, slot) {
+    // The shader's turn about X lifts +Z for a negative angle.
+    this.helms.setXY(slot, b.helmYaw, -this.hull.bow * b.helmUp)
+    this.helms.needsUpdate = true
   }
 
   /** Move every peer aboard a live boat to where in the hull it says it stands, and stand its feet on the deck it reports. */
@@ -300,16 +411,12 @@ export class Boats {
     return peers
   }
 
-  /** What rides on her pose message: her place aboard, and the boat's state when she is its authority. */
+  /** What rides on her pose message: her place aboard, with the handle's two angles while she has the tiller, and the boat's state when she is its authority. */
   netState() {
     const out = { aboard: null, boat: null }
     if (this.ride) {
-      const m = this._aboardMsg
-      m[0] = this.ride.origin
-      m[1] = round3(this.headU)
-      m[2] = round3(this.headV)
-      m[3] = round3(this.rideRise)
-      out.aboard = m
+      out.aboard = [this.ride.origin, round3(this.headU), round3(this.headV), round3(this.rideRise)]
+      if (this.helm !== null) out.aboard.push(round3(this.ride.helmYaw), round3(this.ride.helmUp))
     }
     const b = this.authorityOf
     if (b) {
@@ -377,10 +484,25 @@ export class Boats {
     return b.ry + (soleAt(this.hull.sole, this._localX, this._localZ) - this.hull.keelY) * (b.length / this.long)
   }
 
-  /** The peer with the lowest id aboard `b` that outranks her, or null when she is (or would be) its authority. */
+  /** The peer at `b`'s tiller, the lowest id of them, or null. */
+  _peerHelm(b) {
+    const net = this.netplay
+    if (!net) return null
+    let best = null
+    for (const peer of net.peers.values()) {
+      if (!peer.aboard || peer.aboard[0] !== b.origin || peer.aboard.length < 6 || peer.alpha <= 0) continue
+      if (best === null || peer.id < best.id) best = peer
+    }
+    return best
+  }
+
+  /** The peer that outranks her over `b`, or null when she is (or would be) its authority: whoever has the tiller, then the lowest id aboard. */
   _peerAuthority(b) {
     const net = this.netplay
     if (!net || !net.id) return null
+    const at = this._peerHelm(b)
+    if (this.helm !== null && b === this.ride) return at !== null && at.id < net.id ? at : null
+    if (at !== null) return at
     let best = null
     for (const peer of net.peers.values()) {
       if (!peer.aboard || peer.aboard[0] !== b.origin || peer.alpha <= 0) continue
@@ -428,6 +550,8 @@ export class Boats {
     b.ex = 0
     b.ez = 0
     b.eyaw = 0
+    b.helmYaw = 0
+    b.helmUp = 0
     b.rx = b.x
     b.ry = b.y
     b.rz = b.z
@@ -514,39 +638,23 @@ export class Boats {
     }
   }
 
-  /** One boat's frame: the drive, the way, the residual, the rock, and its two matrices. */
+  /** One boat's frame: the drive, the way, the residual, the rock, its two matrices and its tiller. */
   _step(b, dt, t, slot) {
     const hull = this.hull
     const bow = hull.bow
-    const s = b.length / this.long
-    const peerDrives = this._peerAuthority(b) !== null
-    if (!peerDrives) {
-      // The weight: hers and every peer's head in the hull's frame, about the hull's centre.
-      let u = 0
-      let v = 0
-      let n = 0
-      if (this.ride === b) { u += this.headU; v += this.headV; n++ }
-      const net = this.netplay
-      if (net) {
-        for (const peer of net.peers.values()) {
-          if (peer.aboard && peer.aboard[0] === b.origin && peer.alpha > 0) { u += peer.aboard[1]; v += peer.aboard[2]; n++ }
-        }
-      }
-      let vTarget = 0
-      let wTarget = 0
-      if (n > 0) {
-        u = u / n - hull.cx * s
-        v = (v / n - hull.cz * s) * bow
-        const lever = LEVER_FWD * b.length
-        const fwd = THREE.MathUtils.clamp(v / lever, -1, 1)
-        const turn = THREE.MathUtils.clamp(u / (LEVER_TURN * b.length), -1, 1)
-        vTarget = fwd > 0 ? fwd * V_MAX : fwd * V_BACK
-        if (v > lever) vTarget += THREE.MathUtils.clamp((v - lever) / (TIP_SHARE * hull.tip * s - lever), 0, 1) * (V_TIP - V_MAX)
-        wTarget = turn * W_MAX * bow
-      }
-      b.v += (vTarget - b.v) * (1 - Math.exp(-dt / TAU_DRAG))
+    const held = b === this.ride && this.helm !== null
+    if (this._peerAuthority(b) === null) {
+      if (held) b.v = Math.min(V_MAX, b.v + ACCEL * dt)
+      else b.v *= Math.exp(-dt / TAU_DRAG)
+      const wTarget = held ? (-b.helmYaw / TILLER_YAW) * W_MAX : 0
       b.w += (wTarget - b.w) * (1 - Math.exp(-dt / TAU_YAW))
     }
+    // Her own is posed after she moves (steer, steerToward).
+    if (!held) {
+      const peer = this._peerHelm(b)
+      this._easeHelm(b, peer === null ? 0 : peer.aboard[4], peer === null ? 0 : peer.aboard[5], dt)
+    }
+    this._poseHelm(b, slot)
 
     // The way, refused where the keel would touch.
     if (b.v !== 0) {
@@ -580,18 +688,19 @@ export class Boats {
     b.ryaw = b.yaw + b.eyaw
 
     const p = b.phase
-    const heave = HEAVE_M * (Math.sin(TWO_PI * HEAVE_HZ[0] * t + p) + Math.sin(TWO_PI * HEAVE_HZ[1] * t + 1.7 * p))
-    const roll = ROLL_RAD * (Math.sin(TWO_PI * ROLL_HZ[0] * t + 2 * p) + 0.6 * Math.sin(TWO_PI * ROLL_HZ[1] * t + p))
-    const pitch = PITCH_RAD * (Math.sin(TWO_PI * PITCH_HZ[0] * t + 3 * p) + 0.7 * Math.sin(TWO_PI * PITCH_HZ[1] * t + 0.5 * p))
-      - TRIM_RAD * (b.v / V_TIP) * bow
-    b.ry = b.y + heave
-
-    this._p.set(b.rx, b.ry, b.rz)
-    this._q.setFromEuler(this._e.set(pitch, b.ryaw, roll, 'YXZ'))
-    this._s.set(s, s, s)
-    this._m.compose(this._p, this._q, this._s)
+    b.ry = b.y + HEAVE_M * (Math.sin(TWO_PI * HEAVE_HZ[0] * t + p) + Math.sin(TWO_PI * HEAVE_HZ[1] * t + 1.7 * p))
+    b.roll = ROLL_RAD * (Math.sin(TWO_PI * ROLL_HZ[0] * t + 2 * p) + 0.6 * Math.sin(TWO_PI * ROLL_HZ[1] * t + p))
+    b.pitch = PITCH_RAD * (Math.sin(TWO_PI * PITCH_HZ[0] * t + 3 * p) + 0.7 * Math.sin(TWO_PI * PITCH_HZ[1] * t + 0.5 * p))
+      - TRIM_RAD * (b.v / V_MAX) * bow
+    this._frame(b)
     this.hulls.setMatrixAt(slot, this._m)
     this.lids.setMatrixAt(slot, this._m)
+  }
+
+  /** `b`'s drawn matrix, from the pick's units to the world, into _m. */
+  _frame(b) {
+    this._e.set(b.pitch, b.ryaw, b.roll, 'YXZ')
+    this._m.compose(this._t.set(b.rx, b.ry, b.rz), this._q.setFromEuler(this._e), this._s.setScalar(b.length / this.long))
   }
 
   get stats() {
@@ -599,6 +708,7 @@ export class Boats {
     return {
       live: this.live.length,
       aboard: b !== null,
+      helm: this.helm,
       authority: this.authorityOf !== null,
       speed: b ? b.v : 0,
       yawRate: b ? b.w : 0,
@@ -612,9 +722,36 @@ export class Boats {
     for (let i = this.live.length - 1; i >= 0; i--) this._moor(i)
     this.hulls.geometry.dispose()
     this.hulls.dispose()
+    this.material.dispose()
     this.lids.dispose()
     this.lidMaterial.dispose()
   }
+}
+
+/** The hull's material with its tiller hinged at `at`: the scatter's own, and the vertices marked `aTiller` turned about the hinge by the instance's `aHelm`, up about X and then round about Y. */
+function tillerMaterial(map, at) {
+  const material = createGenPropMaterial()
+  material.map = map
+  const compile = material.onBeforeCompile
+  material.onBeforeCompile = (shader, renderer) => {
+    compile(shader, renderer)
+    shader.uniforms.uHinge = { value: new THREE.Vector3(at.x, at.y, at.z) }
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', `#include <common>
+        attribute float aTiller;
+        attribute vec2 aHelm;
+        uniform vec3 uHinge;
+        vec3 helmTurn( vec3 v ) {
+          vec2 c = cos( aHelm ), s = sin( aHelm );
+          v = vec3( v.x, c.y * v.y - s.y * v.z, s.y * v.y + c.y * v.z );
+          return vec3( c.x * v.x + s.x * v.z, v.y, c.x * v.z - s.x * v.x );
+        }`)
+      .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\nif ( aTiller > 0.5 ) objectNormal = helmTurn( objectNormal );')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nif ( aTiller > 0.5 ) transformed = helmTurn( transformed - uHinge ) + uHinge;')
+  }
+  const key = material.customProgramCacheKey
+  material.customProgramCacheKey = () => `${key()}-tiller`
+  return material
 }
 
 function round3(v) {

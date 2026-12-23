@@ -75,8 +75,8 @@ const eachBoat = (r, fn) => {
   const bank = shippedBank()
   const b = bank.bounds
   check(b.long > b.width * 1.15 && b.long > b.height,
-    'and turned by it the hull runs along Z, longer than it is wide', `${b.long.toFixed(2)} long, ${b.width.toFixed(2)} wide (oars out), ${b.height.toFixed(2)} high`)
-  // The keel alone, without the oars: the bottom fifth of the mesh should be a long thin thing along Z.
+    'and turned by it the hull runs along Z, longer than it is wide', `${b.long.toFixed(2)} long, ${b.width.toFixed(2)} wide, ${b.height.toFixed(2)} high`)
+  // The keel alone: the bottom fifth of the mesh should be a long thin thing along Z.
   const pos = bank.tiers[0].geometries[0].attributes.position.array
   let kx = 0
   let kz = 0
@@ -90,7 +90,7 @@ const eachBoat = (r, fn) => {
   check(bank.tiers.length === 1 && RUNGS === 2, 'one mesh tier, the pick, and the shared card past it: one rung each', `${bank.tiers.length} mesh tiers, ${RUNGS} rungs`)
   // One axial quad along the keel, centred on the bake's middle so the upright card stands where the hull does, turned a quarter and rolled half way toward the eye.
   const c = bank.card
-  const ext = critterCardExtents(b)
+  const ext = critterCardExtents(bank.cardBounds)
   check(c.kind === 'axial' && c.roll === CARD_ROLL && CARD_ROLL === 0.5 && c.turn === CARD_TURN && CARD_TURN === 0.25 && 2 * c.hw >= b.long - 1e-3 && 2 * c.hh >= b.height - 1e-3 && Math.abs(c.cy - (ext.y0 + ext.y1) / 2) < 1e-6,
     'the card is one axial picture the boat\'s length and height, centred on its bake, turned a quarter and rolled half way', `${c.kind}, roll ${c.roll}, turn ${c.turn}, ${(2 * c.hw).toFixed(2)} x ${(2 * c.hh).toFixed(2)} at y ${c.cy.toFixed(2)}`)
   check(Math.abs(propReach(1, 1) - distAt(1, LOD_DEG) * PROP_STEPS[1]) < 1e-9 && rowboatCull(1) === propReach(1, PROP_STEPS.length - 1),

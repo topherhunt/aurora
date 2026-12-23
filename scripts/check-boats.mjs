@@ -8,14 +8,18 @@
 // stern, so weight forward rows her backwards; a boat that keeps its seat in
 // the scatter while it is live, so two are drawn; a mooring lost to a tile
 // eviction; a hull that is not stone; a rider not carried; a sample that
-// lands as a step; a drive that never stops; a river that does not carry the
-// boat, or carries it through the bank; and a lake's edge that stops it.
+// lands as a step; a drive that never stops; a tiller that steers the wrong way, or that a peer sees at another angle; a river that does not carry the
+// boat, or carries it through the bank; a lake's edge that stops it; and
+// water drawn before the lid, so it fills the hull.
 
 import * as THREE from 'three'
 import { LitterCards } from '../src/v2/render/litter-cards.js'
-import { DRAFT, Rowboats, inLoop, loopArea, rowboatsBankFrom, sliceLoops, soleAt } from '../src/v2/render/rowboats.js'
-import { Boats, MAX_LIVE } from '../src/v2/boats.js'
+import { DRAFT, PAD_SHARE, Rowboats, inLoop, loopArea, rowboatsBankFrom, sliceLoops, soleAt } from '../src/v2/render/rowboats.js'
+import { Boats, MAX_LIVE, TILLER_DOWN, TILLER_UP, TILLER_YAW, V_MAX } from '../src/v2/boats.js'
+import { WaterSurfaces } from '../src/v2/render/water-surfaces.js'
+import { Layers } from '../src/v2/layers/layers.js'
 import { GEN_PROPS_DIR, readShippedAsset } from './lib/gen-prop-node.mjs'
+import { readFileSync } from 'node:fs'
 import path from 'node:path'
 
 let failures = 0
@@ -182,9 +186,34 @@ const firstBoat = (r) => {
   r.dispose()
 }
 
+// --- the tiller's shape -----------------------------------------------------
+{
+  console.log('\nthe tiller hangs on the stern post, its blade in the water')
+  const bank = shippedBank()
+  const { hull } = bank
+  const geo = bank.tiers[0].geometries[0]
+  const pos = geo.attributes.position
+  const box = new THREE.Box3()
+  const v = new THREE.Vector3()
+  for (let i = hull.tiller.from; i < pos.count; i++) box.expandByPoint(v.fromBufferAttribute(pos, i))
+  const ahead = (hull.bow > 0 ? box.max.z - hull.tiller.z : hull.tiller.z - box.min.z)
+  const behind = (hull.bow > 0 ? hull.tiller.z - box.min.z : box.max.z - hull.tiller.z)
+  check(hull.tiller.from > 0 && hull.tiller.from < pos.count && (hull.tiller.z - hull.cz) * hull.bow < -0.4 * bank.bounds.long, 'it hinges at the stern', `z ${hull.tiller.z.toFixed(3)}, bow ${hull.bow}`)
+  check(ahead > 0.25 && behind > 0.15 && box.min.y < hull.waterline - 0.05, 'the handle reaches over the boards, the rudder down behind under the waterline', `${ahead.toFixed(2)} ahead, ${behind.toFixed(2)} behind, down to ${box.min.y.toFixed(3)} against ${hull.waterline.toFixed(3)}`)
+  // At every stop, no vertex of it aft of the hinge comes inside the stern.
+  let clear = true
+  for (const [yaw, up] of [-TILLER_YAW, 0, TILLER_YAW].flatMap((y) => [-TILLER_DOWN, 0, TILLER_UP].map((u) => [y, u]))) {
+    for (let i = hull.tiller.from; i < pos.count; i++) {
+      v.fromBufferAttribute(pos, i).sub(hull.tiller).applyAxisAngle(new THREE.Vector3(1, 0, 0), -hull.bow * up).applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw).add(hull.tiller)
+      if (v.y < hull.gunwaleY && inLoop(hull.pad, hull.cx + (v.x - hull.cx) * PAD_SHARE, hull.cz + (v.z - hull.cz) * PAD_SHARE) && (v.z - hull.tiller.z) * hull.bow < 0) clear = false
+    }
+  }
+  check(clear, 'at every stop the rudder stays clear of the hull')
+}
+
 // --- the drive --------------------------------------------------------------
 {
-  console.log('\nweight forward rows, weight to a side turns, no weight glides to a stop')
+  console.log('\nthe tiller drives and steers, and let go the boat glides to a stop')
   const r = new Rowboats(new THREE.Scene(), world.field, world.water, { seed: 11, radius: 1200, bank: shippedBank(), cards: new LitterCards(4096) })
   r.place(0, 0)
   const scene = new THREE.Scene()
@@ -226,36 +255,96 @@ const firstBoat = (r) => {
   tick(120)
   check(Math.hypot(b.x - x0, b.z - z0) < 0.05 && Math.abs(b.v) < 0.01, 'amidships, it stays put', `${Math.hypot(b.x - x0, b.z - z0).toFixed(3)} m in 2 s`)
 
-  // To the bow: she is carried, and the way gathers toward V_MAX along the heading.
-  at(0, 0.3 * r.long)
+  // A hand on the handle's end, `side` to her right as she faces the bow, in the pick's units from the hinge.
+  const right = new THREE.Vector3()
+  const handAt = (side, down = 0.09, ahead = 0.28) => right.set(-hull.bow * side, 0, 0)
+    .add(new THREE.Vector3(hull.tiller.x, hull.tiller.y - down, hull.tiller.z + hull.bow * ahead)).applyMatrix4(boats._frame(b) ?? boats._m).clone()
+  // Held as the frame does it: steered after every settle.
+  const hold = (n, side) => { for (let i = 0; i < n; i++) { tick(1); boats.steer(handAt(side)) } }
+  const facing = () => Math.atan2(Math.sin(b.yaw) * hull.bow, Math.cos(b.yaw) * hull.bow)
+
+  // Aft, by the handle: a hand on it takes it, one off it does not, and the way gathers slowly toward V_MAX along the heading.
+  const aft = -0.25 * r.long
+  at(0, aft)
+  tick(1)
+  check(!boats.takeHelm('right', handAt(0.3), 1) && boats.helm === null, 'a hand a metre to the side of the handle takes nothing')
+  check(boats.takeHelm('right', handAt(0), 1) && boats.helm === 'right', 'a hand on it takes the tiller')
   const yaw0 = b.yaw
-  tick(600)
+  hold(60, 0)
+  check(b.v > 0.8 && b.v < 1.2, 'the way gathers gently', `${b.v.toFixed(2)} m/s after a second`)
+  hold(540, 0)
   const fx = Math.sin(yaw0) * hull.bow
   const fz = Math.cos(yaw0) * hull.bow
   const along = (b.x - x0) * fx + (b.z - z0) * fz
   const across = Math.abs(-(b.x - x0) * fz + (b.z - z0) * fx)
-  check(b.v > 2.0 && b.v <= 2.4 + 1e-6, 'weight at the bow gathers way over ten seconds', `${b.v.toFixed(2)} m/s`)
-  check(along > 10 && across < 0.5 && Math.abs(b.yaw - yaw0) < 0.01, 'ahead, along the heading', `${along.toFixed(1)} m ahead, ${across.toFixed(2)} across`)
+  check(V_MAX === 9.6 && b.v > 9 && b.v <= V_MAX, 'to 9.6 m/s in ten seconds', `${b.v.toFixed(2)} m/s`)
+  check(along > 40 && across < 0.5 && Math.abs(b.yaw - yaw0) < 0.01, 'straight ahead with the handle amidships', `${along.toFixed(1)} m ahead, ${across.toFixed(2)} across`)
   const feet = player.rig.position
   const c = Math.cos(b.ryaw)
   const sn = Math.sin(b.ryaw)
   const lu = ((feet.x - b.rx) * c - (feet.z - b.rz) * sn) / s - hull.cx
   const lv = (((feet.x - b.rx) * sn + (feet.z - b.rz) * c) / s - hull.cz) * hull.bow
-  check(Math.abs(lu) < 0.01 && Math.abs(lv - 0.3 * r.long) < 0.01, 'and she is carried, still at the bow', `at (${lu.toFixed(3)}, ${lv.toFixed(3)}) of ${r.long.toFixed(3)} in the hull`)
+  check(Math.abs(lu) < 0.01 && Math.abs(lv - aft) < 0.01, 'and she is carried, still by the handle', `at (${lu.toFixed(3)}, ${lv.toFixed(3)}) of ${r.long.toFixed(3)} in the hull`)
   const st = boats.netState()
   check(st.aboard && st.aboard[0] === b.origin && st.boat && st.boat[0] === b.origin && st.boat.length === 6 && st.boat[4] === Math.round(b.v * 1000) / 1000,
     'her pose carries her place aboard and the boat\'s state', JSON.stringify(st.boat))
+  check(st.aboard.length === 6 && Math.abs(st.aboard[4] - b.helmYaw) < 0.001 && Math.abs(st.aboard[5] - b.helmUp) < 0.001, 'and the handle\'s angles while she has it', JSON.stringify(st.aboard))
   // The fourth number is her feet over the hull's datum, which is what keeps a peer on the deck rather than under it.
-  check(st.aboard.length === 4 && Math.abs(st.aboard[3] - (feet.y - b.ry)) < 0.001,
+  check(Math.abs(st.aboard[3] - (feet.y - b.ry)) < 0.001,
     'and her feet\'s height over the hull, so a peer is not left to guess at it', `rise ${st.aboard[3]} of feet ${feet.y.toFixed(3)} over ry ${b.ry.toFixed(3)}`)
+
+  // The handle right swings the bow left, the handle left swings it right, and the hand and she go round with the boat.
+  for (const [side, name] of [[0.2, 'right swings the bow left'], [-0.2, 'left swings the bow right']]) {
+    hold(120, 0)
+    const from = b.ryaw
+    const rig0 = 2 * Math.atan2(player.rig.quaternion.y, player.rig.quaternion.w)
+    const was = facing()
+    hold(180, side)
+    const swung = Math.atan2(Math.sin(facing() - was), Math.cos(facing() - was))
+    const rigged = 2 * Math.atan2(player.rig.quaternion.y, player.rig.quaternion.w) - rig0 - (b.ryaw - from)
+    // Bearings run atan2(x, z), so a turn to the left is a rise.
+    check(Math.sign(swung) === Math.sign(side) && Math.abs(swung) > 0.5, `the handle ${name}`, `${(swung * 180 / Math.PI).toFixed(0)} deg in 3 s`)
+    check(Math.abs(Math.atan2(Math.sin(rigged), Math.cos(rigged))) < 1e-3, 'and she is turned with it')
+  }
+  // The handle points at the hand, up and down too, to its stops.
+  boats.steer(handAt(0.1, 0.05))
+  const seat = boats.fistShift(handAt(0.1, 0.05), new THREE.Vector3())
+  check(seat.length() < 0.02, 'the handle runs through the hand that holds it', `${(seat.length() * 100).toFixed(1)} cm off`)
+  boats.steer(handAt(2))
+  check(Math.abs(Math.abs(b.helmYaw) - TILLER_YAW) < 1e-9, 'and stops at its reach', `${(b.helmYaw * 180 / Math.PI).toFixed(0)} deg`)
+  boats.letGo()
+  tick(60)
+  check(Math.abs(b.helmYaw) < 0.01 && boats.netState().aboard.length === 4, 'let go, it comes back to rest')
+
+  // The desktop's: from the back half only, and the bow comes round to where she faces and stays.
+  at(0, 0.2 * r.long)
+  tick(1)
+  check(!boats.takeHelmAft() && boats.helm === null, 'forward of the middle a click takes no tiller')
+  at(0, aft)
+  tick(1)
+  check(boats.takeHelmAft() && boats.helm === 'desk', 'in the back half it does')
+  for (const turn of [1.5, -2.5]) {
+    const want = facing() + turn
+    const rigWas = player.rig.quaternion.clone()
+    for (let i = 0; i < 900; i++) { tick(1); boats.steerToward(want, 1 / 60) }
+    const off = Math.atan2(Math.sin(facing() - want), Math.cos(facing() - want))
+    check(Math.abs(off) < 0.03 && Math.abs(b.w) < 0.02 && player.rig.quaternion.angleTo(rigWas) < 1e-6, `facing ${turn} rad round brings the bow there, her view left alone`, `${off.toFixed(3)} rad off`)
+  }
+  at(3 * r.long, 0)
+  tick(1)
+  check(boats.helm === null && !boats.aboard, 'off the boat she has no tiller')
+  at(0, aft)
+  tick(1)
 
   // A teleport lands BETWEEN frames, before the carry: it keeps its landing,
   // whether that is amidships or off the boat, plus the frame's travel.
   const place = (u, v) => { at(u, v); step(); step = null }
   place(0, 0)
   tick(1)
-  const mu = ((feet.x - b.rx) * c - (feet.z - b.rz) * sn) / s - hull.cx
-  const mv = (((feet.x - b.rx) * sn + (feet.z - b.rz) * c) / s - hull.cz) * hull.bow
+  const c1 = Math.cos(b.ryaw)
+  const sn1 = Math.sin(b.ryaw)
+  const mu = ((feet.x - b.rx) * c1 - (feet.z - b.rz) * sn1) / s - hull.cx
+  const mv = (((feet.x - b.rx) * sn1 + (feet.z - b.rz) * c1) / s - hull.cz) * hull.bow
   check(boats.aboard && Math.abs(mu) < 0.02 && Math.abs(mv) < 0.02, 'a teleport to amidships before the carry lands her there, still aboard', `at (${mu.toFixed(3)}, ${mv.toFixed(3)})`)
   place(0, 0.3 * r.long)
   tick(1)
@@ -263,37 +352,14 @@ const firstBoat = (r) => {
   const landX = feet.x
   const landZ = feet.z
   tick(1)
-  check(!boats.aboard && Math.hypot(feet.x - landX, feet.z - landZ) < b.v / 30, 'a teleport off the boat before the carry leaves her ashore', `${Math.hypot(feet.x - landX, feet.z - landZ).toFixed(3)} m from the landing`)
+  check(!boats.aboard && Math.hypot(feet.x - landX, feet.z - landZ) <= b.v / 30 + 1e-9, 'a teleport off the boat before the carry leaves her ashore', `${Math.hypot(feet.x - landX, feet.z - landZ).toFixed(3)} m from the landing`)
   place(0, 0)
   tick(1)
   check(boats.aboard, 'and back aboard from a teleport in')
 
-  // Back to the centre: the way dies over a few TAU_DRAG.
+  // Nobody at the tiller: the way dies over a few TAU_DRAG.
   tick(1200)
-  check(Math.abs(b.v) < 0.02, 'weight amidships again, twenty seconds later it has all but stopped', `${b.v.toFixed(3)} m/s`)
-
-  // Right in the bow's tip: level ground to the slope rule, and twice the pace.
-  check(hull.tip > 0.3 * r.long && inLoop(hull.pad, hull.cx, hull.cz + hull.tip * 0.85 * hull.bow), 'the pad reaches a tip well ahead of the full-ask lever', `${hull.tip.toFixed(3)} of ${r.long.toFixed(3)}`)
-  at(0, hull.tip * 0.85)
-  tick(1)
-  check(boats.aboard && boats.deckAt(feet.x, feet.z) && !boats.deckAt(feet.x + Math.sin(b.ryaw) * hull.bow * 0.5, feet.z + Math.cos(b.ryaw) * hull.bow * 0.5),
-    'standing in the tip she is aboard on the deck, and half a metre ahead is not deck')
-  tick(1200)
-  check(b.v > 4.6 && b.v <= 4.8 + 1e-6, 'weight in the tip gathers twice V_MAX', `${b.v.toFixed(2)} m/s`)
-  at(0, 0)
-  tick(1500)
-
-  // To one side: the bow swings that way.
-  at(0.12 * r.long, 0)
-  const yaw1 = b.yaw
-  tick(300)
-  const swung = Math.atan2(Math.sin(b.yaw - yaw1), Math.cos(b.yaw - yaw1))
-  check(Math.abs(swung) > 0.5 && Math.abs(b.w) > 0.3, 'weight to a side swings the boat', `${(swung * 180 / Math.PI).toFixed(0)} deg in 5 s, ${b.w.toFixed(2)} rad/s`)
-  // Which way: the bow's world direction moved toward the side she stands on.
-  const side = new THREE.Vector3(1, 0, 0).applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw1)
-  const bowNow = new THREE.Vector3(0, 0, hull.bow).applyAxisAngle(new THREE.Vector3(0, 1, 0), b.yaw)
-  const bowThen = new THREE.Vector3(0, 0, hull.bow).applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw1)
-  check(bowNow.dot(side) > bowThen.dot(side), 'toward the side the weight is on')
+  check(Math.abs(b.v) < 0.1, 'let go, twenty seconds later it has all but stopped', `${b.v.toFixed(3)} m/s`)
 
   // The hull is stone: the sole inside, the gunwale over the rail, nothing past the pad.
   const out = new Float64Array(16)
@@ -321,9 +387,18 @@ const firstBoat = (r) => {
   b.x = 3
   b.rx = 3
   b.w = 0
-  at(0, 0.3 * r.long)
-  tick(600)
+  at(0, aft)
+  tick(1)
+  boats.takeHelm('left', handAt(0), 1)
+  hold(600, 0)
   check(boats.aground && b.v === 0 && b.x > 0 && b.x < 3, 'nosed at the beach it grounds and stops short of it', `x ${b.x.toFixed(2)}, ${boats.stats.aground ? 'aground' : 'afloat'}`)
+  // Aground the tiller still turns it, so she can put its bow back to the lake.
+  const out0 = b.x
+  hold(330, 0.2)
+  hold(240, 0)
+  check(!boats.aground && b.x > out0 + 5, 'and the handle over turns it off the beach again', `x ${b.x.toFixed(1)}`)
+  boats.letGo()
+  tick(1500)
 
   // The rock: bounded, and no two boats alike.
   const m = new THREE.Matrix4()
@@ -342,6 +417,19 @@ const firstBoat = (r) => {
   check(heaveMax > 0.005 && heaveMax <= 0.03 && rollMax > 0.005 && rollMax <= 3 * Math.PI / 180, 'it rocks, within three centimetres and three degrees',
     `heave to ${(heaveMax * 100).toFixed(1)} cm, roll to ${(rollMax * 180 / Math.PI).toFixed(2)} deg`)
   check(boats.lids.count === 1 && boats.hulls.count === 1, 'one hull, one lid drawn')
+
+  // The lid keeps out only water drawn after it, and only what was drawn before it shows through it.
+  const opaque = new THREE.MeshBasicMaterial()
+  const surfaces = new WaterSurfaces({ water: { material: opaque, group: new THREE.Group() }, layers: new Layers({ v: 1, snow: { base: 100, band: 40, points: [] }, lakes: [{ id: 'l', x: 0, z: 0, y: 10, rx: 40, rz: 40, rot: 0, shape: 0, carve: 1, depth: 4 }], rivers: [], roads: [] }), field: { heightAt: () => 8 } })
+  surfaces.rebuild()
+  const ground = Number(/^const GROUND_ORDER = (\d+)$/m.exec(readFileSync(new URL('../src/v2/main.js', import.meta.url), 'utf8'))?.[1])
+  const inOrder = () => boats.hulls.renderOrder < boats.lids.renderOrder && boats.lids.renderOrder < surfaces.merged.renderOrder && surfaces.merged.renderOrder < ground
+  const orders = () => `${boats.hulls.renderOrder}, ${boats.lids.renderOrder}, ${surfaces.merged.renderOrder}, ${ground}`
+  check(!boats.lids.material.transparent && inOrder(), 'the hull, its lid, the opaque water and the ground draw in that order', orders())
+  surfaces.wear(new THREE.MeshBasicMaterial({ transparent: true }))
+  check(surfaces.merged.renderOrder === 0, 'transparent water keeps order 0, under the smoke and flames', orders())
+  surfaces.wear(opaque)
+  check(inOrder(), 'and opaque water worn again goes back between the lid and the ground', orders())
   boats.dispose()
   r.dispose()
 }
@@ -487,6 +575,25 @@ const firstBoat = (r) => {
   // A peer from a client too old to send the rise has none, and avatar-rig.js goes back to reading the surface.
   const [old] = boats.anchorPeers([{ id: 'b', alpha: 1, aboard: [b.origin, 0, 0], pose: new Array(21).fill(0) }])
   check(old.foot === undefined, 'a peer that sends no rise is left without one, to be guessed at as before')
+  // The peer at the tiller: the handle is drawn at its angles here, she cannot take it, and let go it comes back.
+  peer.aboard = [b.origin, 0, 0, 0.42, 0.5, -0.1]
+  tick(60)
+  check(Math.abs(b.helmYaw - 0.5) < 0.01 && Math.abs(b.helmUp + 0.1) < 0.01 && Math.abs(boats.helms.getX(0) - b.helmYaw) < 1e-6, 'a peer\'s handle is drawn at the angles it sends', `${b.helmYaw.toFixed(2)}, ${b.helmUp.toFixed(2)}`)
+  const c = Math.cos(b.ryaw)
+  const sn = Math.sin(b.ryaw)
+  const v = hull.cz * (b.length / r.long) - hull.bow * 0.25 * b.length
+  player.rig.position.set(b.rx + v * sn, b.y + hull.floorY * (b.length / r.long), b.rz + v * c)
+  tick(1)
+  check(boats.aboard && !boats.takeHelmAft(), 'and it is not hers to take')
+  // At the tiller she moves the boat, though the peer's id is the lower.
+  peer.aboard = [b.origin, 0, 0, 0.42]
+  tick(1)
+  check(boats.authorityOf === null && boats.takeHelmAft() && (tick(1), boats.authorityOf === b), 'a peer without it leaves it to her, and whoever has it moves the boat')
+  peer.aboard = [b.origin, 0, 0, 0.42, 0, 0]
+  tick(1)
+  check(boats.helm === null && boats.authorityOf === null, 'two at once, the lower id keeps it')
+  player.rig.position.set(b.x + 5, LEVEL, b.z)
+  tick(1)
   // The peer steps off and the last sample ages: the boat glides to a stop everywhere alike.
   net.peers.clear()
   net.boats = [[b.origin, sx, sz, b.yaw, 1.0, 0, 8000]]

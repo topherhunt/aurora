@@ -225,15 +225,16 @@ function validPose(message) {
 }
 
 // A pose may say where aboard a rowboat the client is (`aboard`: origin key,
-// its head's place in the hull and its feet's height over the hull's datum)
+// its head's place in the hull, its feet's height over the hull's datum and,
+// while it holds the tiller, the handle's two angles)
 // and, as the boat's authority, where the boat is (`boat`: origin, x, z, yaw,
 // speed, yaw rate). Numbers only; the origin is the boat's tile key on every
 // client. A client too old to send the fourth number of `aboard` sends three,
 // and is relayed as it always was.
-const finiteList = (v, n, or = n) => Array.isArray(v) && (v.length === n || v.length === or) &&
+const finiteList = (v, ...lengths) => Array.isArray(v) && lengths.includes(v.length) &&
   v.every((x) => Number.isFinite(x)) && Number.isInteger(v[0])
 function validBoats(message) {
-  return (message.aboard === undefined || finiteList(message.aboard, 4, 3)) &&
+  return (message.aboard === undefined || finiteList(message.aboard, 4, 6, 3)) &&
     (message.boat === undefined || finiteList(message.boat, 6))
 }
 const ROOM_BOATS_CAP = 32

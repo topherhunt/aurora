@@ -9,7 +9,7 @@ import { makePuppet } from './baked-puppet.js'
 import { ARM_CLIPS } from './arm-clips.js'
 import { SCREAMS, TOWNSFOLK, VOICE } from './townsfolk.js'
 import { SIT, SIT_CUT, TALKS, TURN_RATE, pickIndoors } from './villagers.js'
-import { navRoute } from '../rooms/town-interior.js'
+import { levelAt, navRoute } from '../rooms/town-interior.js'
 
 // The lie clip's hold between lying back and sitting up (tools/creatures/anim/clips/human/lie.json), and how far it shuffles up the bed as it lies.
 const LIE_CUT = [1.7, 3.7]
@@ -245,7 +245,7 @@ export class TownResidents {
   talkers(into) {
     const f = this.room.nav.floors
     for (const r of this.all) {
-      if (r.state === 'leave' || r.state === 'gone' || r.leaving || r.flee !== null || r.phase === 'lie' || r.phase === 'sleep' || r.phase === 'rise') continue
+      if (r.state === 'leave' || r.state === 'gone' || r.leaving || r.brawl || r.flee !== null || r.phase === 'lie' || r.phase === 'sleep' || r.phase === 'rise') continue
       if (Math.abs(r.y - f[r.level]) < 0.05 && Math.abs(r.y - this.hy) < 1) into.push(r)
     }
     return into
@@ -390,6 +390,10 @@ export class TownResidents {
   }
 
   _step(r, dt) {
+    if (r.brawl && r.state !== 'gone') { this._brawling(r); this._draw(r, dt); return }
+    if (r.state === 'brawl') {
+      if (r.leaving) { r.leaving = false; r.state = 'walk'; this._leave(r) } else this._choose(r, false)
+    }
     if (r.state !== 'gone' && this._meal(r, dt)) { this._draw(r, dt); return }
     if (r.state === 'walk' || r.state === 'leave' || (r.state === 'her' && r.route.length > 0)) {
       const p = r.route[0]
@@ -444,6 +448,26 @@ export class TownResidents {
       return
     }
     this._draw(r, dt)
+  }
+
+  /** In a fight or beaten in one, posed by brawls.js (`r.brawl`, in the world). */
+  _brawling(r) {
+    const b = r.brawl, g = this.group.position, m = this.fed(r.fedKey, _meal)
+    r.grow = m === null ? 1 : m.grow
+    r.red = m === null ? 0 : m.red
+    if (r.state !== 'brawl') {
+      r.leaving = r.leaving || r.state === 'leave'
+      this._unpair(r)
+      this._release(r)
+      r.route.length = 0
+      r.her = null
+      r.state = 'brawl'
+      r.fought = null
+    }
+    if (r.fought !== b.cue) { r.fought = b.cue; this._play(r, b.clip, Infinity, b.from) }
+    r.x = b.x - g.x; r.y = b.y - g.y; r.z = b.z - g.z
+    r.level = levelAt(this.room, r.y)
+    r.heading = b.heading + Math.PI / 2
   }
 
   /**
@@ -528,8 +552,8 @@ export class TownResidents {
       z -= Math.cos(r.heading) * r.slide
     }
     const p = r.puppet
-    // The taking clips keep the thing's own time (handovers.js); the rest go at its pace.
-    p.mixer.timeScale = r.clip in ARM_CLIPS ? 1 : r.pace
+    // The taking clips keep the thing's own time (handovers.js), a fight's the room's; the rest go at its pace.
+    p.mixer.timeScale = r.state === 'brawl' || r.clip in ARM_CLIPS ? 1 : r.pace
     p.play(r.clip, r.cue, r.from)
     p.step(dt)
     _pos.set(x, y, z)
