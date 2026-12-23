@@ -115,12 +115,15 @@ const MAID_WARDS = {
   all: 'The keep is free at last, and we owe it all to you! ',
 }
 
+// True in every order she opens wards (scripts/check-castle-drops.mjs), so the maid may promise it while any ward is shut.
+const CODE_WAITS = "There's a code waiting somewhere you can reach. Ask anyone. "
+
 /** What the kitchen maid says in castle `lay`, `{ text, moment }`, `moment` the clip that goes with how it opens: the ghost she has seen when it `haunted`, the noises below, and while the dungeon is
  * still locked where its key is said to be (keyChamber); first, by the wards' `tier` (talk/castle.js wardTier, `shut` read as `kept`
- * when `kept`), what has befallen the keep, and then her tale only while the line still fits the caption. */
+ * when `kept`), what has befallen the keep and, while a ward is shut, that a code waits within reach; then her tale only while the line still fits the caption. */
 export function maidSays(lay, haunted, unlocked, tier = null, kept = false) {
   if (tier !== null && MAID_WARDS[tier] === undefined) throw new Error(`maidSays: no ward tier ${tier}`)
-  const ward = tier === null ? '' : MAID_WARDS[tier === 'shut' && kept ? 'kept' : tier]
+  const ward = tier === null ? '' : MAID_WARDS[tier === 'shut' && kept ? 'kept' : tier] + (tier === 'all' ? '' : CODE_WAITS)
   const hint = { throne: 'The lord keeps its key about his hall.', treasury: 'Its key lies in the treasury, they say.', bedchamber: 'The lord keeps its key in his bedchamber.' }[keyChamber(lay).c.role]
   const tale = unlocked ? 'You went down the dungeons? Rather you than me. I still hear it, some nights.' : `${haunted ? 'I saw a ghost, all white and drifting! ' : ''}Things scratch and moan behind the dungeon door at night. ${hint}`
   const moment = tier === null ? 'castle.maid' : tier === 'shut' ? 'castle.maid.wards' : 'castle.maid.glad'
@@ -166,7 +169,7 @@ const CHEST = 1.1
 
 export class CastleFolk {
   /** `castles` render/castles.js Castles; `people()` the Townsfolk whose pools they are drawn in; `ground(x, z)` the overworld's ground or stone top; `patch(material, cacheKey)` the
-   * lighting's vertex patch; `tint(x, y, z, out)` a body's in the room's light (RoomLight.tint); `trails` the keep trails' road records (the world plan's castlePlan, `{ id, pts }`); `wards(site)` castle `site`'s `{ open, total }` wards;
+   * lighting's vertex patch; `tint(x, y, z, out)` a body's in the room's light (RoomLight.tint); `trails` the keep trails' road records (the world plan's castlePlan, `{ id, pts }`); `wards(site)` castle `site`'s wards and spent runebooks (main.js castleWards);
    * `gifts` `{ open(site), taken(site, bit) }`: whether every ward in `site` is open, and whether gift `bit` there is already hers; `region()` the towns ({ name, x, z }) and cave mouths ({ x, z })
    * their talk names, null until the world's people are up. */
   constructor(scene, { castles, people, ground, patch, tint, trails, wards, gifts, region }) {
@@ -230,7 +233,8 @@ export class CastleFolk {
   guide(site, id) {
     const { lay, specs } = this._known(site), away = {}
     if (this.cast !== null && this.cast.site.id === site.id) for (const p of this.cast.people) if (p.leg !== null) { const { x, y, z } = p.obj.position; away[p.mind.id] = whereabouts(lay, [x, y, z, p.out]) }
-    return directions(lay, site.yaw, specs, id, this.wards(site).mask, away)
+    const { mask, spent } = this.wards(site)
+    return directions(lay, site.yaw, specs, id, mask, spent, away)
   }
 
   _known(site) {

@@ -424,6 +424,12 @@ export class Skeletons {
     return best
   }
 
+  /** Her arrow in the one keyed `key` at `now`: down in a heap, as a blade puts it. */
+  shot(key, now) {
+    const b = this.list.find((e) => e.key === key)
+    if (b !== undefined) this._collapse(b, now)
+  }
+
   _collapse(b, now) {
     if (b.state === 'pile' || b.state === 'rise') return
     if (b.carrier !== null) b.carrier.scatter()

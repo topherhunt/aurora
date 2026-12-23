@@ -2,7 +2,7 @@
 //
 //   node scripts/check-castle-drops.mjs [castle index...]
 //
-// Each castle's outside is flooded with the real Player's steps, hops over waist-high walls and teleport lobs over them and off ledges.
+// Each castle's outside is flooded with the real Player's steps and teleport lobs over waist-high walls and off ledges.
 // Fails on a place reached inside stone or with no way out by foot, and on any order of opening wards, from any place reached so, that
 // leaves her without an unspent code she can reach for a gem she can reach. The inside is flooded with every ward open for the same traps, then each step tried again with them shut.
 
@@ -21,18 +21,20 @@ const SUB = 0.05, SUB_IN = 0.1, MARGIN = 5
 const PLACES = 120000
 // Trapped places found before the search stops: each is slow to prove.
 const TRAPPED = 40
-// Lobs: bearings, distances out (metres) and one ledge cell in LOB_EVERY each way tried.
+// Lobs: bearings, distances out (metres) and one ledge cell in LOB_EVERY each way tried. Every cell beside a wall also tries NEAR out over it, to the first that lands.
 const LOB_WAYS = 16, LOB_REACH = [1.5, 2.25, 3, 4, 5, 6], LOB_EVERY = 4
+const NEAR = Array.from({ length: 23 }, (_, i) => 0.4 + i * 0.1)
 
+// The stone is read once per 5 mm, on the 5 mm itself, so what a spot by a face holds never hangs on who asked first.
 function rig(ground, columns) {
   const memo = new Map(), pool = [], at = { hint: 0 }
   const stone = {
     columnAt(x, z, _m, out, foot) {
-      const f = foot === undefined ? at.hint : foot, a = Math.round(x * 200) * 32 + (columns.storey ? Math.floor((f + 0.5) / columns.storey) : 0), b = Math.round(z * 200)
+      const f = foot === undefined ? at.hint : foot, i = Math.round(x * 200), b = Math.round(z * 200), a = i * 32 + (columns.storey ? Math.floor((f + 0.5) / columns.storey) : 0)
       let row = memo.get(a)
       if (row === undefined) memo.set(a, row = new Map())
       let v = row.get(b)
-      if (v === undefined) { const n = columns.read(x, z, f + 0.5); row.set(b, v = pool.length); pool.push(n + 0.5); for (let i = 0; i < n; i++) pool.push(SPANS.LO[i], SPANS.HI[i]) }
+      if (v === undefined) { const n = columns.read(i / 200, b / 200, f + 0.5); row.set(b, v = pool.length); pool.push(n + 0.5); for (let i = 0; i < n; i++) pool.push(SPANS.LO[i], SPANS.HI[i]) }
       const n = pool[v] - 0.5
       for (let i = 0; i < n * 2; i++) out[i] = pool[v + 1 + i]
       return n
@@ -64,7 +66,7 @@ function cross(w, q, a, b, G, sub) {
   return { x, y, z }
 }
 
-/** Every place she gets to from `seeds` on a grid of `G` m, crossed in steps of `sub`: cells { x, z, y, to, leaps, away }, `to` walked and `leaps` one-way by hop or lob. A landing keeps its exact spot. */
+/** Every place she gets to from `seeds` on a grid of `G` m, crossed in steps of `sub`: cells { x, z, y, to, leaps, away }, `to` walked and `leaps` one-way by lob. A landing keeps its exact spot. */
 function flood(w, seeds, G, sub, box, leaps) {
   const { player, surface } = w, cells = [], ids = new Map()
   const push = (x, z, y, exact) => {
@@ -73,6 +75,14 @@ function flood(w, seeds, G, sub, box, leaps) {
     return ids.get(k)
   }
   for (const [x, y, z] of seeds) push(x, z, y, true)
+  /** Where a lob from `q`, `d` m along unit (ux, uz), lands her, or null: with `over`, only where her legs could not go. */
+  const lob = (q, ux, uz, d, over) => {
+    const x = q.x + ux * d, z = q.z + uz * d, y = surface.heightAt(x, z, q.y)
+    if (y > q.y + 0.5 || !surface.fits(x, z, y) || player.dropsInSlot(x, z, y)) return null
+    const vaults = player.vaults(x, z, y)
+    if (over ? !vaults || player.pathFrom(q.x, q.z, x, z, q.y, y) : !vaults && !player.pathFrom(q.x, q.z, x, z, q.y, y)) return null
+    return push(x, z, y, true)
+  }
   for (let c = 0; c < cells.length && cells.length < PLACES; c++) {
     const q = cells[c]
     if (box && (q.x < box[0] || q.x > box[1] || q.z < box[2] || q.z > box[3])) { q.away = true; continue }
@@ -82,15 +92,17 @@ function flood(w, seeds, G, sub, box, leaps) {
       if (e) { q.to.push(push(e.x, e.z, e.y)); if (q.y - e.y > surface.reach) ledge = true; continue }
       if (!leaps) continue
       stand(w, q)
-      const l = player.hopTo(a / Math.hypot(a, b), b / Math.hypot(a, b))
-      if (l) { ledge = true; q.leaps.push(push(l.x, l.z, l.y, true)) }
+      const r = Math.hypot(a, b)
+      for (const d of NEAR) {
+        const l = lob(q, a / r, b / r, d, true)
+        if (l !== null) { ledge = true; q.leaps.push(l); break }
+      }
     }
     if (!leaps || !ledge || q.i % LOB_EVERY || q.j % LOB_EVERY) continue
     stand(w, q)
     for (let k = 0; k < LOB_WAYS; k++) for (const d of LOB_REACH) {
-      const x = q.x + Math.cos(k * 2 * Math.PI / LOB_WAYS) * d, z = q.z + Math.sin(k * 2 * Math.PI / LOB_WAYS) * d, y = surface.heightAt(x, z, q.y)
-      if (y > q.y + 0.5 || !surface.fits(x, z, y) || player.dropsInSlot(x, z, y)) continue
-      if (player.vaults(x, z, y) || player.pathFrom(q.x, q.z, x, z, q.y, y)) q.leaps.push(push(x, z, y, true))
+      const l = lob(q, Math.cos(k * 2 * Math.PI / LOB_WAYS), Math.sin(k * 2 * Math.PI / LOB_WAYS), d, false)
+      if (l !== null) q.leaps.push(l)
     }
   }
   cells.endless = cells.length >= PLACES
@@ -155,7 +167,7 @@ function parts(to) {
 
 /**
  * Every order she can open the wards in, over the floor she really walks: `cells` outside and `rooms` inside, `shut` the inside with its wards and dungeon shut.
- * After each ward she may go on to any place she can reach and be left there, so each is asked for a code to spare and a gem to use it on.
+ * After each ward she may go on to any place she can reach and be left there, so each is asked for an unspent code and a gem to use it on.
  */
 function lockSearch(lay, P, cells, rooms, w, shut, IG) {
   const O = cells.length, to = [], arcs = [], near = (q, p, r) => Math.hypot(q.x - p[0], q.z - p[2]) < r && Math.abs(q.y - p[1]) < 0.5
@@ -193,7 +205,6 @@ function lockSearch(lay, P, cells, rooms, w, shut, IG) {
   })
   mark(cells, 0, w, true); mark(rooms, O, shut, false)
   const full = (1 << P.wards.length) - 1, seen = new Set(), locks = new Set(), todo = [[0, part[start]]], name = (p) => { const i = spot[p]; return i < O ? `outside ${pos(cells[i])}` : `inside ${pos(rooms[i - O])}` }
-  let least = Infinity
   while (todo.length) {
     const [open, p] = todo.pop(), key = open * made + p
     if (seen.has(key)) continue
@@ -201,14 +212,14 @@ function lockSearch(lay, P, cells, rooms, w, shut, IG) {
     const in_ = new Set([p]); let books = 0, gem = 0, last = true
     for (const q of in_) { books |= sees[q]; gem |= gems[q]; for (const t of next[q]) in_.add(t); for (const [t, k] of gated[q]) if (open & (1 << k)) in_.add(t) }
     gem &= ~open
-    const spare = bits(books) - bits(open)
-    if (open !== full) { least = Math.min(least, spare); if (spare < 1 || !gem) { locks.add(`${name(p)} with wards ${open.toString(2)} open: books ${books.toString(2)}, gems ${gem.toString(2)}`); last = false } }
+    const unspent = bits(books) - bits(open)
+    if (open !== full) { if (unspent < 1 || !gem) { locks.add(`${name(p)} with wards ${open.toString(2)} open: books ${books.toString(2)}, gems ${gem.toString(2)}`); last = false } }
     else if (bits(books) < P.books.length) locks.add(`${name(p)}, all open, sees only books ${books.toString(2)}`)
     // The places she can be left: the lowest-numbered parts, which lead nowhere new.
     for (const t of in_) if (t !== p && ![...next[t]].length) todo.push([open, t])
-    if (last && spare > 0) for (let i = 0; i < P.wards.length; i++) if (gem & (1 << i)) for (const g of gemAt[i]) if (in_.has(g)) todo.push([open | (1 << i), g])
+    if (last && unspent > 0) for (let i = 0; i < P.wards.length; i++) if (gem & (1 << i)) for (const g of gemAt[i]) if (in_.has(g)) todo.push([open | (1 << i), g])
   }
-  return { states: seen.size, least, locks: [...locks] }
+  return { states: seen.size, locks: [...locks] }
 }
 
 function audit(n, seed) {
@@ -229,7 +240,7 @@ function audit(n, seed) {
   it.unlocked = false
   const locks = lockSearch(lay, P, cells, rooms, out, rig(it.base, inside), IG)
   return {
-    n, seed, places: cells.length, leaps: cells.reduce((a, q) => a + q.leaps.length, 0), inside: rooms.length, ...locks,
+    n, seed, wards: P.wards.length, books: P.books.length, places: cells.length, leaps: cells.reduce((a, q) => a + q.leaps.length, 0), inside: rooms.length, ...locks,
     buried: [...cells.filter(buried(out)), ...sunk].map(pos),
     trapped: [...outTrap.map(pos), ...stuck.map((q) => `inside ${pos(q)}`)],
     endless: [cells, rooms].flatMap((l, i) => (l.endless ? [i ? 'inside' : 'outside'] : [])),
@@ -247,17 +258,18 @@ if (!isMainThread) {
   await Promise.all([0, 1].map(() => new Promise((done, fail) => {
     const w = new Worker(new URL(import.meta.url)), next = () => { const j = jobs.shift(); if (j) w.postMessage(j); else { w.terminate(); done() } }
     w.on('error', fail)
-    w.on('message', (r) => { results.push(r); console.log(`      castle ${r.n}: ${r.places} places outside, ${r.leaps} hops and lobs, ${r.inside} places inside; ${r.states} ward states, at least ${r.least} codes to spare`); next() })
+    w.on('message', (r) => { results.push(r); console.log(`      castle ${r.n}: ${r.places} places outside, ${r.leaps} lobs, ${r.inside} places inside; ${r.wards} wards, ${r.books} runebooks, ${r.states} ward states`); next() })
     next()
   })))
   const list = (k) => results.filter((r) => r[k].length).map((r) => `castle ${r.n} (${r[k].length}): ${r[k].slice(0, 5).join(' | ')}`).join('\n         ')
-  check(results.length > 0 && results.every((r) => r.leaps > 100), 'every castle has walls she can hop or lob over')
+  check(results.length > 0 && results.every((r) => r.leaps > 100), 'every castle has walls she can lob over')
   check(!list('endless'), 'the castle holds her: nowhere does she walk on without end', list('endless'))
-  check(!list('buried'), 'nowhere she walks, drops, hops or lobs to is inside stone', list('buried'))
+  check(!list('buried'), 'nowhere she walks, drops or lobs to is inside stone', list('buried'))
   check(!list('fallen'), 'she never falls through a floor inside', list('fallen'))
   check(!list('trapped'), 'from everywhere she gets to she can walk out, or to a door or hatch', list('trapped'))
+  check(results.every((r) => r.books === r.wards), 'every castle has exactly one runebook for each ward')
   check(!list('locks'), 'whatever wards she opens and wherever she drops, she has a code in reach for a gem in reach, and ends with the castle open', list('locks'))
-  // Two players at one gem each mark a runebook; only one may count, or the spare is gone.
+  // Two players at one gem each mark a runebook; only one may count, or the castle runs out of codes.
   check(spentBooks(0b1, 0b101) === 0b1 && spentBooks(0b11, 0b101) === 0b101 && spentBooks(0b111, 0b10) === 0b10 && spentBooks(0, 0b11) === 0, 'no more codes count as spent than there are wards open')
   if (failures) { console.error(`\n${failures} castle drop check(s) failed`); process.exit(1) }
   console.log('\nall castle drop checks passed')

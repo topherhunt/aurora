@@ -471,8 +471,9 @@ export const LEADS = {
       { id: 'door', say: 'I thought it was the draught.', land: { any: 0, jolly: 1, proud: 0 }, good: ["Ha! You and the whole garrison!", "So did I! I put a rolled-up rug against it! It ate the rug!"], flat: ["Of course you did. It's a glowing draught. With a gem.", "Very droll. Now look for the books."], then: ['books'] },
     ],
     follow: {
-      books: { ask: 'Where are the books?', say: { any: ["High places, dead ends. The tops of towers. Anywhere you'd have to be stubborn to reach.", "Look up, and look in the rooms that go nowhere. Whoever hid them likes a climb."] } },
-      waste: { ask: 'Does each book fit one door?', say: { any: ["Any book opens any ward, but only once. There are a couple to spare. Don't spend one on a cupboard.", "No. Each is good for one ward, whichever you choose. So choose."] } },
+      // Answered with a real book's place (talk.js whereBook).
+      books: { ask: 'Where are the books?', book: true },
+      waste: { ask: 'Does each book fit one door?', say: { any: ["Any book opens any ward, but only once. There's one for each door, so you'll have to find the lot.", "No. Each is good for one ward, whichever you choose. So choose."] } },
     },
   },
 

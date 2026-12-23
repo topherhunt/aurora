@@ -553,6 +553,13 @@ export class WildStriders {
     this._enter(m, tamed ? 'shy' : 'flee')
   }
 
+  /** An arrow for `hp` in the strider keyed `key`, `mine` if her own: hurt here if this client steers it, or, calm and steered by nobody, shot it. */
+  shot(key, hp, mine) {
+    const m = this.live.get(key)
+    if (!m || m.fell !== null || m === this.ridden || m.by !== null || (m.state === 'calm' && !mine)) return
+    this._burn(m, this.isTamed(key), hp)
+  }
+
   _dead(key) {
     const scar = this.scars.get(key)
     return scar !== undefined && scar.hp === 0

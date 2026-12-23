@@ -23,7 +23,7 @@ Both work because their subjects are approximately extrusions of a silhouette. A
 4. `rig-<id>.mjs` states the skeleton on `rigTier(ID)` (Stage 4), then `node tools/creatures/anim/build.mjs <id>` solves the clips (Stage 5).
 5. `ship-<id>.mjs` ships it through `shipSkinned`, which lays out the head atlas.
 
-TRELLIS.2 returns no skeleton, hence steps 4 and 5. Props are meshed in pocket-game (`tools/props/gen/batch-mesh.mjs`), whose own adaptive build applies there.
+TRELLIS.2 returns no skeleton, hence steps 4 and 5. A prop goes through `tools/props/gen/make.mjs` instead (design/43 "Static meshes").
 
 The bench's mesh, rig and retarget buttons call Tripo (`tools/creatures/tripo.mjs`), which has no key, so they fail; its image, LOD, rig-edit and clip steps work. Most shipped creatures are Tripo P1 meshes, many on Tripo skeletons, and what is said of Tripo below describes those files.
 
@@ -353,7 +353,7 @@ The bench's stage buttons gate on `/__creature-assets`, which reads that directo
 
 ```
 tools/creatures/tripo.mjs            v3 API client: upload, mesh, rig-check, rig, retarget, poll, and the credit table (retired: no key)
-tools/creatures/runware.mjs          TRELLIS.2 client, a copy of pocket-game's; trellis.mjs is its CLI over workspace.mjs's runTrellis
+tools/creatures/runware.mjs          TRELLIS.2 client, shared with the props; trellis.mjs is its CLI over workspace.mjs's runTrellis
 tools/mesh/adaptive/build.mjs        the adaptive tier (§43) for each id, installed as meshes/<stem>-adaptive.glb; rigTier picks it
 tools/creatures/creature-prompt.mjs  the image prompt and its per-rig-type pose clause
 tools/creatures/creature-roster.mjs  the starter roster (15 creatures)

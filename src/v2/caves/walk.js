@@ -147,6 +147,11 @@ export class CaveWalk {
     return null
   }
 
+  /** WalkSurface.slipAt: a cave's floor is rock, and never slides her. */
+  slipAt() {
+    return 0
+  }
+
   /** A stalagmite, column or body (addBody) standing in her way at (x, z) about hintY, as {x, z, r}; a body that is `skip` is passed over. */
   obstacleAt(x, z, out, skip = null) {
     const list = this._obins.get(Math.floor(x / OBIN) * 65536 + Math.floor(z / OBIN))

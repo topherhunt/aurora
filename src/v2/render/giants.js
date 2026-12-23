@@ -13,7 +13,7 @@ import { groundFeet, loadSkinnedAsset, makePuppetMaterials, makeSettledMaterial 
 import { makePuppet } from './baked-puppet.js'
 import { CARRIERS } from '../hands.js'
 import { POST_HEIGHT } from '../layers/labyrinths.js'
-import { recut, touches } from '../singe.js'
+import { recut, redAt, reddened, touches } from '../singe.js'
 
 export const HEIGHT_M = POST_HEIGHT + 1
 // A labyrinth's giants, each one's height: the tall one, then the shy ones.
@@ -253,7 +253,7 @@ export class Giants {
         // Swinging, munching, cowering or fleeing: the tick it ends on; fleeing, the cell it runs to, cowering, 1 if it then chases her; swinging, the tick its blow lands; greeting, the last tick she held food.
         end: 0, to: 0, blowTick: -1, foodAt: 0,
         // What its fist holds (NONE, a carrot or a mushroom); the world second it took its round up again empty-handed, before which no hold of the round's is in its fist; and that of its last scream.
-        hand: NONE, empty: -Infinity, cried: 0,
+        hand: NONE, empty: -Infinity, cried: 0, hurt: -Infinity,
         // The hands' carrier drawing that, what it draws, and whether it is now to fall.
         carrier: null, carried: NONE, fell: false,
         // Live on a player: { by, anchor, sendTick, ex, ez, eh }.
@@ -343,16 +343,27 @@ export class Giants {
     return n
   }
 
-  /** Her sword's points (main.js blades) at world time `now`: a giant one is in, not already fleeing, cries out in pain, drops what it holds and flees her, this client its authority. */
+  /** Her sword's points (main.js blades) at world time `now`: a giant one is in, not already fleeing, is wounded. */
   cut(blades, now) {
     for (const c of this.slots) {
       if (!c.laid || c.state === 'flee' || !touches(blades, c.x, c.y, c.z, c.size) || !recut(this.cuts, c.key, now)) continue
-      const k = c.rec.tick
-      this._golive(c, null, k)
-      this._cry(c, 'wound', k * TICK_S)
-      this._flee(c, k, k + ticksOf(FLEE_S), this._refuge(c))
-      this._owe(c, k, 'wound')
+      this._wound(c)
     }
+  }
+
+  /** Her arrow in the giant keyed `key`. */
+  shot(key) {
+    const c = this.slots.find((s) => s.laid && s.key === key)
+    if (c !== undefined && c.state !== 'flee') this._wound(c)
+  }
+
+  /** It cries out in pain, drops what it holds and flees her, this client its authority. */
+  _wound(c) {
+    const k = c.rec.tick
+    this._golive(c, null, k)
+    this._cry(c, 'wound', k * TICK_S)
+    this._flee(c, k, k + ticksOf(FLEE_S), this._refuge(c))
+    this._owe(c, k, 'wound')
   }
 
   /** Every giant drawn this frame, for the ear (audio/ambience.js): x, y, z, size, clip, cycle and speed on each. */
@@ -373,7 +384,7 @@ export class Giants {
   // is doing ends, what its fist holds, the world second of its last scream, and the cell it flees to or, cowering, whether it then chases.
   // -------------------------------------------------------------------------
 
-  /** An anchor heard from the room (`by` null, this client's own, is ignored): kept for a giant not yet laid; on one laid, puts it live on that client's player where the anchor has it, nudges one already live, or (rejoin) sets it walking back from there. One this client is the authority for keeps its own player. */
+  /** An anchor heard from the room (`by` null, this client's own, is ignored): kept for a giant not yet laid; on one laid, puts it live on that client's player where the anchor has it, nudges one already live, or (rejoin) sets it walking back from there. One this client is the authority for keeps its own player, until a peer wounds it. */
   apply(anchor, now) {
     const [key, T, , , , , , mode, by] = anchor
     if (!Number.isFinite(T)) throw new Error(`Giants: an anchor with no time: ${JSON.stringify(anchor)}`)
@@ -381,7 +392,7 @@ export class Giants {
     if (!MODES.has(mode)) throw new Error(`Giants: no anchor mode ${mode}`)
     this.anchored.set(key, anchor)
     const c = this.slots.find((s) => s.laid && s.key === key)
-    if (!c || (c.live && c.live.by === null)) return
+    if (!c || (c.live && c.live.by === null && (mode !== 'wound' || c.state === 'flee'))) return
     if (T < chapterOf(now, key).start) return
     if (!c.live || mode === 'rejoin') {
       c.live = null
@@ -443,6 +454,7 @@ export class Giants {
     c.round = round
     c.k = c.size / this.asset.height
     c.cried = this.anchored.get(c.key)?.[11] ?? -SCREAM_EVERY_S
+    c.hurt = -Infinity
     c.lod = LOD_RUNGS
     c.laid = true
     this._replace(c, now)
@@ -563,8 +575,10 @@ export class Giants {
   /** Its scream at world second `at`: in pain, cowering from a flare, or at the sight of her, deeper. */
   _cry(c, mode, at) {
     c.cried = at
-    if (mode === 'wound') this._say(c, 'humanScreamMan2', 'giantScream', PAIN_RATE)
-    else this._say(c, 'leafkinScream', 'giantScream', mode === 'cower' ? SCREAM_RATE : SCREAM_RATE * 0.75)
+    if (mode === 'wound') {
+      c.hurt = at
+      this._say(c, 'humanScreamMan2', 'giantScream', PAIN_RATE)
+    } else this._say(c, 'leafkinScream', 'giantScream', mode === 'cower' ? SCREAM_RATE : SCREAM_RATE * 0.75)
   }
 
   /** Cowering from tick `k` to `end`, what it held dropped; `after` 1 if it then chases her. */
@@ -910,6 +924,7 @@ export class Giants {
     }
     const puppet = c.puppet
     puppet.show(show)
+    if (puppet.baked) reddened(puppet.tint.setRGB(1, 1, 1), redAt(c.hurt, now))
     _pos.set(c.x, c.y, c.z)
     _quat.setFromAxisAngle(UP, c.heading)
     _scl.setScalar(c.k)

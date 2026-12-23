@@ -188,6 +188,9 @@ import { Hands, REACH_M, sameThing } from './hands.js'
 import { HoverGlow } from './render/hover-glow.js'
 import { DIAL, RING, DropDials, dropNeedsHold } from './render/drop-dial.js'
 import { HandsNet } from './hands-net.js'
+import { Archery, BOW_GLB, Bows, Flights, KIND as BOW, QUIVER_GLB, Surfaces, landingFromWire, landingOf, landingToWire, shotFromWire, shotToWire, strikeBody } from './archery.js'
+import { creatureFrame, strikeCreature, woundCreature } from './arrow-targets.js'
+import { ArcheryPools } from './render/archery-pools.js'
 import { FLAREGUN_GLB, FlareGuns, GunWindows, ShotFlash, KIND as FLAREGUN, CHARGES as FLARE_CHARGES, PALETTE, MUZZLE, RECALL_M, RECALL_DEG, aimTarget, strikeAt, pressSafety, roomKey } from './flaregun.js'
 import { CAP as FLARE_CAP, FLARE, Flares, fromWire, toWire, recallFromWire, recallToWire, REST_M, GROUND_M, LIFT_M } from './render/flares.js'
 import { Flints, FLINT_GLB, KIND as FLINT, SPARK, SPARK_CAP, SPARK_M, SPARK_S, STRIKE, clickBuffer, sparkColor, strikeCatches } from './flint.js'
@@ -1219,6 +1222,7 @@ function newGame() {
   chest.fill(null)
   if (chestPanel.open) closeChest()
   flares.clear()
+  flights.clear()
   chalk.clear()
   trust.clear()
   loadTalk(null, talkKnown, talkMem, talkLog)
@@ -1948,6 +1952,7 @@ const QUEST_TOGGLE_ROWS = [
   // How often the sky map is rebuilt; the dome blends the three newest. See MAP_INTERVALS in render/aurora.js.
   { key: 'auroraRate', text: 'aurora map >', action: () => cycleAuroraInterval(), value: () => `${aurora.interval}s` },
   { key: 'skip5h', text: '+5h', action: () => skipTime() },
+  { key: 'spawnBow', text: 'spawn bow', action: () => spawnBow() },
   // To HIVE_JUMP_M from the nearest hanging beehive, facing it.
   { key: 'hiveJump', text: 'to a beehive', action: () => jumpToHive().catch(reportRuntimeError), value: () => `${hiveJumpLabel} >` },
   // The whole debug grid as a one-press battery, uploaded to the dev server; see perf-trace.js.
@@ -2845,6 +2850,183 @@ function holdsGun(key) {
   return rec !== null && rec.kind === FLAREGUN
 }
 
+/** Whether the hand holds a bow. */
+const holdsBow = (key) => hands.holding(key)?.kind === BOW
+
+/** A bow dropped to the ground a step in front of her, for the debug panel. */
+function spawnBow() {
+  camera.getWorldDirection(bowDir)
+  const flat = Math.hypot(bowDir.x, bowDir.z) || 1
+  const { x, y, z } = handsHead()
+  const s = herScale()
+  hands.toss(bows.slot(), x + (bowDir.x / flat) * 0.8 * s, y - 0.4 * s, z + (bowDir.z / flat) * 0.8 * s, 0, 0, 0)
+}
+
+const bowDir = new THREE.Vector3()
+const bowRay = new THREE.Raycaster()
+const bowNdc = new THREE.Vector2()
+const bowPeers = new Map()
+/** What archery.js Archery works in, filled each frame by stepArchery. */
+const bowWorld = {
+  eye: new THREE.Vector3(),
+  turn: new THREE.Quaternion(),
+  scale: 1,
+  peers: [],
+  desk: { down: false, origin: new THREE.Vector3(), dir: new THREE.Vector3() },
+  holding: (key) => hands.holding(key),
+  handAt(key, p, q) {
+    hands.pointOf(key, p)
+    xrHands.find((h) => h.key === key).grip.getWorldQuaternion(q)
+  },
+  pressed: (key) => xrHands.find((h) => h.key === key).triggerWas,
+  changed: (key) => hands.rehold(key),
+  pulse: questPulse,
+  shoot(shot, from) {
+    shot.room = flights.room
+    flights.add(shot, 0, from)
+    netplay.sendShot(shotToWire(shot))
+  },
+  sound(name, p, power) {
+    if (!ambience) return
+    if (name === 'loose') arrowSound('arrowLoose', p, 0.35 + 0.45 * power, 0.85 + 0.25 * power)
+    else sound.play('uiPop', { bus: 'near', rate: name === 'nock' ? 0.8 : 1.6, gain: 0.2 })
+  },
+}
+
+const ARROW_HEARD_M = 120
+/** A sound of archery at `p`, as far off as it is. */
+function arrowSound(name, p, gain, rate) {
+  if (!ambience) return
+  const d = p.distanceTo(bowWorld.eye)
+  if (d < ARROW_HEARD_M) sound.play(name, { rate: rate * THREE.MathUtils.randFloat(RATE[0], RATE[1]), gain: gain * (1 - d / ARROW_HEARD_M) ** 2, at: heardAt({ x: p.x, y: p.y, z: p.z }), distance: d })
+}
+
+// What an arrow meets where she is (archery.js Surfaces), made again when she steps into another space.
+let arrowSurfaces = null
+function surfacesHere() {
+  if (arrowSurfaces !== null && arrowSurfaces.walk === walk) return arrowSurfaces
+  const wooden = new Set([towns, palisades, deadwood, stools, roomProps, boats])
+  if (cave !== null) arrowSurfaces = new Surfaces(walk, { waterAt: (x, z, y) => cave.walk.trueWaterAt(x, z, y) })
+  else if (indoors !== null) arrowSurfaces = new Surfaces(walk, { kindOf: () => 'wood', floor: 'wood' })
+  else if (inCastle !== null) arrowSurfaces = new Surfaces(walk, { floor: 'stone' })
+  else arrowSurfaces = new Surfaces(walk, { kindOf: (layer) => (wooden.has(layer) ? 'wood' : 'stone'), waterAt: waterLevelAt })
+  return arrowSurfaces
+}
+
+/** The layers whose creatures an arrow can meet where she is (arrow-targets.js), by name. */
+function creaturesHere() {
+  if (cave !== null) return { dreapers, lithians, chimeskinks, rumpuses, skeletons, spiders: caveBuild?.room?.spiders ?? null }
+  return indoors === null && inCastle === null ? { wildlife, wildStriders, snowmen, giants, dragons, boneDrakes, skeletons } : { skeletons }
+}
+
+const arrowDir = new THREE.Vector3()
+const arrowFrame = new THREE.Matrix4()
+/** Her arrow's flight from `a` to `b`, `t` to `t + dt` seconds in: its landing on the first of a player, a creature, a hanging beehive and the world that it meets, or null. */
+function testArrow(a, b, shot, t, dt) {
+  arrowDir.subVectors(b, a).normalize()
+  if (arrowDir.lengthSq() === 0) return null
+  const surfaces = surfacesHere()
+  const hit = surfaces.strike(a, b)
+  let k = hit === null ? 1 : hit.k, who = null
+  for (const p of bowWorld.peers) {
+    const at = strikeBody(a, b, p.eye, p.scale)
+    if (at !== null && at < k) { k = at; who = p }
+  }
+  const beast = shot.power === 0 ? null : strikeCreature(a, b, k, creaturesHere())
+  if (beast !== null) k = beast.k
+  const hive = christmas === null || cave !== null || shot.power === 0 ? null : christmas.shootHive(a, b, k)
+  if (hive !== null) return landingOf(shot.id, t + hive.k * dt, { kind: 'hive', x: hive.x, y: hive.y, z: hive.z, nx: -arrowDir.x, ny: -arrowDir.y, nz: -arrowDir.z }, arrowDir, shot.power, surfaces)
+  if (beast !== null) {
+    if (beast.stone !== undefined) return landingOf(shot.id, t + k * dt, beast.stone, arrowDir, shot.power, surfaces)
+    const { at, d, target } = beast
+    return { id: shot.id, how: 'body', t: t + k * dt, x: at.x, y: at.y, z: at.z, dx: d.x, dy: d.y, dz: d.z, rx: at.x, ry: at.y, rz: at.z, target }
+  }
+  if (who !== null && shot.power > 0 && archery.frameOf(who.id, bowWorld, arrowFrame)) {
+    const at = new THREE.Vector3().lerpVectors(a, b, k)
+    arrowFrame.invert()
+    at.applyMatrix4(arrowFrame)
+    const d = arrowDir.clone().transformDirection(arrowFrame)
+    return { id: shot.id, how: 'body', t: t + k * dt, x: at.x, y: at.y, z: at.z, dx: d.x, dy: d.y, dz: d.z, rx: at.x, ry: at.y, rz: at.z, target: `p:${who.id}` }
+  }
+  return hit === null ? null : landingOf(shot.id, t + hit.k * dt, hit, arrowDir, shot.power, surfaces)
+}
+
+/** The frame an arrow in a body rides (archery.js Flights.matrixOf), into `out`; false while that body is not here. */
+function arrowBody(target, out) {
+  if (!target.startsWith('p:')) return creatureFrame(target, creaturesHere(), out)
+  const id = target.slice(2)
+  return archery.frameOf(id === netplay.id ? '' : id, bowWorld, out)
+}
+
+const arrowAt = new THREE.Vector3()
+/** An arrow striking in her room, hers or a peer's: hers is told to the room, a creature it is in is hurt, and it is heard. */
+function arrowLanded({ shot, landing: l, mine }) {
+  if (mine) netplay.sendLanding(landingToWire(l))
+  if (l.how === 'body' && !l.target.startsWith('p:')) woundCreature(l.target, shot.power, mine, clock.seconds, creaturesHere())
+  arrowAt.set(l.x, l.y, l.z)
+  if (l.how === 'body') {
+    if (!arrowBody(l.target, arrowFrame)) return
+    arrowAt.applyMatrix4(arrowFrame)
+    if (l.target === `p:${netplay.id}`) for (const key of HAND_KEYS) questPulse(key, 0.8, 90)
+  }
+  const hard = 0.4 + 0.6 * shot.power
+  if (l.how === 'wood') arrowSound('arrowThunk', arrowAt, 0.9 * hard, 1)
+  else if (l.how === 'stone') arrowSound('arrowChink', arrowAt, 0.7 * hard, 1)
+  else if (l.how === 'water') arrowSound('splash', arrowAt, 0.6 * hard, 1.3)
+  else arrowSound('thud', arrowAt, 0.45 * hard, l.how === 'body' ? 1.2 : 1.6)
+}
+
+/** Every frame, once the hands and the peers' are placed: the shots and landings peers told, the bows drawn, the arrows flown. */
+function stepArchery(dt) {
+  const w = bowWorld
+  player.headPosition(w.eye)
+  camera.getWorldQuaternion(w.turn)
+  w.scale = herScale()
+  w.peers.length = 0
+  for (const id of bowPeers.keys()) if (!netplay.peers.has(id)) bowPeers.delete(id)
+  for (const [id, peer] of netplay.peers) {
+    const pose = peerAvatars.poseOf(id)
+    if (pose === null || !(peer.alpha > 0)) continue
+    let p = bowPeers.get(id)
+    if (p === undefined) bowPeers.set(id, p = { id, eye: new THREE.Vector3(), turn: new THREE.Quaternion(), scale: 1, bow: null, side: 0, handAt: (at, q) => handsNet.handOf(id, p.side === 0 ? 1 : 0, at, q) })
+    p.eye.set(pose[0], pose[1], pose[2])
+    p.turn.set(pose[3], pose[4], pose[5], pose[6])
+    p.scale = peer.scale ?? 1
+    const held = hands.peerHeld.get(id) ?? []
+    p.side = held.findIndex((e) => e?.item?.rec.kind === BOW)
+    p.bow = p.side < 0 ? null : held[p.side].item.rec
+    w.peers.push(p)
+  }
+  const { desk } = w
+  desk.down = deskBow && deskPress !== null && !renderer.xr.isPresenting && !questPanelGroup.visible
+  if (deskBow) {
+    if (mouseCaptured()) bowNdc.set(0, 0)
+    else bowNdc.set(cursorNdc.x, cursorNdc.y)
+    bowRay.setFromCamera(bowNdc, camera)
+    desk.origin.copy(bowRay.ray.origin)
+    desk.dir.copy(bowRay.ray.direction)
+  }
+  for (const [shot, ageMs, landing] of netplay.arrows) {
+    const s = shotFromWire(shot), age = ageMs / 1000
+    // A shot just told is flown from the string, or its first metres would be skipped by the time it took to come.
+    if (flights.add(s, age > 1 ? age : 0) && age < 1 && s.room === flights.room && s.power > 0) arrowSound('arrowLoose', arrowAt.set(s.x, s.y, s.z), 0.35 + 0.45 * s.power, 0.85 + 0.25 * s.power)
+    if (landing !== null) flights.land(landingFromWire(landing), age)
+  }
+  netplay.arrows.length = 0
+  archery.update(dt, w)
+  if (deskPress === null) deskBow = false
+  flights.update(Math.min(dt, 0.1), testArrow, arrowLanded)
+}
+
+/** The arrows and bows handed to the pools, once every body an arrow rides is placed for the frame. */
+function drawArchery() {
+  for (const a of flights.list) {
+    const m = flights.matrixOf(a, arrowBody, surfacesHere().waterAt, arrowFrame)
+    if (m !== null) archeryPools.arrow(m, false)
+  }
+  archeryPools.flush(bowWorld.eye)
+}
+
 /** Her onto the strider `find(layer)` answers: a wild one that trusts her, else a town's tied one lent to her for the ride. */
 function mountStrider(find) {
   if (!wildStriders || !wildStriders.loaded || wildStriders.riding) return false
@@ -3421,12 +3603,12 @@ function wardMasks(site) {
   return { open, spent: spentBooks(open, spent), wards }
 }
 
-/** Built castle `site`'s wards `{ open, total, mask }` off the loot ledger: how many are open, of how many, and which. */
+/** Built castle `site`'s wards `{ open, total, mask, spent }` off the loot ledger: how many are open, of how many, and which, and which runebooks are spent. */
 function castleWards(site) {
   const m = wardMasks(site)
   let open = 0
   for (let i = 0; i < m.wards; i++) if (m.open & (1 << i)) open++
-  return { open, total: m.wards, mask: m.open }
+  return { open, total: m.wards, mask: m.open, spent: m.spent }
 }
 
 /** A ray from `origin` along unit `dir` onto a shut ward's gem in the castle she is in: the rune panel opens at it. */
@@ -3816,6 +3998,7 @@ function buildQuestPanel() {
       }
       if (!hands) return
       const key = xrHand.key
+      if (archery.take(key, bowWorld)) return
       if (takeRung(key)) return
       // A finger at a tamed strider's jowl takes its rein; on a friendly one's back, from its side, it puts her on it.
       const finger = hands.pointOf(key, new THREE.Vector3())
@@ -3831,6 +4014,8 @@ function buildQuestPanel() {
       else if (holdsFlint(key) && !hands.wouldStow(key, handsHead())) strikeFlint(key)
       // Chalk keeps to the hand: its trigger draws along the beam (stepChalk), and the grip lets it go.
       else if (hands.holding(key)?.kind === CHALK && !hands.wouldStow(key, handsHead())) return
+      // A bow keeps to the hand too: the other hand's trigger works it (archery.js).
+      else if (holdsBow(key) && !hands.wouldStow(key, handsHead())) return
       else {
         const empty = hands.holding(key) === null
         if (empty && knockDoor(key, ray.origin, ray.direction)) return
@@ -3859,11 +4044,13 @@ function buildQuestPanel() {
     const cell = questPanelGroup === null ? null : hotBackpackCell()
     deskPress = { at: performance.now(), food: edible(hands.holding('desk')), fist: cell !== null && fistCell(cell.i) }
     if (deskPress.fist) pressCell(cell.i)
+    deskBow = holdsBow('desk') && !vitalsHold() && !questPanelGroup.visible && !(conversations !== null && conversations.open) && !(runePanel !== null && runePanel.open) && !chestPanel.open
   })
   window.addEventListener('pointerup', (e) => {
     const press = e.button === 0 ? deskPress : null
     if (e.button === 0) deskPress = null
-    if (renderer.xr.isPresenting) return
+    // The press that drew the bow looses it (stepArchery), and is no click.
+    if (renderer.xr.isPresenting || (e.button === 0 && deskBow)) return
     if (vitalsHold()) {
       if (e.button === 0 && e.target === renderer.domElement && Math.hypot(e.clientX - downX, e.clientY - downY) <= DESK_CLICK_PX) vitalsPress = true
       return
@@ -3913,7 +4100,7 @@ function buildQuestPanel() {
 /** Whether a hand's trigger is free to talk with: empty, or holding a thing the trigger does nothing with. */
 function freeTrigger(key) {
   const rec = hands.holding(key)
-  return rec === null || !(edible(rec) || rec.kind === FLINT || rec.kind === FLAREGUN || rec.kind === CHALK)
+  return rec === null || !(edible(rec) || rec.kind === FLINT || rec.kind === FLAREGUN || rec.kind === CHALK || rec.kind === BOW)
 }
 
 /** A press that is a Christmas thing's (christmas.js), nearer than whomever the ray points at. */
@@ -4715,6 +4902,13 @@ const flareGuns = new FlareGuns()
 let flares = null
 let sparks = null
 const flints = new Flints()
+// Archery (archery.js): the bows' source, and hers and the peers' bows, quivers and arrows, built at boot and outliving the rooms.
+const archeryPools = new ArcheryPools()
+const bows = new Bows(archeryPools)
+const archery = window.v2archery = new Archery(archeryPools)
+const flights = window.v2flights = new Flights()
+// Whether the desktop press under way is drawing the bow.
+let deskBow = false
 // Every tool and valuable she can carry is lit as the world is, torches included: a cave has no sun or sky to light a stock Lambert.
 const patchTool = (m) => lighting.patch(m, { mode: 'vertex', cacheKey: 'v2-tools', torchFacing: true })
 // The valuables and the smith's tools (items.js), worn once at boot; their spots in the world are the room's.
@@ -5271,6 +5465,7 @@ async function bootWorld() {
   // The flare gun's and the flint's meshes, worn before the first room: a saved one in a hand or the backpack is dressed as the room builds.
   const flareGunMesh = loadCritterGlb(FLAREGUN_GLB, { origin: [0, 0, 0] })
   const flintMesh = loadCritterGlb(FLINT_GLB, { origin: [0, 0, 0] })
+  const bowMeshes = Promise.all([BOW_GLB, QUIVER_GLB].map((url) => loadCritterGlb(url, { origin: [0, 0, 0] })))
   // The items' meshes land in the background; until one has, its kind dresses nothing (items.js), and a cave's veins wait for all of them.
   itemsLanded = Promise.all(Object.keys(ITEMS).filter((kind) => !ITEMS[kind].built).map((kind) => Promise.all([loadCritterGlb(itemUrl(kind), { origin: [0, 0, 0] }), ITEMS[kind].skins ? loadItemSkins(kind) : null]).then(([asset, skins]) => { items.wear(kind, asset, skins?.array); if (paintBackpack) paintBackpack() })))
   itemsLanded.catch(reportRuntimeError)
@@ -5327,6 +5522,9 @@ async function bootWorld() {
   patchTool(flareGuns.material)
   flints.wear(await flintMesh)
   patchTool(flints.material)
+  archeryPools.wear(...await bowMeshes, patchTool)
+  scene.add(archeryPools.group)
+  worldProbe.exclude(archeryPools.group)
   setupMark('flare gun wait')
   await cardsLoad
   setupMark('cards wait')
@@ -6313,7 +6511,7 @@ function closeCave() {
 
 /** Fills `keep` with the scene children that draw under any roof: her rig, hands, held things, peers, effects, the lights, the quest and dialog panels, the drop dials, and the baked bodies' batches (bakedRoot) and marionettes, which draw the residents and skip any body whose own group is hidden. */
 function keepUnderRoof(keep) {
-  keep.add(rig).add(heldLayer).add(flamePool.mesh).add(bakedRoot).add(marionettes.mesh).add(hands.batch).add(mushrooms.pool.group).add(peerAvatars.group).add(flares.mesh).add(sparks.mesh).add(visions.mesh).add(shotFlash.mesh).add(sun).add(sun.target).add(hemi)
+  keep.add(rig).add(heldLayer).add(flamePool.mesh).add(bakedRoot).add(marionettes.mesh).add(hands.batch).add(mushrooms.pool.group).add(archeryPools.group).add(peerAvatars.group).add(flares.mesh).add(sparks.mesh).add(visions.mesh).add(shotFlash.mesh).add(sun).add(sun.target).add(hemi)
   for (const d of [wildfire.flames, wildfire.torches]) if (d.group) keep.add(d.group)
   if (questPanelGroup !== null) keep.add(questPanelGroup)
   if (conversations !== null) keep.add(conversations.panel.group)
@@ -6640,6 +6838,7 @@ async function buildRoom(room, at) {
   currentRoom = room
   flares.setRoom(roomKey(room.id, room.village ? cameInBy : null))
   sparks.setRoom(flares.room)
+  flights.setRoom(flares.room)
   visions.setRoom(flares.room)
   bootSteps.length = 0
   bootMarks.room = performance.now()
@@ -7509,6 +7708,7 @@ async function buildRoom(room, at) {
   hands.addSource(rocks, 'rock')
   hands.addSource(flareGuns, FLAREGUN)
   hands.addSource(flints, FLINT)
+  hands.addSource(bows, BOW)
   hands.addSource(sticks, STICK)
   hands.addSource(chalkStones, CHALK)
   caveCaps.pool = mushrooms.pool
@@ -7996,31 +8196,15 @@ function setFlying(want) {
   refreshQuestRow('fly')
 }
 
-// The furthest from a castle's middle its walls may be hopped, metres: past the corner of the widest.
-const HOP_CASTLE_M = 40
+// The furthest from a castle's middle its walls may be teleported over, metres: past the corner of the widest.
+const VAULT_CASTLE_M = 40
 
-/** Whether she is on foot outdoors at a castle, whose waist-high walls she may hop or teleport over. */
+/** Whether she is on foot outdoors at a castle, whose waist-high walls she may teleport over. */
 function atCastleWalls() {
-  return castles !== null && inCastle === null && cave === null && !indoors && player.th === walk && !(wildStriders && wildStriders.riding) && castles.nearestDrawn(player.originPosition(), HOP_CASTLE_M) !== null
-}
-
-/** Over the waist-high castle wall she faces, down to what lies beyond; false where there is none. */
-function hopWall() {
-  if (doorBusy || !ready || health.dead || vitalsHold() || !atCastleWalls()) return false
-  camera.getWorldDirection(_eyeDir)
-  const len = Math.hypot(_eyeDir.x, _eyeDir.z)
-  if (len < 1e-3) return false
-  const to = player.hopTo(_eyeDir.x / len, _eyeDir.z / len)
-  if (to === null) return false
-  player.hop(to)
-  return true
+  return castles !== null && inCastle === null && cave === null && !indoors && player.th === walk && !(wildStriders && wildStriders.riding) && castles.nearestDrawn(player.originPosition(), VAULT_CASTLE_M) !== null
 }
 
 function onSpacePress(now) {
-  if (hopWall()) {
-    lastSpaceTap = -Infinity
-    return
-  }
   if (now - lastSpaceTap < DOUBLE_TAP_MS) {
     lastSpaceTap = -Infinity
     setFlying(false)
@@ -8459,6 +8643,8 @@ function updateAmbience(dt, state) {
     speed: player.speed / player.scale,
     afoot: !player.flying && !player.travel && !player.swimming,
     swimming: player.swimming,
+    // Player.update is skipped while she rides or lies down, and leaves its last slide standing.
+    sliding: vitalsHold() || (wildStriders && wildStriders.riding) ? 0 : player.sliding,
     cover: state.cover,
     precip: state.precip,
     indoors: !!indoors || cave !== null,
@@ -9667,7 +9853,6 @@ function readInput(dt) {
         if (grip?.justPressed && (hand === 'left' ? leftHand : rightHand).connected) askDrop(hand)
         if (st[hand].buttons.PRIMARY?.justPressed && holdsGun(hand)) cycleFlareColor(hand)
         else if (st[hand].buttons.PRIMARY?.justPressed && wildStriders && wildStriders.riding) wildStriders.dismount(player)
-        else if (st[hand].buttons.PRIMARY?.justPressed) hopWall()
       }
     }
     // On a strider a flick to the side snaps it and her round by LOCOMOTION.snapDeg; a push lobs where it hops (fireTeleport) with teleport on, and with it off or afloat (as in a boat) nudges it forward and back.
@@ -10109,6 +10294,7 @@ function tick() {
   if (christmas !== null) christmas.update(dt, { eye: headTmp, feet: player.originPosition(), ...christmasHand })
   // After the hands, so what this frame took or let go leaves for the relay this frame; the peers' copies are placed at the bodies' wrists as rendered last frame.
   handsNet.update()
+  stepArchery(dt)
   // After the wildlife, so the anchor an animal owes this frame leaves this frame, and a peer's anchor lands before the animal's next step.
   creatureNet.update()
   spikes.lap('hands+net')
@@ -10173,6 +10359,7 @@ function tick() {
   if (questToggles.reflections && inCastle !== null) castles.reflect(renderer, scene, headTmp, dt, camera.getWorldDirection(probeLook))
   if (cave !== null) stepCave(headTmp, now / 1000)
   else if (indoors) stepIndoors()
+  drawArchery()
   // After the roofs above have hidden what is outside them: a hidden owner's flames are not drawn.
   flamePool.gather(now / 1000)
   spikes.lap('probes')
@@ -10450,6 +10637,7 @@ function placeHeld() {
   if (heldLayer.parent !== parent) parent.add(heldLayer)
   mushrooms.pool.place(cave === null ? null : caveBuild.room, parent === overlay)
   showMushrooms()
+  archeryPools.raised = parent === overlay
 }
 function renderOverlay() {
   if (!hands || heldLayer.parent !== overlay) return

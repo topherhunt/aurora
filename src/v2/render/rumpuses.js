@@ -13,6 +13,7 @@ import { pastMouths } from '../caves/route.js'
 import { WALK } from '../walk.js'
 import { CRITTER_GLB, LOD_RUNGS, critterTier } from './critters.js'
 import { loadSkinnedAsset, makePuppetMaterials, makeSettledMaterial } from './puppet.js'
+import { redAt, reddened } from '../singe.js'
 import { makePuppet } from './baked-puppet.js'
 import { netsOf } from './stalkers.js'
 import { seat, tangent, wet } from './cave-spiders.js'
@@ -1117,6 +1118,7 @@ export class Rumpuses {
       }
       const p = s.puppet, rate = this._rate(s)
       p.show(s.lod)
+      if (p.baked) reddened(p.tint.setRGB(1, 1, 1), s.clip === 'death' ? redAt(s.clipAt, this.now) : 0)
       p.play(s.clip, s.cue, fresh ? (this.now - s.clipAt) * rate : -1)
       p.mixer.timeScale = rate
       p.step(dt)

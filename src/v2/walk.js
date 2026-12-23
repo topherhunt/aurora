@@ -33,6 +33,8 @@ export const TRUNK_PAD = 0.15
 // Half of LOCOMOTION.stride, the same 1.5 m the slope limiter measures over,
 // so slopeAt and the limiter keep asking the same question.
 const SLOPE_EPS = 0.75
+// Half the span slipAt reads the ground under her feet over, metres at her full size.
+const SLIP_EPS = 0.4
 
 // Her capsule at full size; a WalkSurface holds these times its scale.
 export const WALK = {
@@ -284,6 +286,22 @@ export class WalkSurface {
     out.y = 1 / len
     out.z = -dz / len
     return out
+  }
+
+  /**
+   * The bare ground's slope under feet at `y`, as a tangent, its downhill unit into out.x/out.z; 0 where she stands on stone (a
+   * stair, a deck, a boulder). Read off the field across SLIP_EPS: over a stride it would drag her off the lip of a cliff she stands back from.
+   */
+  slipAt(x, z, y, out) {
+    const f = this.field
+    if (y - f.heightAt(x, z) > 0.01) return 0
+    const eps = SLIP_EPS * this.scale
+    const dx = (f.heightAt(x + eps, z) - f.heightAt(x - eps, z)) / (2 * eps)
+    const dz = (f.heightAt(x, z + eps) - f.heightAt(x, z - eps)) / (2 * eps)
+    const tan = Math.hypot(dx, dz)
+    out.x = tan > 0 ? -dx / tan : 0
+    out.z = tan > 0 ? -dz / tan : 0
+    return tan
   }
 
   /** Slope in radians, the convention Player compares against maxSlopeDeg. */

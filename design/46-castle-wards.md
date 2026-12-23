@@ -10,10 +10,10 @@ Wardable ways: room-room doors, outer doors, bridges, outstairs with a door, and
 
 - Spine: the bridge edges (Tarjan) on the entry-summit route with a wardable gem on her side. 5 or more are needed. Every one must be opened, so `toSummit` is at least the spine count.
 - Detours: up to 10 wards in all. They are the loop edges whose shutting adds the most metres to her walks to the summit and the dungeon, while the castle stays whole.
-- Books: one per ward, matched by Kuhn to a room or used tower top of a dominator cell of its ward's gem cell; tower tops, scenic dead ends, score first (+3), then other dead ends, then distance from other books and gems. Then a spare, in the free room with the fewest dominator cells, and a second spare 30% of the time.
+- Books: exactly one per ward, so she must find every book to open the whole castle. Each is matched by Kuhn to a room or used tower top of a dominator cell of its ward's gem cell; tower tops, scenic dead ends, score first (+3), then other dead ends, then distance from other books and gems.
 
 A book's code opens any one ward, once, so the keys are fungible. `wardSearch` checks every set of opened wards (at most 2^10 states):
-- in each reachable state, the books in reach outnumber the wards opened, by two wherever two gems are in reach (the gate's `slack`), and some shut ward's gem is in reach;
+- in each reachable state, the books in reach outnumber the wards opened, and some shut ward's gem is in reach;
 - in the final state, every used node is reached.
 
 Rope and barred edges are left out of reach. A castle whose plans give no spine of 5 fails `stats.ok`, and `layers/castles.js` redraws its seed.
@@ -39,7 +39,7 @@ Folk: while wards are shut, folk warn her and ask her to unknot them, and warm a
 
 ## Gratitude and gifts
 
-Folk warm with progress, by `wardTier(open, total)` (`talk/castle.js`): `shut` none open (distress, as above), `some` under half (thankful, hopeful), `most` half up to all but one (warm, effusive), `all` (jubilant). The dialogue book's castle leads read the tier as `world.wards` (`dialogue/book/leads.js` `wards`, `freed`); `maidSays` opens by tier. Lines ride existing voice moments (`castle.*`), so no recording is needed.
+Folk warm with progress, by `wardTier(open, total)` (`talk/castle.js`): `shut` none open (distress, as above), `some` under half (thankful, hopeful), `most` half up to all but one (warm, effusive), `all` (jubilant). The dialogue book's castle leads read the tier as `world.wards` (`dialogue/book/leads.js` `wards`, `freed`); `maidSays` opens by tier and, while any ward is shut, says a code is waiting somewhere she can reach and to ask anyone, which the search above makes true. Anyone in the castle, asked ("Where is...", or "Where are the books?" when they bring the wards up), names the nearest unspent book she can walk to past the wards still shut (`talk/castle-ways.js` `bookHint`): "on top of the south tower, five floors up" for a tower top, said to be outside, or the section and storey for one indoors, never the room. Lines ride existing voice moments (`castle.*`), so no recording is needed.
 
 Once every ward is open, `CastleFolk.gifts` sends up to 3 givers (`talk/castle-gifts.js` `planGifts`, by role: lord, guard, cook, steward, servant, maid) to her, unasked, when she is free, on their level and within `comeM`. The giver walks to `giftM` from her, speaks `giftSays`, and the gift is laid as a loot-ledger spot at hand height `giftReach` in front of them, taken with the trigger like any item. It is withdrawn if she is talking to them when it ends, walks off, or waits `giftWaitS`; it is offered again `giftAgainS` later until taken.
 

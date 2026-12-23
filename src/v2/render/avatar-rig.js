@@ -88,7 +88,7 @@ export const EYE_LINE = 0.93
 export const TELEPORT_M = 1
 // A head higher over the ground than the standing eyes by more than this is in the air, and the body hangs under it. Wider than
 // any headset stood taller than its avatar, narrower than the walk surface's reach, so a body the ceiling rule holds under a
-// boat's sole is always lifted. Told feet this far over dry ground are in the air too, well under player.js flyClearance; a
+// boat's sole is always lifted. Told feet this far over dry ground are in the air too (a flier lower than that stands); a
 // stance leaned past the rim of a boulder taller than this reads as air as well, and hangs rather than stands.
 export const FLY_M = 0.75
 // Told feet over water this far over its bed are afloat (player.js swimEnterHyst): nearer, the plant's reach for the bed is within the neck's slack.

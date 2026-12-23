@@ -200,6 +200,23 @@ export class HandsNet {
     }
   }
 
+  /** Where a peer's hand `h` (0 or 1) is drawn, its point and rotation, into `p` and `q`; false when neither its grip nor its body says. */
+  handOf(id, h, p, q) {
+    const peer = this.netplay.peers.get(id)
+    const pose = this.avatars.poseOf(id)
+    if (!peer || pose === null) return false
+    const fist = this.avatars.handAt(id, h, _fp, _fq)
+    if (peer.hands[h]) {
+      const at = GRIP_AT[h]
+      p.set(pose[at], pose[at + 1], pose[at + 2])
+      q.set(pose[at + 3], pose[at + 4], pose[at + 5], pose[at + 6])
+      const w = fist ? this.avatars.armWeight(id, h) : 1
+      if (w < 1) { p.lerp(_fp, 1 - w); q.slerp(_fq, 1 - w) }
+    } else if (fist) { p.copy(_fp); q.copy(_fq) } else return false
+    p.add(_o.copy(HOLD_OFFSET).applyQuaternion(q))
+    return true
+  }
+
   get stats() {
     return { queued: this.queue.length + this.takeQueue.length, pending: this.pending.length, sent: this.sent, heard: this.heard }
   }

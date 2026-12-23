@@ -100,6 +100,8 @@ export class Netplay {
     this.flares = []
     // The flares peers have recalled since the last drain, `[id, mx, my, mz, ageMs]` each (flares.js recallFromWire).
     this.recalls = []
+    // The arrows peers have shot, or landed, since the last drain, `[shot, ageMs, landing or null]` each (v2/archery.js shotFromWire, landingFromWire).
+    this.arrows = []
     // The flames peers have lit since the last drain, `[id, room, x, y, z, lifeS, ageMs]` each (v2/render/wildfire.js).
     this.flames = []
     // The cave caps' bursts peers have set off since the last drain, `[id, room, x, y, z, ageMs]` each.
@@ -148,6 +150,7 @@ export class Netplay {
       if (message.things && typeof message.things === 'object') this.things.push(message.things)
       if (message.creatures && typeof message.creatures === 'object') this.creatures.push(message.creatures)
       if (Array.isArray(message.flares)) this.flares.push(...message.flares)
+      if (Array.isArray(message.arrows)) this.arrows.push(...message.arrows)
       if (Array.isArray(message.recalls)) this.recalls.push(...message.recalls)
       if (Array.isArray(message.flames)) this.flames.push(...message.flames)
       if (Array.isArray(message.bursts)) this.bursts.push(...message.bursts)
@@ -251,6 +254,20 @@ export class Netplay {
   sendRecall(recall) {
     if (!this.socket || this.socket.readyState !== WebSocket.OPEN) return false
     this.socket.send(JSON.stringify({ version: 1, type: 'recall', recall }))
+    return true
+  }
+
+  // An arrow she shot, as archery.js shotToWire has it. False when there is no relay to tell.
+  sendShot(shot) {
+    if (!this.socket || this.socket.readyState !== WebSocket.OPEN) return false
+    this.socket.send(JSON.stringify({ version: 1, type: 'shot', shot }))
+    return true
+  }
+
+  // Where an arrow of hers landed, as archery.js landingToWire has it. False when there is no relay to tell.
+  sendLanding(landing) {
+    if (!this.socket || this.socket.readyState !== WebSocket.OPEN) return false
+    this.socket.send(JSON.stringify({ version: 1, type: 'landing', landing }))
     return true
   }
 

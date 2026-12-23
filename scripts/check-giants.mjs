@@ -497,6 +497,16 @@ console.log('\nthe room')
   const jc = giantOf(j)
   j.apply([jc.key, 1001, m.cells[0][0], 0, m.cells[0][1], 0, -1, 'flee', 'client-7', 1008, NONE, 996, 1], 1001.05)
   check(jc.state === 'flee' && jc.live.by === 'client-7' && j.voices([]).length === 0 && Math.hypot(jc.sx - m.cells[0][0], jc.sz - m.cells[0][1]) < 0.2, "a peer's giant goes live where the anchor has it, a scream long past unheard", jc.state)
+
+  // A peer's blow on a giant this client is running reaches it; any other word of that peer's does not.
+  const r = when(1, open(NOTICE_M - 3))
+  step(r.g, r.t, r.t + 1, 20, herAt(r.c, 1, NOTICE_M - 3), () => null)
+  r.g.scare(r.c.sx, r.c.sz)
+  const told = (mode, T) => [r.c.key, T, r.c.sx, 0, r.c.sz, 0, -1, mode, 'client-7', T + FLEE_S, NONE, T, 1]
+  r.g.apply(told('flee', r.t + 1.1), r.t + 1.1)
+  check(r.c.live.by === null && r.c.state === 'cower', "a peer's word on a giant this client runs is ignored", r.c.state)
+  r.g.apply(told('wound', r.t + 1.1), r.t + 1.1)
+  check(r.c.live.by === 'client-7' && r.c.state === 'flee', "a peer's wound to it sets it fleeing", r.c.state)
 }
 
 console.log(failures === 0 ? '\nall giant checks passed' : `\n${failures} giant check(s) FAILED`)

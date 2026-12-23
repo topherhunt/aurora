@@ -54,13 +54,12 @@ const routeOk = (l) => {
   return es.every((e, i) => l.edges.includes(e) && new Set([e.a, e.b]).has(ns[i]) && new Set([e.a, e.b]).has(ns[i + 1]))
 }
 check(good.every(routeOk), 'the route runs entry to summit along chosen edges')
-check(good.every((l) => l.wards.length >= WARDS.min && l.wards.length <= WARDS.max && l.books.length > l.wards.length), 'a passing castle has 5-10 wards, a runebook for each and a spare', good.filter((l) => !(l.wards.length >= WARDS.min && l.wards.length <= WARDS.max)).map((l) => `${l.seed}:${l.wards.length}`).slice(0, 5).join(' '))
+const wardsOk = (l) => l.wards.length >= WARDS.min && l.wards.length <= WARDS.max && l.books.length === l.wards.length
+check(good.every(wardsOk), 'a passing castle has 5-10 wards and exactly one runebook for each', good.filter((l) => !wardsOk(l)).map((l) => `${l.seed}:${l.wards.length}/${l.books.length}`).slice(0, 5).join(' '))
 check(good.every((l) => new Set(l.wards.map((w) => w.edge)).size === l.wards.length), 'no two wards guard the same way')
 const searched = good.map((l) => [l, wardSearch(l.nodes, l.edges, l.nodes.find((n) => n.kind === 'entry'), l.nodes.find((n) => n.kind === 'summit'), l.wards, l.books)])
 const stuckWards = searched.filter(([, r]) => !r.ok).map(([l]) => l.seed)
 check(stuckWards.length === 0, 'in every order she opens wards, she knows an unspent code for a gem she can reach, and ends with every room open', stuckWards.slice(0, 5).join(' '))
-const tight = good.filter((l) => !wardSearch(l.nodes, l.edges, l.nodes.find((n) => n.kind === 'entry'), l.nodes.find((n) => n.kind === 'summit'), l.wards, l.books, 2).ok).map((l) => l.seed)
-check(tight.length === 0, 'in every order she opens wards, wherever she has a choice of gems she has a code to spare', tight.slice(0, 5).join(' '))
 const shortWards = searched.filter(([, r]) => r.toSummit < WARDS.min).map(([l, r]) => `${l.seed}:${r.toSummit}`)
 check(shortWards.length === 0, 'every order she opens wards in opens at least 5 before the summit', shortWards.slice(0, 5).join(' '))
 check(good.every((l) => new Set(l.books.map((b) => b.code.join())).size === l.books.length && l.books.every((b) => new Set(b.code).size === 3)), 'every runebook has its own code of three different runes')

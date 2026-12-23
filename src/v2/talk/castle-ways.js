@@ -173,11 +173,28 @@ export function steps(yaw, path) {
 }
 
 /**
- * What person `id` of castle `lay` (its gate turned by `yaw`) can tell her of the way about it, with the wards of bitmask `open` opened; `specs` is every person's castle-folk.js spec, by id, and `away` where those off their posts are (whereabouts), by id.
- * `{ here, places, people }`: `here` where they stand, `places` `[{ id, name, way, ward }]` with `way` null when they stand in it, 'near' for a room a door or two away, and `ward` the section a shut ward
+ * Roughly where the nearest runebook she could go and read now is, for someone at `at` (standing) with wards `open` and books `spent` (bitmasks): `{ kind, where, book }`, `book` its index, or null with every ward open.
+ * `kind` is 'roof' for one out on a tower top, 'room' indoors, and 'near' in the part of the castle they stand in. Reach is from the gate, since the speaker may be shut in where she is not.
+ */
+export function bookHint(lay, yaw, at, open, spent) {
+  const shut = shutEdges(lay, open)
+  if (shut.size === 0) return null
+  const entry = lay.nodes.find((n) => n.kind === 'entry'), reach = (n) => route(lay, entry, new Set([n]), shut) !== null
+  const books = lay.books.map((b, j) => ({ j, n: b.node })).filter(({ j, n }) => !(spent & (1 << j)) && reach(n))
+  // wardSearch (castles/wards.js) promises one in every order the wards can be opened.
+  if (books.length === 0) throw new Error(`castle-ways: castle ${lay.seed} has no runebook within reach with wards ${open} open and books ${spent} spent`)
+  const end = route(lay, reach(at.node) ? at.node : entry, new Set(books.map((b) => b.n)), shut).nodes.at(-1), book = books.find((b) => b.n === end).j, section = sectionName(yaw, end)
+  if (end === at.node) return { kind: 'near', where: `in ${section}`, book }
+  if (end.kind === 'roof') return { kind: 'roof', where: `on top of ${section}, ${FLOOR[end.k]}`, book }
+  return { kind: 'room', where: `in ${section}, ${end.k === 0 ? 'on the ground floor' : `${FLOOR[end.k]} from the court`}`, book }
+}
+
+/**
+ * What person `id` of castle `lay` (its gate turned by `yaw`) can tell her of the way about it, with the wards of bitmask `open` opened and the runebooks of `spent` used; `specs` is every person's castle-folk.js spec, by id, and `away` where those off their posts are (whereabouts), by id.
+ * `{ here, book, places, people }`: `book` is bookHint's, `here` where they stand, `places` `[{ id, name, way, ward }]` with `way` null when they stand in it, 'near' for a room a door or two away, and `ward` the section a shut ward
  * bars the way in, else null; `people` where each other person is, null for one beside them.
  */
-export function directions(lay, yaw, specs, id, open, away = {}) {
+export function directions(lay, yaw, specs, id, open, spent, away = {}) {
   const stood = (who) => away[who] ?? standing(lay, specs[who]), at = stood(id), shut = shutEdges(lay, open), beside = (q) => q.node === at.node && q.chamber === at.chamber
   const to = places(lay).map(({ id: place, label, goals }) => {
     const here = { id: place, name: label, way: null, ward: null }
@@ -192,7 +209,7 @@ export function directions(lay, yaw, specs, id, open, away = {}) {
     return { ...here, way: 'shut', ward: sectionName(yaw, free.nodes[free.edges.findIndex((e) => shut.has(e))]) }
   })
   const people = Object.fromEntries(Object.keys(specs).filter((who) => who !== id).map((who) => { const q = stood(who); return [who, beside(q) ? null : hereName(lay, yaw, q)] }))
-  return { here: hereName(lay, yaw, at), places: to, people }
+  return { here: hereName(lay, yaw, at), book: bookHint(lay, yaw, at, open, spent), places: to, people }
 }
 
 /** The words for a town `to` ({ x, z }) from the castle at `from`: 'a long walk to the south-east'. */

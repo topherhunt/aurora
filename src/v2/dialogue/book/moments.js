@@ -287,6 +287,28 @@ export const WHERE = {
   inside: { any: ["{What}? You're there already. Look around you.", "You're standing in it. This is {what}."], gruff: ["You're in it."] },
   near: { any: ["{What}? It's on this floor, only a door or two away.", "You're nearly there. {What} is on this same floor, a door or so along."], gruff: ["This floor. Next door or so."] },
   shut: { any: ["{What}? You can't get there yet. There's a ward shut across the way, by {ward}.", "Not until somebody opens the ward by {ward}. You can't get round it."], gruff: ["Can't. There's a ward shut by {ward}."] },
+  // A runebook she can get to now (castle-ways.js bookHint): {where} is "on top of the south tower, five floors up", out of doors, or "in the keep, one floor up from the court".
+  book: {
+    roof: {
+      any: ["There's one you can get to, {where}. It's outside, with nothing over it but sky.", "Go up and out. There's one floating {where}."],
+      proud: ["One floats {where}, out in the open. I'm told the view is good too."],
+      gruff: ["{Where}. Outside. Windy."],
+      shy: ["There's one {where}. Outside, I mean. Do mind the edge."],
+      boastful: ["{Where}, out under the sky. I'd fetch it myself, but I'd only make it look easy."],
+      kind: ["There's one {where}, dear. It's out in the wind, so hold on to something."],
+      jolly: ["{Where}! Nothing up there but a book and a great deal of weather."],
+    },
+    room: {
+      any: ["There's one you can get to, {where}. It's indoors. I couldn't tell you which room.", "Look indoors, {where}. One of the rooms there has a book floating in it."],
+      proud: ["There is one {where}. It's indoors, and quite dry."],
+      gruff: ["Indoors. {Where}."],
+      shy: ["I think there's one {where}. No, there is. It's inside, in one of the rooms."],
+      boastful: ["{Where}, indoors. I could find it with my eyes shut. You should keep yours open."],
+      kind: ["There's one {where}, dear. It's indoors, so you'll keep dry."],
+      jolly: ["{Where}! It's indoors. A book with a roof over it, the lucky thing."],
+    },
+    near: { any: ["There's one very close by, {where}. You're on the right floor. Look for the glow.", "You're nearly on top of one. It's {where}, on this same floor."], gruff: ["This floor. {Where}. Look round."] },
+  },
   post: { any: ["{Who}? You'll find {who.him} {room}.", "{Who} is {room}, this time of day."], gruff: ["{Who}'s {room}."] },
   lost: {
     any: ["Nobody knows. That's the trouble. {Who} went off toward {hide.place}, {hide.way}, and hasn't come back.", "If we knew, we'd have him home. {Who} was heading for {hide.place}, {hide.way}."],

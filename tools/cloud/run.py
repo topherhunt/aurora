@@ -1,6 +1,6 @@
 # Runs jobs on Modal, each in its own container, all at once. Only the files a job names are uploaded; it has no access to the repo.
 #   modal run tools/cloud/run.py --jobs <jobs.json>
-# jobs.json lists {"id", "on", "files", "cmds", "out"}: `on` is a function below (pocket-game's copy also has `node`), `files` are repo-relative paths placed under /repo,
+# jobs.json lists {"id", "on", "files", "cmds", "out"}: `on` is a function below, `files` are repo-relative paths placed under /repo,
 # `cmds` are argument lists run there in turn, and every file they leave in the folder `out` comes back to the same path here.
 # Each line a job prints that starts with "pilot: " is passed on as "<id> ...". A finished job prints one "cloud: {json}" line once its
 # files are in place, so a run cut short keeps what it finished. Spending is capped by the workspace budget, and TIMEOUT_S and

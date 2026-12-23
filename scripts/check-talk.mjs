@@ -35,7 +35,7 @@ import { wardTier } from '../src/v2/talk/castle.js'
 import { GIFT, GIFT_KINDS, allGiftLines, giftSays, offerable, planGifts } from '../src/v2/talk/castle-gifts.js'
 import { maidSays } from '../src/v2/render/castle-folk.js'
 import { insideCast, outsideCast } from '../src/v2/castles/cast.js'
-import { directions, hereName, route, standing, steps, townWay } from '../src/v2/talk/castle-ways.js'
+import { bookHint, directions, hereName, route, standing, steps, townWay } from '../src/v2/talk/castle-ways.js'
 import { castleLayout } from '../src/v2/castles/layout.js'
 import { roomPlan } from '../src/v2/castles/furnish.js'
 import { mulberry32 } from '../src/sim/mathx.js'
@@ -1040,21 +1040,23 @@ check(walked.refer.length === 0, 'sending her on to someone else is voiced as a 
   const lay = castleLayout(1)
   check(maidSays(lay, false, true, 'shut').text.includes('locked down') && maidSays(lay, false, true, 'all').text.includes('dungeons') && !maidSays(lay, false, true, 'all').text.includes('locked down') && /owe it all/.test(maidSays(lay, false, true, 'all').text) && /Nearly the whole keep/.test(maidSays(lay, false, true, 'most').text) && /Some of the wards/.test(maidSays(lay, false, true, 'some').text), 'the kitchen maid tells of the keep by how many wards are open, and her tale after it when it fits', '')
   check(/shut in/.test(maidSays(lay, true, false, 'shut', true).text) && !/shut in/.test(maidSays(lay, true, false, 'shut', false).text) && !/shut in/.test(maidSays(lay, true, false, 'some', true).text), 'the kitchen maid says some of the household are shut in only when a shut ward keeps them apart', '')
+  const hinted = (t, kept) => [false, true].every((haunted) => /code waiting somewhere you can reach. Ask anyone/.test(maidSays(lay, haunted, false, t, kept).text) && fits(maidSays(lay, haunted, false, t, kept).text))
+  check(hinted('shut', true) && ['shut', 'some', 'most'].every((t) => hinted(t, false)) && !/code waiting/.test(maidSays(lay, false, false, 'all').text) && !/code waiting/.test(maidSays(lay, false, false).text), 'while a ward is shut the kitchen maid says a code is waiting within reach, and never once all are open', '')
   const clip = (...a) => maidSays(lay, true, false, ...a).moment
   check(clip('shut') === 'castle.maid.wards' && ['some', 'most', 'all'].every((t) => clip(t) === 'castle.maid.glad') && clip() === 'castle.maid', 'the kitchen maid sounds thankful when she thanks her, alarmed when she warns her, and scared when she only tells her tale', '')
 
   // Ways: where they stand and the way to a room, over the real layout.
   const YAW = 0.7, SEED_WAY = 215679, wl = castleLayout(SEED_WAY), chambers = roomPlan(wl).chambers, every = (l) => (1 << l.wards.length) - 1
   const hall = chambers.find((c) => c.role === 'hall'), throne = chambers.find((c) => c.role === 'throne')
-  const two = { cook: { who: 'cook', room: hall }, lord: { who: 'lord', room: throne } }, told = directions(wl, YAW, two, 'cook', every(wl)), of = (d, id) => d.places.find((q) => q.id === id)
+  const two = { cook: { who: 'cook', room: hall }, lord: { who: 'lord', room: throne } }, told = directions(wl, YAW, two, 'cook', every(wl), every(wl)), of = (d, id) => d.places.find((q) => q.id === id)
   check(told.here.includes('the hall and kitchen') && told.here.includes('the ground floor') && of(told, 'hall').way === null, `in castle ${SEED_WAY}'s hall the cook names the hall and its floor, and is already there`, told.here)
   check(told.people.lord === hereName(wl, YAW, standing(wl, two.lord)) && told.people.lord.includes('the throne room') && told.people.cook === undefined, 'and says which room the lord is in', told.people.lord)
   const spoken = steps(YAW, route(wl, hall.node, new Set([throne.node]), new Set())), net = spoken.reduce((n, q) => n + q.floors, 0), way = of(told, 'throne').way
   check(spoken.every((q, i) => way.indexOf(q.text) > (i === 0 ? -1 : way.indexOf(spoken[i - 1].text))) && net === throne.node.k - hall.node.k && /\b(up|down) (one|two|three|four) floors?\b/.test(way), "and gives a way to the throne room that climbs the storeys between them", way)
   let barred = null
   for (let seed = 1; seed <= 200 && barred === null; seed++) {
-    const l = castleLayout(seed), yard = { yard: { who: 'yard' } }, place = l.wards === null ? undefined : directions(l, YAW, yard, 'yard', 0).places.find((q) => q.way === 'shut')
-    if (place !== undefined) barred = { seed, place, open: of(directions(l, YAW, yard, 'yard', every(l)), place.id) }
+    const l = castleLayout(seed), yard = { yard: { who: 'yard' } }, place = l.wards === null ? undefined : directions(l, YAW, yard, 'yard', 0, 0).places.find((q) => q.way === 'shut')
+    if (place !== undefined) barred = { seed, place, open: of(directions(l, YAW, yard, 'yard', every(l), every(l)), place.id) }
   }
   check(barred !== null && barred.place.ward.startsWith('the ') && barred.open.ward === null && /^(up|down|across|out|over|north|south|east|west|along)/.test(barred.open.way), 'a room a shut ward cuts off is said to be shut, and where the ward is; with the wards open there is a way', JSON.stringify(barred))
   const odd = []
@@ -1062,11 +1064,53 @@ check(walked.refer.length === 0, 'sending her on to someone else is voiced as a 
     const l = castleLayout(seed), folk = Object.fromEntries([...insideCast(l), ...outsideCast(l)].map((q, i) => [i, q]))
     if (l.wards === null) continue
     for (const id of Object.keys(folk)) for (const open of [0, every(l)]) {
-      const d = directions(l, YAW, folk, id, open)
+      const d = directions(l, YAW, folk, id, open, open)
       for (const t of [d.here, ...d.places.map((q) => q.way ?? 'here'), ...Object.values(d.people).map((q) => q ?? 'here')]) if (t === '' || /undefined|NaN|\u2014/.test(t)) odd.push(`${seed} ${folk[id].who}: ${t}`)
     }
   }
   check(odd.length === 0, 'in 60 castles everyone can say where they are, the way to every place, and where everyone else is', odd[0])
+
+  // The runebook they point her to, in every castle of the island and every order its wards can be opened: one not spent, that she can walk to past the wards still shut, and really where they say.
+  const { castles: built } = JSON.parse(readFileSync(new URL('../public/world-v4/plan.json', import.meta.url), 'utf8').split('\n')[0]), astray = [], kinds = { roof: 0, room: 0, near: 0 }
+  const COMPASS = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west']
+  let states = 0
+  for (const { seed, yaw } of built) {
+    const l = castleLayout(seed), all = every(l), entry = l.nodes.find((n) => n.kind === 'entry'), wardAt = new Map(l.wards.map((w, i) => [w.edge, i])), walked = new Map()
+    const reached = (open) => {
+      if (walked.has(open)) return walked.get(open)
+      const got = new Set([entry])
+      for (let grew = true; grew;) {
+        grew = false
+        for (const e of l.edges) if (e.kind !== 'rope' && e.kind !== 'barred' && got.has(e.a) !== got.has(e.b) && (!wardAt.has(e) || open & (1 << wardAt.get(e)))) { got.add(e.a).add(e.b); grew = true }
+      }
+      walked.set(open, got)
+      return got
+    }
+    const stands = [...new Map([...insideCast(l), ...outsideCast(l)].map((s) => standing(l, s)).map((s) => [s.node, s])).values()]
+    const seen = new Set(['0,0']), queue = [[0, 0]]
+    for (const [open, spent] of queue) {
+      states++
+      const got = reached(open)
+      if (open === all) { if (stands.some((s) => bookHint(l, yaw, s, open, spent) !== null)) astray.push(`${seed}: a book named with every ward open`); continue }
+      for (const s of stands) {
+        const h = bookHint(l, yaw, s, open, spent), n = l.books[h.book].node, sec = n.sec.kind
+        kinds[h.kind]++
+        if (spent & (1 << h.book) || !got.has(n)) astray.push(`${seed}, wards ${open}, books ${spent}: book ${h.book} is ${got.has(n) ? 'spent' : 'out of reach'}`)
+        // toWorld's turn, and north at -z.
+        const x = n.pos[0] * Math.cos(yaw) + n.pos[2] * Math.sin(yaw), z = -n.pos[0] * Math.sin(yaw) + n.pos[2] * Math.cos(yaw), dir = COMPASS[(Math.round(Math.atan2(x, -z) / (Math.PI / 4)) + 8) % 8]
+        const place = { keep: 'the keep', gate: 'the gatehouse', hall: 'the hall wing', lookout: 'the lookout' }[sec] ?? `the ${dir} ${sec}`
+        const kind = n === s.node ? 'near' : n.kind, floors = ['one', 'two', 'three', 'four', 'five', 'six', 'seven'][n.k - 1]
+        const where = kind === 'near' ? `in ${place}` : kind === 'roof' ? `on top of ${place}, ${floors} ${n.k === 1 ? 'floor' : 'floors'} up` : `in ${place}, ${n.k === 0 ? 'on the ground floor' : `${floors} ${n.k === 1 ? 'floor' : 'floors'} up from the court`}`
+        if (h.kind !== kind || h.where !== where) astray.push(`${seed}: "${h.kind}: ${h.where}" of a book that is "${kind}: ${where}"`)
+      }
+      for (let i = 0; i < l.wards.length; i++) if (!(open & (1 << i)) && got.has(l.wards[i].gem)) l.books.forEach((b, j) => {
+        const next = [open | (1 << i), spent | (1 << j)]
+        if (!(spent & (1 << j)) && got.has(b.node) && !seen.has(next.join())) { seen.add(next.join()); queue.push(next) }
+      })
+    }
+  }
+  check(built.length === 8 && astray.length === 0, `in all 8 castles and all ${states} ways their wards and books can stand, everyone names a runebook she can get to, where it really is`, `${astray.length}: ${astray[0]}`)
+  check(Object.values(kinds).every((n) => n > 0), 'and some are out on tower tops, some indoors and some close by', JSON.stringify(kinds))
 
   // Gifts: who gives what, once.
   const roles = ['lord', 'steward', 'cook', 'maid', 'servant', 'servant', 'servant', 'guard']

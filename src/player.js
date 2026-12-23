@@ -41,6 +41,10 @@ export const LOCOMOTION = {
   //
   // IF THE SHADER'S RAMP MOVES, THIS MOVES WITH IT. They are one decision.
   maxSlopeDeg: 50,
+  // Bare ground steeper than this slides her down it (_slip), at `slideSpeed` m/s along the slope, eased in over `slideTau` s. Under maxSpeed, so she can still climb it on foot, slowly.
+  slideDeg: 30,
+  slideSpeed: 1.0,
+  slideTau: 0.25,
   // How far an obstacle has to keep going uphill before it counts as a wall.
   // See _walkable: without it the slope limiter's baseline is one FRAME of
   // travel, 2 cm, and a 46 cm bump refuses her. Roughly two paces, and it wants
@@ -86,9 +90,8 @@ export const LOCOMOTION = {
   flyHighSpeed: 1000,
   flyReadS: 1 / 6, // seconds between searches for the nearest terrain (_flyTopSpeed)
   flyEaseTau: 0.1, // easing her top speed as the nearest terrain changes
-  flyClearance: 2.0, // stay this far above ground, so she cannot fly inside a mountain
+  flyClearance: 2.0, // her head stays this far under a roof, and a travel rail this far over the ground; free flight sinks to standing height
   caveFlySpeed: 20, // the caves' one fly speed (flySpeedAt)
-  caveFlyClearance: 0.5, // over a cave or room floor, where 2 m would put her head in the roof of most passages
   landDepth: 100, // a flight ends only over a floor within this far under her (_landingFloor)
 
   // --- travel mode: double-click the ground to go there --------------------
@@ -149,8 +152,8 @@ const PUSH_DROP = 0.5
 // The room she needs to drop into a gap (_slot), in her shoulders' widths, and how far round its foot that is looked for, her metres: past that width off a wall, and off two at a corner.
 const SLOT_ROOM = 4 / 3
 const SLOT_REACH = [0.2, 0.35, 0.5, 0.65]
-// The hop (hopTo), her metres: how far it lifts her feet, how far out it looks for a landing and by what step, how near a wall must begin and by where it must end, how high it must stand to count as one, and how deep a drop before it calls the hop off.
-const HOP = { lift: 0.35, reach: 2.6, step: 0.1, near: 0.9, last: 1.6, rise: 0.5, drop: 0.6 }
+// A teleport over a waist-high wall (vaults), her metres: how far over her feet it passes, by what step it is checked, and how far above her feet it may land.
+const VAULT = { lift: 0.35, step: 0.1, rise: 0.5 }
 // pathFrom's fan: bearings round her (half a degree: 3 cm wide at the 6 m teleport), and how far her feet may drift before it is walked again.
 const FAN_BEARINGS = 720
 const FAN_SLOP = 0.05
@@ -181,6 +184,7 @@ export class Player {
     this._obstacle = { x: 0, z: 0, r: 0 }
     this._flow = { x: 0, z: 0 }
     this._push = { x: 0, z: 0 }
+    this._down = { x: 0, z: 0 }
     this._probe = { x: 0, z: 0, r: 0 }
     this._inStone = null
     // The side (+1 or -1 along the tangent) she is sidling past an obstacle on,
@@ -196,6 +200,7 @@ export class Player {
     // rise. null until she has stood somewhere.
     this.standY = null
     this.blocked = false // true when the slope limiter refused a move, for the HUD
+    this.sliding = 0 // 0..1 of slideSpeed she is slipping downhill at (_slip)
     // A drop steeper than she could climb is a fall: `_fallTop` is where it began,
     // `_fallLow` the footing it drops her to (what she walks down after is not part of it),
     // and `_dropTop` the top of the steep run she is on. `fell` is how far she landed
@@ -230,6 +235,7 @@ export class Player {
     this._step = new THREE.Vector3()
     this._q = new THREE.Quaternion()
     this._maxTan = Math.tan((LOCOMOTION.maxSlopeDeg * Math.PI) / 180)
+    this._slideTan = Math.tan((LOCOMOTION.slideDeg * Math.PI) / 180)
   }
 
   /** Her size against the world, from now (see the constructor); her walk surface takes its own (WalkSurface.setScale). */
@@ -254,6 +260,8 @@ export class Player {
     this.capsule = typeof terrainHeight.fits === 'function' ? terrainHeight : null
     this.water = typeof terrainHeight.waterAt === 'function' ? terrainHeight : null
     this.current = typeof terrainHeight.flowAt === 'function' ? terrainHeight : null
+    this.slippery = typeof terrainHeight.slipAt === 'function' ? terrainHeight : null
+    this.sliding = 0
     this._inStone = null
     this.swimming = false
   }
@@ -441,6 +449,21 @@ export class Player {
     return true
   }
 
+  /** Slides her down the bare ground under her feet where it is steeper than slideDeg, from `slid` of full speed last frame, moving `origin` with her. A trunk, stone, a drop or deep water in the way stops her. */
+  _slip(dt, slid, origin) {
+    if (this.slippery === null || this.standY === null || this._fallTop !== null) return
+    const L = LOCOMOTION
+    const tan = this.slippery.slipAt(origin.x, origin.z, this.standY, this._down)
+    if (tan <= this._slideTan) return
+    const share = slid + (1 - slid) * (1 - Math.exp(-dt / L.slideTau))
+    const dist = (share * L.slideSpeed * this.scale * dt) / Math.hypot(1, tan)
+    const { x, z } = this._down
+    if (!this._trunkAt(origin.x, origin.z) && this._trunkAt(origin.x + x * dist, origin.z + z * dist)) return
+    if (!this.push(x, z, dist, dist)) return
+    this.sliding = share
+    this.originPosition(origin)
+  }
+
   // Carried by her mount: moved by (dx, dy, dz), then turned `turn` about the vertical through (px, pz), her own pose in the play space untouched.
   carry(dx, dy, dz, turn, px, pz) {
     const p = this.rig.position
@@ -566,8 +589,7 @@ export class Player {
     p.y = base + (T.cruiseY - base) * s
 
     // The precomputed profile samples every ~40 m and the ground between two
-    // samples can be higher than either, so keep the same floor free flight
-    // uses as a backstop.
+    // samples can be higher than either, so flyClearance is a backstop.
     const floor = this.th.heightAt(p.x, p.z) + LOCOMOTION.flyClearance * this.scale
     // A room's roof is nearer than the cruise (travelClearance), so the rail runs under it.
     const ceiling = this._ceiling(p.x, p.z, floor, this.headPosition().y - p.y)
@@ -585,6 +607,8 @@ export class Player {
   //         turn: raw stick X, unstick: bool, instant: bool}
   update(dt, input) {
     this.fell = 0
+    const slid = this.sliding
+    this.sliding = 0
     // Travel runs before anything else and consumes the frame. Input is ignored
     // rather than blended: see the note on it being a rail in LOCOMOTION.
     if (this.travel) {
@@ -642,6 +666,8 @@ export class Player {
 
     // Before the step moves the rig, while the camera's world pose is this frame's.
     const headUp = head.y - this.rig.position.y
+    // Ahead of the fall accounting, which prices only her own step: a slide is never a fall.
+    this._slip(dt, slid, origin)
     const fromY = this.standY
     const fromX = origin.x
     const fromZ = origin.z
@@ -873,27 +899,28 @@ export class Player {
     // A room (a ground with flyThrough, a house's walk): no wall or roof bars her, but the floor under her holds, read from her height, so a loft's deck holds her from above and lets her up through it from below.
     if (this.th.flyThrough === true) {
       const origin = this.originPosition()
-      const floor = this.th.heightAt(origin.x, origin.z, y0) + LOCOMOTION.caveFlyClearance * this.scale
+      const floor = this.th.heightAt(origin.x, origin.z, y0)
       if (p.y < floor) p.y = floor
       this.blocked = false
       this.smoothY = p.y
       return
     }
 
-    // Never below the ground. Flying inside a mountain is disorienting and the
+    // Never below the ground, where her feet are as if she stood there. Flying inside a mountain is disorienting and the
     // only way out is guesswork, so the floor just pushes her back up. On the
     // origin, not the head: a floor that tracked the head would lift the rig
     // whenever she leaned out over a drop. See originPosition. Nor above a
-    // roof (WalkSurface.ceilingAt): her head keeps the same clearance under it
-    // that her feet keep over the ground, and a column with no room for both
-    // -- the foot of a room's wall -- refuses the step, unless she was already
+    // roof (WalkSurface.ceilingAt): her head keeps flyClearance under it, and a
+    // column with no room for that -- the foot of a room's wall -- refuses the step, unless she was already
     // in one, so a step out of stone is never refused the way a step in is.
     const origin = this.originPosition()
-    const floor = this.th.heightAt(origin.x, origin.z) + LOCOMOTION.flyClearance * this.scale
-    const ceiling = this._ceiling(origin.x, origin.z, floor, headUp)
+    // The roof is read from flyClearance up: a stone's own top counts as in the stone.
+    const floor = this.th.heightAt(origin.x, origin.z)
+    const clear = LOCOMOTION.flyClearance * this.scale
+    const ceiling = this._ceiling(origin.x, origin.z, floor + clear, headUp)
     if (ceiling < floor) {
-      const floor0 = this.th.heightAt(x0, z0) + LOCOMOTION.flyClearance * this.scale
-      if (this._ceiling(x0, z0, floor0, headUp) >= floor0) {
+      const floor0 = this.th.heightAt(x0, z0)
+      if (this._ceiling(x0, z0, floor0 + clear, headUp) >= floor0) {
         p.set(x0, y0, z0)
         this.blocked = true
         return
@@ -910,7 +937,6 @@ export class Player {
    */
   _flyPorous(x0, y0, z0) {
     const p = this.rig.position, th = this.th
-    const clear = LOCOMOTION.caveFlyClearance * this.scale
     const origin = this.originPosition()
     const ox = origin.x - p.x, oz = origin.z - p.z
     if (!th.solidAt(x0 + ox, y0 + 0.3 * this.scale, z0 + oz)) {
@@ -922,19 +948,19 @@ export class Player {
         origin.z = z0 + oz
       }
       const floor = th.heightAt(origin.x, origin.z, y0)
-      if (floor <= y0 + 2 * this.scale && p.y < floor + clear) p.y = floor + clear
+      if (floor <= y0 + 2 * this.scale && p.y < floor) p.y = floor
     } else if (!th.solidAt(origin.x, p.y + 0.3 * this.scale, origin.z)) {
       const floor = th.heightAt(origin.x, origin.z, p.y)
-      if (floor <= p.y + 2 * this.scale && p.y < floor + clear) p.y = floor + clear
+      if (floor <= p.y + 2 * this.scale && p.y < floor) p.y = floor
     }
     this.blocked = false
     this.smoothY = p.y
   }
 
-  /** The highest the rig may fly over (x, z): the roof's underside read from `floor`, less the head's height over the rig and its clearance; Infinity under the sky. */
-  _ceiling(x, z, floor, headUp) {
+  /** The highest the rig may fly over (x, z): the roof's underside read from `y`, less the head's height over the rig and its clearance; Infinity under the sky. */
+  _ceiling(x, z, y, headUp) {
     if (typeof this.th.ceilingAt !== 'function') return Infinity
-    return this.th.ceilingAt(x, z, floor) - LOCOMOTION.flyClearance * this.scale - headUp
+    return this.th.ceilingAt(x, z, y) - LOCOMOTION.flyClearance * this.scale - headUp
   }
 
   _snapTurn(stickX, head) {
@@ -1176,34 +1202,12 @@ export class Player {
     return this.capsule.fits(x, z, h, null, this.capsule.radius * SLOT_ROOM) && !this._trunkAt(x, z)
   }
 
-  /**
-   * Where a hop along unit (ux, uz) over a waist-high wall lands her, { x, y, z, drop } with `drop` how far below her feet in her own metres, or null: no such wall within reach, no head room over it, or no room to stand beyond it. She never lands on the wall itself, nor in a gap (_slot).
-   */
-  hopTo(ux, uz) {
-    if (!this.capsule || this.standY === null || this.flying || this.swimming || this.held || this.travel || this._fallTop !== null) return null
-    const k = this.scale, y = this.standY, up = y + HOP.lift * k, o = this.originPosition()
-    let over = false
-    for (let d = HOP.step; d <= HOP.reach; d += HOP.step) {
-      const x = o.x + ux * d * k, z = o.z + uz * d * k
-      if (this._trunkAt(x, z) || !this.capsule.fits(x, z, up)) return null
-      const h = this._floorAt(x, z, up)
-      if (h === null) return null
-      if (h > y + HOP.rise * k) {
-        if (d > HOP.last) return null
-        over = true
-      } else if (!over) {
-        if (d > HOP.near || h < y - HOP.drop * k) return null
-      } else if (this._landing(x, z, y, h)) return { x, y: h, z, drop: Math.max(0, y - h) / k }
-    }
-    return null
-  }
-
-  /** Whether a teleport from where she stands may cross waist-high walls to land at (x, z), feet at `h`: head room at the hop's height all the way, and a landing the hop would take. */
+  /** Whether a teleport from where she stands may cross waist-high walls to land at (x, z), feet at `h`: head room over them all the way, and a clear fall to somewhere she can stand (_landing). */
   vaults(x, z, h) {
     if (!this.capsule || this.standY === null || this._fallTop !== null) return false
-    const k = this.scale, y = this.standY, up = y + HOP.lift * k, o = this.originPosition()
-    const n = Math.ceil(Math.hypot(x - o.x, z - o.z) / (HOP.step * k))
-    if (h > y + HOP.rise * k) return false
+    const k = this.scale, y = this.standY, up = y + VAULT.lift * k, o = this.originPosition()
+    const n = Math.ceil(Math.hypot(x - o.x, z - o.z) / (VAULT.step * k))
+    if (h > y + VAULT.rise * k) return false
     for (let i = 1; i <= n; i++) {
       const px = o.x + (x - o.x) * i / n, pz = o.z + (z - o.z) * i / n
       if (this._trunkAt(px, pz) || !this.capsule.fits(px, pz, up) || this._floorAt(px, pz, up) === null) return false
@@ -1229,17 +1233,6 @@ export class Player {
     const w = this.capsule
     for (let i = 0; i < 8; i++) if (w.crossed(x + Math.cos(i * Math.PI / 4) * w.radius, z + Math.sin(i * Math.PI / 4) * w.radius, h + w.reach, Math.max(y, h) + w.height)) return false
     return true
-  }
-
-  /** Hop to `to` (hopTo): her feet cross at once and fall from where she stood, `fell` charged as any fall when they land. */
-  hop(to) {
-    const p = this.rig.position, o = this.originPosition()
-    p.x += to.x - o.x
-    p.z += to.z - o.z
-    this.speed = 0
-    this.blocked = false
-    if (to.drop > LOCOMOTION.fallStep) [this._fallTop, this._fallLow] = [this.standY, to.y]
-    this.standY = to.y
   }
 
   // Whether the drop from feet at `y` to `h` at (x, z) goes down a gap with no room for her at the bottom, within SLOT_REACH of there; `out` gets the way back to the ground she stands on.

@@ -1,0 +1,21 @@
+{
+  "model": "google/gemini-3.1-flash-image",
+  "style": "Photorealistic in vivid, saturated true colour with crisp fine surface detail. A single object, alone, centred and photographed whole in a seamless neutral light-grey studio cyclorama where floor and background are one continuous flat grey. It rests on the floor with its underside flat on the ground, seen three-quarters from the side and slightly above eye level, the whole object visible with a clear margin of empty background on all sides. It is one closed solid object with every part attached. Soft even shadowless light, sharp focus across the whole subject. Nothing else in frame: no scenery, no other objects, no text.",
+  "items": [
+    {
+      "id": "bow",
+      "longestM": 1.3,
+      "tris": 600,
+      "px": 256,
+      "style": "Photorealistic in vivid, saturated true colour with crisp fine surface detail. A single object, alone, centred and photographed whole in a seamless neutral light-grey studio cyclorama where floor and background are one continuous flat grey. It rests on the floor with its underside flat on the ground, the whole object visible with a clear margin of empty background on all sides. It is one closed solid object with every part attached. Soft even shadowless light, sharp focus across the whole subject. Nothing else in frame: no scenery, no other objects, no text.",
+      "prompt": "A 1.3 m tall Norse hunting bow with no string, a single slim curved stave of honey-coloured yew, seen exactly side-on so its whole D-shaped curve shows, standing upright on its lower tip. The two limbs taper evenly from a thick middle to slim tips that curl slightly forward, each tip capped in pale carved antler with a small notch. The grip in the middle is wrapped in dark brown leather cord, with a band of simple carved knotwork above and below it. Clean, well made, sturdy limbs at least 2 cm thick. No bowstring, no string, no arrow, no stand."
+    },
+    {
+      "id": "quiver",
+      "longestM": 0.55,
+      "tris": 500,
+      "px": 256,
+      "prompt": "A 0.55 m tall Norse hip quiver, empty, a slightly tapering round tube of thick stitched brown leather with a wide open round mouth at the top showing a dark hollow inside, a thick rolled rim of grey wolf fur round the mouth, a band of simple tooled knotwork below it, a bronze cap on the round bottom, and one short stout leather belt loop fixed flat against its side. Standing upright. No arrows, no strap hanging loose, nothing inside."
+    }
+  ]
+}

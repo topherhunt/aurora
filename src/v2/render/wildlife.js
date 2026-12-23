@@ -2624,6 +2624,13 @@ export class Wildlife {
     this._hurt(c, hp, now)
   }
 
+  /** An arrow for `hp` in the animal keyed `key` at `now`, `mine` if her own: hurt here if this client steers it, or, steered by nobody, shot it. */
+  shot(key, hp, mine, now) {
+    const c = this.byKey.get(key)
+    if (!c || c.act === 'dead' || (c.live ? c.live.by !== null : !mine)) return
+    this._burn(c, now, hp)
+  }
+
   /** Live and `n` HP the worse at `now`, crying out, this client its authority. */
   _hurt(c, n, now) {
     const was = this.scars.get(c.key)

@@ -142,7 +142,7 @@ export const TOPICS = {
     ask: 'the wards', words: /\bwards?\b|sealed door/i, who: ['sentry', 'steward', 'lore', 'maid', 'servant', 'cook', 'mage'], expert: 'steward',
     real: { file: 'src/v2/castles/wards.js', what: 'three runes from a floating book open one ward' },
     say: {
-      any: ["Glowing doors that won't let you by. Each has a gem beside it. Draw three runes there, out of one of the floating books.", "Any book opens any ward, and then it's spent. There are a few more books than doors, so you can waste one. Not three."],
+      any: ["Glowing doors that won't let you by. Each has a gem beside it. Draw three runes there, out of one of the floating books.", "Any book opens any ward, and then it's spent. There's one book for each door and none left over, so you'll need them all."],
       proud: ["Beautifully made. Three runes, drawn in order at the gem. The runes are in the floating books, mostly up towers. A book is good for one ward."],
     },
   },

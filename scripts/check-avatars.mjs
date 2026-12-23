@@ -559,7 +559,7 @@ const stature = TRADES.heightM.fisherman
   check(!c.body.aloft && c.body.y === HY - 1.6, 'aboard a boat on it, the same told feet are stood on', `y ${c.body.y}`)
 }
 {
-  // A flyer over dry land, her feet told 2 m up (player.js flyClearance): the body hangs from her head, not from the ground.
+  // A flyer over dry land, her feet told 2 m up: the body hangs from her head, not from the ground.
   const b = makeBody(fisher, stature)
   const eye = EYE_LINE * b.asset.height * b.k
   const rest = restOf(b, 0, 0, 0)

@@ -363,6 +363,41 @@ try {
   const sky = await nextFlares(sixth)
   if (sky.length !== 1 || sky[0][0] !== 'f1' || !(sky[0][11] >= 200)) throw new Error(`newcomer should hear the sky, aged: ${JSON.stringify(sky)}`)
   sixth.close()
+  // A shot reaches the other client once and never its shooter; only its shooter can land it, once; malformed ones are dropped; a newcomer hears both.
+  const nextArrows = (ws) => new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('arrows timeout')), 1000)
+    const onMessage = (event) => {
+      const message = JSON.parse(event.data)
+      if (message.type === 'snapshot' && message.arrows) {
+        clearTimeout(timer)
+        ws.removeEventListener('message', onMessage)
+        resolve(message.arrows)
+      }
+    }
+    ws.addEventListener('message', onMessage)
+  })
+  const arrowOf = (id, power = 0.8) => [id, 'overworld', 1, 2, 3, 0, 0, -1, power]
+  const landingAt = (id, how = 'wood', target = null) => [id, how, 0.5, 1, 2, -20, 0, 0, -1, 1, 2, -20, target]
+  const say = (ws, type, value) => ws.send(JSON.stringify({ version: 1, type, [type]: value }))
+  say(first, 'shot', arrowOf('Bad Id'))
+  say(first, 'shot', arrowOf('hard', 2))
+  say(first, 'shot', arrowOf('a1'))
+  say(first, 'shot', arrowOf('a1'))
+  const loosed = await nextArrows(second)
+  if (loosed.length !== 1 || !same(loosed[0][0], arrowOf('a1')) || !(loosed[0][1] >= 0 && loosed[0][1] < 500) || loosed[0][2] !== null) throw new Error(`shot round-trip mismatch: ${JSON.stringify(loosed)}`)
+  say(second, 'landing', landingAt('a1', 'stone'))
+  say(first, 'landing', landingAt('a1', 'wood', 'p:x'))
+  say(first, 'landing', landingAt('a1'))
+  say(first, 'landing', landingAt('a1', 'ground'))
+  const stuck = await nextArrows(second)
+  if (stuck.length !== 1 || !same(stuck[0][2], landingAt('a1'))) throw new Error(`landing round-trip mismatch: ${JSON.stringify(stuck)}`)
+  await wait(120)
+  const archer = await nextClock(first, () => true)
+  if ('arrows' in archer) throw new Error(`the shooter should not hear her own arrow back, got ${JSON.stringify(archer.arrows)}`)
+  const comer = await open()
+  const standing = await nextArrows(comer)
+  if (standing.length !== 1 || standing[0][0][0] !== 'a1' || !same(standing[0][2], landingAt('a1'))) throw new Error(`newcomer should find the arrow where it stands: ${JSON.stringify(standing)}`)
+  comer.close()
   // A recall reaches every other client once with its age, never its recaller; a malformed one is dropped; a newcomer hears the recall and not the flare.
   const nextRecalls = (ws) => new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error('recalls timeout')), 1000)

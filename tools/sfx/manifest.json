@@ -26,5 +26,8 @@
   {"id": "rumpus-mutter", "prompt": "a small alien creature muttering and burbling to itself in gibberish, nasal quacks and clicks like an indignant lecture, then a pause", "seconds": 2.5},
   {"id": "rumpus-shriek", "prompt": "a zany cartoon alien gremlin throwing a cross little tantrum, a raspy indignant yowl in a mid-low gravelly voice that cracks into gargly gibberish, mischievous and funny like a cartoon", "seconds": 1.5},
   {"id": "rumpus-death", "prompt": "a strange creature's absurdly overacted dying wail, a long theatrical warbling cry that gurgles, sputters and fades into a final silly croak", "seconds": 3},
-  {"id": "dragon-fire-breath", "prompt": "a huge dragon breathing a jet of fire, a sudden deep whoosh of igniting flame, a roaring rushing torrent of fire like a flamethrower for one second, then crackling as it burns out, no voice, no animal growl", "seconds": 2.2}
+  {"id": "dragon-fire-breath", "prompt": "a huge dragon breathing a jet of fire, a sudden deep whoosh of igniting flame, a roaring rushing torrent of fire like a flamethrower for one second, then crackling as it burns out, no voice, no animal growl", "seconds": 2.2},
+  {"id": "arrow-loose", "prompt": "a wooden longbow released, a short taut bowstring twang with a quick airy whoosh of the arrow leaving", "seconds": 0.8},
+  {"id": "arrow-thunk", "prompt": "a single arrow striking a tree trunk, one hard woody thunk with a brief quivering shaft buzz dying away", "seconds": 0.8},
+  {"id": "arrow-chink", "prompt": "a single steel arrowhead glancing off a granite boulder, one bright short chink, then the light wooden shaft clattering once on stone", "seconds": 0.9}
 ]

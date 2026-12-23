@@ -133,7 +133,7 @@ A parent whose child is missing talks to you whatever their regard.
 | Choice | What it does |
 |---|---|
 | *Up to two follow-ups* | Carry on with what they just said. Whole sentences: "How did he lose the horn?" With nothing to follow up, they are questions about the person's trade, about six for each: the ones you've never asked this person come first, and one of them always pleases. |
-| **Where is...** | Then a person, a building, the nearest town or a cave. In a castle: which room you are in, the way to any other, and the room each person keeps to. |
+| **Where is...** | Then a person, a building, the nearest town or a cave. In a castle: which room you are in, the way to any other, the room each person keeps to, and while a ward is shut, roughly where a runebook she can get to is. |
 | **Tell me about...** | Then a topic. Only things you know of or have been told about, so the list never gives away something you haven't discovered. |
 | **I have something for you...** | Opens your inventory to pick something. Closing it cancels and puts you back at the choices. |
 | **Goodbye.** | |

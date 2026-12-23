@@ -421,6 +421,21 @@ export class Christmas {
     return false
   }
 
+  /** An arrow flown from `a` to `b`: the first hanging hive it meets knocked down, and where, `{ x, y, z, k }`, `k` how far along; or null. `most` the farthest along that counts. */
+  shootHive(a, b, most) {
+    const n = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z) / 0.1))
+    for (let i = 0; i <= n && i / n <= most; i++) {
+      const k = i / n
+      const x = a.x + (b.x - a.x) * k, y = a.y + (b.y - a.y) * k, z = a.z + (b.z - a.z) * k
+      for (const hive of this.hives.values()) {
+        if (Math.hypot(hive.x - x, hive.y - y, hive.z - z) > HIVE_HIT_M || !this._hangs(hive)) continue
+        this._knock(hive, null)
+        return { x, y, z, k }
+      }
+    }
+    return null
+  }
+
   /** The sound of a stroke that has just changed entry `id`, whoever swung; an entry that is old news is silent. */
   _struck(id, where, gain, rate) {
     const { store } = this.w
@@ -453,11 +468,12 @@ export class Christmas {
     return e === null || (e.data[0] === GONE && e.data[1] === 0)
   }
 
+  /** `key` the hand that struck it, or null for an arrow. */
   _knock(hive, key) {
     const { w } = this
     w.store.set(hive.id, [this._hiveData(hive) === null ? KNOCKED : 'empty', 1, this.me])
     w.hands.toss(w.items.slot('beehive'), hive.x, hive.y, hive.z, 0, 0, 0)
-    w.pulse(key, 0.6, 60)
+    if (key !== null) w.pulse(key, 0.6, 60)
   }
 
   /** The entry bees.js reads, its moments told from the stamp; null for a hive nobody touched. */

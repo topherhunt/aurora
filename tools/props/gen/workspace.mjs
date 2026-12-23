@@ -28,6 +28,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { MODELS, createMeshTask, waitForTask, download, estimateCredits, uploadImage } from '../../creatures/tripo.mjs'
+import { TRELLIS, createTrellisTask, waitForTask as waitForTrellis } from '../../creatures/runware.mjs'
 import { PROPS } from './prop-roster.mjs'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..')
@@ -233,6 +234,26 @@ export async function runMesh(id, opts = {}) {
 
   const file = claimMeshSlot(id, containerOf(body), body, preview)
   return fileMesh(id, { file, taskId, credits, at: Date.now(), params })
+}
+
+/**
+ * TRELLIS.2 on Runware from source.png, filed as a new dense meshes/<n>.glb. The task id is charged at an estimate
+ * before the wait; `resume` collects a task that timed out instead of paying for it again.
+ */
+export async function runTrellis(id, { resume = null } = {}) {
+  const source = path.join(workDir(id), 'source.png')
+  if (!fs.existsSync(source)) throw new Error(`no source.png for "${id}" -- pick a candidate image first`)
+  // Dense, as design/43-remesh.md "Source density" wants.
+  const settings = { resolution: 1024, textureSize: 2048, decimationTarget: 300000 }
+  const taskId = resume ?? await createTrellisTask(fs.readFileSync(source), settings)
+  if (!resume) charge(id, 'trellis', taskId, 4)
+  console.log(`trellis task ${taskId} -- collect it with --resume ${taskId} if this wait times out`)
+  const item = await waitForTrellis(taskId)
+  const url = item.outputs?.files?.[0]?.url
+  if (!url) throw new Error(`Runware task ${taskId} succeeded with no file: ${JSON.stringify(item).slice(0, 300)}`)
+  if (typeof item.cost !== 'number') throw new Error(`Runware task ${taskId} reported no cost: ${JSON.stringify(item).slice(0, 300)}`)
+  const body = await download(url)
+  return { usd: item.cost, ...fileMesh(id, { file: claimMeshSlot(id, containerOf(body), body, null), taskId, usd: item.cost, at: Date.now(), params: { vendor: 'runware', model: TRELLIS, ...settings } }) }
 }
 
 /**

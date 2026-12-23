@@ -462,14 +462,15 @@ export class Talk {
     const word = errand?.lead.ask && !this.asked.has('errand') && (errand.id !== 'askword' || me.regard >= 0) ? [{ id: 'errand', text: this.mine(errand.lead.ask), run: () => this.takeUp() }] : []
     const room = Math.min(2 - word.length, MAX_CHOICES - 1 - word.length - menus.length - shop.length - give.length - sorry.length)
     // Small talk fills what the follow-ups leave: what you've never asked this person first (an `own` topic before the rest), and always one that would please them, so you can choose to be nice.
-    const queue = this.queue.filter(open).filter((f) => this.fits(f)).slice(0, room), slots = room - queue.length
+    const book = this.queue.some((f) => f.book) ? this.guide.book : null
+    const queue = this.queue.filter(open).filter((f) => (f.book ? book !== null : this.fits(f))).slice(0, room), slots = room - queue.length
     const small = this.shuffle(smallFor(this.cast, this.who).filter((f) => (!f.when || f.when(this.ctx)) && this.fits(f)).filter(open))
     const before = (f) => me.used.some((id) => id.startsWith(`SMALL.${this.role}.${f.id}.`)), pleases = (f) => land(f.land, this.temper) > 0
     small.sort((a, b) => before(a) - before(b) || Boolean(b.own) - Boolean(a.own))
     const chat = small.slice(0, slots), kind = small.find(pleases)
     if (chat.length && kind && !chat.some(pleases)) chat[chat.length - 1] = kind
     const follow = [...queue, ...this.shuffle(chat)]
-      .map((f) => ({ id: `ask-${f.id}`, text: this.mine(f.ask), hint: f.land && this.hint(f.land), run: () => this.followUp(f) }))
+      .map((f) => ({ id: `ask-${f.id}`, text: this.mine(f.ask), hint: f.land && this.hint(f.land), run: () => (f.book ? this.whereBook(book, this.mine(f.ask), `${this.lead.id}.follow.${f.id}`) : this.followUp(f)) }))
     this.show([...shop, ...word, ...follow, ...menus, ...give, ...sorry, back])
   }
 
@@ -536,9 +537,10 @@ export class Talk {
 
   whereMenu() {
     const places = ['smithy', 'potions', 'inn', 'farm', 'cave', 'castle', 'next'].filter((id) => this.cast.places[id] && id !== this.hereId)
-    const people = this.known('@').filter((id) => id !== this.who), rooms = this.guide === null ? [] : this.guide.places
+    const people = this.known('@').filter((id) => id !== this.who), { places: rooms, book } = this.guide ?? { places: [], book: null }
     this.list([
       ...(this.guide === null ? [] : [{ id: 'room-here', text: 'Where are we now?', run: () => this.whereHere() }]),
+      ...(book === null ? [] : [{ id: 'room-book', text: 'A floating rune book?', run: () => this.whereBook(book, 'Where can I find a rune book?', 'where.book') }]),
       ...rooms.map((r) => ({ id: `room-${r.id}`, text: `${cap(r.name)}?`, run: () => this.whereRoom(r) })),
       ...people.map((id) => ({ id: `who-${id}`, text: `${this.cast.person(id).name}?`, run: () => this.wherePerson(id) })),
       ...places.map((id) => ({ id: `place-${id}`, text: `${cap(this.cast.places[id].name)}?`, run: () => this.wherePlace(id) })),
@@ -553,6 +555,14 @@ export class Talk {
     this.you('Where are we now?', 'where.here')
     if (this.refuses()) return
     this.them(M.WHERE.room, 'WHERE.room', 'The room they stand in.', { room: this.guide.here })
+    this.answered()
+  }
+  /** `book` is castle-ways.js bookHint's, as it was when the question was offered. */
+  whereBook(book, asked, id) {
+    this.asked.add('room-book').add('books')
+    this.you(asked, id)
+    if (this.refuses()) return
+    this.them(M.WHERE.book[book.kind], `WHERE.book.${book.kind}`, 'A real book, not yet spent, with no shut ward in the way.', { where: book.where, Where: cap(book.where) })
     this.answered()
   }
   whereRoom({ id, name, way, ward }) {

@@ -135,7 +135,7 @@ const ONE_SHOT = new Set(['flinch', 'takeoff', 'land', BREATHE, ...DEATHS])
 /** The clips of a body off the ground. */
 export const AIRBORNE = new Set(['fly', 'glide', 'takeoff', 'land'])
 // A standing dragon's trunk, haunches to shoulders, in the shipped mesh's units (walk.js shapeAt): its neck is over her head and its tail under her knee.
-const STANDING = { f: 0.1, s: 0, half: 0.1, r: 0.08, cross: false }
+export const STANDING = { f: 0.1, s: 0, half: 0.1, r: 0.08, cross: false }
 
 // Dragons at once, each with a puppet: any resident one may be in view.
 export const MAX = 24
@@ -1784,15 +1784,26 @@ export class Dragons {
     return left
   }
 
-  /** Her swung blade's points this frame (singe.js SWORD): each dragon it is in, not cut this SWORD.every, wounded SINGE.hp; one on the ground and not already after her flinches and turns on her. */
+  /** Her swung blade's points this frame (singe.js SWORD): each dragon it is in, not cut this SWORD.every, struck for SINGE.hp. */
   cut(blades, now) {
     if (blades.length === 0) return
     for (const d of this.byKey.values()) {
       if (d.fell !== null || !touches(blades, d.x, d.y, d.z, d.size) || !recut(this.cuts, d.key, now)) continue
-      this.wound(d.key, SINGE.hp, now)
-      const grounded = d.live ? d.live.mode === 'menace' : d.phrase.kind === 'rest'
-      if (d.fell === null && grounded) this._aggro(d, HER, null, now, 'flinch')
+      this._struck(d, SINGE.hp, now)
     }
+  }
+
+  /** Her arrow for `hp` in the dragon keyed `key` at `now`. */
+  shot(key, hp, now) {
+    const d = this.byKey.get(key)
+    if (d && d.fell === null) this._struck(d, hp, now)
+  }
+
+  /** Wounded by her: one on the ground and not already after her flinches and turns on her. */
+  _struck(d, hp, now) {
+    this.wound(d.key, hp, now)
+    const grounded = d.live ? d.live.mode === 'menace' : d.phrase.kind === 'rest'
+    if (d.fell === null && grounded) this._aggro(d, HER, null, now, 'flinch')
   }
 
   /** The standing dragons on the ground, `{ key, x, y, z, size }` each, into `into` (emptied first): what a grown pet stag charges (wildlife.js BUTT). */

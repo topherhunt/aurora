@@ -118,6 +118,10 @@ export const SOUNDS = {
   croak2: 'sounds/frog-croak-2.mp3',
   frogBoing: 'sounds/animal-frog-boing.mp3',
   chop: 'sounds/work-chop-1.mp3',
+  // An arrow leaving the string, and striking wood and stone (main.js arrowSound).
+  arrowLoose: 'sounds/arrow-loose.mp3',
+  arrowThunk: 'sounds/arrow-thunk.mp3',
+  arrowChink: 'sounds/arrow-chink.mp3',
   treeFall: 'sounds/tree-fall-1.mp3',
   treeLand: 'sounds/tree-land-1.mp3',
   treeLoad: 'sounds/drop-wood-1.mp3',
@@ -331,6 +335,8 @@ export const RULES = {
   rockslideNear: { interval: [20, 60], gain: [0.025, 0.075], range: [10, 30], rise: [0, 10], near: 10, reach: 60, minBoulders: 6 },
   // ...and a scatter of stones under her own feet, `chance` per second while she moves across a boulder.
   rockslideFoot: { chance: 0.15, gain: [0.075, 0.175] },
+  // ...and the same stones, softer, for as long as she slides down a slope.
+  slide: { level: 0.06, gain: [0.7, 1.0] },
   // Lake: a wave every so often from the shore while one is within `reach` of her, on land or wading, and her head within `height` of the water; open water with no shore in reach is silent, since waves lap on a shore. Full volume up to `near` metres off the shore or above the surface, fading to nothing at the reach or the height, and the shot is given `air` times its metres as the engine's far treatment, so a distant shore is dull and washed rather than quiet at her ear. The lapping bed's low-pass follows the same distance.
   wave: { interval: [2, 5], gain: [0.3, 0.8], reach: 20, near: 3, height: 20, air: 6 },
   lakeBed: { level: 0.5, gain: [0.6, 1.0] },
@@ -469,6 +475,7 @@ export class Ambience {
       wind: engine.loop('wind', { gain: RULES.wind.gain }),
       rain: engine.loop('rain', { gain: RULES.rain.gain }),
       crawl: engine.loop('crawl', { directional: true, gain: RULES.crawl.gain }),
+      slide: engine.loop(ROCKSLIDES, { bus: 'near', gain: RULES.slide.gain }),
       cave: engine.loop('caveBed', { bus: 'near', gain: RULES.cave.gain, next: () => { const take = this.caveTake; this.caveTake = null; return take } }),
     }
     // The take the cave bed plays for its next pass in place of itself, or null (RULES.cave.swap).
@@ -600,12 +607,13 @@ export class Ambience {
    * @param speed     rig speed in m/s
    * @param afoot     she is walking, not flying, swimming or in a travel arc
    * @param swimming  she is swimming: strokes, not footsteps
+   * @param sliding   0..1 of full pace she is slipping down a slope at (Player.sliding)
    * @param now       the room's world clock in seconds (clock.js), which the dragons' roars are scored against
    * @param indoors   she is inside a house: the fiddles are silent
    * @param hushed    the birds, crickets and rustling leaves are silent (a chanterelle, design/33-vitals.md §Eating)
    * @param cave      null above ground; underground `{ river, pool }`, the nearest point {x, y, z} of the cave's river and of its still water (pool or sump) within RULES.caveRiver / cavePool reach, each or null
    */
-  update(dt, { head, dayness, submerged, speed, afoot, swimming = false, cover = 0, precip = 0, now, indoors = false, hushed = false, cave = null }) {
+  update(dt, { head, dayness, submerged, speed, afoot, swimming = false, sliding = 0, cover = 0, precip = 0, now, indoors = false, hushed = false, cave = null }) {
     if (!(dt >= 0)) throw new Error(`Ambience.update: dt must be non-negative, got ${dt}`)
     if (!Number.isFinite(now)) throw new Error(`Ambience.update: needs the room's world seconds, got ${now}`)
     this.frame++
@@ -638,6 +646,7 @@ export class Ambience {
     this.timers.caveDrip.armed = false
     this.hushed = hushed
     this._loop('underwater', submerged, RULES.underwater.level)
+    this._loop('slide', sliding > 0 && !submerged, RULES.slide.level * sliding)
     this._loops(head, s, cover, precip)
     this._fiddlers(dt, head, indoors)
     this._campfires(head)

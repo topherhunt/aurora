@@ -13,6 +13,7 @@ import { MOUTH_CLEAR_M, fromDoors, pastMouths } from '../caves/route.js'
 import { WALK } from '../walk.js'
 import { CRITTER_GLB, LOD_RUNGS, critterTier } from './critters.js'
 import { loadSkinnedAsset, makePuppetMaterials, makeSettledMaterial } from './puppet.js'
+import { redAt, reddened } from '../singe.js'
 import { makePuppet } from './baked-puppet.js'
 import { netsOf } from './stalkers.js'
 import { dreaperHomes } from './dreapers.js'
@@ -1141,7 +1142,10 @@ export class Chimeskinks {
         this.batch.add(s.puppet.group)
       }
       const p = s.puppet, rate = this._rate(s)
-      if (p.baked) this._tint(p, s.bare, s.startle)
+      if (p.baked) {
+        this._tint(p, s.bare, s.startle)
+        if (s.clip === 'flinch') reddened(p.tint, redAt(s.clipAt, this.now))
+      }
       p.show(s.lod)
       p.play(s.clip, s.cue, fresh ? (this.now - s.clipAt) * rate : -1)
       p.mixer.timeScale = rate

@@ -51,7 +51,7 @@ Each run takes 8–30 s per creature for three tiers and peaks at 1.0–2.2 GB. 
 
 ## Adaptive collapse and weighted texels
 
-Every new TRELLIS creature gets its shipped mesh this way, and so does every remeshed creature that still has its dense source. Pocket built it and measured it over 221 assets (its `design/43-remesh.md`): median mean surface error fell about 58% and volume error about 50%, and no asset got worse. `tools/mesh/adaptive/adaptive_lod.py` is a byte-identical copy of pocket-game's, and it imports `../remesh.py`, which is also identical; keep both in sync.
+Every new TRELLIS creature gets its shipped mesh this way, and so does every remeshed creature that still has its dense source. Pocket built it and measured it over 221 assets (its `design/43-remesh.md`): median mean surface error fell about 58% and volume error about 50%, and no asset got worse. The builder is `tools/mesh/adaptive/adaptive_lod.py`, over `../remesh.py`.
 
 - **Mesh.** It seals as above, then snaps each sealed vertex along its normal onto the dense surface (ray ±1.5 cells, nearest hit). It then collapses with a vertex group weighted 1/importance: ×4 on the Head bone's skin region and raised on skin-weight seams. Every vertex keeps a weight above 0, which avoids the stall listed under Rejected. The tier is held to the current tier's triangle count, with the same clean checks as the ladder. A nearest-point snap stalls at about 8k triangles, because it pulls vertices sideways into folds.
 - **Rig frame.** `rig-fixed.glb` is turned back by the rig script's `YAW_DEGREES`, matched to the tier by bbox, and refused past a 5% mean gap. A rig is optional: without a Head bone the weighted region is the 15% of the area with the highest colour gradient.
@@ -68,17 +68,23 @@ Every new TRELLIS creature gets its shipped mesh this way, and so does every rem
 
 Surface error is the mean gap in percent of the dense mesh's longest side. The lithian ships at one tier, so its mouth cut (`lithian-mouth.mjs`) now adds its triangles to 2632 (was 2404). The bone-drake's thin ribs need a finer seal than the default: build it with `build.mjs bone-drake -- --seal-res 320,256,192,160,128`. It lands at 320 with 38 crossings, which do not show side by side; coarser seals had more error and 23-66 crossings. The other creatures are Tripo meshes with no dense source, so this step does not apply to them; they get only the head atlas. `tmp/headtex/compare.html` (gitignored) shows the original, texture-only and mesh+texture versions side by side.
 
-**Props.** A prop has no rig, so run `adaptive_lod.py` itself and ship its `both.glb`, whose texels it weights toward the faces with the most colour detail (no head atlas runs at ship time): `blender --background --factory-startup --python tools/mesh/adaptive/adaptive_lod.py -- --dense <0.glb> --current <closed tier> --tris <n> --out <dir> [--ship-tex 128]`. The closed tier comes from `remesh.mjs <dense.glb> <out-dir> --tiers <n>`. Its output keeps the closed tier's frame, embeds its texture as WebP, and is copied straight to `public/`. Each runs in a few seconds and peaks under 0.8 GB.
+## Static meshes
+
+A prop or a held item has no rig, so `tools/props/gen/make.mjs` takes it the whole way: an entry in `tools/props/gen/items.json` (prompt, longest side in metres, triangles, map size) becomes an image (Nano Banana 2, about $0.07), a dense TRELLIS.2 mesh ($0.01 to $0.13), a build and `public/gen-props/items/<id>.glb`, one command a step, with a look at the picture and at the build in between. Task ids and costs are kept in `tools/props/gen/work/<id>/state.json` (gitignored, like the images and dense meshes). `--resume <taskId>` collects a mesh whose wait timed out without paying twice, and `--cloud` builds on Modal: a bow takes about 1 minute there, a quiver 3.
+
+The build is `tools/mesh/adaptive/still.py`. It seals the mesh, trying 192, 128, 96 and 64 cells along the longest side, snaps each vertex onto the dense surface, and collapses to the triangle budget. The finest seal that folds no more than 5% of the triangles wins, and if none does it raises. `warp_texels.py` then cuts charts with xatlas and warps them so texels gather where the picture has detail, and solves the map against the dense mesh's colours. `metrics.json` scores the result. The bow came out at 600 triangles with a mean surface error of 0.04%, the quiver at 500 with 0.43%. `still.py` also has options for buildings, signs and wells (`patches.py`, `touchups.py`), which Aurora has not used.
+
+The items below predate `make.mjs`. They were built by `adaptive_lod.py` and ship its `both.glb`:
 
 | prop | source | tris, texture | volume error | mean surface error |
 |---|---|---|---|---|
-| sword | pocket-game `work/sword` | 500, 256 px | 61.7% → 9.8% | 0.52 → 0.10 |
-| shield | pocket-game `work/shield` | 500, 256 px | 35.8% → 9.1% | 0.57 → 0.17 |
-| pickaxe | pocket-game `work/pickaxe` | 500, 256 px | 25.5% → 9.5% | 0.56 → 0.18 |
+| sword | dense mesh not kept | 500, 256 px | 61.7% → 9.8% | 0.52 → 0.10 |
+| shield | dense mesh not kept | 500, 256 px | 35.8% → 9.1% | 0.57 → 0.17 |
+| pickaxe | `tools/props/gen/work/pickaxe` | 500, 256 px | 25.5% → 9.5% | 0.56 → 0.18 |
 | knife | `tools/props/gen/work/knife` | 300, 128 px | 29.8% → 5.5% | 0.59 → 0.15 |
 | flint and steel | `tools/props/gen/work/flint` | 300, 128 px | 21.1% → 10.5% | 0.45 → 0.18 |
 
-The sword's closed tier stair-stepped its thin blade's edge; the snap onto the dense surface takes that out. The other ten items (gems, ores, coin, flare charges) and the storage chest still ship pocket-game's closed tier, and have dense meshes to rerun from. The knife and the flint's art is Nano Banana 2 in the items' studio style (the flint and steel drawn as two separate pieces just touching, a C-shaped steel and a pale knapped flint, so neither melds into the other), and their meshes are TRELLIS.2 on Runware, both kept in Aurora's gitignored prop workspace. Their frames are as TRELLIS lays a thing on the floor, so `items.js` HOLDS turns the knife into the grip and `knife.js` gives its points in that frame. `tmp/item-compare` shows each before and after and `tmp/gripshot?R=knife&L=flint` renders them in hand.
+The sword's closed tier stair-stepped its thin blade's edge; the snap onto the dense surface takes that out. The other ten items (gems, ores, coin, flare charges) and the storage chest still ship the plain closed tier, and all but the flare charges and the chest have a dense mesh in `tools/props/gen/work/` to rerun from. The knife and the flint's art is Nano Banana 2 in the items' studio style (the flint and steel drawn as two separate pieces just touching, a C-shaped steel and a pale knapped flint, so neither melds into the other), and their meshes are TRELLIS.2 on Runware, both kept in Aurora's gitignored prop workspace. Their frames are as TRELLIS lays a thing on the floor, so `items.js` HOLDS turns the knife into the grip and `knife.js` gives its points in that frame. `tmp/item-compare` shows each before and after and `tmp/gripshot?R=knife&L=flint` renders them in hand.
 
 ## Source density
 

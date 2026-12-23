@@ -1,0 +1,142 @@
+// Node-side gate for slippery slopes (Player._slip, WalkSurface.slipAt; design/04-traversability.md).
+//
+//   node scripts/check-slide.mjs
+//
+// The real Player on a real WalkSurface over scripted ground, then the shipped island for the places she is set down.
+
+import * as THREE from 'three'
+import { WalkSurface } from '../src/v2/walk.js'
+import { Player, LOCOMOTION } from '../src/player.js'
+import { planShipped } from './lib/island.mjs'
+
+let failures = 0
+const check = (ok, label, detail = '') => {
+  if (!ok) failures++
+  console.log(`${ok ? '  ok  ' : ' FAIL '} ${label}${detail ? `   ${detail}` : ''}`)
+}
+
+const L = LOCOMOTION
+const TOP = 60
+const tan = (deg) => Math.tan((deg * Math.PI) / 180)
+// Level at TOP to x = 0, falling `deg` toward +x for `run` metres, then level again.
+const hill = (deg, run = 20) => ({ heightAt: (x) => TOP - tan(deg) * Math.min(run, Math.max(0, x)) })
+// Stone boxes [x0, x1, bottom, top], across every z.
+const stone = (boxes = []) => ({
+  columnAt(x, z, minSize, out) {
+    let n = 0
+    for (const b of boxes) if (x >= b[0] && x <= b[1]) { out[n * 2] = b[2]; out[n * 2 + 1] = b[3]; n++ }
+    return n
+  },
+  blockTopAt: (x) => Math.max(-Infinity, ...boxes.filter((b) => x >= b[0] && x <= b[1]).map((b) => b[3])),
+})
+const bare = { trunkAt: () => null }
+const stand = (field, x, { rocks = stone(), trees = bare, level, scale = 1, yaw = 0 } = {}) => {
+  const rig = new THREE.Group()
+  const camera = new THREE.PerspectiveCamera()
+  camera.position.y = L.eyeHeight
+  camera.rotation.y = yaw
+  rig.add(camera)
+  const walk = new WalkSurface(field, rocks, trees, { scale })
+  if (level !== undefined) walk.setWater(() => level, () => 0)
+  const p = new Player(rig, camera, walk, { scale })
+  p.teleportTo(x, 0)
+  rig.updateMatrixWorld(true)
+  return p
+}
+const STILL = { move: 0, strafe: 0, lift: 0, turn: 0, unstick: false, instant: false }
+const FORWARD = { ...STILL, move: 1 }
+// Runs `seconds`; the most health-priced fall, and the frames she slid.
+const run = (p, seconds, input = STILL, dt = 1 / 72) => {
+  let fell = 0, slid = 0
+  for (let f = 0; f < Math.round(seconds / dt); f++) {
+    p.update(dt, input)
+    p.rig.updateMatrixWorld(true)
+    fell = Math.max(fell, p.fell)
+    if (p.sliding > 0) slid++
+  }
+  return { fell, slid }
+}
+const UP = Math.PI / 2, DOWN = -Math.PI / 2 // yaw facing -x, +x
+
+console.log('\nthe slope')
+{
+  const p = stand(hill(L.slideDeg - 2), 5)
+  check(run(p, 3).slid === 0 && p.rig.position.x === 5, `she stands still on a slope of ${L.slideDeg - 2} degrees`)
+  const q = stand(hill(L.slideDeg + 2), 5)
+  run(q, 3)
+  check(q.rig.position.x > 6 && q.rig.position.z === 0, `landing on one of ${L.slideDeg + 2}, she slides straight down it`, `${(q.rig.position.x - 5).toFixed(2)} m along`)
+}
+for (const deg of [35, 50, 75]) for (const hz of [36, 72]) {
+  const p = stand(hill(deg, 60), 1)
+  run(p, 2, STILL, 1 / hz)
+  const paces = []
+  let fell = 0
+  for (let s = 0; s < 4; s++) {
+    const x = p.rig.position.x, y = p.standY
+    fell = Math.max(fell, run(p, 0.5, STILL, 1 / hz).fell)
+    paces.push(Math.hypot(p.rig.position.x - x, p.standY - y) / 0.5)
+  }
+  check(paces.every((v) => Math.abs(v - L.slideSpeed) < 0.01) && fell === 0, `down ${deg} degrees at ${hz} fps she keeps one even pace and takes no fall`, paces.map((v) => v.toFixed(3)).join(' '))
+}
+{
+  const p = stand(hill(40, 5), 1)
+  run(p, 15)
+  const x = p.rig.position.x
+  check(run(p, 1).slid === 0 && p.rig.position.x === x && Math.abs(x - 5) < 0.5, 'she comes to rest at its foot', `x = ${x.toFixed(2)} of 5`)
+  const half = stand(hill(40), 5, { scale: 0.5 })
+  run(half, 2)
+  const at = half.rig.position.x
+  run(half, 1)
+  check(Math.abs((half.rig.position.x - at) * Math.hypot(1, tan(40)) - L.slideSpeed / 2) < 0.01, 'at half size, at half the pace')
+}
+
+console.log('walking')
+{
+  const p = stand(hill(40), -1, { yaw: DOWN })
+  run(p, 2, FORWARD)
+  const x = p.rig.position.x
+  check(x > 0.5 && run(p, 1).slid === 72 && p.rig.position.x > x + 0.5, 'walking onto the slope and letting go, she slides on')
+  for (const deg of [35, 45]) {
+    const q = stand(hill(deg), 15, { yaw: UP })
+    run(q, 6, FORWARD)
+    check(q.rig.position.x < 14 && q.rig.position.x > 15 - 6 * L.maxSpeed * 0.7, `she still climbs ${deg} degrees on foot, slower than she walks`, `${((15 - q.rig.position.x) / 6).toFixed(2)} m/s`)
+  }
+}
+
+console.log('what holds her')
+{
+  const steps = Array.from({ length: 20 }, (_, i) => [i * 0.25, (i + 1) * 0.25, TOP - 20, TOP + 0.05 - tan(40) * i * 0.25])
+  check(run(stand(hill(40), 2.1, { rocks: stone(steps) }), 2).slid === 0, 'a stair up a steep hill does not slide her')
+  check(run(stand(hill(40), 2, { rocks: stone([[1, 3, TOP - 9, TOP + 0.5]]) }), 2).slid === 0, 'nor a boulder lying on it')
+  const lip = { heightAt: (x) => (x < 0 ? TOP : TOP - 30) }
+  check(run(stand(lip, -0.5), 2).slid === 0, 'nor the level ground at the lip of a cliff')
+  const trunk = { trunkAt: (x, z, pad, out) => { if (Math.hypot(x - 6, z) > 0.3 + pad) return null; out.x = 6; out.z = 0; out.r = 0.3 + pad; return out } }
+  const p = stand(hill(40), 4, { trees: trunk })
+  run(p, 6)
+  check(run(p, 1).slid === 0 && p.rig.position.x > 5.4 && p.rig.position.x < 5.6, 'a tree in her way stops her against it', `x = ${p.rig.position.x.toFixed(2)}`)
+  const lake = stand(hill(40), 2, { level: TOP - 6 })
+  run(lake, 15)
+  check(!lake.swimming && run(lake, 1).slid === 0 && lake.rig.position.x > 5, 'and deep water stops her at its edge')
+  const held = stand(hill(40), 4)
+  held.hold(held.standY)
+  check(run(held, 1).slid === 0 && held.rig.position.x === 4, 'held on a ladder she stays put')
+}
+
+console.log('the shipped island')
+{
+  const { plan, field } = await planShipped()
+  const walk = new WalkSurface(field, stone(), bare)
+  const out = { x: 0, z: 0 }
+  const steep = (x, z) => walk.slipAt(x, z, field.heightAt(x, z), out) > tan(L.slideDeg)
+  const places = [['spawn', [plan.spawn]], ['towns', plan.towns], ['cave mouths', plan.caves.flatMap((c) => [0, 1, 2, 3].map((k) => ({ id: c.id, x: c.x + c.nx * k, z: c.z + c.nz * k })))]]
+  for (const [name, list] of places) {
+    const bad = list.filter((s) => steep(s.x, s.z))
+    check(bad.length === 0, `she can stand at the ${name}`, bad.length ? bad.map((s) => s.id).join(' ') : `${list.length} points`)
+  }
+  let n = 0, slick = 0
+  for (const r of plan.roads) for (let i = 0; i < r.pts.length; i += 3) { n++; if (steep(r.pts[i], r.pts[i + 2])) slick++ }
+  check(slick / n < 0.01, 'and all but a hundredth of the roads', `${slick} of ${n} points`)
+}
+
+console.log(failures === 0 ? '\nall slide checks passed\n' : `\n${failures} FAILED\n`)
+process.exit(failures === 0 ? 0 : 1)

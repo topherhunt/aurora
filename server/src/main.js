@@ -191,11 +191,12 @@ function roomFor(name) {
     // `loose`, `gone`, `taken` and `rev`: the things in the room, see applyThing.
     // `anchors`, `lured` and `crev`: the creatures someone is interacting with, see applyCreature.
     // `flares` and `frev`: the flares shot in the room, see applyFlare; `recalls` and `rrev` those recalled, see applyRecall.
+    // `arrows` and `arev`: the arrows shot and where they landed, see applyShot.
     // `flames` and `mrev`: the flames lit on trees, ferns and sticks, see applyFlame; `bursts` and `brev` the cave caps' bursts, see applyBurst; `feeds` and `erev` the meals held to a player's mouth, see applyFeed.
     // `trust` and `trev`: which villager trusts which player, see applyTrust.
     // `chalk` and `krev`: the strokes drawn on cave walls, see applyChalk.
     // `lasting` and `grev`: felled trees, ornaments, sleighs and the rest that outlive the moment, see applyLasting.
-    room = { clients: new Map(), anchorMs: Date.now(), skipHours: 0, boats: new Map(), loose: new Map(), gone: [], taken: [], rev: 0, anchors: new Map(), lured: new Map(), crev: 0, flares: [], frev: 0, recalls: [], rrev: 0, flames: [], mrev: 0, bursts: [], brev: 0, feeds: [], erev: 0, trust: new Map(), trev: 0, chalk: new Map(), krev: 0, lasting: new Map(), grev: 0, loot: new Map(), lrev: 0 }
+    room = { clients: new Map(), anchorMs: Date.now(), skipHours: 0, boats: new Map(), loose: new Map(), gone: [], taken: [], rev: 0, anchors: new Map(), lured: new Map(), crev: 0, flares: [], frev: 0, arrows: [], arev: 0, recalls: [], rrev: 0, flames: [], mrev: 0, bursts: [], brev: 0, feeds: [], erev: 0, trust: new Map(), trev: 0, chalk: new Map(), krev: 0, lasting: new Map(), grev: 0, loot: new Map(), lrev: 0 }
     rooms.set(name, room)
   }
   return room
@@ -282,6 +283,47 @@ function recallsFor(room, client, now) {
   const out = []
   for (const e of room.recalls) if (e.rev > client.seenRrev && e.by !== client.id) out.push([...e.data, now - e.at])
   client.seenRrev = room.rrev
+  return out.length ? out : null
+}
+
+// THE ARROWS (src/v2/archery.js): a shot, [id, room, x, y, z, dx, dy, dz, power], flown by every client alike, and once its
+// shooter has seen it strike, its landing, [id, how, t, x, y, z, dx, dy, dz, rx, ry, rz, target], on the same entry. ARROW_CAP
+// deep, so a late joiner finds the arrows standing where they are; one never landed is dropped after ARROW_LOST_MS.
+const ARROW_CAP = 60
+const ARROW_LOST_MS = 10000
+const LANDINGS = ['ground', 'wood', 'body', 'lie', 'stone', 'hive', 'water']
+function validShot(s) {
+  return Array.isArray(s) && s.length === 9 && typeof s[0] === 'string' && /^[0-9a-z]{1,16}$/.test(s[0]) &&
+    typeof s[1] === 'string' && /^[a-z0-9:.-]{1,40}$/.test(s[1]) && s.slice(2).every((n) => Number.isFinite(n)) &&
+    Math.abs(Math.hypot(s[5], s[6], s[7]) - 1) <= 0.01 && s[8] >= 0 && s[8] <= 1
+}
+
+function validLanding(l) {
+  return Array.isArray(l) && l.length === 13 && typeof l[0] === 'string' && /^[0-9a-z]{1,16}$/.test(l[0]) && LANDINGS.includes(l[1]) &&
+    l.slice(2, 12).every((n) => Number.isFinite(n)) && l[2] >= 0 && Math.hypot(l[6], l[7], l[8]) > 0.9 &&
+    (l[1] === 'body' ? typeof l[12] === 'string' && l[12].length <= 64 : l[12] === null)
+}
+
+function applyShot(room, client, shot, now) {
+  if (room.arrows.some((e) => e.data[0] === shot[0])) return
+  room.arrows.push({ data: shot, landing: null, at: now, rev: ++room.arev, by: client.id })
+  if (room.arrows.length > ARROW_CAP) room.arrows.shift()
+}
+
+/** Its shooter's word on where an arrow landed; a second, or another client's, changes nothing. */
+function applyLanding(room, client, landing) {
+  const e = room.arrows.find((a) => a.data[0] === landing[0])
+  if (e === undefined || e.landing !== null || e.by !== client.id) return
+  e.landing = landing
+  e.rev = ++room.arev
+}
+
+/** The arrows shot or landed since this client last heard, none of them its own, `[shot, ageMs, landing or null]` each; null when there are none. */
+function arrowsFor(room, client, now) {
+  room.arrows = room.arrows.filter((e) => e.landing !== null || now - e.at < ARROW_LOST_MS)
+  const out = []
+  for (const e of room.arrows) if (e.rev > client.seenArev && e.by !== client.id) out.push([e.data, now - e.at, e.landing])
+  client.seenArev = room.arev
   return out.length ? out : null
 }
 
@@ -766,6 +808,8 @@ wss.on('connection', (ws, request) => {
     seenCrev: 0,
     // How far through the room's flares it has been told.
     seenFrev: 0,
+    // And its arrows.
+    seenArev: 0,
     // How far through the room's recalls it has been told.
     seenRrev: 0,
     // How far through the room's flames, bursts and feeds it has been told.
@@ -830,6 +874,20 @@ wss.on('connection', (ws, request) => {
     if (message && message.type === 'flare') {
       if (validFlare(message.flare)) {
         applyFlare(room, client, message.flare, now)
+        client.lastSeen = now
+      } else refuse(message.type)
+      return
+    }
+    if (message && message.type === 'shot') {
+      if (validShot(message.shot)) {
+        applyShot(room, client, message.shot, now)
+        client.lastSeen = now
+      } else refuse(message.type)
+      return
+    }
+    if (message && message.type === 'landing') {
+      if (validLanding(message.landing)) {
+        applyLanding(room, client, message.landing)
         client.lastSeen = now
       } else refuse(message.type)
       return
@@ -948,7 +1006,7 @@ setInterval(() => {
       // The clock rides on every snapshot rather than on welcome alone, so a
       // late joiner, a reconnect and a missed message all converge in one tick.
       // So do the boats, each with its sample's age for the client to dead-reckon by.
-      // The things, the creatures, the flares, their recalls, the flames, the bursts, the feeds, the trust, the chalk and the loot ride only when something changed since this client last heard.
+      // The things, the creatures, the flares, their recalls, the arrows, the flames, the bursts, the feeds, the trust, the chalk and the loot ride only when something changed since this client last heard.
       // The owner, whose music the room follows (src/v2/audio/music.js), is its oldest client: the Map keeps join order.
       const snapshot = { version: 1, type: 'snapshot', tick: serverTick, anchorMs: room.anchorMs, skipHours: room.skipHours, owner: room.clients.keys().next().value, peers, boats }
       const things = thingsFor(room, client)
@@ -959,6 +1017,8 @@ setInterval(() => {
       if (flares) snapshot.flares = flares
       const recalls = recallsFor(room, client, now)
       if (recalls) snapshot.recalls = recalls
+      const arrows = arrowsFor(room, client, now)
+      if (arrows) snapshot.arrows = arrows
       const flames = flamesFor(room, client, now)
       if (flames) snapshot.flames = flames
       const bursts = burstsFor(room, client, now)

@@ -85,6 +85,8 @@ class Spider {
     this.amp = 0
     this.rear = 0
     this.curl = 0
+    // Where it was last drawn, in the cave's group; null before it has been.
+    this.frame = null
     this.hp = BREEDS[breed].hp
     this.turns = 0
     this.rand = rand
@@ -584,6 +586,8 @@ export class CaveSpiders {
         0, 0, 0, 1,
       )
       this.mesh.setMatrixAt(n, _m)
+      s.frame ??= new THREE.Matrix4()
+      s.frame.copy(_m)
       arr[n * 3] = s.phase
       arr[n * 3 + 1] = s.amp
       arr[n * 3 + 2] = s.curl

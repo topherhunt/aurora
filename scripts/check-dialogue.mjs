@@ -251,6 +251,26 @@ for (const cast of casts.filter((c) => c.kind === 'castle' && c.who('yard') !== 
 }
 check('the man at the well brings up the well before anything else, and can be asked about it', wellSilent)
 
+// Everyone in a castle can be asked where a runebook is while a ward is shut, two ways, and says where the one she can get to is: out of doors for a tower top, indoors for a room.
+const unhinted = [], KIND = { roof: /outside|out (in|under|and)|up and out|the wind|weather/i, room: /indoors|inside/i, near: /same floor|right floor|this floor/i }
+for (const cast of casts.filter((c) => c.kind === 'castle')) for (const who of cast.grown()) for (const temper of tempers) for (const wards of ['shut', 'all']) {
+  const world = worldIn(cast, { wards }), { book } = cast.guide(who, wards), s = { ...CLEAR, cast, who, temper, place: 'castle', world, start: 'you', seed: seed++ }, t = new Talk(s, newMemory(), cast), at = `${cast.name}, ${who} (${temper}), wards ${wards}`
+  const told = (talk) => { audit(talk, s); const { text, id } = talk.log.findLast((l) => l.who === 'them'); if (!text.toLowerCase().includes(book.where) || !KIND[book.kind].test(text) || !id.startsWith(`WHERE.book.${book.kind}.`)) unhinted.push(`${at}: ${book.kind} ${book.where}: ${text}`) }
+  t.choose('where')
+  const offered = t.choices().some((c) => c.id === 'room-book')
+  if (offered !== (wards === 'shut')) unhinted.push(`${at}: ${offered ? 'asked' : 'cannot be asked'}`)
+  if (!offered) continue
+  t.choose('room-book')
+  told(t)
+  if (!LEADS.wards.who.includes(cast.person(who).role)) continue
+  const raised = new Talk({ ...s, start: 'them', lead: 'wards', seed: seed++ }, newMemory(), cast)
+  raised.choose('how')
+  if (!raised.choices().some((c) => c.id === 'ask-books')) { if (!raised.over) unhinted.push(`${at}: cannot be asked where the books are`); continue }
+  raised.choose('ask-books')
+  told(raised)
+}
+check('everyone in a castle can say where a runebook she can get to is, until every ward is open', unhinted)
+
 // A lead about the world is raised only while it is so.
 for (const cast of casts) for (const who of cast.grown()) {
   const raised = (over, id) => leadsFor({ cast, who, temper: 'kind', place: 'street', hour: 'day', weather: 'clear', hurt: false, world: CLEAR.world, carry: [], mem: person(newMemory(), who), ...over }).includes(id)

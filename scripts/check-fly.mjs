@@ -93,7 +93,36 @@ const met = wall.speeds[wall.xs.findIndex((x) => x >= 200)]
 check(met < 0.1 * wall.speeds[0], 'flown at a cliff she has slowed by nine tenths when she meets it', `${wall.speeds[0].toFixed(0)} to ${met?.toFixed(0)} m/s`)
 check(Math.max(...drops) < 0.15, 'and with no sudden step in her speed', `${(100 * Math.max(...drops)).toFixed(1)}% at most in a frame`)
 const slope = flight((x) => Math.max(0, x), -300, 100, 5, () => ({ strafe: 1 }))
-check(slope.low >= LOCOMOTION.flyClearance - 1e-6 && slope.end.x > 100, 'and into a rising slope, she never dips under her clearance', `${slope.low.toFixed(2)} m at the least`)
+check(slope.low >= -1e-6 && slope.end.x > 100, 'and into a rising slope, she never dips under the ground', `${slope.low.toFixed(2)} m at the least`)
+
+/** Sinks for 3 s from 5 m over the origin of `walk`, then flies level for a second: her feet's height after each. */
+function sink(walk, scale = 1) {
+  const rig = new THREE.Group(), camera = new THREE.PerspectiveCamera()
+  camera.position.y = LOCOMOTION.eyeHeight * scale
+  rig.add(camera)
+  const player = new Player(rig, camera, walk, { scale })
+  player.spawnAt(0, 0)
+  player.setFlying(true)
+  rig.position.y += 5
+  rig.updateMatrixWorld(true)
+  const run = (n, input) => { for (let f = 0; f < n; f++) { player.update(1 / 60, { move: 0, strafe: 0, lift: 0, turn: 0, instant: true, ...input }); rig.updateMatrixWorld(true) } return rig.position.y }
+  return { down: run(180, { lift: -1 }), along: run(60, { strafe: 1 }), x: rig.position.x, flying: player.flying }
+}
+const none = { trunkAt: () => null }
+// A slab of stone 3 m thick over everything.
+const slab = { columnAt: (x, z, min, out) => { out[0] = -1; out[1] = 3; return 1 }, blockTopAt: () => 3 }
+const bareStone = { columnAt: () => 0, blockTopAt: () => -Infinity }
+const room = new WalkSurface({ heightAt: flat }, bareStone, none)
+room.flyThrough = true
+for (const [name, walk, top, scale] of [
+  ['the ground', new WalkSurface({ heightAt: flat }, bareStone, none), 0, 1],
+  ['the ground at half size', new WalkSurface({ heightAt: flat }, bareStone, none, { scale: 0.5 }), 0, 0.5],
+  ['a rock', new WalkSurface({ heightAt: flat }, slab, none), 3, 1],
+  ['a room\'s floor', room, 0, 1],
+]) {
+  const s = sink(walk, scale)
+  check(s.flying && Math.abs(s.down - top) < 1e-6 && Math.abs(s.along - top) < 1e-6 && s.x > 1, `sunk onto ${name}, she flies along it at the height she stands at`, `feet ${(s.down - top).toFixed(3)} then ${(s.along - top).toFixed(3)} m over it, ${s.x.toFixed(1)} m along`)
+}
 
 if (failures > 0) {
   console.log(`\n${failures} FAILED`)

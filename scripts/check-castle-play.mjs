@@ -2,7 +2,7 @@
 //
 //   node scripts/check-castle-play.mjs [--castle=<n>] [--shots=<dir>] [--url=<dev server>] [--verbose]
 //
-// From outside, castle <n> (0 the nearest to spawn): a hop over a parapet; in at a door; for every ward, a runebook she can reach is walked to and its code pressed at the gem; the dungeon's key, door and chest; the summit's chest; the rope to the ground.
+// From outside, castle <n> (0 the nearest to spawn): a teleport over a parapet; in at a door; for every ward, a runebook she can reach is walked to and its code pressed at the gem; the dungeon's key, door and chest; the summit's chest; the rope to the ground.
 // Fails on a place she cannot walk to, a press that does nothing, a rune or book not drawn, a death, or any error the page throws or logs.
 // Long walks run at 72 steps a second of her time, not the clock's, so the frame loop sees only where they end; doors, ladders and the rope run on the clock.
 // About 3 minutes a castle; two run side by side. It cannot see: other players, the headset's own controls, or how the castle looks.
@@ -270,27 +270,27 @@ async function installPlay(siteId) {
   }
 }
 
-/** In the page: stands her on a roof facing a wall she can hop, as `v2play.hop`, where it lands her. */
-function findHop() {
+/** In the page: places on the roofs, as `v2play.lobs`, with a way { ux, uz } over a parapet she cannot walk and a teleport may cross. */
+function findLobs() {
   const p = v2player, P = v2play.P, s = v2castles.sites.find((q) => v2castles.live.get(q.id)?.solids?.portals === P), c = Math.cos(s.yaw), n = Math.sin(s.yaw)
-  const home = p.rig.position.clone()
+  const home = p.rig.position.clone(), lobs = v2play.lobs = []
   v2play.home = () => p.teleportTo(home.x, home.z, home.y)
   const clear = (x, z) => { const a = (x - s.x) * c - (z - s.z) * n, b = (x - s.x) * n + (z - s.z) * c; return [...P.ladders.map((l) => [l.hatch[0], l.hatch[2]]), ...P.doors.map((d) => [d.ext.x, d.ext.z])].every(([u, v]) => Math.hypot(a - u, b - v) > 1.8) }
   const roofs = [...P.ladders.map((l) => l.roof), ...P.doors.map((d) => d.out)].filter((r) => r[1] > 2)
-  for (const [u, y, v] of roofs) for (let i = -8; i <= 8; i++) for (let j = -8; j <= 8; j++) {
+  for (const [u, y, v] of roofs) spot: for (let i = -8; i <= 8; i++) for (let j = -8; j <= 8; j++) {
     const a = u + i * 0.4, b = v + j * 0.4, x = s.x + a * c + b * n, z = s.z - a * n + b * c, h = v2walk.heightAt(x, z, s.y + y)
     if (Math.abs(h - s.y - y) > 0.1 || !v2walk.fits(x, z, h) || !clear(x, z)) continue
     p.teleportTo(x, z, h)
-    for (let k = 0; k < 16; k++) {
-      const ux = Math.cos(k * Math.PI / 8), uz = Math.sin(k * Math.PI / 8), to = p.hopTo(ux, uz)
-      if (to === null || to.drop < 1 || to.drop > 18 || !clear(to.x, to.z)) continue
-      v2play.face(p.rig.position.x + ux * 3, h + 1.6, p.rig.position.z + uz * 3)
-      v2play.hop = p.hopTo(ux, uz)
-      if (v2play.hop) return
+    for (let k = 0; k < 16; k++) for (const d of [2, 3, 4]) {
+      const ux = Math.cos(k * Math.PI / 8), uz = Math.sin(k * Math.PI / 8), tx = x + ux * d, tz = z + uz * d, th = v2walk.heightAt(tx, tz, h)
+      if (h - th < 1 || h - th > 18 || !clear(tx, tz) || !v2walk.fits(tx, tz, th) || p.dropsInSlot(tx, tz, th)) continue
+      if (!p.vaults(tx, tz, th) || p.pathFrom(x, z, tx, tz, h, th)) continue
+      lobs.push({ x, z, h, ux, uz })
+      break spot
     }
   }
-  v2play.hop = null
   v2play.home()
+  return lobs.length
 }
 
 const profile = mkdtempSync(join(tmpdir(), 'castle-play-'))
@@ -389,23 +389,33 @@ try {
   await frames(5)
   await shoot('0-gate')
 
-  stage = 'hop'
-  await run(`(${findHop})()`)
-  const hop = await run('v2play.hop')
-  if (hop) {
-    await frames(5)
-    await shoot('hop-before')
-    const from = await run('v2player.originPosition().y'), hurt = harms.length
-    await key('keyDown', ' ', 'Space'); await key('keyUp', ' ', 'Space')
-    // standY is the landing from the moment she hops; her feet fall to it.
-    await until(() => run('!v2player.flying && Math.abs(v2player.originPosition().y - v2play.hop.y) < 0.1'), 5000, 'the hop to land').catch(() => {})
-    await frames(5)
-    const at = await run('[v2player.originPosition().x, v2player.originPosition().y, v2player.originPosition().z, v2player.flying]')
-    check(!at[3] && Math.abs(at[1] - hop.y) < 0.3 && Math.hypot(at[0] - hop.x, at[2] - hop.z) < 0.5, 'Space at a parapet hops her over it to the level below', `${(from - at[1]).toFixed(1)} m down`)
-    check((harms.length > hurt) === hop.drop > 4, 'and the fall hurts only past 4 m', `${hop.drop.toFixed(1)} m; ${harms.slice(hurt).join('; ') || 'unhurt'}`)
-    await shoot('hop-after')
-    await run('v2play.home()'); await frames(5)
-  } else check(false, 'a roof here has a wall to hop')
+  stage = 'lob'
+  const lobs = await run(`(${findLobs})()`)
+  let lob = null
+  // Where a lob comes down hangs on its pitch, so each place tries a few until one lands her over the parapet.
+  for (let i = 0; i < lobs && !lob; i++) for (const slope of [0.3, 0, -0.3, -0.6, -1]) {
+    await run(`(() => { const l = v2play.lobs[${i}]; v2player.teleportTo(l.x, l.z, l.h); v2play.face(l.x + l.ux * 3, l.h + 1.6 + ${slope * 3}, l.z + l.uz * 3) })()`)
+    // The reach is whole again this long after the last landing.
+    await sleep(1500)
+    const hurt = harms.length
+    await key('keyDown', 't', 'KeyT'); await frames(4)
+    if (SHOTS) await shoot('lob-before')
+    await key('keyUp', 't', 'KeyT'); await frames(5)
+    const drop = await run(`(() => { const l = v2play.lobs[${i}], o = v2player.originPosition(); return Math.hypot(o.x - l.x, o.z - l.z) > 0.5 && l.h - o.y >= 1 && !v2player.pathFrom(l.x, l.z, o.x, o.z, l.h, o.y) ? l.h - o.y : 0 })()`)
+    if (drop) { lob = { drop, hurt: harms.slice(hurt) }; break }
+  }
+  check(lob !== null, 'a teleport takes her over a parapet to the level below', lob ? `${lob.drop.toFixed(1)} m down` : `${lobs} places tried`)
+  if (lob) {
+    check((lob.hurt.length > 0) === lob.drop > 4, 'and the fall hurts only past 4 m', `${lob.drop.toFixed(1)} m; ${lob.hurt.join('; ') || 'unhurt'}`)
+    await shoot('lob-after')
+    const l = await run('v2play.lobs[0]')
+    await run(`(v2player.teleportTo(${l.x}, ${l.z}, ${l.h}), v2play.face(${l.x + l.ux * 3}, ${l.h + 1.6}, ${l.z + l.uz * 3}), 0)`); await frames(5)
+    await key('keyDown', ' ', 'Space'); await key('keyUp', ' ', 'Space'); await frames(3)
+    const at = await run('[v2player.originPosition().x, v2player.originPosition().z, v2player.flying]')
+    check(at[2] && Math.hypot(at[0] - l.x, at[1] - l.z) < 0.3, 'Space at a parapet only starts her flying')
+    await run('(v2player.setFlying(false), 0)')
+  }
+  await run('v2play.home()'); await frames(5)
 
   // Wards, each on the nearest unspent book's code.
   const fov = await run('v2player.camera.fov'), open = new Set(), spent = new Set(), read = new Set()

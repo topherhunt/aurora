@@ -754,12 +754,24 @@ export class Snowmen {
     this.said.push({ sound: 'leafkinScream', rule: 'giantScream', rate: SCREAM_RATE, x: c.sx, y: c.sy + c.size * 0.8, z: c.sz })
   }
 
-  /** Her blade in it at tick `k`, and it may be cut again: SWORD.hp the worse, and fleeing her, this client its authority; at 0 hp, dead. */
+  /** Whether her blade is in it at tick `k` and it may be cut again: if so, hurt. */
   _cut(c, k) {
+    if (!touches(this.blades, c.sx, c.sy, c.sz, c.size) || !recut(this.cuts, c.key, k * TICK_S)) return false
+    this._hurt(c, k, SWORD.hp)
+    return true
+  }
+
+  /** Her arrow for `hp` in the snowman keyed `key`. */
+  shot(key, hp) {
+    const c = this.slots.find((s) => s.key === key && (s.tile !== null || s.loose))
+    if (c !== undefined && c.state !== 'dead') this._hurt(c, c.rec.tick, hp)
+  }
+
+  /** `amount` hp the worse at tick `k`, and fleeing her, this client its authority; at 0 hp, dead. */
+  _hurt(c, k, amount) {
     const now = k * TICK_S
-    if (!touches(this.blades, c.sx, c.sy, c.sz, c.size) || !recut(this.cuts, c.key, now)) return false
     const was = this.scars.get(c.key)
-    const hp = Math.max(0, (was ? was.hp : SINGE.max) - SWORD.hp)
+    const hp = Math.max(0, (was ? was.hp : SINGE.max) - amount)
     this.scars.set(c.key, { hp, at: now })
     if (hp === 0) {
       this._dead(c, now, now)
@@ -772,7 +784,6 @@ export class Snowmen {
     } else {
       this._golive(c, 'flee', null, k, Math.hypot(this.hx - c.sx, this.hz - c.sz))
     }
-    return true
   }
 
   /** Down at 0 hp, felled at `at`: crouched where it stands, tipping over in the draw, a scream if the blow is fresh at `now`. */

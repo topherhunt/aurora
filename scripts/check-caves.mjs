@@ -242,8 +242,7 @@ for (const sys of SYSTEMS) {
       rig.updateMatrixWorld(true)
     }
     const rise = rig.position.y - y0
-    // Plus her takeoff, which seats her a flight clearance over the floor.
-    check(rise <= 2 * LOCOMOTION.caveFlySpeed + 2.5, `${tag}: two seconds of lift from a door climb no more than two seconds at that speed and her takeoff`, `${rise.toFixed(1)} m`)
+    check(rise <= 2 * LOCOMOTION.caveFlySpeed + 1e-6, `${tag}: two seconds of lift from a door climb no more than two seconds at that speed`, `${rise.toFixed(1)} m`)
   }
 
   const drowned = props.mush.filter((m) => { const l = walk.trueWaterAt(m.x, m.z, m.y); return l !== null && m.y < l })

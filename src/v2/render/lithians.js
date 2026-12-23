@@ -408,6 +408,9 @@ export class Lithians extends Stalkers {
     return null
   }
 
+  /** How high it stands, metres. */
+  heightOf(d) { return LITHIAN.heightK * d.size }
+
   /** Every drawn Lithian, for the ear: x, y, z (world), size, clip, cycle and speed. */
   bodies(into) {
     for (const d of this.list) if (d.puppet !== null) into.push(d.body)

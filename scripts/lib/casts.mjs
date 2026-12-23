@@ -45,7 +45,7 @@ export function castsOf(plan) {
       const apart = label(0), joined = label(every), reach = (mask) => ({ parts: label(mask), apart, joined })
       const masks = lay.wards.flatMap((_, k) => [1 << k, every & ~(1 << k)]).map(reach), shut = reach(0)
       const some = masks.find((h) => someReunited(h) && someKept(h)) ?? shut, most = masks.find((h) => someReunited(h) && !someKept(h)) ?? shut
-      return { ...cast, guides: Object.fromEntries(Object.keys(specs).map((id) => [id, { shut: directions(lay, site.yaw, specs, id, 0), all: directions(lay, site.yaw, specs, id, every) }])), households: { shut, some, most, all: reach(every) } }
+      return { ...cast, guides: Object.fromEntries(Object.keys(specs).map((id) => [id, { shut: directions(lay, site.yaw, specs, id, 0, 0), all: directions(lay, site.yaw, specs, id, every, every) }])), households: { shut, some, most, all: reach(every) } }
     }),
   }
 }

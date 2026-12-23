@@ -1,5 +1,6 @@
 import THREE from '../../three-instance.js'
 import { KIND as FLAREGUN } from '../flaregun.js'
+import { KIND as BOW } from '../archery.js'
 import { KIND as FLINT } from '../flint.js'
 import { SHOP } from '../talk/trade.js'
 import { KIND as STICK } from './sticks.js'
@@ -15,9 +16,9 @@ export const RING = [0.8, 0.94]
 const RING_COLOR = 0xffe9c0
 const SEGMENTS = 96
 
-const KEEPSAKES = new Set([FLAREGUN, FLINT, 'key', ...Object.keys(SHOP)])
+const KEEPSAKES = new Set([FLAREGUN, FLINT, BOW, 'key', ...Object.keys(SHOP)])
 
-/** Whether the drop must be held to let go of this record: the gun, the flint, a key, whatever a shop sells and a lit torch. Everything else drops at once. */
+/** Whether the drop must be held to let go of this record: the gun, the flint, a bow, a key, whatever a shop sells and a lit torch. Everything else drops at once. */
 export const dropNeedsHold = (rec) => KEEPSAKES.has(rec.kind) || (rec.kind === STICK && rec.lit)
 
 const _to = new THREE.Vector3()

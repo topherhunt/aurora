@@ -1444,6 +1444,14 @@ for (const rule of ['voice', 'villagerVoice']) {
   const stillFoot = fakeEngine()
   run(new Ambience({ engine: stillFoot, sense, rand: mulberry32(10) }), 120, { speed: 0 })
   check(count(stillFoot, 'rockslide1', 'rockslide2') === 0, 'standing still on a boulder scatters nothing')
+  const slope = fakeEngine()
+  sense.s.onBoulder = false
+  const amb = new Ambience({ engine: slope, sense, rand: mulberry32(10) })
+  run(amb, 1, { sliding: 1 })
+  const scrabble = slope.loops[['rockslide1', 'rockslide2']]
+  check(scrabble.active && scrabble.level === RULES.slide.level && RULES.slide.level < RULES.rockslideFoot.gain[0], 'sliding down a slope the stones scrabble on and on, softer than underfoot on a boulder')
+  run(amb, 1, { sliding: 0 })
+  check(!scrabble.active, 'and stop when she does')
 }
 {
   // Lake shore: a wave every 2-5 s from the shore's bearing while one is within `reach`, fading to nothing at the reach and given its metres as the far treatment; the lapping bed loops and fades with it.
