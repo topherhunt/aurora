@@ -520,7 +520,7 @@ export class Talk {
   list(items, page = 0) {
     const n = items.length > MAX_LIST - 1 ? MAX_LIST - 2 : MAX_LIST - 1
     const at = items.slice(page * n, (page + 1) * n)
-    const next = items.length > n ? [{ id: 'more', text: 'Something else...', run: () => this.list(items, (page + 1) * n < items.length ? page + 1 : 0) }] : []
+    const next = items.length > n ? [{ id: 'page', text: 'Something else...', run: () => this.list(items, (page + 1) * n < items.length ? page + 1 : 0) }] : []
     this.show([...at, ...next, { id: 'back', text: 'Never mind.', run: () => this.floor() }])
   }
 

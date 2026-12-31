@@ -316,6 +316,26 @@ for (const kind of ['crowded', 'invisible wall', 'invisible floor', 'invisible s
   check(f.n === 0, { crowded: 'no column holds more spans than the walker reads', 'invisible wall': 'every blocked column is a drawn solid\'s', 'invisible floor': 'every floor she stands on is a drawn top', 'invisible stop': 'every stop of a walk is at a drawn solid', 'walks through': 'she cannot stand inside a drawn solid', 'gate shut': 'the gate lets her in' }[kind], `${f.n}`)
   for (const r of f.shown) console.log(`         ${r}`)
 }
+// An arrow flies through a scaffold's nets and is stopped by its plank; she is stopped by both.
+{
+  const s = sites.find((e) => labyrinths.mazeOf(e).scaffold !== null), sc = labyrinths.mazeOf(s).scaffold, spans = new Float64Array(16)
+  const holds = (n, y) => { for (let i = 0; i < n; i++) if (y > spans[i * 2] && y < spans[i * 2 + 1]) return true; return false }
+  let nets = 0, held = 0, stopped = 0, planks = 0, passed = 0
+  for (const it of drawnOf(s).items) {
+    if (it.t === 'wall') {
+      const x = (it.x0 + it.x1) / 2, z = (it.z0 + it.z1) / 2, y = (it.y0 + it.y1) / 2
+      nets++
+      if (holds(palisades.columnAt(x, z, 0.1, spans, y), y)) held++
+      if (holds(palisades.shotColumnAt(x, z, 0.1, spans, y), y)) stopped++
+    } else if (it.kind === 'scaffoldDecks') {
+      const x = (it.p[0] + it.p[2] + it.p[4]) / 3, z = (it.p[1] + it.p[3] + it.p[5]) / 3
+      if (!holds(palisades.columnAt(x, z, 0.1, spans, it.top - 0.02), it.top - 0.02)) continue
+      planks++
+      if (!holds(palisades.shotColumnAt(x, z, 0.1, spans, it.top - 0.02), it.top - 0.02)) passed++
+    }
+  }
+  check(nets > 10 && held === nets && stopped === 0 && planks > 100 && passed === 0, 'an arrow flies through the nets that hold her, and not through the plank', `${nets} nets, ${held} hold her, ${stopped} stop an arrow; ${passed} of ${planks} planks let one by; scaffold of ${sc.ladders.length} ladders`)
+}
 console.log(`  worst gap past collision by kind: ${Object.entries(worst).map(([w, g]) => `${w} ${g.toFixed(3)}`).join(', ')}`)
 console.log(failures === 0 ? '\nall labyrinth wall checks passed' : `\n${failures} labyrinth wall checks FAILED`)
 process.exit(failures === 0 ? 0 : 1)

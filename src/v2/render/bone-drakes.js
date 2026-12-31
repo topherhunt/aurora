@@ -99,9 +99,15 @@ export function wakeBit(tx, tz) {
   return { place: place('b', keyHash(`bd:${rx},${rz}`)), bit: tx - rx * REGION + REGION * (tz - rz * REGION) }
 }
 
-/** The overworld's: the Bones layer's drake homes on the terrain. */
-export function overworld(bones, ground, water, walk) {
-  return { homes: bones.drakes, ground, water, wakeBit: (h) => wakeBit(h.tx, h.tz), pather: new Pather(walk, { wet: (x, z, y) => water.isSubmerged(x, z, y) }) }
+/** The overworld's: the Bones layer's drake homes on the terrain. `walled(x, z, r)` lists the walled places that may be within `r` of a point, each { x, z, r }: a castle, a labyrinth. */
+export function overworld(bones, ground, water, walk, walled = () => []) {
+  return { homes: bones.drakes, ground, walled, water, wakeBit: (h) => wakeBit(h.tx, h.tz), pather: new Pather(walk, { wet: (x, z, y) => water.isSubmerged(x, z, y) }) }
+}
+
+/** Whether (x, z) is on `home`'s side of walled place `w` { x, z, r }, `clear` off it: past a straight line across the way from its middle to home, so a walk between any two such points misses the place. Nowhere is, from a home inside it. */
+function hither(w, home, x, z, clear) {
+  const dx = home.x - w.x, dz = home.z - w.z, d = Math.hypot(dx, dz)
+  return d > w.r && ((x - w.x) * dx + (z - w.z) * dz) / d >= Math.min(w.r + clear, d)
 }
 
 /** How far to raise rest pose `bounds` so no more than BURIED of its height lies under y = 0. */
@@ -230,7 +236,7 @@ export class BoneDrakes {
       // Its lure, feeding and following while a player has it (`_claim`), else null; what it has eaten, and its glow as drawn.
       live: null, stone: fed === undefined ? -1 : fed[0], stones: fed === undefined ? 0 : fed[1], glow: [0, 0, 0],
       v: this.asset.gait.walk * k, ring: RING_S * this.asset.gait.walk * k,
-      off: (hash % 1000) / 1000 * LEG_S, ang0: (hash32(hash, 1, 9) / 4294967296) * 2 * Math.PI, dir: hash & 1 ? 1 : -1, posts: new Map(),
+      off: (hash % 1000) / 1000 * LEG_S, ang0: (hash32(hash, 1, 9) / 4294967296) * 2 * Math.PI, dir: hash & 1 ? 1 : -1, posts: new Map(), walls: null,
       asleep: sleepTint(h.tint, new THREE.Color()), tint: new THREE.Color(),
       lod: LOD_RUNGS, dist: Infinity, puppet: null,
     }
@@ -265,6 +271,7 @@ export class BoneDrakes {
     c.fallT = T
     c.home = { ...c.home, x, z, yaw: heading }
     c.posts.clear()
+    c.walls = null
     this._wake(c, T + DOWN_S, aim, now)
   }
 
@@ -334,6 +341,7 @@ export class BoneDrakes {
     c.live = null
     c.home = { ...c.home, x, z, yaw: heading }
     c.posts.clear()
+    c.walls = null
     c.freed = T
     c.wakeT = T - this.durations[c.wakeClip] - this.durations.look
     c.aim = heading
@@ -392,10 +400,11 @@ export class BoneDrakes {
     let p = c.posts.get(n)
     if (p) return p
     p = c.home
+    c.walls ??= this.world.walled === undefined ? [] : this.world.walled(c.home.x, c.home.z, c.ring + c.size)
     for (let i = 0; i < POST_TRIES; i++) {
       const h = hash32(c.hash, n, i), ang = c.ang0 + c.dir * n * STEP_ANG + ((h & 0xffff) / 65536 - 0.5) * 2 * JITTER, r = c.ring * (0.7 + 0.3 * (h >>> 16) / 65536)
       const x = c.home.x + Math.cos(ang) * r, z = c.home.z + Math.sin(ang) * r
-      if (this._dry(x, z) && this._gentle(x, z, c.size * 0.3)) { p = { x, z }; break }
+      if (this._dry(x, z) && this._gentle(x, z, c.size * 0.3) && c.walls.every((w) => hither(w, c.home, x, z, 0.5 * c.size))) { p = { x, z }; break }
     }
     if (c.posts.size > 8) c.posts.delete(c.posts.keys().next().value)
     c.posts.set(n, p)
@@ -665,17 +674,18 @@ export class BoneDrakes {
     else this._walkTo(c, dt, w.x, w.z, true)
   }
 
-  /** Turned toward (tx, tz) at LIVE.turn, and if `go` and near enough facing it, a walk's step on dry ground no steeper than its stride climbs. */
+  /** Turned toward (tx, tz) at LIVE.turn, and if `go` and near enough facing it, a walk's step on dry ground no steeper than its stride climbs and clear of walls; one it may not take has it plan again. */
   _walkTo(c, dt, tx, tz, go) {
     const s = swing(c.heading, Math.atan2(-(tz - c.z), tx - c.x))
     c.heading += Math.sign(s) * Math.min(Math.abs(s), LIVE.turn * dt)
     if (go && Math.abs(s) < 0.6) {
       const v = c.v, nx = c.x + Math.cos(c.heading) * v * dt, nz = c.z - Math.sin(c.heading) * v * dt
-      if (this._dry(nx, nz) && Math.abs(this.ground.heightAt(nx, nz) - c.y) <= 1.5 * v * dt + 0.05) {
+      if (this._dry(nx, nz) && Math.abs(this.ground.heightAt(nx, nz) - c.y) <= 1.5 * v * dt + 0.05 && this.world.pather.open(c.live.route, c, nx, nz)) {
         c.x = nx
         c.z = nz
         return this._pose(c, dt, 'walk', 1, v)
       }
+      c.live.route.stale = true
     }
     if (Math.abs(s) > 0.05) this._pose(c, dt, 'walk', TURN_STEP, 0)
     else this._pose(c, dt, 'idle', 1, 0)

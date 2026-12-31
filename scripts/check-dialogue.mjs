@@ -7,7 +7,7 @@ import { fits } from '../src/v2/talk/caption.js'
 import { TEMPERS, REGARD } from '../src/v2/dialogue/temper.js'
 import { Cast } from '../src/v2/dialogue/cast.js'
 import { Talk, Pocket, newMemory, person, setRegard, nextDay, placesFor, leadsFor, insultsFor, everything, usable } from '../src/v2/dialogue/talk.js'
-import { PackBag, seedOf } from '../src/v2/dialogue/game.js'
+import { PackBag, Telling, seedOf } from '../src/v2/dialogue/game.js'
 import { hear, overhear, subjectsFor } from '../src/v2/dialogue/chatter.js'
 import { SCENARIOS, CLEAR, setUp, setIn, fitsCast } from '../src/v2/dialogue/scenarios.js'
 import { LEADS, CAUGHT, GRUDGE } from '../src/v2/dialogue/book/leads.js'
@@ -105,7 +105,7 @@ check('everyone has something real to hold against you', casts.flatMap((c) => c.
 const WORLDS = [{}, { missing: true }, { tree: 'bare', doors: 'hung' }, { tree: 'grand', doors: 'none', dragon: true }, { tree: 'grand', lit: true }, { strider: true, carved: true, trespass: true, wards: 'some' }, { wards: 'all', unlocked: true }]
 const ITEM_IDS = Object.keys(ITEMS)
 const clips = JSON.parse(readFileSync(resolve(root, 'public/sounds/voice/moments.json'), 'utf8')).human, voiced = new Set()
-const long = [], mute = [], wide = [], dead = [], untrue = [], wrong = [], unsold = [], stuck = [], crowded = [], lies = []
+const long = [], mute = [], wide = [], dead = [], untrue = [], wrong = [], unsold = [], stuck = [], crowded = [], unheard = [], lies = []
 const ends = {}
 let talks = 0, lines = 0
 
@@ -142,7 +142,7 @@ function audit(talk, s, from = 0) {
 }
 
 function play(s, mem, rand, bag = new Pocket(mem)) {
-  const talk = new Talk(s, mem, s.cast, bag)
+  const talk = new Talk(s, mem, s.cast, bag), telling = new Telling(talk)
   talks++
   let steps = 0
   while (!talk.over) {
@@ -153,9 +153,13 @@ function play(s, mem, rand, bag = new Pocket(mem)) {
     for (const c of all) if (c.text.length > BUTTON) wide.push(`${c.id} (${c.text.length}): ${c.text}`)
     if (++steps > 400) { stuck.push(`${s.who} ${talk.temper}: still going after 400 choices`); break }
     // Mostly don't leave, or the walks never go deep; past 60 choices, take any way out, since a shopkeeper would serve you all day.
-    const stay = all.filter((c) => !['bye', 'back', 'more'].includes(c.id))
+    const stay = all.filter((c) => !['bye', 'back', 'page'].includes(c.id))
     const from = steps < 60 && stay.length && rand() < 0.93 ? stay : all.filter((c) => steps < 60 || ['bye', 'back', 'nothing', 'no'].includes(c.id) || !stay.length).concat(steps < 60 ? [] : all.slice(-1))
-    talk.choose(from[Math.floor(rand() * from.length)].id)
+    const { id } = from[Math.floor(rand() * from.length)], said = talk.log.length
+    // Pressed as the panel presses it, once she has heard them out.
+    while (telling.more) telling.press('more')
+    telling.press(id)
+    if (talk.log.length === said && talk.over === null && talk.choices().map((c) => c.id).join() === all.map((c) => c.id).join()) unheard.push(id)
   }
   ends[talk.over] = (ends[talk.over] ?? 0) + 1
   audit(talk, s)
@@ -542,6 +546,7 @@ check('no talk is left with nothing to choose', dead)
 check('no talk goes round for ever', stuck)
 check(`every choice is at most ${BUTTON} characters`, wide)
 check('choices are few and never the same twice', crowded)
+check('every choice pressed on the panel does something', unheard)
 check('slots are filled, and nobody speaks of themselves by name', wrong)
 check('nobody says a thing that is not so today', untrue)
 for (const how of ['bye', 'left', 'walked', 'thrown', 'shut', 'avoid']) if (!ends[how]) lies.push(how)

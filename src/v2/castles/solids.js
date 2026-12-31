@@ -84,7 +84,7 @@ function exteriorSolids(lay) {
   boxes.push(box(lay.X(0) - COURT_RUN, lay.Z(0) - COURT_RUN, lay.X(lay.cw) + COURT_RUN, lay.Z(lay.cd) + COURT_RUN, -1, 0.05))
   const [sx, sy, sz] = lay.nodes.find((n) => n.kind === 'summit').pos
   boxes.push(box(sx - 0.5, sz - 0.3, sx + 0.5, sz + 0.3, sy - 0.4, sy + 0.2), box(sx - 0.52, sz - 0.36, sx + 0.52, sz - 0.28, sy + 0.2, sy + 0.8))
-  for (const o of [...courtProps(lay), ...roofProps(lay)]) if (solid(o)) boxes.push(propBox(o, o.y))
+  for (const o of [...courtProps(lay), ...roofProps(lay)]) if (solid(o)) boxes.push(o.kind === 'target' ? { ...propBox(o, o.y), straw: true } : propBox(o, o.y))
   for (const p of [...secs.map((q) => q.body.P), ...secs.map((q) => q.T.P)]) for (const q of p) if (!Number.isFinite(q[0] + q[1])) throw new Error(`castle ${lay.seed}: a section loop is not finite`)
   return { secs, boxes, ramps, notches, flights }
 }
@@ -433,6 +433,7 @@ function portals(lay, ex, it) {
       doors.push({
         ward,
         hw: d.w / 2,
+        h: d.h,
         ext: { x: d.x + nx * depth, y: d.y, z: d.z + nz * depth, nx, nz },
         int: { x: d.x * S - nx * (G - 0.05), y: iy, z: d.z * S - nz * (G - 0.05), nx, nz },
         out: spot(exSpans, d.x + nx * (depth + 1.2), d.y, d.z + nz * (depth + 1.2), nx, nz),

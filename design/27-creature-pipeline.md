@@ -402,7 +402,7 @@ src/v2/render/spiders.js             the birch spiders in the world: groups on t
 scripts/check-spiders.mjs            its gate -- the shipped GLB's shape, and a synthetic wood of trunks and stones
 src/v2/render/wildlife.js            the stag, fox and hare in the world: a hare per 3000 m2 and a stag and a fox per 6000, grazing and wandering, a puppet near and a marionette far
 scripts/check-wildlife.mjs           its gate -- the three shipped GLBs, and a synthetic moor of pond, crag, trunks and snow line
-src/v2/render/snowmen.js             the abominable snowmen: one per 40,000 m2 above the snow line, cowering until she is near, watching, following her off
+src/v2/render/snowmen.js             the abominable snowmen: one per 8,000 m2 above the snow line, cowering until she is near, watching, following her off
 scripts/check-snowmen.mjs            its gate -- the shipped GLB, and a synthetic mountain of tarn, crag, trunks and a slope out of the snow
 src/v2/render/roosts.js              the dragon roosts: one on each of the island's 8 summits given for them (`public/world-v4/plan.json` `roosts`), an 18 m fortress of the rocks' boulders set into the ground with no draw call of its own: inside 150 m its stones are instances in the rocks' meshes (`Rocks.stones`) and its nest logs the deadwood's fallen log (`Deadwood.placedLogs`), past it one spun 128 px card in the shared pool, the same generic fortress for every roost tinted the peak's stone; a walk grid
 src/v2/render/dragons.js             an azure dragon pair per roost, the guard home and the male on the patrol, hunt, strike, seize and carry home; every resident one simulated and drawn as a mesh

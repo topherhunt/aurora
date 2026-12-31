@@ -287,6 +287,7 @@ export class VrBody {
     this.headYaw = 0
     this.placed = false
     this.gliding = false
+    this.behind = new THREE.Vector3()
     this.aloft = false
     this.running = false
     this.pace = 0
@@ -435,6 +436,9 @@ export class VrBody {
     // without one the ground it stands upright on. Read from where it last stood so stone over its head is not ground.
     const stood = this.gliding ? this.walk.heightAt(this.x, this.z, this.y) : told ? foot : this.walk.heightAt(standX, standZ, this.y)
     this.y = this.aloft ? hy - eye : stood
+    // How far the trip has yet to go, backwards.
+    if (this.gliding) this.behind.set(-dx, this.y - ground, -dz)
+    else this.behind.set(0, 0, 0)
 
     // The head and arms hold their targets while the body is near enough to reach them.
     const holdTo = dist > IK_OFF_M ? 0 : 1

@@ -12,7 +12,6 @@ import { RimFade, RIM_AT, RIM_PHASES, RIM_SLACK_MIN, tilePhase } from './rim.js'
 import { shade } from '../terrain/chunk-mesh-v2.js'
 import { smoothstep } from '../../sim/mathx.js'
 import { ROCK_TILE_MEAN } from '../../textures.js'
-import { taken, TOLERANCE_M } from '../taken.js'
 import { HEAD_EYE_DECL, HEAD_EYE_GLSL, bindHeadEye } from '../../head-eye.js'
 import { BiomeField } from '../layers/biome.js'
 import { TREELINE, snowZoneAt } from '../layers/forest.js'
@@ -3409,8 +3408,6 @@ class RockBed {
       const cached = phase === 1 && this.packCaps
       if (cached && c.fit[k] === 0) continue
       if (phase === 0) c.fit[k] = 0
-      // A rock she carried off (hands.js) is not laid here again. Position-only, so it consumes no randoms.
-      if (taken.has('rock', x, z)) continue
       // The pure tests, `_pureSite`'s, read back from phase zero on a packing bed rather than paid twice.
       let h, tan, snowLine, env
       if (cached) {
@@ -3957,83 +3954,6 @@ class RockBed {
     this._markDue(tile)
   }
 
-  /**
-   * The drawn rock in this bed nearest a hand at (x, y, z) -- a ball of the
-   * shape's longest axis at the rock's scale, about the rock's middle -- within
-   * `reach` metres and under `maxSize` across: `{ dist, bed, tile, k, id, size }`
-   * for take(), or null. Over the resident tiles' own ids, never the pool, for
-   * the reason at _anchorsInto. For Rocks.pickAt.
-   */
-  pickAt(x, y, z, reach, maxSize) {
-    const tile = this.cfg.tile
-    const far = reach + tile
-    const m = this.shape.measured
-    const unit = Math.max(m.width, m.depth, m.height)
-    let best = null
-    let bestD = reach
-    for (const t of this.tiles.values()) {
-      if (Math.abs((t.tx + 0.5) * tile - x) > far || Math.abs((t.tz + 0.5) * tile - z) > far) continue
-      for (let k = 0; k < t.n; k++) {
-        const id = t.ids[k]
-        if (this.rim.isHidden(id)) continue
-        const scale = this.instScale[id]
-        const span = unit * scale
-        if (span >= maxSize) continue
-        const d = Math.hypot(this.instX[id] - x, this.instY[id] + m.height * scale * 0.5 - y, this.instZ[id] - z) - span * 0.5
-        if (d < bestD) {
-          bestD = d
-          best = { dist: Math.max(0, d), bed: this, tile: t, k, id, size: span, x: this.instX[id], y: this.instY[id] + m.height * scale * 0.5, z: this.instZ[id] }
-        }
-      }
-    }
-    return best
-  }
-
-  /**
-   * The rock this bed has standing at (x, z), hidden by the rim or not, as a
-   * take() hit, or null. For Rocks.evict.
-   */
-  standingAt(x, z) {
-    const tile = this.cfg.tile
-    for (const t of this.tiles.values()) {
-      if (Math.abs((t.tx + 0.5) * tile - x) > tile || Math.abs((t.tz + 0.5) * tile - z) > tile) continue
-      for (let k = 0; k < t.n; k++) {
-        const id = t.ids[k]
-        if (Math.abs(this.instX[id] - x) >= TOLERANCE_M || Math.abs(this.instZ[id] - z) >= TOLERANCE_M) continue
-        const m = this.shape.measured
-        return { dist: 0, bed: this, tile: t, k, id, size: Math.max(m.width, m.depth, m.height) * this.instScale[id] }
-      }
-    }
-    return null
-  }
-
-  /**
-   * Lift the rock of a pickAt() hit out of the bed: _thin's retirement for the
-   * one id, its spot on the registry so the tile never lays it again, and its
-   * tint and scale back for the hand's record. The walk surface loses it with
-   * the tile's ids; what perched on it (a fern, a pebble, a crab) stays where it was.
-   */
-  take(hit) {
-    const { tile, k, id } = hit
-    if (k >= tile.n || tile.ids[k] !== id) throw new Error(`RockBed ${this.cfg.name}.take: instance ${id} is not standing in its tile`)
-    taken.add('rock', this.instX[id], this.instZ[id])
-    this.batch.getColorAt(id, this._c)
-    const color = [this._c.r, this._c.g, this._c.b]
-    if (this.fadeAt[id] >= 0) this._endFade(this.fadeAt[id])
-    this.batch.setVisibleAt(id, false)
-    this.rim.drop(id)
-    this.tierAt[id] = -1
-    this.free[this.freeCount++] = id
-    for (let j = k; j < tile.n - 1; j++) {
-      tile.ids[j] = tile.ids[j + 1]
-      tile.rank[j] = tile.rank[j + 1]
-    }
-    tile.n--
-    this.placed--
-    this._markDue(tile)
-    return { color, scale: this.instScale[id] }
-  }
-
   _demote(tile, coarse) {
     for (let k = 0; k < tile.n; k++) {
       const i = tile.ids[k]
@@ -4547,8 +4467,6 @@ class RockBed {
 
 // The beds looseCountIn counts, and its saturation; the scratch is written and never read.
 const LOOSE_BEDS = new Set(['boulders', 'scree', 'giants'])
-// The beds a hand can lift from: the scree and the shore stones, whose small end is a stone. A boulder is a boulder at any size it comes in, and the sunken, the embedded and the giants are the hill's.
-export const LIFT_BEDS = new Set(['scree', 'shore'])
 // The placed stones a world holds at most: two Entrances' SCREEN_POOL (the world's mouths and CaveMouths'), a village's decor boulders and the near roost's fortress (roosts.js STONE_POOL). Rocks.stones throws past it.
 export const FIXED_STONES = 512
 const LOOSE_COUNT_CAP = 256
@@ -4916,72 +4834,6 @@ export class Rocks {
     return w
   }
 
-  /**
-   * The nearest blocking stone on the ray from (x, y, z) along the unit
-   * direction (dx, dy, dz), within `reach` metres, on a rock of at least
-   * `minSize`: the hit point, its outward unit normal, the rock's origin (`ox`,
-   * `oz`, the same figures perchesInto reports) and its size written into
-   * `out`, and the distance returned; Infinity, `out` untouched, when the ray
-   * finds no stone. The one query that answers for a rock's SIDES: blockTopAt
-   * and columnAt drop a vertical line and can only say where its top and
-   * bottom are, and a creature that clings to a face (the spiders) needs the
-   * face itself, wherever it looks. The same finest-tier triangles as
-   * _spanAt, so the answer is the drawn stone up close, and the same 3x3 tile
-   * walk, so it costs what blockTopAt does plus the triangles of the rocks the
-   * ray's footprint crosses.
-   */
-  /**
-   * The drawn stone of a LIFT_BEDS bed nearest a hand at (x, y, z) within
-   * `reach` metres and under `maxSize` across, which is what she can lift: the
-   * small end of the scree and the shore stones, never a boulder however small.
-   * `{ dist, bed, tile, k, id, size }` for take(), or null. For hands.js.
-   */
-  pickAt(x, y, z, reach, maxSize) {
-    let best = null
-    for (const bed of this.beds) {
-      if (!LIFT_BEDS.has(bed.cfg.name)) continue
-      const hit = bed.pickAt(x, y, z, best ? best.dist : reach, maxSize)
-      if (hit && (!best || hit.dist < best.dist)) best = hit
-    }
-    return best
-  }
-
-  /**
-   * Lift the rock of a pickAt() hit out of its bed and return what the hand
-   * holds as a record for hands.js: the boulder at LOD0 on the one stone
-   * material -- the shape every bed takes, and the one `dress` puts back --
-   * the rock's tint and scale; one under `stowMax` metres may go in the backpack.
-   */
-  take(hit, stowMax) {
-    const { color, scale } = hit.bed.take(hit)
-    return {
-      kind: 'rock',
-      name: 'rock',
-      size: hit.size,
-      geometry: this.beds[0].shape.tiers[0],
-      material: this.material,
-      color,
-      scale: [scale, scale, scale],
-      stowable: hit.size < stowMax,
-    }
-  }
-
-  /**
-   * A peer lifted the stone at (x, z): lift it out of its bed here too and
-   * record its spot. True when a LIFT_BEDS bed has it. For hands-net.js.
-   */
-  evict(key, x, z) {
-    if (key !== 'rock') return false
-    for (const bed of this.beds) {
-      if (!LIFT_BEDS.has(bed.cfg.name)) continue
-      const hit = bed.standingAt(x, z)
-      if (!hit) continue
-      bed.take(hit)
-      return true
-    }
-    return false
-  }
-
   /** The boulder every bed takes, its tiers and measured extents, and the one stone material. */
   boulder() {
     const shape = this.beds[0].shape
@@ -5003,12 +4855,20 @@ export class Rocks {
     return this.beds[0]._spanAt(-1, ex, ez, e, 0) ? span : null
   }
 
-  /** The geometry and material a packed rock record is drawn with: the boulder at LOD0 on the stone material. For hands.js. */
-  dress(slot) {
-    if (slot.kind !== 'rock') throw new Error(`Rocks.dress: not a rock, ${slot.kind}`)
-    return { geometry: this.beds[0].shape.tiers[0], material: this.material }
-  }
-
+  /**
+   * The nearest blocking stone on the ray from (x, y, z) along the unit
+   * direction (dx, dy, dz), within `reach` metres, on a rock of at least
+   * `minSize`: the hit point, its outward unit normal, the rock's origin (`ox`,
+   * `oz`, the same figures perchesInto reports) and its size written into
+   * `out`, and the distance returned; Infinity, `out` untouched, when the ray
+   * finds no stone. The one query that answers for a rock's SIDES: blockTopAt
+   * and columnAt drop a vertical line and can only say where its top and
+   * bottom are, and a creature that clings to a face (the spiders) needs the
+   * face itself, wherever it looks. The same finest-tier triangles as
+   * _spanAt, so the answer is the drawn stone up close, and the same 3x3 tile
+   * walk, so it costs what blockTopAt does plus the triangles of the rocks the
+   * ray's footprint crosses.
+   */
   rayAt(x, y, z, dx, dy, dz, reach, minSize, out) {
     let best = Infinity
     for (const bed of this.beds) {

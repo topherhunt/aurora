@@ -54,7 +54,7 @@ import {
   buildRockBank, rockCardGeometry, rockParams, CAP, ENVIRONMENTS, ENV_TINTS, ROCK_BAND_COUNT, TINTS, TINT_GAIN,
 } from '../src/props/rock-bank.js'
 import { snowZoneAt } from '../src/v2/layers/forest.js'
-import { Rocks, FIXED_STONES, LIFT_BEDS, ROCK_STAND_MIN, BLOCK_SETTLE_MAX, SPAN_STRIDE } from '../src/v2/render/rocks.js'
+import { Rocks, FIXED_STONES, ROCK_STAND_MIN, BLOCK_SETTLE_MAX, SPAN_STRIDE } from '../src/v2/render/rocks.js'
 import { pickProp } from '../src/v2/pick.js'
 import {
   LAYER, TILE_METRES, IMAGE_LAYERS, TEX_SIZE, SNOW_LAYERS, SNOW_ROCK_LAYERS, SNOW_WOOD_LAYERS, MOSS_LAYERS,
@@ -69,7 +69,6 @@ import {
 import { RIM_AT } from '../src/v2/render/rim.js'
 import { createTerrainMaterial } from '../src/terrain/terrain-material.js'
 import { readPng } from '../tools/props/png.mjs'
-import { taken } from '../src/v2/taken.js'
 
 const SEEDS = Number(process.argv[2] ?? 200)
 
@@ -4178,91 +4177,6 @@ console.log('\nscatter')
       unsizedThrew = true
     }
     check(unsizedThrew, 'and a pick source with neither a sizeAt nor a radius throws instead of naming nothing')
-  }
-
-  // --- her hands: a shore stone under two metres comes up, a boulder does not ---
-  console.log('\nher hands')
-  {
-    taken.clear()
-    // Grown on the bank, where the shore bed lays its stones along the
-    // waterline through the origin and the boulders bed lays on the dry half,
-    // and swept a few frames from the origin so what is near is shown.
-    const grow = () => {
-      const r = build(bank)
-      for (let i = 0; i < 8; i++) r.update(0, 61.6, 0)
-      return r
-    }
-    const r = grow()
-    const unit = Math.max(r.beds[0].shape.measured.width, r.beds[0].shape.measured.depth, r.beds[0].shape.measured.height)
-    // Every shown rock under two metres near the origin, nearest first, by whether its bed lets a hand at it.
-    const small = []
-    const heavy = []
-    for (const bed of r.beds) {
-      for (const t of bed.tiles.values()) {
-        for (let k = 0; k < t.n; k++) {
-          const id = t.ids[k]
-          const span = unit * bed.instScale[id]
-          if (span < 2 && !bed.rim.isHidden(id)) (LIFT_BEDS.has(bed.cfg.name) ? small : heavy).push({ bed, tile: t, k, id, span, d: Math.hypot(bed.instX[id], bed.instZ[id]) })
-        }
-      }
-    }
-    small.sort((a, b) => a.d - b.d)
-    check(small.length > 0, 'the bank has shown shore stones under two metres', `${small.length}, nearest ${small[0]?.d.toFixed(1)} m off`)
-    check(heavy.length > 0 && heavy.every((h) => r.pickAt(h.bed.instX[h.id], h.bed.instY[h.id] + h.bed.shape.measured.height * h.bed.instScale[h.id] * 0.5, h.bed.instZ[h.id], 0.5, 2)?.id !== h.id), 'a boulder under two metres is never offered: too heavy at any size', `${heavy.length} shown, ${[...new Set(heavy.map((h) => h.bed.cfg.name))].join(' ')}`)
-    const { bed, tile, k, id, span } = small[0]
-    const x = bed.instX[id], z = bed.instZ[id]
-    const mid = bed.instY[id] + bed.shape.measured.height * bed.instScale[id] * 0.5
-    const hit = r.pickAt(x, mid, z, 0.1, 2)
-    check(hit !== null && hit.bed === bed && hit.tile === tile && hit.k === k && hit.id === id && hit.dist === 0 && Math.abs(hit.size - span) < 1e-6, 'pickAt at a small stone\'s middle hits it, its size the shape\'s longest axis at its scale', hit ? `${hit.bed.cfg.name} ${hit.size.toFixed(2)} m` : 'null')
-    check(r.pickAt(x, mid + 5, z, 0.1, 2) === null, 'and nothing five metres above it')
-    check(r.pickAt(x, mid, z, 0.1, span)?.id !== id, 'nor one at or over maxSize')
-    // A rock of two metres and up is never offered, whatever the reach.
-    let big = null
-    for (const b of r.beds) for (const t of b.tiles.values()) for (let j = 0; j < t.n && !big; j++) if (!b.rim.isHidden(t.ids[j]) && unit * b.instScale[t.ids[j]] >= 2) big = { bed: b, id: t.ids[j] }
-    check(big !== null && r.pickAt(big.bed.instX[big.id], big.bed.instY[big.id] + big.bed.shape.measured.height * big.bed.instScale[big.id] * 0.5, big.bed.instZ[big.id], 0.5, 2)?.id !== big.id, 'a rock of two metres and up never comes up', big ? `${big.bed.cfg.name} ${(unit * big.bed.instScale[big.id]).toFixed(2)} m` : 'none shown')
-    const placedWere = bed.placed, usedWere = bed.stats.used, nWere = tile.n
-    const c = bed.batch.getColorAt(id, new THREE.Color()).getHex()
-    const rec = r.take(hit, 1)
-    check(rec.kind === 'rock' && rec.name === 'rock' && rec.size === hit.size && rec.geometry === r.beds[0].shape.tiers[0] && rec.material === r.material && rec.stowable === (span < 1), 'take: the boulder at LOD0 on the stone material, stowable under a metre')
-    check(rec.scale[0] === bed.instScale[id] && rec.scale[1] === rec.scale[0] && rec.scale[2] === rec.scale[0] && new THREE.Color().setRGB(...rec.color).getHex() === c, 'at its scale, in its tint', JSON.stringify(rec.scale))
-    let listed = false
-    for (let j = 0; j < tile.n; j++) if (tile.ids[j] === id) listed = true
-    check(tile.n === nWere - 1 && !listed && bed.placed === placedWere - 1 && bed.stats.used === usedWere - 1 && !bed.batch.getVisibleAt(id) && bed.tierAt[id] === -1, 'the stone is out of its tile and its instance back in the pool')
-    check(taken.has('rock', x, z), 'its spot is recorded')
-    check(r.pickAt(x, mid, z, 0.1, 2)?.id !== id, 'and it cannot be taken twice')
-    let threw = false
-    try { r.take(hit, 1) } catch { threw = true }
-    check(threw, 'taking it twice throws')
-    const d = r.dress({ kind: 'rock' })
-    check(d.geometry === rec.geometry && d.material === rec.material, 'dress: the boulder at LOD0 on the stone material')
-    threw = false
-    try { r.dress({ kind: 'pebble' }) } catch { threw = true }
-    check(threw, 'dress throws on another kind')
-    for (let i = 0; i < 4; i++) r.update(0, 61.6, 0)
-    check(bed.placed === placedWere - 1 && bed.stats.used === bed.placed + bed.stats.fading, 'a few frames on, the tile is walked without harm and the pool holds what stands', `${bed.stats.used} used, ${bed.placed} placed, ${bed.stats.fading} fading`)
-    // The walk surface has lost it: the column over its spot no longer reaches its top.
-    const again = grow()
-    const bedAgain = again.beds.find((b) => b.cfg.name === bed.cfg.name)
-    let back = false
-    for (const t of bedAgain.tiles.values()) for (let j = 0; j < t.n; j++) if (Math.hypot(bedAgain.instX[t.ids[j]] - x, bedAgain.instZ[t.ids[j]] - z) < 0.05) back = true
-    check(!back && bedAgain.placed === placedWere - 1, 'grown again the bed lays no stone there and the count is one short', `${bedAgain.placed} of ${placedWere}`)
-    taken.clear()
-    const whole = grow()
-    const bedWhole = whole.beds.find((b) => b.cfg.name === bed.cfg.name)
-    back = false
-    for (const t of bedWhole.tiles.values()) for (let j = 0; j < t.n; j++) if (Math.hypot(bedWhole.instX[t.ids[j]] - x, bedWhole.instZ[t.ids[j]] - z) < 0.05) back = true
-    check(back && bedWhole.placed === placedWere, 'and with the registry cleared the stone is back')
-    // A peer's take: evicted by spot from a LIFT_BEDS bed, hidden or shown; a boulder's spot, a foreign key, an empty spot and a spot once emptied are false.
-    const hv = heavy[0]
-    const bedHeavy = whole.beds.find((b) => b.cfg.name === hv.bed.cfg.name)
-    const hx = hv.bed.instX[hv.id], hz = hv.bed.instZ[hv.id]
-    let heavyThere = false
-    for (const t of bedHeavy.tiles.values()) for (let j = 0; j < t.n; j++) if (Math.hypot(bedHeavy.instX[t.ids[j]] - hx, bedHeavy.instZ[t.ids[j]] - hz) < 0.05) heavyThere = true
-    check(heavyThere && whole.evict('rock', hx, hz) === false && bedHeavy.placed === hv.bed.placed, 'evict leaves a boulder standing: no peer could have lifted it', hv.bed.cfg.name)
-    check(whole.evict('pebble', x, z) === false && whole.evict('rock', x + 5, z + 5) === false && bedWhole.placed === placedWere, 'and is false for a foreign key or an empty spot')
-    check(whole.evict('rock', x + 0.03, z - 0.03) === true && bedWhole.placed === placedWere - 1 && taken.has('rock', x, z), 'evict pulls the stone a peer lifted and records its spot')
-    check(whole.evict('rock', x, z) === false, 'and is false for the spot once emptied')
-    r.dispose(); again.dispose(); whole.dispose()
   }
 
   // --- from the air: the lift thins only what the rim hides, and walks fewer rocks for mesh tiers ---

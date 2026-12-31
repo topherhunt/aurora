@@ -20,7 +20,7 @@ import { DROPS, GROUND, PLANK, PLANK_NODE, SCAFFOLD, SIDES, edgeOf, fewestDrops,
 import { NET, netPanels, netRopes, scaffoldLadders } from '../src/v2/render/scaffold-parts.js'
 import { WalkSurface, netLanding } from '../src/v2/walk.js'
 import { LOCOMOTION, Player } from '../src/player.js'
-import { Climb } from '../src/v2/climb.js'
+import { CLIMB, Climb } from '../src/v2/climb.js'
 import { SEED, WORLD_HALF } from '../src/v2/config.js'
 
 const EVERY = Number(process.argv[2] ?? 1)
@@ -314,7 +314,7 @@ console.log('\nthe climber on the towers')
     return fell
   }
   const m = labyrinths.mazeOf(sites[0])
-  let ups = 0, downs = 0, holds = 0, drops = 0, pulls = 0, backs = 0
+  let ups = 0, downs = 0, holds = 0, drops = 0, pulls = 0, backs = 0, lands = 0, early = 0
   for (const t of m.towers) {
     const deck = field.heightAt(t.x, t.z) + TOWER.deck
     const fx = t.x + t.ux * TOWER.foot, fz = t.z + t.uz * TOWER.foot
@@ -346,6 +346,16 @@ console.log('\nthe climber on the towers')
     player.teleportTo(bx, bz, field.heightAt(bx, bz))
     if (climb.take('right', hand.set(t.x + t.ux * TOWER.ladderOut, rig.position.y + 1.2, t.z + t.uz * TOWER.ladderOut), [{ x: bx, y: rig.position.y + 1.2, z: bz }]) && !player.held) backs++
     climb.pull('right', false, hand)
+    // Climbing, her waist still under the deck and then over it: whether a spot on the deck is a walk from where a teleport starts.
+    player.teleportTo(fx, fz)
+    hand.set(t.x + t.ux * TOWER.ladderOut, rig.position.y + 1.2, t.z + t.uz * TOWER.ladderOut)
+    climb.take('right', hand, [{ x: fx, y: hand.y, z: fz }])
+    player.hold(deck - CLIMB.waist - 0.05)
+    if (climb.deck() !== null) early++
+    player.hold(deck - CLIMB.waist + 0.05)
+    const from = climb.deck(), on = { x: t.x - t.ux * 0.3, z: t.z - t.uz * 0.3 }
+    if (from !== null && player.pathFrom(from.x, from.z, on.x, on.z, from.y, deck) && !player.pathFrom(fx, fz, on.x, on.z, rig.position.y, deck)) lands++
+    climb.pull('right', false, hand)
   }
   const n = m.towers.length
   const across = { x: 0, z: 0 }, [wx, wz] = m.lines[0].xz, wy = field.heightAt(wx, wz) + POST_HEIGHT
@@ -355,6 +365,7 @@ console.log('\nthe climber on the towers')
   check(ups === n, 'every tower: walked up its ladder onto its deck, unhurt', `${ups}/${n}`)
   check(downs === n, 'and walked off its deck down the ladder to its foot, unhurt', `${downs}/${n}`)
   check(pulls === n, 'a gripped rung drawn down 0.8 m lifts her 0.8 m, held when the hand lets go', `${pulls}/${n}`)
+  check(lands === n && early === 0, 'up a ladder to her waist through its deck she can teleport onto it, and no sooner', `${lands}/${n}, ${early} sooner`)
   check(backs === n, "from behind a tower's ladder a hand touches its rungs and takes none", `${backs}/${n}`)
   check(holds === n && drops === n, 'held 4 m up, she stays; walking back off the ladder is a fall from there', `${holds}/${n} held, ${drops}/${n} fell`)
 }

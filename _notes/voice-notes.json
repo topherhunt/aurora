@@ -1,0 +1,202 @@
+{
+  "2026-12-17T15-17-52-992Z": {
+    "status": "done",
+    "outcome": "Grass rim no longer pushes out and springs back (5283ba6)."
+  },
+  "2026-12-17T15-24-30-954Z": {
+    "status": "done",
+    "outcome": "A dismounts a strider with something in hand (5283ba6)."
+  },
+  "2026-12-17T15-52-19-237Z": {
+    "status": "done",
+    "outcome": "Answered: a firestone is its own gem, not a ruby."
+  },
+  "2026-12-17T15-58-33-490Z": {
+    "status": "done",
+    "outcome": "No rung can be taken from behind a ladder (5283ba6)."
+  },
+  "2026-12-17T16-01-19-919Z": {
+    "status": "done",
+    "outcome": "Net ropes are two-triangle strips that turn to face her (5283ba6)."
+  },
+  "2026-12-17T16-03-49-892Z": {
+    "status": "done",
+    "outcome": "Any flame lights a stick, and standing in one burns (5283ba6)."
+  },
+  "2026-12-17T16-04-26-202Z": {
+    "status": "done",
+    "outcome": "No teleport hops a pit in the scaffold tower (5283ba6)."
+  },
+  "2026-12-17T16-05-41-354Z": {
+    "status": "done",
+    "outcome": "The tower top fits her capsule, and check-labyrinths walks every tower (5283ba6)."
+  },
+  "2026-12-17T16-07-14-276Z": {
+    "status": "done",
+    "outcome": "Posts no longer drop her through the floor; walking follows the hand (5283ba6)."
+  },
+  "2026-12-17T16-13-35-647Z": {
+    "status": "open",
+    "outcome": "Town campfire runs near 50 fps at night: needs a headset trace taken there."
+  },
+  "2026-12-22T11-13-36-653Z": {
+    "status": "done",
+    "outcome": "Ragged and Scots pines planted half and half, limbs face her, crowns fade only once inside (e4933b9, 7a69146)."
+  },
+  "2026-12-22T11-15-03-898Z": {
+    "status": "done",
+    "outcome": "Lake and sea lapping grows duller with distance (e4933b9)."
+  },
+  "2026-12-22T11-19-01-152Z": {
+    "status": "done",
+    "outcome": "Gate guards stand either side of the ramp foot (e4933b9)."
+  },
+  "2026-12-22T11-19-32-023Z": {
+    "status": "done",
+    "outcome": "Only strangers are greeted as strangers (e4933b9)."
+  },
+  "2026-12-22T11-20-26-017Z": {
+    "status": "done",
+    "outcome": "Neighbours avoid lines she has heard (7a69146)."
+  },
+  "2026-12-22T11-22-37-259Z": {
+    "status": "done",
+    "outcome": "Nothing is said in only one way, carrot answers included (7a69146)."
+  },
+  "2026-12-22T11-23-09-051Z": {
+    "status": "done",
+    "outcome": "Carrots and mushrooms stack to five (e4933b9)."
+  },
+  "2026-12-22T11-23-42-980Z": {
+    "status": "done",
+    "outcome": "Mushrooms stand on the ground as drawn (e4933b9)."
+  },
+  "2026-12-25T14-59-24-353Z": {
+    "status": "open",
+    "outcome": "Arrows stick in the deer mesh itself: done. Left: big frog hops blink, to reproduce."
+  },
+  "2026-12-25T15-00-52-995Z": {
+    "status": "done",
+    "outcome": "Boats moor nearer the shore, and swimming or teleporting into one boards it."
+  },
+  "2026-12-25T15-03-30-332Z": {
+    "status": "done",
+    "outcome": "A burned player flashes red and thuds for everyone."
+  },
+  "2026-12-25T15-04-04-147Z": {
+    "status": "open",
+    "outcome": "Boats 30% slower: done. Left: two riders vanish from each other in a boat, to reproduce."
+  },
+  "2026-12-25T15-05-20-593Z": {
+    "status": "open",
+    "outcome": "A townsperson vanished on the path at night: to reproduce."
+  },
+  "2026-12-25T15-17-28-126Z": {
+    "status": "open",
+    "outcome": "Some villager skins have a blurred second face: to find which."
+  },
+  "2026-12-25T15-20-27-218Z": {
+    "status": "done",
+    "outcome": "Rocks can no longer be picked up; old saves lose theirs."
+  },
+  "2026-12-25T15-33-55-757Z": {
+    "status": "done",
+    "outcome": "Fish stack to five by species."
+  },
+  "2026-12-25T15-35-28-695Z": {
+    "status": "done",
+    "outcome": "The quiver hangs from the body as drawn, not the player position."
+  },
+  "2026-12-25T15-37-45-506Z": {
+    "status": "open",
+    "outcome": "Fewer slopes between 30 and 40 degrees: a terrain pass to decide together."
+  },
+  "2026-12-25T15-45-45-532Z": {
+    "status": "open",
+    "outcome": "Ladder part: see the next note. Left: a labyrinth giant hit her through a wall, to reproduce."
+  },
+  "2026-12-25T15-46-12-189Z": {
+    "status": "done",
+    "outcome": "From waist height on a tower ladder she can teleport onto the deck above."
+  },
+  "2026-12-25T15-47-00-713Z": {
+    "status": "done",
+    "outcome": "Arrows fly through the tower nets."
+  },
+  "2026-12-25T16-32-26-752Z": {
+    "status": "done",
+    "outcome": "Bone drakes keep out of castle and labyrinth walls."
+  },
+  "2026-12-25T16-44-19-946Z": {
+    "status": "done",
+    "outcome": "Answered: about half of all nests hold an egg."
+  },
+  "2026-12-25T16-45-34-852Z": {
+    "status": "open",
+    "outcome": "Far coast flicker: cause and options worked out, waiting for a choice."
+  },
+  "2026-12-25T16-56-05-102Z": {
+    "status": "done",
+    "outcome": "Wisps no longer lead to castles."
+  },
+  "2026-12-25T16-56-31-655Z": {
+    "status": "done",
+    "outcome": "Yetis were too rare, not broken: now five times as many."
+  },
+  "2026-12-25T16-59-41-948Z": {
+    "status": "done",
+    "outcome": "\"Something else\" works."
+  },
+  "2026-12-25T17-00-21-228Z": {
+    "status": "open",
+    "outcome": "Harder climbs to the peaks, striders included: to brainstorm."
+  },
+  "2026-12-25T17-00-50-448Z": {
+    "status": "done",
+    "outcome": "Arrows stick in the courtyard target."
+  },
+  "2026-12-25T17-02-31-886Z": {
+    "status": "open",
+    "outcome": "Castle props, inside and out, to be generated and vetted together: a bigger project."
+  },
+  "2026-12-25T17-06-16-717Z": {
+    "status": "done",
+    "outcome": "Each rune entered pops."
+  },
+  "2026-12-25T17-07-15-253Z": {
+    "status": "done",
+    "outcome": "Fall through the stairwell floor: caused by the snap turn, fixed."
+  },
+  "2026-12-25T17-10-55-583Z": {
+    "status": "done",
+    "outcome": "The teleport snaps to castle doors, the front door included."
+  },
+  "2026-12-25T17-13-38-141Z": {
+    "status": "done",
+    "outcome": "A snap turn spins her in place."
+  },
+  "2026-12-25T17-13-48-914Z": {
+    "status": "done",
+    "outcome": "Just a thank you."
+  },
+  "2026-12-25T17-14-42-947Z": {
+    "status": "done",
+    "outcome": "What she gained since her save lies where she died."
+  },
+  "2026-12-25T17-17-08-256Z": {
+    "status": "open",
+    "outcome": "Dragon sieges on castles, with a borrowed bow: to design."
+  },
+  "2026-12-25T17-17-43-046Z": {
+    "status": "open",
+    "outcome": "Knighthood and guards who fight beside her: part of the siege design."
+  },
+  "2026-12-25T17-17-53-025Z": {
+    "status": "open",
+    "outcome": "Castle folk remember what she did: part of the siege design."
+  },
+  "2026-12-25T17-25-18-719Z": {
+    "status": "open",
+    "outcome": "A vortex or a dragon over a castle shows its state from afar: part of the siege design."
+  }
+}

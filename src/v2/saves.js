@@ -4,6 +4,7 @@ import { PACK_SLOTS, roomFor, stow } from './backpack.js'
 import { newMemory } from './dialogue/talk.js'
 import { ITEMS, itemSlot, stackOf } from './items.js'
 import { LANTERN, UNCUT } from './render/pumpkins.js'
+import { skinId, skinOf, speciesOf } from './render/skins.js'
 import { CHEST_SLOTS, stowInChest } from './ui/chest-panel.js'
 import { MAX_HP } from './vitals.js'
 import { parseWreathId } from './wreaths-door.js'
@@ -32,7 +33,7 @@ export function migrateSave(doc, spawn) {
       hp: MAX_HP, loot: [], lasting: [], lanterns: {},
     }
   }
-  return rehived(shelled(counted(wreathed(taled(talked(pursed(resettled(doc, spawn))))))))
+  return skinned(rehived(shelled(counted(wreathed(taled(talked(unrocked(pursed(resettled(doc, spawn))))))))))
 }
 
 /** `doc` without what is numbered by an older layout of the towns: hung wreaths, wax in house hearths, and all between her and the townsfolk. One made in a town house wakes at `spawn`. */
@@ -46,10 +47,30 @@ function resettled(doc, spawn) {
   return doc.house?.town === undefined ? out : { ...out, house: null, x: spawn.x, y: spawn.y, z: spawn.z, rigYaw: spawn.yaw, camYaw: 0, camPitch: 0 }
 }
 
+/** `doc` with the id of its skin on every pet: an older one said only whether it was `plain` or wore what its key draws, and one from before skins said nothing and was plain. */
+function skinned(doc) {
+  if (doc.pets === undefined) return doc
+  const pet = (p) => {
+    if (p.skin !== undefined) return p
+    const { plain = true, ...rest } = p, species = speciesOf(p.key)
+    return { ...rest, skin: skinId(species, plain ? 0 : skinOf(species, p.key)) }
+  }
+  return { ...doc, pets: Object.fromEntries(Object.entries(doc.pets).map(([room, list]) => [room, list.map(pet)])) }
+}
+
+/** `doc` with no rocks in it: an older one could hold the loose stones she once picked up. */
+function unrocked(doc) {
+  const slot = (s) => (s?.kind === 'rock' ? null : s)
+  return {
+    ...doc, backpack: doc.backpack.map(slot), chest: doc.chest.map(slot),
+    ...(doc.held !== undefined && { held: Object.fromEntries(Object.entries(doc.held).filter(([, s]) => s.kind !== 'rock')) }),
+  }
+}
+
 /** `doc` with every hive back in its tree. */
 const rehived = (doc) => ({ ...doc, lasting: doc.lasting.filter(([id]) => !id.startsWith('h:')) })
 
-/** `doc` with a count of one on every carrot and mushroom from before they stacked. */
+/** `doc` with a count of one on every carrot, mushroom and fish from before they stacked. */
 function counted(doc) {
   const slot = (s) => (s === null || stackOf(s.kind) === 1 || s.count !== undefined ? s : { ...s, count: 1 })
   return {

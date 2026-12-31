@@ -84,7 +84,7 @@ export function onPlank(sc, ground, x, y, z) {
 }
 
 /** Stone spans of the scaffold on (x, z), each handed to `put(bottom, top, sheer)`; `g` is the ground there and `postR` the posts' collision radius. The posts and net walls are sheer, the floors and plank are not, and a ladder's hatch is no floor. */
-export function scaffoldSpans(sc, ground, x, z, g, postR, put) {
+export function scaffoldSpans(sc, ground, x, z, g, postR, put, nets = true) {
   frameOf(sc, x, z, _f)
   const a = _f[0], b = _f[1], half = (N * B) / 2
   const plank = levelY(sc, ground, PLANK)
@@ -94,7 +94,7 @@ export function scaffoldSpans(sc, ground, x, z, g, postR, put) {
   const inside = Math.abs(a) <= half && Math.abs(b) <= half
   const p = Math.round(a / B + N / 2), q = Math.round(b / B + N / 2)
   const onI = Math.abs(a - (p - N / 2) * B) < WALL_R, onJ = Math.abs(b - (q - N / 2) * B) < WALL_R
-  for (let l = 1; l <= SCAFFOLD.floors; l++) {
+  if (nets) for (let l = 1; l <= SCAFFOLD.floors; l++) {
     const y = levelY(sc, ground, l)
     if (inside && sc.floor[l][i * N + j] && !inHatch(sc, l, i, j, a, b)) put(y - NET_THICK, y, false)
     if ((onI && sc.walls[l][p * N + j]) || (onJ && sc.walls[l][(N + 1) * N + q * N + i])) put(y - 0.02, y + SCAFFOLD.wall, true)

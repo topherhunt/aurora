@@ -6,7 +6,7 @@
 // snow line, a tarn in a basin, a crag too steep to stand on, two tree trunks,
 // and a long slope falling out of the snow at the near edge. Everything below
 // is a way a snowman can go wrong without anything throwing: a scatter that is
-// not one per 40,000 square metres of ground above the snow line, that puts one
+// not one per 8,000 square metres of ground above the snow line, that puts one
 // below it, or that is not the same twice; one standing in the tarn, up the
 // crag or inside a trunk; one under 2 m or over 6 m; one found doing anything
 // but cowering, or that cowers on with her in its face; one that notices her

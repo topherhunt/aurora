@@ -66,6 +66,30 @@ console.log('\nthe slope')
   run(q, 3)
   check(q.rig.position.x > 6 && q.rig.position.z === 0, `landing on one of ${L.slideDeg + 2}, she slides straight down it`, `${(q.rig.position.x - 5).toFixed(2)} m along`)
 }
+
+console.log('\na snap turn')
+{
+  // Her head 0.4 m off the rig in the play space, so a turn about it swings her feet.
+  const turned = (field, x, headX, rocks, turns = 3) => {
+    const p = stand(field, x, { rocks })
+    p.camera.position.x = headX
+    p.rig.updateMatrixWorld(true)
+    const head = p.headPosition().clone()
+    let low = Infinity
+    for (let i = 0; i < turns; i++) {
+      p.update(1 / 72, { ...STILL, turn: 1 }); p.rig.updateMatrixWorld(true); low = Math.min(low, p.standY)
+      p.update(1 / 72, STILL); p.rig.updateMatrixWorld(true); low = Math.min(low, p.standY)
+    }
+    return { p, low, moved: Math.hypot(p.headPosition().x - head.x, p.headPosition().z - head.z) }
+  }
+  const flat = turned({ heightAt: () => TOP }, 0, 0.4)
+  check(flat.moved < 1e-6 && Math.hypot(flat.p.originPosition().x, flat.p.originPosition().z) > 0.1, 'on open ground turns her about her head, which stays where it is', `${flat.moved.toFixed(4)} m`)
+  // A stairwell's edge past x = 0.1, three metres down; her head leans out over it.
+  const well = turned({ heightAt: (x) => (x > 0.1 ? TOP - 3 : TOP) }, 0, 0.4)
+  check(well.low === TOP && well.p.originPosition().x <= 0.1, 'never swings her feet over the edge of a stairwell', `lowest footing ${well.low}`)
+  const wall = turned({ heightAt: () => TOP }, 0, 0.4, stone([[0.1, 0.3, TOP, TOP + 3]]))
+  check(wall.p.originPosition().x <= 0.1 && wall.low === TOP, 'nor through a wall she leans at', `feet at x ${wall.p.originPosition().x.toFixed(2)}`)
+}
 const pace = (deg) => L.slideSpeed * (1 + (deg - L.slideDeg) / L.slideStepDeg)
 check(L.slideDeg === 30 && pace(30) === 1 && pace(60) === 4, 'she slides from 30 degrees at 1 m/s, and at 4 m/s down 60')
 for (const deg of [35, 60, 75]) for (const hz of [36, 72]) {

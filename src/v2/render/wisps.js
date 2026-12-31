@@ -1,4 +1,4 @@
-// Will-o'-wisps: after dark, outdoors, a few lights that wait ahead of her on the way to the nearest hideout whose skeleton is not
+// Will-o'-wisps: after dark, outdoors, a few lights that wait ahead of her on the way to the nearest cave hideout whose skeleton is not
 // hers yet, and drift on each time she catches up (design/45-bone-friends.md §Wisps).
 // The vertex shader places them: the CPU writes the travel segment and the ground under it only when the waypoint changes, and the
 // clock uniforms every frame. Orbit and bob run on a clock wrapped at PERIOD_S, so their rates are whole cycles per PERIOD_S.
@@ -21,6 +21,9 @@ export const WISP = {
   fadeS: 1.5,
   sizeM: 0.45,
 }
+
+/** Where the wisps may lead, `{ key, x, z }` each: the cave `hideouts` whose key (`keyOf`) is not `tamed`. Never a castle, whose skeletons her light finds. */
+export const wispPlaces = (hideouts, keyOf, tamed) => hideouts.filter((h) => h !== null && h.kind === 'cave' && !tamed(keyOf(h))).map((h) => ({ key: keyOf(h), x: h.x, z: h.z }))
 
 export const PERIOD_S = 1024
 const TAU = Math.PI * 2

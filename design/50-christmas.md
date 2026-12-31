@@ -27,6 +27,7 @@ A thing in motion is the same entry written again, at most 5 times a second, by 
 | `t` felled tree | `t:<treeKey>` | `[state, by, x, y, z, qx, qy, qz, qw, variant, scale, stretch, shrink, sleighId, yaw]`, state `fall`, `lie`, `load`, `rise` or `stand`. Its being there is what removes the wild tree and leaves a stump; its stamp is the fall's, the loading's and the rising's clock. |
 | `g` grip | `g:<playerId>` | `[treeKey, part]`, stale after 3 s and left out of saves |
 | `f` plain animals | `f:<slot>.<species letters>` | the keys of animals a session named plain (`coats.js`), left out of saves |
+| `p` pet's coat | `p:<animal key>` | `[skin id]`, written when it is tamed and when a save with it loads, and over any `f` (`coats.js`). Left out of saves, where each of her pets has its own `skin` |
 | `o` ornament | `o:<treeKey>.<n>` | `[kind, x, y, z, lit]` in the tree's own unscaled frame |
 | `s` sleigh | `s:<id>` | `[by, x, y, z, yaw, pitch, roll, pulledBy]`, pulledBy `''`, `p:<playerId>` or `d:<deerKey>`; the 4 newest stamps exist |
 | `h` beehive | `h:<treeKey>` | `[state, onHer, by]`, state `knocked`, `gone` or `empty`; the stamp is the swarm's clock. Left out of saves, so every hive hangs again once its room has emptied |
@@ -60,7 +61,7 @@ Pure logic is three-free and has its own `scripts/check-*.mjs`. Only the integra
 
 ## Skins (`render/skins.js`, `coats.js`)
 
-Deer: red-nose (one in ten), pinto, palomino, dapple. Fox: white, silver, calico, piebald. Hare: brown, black, calico, piebald. The plain coat keeps its 512 px map; the others are 256 px layers of one array texture per species (`public/creatures/skins/<glb>.webp`), about 341 KB a layer on the GPU with mipmaps, painted by code from each texel's place on the body (`tools/creatures/skins/`). An animal's coat is a draw from its key, but the first 10 of each species to wake in a play session (page load, loaded game or new game) wear the plain one, and the room shares which, so everyone sees one coat. A pet keeps the coat it was tamed in.
+Deer: red-nose (one in ten), pinto, palomino, dapple. Fox: white, silver, calico, piebald. Hare: brown, black, calico, piebald. The plain coat keeps its 512 px map; the others are 256 px layers of one array texture per species (`public/creatures/skins/<glb>.webp`), about 341 KB a layer on the GPU with mipmaps, painted by code from each texel's place on the body (`tools/creatures/skins/`). An animal's coat is a draw from its key, but the first 10 of each species to wake in a play session (page load, loaded game or new game) wear the plain one, and the room shares which, so everyone sees one coat. A pet keeps the coat it was tamed in: its save has the skin's id (`red-nose`, `plain`), so the table may be reordered or its shares changed, but a skin never renamed.
 
 The red nose glows after dark: the layer's alpha is how much of a texel is self-lit (1 none, 0.5 all), so it costs no texture, read or draw, only one multiply-add a pixel. Its strength is `SKIN_GLOW.night` times the towns' window dial, full in caves.
 

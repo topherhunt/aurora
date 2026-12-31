@@ -5,6 +5,7 @@ import { loadBipedGlb } from './snowmen.js'
 import { VrBody } from './avatar-rig.js'
 import { TRADES, wearOf } from '../layers/trades.js'
 import { loadWear, meshUrl } from './people.js'
+import { SINGE, redAt, reddened } from '../singe.js'
 
 // What a player can wear: a grown trade, the skin it wears on one of the two people meshes (people.js), at its stature.
 export const WEARABLE = TRADES.bodies.filter((t) => TRADES.roles[t] !== 'child')
@@ -215,7 +216,7 @@ export class PeerAvatars {
 
   /** An undressed peer: no body yet. `drawn` is the pose it was last given, `shown` whether it was last in drawing range, `at` when it was last posed, `wants` and `scale` the avatar and the size it was last asked to wear. */
   makePeer(id) {
-    return { id, puppet: null, body: null, drawn: null, heightM: 0, shown: false, wants: undefined, scale: 1, at: performance.now() }
+    return { id, puppet: null, body: null, drawn: null, heightM: 0, shown: false, wants: undefined, scale: 1, at: performance.now(), hurtAt: -Infinity, red: false }
   }
 
   get(id) {
@@ -296,6 +297,22 @@ export class PeerAvatars {
       return
     }
     peer.body.drive(pose, hands, dt, state.foot, !!state.aboard)
+    this._redden(peer, now / 1000)
+  }
+
+  /** The peer `id` was hurt just now: its body pulses red (singe.js redAt). */
+  hurt(id) {
+    const peer = this.peers.get(id)
+    if (peer) peer.hurtAt = performance.now() / 1000
+  }
+
+  /** While it pulses a body draws through its own dissolve pair, since the settled material is every body's of its trade. */
+  _redden(peer, now) {
+    const red = now - peer.hurtAt < SINGE.pulse, { puppet } = peer, { mats } = puppet
+    if (!red && !peer.red) return
+    peer.red = red
+    for (const m of [mats.in, mats.out]) reddened(m.color.copy(mats.plain.color), redAt(peer.hurtAt, now))
+    if (puppet.fade >= 1 && puppet.to >= 0 && !puppet.tinted) puppet.meshes[puppet.to].material = red ? mats.in : mats.plain
   }
 
   /**
@@ -315,6 +332,14 @@ export class PeerAvatars {
   poseOf(id) {
     const peer = this.peers.get(id)
     return peer === undefined ? null : peer.drawn
+  }
+
+  /** Moves `eye`, a peer's as told, to over the hips drawn, which on a trip are still on their way to it; answers the bearing the body faces, or null when none stands. */
+  standOf(id, eye) {
+    const body = this.peers.get(id)?.body
+    if (!body?.placed) return null
+    eye.add(body.behind)
+    return body.yaw
   }
 
   /**

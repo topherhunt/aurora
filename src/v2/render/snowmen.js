@@ -1,5 +1,5 @@
 // ---------------------------------------------------------------------------
-// THE ABOMINABLE SNOWMEN: one per 40,000 square metres of ground above the snow
+// THE ABOMINABLE SNOWMEN: one per 8,000 square metres of ground above the snow
 // line, wood or open, two to six metres tall, and not one of them moves until
 // a player does.
 //
@@ -88,9 +88,9 @@ import { FELL, SINGE, SWORD, recut, redAt, reddened, touches } from '../singe.js
 
 export const TILE = 32
 export const RADIUS = 96
-// Snowmen per square metre of ground above the snow line: one per 40,000.
-export const DENSITY = 1 / 40000
-// Under one is expected in RADIUS; every one of them is in sight, so there is a puppet a slot.
+// Snowmen per square metre of ground above the snow line: one per 8,000.
+export const DENSITY = 1 / 8000
+// Three or four at most are expected in RADIUS; every one of them is in sight, so there is a puppet a slot.
 export const MAX = 16
 export const PUPPETS = 16
 

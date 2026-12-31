@@ -50,6 +50,7 @@ import { Marionettes, marionetteId, parse } from '../src/v2/render/marionettes.j
 import { SHIELD, SINGE, SWORD, shielded } from '../src/v2/singe.js'
 import { Her, KEEP_UP } from '../src/v2/keep-up.js'
 import { FIRST } from '../src/v2/coats.js'
+import { SKINS } from '../src/v2/render/skins.js'
 import { planCave } from '../src/v2/caves/build.js'
 import { CaveWalk } from '../src/v2/caves/walk.js'
 import { hash32 } from '../src/sim/score.js'
@@ -946,6 +947,7 @@ const differ = (p, q) => {
     check(said.length === 1 && said[0].sound === sp.call.sound && said[0].rate >= sp.call.rate[0] && said[0].rate <= sp.call.rate[1] && Math.abs(said[0].x - c.sx) < 1, `${key}: with a contented ${sp.call.sound} from where it stands`, JSON.stringify(said))
     run(2 / 60, [])
     check(k.pending().some((a) => a[7] === 'tame' && a[8] === null), `${key}: and the room hears it tame at once`)
+    check(k.coats.pets.get(c.key) === k.coats.of(key, c.key) && k.coats.store.get(`p:${c.key.replaceAll(':', '.').replace(',', '_')}`)?.data[0] === k.coats.idOf(c.key), `${key}: tamed, its coat is told to the room by its skin's id`)
     const ate = timeOf(k)
     for (let f = 0; f < 20 * 60 && c.act === 'eat'; f++) run(1 / 60, [], seen)
     check(seen.has('eat/eat-loop') && seen.has('eat/eat-up') && c.act !== 'eat' && k.voices([]).length === 1, `${key}: it chews, lifts its head, and calls again`, `${[...seen].join(' ')} in ${(timeOf(k) - ate).toFixed(1)} s`)
@@ -1810,7 +1812,7 @@ const differ = (p, q) => {
   const ow = a.byKey.get(key)
   check(ow?.live?.mode === 'tame' && ow.live.by === null && !a.lost.has(key), 'she comes out by it and it is hers again', `${ow?.live?.mode}`)
   const pets = a.pets()
-  check(pets.length === 1 && pets[0].key === key && pets[0].meals === 2, 'a save keeps her pet and its meals', JSON.stringify(pets.map((p) => p.key)))
+  check(pets.length === 1 && pets[0].key === key && pets[0].meals === 2 && pets[0].skin === a.coats.idOf(key), 'a save keeps her pet, its meals and its skin', JSON.stringify(pets.map((p) => p.key)))
 
   // The save loaded elsewhere: it waits at the saved spot, and a load that does not name a pet sends a pet of hers wild.
   const b = make(7, { walk: plain, water: noWater })
@@ -2558,12 +2560,14 @@ console.log('the first coats of a play session')
   check(awake.length > 0 && ['hare', 'fox', 'stag'].every((sp) => plain(sp) === Math.min(FIRST, awake.filter((c) => c.sp.key === sp).length)), 'the first ten of each species to wake are named plain', ['hare', 'fox', 'stag'].map((sp) => `${sp} ${plain(sp)}/${awake.filter((c) => c.sp.key === sp).length}`).join(', '))
   const pet = { key: awake[0].key, x: awake[0].x, y: awake[0].y, z: awake[0].z, heading: 0, meals: 0 }
   const other = make(3)
-  other.restorePets([{ ...pet, plain: true }], 0)
-  check(other.coats.isPlain(pet.key) && other.pets()[0].plain === true, 'a pet saved plain comes back plain, and says so in the next save')
-  const drawn = make(3)
-  drawn.restorePets([{ ...pet, plain: false }], 0)
+  other.restorePets([{ ...pet, skin: 'plain' }], 0)
+  check(other.coats.of(awake[0].sp.key, pet.key) === 0 && other.pets()[0].skin === 'plain', 'a pet saved plain comes back plain, and says so in the next save')
+  const drawn = make(3), skin = SKINS[awake[0].sp.key][2].name
   step(drawn, pet.x, pet.y + 1.6, pet.z, 1 / 60)
-  check(!drawn.coats.isPlain(pet.key) && drawn.byKey.has(pet.key), 'one saved in the coat it drew keeps it, though it wakes among the first ten')
+  check(drawn.coats.isPlain(pet.key), 'an animal met wild is one of the first ten')
+  drawn.restorePets([{ ...pet, skin }], 0)
+  step(drawn, pet.x, pet.y + 1.6, pet.z, 1 / 60)
+  check(drawn.byKey.has(pet.key) && drawn.coats.of(awake[0].sp.key, pet.key) === 3 && drawn.pets()[0].skin === skin, 'and loaded as a pet it wears the skin it was saved in, and says so in the next save')
   k.dispose(); other.dispose(); drawn.dispose()
 }
 

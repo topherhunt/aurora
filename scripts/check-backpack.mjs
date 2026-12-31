@@ -5,6 +5,7 @@
 import { Faces, PACK, PACK_SLOTS, countIn, fits, roomFor, sortPack, stow, takeOut } from '../src/v2/backpack.js'
 import { ITEMS, itemSlot, stackOf } from '../src/v2/items.js'
 import { GEMS, ORES } from '../src/v2/talk/trade.js'
+import { gained, spoilId } from '../src/v2/spoils.js'
 
 let failures = 0
 const check = (ok, what, detail = '') => {
@@ -66,6 +67,10 @@ check(ORES.every((k) => stackOf(k) === 1) && ['sword', 'shield', 'pickaxe', 'egg
   stow(c, cap('porcini')); stow(c, cap('chanterelle')); stow(c, cap('porcini', 0.3))
   check(list() === 'carrot:5 carrot:1 porcini:2 chanterelle:1' && c[2].size === 0.2, 'mushrooms stack by species, taking the look of the first', list())
   check(roomFor(c, cap('porcini')) === 3 && roomFor(c, cap('parasol')) === 0 && !stow(c, cap('parasol')), 'and a third species has no room on the others\' stacks')
+  const fish = (name) => ({ kind: 'fish', name, size: 0.3, count: 1 }), f = empty(3)
+  for (let i = 0; i < 6; i++) stow(f, fish('perch'))
+  stow(f, fish('trout'))
+  check(f.map((s) => `${s.name}:${s.count}`).join(' ') === 'perch:5 perch:1 trout:1', 'fish stack to five by species', f.map((s) => `${s?.name}:${s?.count}`).join(' '))
   const faces = new Faces()
   check(faces.of(c[0]) === faces.of(c[1]) && faces.of(c[2]) !== faces.of(c[3]) && faces.of(c[2]).name === 'porcini' && faces.of(null) === null, 'one photograph serves every stack of a sort')
   const lit = (glow) => ({ kind: 'cavecap', name: 'porcini', species: 0, glow, size: 0.3, count: 1 }), d = empty(3)
@@ -74,6 +79,17 @@ check(ORES.every((k) => stackOf(k) === 1) && ['sword', 'shield', 'pickaxe', 'egg
   let threw = false
   try { stow(empty(), { kind: 'mushroom', count: 1 }) } catch { threw = true }
   check(threw, 'a mushroom of no species throws')
+}
+
+{
+  const none = new Set(), text = (slots) => slots.map((s) => `${s.kind}:${s.count ?? 1}`).join(' ')
+  const doc = { backpack: [itemSlot('coin', 10), null], chest: [itemSlot('ruby', 2)], held: { right: itemSlot('sword') }, lanterns: { overworld: [['00000000-a', itemSlot('ruby', 3), [0, 0, 0, 0, 0, 0, 1]]] } }
+  const carried = [itemSlot('coin', 25), itemSlot('ruby', 9), itemSlot('sword'), null, { kind: 'mushroom', name: 'porcini', size: 0.2, count: 3 }]
+  check(text(gained(carried, doc, none)) === 'coin:15 ruby:4', 'dying leaves what the save does not give back, counting its pack, chest, hands and the spoils since picked up', text(gained(carried, doc, none)))
+  check(text(gained(carried, doc, new Set(['00000000-a']))) === 'coin:15 ruby:7', 'and spoils still lying are not taken for ones she picked up', text(gained(carried, doc, new Set(['00000000-a']))))
+  check(text(gained(carried, null, none)) === 'coin:25 ruby:9 sword:1', 'with no save it leaves every valuable, and no food', text(gained(carried, null, none)))
+  check(gained([itemSlot('coin', 4)], doc, none).length === 0, 'and nothing when she has less than the save')
+  check(Array.from({ length: 200 }, spoilId).every((id) => /^[0-9a-f]{8}-[0-9a-z]{1,8}$/.test(id)), 'a spoil\'s id is one the relay takes')
 }
 
 console.log(failures ? `\n${failures} FAILED` : '\nall ok')

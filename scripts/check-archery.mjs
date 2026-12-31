@@ -5,6 +5,8 @@
 
 import * as THREE from 'three'
 import { ARROW_M, Archery, Bows, CAP, DAMAGE_FROM, Flights, FULL_DRAW_M, FULL_MPS, IN_HAND, KIND, LANDINGS, LOST_S, NOCKED, NONE, RECOIL_S, Surfaces, arrowMatrix, damageOf, drawOf, flightAt, landedMatrix, landingFromWire, landingOf, landingToWire, quiverMatrix, shotFromWire, shotToWire, speedOf, strikeBody } from '../src/v2/archery.js'
+import { readAccessor, readGlb } from '../tools/creatures/apply-rig-edit.mjs'
+import { mulberry32 } from '../src/sim/mathx.js'
 import { creatureFrame, enters, sink, strikeCreature, woundCreature } from '../src/v2/arrow-targets.js'
 import { ArcheryPools, arrowGeometry } from '../src/v2/render/archery-pools.js'
 
@@ -59,6 +61,8 @@ console.log('surfaces')
   check(surfaces.strike(V(9, 4, 0), V(12, 4, 0)) === null, 'an arrow over the wall flies on')
   check(wooden.strike(V(9, 1, 0), V(12, 1, 0))?.kind === 'wood', 'a wooden layer is wood')
   check(surfaces.strike(V(19, 1, 0), V(21, 1, 0))?.kind === 'wood', 'a trunk is wood')
+  const netted = new Surfaces({ ...world, stone: [{ ...layer, shotColumnAt: () => 0 }] })
+  check(netted.strike(V(9, 1, 0), V(12, 1, 0)) === null, 'what a layer leaves out of its shot column is flown through')
   const ground = surfaces.strike(V(0, 1, 0), V(1, -1, 0))
   check(ground?.kind === 'ground' && ground.ny > 0.99, 'the ground is ground')
   const water = surfaces.strike(V(40, 1, 0), V(41, -1, 0))
@@ -136,6 +140,41 @@ console.log('creatures')
   const drake = { puppet: { group: { matrix: new THREE.Matrix4().makeTranslation(5, 0, 0) } }, rise: 1, k: 1 }
   const off = strikeCreature(V(0, 0.5, 0), V(9, 0.5, 0), 1, { boneDrakes: { drakes: new Map([[1, drake]]), rests: {}, asset: { height: 1 } } })
   check(off.stone !== undefined && off.stone.nx < -0.99 && off.target === undefined, 'bones and stone throw it back')
+}
+
+console.log('four-legged bodies')
+{
+  // The shipped meshes, their corners as drawn: an arrow is in one of them where its skin is.
+  for (const [file, extras] of [['moor-stag', 'quadruped'], ['red-fox', 'quadruped'], ['rumpus', 'rumpus']]) {
+    const { json, bin } = readGlb(new URL(`../public/creatures/${file}.glb`, import.meta.url))
+    const prim = json.meshes[0].primitives[0], frame = json.scenes[0].extras[extras].frame
+    const geo = new THREE.BufferGeometry()
+    geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(readAccessor(json, bin, prim.attributes.POSITION)), 3))
+    geo.setIndex(Array.from(readAccessor(json, bin, prim.indices)))
+    const k = 2, c = { key: 'a', act: 'stand', k, sp: { asset: { tiers: [geo], frame } }, puppet: null, x: 4, y: 1, z: 7, heading: 0.8 }
+    const layers = { wildlife: { bodies: () => [c], byKey: new Map([['a', c]]), corpses: [] } }
+    const world = new THREE.Matrix4().compose(V(c.x, c.y, c.z), new THREE.Quaternion().setFromAxisAngle(V(0, 1, 0), c.heading), V(k, k, k))
+    const drawn = geo.clone().applyMatrix4(new THREE.Matrix4().makeRotationY(frame.yaw).setPosition(...frame.t)).applyMatrix4(world)
+    drawn.computeBoundingBox()
+    const mesh = new THREE.Mesh(drawn, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }))
+    const box = drawn.boundingBox, mid = box.getCenter(V(0, 0, 0)), ray = new THREE.Raycaster(), at = new THREE.Matrix4()
+    let on = 0, hits = 0, missed = 0, air = 0, adrift = 0
+    const random = mulberry32(5)
+    for (let i = 0; i < 300; i++) {
+      const turn = random() * 2 * Math.PI, to = V(box.min.x + random() * (box.max.x - box.min.x), box.min.y + random() * (box.max.y - box.min.y), box.min.z + random() * (box.max.z - box.min.z))
+      const d = V(Math.cos(turn), -0.1, Math.sin(turn)).normalize(), a = to.clone().addScaledVector(d, -5), b = to.clone().addScaledVector(d, 5)
+      ray.set(a, d); ray.far = 10
+      const seen = ray.intersectObject(mesh), hit = strikeCreature(a, b, 1, layers)
+      if (seen.length > 0) { on++; if (hit === null) missed++ }
+      if (hit === null) continue
+      hits++
+      if (seen.length === 0) air++
+      creatureFrame(hit.target, layers, at)
+      const tip = hit.at.clone().applyMatrix4(at).sub(a).dot(d)
+      if (seen.length > 0 && !(tip > seen[0].distance - 0.05 && tip < seen[seen.length - 1].distance + 0.05)) adrift++
+    }
+    check(on > 60 && missed / on < 0.02 && air / hits < 0.02 && adrift === 0, `${file}: an arrow sticks where its body is drawn, and flies by where it is not`, `${on} aimed at it, ${missed} missed; ${hits} struck, ${air} in air just off it, ${adrift} adrift`)
+  }
 }
 
 console.log('flights')

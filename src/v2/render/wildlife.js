@@ -1105,12 +1105,12 @@ export class Wildlife {
     return true
   }
 
-  /** Her pets, following her or lost and waiting, `{ key, x, y, z, heading, meals, plain }` each: what a save or a room change keeps of them. */
+  /** Her pets, following her or lost and waiting, `{ key, x, y, z, heading, meals, skin }` each, `skin` its coat's id: what a save or a room change keeps of them. */
   pets() {
     const out = []
     const meals = (key) => (this.meals.has(key) ? this.meals.get(key) : 0)
-    for (const c of this.byKey.values()) if (this._hers(c)) out.push({ key: c.key, x: c.sx, y: c.y, z: c.sz, heading: c.sh, meals: meals(c.key), plain: this.coats.isPlain(c.key) })
-    for (const [key, { x, y, z, heading, mine }] of this.lost) if (mine) out.push({ key, x, y, z, heading, meals: meals(key), plain: this.coats.isPlain(key) })
+    for (const c of this.byKey.values()) if (this._hers(c)) out.push({ key: c.key, x: c.sx, y: c.y, z: c.sz, heading: c.sh, meals: meals(c.key), skin: this.coats.idOf(c.key) })
+    for (const [key, { x, y, z, heading, mine }] of this.lost) if (mine) out.push({ key, x, y, z, heading, meals: meals(key), skin: this.coats.idOf(key) })
     return out
   }
 
@@ -1120,7 +1120,7 @@ export class Wildlife {
     for (const [key, at] of [...this.lost]) if (at.mine) this._unwait(key)
     for (const p of pets) {
       if (p.meals > 0) this.meals.set(p.key, p.meals)
-      if (p.plain) this.coats.keep(p.key)
+      this.coats.keep(p.key, p.skin)
       this._wait(p.key, { x: p.x, y: p.y, z: p.z, heading: p.heading, mine: true })
     }
     this.recount = true
@@ -1847,7 +1847,10 @@ export class Wildlife {
           if (c.spawn.post === null) c.live.mode = 'tame'
           c.live.by = null
           c.lure = null
-          if (c.spawn.post === null) this._fed(c)
+          if (c.spawn.post === null) {
+            this._fed(c)
+            this.coats.keep(c.key, this.coats.idOf(c.key))
+          }
           // The room hears it tame on this tick, not a second on.
           c.live.sendTick = tickOf(now)
           this._say(c)

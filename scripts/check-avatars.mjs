@@ -33,6 +33,8 @@ import {
 } from '../src/v2/render/avatar-rig.js'
 import { WALK } from '../src/v2/walk.js'
 import { HAND_GLB, HAND_GRIP, HAND_PITCH_DEG, HAND_QUAT, HAND_SCALE_M, PEER_DRAW_M, PeerAvatars, WEARABLE, handGeometry, ownHand, peerShown } from '../src/v2/render/avatar.js'
+import { PeerBurns } from '../src/v2/peer-burns.js'
+import { SINGE } from '../src/v2/singe.js'
 import { LOD_HYSTERESIS, cullRange } from '../src/v2/render/critters.js'
 
 let failures = 0
@@ -259,6 +261,26 @@ const stature = TRADES.heightM.fisherman
   body.placed = was
 }
 
+// --- a peer burned: its body pulses red and comes back as it was, touching no other body's material ---
+{
+  const mat = () => ({ color: new THREE.Color(0.9, 0.8, 0.7) }), plain = mat(), mats = { plain, in: mat(), out: mat() }
+  const peer = { hurtAt: -Infinity, red: false, puppet: { mats, fade: 1, to: 0, tinted: false, meshes: [{ material: plain }] } }
+  const world = { peers: new Map([['p', peer]]) }, heard = [], burns = new PeerBurns((id) => { heard.push(id); PeerAvatars.prototype.hurt.call(world, id) })
+  const sent = (burns.burned('0a1b2c3d', 50, { x: 1, y: 2, z: 3 }), burns.pending([]))
+  check(sent.length === 1 && burns.pending([]).length === 0 && sent[0][0] === 'hu:0a1b2c3d', 'a burn owes the room one anchor, once')
+  const told = [...sent[0]]
+  told[8] = 'p'
+  burns.apply(told, 60)
+  check(heard.length === 0, 'one older than its flash is not shown to a newcomer')
+  burns.apply(told, 50.2)
+  const redden = PeerAvatars.prototype._redden, mesh = peer.puppet.meshes[0], at = peer.hurtAt
+  redden.call({}, peer, at + SINGE.pulse / SINGE.beats / 2)
+  check(heard.join() === 'p' && mesh.material === mats.in && mats.in.color.r > 1.4 && mats.in.color.g < 0.2, 'the peer burned goes red at the top of a beat')
+  check(plain.color.r === 0.9, 'and the material every body of its trade shares does not')
+  redden.call({}, peer, at + SINGE.pulse + 0.01)
+  check(mesh.material === plain && mats.in.color.equals(plain.color) && mats.out.color.equals(plain.color), 'and it is itself again after the pulse')
+}
+
 // --- the head: the feet follow it at once, the neck stretches only up and down, a teleport walks the body ---
 {
   const b = makeBody(fisher, stature)
@@ -346,6 +368,10 @@ const stature = TRADES.heightM.fisherman
   check(body.gliding && puppet.current === puppet.actions.get('run'), `a head 6 m off -- more than the ${WALK_MAX_RATE} walks the second would hold -- sets the body running`, `the walk turns over at ${(body.walkSpeed * WALK_MAX_RATE * MAX_TRAVEL_S).toFixed(2)} m`)
   const pace = Math.max(body.runSpeed, 6 / MAX_TRAVEL_S)
   check(Math.abs(body.pace - pace) < 1e-9 && Math.abs(puppet.actions.get('run').timeScale - pace / body.runSpeed) < 1e-9, `the pace is the run's or the ${MAX_TRAVEL_S} s deadline's, whichever is faster, and the feet keep it: the clip at pace over its own`, `${pace.toFixed(2)} m/s, run ${body.runSpeed.toFixed(2)}, clip at ${puppet.actions.get('run').timeScale.toFixed(2)}x`)
+  const hips = new THREE.Vector3()
+  const yawTold = PeerAvatars.prototype.standOf.call({ peers: new Map([['p', { body }]]) }, 'p', hips.copy(there.head))
+  const off0 = Math.hypot(hips.x - body.x, hips.z - body.z)
+  check(off0 < 0.3 && there.head.distanceTo(hips) > 4 && yawTold === body.yaw, 'what it wears at the hip goes with it, not ahead to its head', `${off0.toFixed(2)} m from the body`)
   run(b, pose, [true, true], 0.8)
   const travel = Math.atan2(3.6, 4.8)
   check(body.hold === 0 && body.arms.every((a) => a.w === 0), `more than ${IK_OFF_M} m from its head it has let go of the head and both grips`)
@@ -353,6 +379,7 @@ const stature = TRADES.heightM.fisherman
   run(b, pose, [true, true], 0.5)
   check(!body.gliding && puppet.current === puppet.actions.get('idle') && Math.hypot(body.x - 4.8, body.z + 3.6) <= GLIDE_STOP_M, `arrived and idle within ${MAX_TRAVEL_S} s`, `at (${body.x.toFixed(3)}, ${body.z.toFixed(3)})`)
   run(b, pose, [true, true], 3)
+  check(body.behind.length() === 0, 'and once there the hip is under the head')
   check(body.hold === 1 && !body.turning && Math.abs(body.yaw) < YAW_SETTLE, 'then takes the head and grips back up and turns back to the gaze', `yaw ${body.yaw.toFixed(3)}`)
   const off = body.arms.map((arm, i) => b.at(arm.W.bone.name).distanceTo(there.wrists[i]))
   check(off.every((d) => d < 1e-2), 'the hands back on their grips', off.map((d) => `${(d * 1000).toFixed(1)} mm`).join(' '))

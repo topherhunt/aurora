@@ -11,12 +11,18 @@
 // itself runs in tmp/glow-parity-drive.mjs.
 
 import * as THREE from 'three'
-import { PERIOD_S, WISP, Wisps, wispPose } from '../src/v2/render/wisps.js'
+import { PERIOD_S, WISP, Wisps, wispPlaces, wispPose } from '../src/v2/render/wisps.js'
 
 let failures = 0
 const check = (ok, label, detail = '') => {
   if (!ok) failures++
   console.log(`${ok ? '  ok  ' : ' FAIL '} ${label}${detail ? `   ${detail}` : ''}`)
+}
+
+{
+  const hideouts = [{ kind: 'cave', system: 3, x: 1, z: 2 }, null, { kind: 'castle', site: 0, x: 5, z: 6 }, { kind: 'cave', system: 4, x: 8, z: 9 }]
+  const led = wispPlaces(hideouts, (h) => `${h.kind}:${h.system ?? h.site}`, (key) => key === 'cave:4')
+  check(JSON.stringify(led) === JSON.stringify([{ key: 'cave:3', x: 1, z: 2 }]), 'they lead to a cave hideout whose bones are not yet friends, and never to a castle', JSON.stringify(led))
 }
 
 const wisps = new Wisps(new THREE.Scene())

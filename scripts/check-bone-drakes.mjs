@@ -217,6 +217,21 @@ check(stood <= 2 + 1e-6, 'never standing more than two seconds at a time', `${st
 check(rested === 0, 'and never lies down again')
 check(Math.abs(c.off) < LEG_S, 'each on its own clock')
 
+{
+  // A castle's ground beside its home, over half its ring: it walks its half of the ring and never sets foot on the castle's.
+  const keep = { x: home.x + 0.4 * c.ring + 30, z: home.z, r: 30 }
+  const cd = new BoneDrakes(new THREE.Scene(), { world: overworld(bones, field, DRY, WALK, () => [keep]), cards: new LitterCards(4096), loot: drakes.loot, asset: makeAsset() })
+  cd.update(DT, T0, WATCH, 1)
+  const k = cd.drakes.get(home.key)
+  let near = Infinity, bare = Infinity, walked = 0, x = k.x, z = k.z
+  run(cd, T0 + DT, 2000, WATCH, 1, DT, () => { near = Math.min(near, Math.hypot(k.x - keep.x, k.z - keep.z)); walked += Math.hypot(k.x - x, k.z - z); x = k.x; z = k.z })
+  const od = make(drakes.loot)
+  od.update(DT, T0, WATCH, 1)
+  const o = od.drakes.get(home.key)
+  run(od, T0 + DT, 2000, WATCH, 1, DT, () => { bare = Math.min(bare, Math.hypot(o.x - keep.x, o.z - keep.z)) })
+  check(near >= keep.r && walked > 10 * k.ring && bare < keep.r, "wandering beside a castle it stays off the castle's ground, where with none there it would walk on it", `${(near - keep.r).toFixed(1)} m off at the nearest, ${walked.toFixed(0)} m walked; ${(bare - keep.r).toFixed(1)} m with no castle`)
+}
+
 console.log('\nknocked down')
 {
   const tF = 3000.5, struck = drakes._poseAt(c, tF), was = { x: struck.x, z: struck.z, h: struck.heading }
@@ -420,6 +435,21 @@ console.log('\nlured, fed and following')
   const gap = Math.hypot(fore.x - me.x, fore.z - me.z), S = ld.world.pather.stats
   check(inside === 0 && wide > 7 && gap < LIVE.snoutM + 0.2, 'round a wall across her way by its path, and up to her', `${gap.toFixed(2)} m snout to her, ${wide.toFixed(1)} m out round the wall, ${inside} frames in it`)
   check(S.plans > 0 && S.ms / S.plans < 20, 'its plans are cheap', `${S.plans} plans, ${(S.ms / S.plans).toFixed(2)} ms and ${(S.frames / S.plans).toFixed(0)} frames each, ${(S.probes / S.plans).toFixed(0)} cells read`)
+  // Heading straight for her beside a wall, she steps to its far side: it doesn't cut through while it has yet to plan again.
+  const td = make(drakes.loot)
+  t += 1000
+  td.update(DT, t, WATCH, 1)
+  const tc = td.drakes.get(home.key)
+  Object.assign(wall, { x0: tc.x - 40, x1: tc.x + 40, z0: tc.z + 3, z1: tc.z + 3.8 })
+  const you = { x: tc.x + 16, y: H + 1.6, z: tc.z + 0.5 }, lure = { kind: 'ruby', x: you.x, y: H + 1.2, z: you.z, by: null }
+  let cut = 0
+  for (let i = 0; i < 40 / DT; i++) {
+    t += DT
+    if (i === Math.round(4 / DT)) { you.x = tc.x + 2; you.z = tc.z + 7; lure.x = you.x; lure.z = you.z }
+    td.update(DT, t, you, 1, { lures: [lure], feed: () => ({}) })
+    if (inWall(tc.x, tc.z) || inWall(tc.x, tc.z + r)) cut++
+  }
+  check(cut === 0 && tc.live !== null, 'she steps to the far side of a wall it is beside, and it does not follow her through it', `${cut} frames in it`)
   Object.assign(wall, { x0: 0, x1: 0, z0: 0, z1: 0 })
   WALK.obstacleAt = () => null
 }

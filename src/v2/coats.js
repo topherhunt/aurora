@@ -2,14 +2,17 @@
 //
 // An animal draws its coat from its key (render/skins.js), but the first FIRST of each species to wake in a play session wear the plain one. Every client tells
 // the room which those are, and an animal any of them has named is plain to all, so no two players see one animal in two coats. A play session starts at a
-// page load, a loaded game and a new one. A pet keeps the coat it was tamed in: its save says whether it was one of the plain (`keep`).
+// page load, a loaded game and a new one. A pet keeps the coat it was tamed in, whoever names it (`keep`): its save has the skin's id.
 
-import { SKINS, skinOf } from './render/skins.js'
+import { SKINS, skinId, skinNamed, skinOf, speciesOf } from './render/skins.js'
 
 export const FIRST = 10
 // The named animals stand in the room's lasting store as `f:<slot>.<species letters>`, a list of keys (`st:4,-2:1`). A session takes the slot longest untouched, so the store never holds more than these.
 export const SLOTS = 32
 const letters = (key) => key.slice(0, key.indexOf(':'))
+// A pet's coat stands there as `p:<key>`, `[skin id]`, its key spelled in the letters an entry's id may hold.
+const petEntry = (key) => `p:${key.replace(':', '.').replace(',', '_').replace(':', '.')}`
+const petKey = (id) => id.slice(2).replace('.', ':').replace('_', ',').replace('.', ':')
 
 export class Coats {
   /** `store` a Lasting. */
@@ -26,6 +29,14 @@ export class Coats {
     this.plain = new Set()
     // Key -> the layer of an animal whose coat is told of, and so is not drawn for: a farm's fox.
     this.fixed = new Map()
+    // Key -> the coat of an animal someone has tamed, as skinOf numbers it.
+    this.pets = new Map()
+    store.on('p', (id, data) => {
+      const key = petKey(id)
+      if (data === null) this.pets.delete(key)
+      else this.pets.set(key, skinNamed(speciesOf(key), data[0]))
+      this.changed(key)
+    })
     store.on('f', (id, data) => {
       const was = this.plain
       if (data === null) this.named.delete(id)
@@ -49,13 +60,18 @@ export class Coats {
   /** An animal nobody has tamed woke near her. */
   woke(species, key) {
     const n = this.first.get(species) ?? 0
-    if (!(species in SKINS) || this.fixed.has(key) || n >= FIRST || this._mine(key).includes(key)) return
+    if (!(species in SKINS) || this.fixed.has(key) || this.pets.has(key) || n >= FIRST || this._mine(key).includes(key)) return
     this.first.set(species, n + 1)
     this._name(key)
   }
 
-  /** A pet back from a save, plain however its key draws. */
-  keep(key) { if (!this._mine(key).includes(key)) this._name(key) }
+  /** The pet keyed `key` wears the skin `id` on every client from now on. */
+  keep(key, id) {
+    if (this.pets.get(key) !== skinNamed(speciesOf(key), id)) this.store.set(petEntry(key), [id])
+  }
+
+  /** The id of the skin the animal keyed `key` wears. */
+  idOf(key) { return skinId(speciesOf(key), this.of(speciesOf(key), key)) }
 
   _mine(key) { return this.mine.get(letters(key)) ?? [] }
 
@@ -70,10 +86,11 @@ export class Coats {
     this.store.set(`f:${this.slot}.${letters(key)}`, keys)
   }
 
+  /** Whether a session has named it one of its first. */
   isPlain(key) { return this.plain.has(key) }
 
   /** The array layer + 1 of the coat the animal wears, 0 the plain one. */
-  of(species, key) { return this.fixed.get(key) ?? (this.plain.has(key) ? 0 : skinOf(species, key)) }
+  of(species, key) { return this.fixed.get(key) ?? this.pets.get(key) ?? (this.isPlain(key) ? 0 : skinOf(species, key)) }
 
   /** Whether the stag keyed `key` has the red nose. */
   redNosed(key) { return this.of('stag', key) === 1 }

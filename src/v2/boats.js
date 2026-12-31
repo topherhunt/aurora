@@ -99,7 +99,7 @@ const DRIFT_STEP_S = 1
 // dies once it is let go, the hardest swing in radians a second and how fast
 // the swing follows the tiller.
 const ACCEL = 1
-export const V_MAX = 9.6
+export const V_MAX = 6.7
 const TAU_DRAG = 4
 const W_MAX = 0.6
 const TAU_YAW = 1
@@ -122,6 +122,9 @@ const SNAP_M = 5
 const NET_LAG_S = 0.05
 // A rider's feet are aboard within this of the sole.
 const ABOARD_BAND_M = 0.8
+// A swimmer this near a hull's side, her feet no further under its sole, is put up into it; once she has left it, not again until she is clear of it.
+const BOARD_REACH_M = 0.6
+const BOARD_UNDER_M = 2.2
 
 // The rocking, in metres and radians, two rates each.
 const HEAVE_M = 0.015
@@ -204,6 +207,8 @@ export class Boats {
     this.headU = 0
     this.headV = 0
     this.rideYaw = 0
+    // The boat she left and has not swum clear of.
+    this.leftBoat = null
     // What of hers holds the tiller of the boat she rides: 'left', 'right', 'desk' or null.
     this.helm = null
     // The boat she is authority of, or null: the one she rides, or the one
@@ -278,6 +283,15 @@ export class Boats {
     for (const b of this.live) {
       if (this._inHull(b, origin.x, origin.z, this.hull.pad) && Math.abs(origin.y - this._soleAt(b)) <= ABOARD_BAND_M) { ride = b; break }
     }
+    if (ride === null) {
+      if (this.ride !== null) this.leftBoat = this.ride
+      ride = this._pullAboard(origin)
+      if (ride !== null) {
+        this.player.originPosition(origin)
+        this.player.headPosition(head)
+      }
+    }
+    if (ride !== null) this.leftBoat = null
     if (ride !== this.ride) this.helm = null
     this.ride = ride
     if (!ride) {
@@ -333,6 +347,28 @@ export class Boats {
 
   letGo() {
     this.helm = null
+  }
+
+  /** The live boat a swimmer at `origin` is beside or under, she now standing on its boards, or null. */
+  _pullAboard(origin) {
+    let clear = true
+    for (const b of this.live) {
+      if (!this._toLocal(b, origin.x, origin.z)) continue
+      const { cx, cz, pad } = this.hull, x = this._localX, z = this._localZ, k = b.length / this.long
+      let t = 1
+      while (!inLoop(pad, cx + (x - cx) * t, cz + (z - cz) * t)) t -= 0.05
+      if (Math.hypot(x - cx, z - cz) * (1 - t) * k > BOARD_REACH_M) continue
+      if (b === this.leftBoat) { clear = false; continue }
+      if (!this.player.swimming || b.ry - origin.y > BOARD_UNDER_M) continue
+      // Well inside the gunwale, where the boards are.
+      const u = (cx + (x - cx) * t * 0.7) * k, v = (cz + (z - cz) * t * 0.7) * k, c = Math.cos(b.ryaw), s = Math.sin(b.ryaw)
+      const wx = b.rx + u * c + v * s, wz = b.rz - u * s + v * c
+      this._toLocal(b, wx, wz)
+      this.player.teleportTo(wx, wz, this._soleAt(b))
+      return b
+    }
+    if (clear) this.leftBoat = null
+    return null
   }
 
   /** After settle, the headset hand that has the tiller at `p`: the handle turned to it. */

@@ -8,7 +8,7 @@ import { hash32, keyHash } from '../../sim/score.js'
 export const SKIN_PX = 256
 export const SKIN_SALT = 0x5c1a
 
-// p: the share of animals wearing it; tint: how much of the species' per-animal tint it keeps (1 all, 0 none).
+// name: the skin's id, saved with a pet, so never rename one. p: the share of animals wearing it; tint: how much of the species' per-animal tint it keeps (1 all, 0 none).
 export const SKINS = {
   stag: [
     { name: 'red-nose', p: 0.1, tint: 0.5 },
@@ -44,6 +44,26 @@ export function skinOf(species, key) {
   let at = 0
   for (let i = 0; i < table.length; i++) { at += table[i].p; if (u < at) return i + 1 }
   return 0
+}
+
+const SPECIES_OF = { st: 'stag', fx: 'fox', hr: 'hare' }
+
+/** The species of the animal keyed `key`. */
+export function speciesOf(key) {
+  const species = SPECIES_OF[key.slice(0, key.indexOf(':'))]
+  if (species === undefined) throw new Error(`skins: no species for ${key}`)
+  return species
+}
+
+/** The id of `species`' coat `skin` (skinOf's number). */
+export const skinId = (species, skin) => (skin === 0 ? 'plain' : SKINS[species][skin - 1].name)
+
+/** The coat of `species` whose id is `id`, as skinOf numbers it. */
+export function skinNamed(species, id) {
+  if (id === 'plain') return 0
+  const i = SKINS[species].findIndex((s) => s.name === id)
+  if (i < 0) throw new Error(`skins: no ${species} skin ${id}`)
+  return i + 1
 }
 
 /** `skin`'s hold on a per-animal tint: 1 for the plain coat. */

@@ -17,6 +17,8 @@ import { LitterCards } from '../src/v2/render/litter-cards.js'
 import { DRAFT, LENGTH, PAD_SHARE, Rowboats, inLoop, loopArea, rowboatsBankFrom, sliceLoops, soleAt } from '../src/v2/render/rowboats.js'
 import { Boats, MAX_LIVE, TILLER_DOWN, TILLER_UP, TILLER_YAW, V_MAX } from '../src/v2/boats.js'
 import { WaterSurfaces } from '../src/v2/render/water-surfaces.js'
+import { Player, LOCOMOTION } from '../src/player.js'
+import { WalkSurface } from '../src/v2/walk.js'
 import { Layers } from '../src/v2/layers/layers.js'
 import { lapAt } from '../src/water.js'
 import { GEN_PROPS_DIR, readShippedAsset } from './lib/gen-prop-node.mjs'
@@ -203,6 +205,49 @@ const firstBoat = (r) => {
   check(clear, 'at every stop the rudder stays clear of the hull')
 }
 
+// --- out of the water -------------------------------------------------------
+{
+  console.log('\na swimmer beside or under a boat is put up into it')
+  const world = coast(LEVEL, 4)
+  const r = new Rowboats(new THREE.Scene(), world.field, world.water, { seed: 11, radius: 1200, bank: shippedBank(), cards: new LitterCards(4096) })
+  r.place(0, 0)
+  const rig = new THREE.Group(), camera = new THREE.PerspectiveCamera()
+  camera.position.y = LOCOMOTION.eyeHeight
+  rig.add(camera)
+  let boats = null
+  const walk = new WalkSurface(world.field, { columnAt: (...a) => (boats ? boats.columnAt(...a) : 0), blockTopAt: (x, z) => (boats ? boats.blockTopAt(x, z) : -Infinity), deckAt: (x, z) => boats !== null && boats.deckAt(x, z) }, { trunkAt: () => null })
+  walk.setWater(() => LEVEL, () => 0)
+  const player = new Player(rig, camera, walk)
+  boats = new Boats(new THREE.Scene(), r, world.water, player, fakeNet('a'))
+  const b = firstBoat(r), reach = r.bank.bounds.width * (b.length / r.long) / 2
+  const STILL = { move: 0, strafe: 0, lift: 0, turn: 0, unstick: false, instant: false }
+  const out = Math.cos(b.yaw) < 0 ? -1 : 1
+  let now = 0
+  // Her eye `side` metres abeam of the middle, toward open water, and `eye` over the lake, as a swim teleport or a stroke leaves her, then a frame.
+  const swimTo = (side, eye) => {
+    player.swimTo(b.x + side * out * Math.cos(b.yaw), LEVEL + eye, b.z - side * out * Math.sin(b.yaw))
+    const swam = player.swimming
+    for (let i = 0; i < 30; i++) { now += 1000 / 72; boats.update(1 / 72, now); player.update(1 / 72, STILL); boats.settle(); rig.updateMatrixWorld(true) }
+    return swam
+  }
+  const far = swimTo(reach + 3, 0.1)
+  check(far && !boats.aboard && player.swimming, 'one three metres off its side swims on')
+  for (const [side, eye, what] of [[reach + 0.3, 0.1, 'beside it'], [0, -0.5, 'under it']]) {
+    swimTo(reach + 3, 0.1)
+    const swam = swimTo(side, eye)
+    check(swam && boats.aboard && boats.ride === b && !player.swimming && rig.position.y > LEVEL - 0.5, `one ${what} is aboard, standing on its boards`, `feet ${(rig.position.y - LEVEL).toFixed(2)} m over the lake`)
+  }
+  swimTo(reach + 0.3, 0.1)
+  check(!boats.aboard && player.swimming, 'having left it she is not pulled straight back in')
+  swimTo(reach + 3, 0.1)
+  swimTo(reach + 0.3, 0.1)
+  check(boats.aboard, 'but swimming clear of it and back puts her aboard again')
+  swimTo(reach + 3, 0.1)
+  const deep = swimTo(0, -4)
+  check(deep && !boats.aboard && player.swimming, 'and a diver well under the keel is left to swim')
+  r.dispose()
+}
+
 // --- the drive --------------------------------------------------------------
 {
   console.log('\nthe tiller drives and steers, and let go the boat glides to a stop')
@@ -269,7 +314,7 @@ const firstBoat = (r) => {
   const fz = Math.cos(yaw0) * hull.bow
   const along = (b.x - x0) * fx + (b.z - z0) * fz
   const across = Math.abs(-(b.x - x0) * fz + (b.z - z0) * fx)
-  check(V_MAX === 9.6 && b.v > 9 && b.v <= V_MAX, 'to 9.6 m/s in ten seconds', `${b.v.toFixed(2)} m/s`)
+  check(V_MAX === 6.7 && b.v > 6.4 && b.v <= V_MAX, 'to 6.7 m/s in ten seconds', `${b.v.toFixed(2)} m/s`)
   check(along > 40 && across < 0.5 && Math.abs(b.yaw - yaw0) < 0.01, 'straight ahead with the handle amidships', `${along.toFixed(1)} m ahead, ${across.toFixed(2)} across`)
   const feet = player.rig.position
   const c = Math.cos(b.ryaw)

@@ -48,21 +48,21 @@ export class RunePanel {
     this.picks = []
   }
 
-  /** A raycast `hit` pressed on the panel: null when it misses, else { ward, code } once a third rune is picked (the panel shuts),
-   * or { ward, code: null } for any other press. */
+  /** A raycast `hit` pressed on the panel: null when it misses, else { ward, picked, code }: `picked` whether it took a new
+   * rune, `code` the three once the third is picked (the panel shuts), null before. */
   press(hit) {
     if (!this.open || !hit || hit.object !== this.mesh) return null
     const P = RUNE_PANEL, h = P.slotsH + 2 * P.cell, y = (1 - hit.uv.y) * h
-    if (y < P.slotsH) return { ward: this.ward, code: null }
+    if (y < P.slotsH) return { ward: this.ward, picked: false, code: null }
     const k = Math.floor((y - P.slotsH) / P.cell) * P.cols + Math.min(P.cols - 1, Math.floor(hit.uv.x * P.cols))
-    const ward = this.ward
-    if (k === CLOSE) { this.hide(); return { ward, code: null } }
+    const ward = this.ward, picked = k < CLEAR && !this.picks.includes(k)
+    if (k === CLOSE) { this.hide(); return { ward, picked: false, code: null } }
     if (k === CLEAR) this.picks = []
-    else if (!this.picks.includes(k)) this.picks.push(k)
-    if (this.picks.length < 3) { this._draw(); return { ward, code: null } }
+    else if (picked) this.picks.push(k)
+    if (this.picks.length < 3) { this._draw(); return { ward, picked, code: null } }
     const code = this.picks
     this.hide()
-    return { ward, code }
+    return { ward, picked, code }
   }
 
   /** Each frame: stood between her `eye` and the gem, turned to her; shut once she walks `leave` m off. */

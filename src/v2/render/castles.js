@@ -5,7 +5,7 @@ import THREE from '../../three-instance.js'
 import { mulberry32 } from '../../sim/mathx.js'
 import { castleLayout, CASTLE, LADDER } from '../castles/layout.js'
 import { courtGeometry, exteriorGeometry, toGeometry } from '../castles/shell.js'
-import { exteriorSpans, interiorSpans, ladderFoot, ladderRung, stoneBetween, onFlight, spiralTreadAt, SPANS } from '../castles/solids.js'
+import { exteriorSpans, inBox, interiorSpans, ladderFoot, ladderRung, stoneBetween, onFlight, spiralTreadAt, SPANS } from '../castles/solids.js'
 import { castleExtents, toLocal } from '../layers/castles.js'
 import { Flames, TORCH, FLAME_ASPECT } from './fire.js'
 import { downsample, flipY, dilate, SUPERSAMPLE } from '../../props/impostor.js'
@@ -486,6 +486,12 @@ export class Castles {
     return writeSpans(n, h.c.site.y, out)
   }
 
+  /** Whether (x, y, z) is in a court's straw target, which an arrow sticks in. */
+  strawAt(x, y, z) {
+    const h = this._at(x, z)
+    return h !== null && h.c.solids.ex.boxes.some((b) => b.straw && y >= h.c.site.y + b.lo && y <= h.c.site.y + b.hi && inBox(b, h.lx, h.lz))
+  }
+
   /** A flight is 1.4 m wide, so the walk's slope samples either side of it would meet the court below: its treads read level. */
   deckAt(x, z) {
     const h = this._at(x, z)
@@ -793,6 +799,21 @@ export class Castles {
     const act = { kind: 'leave', site: s, at: [s.x + rx, s.y + l.roof[1], s.z + rz], face: turn(s, -l.hatch[0], -l.hatch[2]) }
     const [px, pz] = turn(s, l.x - l.ux * LADDER.rails, l.z - l.uz * LADDER.rails)
     return { x: s.x + fx, z: s.z + fz, ux, uz, px: s.x + px, pz: s.z + pz, bottom: oy + l.bottom, top: oy + l.top, act }
+  }
+
+  /**
+   * The doors of the castle she is in, or of the one round (x, z), that a teleport may land at, in the world: { x, y, z, nx, nz } on
+   * the leaves' face, their normal out of the castle, `w` and `h` the opening, `side` +1 where she comes at it along that normal,
+   * from outside, and -1 from inside. The same leaves portalAt fires at.
+   */
+  doorsFor(x, z) {
+    const c = this.inside ?? this._at(x, z)?.c
+    if (!c) return []
+    const s = c.site, inside = this.inside === c
+    return c.solids.portals.doors.map((d) => {
+      const p = inside ? d.int : d.ext, [wx, wz] = turn(s, p.x, p.z), [nx, nz] = turn(s, p.nx, p.nz)
+      return { x: s.x + wx, y: s.y + p.y + (inside ? CASTLE_RISE : 0), z: s.z + wz, nx, nz, w: 2 * d.hw, h: d.h, side: inside ? -1 : 1 }
+    })
   }
 
   /** After a portal set her down: the zone she now stands in is the one she is in, so it does not fire. */

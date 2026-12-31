@@ -72,7 +72,7 @@ The intended order of discovery falls out of who needs what tool:
 
 The backpack is one grid of 5 x 4 blue cells (`src/v2/backpack.js` PACK), and everything she carries takes a cell of it. Twenty cells is the cap on a haul, so a rich cave means choosing what to carry home, or coming back.
 
-- **What stacks** is each kind's `stack` in `items.js`: 100 coins to a cell; 20 of a gem, a bauble, a candle or a pine bough; 5 carrots, mushrooms or cave caps of one species (cave caps of one glow too), which then all look like the first; one of anything else (tools, eggs, every ore and metal). Past the cap another cell opens, and with no cell free the pack refuses more. A stack's cell shows the thing with its count under it.
+- **What stacks** is each kind's `stack` in `items.js`: 100 coins to a cell; 20 of a gem, a bauble, a candle or a pine bough; 5 carrots, or mushrooms, cave caps or fish of one species (cave caps of one glow too), which then all look like the first; one of anything else (tools, eggs, every ore and metal). Past the cap another cell opens, and with no cell free the pack refuses more. A stack's cell shows the thing with its count under it.
 - **Closing the menu sorts it** (`sortPack`): coins, gems, everything else from the smallest up by `size`, then ores, which go last though they are small. Part stacks of a kind and species join.
 
 **A fistful.** A press on a stack puts one of its kind in the hand, and held down it takes one more every 0.2 s (`ui/fistful.js` FIST), so the hand holds a fistful of N of one kind, N shown at its corner while the menu is open. With a fistful in hand, a press on any stack or free cell puts it back, and a hold on a stack of its own kind adds to it. A press on a thing that does not stack puts it back too, and takes that thing. What does not fit stays in the hand. Pointed at, a stack is named. Stowed over the shoulder, a fistful goes back whole. Handed to a peer, it goes whole (the hands already carry a `hold` that is given, hands.js THE ROOM SEES IT), which is how a room divides its takings.
@@ -85,6 +85,10 @@ What she takes must stay taken across reloads, or a roost could be farmed by wal
 - **The last 100 places**, evicted oldest-looted first. An evicted place regrows: that is the reason to travel instead of returning. Keying by thing would let one afternoon of prying bog iron push out every roost she had stripped.
 - **Saved** in the save beside `trust` and `chalk`.
 - **Shared by the room.** What one player takes is gone for the other, as `taken.js` and trust already behave: each entry goes out to the relay and a peer's entries come in through the same add. Two players reaching the same gem in the same instant need one winner; the relay's order decides it, so the ledger needs server support alongside trust's (`server/src/main.js` TRUST_BATCH).
+
+## What a death leaves
+
+A death puts back her last save, but the ledger keeps what she took since, so those places stay bare. What she had gained since the save (`gained` in `src/v2/spoils.js`: everything in `items.js` and eggs, from backpack, chest and hands) is therefore laid on the ground where she died, on the water if she died in it, or outside the door or mouth she went in by if she was in a house, castle or cave. Loading a save while alive does the same, and so does the new game offered on the death card; the menu's New game leaves nothing. The spoils lie as loose things the room can see and take, and the save keeps hers with the lanterns left about (`lanterns`), so they wait through a reload once she has saved again. Things she sold since the save come back with it while their price lies in the spoils.
 
 ## Open
 

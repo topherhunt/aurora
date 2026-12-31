@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import { PACK_SLOTS, countIn } from '../src/v2/backpack.js'
 import { ITEMS, itemSlot } from '../src/v2/items.js'
 import { LANTERN, UNCUT } from '../src/v2/render/pumpkins.js'
+import { skinOf } from '../src/v2/render/skins.js'
 import { SAVE_WORLD, migrateSave } from '../src/v2/saves.js'
 import { CHEST_SLOTS } from '../src/v2/ui/chest-panel.js'
 import { MAX_HP } from '../src/v2/vitals.js'
@@ -58,9 +59,9 @@ console.log('a save of the island')
 const here = { ...now, x: 10, z: 20, hp: 5, loot: [['r1', [0]]], room: 'leafkin' }
 check(same(migrateSave(structuredClone(here), null), { ...here }), 'comes back as it was')
 
-const foods = { ...here, backpack: here.backpack.with(5, { kind: 'carrot', name: 'carrot' }).with(6, { kind: 'mushroom', name: 'porcini' }), held: { right: { kind: 'mushroom', name: 'chanterelle' }, left: sword }, chest: here.chest.with(2, { kind: 'carrot', name: 'carrot' }) }
+const foods = { ...here, backpack: here.backpack.with(5, { kind: 'carrot', name: 'carrot' }).with(6, { kind: 'mushroom', name: 'porcini' }).with(7, { kind: 'fish', name: 'perch' }), held: { right: { kind: 'mushroom', name: 'chanterelle' }, left: sword }, chest: here.chest.with(2, { kind: 'carrot', name: 'carrot' }) }
 const larder = migrateSave(structuredClone(foods), null)
-check([larder.backpack[5], larder.backpack[6], larder.held.right, larder.chest[2]].every((s) => s.count === 1) && same(larder.held.left, sword) && same(migrateSave(structuredClone(larder), null), larder), 'carrots and mushrooms from before they stacked each count one')
+check([larder.backpack[5], larder.backpack[6], larder.backpack[7], larder.held.right, larder.chest[2]].every((s) => s.count === 1) && same(larder.held.left, sword) && same(migrateSave(structuredClone(larder), null), larder), 'carrots, mushrooms and fish from before they stacked each count one')
 
 const met = migrateSave({ ...structuredClone(here), talk: { topics: ['x'] } }, null).talk
 check(same(met, { topics: ['x'], day: 1, knows: ['striders', 'caves', 'yule'], people: {}, quests: [] }) && same(migrateSave({ ...structuredClone(here), talk: met }, null).talk, met), "and one that kept only leafkin's topics has met nobody")
@@ -80,7 +81,18 @@ const crabby = migrateSave(structuredClone({ ...here, backpack: here.backpack.wi
 check([crabby.backpack[5], crabby.held.left, crabby.chest[2]].every((s) => same(s.attrs, { aAnim: [0, 0, 0, 0], aGrey: [0] })) && same(crabby.backpack[6], newCrab), "her crabs' old hue turns become shell greys, and one with a grey keeps it")
 check(same(migrateSave(structuredClone(hung), null), hung), 'and migrated again nothing moves')
 
+const stone = { kind: 'rock', size: 0.3, scale: [1, 1, 1], attrs: {} }
+const stony = migrateSave(structuredClone({ ...here, backpack: here.backpack.with(5, stone), held: { right: sword, left: stone }, chest: here.chest.with(2, stone) }), null)
+check(stony.backpack[5] === null && stony.chest[2] === null && !('left' in stony.held) && same(stony.held.right, sword), 'rocks she carried in an older save are gone from her backpack, chest and hands, and her sword is not')
+
 const robbed = { ...here, lasting: [['h:a_b', 500, ['empty', 1, 'me']], ['k:a', 500, [1]], ['h:c_d', 500, ['gone', 0, 'me']]] }
 check(same(migrateSave(structuredClone(robbed), null).lasting, [['k:a', 500, [1]]]), 'a hive knocked down in an older save hangs again')
+
+const deer = Array.from({ length: 200 }, (_, i) => `st:${i},-3:0`), red = deer.find((k) => skinOf('stag', k) === 1), dull = deer.find((k) => skinOf('stag', k) === 0)
+const herd = { ...here, pets: { overworld: [{ key: red, meals: 2, plain: false }, { key: red, meals: 0, plain: true }, { key: dull, meals: 0, plain: false }], 'village:1': [{ key: red, meals: 0 }] } }
+const skinned = migrateSave(structuredClone(herd), null)
+check(same(skinned.pets.overworld, [{ key: red, meals: 2, skin: 'red-nose' }, { key: red, meals: 0, skin: 'plain' }, { key: dull, meals: 0, skin: 'plain' }]), 'a pet saved as plain or not gets the skin it wore by name')
+check(same(skinned.pets['village:1'], [{ key: red, meals: 0, skin: 'plain' }]), 'and one from before there were skins is plain')
+check(same(migrateSave(structuredClone(skinned), null), skinned), 'and migrated again nothing moves')
 
 if (failures) throw new Error(`check-saves: ${failures} failure${failures === 1 ? '' : 's'}`)

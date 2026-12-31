@@ -20,7 +20,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 // with its keel a draft under it, never on the ground, and it is kept where the
 // lake is at least a keel's clearance deep under both ends and the middle, so
 // a beach that shelves slowly pushes its boats out and a steep bank keeps them
-// close. Rivers seat none (WaterSurfaces.lakeLevelAt, lakeShoreDistAt): a
+// close; each is slid up the bank to the nearest spot to the line that floats it. Rivers seat none (WaterSurfaces.lakeLevelAt, lakeShoreDistAt): a
 // boat on a stream is a wreck, and the ocean is a lake, so the coast takes
 // boats like a tarn does -- but a boat sailed onto a river floats there too
 // (depthAt reads levelAt, lakes and rivers alike).
@@ -56,6 +56,9 @@ export const ROWBOAT_GLB = 'gen-props/rowboat-viking.glb'
 // floor thins the strip's shoreward edge on a shallow beach.
 export const ROWBOATS_PER_M = 1 / 300
 export const SHORE_M = 12
+// The nearest the line a boat's middle is slid, a beam and a little, in steps of SLIDE_M.
+export const SHORE_MIN_M = 1.5
+export const SLIDE_M = 0.25
 const TILE = 40
 const KEEP = (TILE * TILE * ROWBOATS_PER_M) / SHORE_M
 
@@ -670,7 +673,7 @@ export class Rowboats {
       const tintV = rand()
       if (keep < KEEP) {
         const y = this._floatAt(x, z, yaw, length)
-        if (y !== null) this._seat(tile, { origin: key, x, y, z, yaw, length, tintV, id: -1, live: false })
+        if (y !== null) this._seat(tile, { origin: key, ...this._slideIn(x, z, yaw, length), y, yaw, length, tintV, id: -1, live: false })
       }
     }
     const moored = this.moorings.get(key)
@@ -691,6 +694,22 @@ export class Rowboats {
     const draft = DRAFT * length
     if (this.depthAt(x, z, yaw, length / 2) < draft + KEEL_CLEAR) { this.rejected.shallow++; return null }
     return level - draft
+  }
+
+  /** Where a boat afloat at (x, z) lies nearest the shore: up the bank a step at a time while its keel stays clear and its middle SHORE_MIN_M off the line. */
+  _slideIn(x, z, yaw, length) {
+    const { field, water } = this, floor = DRAFT * length + KEEL_CLEAR
+    for (let i = 0; i < SHORE_M / SLIDE_M; i++) {
+      const gx = field.heightAt(x + 0.5, z) - field.heightAt(x - 0.5, z), gz = field.heightAt(x, z + 0.5) - field.heightAt(x, z - 0.5), g = Math.hypot(gx, gz)
+      if (g < 1e-4) break
+      const nx = x + (gx / g) * SLIDE_M, nz = z + (gz / g) * SLIDE_M
+      if (water.lakeLevelAt(nx, nz) === null || this.depthAt(nx, nz, yaw, length / 2) < floor) break
+      const { h, tan } = field.heightAndSlopeAt(nx, nz)
+      if (water.lakeShoreDistAt(nx, nz, SHORE_M, h, tan) > -SHORE_MIN_M) break
+      x = nx
+      z = nz
+    }
+    return { x, z }
   }
 
   /** Draw a boat record in the tile. */

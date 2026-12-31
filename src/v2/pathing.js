@@ -78,6 +78,29 @@ export class Pather {
     return out
   }
 
+  /**
+   * Whether route `r`'s creature, its feet at `from` { x, y, z }, may step to (x, z): the floor there, and half a cell inside its radius
+   * all round (what a plan may brush), is one it stands on. Where it already stands badly it may step anywhere no worse, to get out.
+   */
+  open(r, from, x, z) {
+    const bad = this._bad(r, x, from.y, z)
+    return bad === 0 || bad <= this._bad(r, from.x, from.y, from.z)
+  }
+
+  /** How many of the points under route `r`'s capsule at (x, z), its floor read from `y`, it may not stand on. */
+  _bad(r, x, y, z) {
+    const w = this.walk, g = r.gait, R = Math.max(0, g.radius - 0.5 * r.cell), hint = this.hinted ? w.hintY : 0
+    let bad = 0
+    for (let k = 0; k <= 8; k++) {
+      const d = k === 8 ? 0 : R, a = (k * Math.PI) / 4, px = x + Math.cos(a) * d, pz = z + Math.sin(a) * d
+      const h = w.heightAt(px, pz, y)
+      if (this.hinted) w.hintY = h
+      if (!(Math.abs(h - y) <= g.step + g.slope * (d + 0.1)) || w.obstacleAt(px, pz, this._o, r.skip) !== null) bad++
+    }
+    if (this.hinted) w.hintY = hint
+    return bad
+  }
+
   _start(r, from, tx, tz, near, now) {
     const c = r.cell
     r.planT = now

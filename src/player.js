@@ -231,6 +231,7 @@ export class Player {
 
     this._head = new THREE.Vector3()
     this._origin = new THREE.Vector3()
+    this._turned = new THREE.Vector3()
     this._quat = new THREE.Quaternion()
     this._fwd = new THREE.Vector3()
     this._right = new THREE.Vector3()
@@ -631,7 +632,7 @@ export class Player {
     const origin = this.originPosition()
     const strafe = input.strafe ?? 0
 
-    this._snapTurn(input.turn, head)
+    this._snapTurn(input.turn, head, origin)
 
     // Deadzone applies to magnitude, so pulling back works the same as forward.
     const fwdIn = Math.abs(input.move) > L.stickDeadzone ? THREE.MathUtils.clamp(input.move, -1, 1) : 0
@@ -973,20 +974,36 @@ export class Player {
     return this.th.ceilingAt(x, z, y) - LOCOMOTION.flyClearance * this.scale - headUp
   }
 
-  _snapTurn(stickX, head) {
+  _snapTurn(stickX, head, origin) {
     const L = LOCOMOTION
     const mag = Math.abs(stickX)
     if (this.snapArmed && mag > L.snapEnter) {
       const angle = (-Math.sign(stickX) * L.snapDeg * Math.PI) / 180
       this._q.setFromAxisAngle(UP, angle)
       // Rotate about her head, not the rig origin. Rotating about the rig would
-      // swing her sideways through the world, which reads as being shoved.
-      this.rig.position.sub(head).applyQuaternion(this._q).add(head)
+      // swing her sideways through the world, which reads as being shoved. But
+      // her feet swing round her head by as far as she stands off the rig, so
+      // where that takes them through a wall or off an edge she turns on them.
+      this._turned.copy(origin).sub(head).applyQuaternion(this._q).add(head)
+      const pivot = this._feetMayGo(origin, this._turned) ? head : origin
+      const { x, z } = pivot
+      const p = this.rig.position
+      this._turned.set(p.x - x, 0, p.z - z).applyQuaternion(this._q)
+      p.x = x + this._turned.x
+      p.z = z + this._turned.z
       this.rig.quaternion.premultiply(this._q)
       this.snapArmed = false
     } else if (mag < L.snapExit) {
       this.snapArmed = true
     }
+  }
+
+  /** Whether her feet, standing at `from`, may be put at `to` beside it: no wall between, and no drop there that would be a fall. */
+  _feetMayGo(from, to) {
+    if (this.flying || this.swimming || this.held || this.standY === null) return true
+    const ground = this._floorAt(to.x, to.z, this.standY)
+    if (ground === null || ground < this.standY - LOCOMOTION.fallStep * this.scale) return false
+    return this.pathClear(from.x, from.z, to.x, to.z, this.standY, ground)
   }
 
   // fwdIn/strafeIn are signed; demand is their magnitude. In XR strafeIn is

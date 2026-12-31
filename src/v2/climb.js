@@ -2,8 +2,8 @@
 import { TOWER } from './layers/labyrinths.js'
 import { SCAFFOLD } from './layers/scaffold.js'
 
-// Metres a second up or down on the keys; how near the ladder's foot she must stand and how square to it she must face (her gaze along it, as a cosine) to start; how near a rung a hand must be to touch it.
-export const CLIMB = { speed: 0.9, reach: 0.35, face: 0.5, grip: 0.15 }
+// Metres a second up or down on the keys; how near the ladder's foot she must stand and how square to it she must face (her gaze along it, as a cosine) to start; how near a rung a hand must be to touch it; how far under a deck her feet may be to teleport onto it, her waist level with it.
+export const CLIMB = { speed: 0.9, reach: 0.35, face: 0.5, grip: 0.15, waist: 0.9 }
 
 export class Climb {
   /** Each of `sources` answers ladderAt, rungAt and barred (render/palisades.js, render/castles.js); `onAct(act)` takes a top's portal. */
@@ -119,6 +119,13 @@ export class Climb {
     if (this._last !== hand) return
     this.ladder = g.ladder
     this._rise(g.y - at.y)
+  }
+
+  /** The deck she is climbing to, { x, y, z } where the ladder comes out on it, once she is up to her waist through it; else null. */
+  deck() {
+    const p = this.player, l = this.ladder
+    if (l === null || l.act || !p.held || p.rig.position.y < l.top - CLIMB.waist * p.scale) return null
+    return { x: l.exitX, y: l.top, z: l.exitZ }
   }
 
   _find(ask) {

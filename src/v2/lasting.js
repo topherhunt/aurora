@@ -85,9 +85,9 @@ export class Lasting {
     if (send(ids.map((id) => this.entries.get(id)))) for (const id of ids) this.unsent.delete(id)
   }
 
-  /** All but the grips ('g:'), the plain animals ('f:', coats.js) and the hives ('h:', bees.js), which end with the session. */
+  /** All but the grips ('g:'), the plain animals and the pets' coats ('f:', 'p:', coats.js; a save has her pets' own) and the hives ('h:', bees.js). */
   save() {
-    return [...this.entries.values()].filter(([id]) => !'gfh'.includes(id[0]))
+    return [...this.entries.values()].filter(([id]) => !'gfhp'.includes(id[0]))
   }
 
   /** Every entry forgotten and its listeners told, for another room or a new game. */

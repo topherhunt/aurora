@@ -94,7 +94,7 @@ import { TINT as CAVE_SPIDER_TINT, TAKEN as CAVE_SPIDER_TAKEN } from './render/c
 import { Wildlife, CAVE_LEAD } from './render/wildlife.js'
 import { Snowmen } from './render/snowmen.js'
 import { Skeletons, placeKey } from './render/skeletons.js'
-import { Wisps } from './render/wisps.js'
+import { Wisps, wispPlaces } from './render/wisps.js'
 import { CastleGhost, GHOST } from './render/ghost.js'
 import { CastleFolk, FOLK, maidSays } from './render/castle-folk.js'
 import { RunePanel } from './ui/rune-panel.js'
@@ -135,6 +135,8 @@ import { Christmas, PLANT_ROOM } from './christmas.js'
 import { parseTreeKey } from './felling.js'
 import { hearthPot } from './kettles.js'
 import { SINGE, SWORD, landed, recut, shielded, touches } from './singe.js'
+import { PeerBurns } from './peer-burns.js'
+import { gained, spoilId } from './spoils.js'
 import { Her } from './keep-up.js'
 import { Conversations } from './conversations.js'
 import { Rapport } from './talk/rapport.js'
@@ -1002,8 +1004,10 @@ const boatHeard = { x: 0, y: 0, z: 0, aboard: false }
 // Her pets in every room but this one (wildlife.js LOST), by petRoom, saved; and this room's name there.
 const petsIn = new Map()
 let petRoom = null
-// The jack-o'-lanterns left about every room but this one, by petRoom, saved: [netId, slot, pose] as hands.place takes them.
+// The jack-o'-lanterns left about every room but this one, by petRoom, saved: [netId, slot, pose] as hands.place takes them. Her
+// spoils (spoils.js) are kept with them, this room's too until their meshes have landed; `spoilIds` is which they are.
 const lanternsIn = new Map()
+const spoilIds = new Set()
 const talkGaze = new THREE.Vector3()
 const talkHead = new THREE.Vector3()
 
@@ -1115,22 +1119,66 @@ function applySave(doc) {
   restoreLanterns(doc.lanterns)
 }
 
-/** This room's loose jack-o'-lanterns, as the save keeps them. */
+/** This room's loose jack-o'-lanterns and spoils, as the save keeps them. */
 function roomLanterns() {
-  return hands.loose.filter((i) => i.rec.kind === LANTERN).map((i) => [i.netId, hands.pack(i.rec), [i.x, i.y, i.z, i.q.x, i.q.y, i.q.z, i.q.w]])
+  const lying = hands.loose.filter((i) => i.rec.kind === LANTERN || spoilIds.has(i.netId)).map((i) => [i.netId, hands.pack(i.rec), [i.x, i.y, i.z, i.q.x, i.q.y, i.q.z, i.q.w]])
+  return [...lying, ...(lanternsIn.get(petRoom) ?? [])]
 }
 
 /** The lanterns a save left about, by petRoom: this room's set down where they were, the rest kept for their rooms. */
 function restoreLanterns(lanterns) {
   lanternsIn.clear()
-  for (const [k, list] of Object.entries(lanterns)) lanternsIn.set(k, list)
+  for (const [k, list] of Object.entries(lanterns)) {
+    lanternsIn.set(k, list.slice())
+    for (const [id, slot] of list) if (slot.kind !== LANTERN) spoilIds.add(id)
+  }
   if (hands) placeLanterns()
 }
 
-/** This room's saved lanterns back on the ground. */
+/** This room's saved lanterns back on the ground; its spoils wait for landSpoils. */
 function placeLanterns() {
-  for (const [id, slot, pose] of lanternsIn.get(petRoom) ?? []) hands.place(id, slot, pose)
-  lanternsIn.delete(petRoom)
+  const wait = []
+  for (const e of lanternsIn.get(petRoom) ?? []) if (e[1].kind === LANTERN) hands.place(...e); else wait.push(e)
+  if (wait.length > 0) lanternsIn.set(petRoom, wait)
+  else lanternsIn.delete(petRoom)
+}
+
+/** Each frame: this room's spoils down where they lie, once their meshes have landed. */
+function landSpoils() {
+  const list = lanternsIn.get(petRoom)
+  if (list === undefined) return
+  const wait = list.filter((e) => {
+    if (!hands.byKind.has(e[1].kind) || hands.dressed(e[1]) === null) return true
+    hands.place(...e)
+    return false
+  })
+  if (wait.length > 0) lanternsIn.set(petRoom, wait)
+  else lanternsIn.delete(petRoom)
+}
+
+/** Every spoil still lying, in any room, as [petRoom, entry]. */
+function spoilsLying() {
+  const rooms = { ...Object.fromEntries(lanternsIn), ...(hands ? { [petRoom]: roomLanterns() } : {}) }
+  return Object.entries(rooms).flatMap(([k, list]) => list.filter(([id]) => spoilIds.has(id)).map((e) => [k, e]))
+}
+
+/** Slots `slots` laid round (x, y, z), out of doors in this room, as [petRoom, entry]: on the ground, or on the water over it. */
+function spoilsAt(slots, { x, y, z }) {
+  const floor = walk.heightAt(x, z, y)
+  return slots.map((slot, i) => {
+    const a = i * 2.4, r = 0.18 * Math.sqrt(i + 1)
+    let px = x + Math.cos(a) * r, pz = z + Math.sin(a) * r, h = walk.heightAt(px, pz, y)
+    if (Math.abs(h - floor) > 0.5) { px = x; pz = z; h = floor }
+    const id = spoilId()
+    spoilIds.add(id)
+    return [petRoom, [id, slot, [px, Math.max(h, waterSurfaces?.levelAt(px, pz) ?? -Infinity) + slot.size / 2, pz, 0, 0, 0, 1]]]
+  })
+}
+
+/** `spoils` as spoilsLying has them, kept through a load or a new game, which knows only its own. */
+function keepSpoils(spoils) {
+  const known = new Set(spoilsLying().map(([, [id]]) => id))
+  for (const [k, e] of spoils) if (!known.has(e[0])) lanternsIn.set(k, [...(lanternsIn.get(k) ?? []), e])
 }
 
 /** Her pets as a save has them, by petRoom: this room's waiting where they were, the rest kept for their rooms. */
@@ -1398,9 +1446,19 @@ function swallowed(why) {
 async function revive(doc) {
   reviving = true
   if (laid !== null) unlay()
+  // What she gathered since the save is left where she was, or outside the door she went in by; a new game begun alive leaves nothing.
+  const at = { ...((indoors ?? cave ?? inCastle)?.back ?? { x: rig.position.x, y: player.standY, z: rig.position.z }) }
+  const lying = spoilsLying()
+  let lost = []
+  if (doc !== null || health.dead) {
+    const held = HAND_KEYS.map((key) => hands.holding(key)).map((rec) => (rec === null ? null : hands.pack(rec)))
+    lost = gained([...backpack, ...chest, ...held], doc, new Set(lying.map(([, [id]]) => id)))
+    HAND_KEYS.forEach((key, i) => { if (doc === null && lost.some((s) => held[i] !== null && s.kind === held[i].kind)) hands.put(key) })
+  }
   closeHouse()
   closeCastle()
   closeCave()
+  lying.push(...spoilsAt(lost, at))
   if (wildStriders) wildStriders.letGo()
   const room = doc === null ? ROOMS.overworld : ROOMS[doc.room]
   if (!room) throw new Error(`v2: the save is in a room this build has no file for: ${doc.room}`)
@@ -1418,6 +1476,7 @@ async function revive(doc) {
     applySave(doc)
     await intoSaved(doc)
   }
+  keepSpoils(lying)
   effects.clear()
   bites.clear()
   reviving = false
@@ -2912,7 +2971,7 @@ function surfacesHere() {
   if (cave !== null) arrowSurfaces = new Surfaces(walk, { waterAt: (x, z, y) => cave.walk.trueWaterAt(x, z, y) })
   else if (indoors !== null) arrowSurfaces = new Surfaces(walk, { kindOf: () => 'wood', floor: 'wood' })
   else if (inCastle !== null) arrowSurfaces = new Surfaces(walk, { floor: 'stone' })
-  else arrowSurfaces = new Surfaces(walk, { kindOf: (layer) => (wooden.has(layer) ? 'wood' : 'stone'), waterAt: waterLevelAt })
+  else arrowSurfaces = new Surfaces(walk, { kindOf: (layer, x, y, z) => (wooden.has(layer) || (layer === castles && castles.strawAt(x, y, z)) ? 'wood' : 'stone'), waterAt: waterLevelAt })
   return arrowSurfaces
 }
 
@@ -3007,8 +3066,9 @@ function stepArchery(dt) {
     const pose = peerAvatars.poseOf(id)
     if (pose === null || !(peer.alpha > 0)) continue
     let p = bowPeers.get(id)
-    if (p === undefined) bowPeers.set(id, p = { id, eye: new THREE.Vector3(), turn: new THREE.Quaternion(), scale: 1, bow: null, side: 0, handAt: (at, q) => handsNet.handOf(id, p.side === 0 ? 1 : 0, at, q) })
+    if (p === undefined) bowPeers.set(id, p = { id, eye: new THREE.Vector3(), turn: new THREE.Quaternion(), yaw: null, scale: 1, bow: null, side: 0, handAt: (at, q) => handsNet.handOf(id, p.side === 0 ? 1 : 0, at, q) })
     p.eye.set(pose[0], pose[1], pose[2])
+    p.yaw = peerAvatars.standOf(id, p.eye)
     p.turn.set(pose[3], pose[4], pose[5], pose[6])
     p.scale = peer.scale ?? 1
     const held = hands.peerHeld.get(id) ?? []
@@ -3325,6 +3385,16 @@ function strikeFlint(key, fromPack = false) {
   lightTorches((tip, reach) => tip.distanceTo(sparkAt) <= reach)
 }
 
+// Heard to heardM, as loud as a blow of her own beside her.
+const PEER_THUD = { gain: 0.9, heardM: 40 }
+const peerBurns = new PeerBurns((id) => {
+  peerAvatars.hurt(id)
+  const at = peerAvatars.poseOf(id)
+  if (at === null || !ambience) return
+  camera.getWorldPosition(headTmp)
+  const d = Math.hypot(at[0] - headTmp.x, at[1] - headTmp.y, at[2] - headTmp.z)
+  if (d < PEER_THUD.heardM) sound.play('thud', { rate: THREE.MathUtils.randFloat(0.9, 1.1), gain: PEER_THUD.gain * (1 - d / PEER_THUD.heardM) ** 2, at: { x: at[0], y: at[1], z: at[2] }, distance: d })
+})
 const flamesHere = []
 // Every noise-card flame in the world, one draw.
 const flamePool = new FlamePool(scene)
@@ -3338,7 +3408,9 @@ function touchFire(dt) {
   player.headPosition(headTmp)
   flamesNear(headTmp.x, headTmp.z, player.originPosition().y, headTmp.y, BURN.pad, flamesHere)
   const own = (f) => f.draw === wildfire.torches && herTorches.some((t) => Math.hypot(t.x - f.x, t.y - f.y, t.z - f.z) < 0.01)
-  if (flamesHere.some((f) => !own(f))) harm(BURN.hp, 'a flame')
+  if (health.dead || !flamesHere.some((f) => !own(f))) return
+  harm(BURN.hp, 'a flame')
+  if (hands.tag !== null) peerBurns.burned(hands.tag, clock.seconds, headTmp)
 }
 
 /** 0 by day to 1 at full night, on the lamps' clock (LAMP.lit), for the hearths and the town windows. */
@@ -3723,6 +3795,7 @@ function catchUpCastle(site) {
 function pressRunes(hit) {
   const r = runePanel.press(hit)
   if (r === null) return false
+  if (r.picked && ambience) sound.play('uiPop', { bus: 'near', gain: 0.4 })
   if (r.code === null) return true
   const site = inCastle.site, k = place('k', castleKey(site))
   if (loot.taken(k, WARD_BITS.ward + r.ward)) { catchUpCastle(site); return true }
@@ -7620,6 +7693,7 @@ async function buildRoom(room, at) {
   // The room's creatures over the relay (creature-net.js): a lured animal's
   // anchors out, everyone else's in, routed to its layer by the key's first word.
   creatureNet = new CreatureNet(netplay, clock, [{ layer: wildlife, prefixes: ['st', 'fx', 'hr'] }])
+  creatureNet.add(peerBurns, ['hu'])
   creatureNet.add(frogs, ['fg'])
   creatureNet.add(fish, ['fs'])
   // The four small layers whose whole life is closed form send one thing only:
@@ -7653,7 +7727,10 @@ async function buildRoom(room, at) {
   if (castleFolk) creatureNet.add(castleFolk, ['kf'])
   window.v2snowmen = snowmen
   // The bone drakes asleep on half the dry skeleton sites (render/bone-drakes.js).
-  drakeWorld = drakeOverworld(bones, height, waterSurfaces, walk)
+  drakeWorld = drakeOverworld(bones, height, waterSurfaces, walk, (x, z, r) => [
+    ...(castles ? castles.sites.map((s) => ({ x: s.x, z: s.z, r: s.reach })) : []),
+    ...(palisades ? palisades.labyrinths.sitesIn(x - r, z - r, x + r, z + r).map((s) => ({ x: s.cx, z: s.cz, r: s.reach })) : []),
+  ])
   boneDrakes = new BoneDrakes(scene, { world: drakeWorld, loot })
   walk.addBody(boneDrakes.bodiesOf(drakeWorld))
   for (const m of boneDrakes.materials) lighting.patch(m, { mode: 'vertex', cacheKey: 'v2-bone-drakes' })
@@ -7741,7 +7818,6 @@ async function buildRoom(room, at) {
   hands.addSource({ pickAt: () => null, take: () => { throw new Error('a pebble is not picked up') }, dress: (slot) => litter.dress(slot) }, 'pebble')
   hands.addSource(grasshoppers, 'grasshopper')
   hands.addSource(bones, bones.kinds)
-  hands.addSource(rocks, 'rock')
   hands.addSource(flareGuns, FLAREGUN)
   hands.addSource(flints, FLINT)
   hands.addSource(bows, BOW)
@@ -9480,7 +9556,7 @@ function portalTest() {
   bootRoom(out ? ROOMS.overworld : ROOMS.leafkin, out ? by : null).catch(reportRuntimeError)
 }
 
-/** The doors a lob along `dir` from her `feet` may land at (TELEPORT_DOOR): every door houseTest, portalTest and caveTest would take her through, within the reach, that the lob heads into from her side. */
+/** The doors a lob along `dir` from her `feet` may land at (TELEPORT_DOOR): every door houseTest, castleTest, portalTest and caveTest would take her through, within the reach, that the lob heads into from her side. */
 function teleportDoors(feet, dir) {
   const doors = []
   if (doorBusy) return doors
@@ -9518,6 +9594,8 @@ function teleportDoors(feet, dir) {
     }
   }
   if (indoors) return doors
+  if (castles) for (const d of castles.doorsFor(feet.x, feet.z)) add(d, d.w, d.h, d.side)
+  if (inCastle !== null) return doors
   teleportSites.length = 0
   if (entrances) for (const s of entrances.sites(teleportSites)) arch(s, TELEPORT_DOOR.depth)
   teleportSites.length = 0
@@ -9683,19 +9761,22 @@ function aimTeleport(origin, dir) {
   // except in water, whose landing is the surface over the bed she walks.
   // At a castle a waist-high wall in the line is no bar (Player.vaults). A drop into a gap she could not walk out of is refused.
   // A door's landing is always one: the blink takes her through it.
+  // Most of the way up a ladder she may land as if she stood on its deck.
   const vault = !mount && atCastleWalls()
-  const lands = (h) => !h.wall && (onWater || h.y <= feet.y || walk.slopeAt(h.x, h.z, undefined, h.y) <= TELEPORT_MAX_SLOPE) &&
-    !walk.obstacleAt(h.x, h.z, teleportObstacle) && !overhead(walk, h, feet.y) && (onWater || !player.dropsInSlot(h.x, h.z, h.y)) &&
-    (player.pathFrom(feet.x, feet.z, h.x, h.z, feet.y, onWater ? -Infinity : h.y) || vault && !onWater && player.vaults(h.x, h.z, h.y))
+  const deck = mount || climb === null ? null : climb.deck()
+  const landsFrom = (o) => (h) => !h.wall && (onWater || h.y <= o.y || walk.slopeAt(h.x, h.z, undefined, h.y) <= TELEPORT_MAX_SLOPE) &&
+    !walk.obstacleAt(h.x, h.z, teleportObstacle) && !overhead(walk, h, o.y) && (onWater || !player.dropsInSlot(h.x, h.z, h.y)) &&
+    (player.pathFrom(o.x, o.z, h.x, h.z, o.y, onWater ? -Infinity : h.y) || vault && !onWater && player.vaults(h.x, h.z, h.y))
   // The lob stops AT a wall or a table's edge, where her shoulder never fits: refused there, the landing slides back toward her, up to TELEPORT_SNAP, to the first spot that lands.
-  const settle = () => {
+  const settle = (from) => {
+    const lands = landsFrom(from)
     if (lands(hit)) return true
     if (onWater) return false
-    return slideBack(walk, hit, feet, TELEPORT_SNAP.step * k, TELEPORT_SNAP.max * k, k, (q) => waterLevelAt(q.x, q.z) === null && lands(q))
+    return slideBack(walk, hit, from, TELEPORT_SNAP.step * k, TELEPORT_SNAP.max * k, k, (q) => waterLevelAt(q.x, q.z) === null && lands(q))
   }
   // A free bed is a landing even where its edge is too steep a step: it lays her in it (stepVitals).
   const onBed = hit !== null && worldBeds().some((b) => b.free && feetOnBed(b, hit, 0))
-  const standable = door !== null || onBed || hit !== null && (mount ? wildStriders.hopOpen(hit.x, hit.z) : settle())
+  const standable = door !== null || onBed || hit !== null && (mount ? wildStriders.hopOpen(hit.x, hit.z) : settle(feet) || deck !== null && settle(deck))
   teleportTarget.valid = standable
   teleportTarget.reach = full
   teleportTarget.swim = false
@@ -10352,6 +10433,7 @@ function tick() {
   stepArchery(dt)
   // After the wildlife, so the anchor an animal owes this frame leaves this frame, and a peer's anchor lands before the animal's next step.
   creatureNet.update()
+  if (hands && !reviving) landSpoils()
   spikes.lap('hands+net')
 
   // Wall-clock time, anchored by the relay when there is one, so every headset
@@ -10588,8 +10670,7 @@ function stepOverworld(dt, now) {
   skeletons.blades = blades
   timeAnimal('skeletons', () => skeletons.update(dt, clock.seconds, player.originPosition(), headTmp))
   timeAnimal('wisps', () => {
-    // The wisps lead to the hideouts whose skeleton is not hers yet; a village's talk has none.
-    const places = conversations === null ? [] : conversations.world.hideouts.filter((h) => h !== null && !boneFriends.has(placeKey(h))).map((h) => ({ key: placeKey(h), x: h.x, z: h.z }))
+    const places = conversations === null ? [] : wispPlaces(conversations.world.hideouts, placeKey, (key) => boneFriends.has(key))
     wisps.update(dt, clock.seconds, player.originPosition(), { dayness, outdoors: cave === null && inCastle === null && indoors === null, places, heightAt: (x, z) => walk.heightAt(x, z) })
   })
   timeAnimal('castleGhost', () => {

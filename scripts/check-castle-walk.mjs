@@ -304,5 +304,59 @@ for (const seed of [215679, 311021]) {
 }
 check(!sunk.length, 'a teleport lob into the side of a castle prop lands on the floor it stands on, not the storey under it', `${sunk.length}: ${sunk.slice(0, 4).join(' ')}`)
 
+// The doors, the front one among them: a landing as main.js aimTeleport sets one (TELEPORT_DOOR.land 0.3 m off the face, on her side) is taken through by portalAt.
+// And the straw target in the court, where an arrow sticks, among walls it does not.
+{
+  const { Castles, CASTLE_RISE } = await import('../src/v2/render/castles.js')
+  const { Surfaces } = await import('../src/v2/archery.js')
+  const { toWorld } = await import('../src/v2/layers/castles.js')
+  const shut = [], stone = []
+  let gates = 0, doors = 0, targets = 0
+  for (const seed of [1, 3, 7, 215679, 311021]) {
+    const site = { id: seed, x: 40, y: 12, z: -25, yaw: 0.7 }, solids = castleSolids(castleLayout(seed)), c = { state: 'ready', site: { ...site, reach: 200 }, solids }
+    const castles = Object.assign(Object.create(Castles.prototype), { live: new Map([[seed, c]]), ropesDown: new Set(), inside: null, _zone: null })
+    const front = solids.portals.doors.reduce((a, b) => (b.ext.y + b.ext.z * 1e-3 < a.ext.y + a.ext.z * 1e-3 ? b : a))
+    for (const inside of [null, c]) {
+      castles.inside = inside
+      const at = toWorld(c.site, solids.portals.doors[0].ext.x, solids.portals.doors[0].ext.z)
+      const list = castles.doorsFor(at[0], at[1])
+      if (list.length !== solids.portals.doors.length) shut.push(`${seed}: ${list.length} of ${solids.portals.doors.length} doors`)
+      list.forEach((d, i) => {
+        const feet = { x: d.x + d.nx * d.side * 0.3, y: d.y, z: d.z + d.nz * d.side * 0.3 }
+        castles._zone = null
+        const act = castles.portalAt(feet, { x: feet.x + d.nx * d.side, y: d.y, z: feet.z + d.nz * d.side })
+        doors++
+        if (solids.portals.doors[i] === front) gates++
+        if (act?.kind !== (inside ? 'leave' : 'enter')) shut.push(`${seed}: door ${i} ${inside ? 'from inside' : 'from outside'}: ${act?.kind}`)
+      })
+    }
+    castles.inside = null
+    const surfaces = new Surfaces({ field: { heightAt: () => 0 }, stone: [castles], trees: { trunkAt: () => null } }, { kindOf: (layer, x, y, z) => (layer.strawAt(x, y, z) ? 'wood' : 'stone') })
+    for (const b of solids.ex.boxes.filter((e) => e.straw)) {
+      targets++
+      // Its face is on its own +v, in the open.
+      const from = toWorld(c.site, b.x + b.s * 2, b.z + b.c * 2), to = toWorld(c.site, b.x, b.z), y = site.y + b.lo + 0.7
+      const hit = surfaces.strike(new THREE.Vector3(from[0], y, from[1]), new THREE.Vector3(to[0], y, to[1]))
+      if (hit?.kind !== 'wood') stone.push(`${seed}: ${hit?.kind}`)
+    }
+    const w = toWorld(c.site, 0, 0), wall = surfaces.strike(new THREE.Vector3(w[0] + 150, site.y + 4, w[1]), new THREE.Vector3(w[0], site.y + 4, w[1]))
+    if (wall?.kind !== 'stone') stone.push(`${seed}: a wall is ${wall?.kind}`)
+  }
+  check(!shut.length && gates > 0, 'a teleport landing at any castle door, the front one too, takes her through it, in and out', `${doors} landings; ${shut.slice(0, 6).join(' | ')}`)
+  check(!stone.length && targets > 0, 'an arrow sticks in a court\'s straw target and glances off the walls', `${targets} targets; ${stone.slice(0, 6).join(' | ')}`)
+}
+
+// The ward's rune panel: a press says whether it took a new rune, which main.js sounds.
+{
+  const { RunePanel, RUNE_PANEL: P } = await import('../src/v2/ui/rune-panel.js')
+  const panel = Object.assign(Object.create(RunePanel.prototype), { mesh: {}, group: { visible: true }, ward: 2, picks: [], _draw() {} })
+  const h = P.slotsH + 2 * P.cell
+  const press = (k) => panel.press({ object: panel.mesh, uv: { x: ((k % P.cols) + 0.5) / P.cols, y: 1 - (P.slotsH + (Math.floor(k / P.cols) + 0.5) * P.cell) / h } })
+  const said = [4, 4, 7, 10, 1, 2, 3].map((k) => press(k).picked).join()
+  check(said === 'true,false,true,false,true,true,true', 'each new rune picked is told, one picked already and clear are not', said)
+  panel.group.visible = true
+  check(press(11).picked === false && !panel.open && panel.press({ object: null }) === null, 'nor is close')
+}
+
 console.log(failures ? `\n${failures} FAILED` : '\nall castle walk checks passed')
 process.exit(failures ? 1 : 0)

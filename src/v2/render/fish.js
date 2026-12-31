@@ -1656,6 +1656,7 @@ ${FISH_GLSL}
       color: [f.tint, f.tint, f.tint],
       scale: [f.scale, f.scale, f.scale],
       stowable: f.size < stowMax,
+      count: 1,
     }
     if (f.loose) this.unslot(sp, f)
     else {

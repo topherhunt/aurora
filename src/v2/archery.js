@@ -245,13 +245,14 @@ export class Flights {
 
 const STEP_M = 0.12
 const spans = new Float64Array(16)
+const columnOf = (layer, x, y, z) => (layer.shotColumnAt === undefined ? layer.columnAt(x, z, 0.1, spans, y) : layer.shotColumnAt(x, z, 0.1, spans, y))
 const _hit = {}
 // Trunks are circles on the ground to the walk; an arrow higher than this over the ground flies over them.
 const TRUNK_TOP_M = 10
 // Ground whose normal leans past this is cliff.
 const CLIFF_NY = 0.65
 
-/** What stands at a point for an arrow: `walk` a WalkSurface, or a cave's walk with `field.at`; `kindOf(layer)` 'wood' or 'stone' for a stone layer; `floor` what its ground is. */
+/** What stands at a point for an arrow: `walk` a WalkSurface, or a cave's walk with `field.at`; `kindOf(layer, x, y, z)` 'wood' or 'stone' for a stone layer there, whose `shotColumnAt`, if it has one, leaves out what an arrow flies through; `floor` what its ground is. */
 export class Surfaces {
   constructor(walk, { kindOf = () => 'stone', floor = 'ground', waterAt = () => null } = {}) {
     this.walk = walk
@@ -268,8 +269,8 @@ export class Surfaces {
     const h = walk.field.heightAt(x, z)
     if (y < h) return this.floor
     for (const layer of walk.stone) {
-      const n = layer.columnAt(x, z, 0.1, spans, y)
-      for (let i = 0; i < n; i++) if (y > spans[i * 2] && y < spans[i * 2 + 1]) return this.kindOf(layer)
+      const n = columnOf(layer, x, y, z)
+      for (let i = 0; i < n; i++) if (y > spans[i * 2] && y < spans[i * 2 + 1]) return this.kindOf(layer, x, y, z)
     }
     if (y < h + TRUNK_TOP_M && walk.trees.trunkAt(x, z, 0, _hit) !== null) return 'wood'
     return this._wet(x, y, z)
@@ -323,7 +324,7 @@ export class Surfaces {
     if (this.cave) return Math.max(level, walk.heightAt(x, z, y))
     let best = Math.max(level, walk.field.heightAt(x, z))
     for (const layer of walk.stone) {
-      const n = layer.columnAt(x, z, 0.1, spans, y)
+      const n = columnOf(layer, x, y, z)
       for (let i = 0; i < n; i++) if (spans[i * 2 + 1] <= y + 0.05 && spans[i * 2 + 1] > best) best = spans[i * 2 + 1]
     }
     return best
@@ -559,8 +560,8 @@ export class Archery {
     }
   }
 
-  _yaw(id, q, dt) {
-    const yaw = this.yaws.has(id) ? turnBody(this.yaws.get(id), q, dt) : facing(q)
+  _yaw(id, q, dt, body = null) {
+    const yaw = body !== null ? body : this.yaws.has(id) ? turnBody(this.yaws.get(id), q, dt) : facing(q)
     this.yaws.set(id, yaw)
     return yaw
   }
@@ -585,7 +586,7 @@ export class Archery {
     const seen = new Set([''])
     for (const p of w.peers) {
       seen.add(p.id)
-      this._yaw(p.id, p.turn, dt)
+      this._yaw(p.id, p.turn, dt, p.yaw)
       if (p.bow !== null) this._peer(dt, p)
     }
     for (const id of this.yaws.keys()) if (!seen.has(id)) { this.yaws.delete(id); this.deskPulls.delete(id) }

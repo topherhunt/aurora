@@ -31,7 +31,7 @@ At 17-21 h a warm parting line (`Conversation.bye`) names the town's hideout: so
 
 ## Wisps
 
-`render/wisps.js`. After dark (`WISP.dayness`) and outdoors, three lights wait `aheadM` before her on the way to the nearest hideout whose skeleton is not hers yet (within `nearM`), hopping on `hopM` each time she comes within `waitM`. None indoors, by day, or once every hideout near is tamed.
+`render/wisps.js`. After dark (`WISP.dayness`) and outdoors, three lights wait `aheadM` before her on the way to the nearest cave hideout whose skeleton is not hers yet (within `nearM`; never a castle), hopping on `hopM` each time she comes within `waitM`. None indoors, by day, or once every hideout near is tamed.
 
 ## Sheets
 

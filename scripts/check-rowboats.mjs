@@ -12,7 +12,7 @@
 
 import * as THREE from 'three'
 import {
-  DRAFT, KEEL_CLEAR, LENGTH, ROWBOATS_PER_M, RUNGS, SHORE_M, Rowboats, hullYaw, rowboatCull, rowboatsBankFrom,
+  DRAFT, KEEL_CLEAR, LENGTH, ROWBOATS_PER_M, RUNGS, SHORE_M, SHORE_MIN_M, SLIDE_M, Rowboats, hullYaw, rowboatCull, rowboatsBankFrom,
 } from '../src/v2/render/rowboats.js'
 import { PROP_STEPS, propReach } from '../src/v2/render/gen-props.js'
 import { LOD_DEG, LOD_HYSTERESIS, distAt } from '../src/v2/render/critters.js'
@@ -130,6 +130,7 @@ const eachBoat = (r, fn) => {
     let n = 0
     let nearest = Infinity
     let farthest = 0
+    let loose = 0
     eachBoat(r, (id) => {
       n++
       r.batch.getMatrixAt(id, m)
@@ -149,11 +150,15 @@ const eachBoat = (r, fn) => {
       const shore = -p.x * tan / Math.max(tan, 0.01)
       if (!(shore < 0 && shore > -SHORE_M)) bad.push(`${shore.toFixed(1)} m from the line`)
       nearest = Math.min(nearest, -shore)
+      // One slide further in, it would ground or lie under SHORE_MIN_M off the line.
+      const yaw = new THREE.Euler().setFromQuaternion(q, 'YXZ').y
+      if (r.depthAt(p.x - SLIDE_M, p.z, yaw, length / 2) >= draft + KEEL_CLEAR + 1e-3 && -shore - SLIDE_M > SHORE_MIN_M + 1e-3) loose++
       farthest = Math.max(farthest, -shore)
     })
     check(n >= 3, `${name}: placed boats to measure`, `${n} over ${r.tiles.size} tiles, rejected ${JSON.stringify(r.rejected)}`)
     check(bad.length === 0, `${name}: every boat is level at the plane, a draft down, keel clear of the bottom, within ${SHORE_M} m of the line`,
       bad.length === 0 ? `${nearest.toFixed(1)}-${farthest.toFixed(1)} m out` : bad.slice(0, 4).join('; '))
+    check(loose === 0, `${name}: and as near the line as its keel allows`, `${loose} could lie nearer`)
     if (tan === 0.2) {
       // The depth floor: a 1:5 beach has (draft + clearance) of water only from
       // (draft + clearance) / 0.2 out, so no boat sits nearer than that.
@@ -182,7 +187,7 @@ const eachBoat = (r, fn) => {
   for (let seed = 1; seed <= SEEDS; seed++) {
     const r = place(world, { seed, radius: R })
     total += r.placed
-    eachBoat(r, (id) => fracs.add(((r.instX[id] / 40) % 1).toFixed(2)))
+    eachBoat(r, (id) => fracs.add(((r.instZ[id] / 40) % 1).toFixed(2)))
     r.dispose()
   }
   const shore = 2 * R
@@ -190,7 +195,7 @@ const eachBoat = (r, fn) => {
   const per = total / (shore * SEEDS)
   check(total > expect * 0.7 && total < expect * 1.3, `one every ${(1 / per).toFixed(0)} m against ${(1 / ROWBOATS_PER_M).toFixed(0)} asked`,
     `${total} boats over ${SEEDS} seeds of ${shore} m of coast, expected ${expect.toFixed(0)}`)
-  check(fracs.size > 6, 'off the lattice: not one position inside its tile', `${fracs.size} distinct offsets`)
+  check(fracs.size > 6, 'off the lattice: not one position along the shore inside its tile', `${fracs.size} distinct offsets`)
 }
 
 // --- the ladder and determinism ---------------------------------------------

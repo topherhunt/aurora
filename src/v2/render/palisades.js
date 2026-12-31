@@ -545,7 +545,7 @@ export class Palisades {
   }
 
   // Stone spans on (x, z) into `out` as [bottom, top] pairs, `foot` her foot height or undefined. A post, pole or net wall is sheer (DESIGN.md §41) while her feet are under its top: its span runs to Infinity, so no reach finds its top and no stride climbs it. Asked without a foot (ceilingAt, a teleport's landing), every top is its own. The walker reads a column of out.length / 2 spans or more as solid at every height, so a crowded one is cut down to what blocks (_crowd).
-  _spans(x, z, foot, out) {
+  _spans(x, z, foot, out, nets = true) {
     const s = this.labyrinths.siteAt(x, z)
     if (s === null || Math.hypot(x - s.cx, z - s.cz) > s.reach || out.length < 2) return 0
     const g = this.field.heightAt(x, z)
@@ -569,7 +569,7 @@ export class Palisades {
       const deck = this.field.heightAt(t.x, t.z) + TOWER.deck
       put(deck - DECK_THICK, deck, false)
     }
-    if (m.scaffold !== null) scaffoldSpans(m.scaffold, (px, pz) => this.field.heightAt(px, pz), x, z, g, POST_R * SCAFFOLD.girth, put)
+    if (m.scaffold !== null) scaffoldSpans(m.scaffold, (px, pz) => this.field.heightAt(px, pz), x, z, g, POST_R * SCAFFOLD.girth, put, nets)
     const al = m.altar
     const au = (x - al.x) * al.ux + (z - al.z) * al.uz, av = -(x - al.x) * al.uz + (z - al.z) * al.ux
     if (Math.abs(au) < ALTAR.half && Math.abs(av) < ALTAR.half) {
@@ -619,6 +619,11 @@ export class Palisades {
 
   columnAt(x, z, _minSize, out, foot) {
     return this._spans(x, z, foot, out)
+  }
+
+  /** columnAt for an arrow, which flies through the scaffold's nets. */
+  shotColumnAt(x, z, _minSize, out, foot) {
+    return this._spans(x, z, foot, out, false)
   }
 
   blockTopAt(x, z) {
