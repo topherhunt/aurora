@@ -73,16 +73,24 @@ export class SkyAurora {
   // are renders and a missing renderer would otherwise show up as a sky that is
   // simply black -- the failure mode this lab has already paid for twice.
   //
-  // `clouds` is the sky's cloud uniform block (sky-glsl.js makeCloudUniforms),
-  // by reference: the screen is dimmed by the cloud the dome composites over
-  // the sun, so a curtain never glows through a ceiling. Without it the sky is
-  // clear, which is what the lab and the bench want.
+  // `clouds` is the sky's uniform block (sky-glsl.js makeSkyUniforms), by
+  // reference: the screen is dimmed by the dome's own cloud, so a curtain never
+  // glows through a ceiling, and by its haze, so both end on one horizon. The
+  // haze is skyRadiance's without its floor: opaque at level and below, where
+  // the far sea has melted into the sky. Without `clouds` the sky is clear,
+  // which is what the lab and the bench want.
   constructor( scene, { renderer, seed = 0, clouds = null } = {} ) {
     if ( !renderer ) throw new Error( 'SkyAurora: needs the WebGLRenderer -- the sky map is built by rendering' )
 
     const occluder = clouds ? {
-      glsl: CLOUD_GLSL + '\n  float skyOcclusion( vec3 dir ) { return cloudAt( dir ).x; }\n',
-      uniforms: { uClouds: clouds.uClouds, uCloud: clouds.uCloud, uCloudDrift: clouds.uCloudDrift },
+      glsl: CLOUD_GLSL + `
+  uniform vec2 uSkyHaze;
+  float skyOcclusion( vec3 dir ) {
+    float hazeTau = uSkyHaze.x * uSkyHaze.y / max( dir.y, 0.0001 );
+    return 1.0 - ( 1.0 - cloudAt( dir ).x ) * exp( - hazeTau * hazeTau );
+  }
+`,
+      uniforms: { uClouds: clouds.uClouds, uCloud: clouds.uCloud, uCloudDrift: clouds.uCloudDrift, uSkyHaze: clouds.uSkyHaze },
     } : null
     this.screen = new AuroraScreen( scene, { algorithm: WORLD_ALGORITHM, occluder } )
     this.skymap = new SkyMapAurora( renderer )

@@ -61,10 +61,9 @@
 // is a full march, and the belt cannot win the cost back -- see the note in
 // glsl/frame.js explaining why there is no belt cull.
 //
-// It sits at 5200 units: beyond the mountains at 1500 so they occlude it
-// through the depth test, and well inside the stars at 15000 so it does not
-// fight them for depth. Being world-locked, it is built once -- there is no FOV
-// to track, because it is not sized to the view any more.
+// It is drawn at the far plane (VERTEX_GLSL), so all land and sea occlude it
+// through the depth test whatever its radius. Being world-locked, it is built
+// once -- there is no FOV to track, because it is not sized to the view.
 //
 // ===========================================================================
 // ADDITIVE, AND WHY NO SORTING IS NEEDED
@@ -92,7 +91,7 @@ import { SKYMAP_GLSL, SKYMAP_FRAME_GLSL } from './skymap/glsl.js'
 import { skyMapTexture, skyMapTextureB, skyMapTextureC, skyLanesTexture, skyHueTexture, skyKernelTexture } from './skymap/target.js'
 import { algorithmById, paramsFor, defaultsFor } from './algorithms.js'
 
-// Beyond the mountains (1500), well inside the stars (15000).
+// Any radius inside the camera's far plane looks the same: VERTEX_GLSL sets the depth.
 const DIST = 5200
 
 // ---- The dome, which used to be a 200-degree northern sector.

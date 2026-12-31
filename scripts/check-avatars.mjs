@@ -36,6 +36,7 @@ import { HAND_GLB, HAND_GRIP, HAND_PITCH_DEG, HAND_QUAT, HAND_SCALE_M, PEER_DRAW
 import { PeerBurns } from '../src/v2/peer-burns.js'
 import { SINGE } from '../src/v2/singe.js'
 import { LOD_HYSTERESIS, cullRange } from '../src/v2/render/critters.js'
+import { Archery } from '../src/v2/archery.js'
 
 let failures = 0
 const check = (ok, label, detail = '') => {
@@ -372,7 +373,21 @@ const stature = TRADES.heightM.fisherman
   const yawTold = PeerAvatars.prototype.standOf.call({ peers: new Map([['p', { body }]]) }, 'p', hips.copy(there.head))
   const off0 = Math.hypot(hips.x - body.x, hips.z - body.z)
   check(off0 < 0.3 && there.head.distanceTo(hips) > 4 && yawTold === body.yaw, 'what it wears at the hip goes with it, not ahead to its head', `${off0.toFixed(2)} m from the body`)
-  run(b, pose, [true, true], 0.8)
+  // An arrow stuck in it, drawn each frame of the run as another player's client draws it (main.js stepArchery).
+  const archery = new Archery({ bows: [] }), peers = new Map([['p', { body }]])
+  const w = { eye: new THREE.Vector3(), turn: new THREE.Quaternion(), scale: 1, peers: [{ id: 'p', eye: new THREE.Vector3(), turn: there.headQuat, yaw: null, scale: 1, bow: null }], holding: () => null }
+  const frame = new THREE.Matrix4(), stuck = new THREE.Vector3()
+  let strayed = 0
+  for (let t = 0; t < 0.8; t += DT) {
+    body.drive(pose, [true, true], DT)
+    const [p] = w.peers
+    p.yaw = PeerAvatars.prototype.standOf.call({ peers }, 'p', p.eye.copy(there.head))
+    archery.update(DT, w)
+    if (!archery.frameOf('p', w, frame)) throw new Error('no frame for the arrow')
+    stuck.set(0.1, -0.45, 0).applyMatrix4(frame)
+    strayed = Math.max(strayed, Math.hypot(stuck.x - body.x, stuck.z - body.z))
+  }
+  check(strayed < 0.4, 'an arrow stuck in it runs with it', `never over ${strayed.toFixed(2)} m from the body`)
   const travel = Math.atan2(3.6, 4.8)
   check(body.hold === 0 && body.arms.every((a) => a.w === 0), `more than ${IK_OFF_M} m from its head it has let go of the head and both grips`)
   check(body.turning && Math.abs(body.yaw - travel) < 0.02, `and, more than ${FACE_TRAVEL_M} m from it, faces the way it runs`, `yaw ${body.yaw.toFixed(3)} travel ${travel.toFixed(3)}`)

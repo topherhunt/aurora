@@ -394,8 +394,8 @@ export function turnBody(yaw, q, dt) {
   return to - off
 }
 
-// The quiver's middle from the eyes, at her full size: down, out to its side, and forward; and how it leans, its mouth forward.
-const HIP = { down: 0.78, side: 0.23, fore: 0.06 }
+// The quiver's middle from the eyes, at her full size: down, out to its side, and forward (her hips are behind her eyes); and how it leans, its mouth forward.
+const HIP = { down: 0.78, side: 0.23, fore: -0.08 }
 const QUIVER_LEAN = 0.3
 /** The quiver's matrix on a body facing `yaw`, on the side of the hand `side` (-1 left, 1 right). */
 export function quiverMatrix(eye, yaw, side, scale, out) {

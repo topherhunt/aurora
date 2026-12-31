@@ -1091,6 +1091,13 @@ for (const [name, src] of RESERVED_SCAN) {
   check(hits.length === 0, `${name}: uses no ESSL reserved word as an identifier`, hits.join(', '))
 }
 
+// One horizon from a summit: the far-plane depth keeps the dome off distant sea, and the sky's haze ends it at eye level.
+check(/gl_Position\.z = gl_Position\.w;/.test(VERTEX_GLSL), 'the dome is drawn at the far plane, behind all land and sea')
+{
+  const src = fs.readFileSync(new URL('../src/v2/render/aurora.js', import.meta.url), 'utf8')
+  check(/exp\( - hazeTau \* hazeTau \)/.test(src) && src.includes('uSkyHaze: clouds.uSkyHaze'), "the game's aurora is seen through the sky's own haze")
+}
+
 // The sweep that stops the list above going stale. The three GLSL strings the
 // lab keeps for its own use -- the backdrop's sky, the low-res composite, and
 // the plan-map's blit -- are module-private consts in files that construct a

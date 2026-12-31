@@ -242,6 +242,7 @@ console.log('the bow in her hands')
   check(pool.sets.quiver.mesh.count === 1 && pool.sets.arrow.mesh.count === 6 && pool.sets.string.mesh.count === 2, 'a held bow brings its string and a quiver of six')
   const hip = quiverMatrix(w.eye, 0, 1, 1, new THREE.Matrix4())
   check(V(0, 0, 0).applyMatrix4(hip).z > 0.1, 'the quiver hangs at the drawing hand\'s side')
+  check(V(0, 0, 0).applyMatrix4(hip).x < 0 && V(0, 0.275, 0).applyMatrix4(hip).x < 0.05, 'by her hip, its mouth no further out than her eyes')
   down = true
   at.right.set(0, 1.5, 0.6)
   check(!archery.take('right', w), 'a hand away from the quiver takes nothing')

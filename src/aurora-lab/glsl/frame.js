@@ -156,6 +156,8 @@ export const VERTEX_GLSL = `
     vec4 w = modelMatrix * vec4( position, 1.0 );
     vWorld = w.xyz;
     gl_Position = projectionMatrix * viewMatrix * w;
+    // At the far plane, as the sky dome is: at its true depth it would paint over any land or sea farther off than its radius.
+    gl_Position.z = gl_Position.w;
   }
 `
 
