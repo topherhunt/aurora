@@ -117,8 +117,13 @@ export const WATER = {
   // Uniform across the sheet, in the vertex stage, on the wall clock like
   // the ripples; rivers hold still (see `aLake`). The queries (levelAt) answer
   // the still level -- the eye test adds the current rise, nothing else does.
+  // It fades out as the eye climbs from `lapFadeFrom` to `lapFadeTo` metres over
+  // the level: from there every shore is far and drawn in coarse flat triangles,
+  // and 8 cm of rise floods and bares whole strips of them, a flicker.
   lapHeight: 0.08,
   lapPeriod: 2,
+  lapFadeFrom: 20,
+  lapFadeTo: 80,
 
   // The high-eye lift. A lake's sheet rises `lakeRaise` metres over its level
   // once the eye stands `lakeRaiseTo` metres above it, none of it under
@@ -747,8 +752,9 @@ export const LIFT_GLSL = /* glsl */ `
       * smoothstep( ${RAISE_EYE[0].toFixed(1)}, ${RAISE_EYE[1].toFixed(1)}, length( cameraPosition.xz - worldPos.xz ) ) );
     float slope = ( cameraPosition.y - worldPos.y ) / max( 1.0, length( cameraPosition.xz - worldPos.xz ) );
     lift *= smoothstep( ${RAISE_SLOPE[0].toFixed(3)}, ${RAISE_SLOPE[1].toFixed(3)}, slope );
-    lift += aLake * ( uLap.x * ( 0.5 - 0.5 * cos( uLap.y * uTime ) )
-      + uLakeRaise.x * smoothstep( uLakeRaise.y, uLakeRaise.z, cameraPosition.y - worldPos.y ) );
+    float over = cameraPosition.y - worldPos.y;
+    lift += aLake * ( uLap.x * ( 0.5 - 0.5 * cos( uLap.y * uTime ) ) * ( 1.0 - smoothstep( ${WATER.lapFadeFrom.toFixed(1)}, ${WATER.lapFadeTo.toFixed(1)}, over ) )
+      + uLakeRaise.x * smoothstep( uLakeRaise.y, uLakeRaise.z, over ) );
     return worldPos + vec3( 0.0, lift, 0.0 );
   }
 `

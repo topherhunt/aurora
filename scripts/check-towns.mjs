@@ -13,11 +13,13 @@ import { buildTextureArray } from '../src/textures.js'
 import { buildRockBank } from '../src/props/rock-bank.js'
 import { Hearth, hearthKit } from '../src/v2/render/hearth.js'
 import { CLIPS, TOWNSFOLK, TownLife, stoopY, townGraph } from '../src/v2/render/townsfolk.js'
-import { TRADES, toWorld } from '../src/v2/layers/trades.js'
+import { TRADES, toWorld, wearOf } from '../src/v2/layers/trades.js'
 import { Journeys } from '../src/v2/render/journeys.js'
 import { SEAT_M } from '../src/v2/render/villagers.js'
+import { meshUrl } from '../src/v2/render/people.js'
 import { rollTownInterior } from '../src/v2/rooms/town-interior.js'
 import { siteCellars } from '../src/v2/caves/sites.js'
+import { readGlb } from '../tools/creatures/apply-rig-edit.mjs'
 import { planShipped } from './lib/island.mjs'
 
 let failures = 0
@@ -419,13 +421,13 @@ check(towns.every((town) => town.posts.length >= 3 && town.posts.every((p) => p.
 const journeys = new Journeys(towns, roadPlan, { seed: SEED, bodies: TOWNSFOLK.bodies })
 const strider = { walk: 1.06, fidget: 2 }
 const tally = { departs: 0, late: 0, worstLate: 0, walkouts: 0, arrivals: 0, stuck: [], leads: 0, fidgets: 0, maxTied: 0, errors: [], twins: [], full: 0, rounds: { smithy: 0, field: 0, woodpile: 0 }, strikes: 0 }
+const seatsOf = (town) => Array.from({ length: 6 }, (_, k) => {
+  const x = town.x + Math.cos(k) * 1.7 * S, z = town.z + Math.sin(k) * 1.7 * S
+  return { x, z, top: field.heightAt(x, z) + SEAT_M * S, r: 0.4, lookX: town.x, lookZ: town.z }
+})
 for (let ti = 0; ti < towns.length; ti++) {
   const town = towns[ti]
-  const tSeats = Array.from({ length: 6 }, (_, k) => {
-    const x = town.x + Math.cos(k) * 1.7 * S, z = town.z + Math.sin(k) * 1.7 * S
-    return { x, z, top: field.heightAt(x, z) + SEAT_M * S, r: 0.4, lookX: town.x, lookZ: town.z }
-  })
-  const L = new TownLife(town, { index: ti, seed: SEED, bodies, seats: tSeats, heightAt, journeys, strider })
+  const L = new TownLife(town, { index: ti, seed: SEED, bodies, seats: seatsOf(town), heightAt, journeys, strider })
   const jobs = new Map()
   try {
     for (let s = T0; s < T0 + 2 * 600; s += 1) {
@@ -460,6 +462,26 @@ check(tally.errors.length === 0, 'every town runs two chapters of striders and t
 check(tally.departs > 0 && tally.walkouts > 0 && tally.arrivals > 0 && tally.leads > 0, 'townsfolk ride and walk out, arrive, and lead striders between the rails', JSON.stringify({ departs: tally.departs, walkouts: tally.walkouts, arrivals: tally.arrivals, leads: tally.leads }))
 check(tally.late === 0, 'every traveller leaving reaches the port end by its journey\'s t0', `${tally.late} late, worst ${tally.worstLate.toFixed(1)} s`)
 check(tally.stuck.length === 0, 'every job is done by the chapter\'s turn', tally.stuck.slice(0, 4).join(', '))
+// At the turn everyone is placed indoors, so whoever is still out then vanishes: walked at the shipped bodies' own gaits, slower than the stand-ins', by night and by day.
+{
+  const walked = TOWNSFOLK.bodies.map((tr, i) => {
+    const { json } = readGlb(new URL(`../public/${meshUrl(wearOf(tr).mesh)}`, import.meta.url)), b = json.scenes[json.scene ?? 0].extras.biped
+    return { ...bodies[i], heightM: TRADES.heightM[tr], height: b.height * (TRADES.squash[tr] ?? 1), gait: b.gait, wheelbase: b.wheelbase }
+  })
+  const out = []
+  let turns = 0, led = 0
+  for (let ti = 0; ti < towns.length; ti++) {
+    const L = new TownLife(towns[ti], { index: ti, seed: SEED, bodies: walked, seats: seatsOf(towns[ti]), heightAt, journeys, strider, hourAt: () => (ti % 2 ? 1.3 : 12) })
+    L.advance(T0)
+    for (let k = 0; k < 3; k++) {
+      while (L.tick < L.turnTick - 1) { L.advance(Math.min(L.tick + 20, L.turnTick - 1) / 20 + 1e-4); led += L.led }
+      turns++
+      for (const c of L.all) if (!c.hidden) out.push(`${towns[ti].id} ${TOWNSFOLK.bodies[c.body]} ${c.state} ${c.job?.kind ?? ''}`)
+      L.advance((L.tick + 1) / 20 + 1e-4)
+    }
+  }
+  check(turns === 3 * towns.length && led > 0 && out.length === 0, 'everyone is indoors or gone down the road when a chapter turns, at the pace the shipped bodies walk', `${out.length} left out over ${turns} turns: ${out.slice(0, 4).join(', ')}`)
+}
 const withJ = () => new TownLife(t, { index: 0, seed: SEED, bodies, seats, heightAt, journeys, strider })
 const watched = withJ(), jumped = withJ()
 for (let s = 0; s <= 590; s += 2) watched.advance(T0 + s)

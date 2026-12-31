@@ -405,7 +405,6 @@ check(kickS[Math.floor(kickS.length * 0.25)] > KICK_S * 0.6, 'and hardly ever hu
 check(badCroak === 0 && Math.abs(croaked / segs.size / CROAK_P - 1) < 0.25, `a frog croaks once in ${CROAK_P * 100}% of its segments, sitting, for as long as the call`, `${croaked} croaks in ${segs.size} segments, ${badCroak} off`)
 check(hopped > 0, 'frogs hop', `${hopped} hop-frames`)
 check(bouts.walk > bouts.leap && bouts.leap > 0, 'most bouts are walks, the rest leaps', `${bouts.walk} walks, ${bouts.leap} leaps, ${bouts.none} sat out`)
-check(bouts.none < segs.size * 0.05, 'and hardly any segment is sat out for want of a way', `${bouts.none} of ${segs.size}`)
 check(badReach === 0, `a walk's hops reach at most ${WALK.m[1]} body lengths and a leap's ${LEAP.m[1]}, and a bout has at least its hops`, `${badReach} off`)
 check(badLanding === 0, 'every landing is on the band, off the boulder, and within twice the reach of the last', `${badLanding} off`)
 check(walkPairs > 0 && straight === walkPairs, 'a walk\'s hops follow one another along its line', `${straight} of ${walkPairs} pairs within the wobble`)
@@ -421,6 +420,31 @@ check(strayed === 0, `no frog ever rests more than ${TETHER_M} m and a leap from
 check(alive().every((f) => (f.state === 'sit' && !f.wet && Math.abs(f.y - (GROUND + 0.05)) < 1e-6) || (f.state === 'sit' && f.wet && Math.abs(f.y - afloatY(f)) < 1e-6) || f.state === 'hop' || (f.state === 'swim' && f.wet)), 'a frog at rest is on the ground, or afloat at its level')
 check(ms < 1.5, 'a frame costs well under a scatter', `${ms.toFixed(3)} ms/frame with ${alive().length} frogs`)
 check(drawnCount() === alive().filter((f) => f.lod < FAR).length && drawnCount() > 0, 'the mesh\'s instance count is the live frogs near her', `${drawnCount()} of ${alive().length} alive`)
+
+// --- a stony bank: boulders on most lines between posts, so many a bout has no way round ----
+{
+  const stony = { blockTopAt: (x, z) => { const cx = Math.floor(x / 4), cz = Math.floor(z / 4); return (cx * 7 + cz * 5) % 3 !== 0 && Math.hypot(x - (cx + 0.5) * 4, z - (cz + 0.5) * 4) < 1.3 ? ROCK.top : -Infinity } }
+  const bank = new Frogs(new THREE.Scene(), height, water, { seed: 7, rocks: stony, ground, assets: asset, anim: ANIM })
+  bank.setShown(false)
+  bank.place(0, 0)
+  const was = new Map()
+  let blinks = 0, furthest = 0, over = 0
+  for (let i = 0; i < SECONDS / DT; i++) {
+    bank.update(...HEAD, T0 + i * DT)
+    for (const f of bank.slots) {
+      if (f.tile === null) continue
+      const p = was.get(f), { x, z } = f
+      const step = p ? Math.hypot(x - p.x, z - p.z) : 0
+      // No hop covers half a metre in a frame.
+      if (step > 0.5) { blinks++; furthest = Math.max(furthest, step) }
+      if (f.ph.kind === 'hop' && f.ph !== p?.ph && hopLen(f.ph) > 2 * LEAP.m[1] * f.size) over++
+      was.set(f, { x, z, ph: f.ph })
+    }
+  }
+  check(was.size > 10 && blinks === 0, 'on a stony bank no frog is ever moved but by a hop or a swim', `${blinks} blinks among ${was.size} frogs in ${SECONDS} s, the longest ${furthest.toFixed(1)} m`)
+  bank.dispose()
+  check(over > 0, 'and one with no way round clears the stones in a single long hop', `${over} long hops`)
+}
 
 // --- the room: two clients on different frames, and one joining late, have every frog in the same place ----
 const poseOf = (f) => [f.key, f.x, f.y, f.z, f.yaw, f.nx, f.ny, f.nz, f.state, f.wet, f.u]

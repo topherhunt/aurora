@@ -601,6 +601,34 @@ const stature = TRADES.heightM.fisherman
   check(!c.body.aloft && c.body.y === HY - 1.6, 'aboard a boat on it, the same told feet are stood on', `y ${c.body.y}`)
 }
 {
+  // A boat under way over a lake bed 3 m down, its deck ground only inside the hull, and one long frame that carries the rider over TELEPORT_M.
+  const DECK = 0.2, SPEED = 5
+  let boatX = 0, ashore = false
+  const b = makeBody(fisher, stature, { heightAt: (x) => (ashore || Math.abs(x - boatX) < 0.8 ? DECK : -3), waterAt: () => (ashore ? null : 0) })
+  const rest = restOf(b, 0, 0, 0)
+  const at = (x) => poseOf(rest.head.clone().setX(rest.head.x + x).setY(rest.head.y + DECK), rest.headQuat, rest.grips.map((g) => ({ pos: g.pos.clone().setX(g.pos.x + x).setY(g.pos.y + DECK), quat: g.quat })))
+  let worst = 0, sunk = 0
+  const sail = (seconds, aboard) => {
+    for (let t = 0; t < seconds; t += DT) {
+      boatX += SPEED * DT
+      b.body.drive(at(boatX), [true, true], DT, DECK, aboard)
+      worst = Math.max(worst, Math.abs(b.body.x - boatX)); sunk = Math.max(sunk, DECK - b.body.y)
+    }
+  }
+  sail(1, true)
+  boatX += TELEPORT_M + 0.5
+  sail(3, true)
+  check(worst < 0.05 && sunk < 1e-6 && !b.body.gliding, 'a rider whose boat went over a teleport\'s length in one long frame is still drawn on its deck, not walking the lake bed after it', `worst ${worst.toFixed(2)} m astern, ${sunk.toFixed(2)} m under the deck`)
+  // Hopped aboard from the shore, its walk still on.
+  ashore = true
+  b.body.drive(at(boatX - TELEPORT_M - 1), [true, true], DT, DECK, false)
+  const walking = b.body.gliding
+  ashore = false
+  worst = sunk = 0
+  sail(1, true)
+  check(walking && worst < 0.05 && sunk < 1e-6, 'a body still walking to the boat as its wearer boards stands on the deck at once', `walking ${walking}, worst ${worst.toFixed(2)} m, ${sunk.toFixed(2)} m under`)
+}
+{
   // A flyer over dry land, her feet told 2 m up: the body hangs from her head, not from the ground.
   const b = makeBody(fisher, stature)
   const eye = EYE_LINE * b.asset.height * b.k

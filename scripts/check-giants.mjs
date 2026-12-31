@@ -256,6 +256,35 @@ console.log('\nthe tall one after her')
   check(miss.g.drainBlows().length === 0 && miss.c.state === 'chase', 'she steps out of its reach as it swings: no blow lands, and it comes on', miss.c.state)
 }
 {
+  // Within its reach across a palisade, in every pair of cells with no way between them: it goes round to her, and strikes her only from her own side.
+  const { g, c, t } = when(0, open(NOTICE_M - 4))
+  let u = t, pairs = 0, through = 0, struck = 0, late = 0
+  step(g, u, u + 0.1, 20, herAt(c, 1, NOTICE_M - 4))
+  u += 0.15
+  for (let a = 0; a < total; a++) for (let b = 0; b < total; b++) {
+    const [ax, az] = m.cells[a], [bx, bz] = m.cells[b], d = Math.hypot(bx - ax, bz - az)
+    // Only where the way round is short: on a long one she passes FORGET_M off and is forgotten.
+    if (a === b || d > REACH_M + 0.6 || pairs >= 12 || m.ways[a].some((w) => w.to === b) || labyrinths.pathOf(site, a, b, []).length > 20) continue
+    // Each stands off its cell's middle toward the other, she a hand from the wall on some.
+    const near = 0.25 + (pairs % 3) * 0.2
+    const at = (f) => [ax + (bx - ax) * f, az + (bz - az) * f]
+    const [gx, gz] = at(near / d), [hx, hz] = at(1 - near / d)
+    if (!walled(gx, gz, hx, hz) || labyrinths.nodeAt(site, hx, hz) !== b || labyrinths.nodeAt(site, gx, gz) !== a) continue
+    pairs++
+    // First mid-swing as the wall comes between them, then as it chases.
+    const her = [hx, 1.6, hz]
+    c.sx = gx; c.sz = gz; c.sh = Math.atan2(-(hz - gz), hx - gx)
+    let hit = false
+    for (const end = u + 90; u < end && !hit; u += 0.05) {
+      step(g, u, u, 20, her)
+      for (const blow of g.drainBlows()) { if (walled(blow.x, blow.z, hx, hz)) through++; else hit = true }
+    }
+    if (hit) struck++; else late++
+  }
+  check(pairs >= 6 && through === 0, 'she a wall away and in its reach, no blow comes through the palisade', `${through} through, ${pairs} pairs`)
+  check(struck === pairs, 'and it comes round to her side and strikes her there', `${late} of ${pairs} never reached in 90 s`)
+}
+{
   // The flare: it cowers, harmless, then comes on again if she is near, else goes back to its round.
   const { g, c, t } = when(0, open(NOTICE_M - 4))
   const her = herAt(c, 1, NOTICE_M - 4)

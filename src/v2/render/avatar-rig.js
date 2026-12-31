@@ -23,7 +23,7 @@
 //   is the walk unless meeting it would speed the clip past WALK_MAX_RATE, so
 //   a short hop is a brisk walk and anything past a couple of metres is a run.
 //   A jump of more than SNAP_HEIGHTS statures was not a teleport at all and
-//   the body simply stands where its head is. The arms and head let go of
+//   the body simply stands where its head is, as it always does on a boat. The arms and head let go of
 //   their targets while it is more than IK_OFF_M from them, since a body a
 //   room away cannot reach them, and hands-net.js rides that same weight to
 //   keep a held thing in the fist for as long as the walk lasts.
@@ -385,7 +385,9 @@ export class VrBody {
     }
     let dx = underX - this.x, dz = underZ - this.z
     let dist = Math.hypot(dx, dz)
-    if (!this.gliding && dist > TELEPORT_M) {
+    // A deck moves under the trip: paced by distance, a walk after a boat under way never arrives, and astern of the hull its ground is the lake bed.
+    if (aboard) this.gliding = false
+    else if (!this.gliding && dist > TELEPORT_M) {
       // Past the snap nothing walked that far: the body is simply stood where its head is, this frame, no trip.
       if (dist > SNAP_HEIGHTS * this.height * this.k) { this.x = underX; this.z = underZ; dx = dz = dist = 0 }
       else { this.gliding = true; this.running = false; this.pace = 0 }

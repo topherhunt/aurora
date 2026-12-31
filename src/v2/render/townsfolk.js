@@ -118,6 +118,7 @@ export const TOWNSFOLK = {
   inside: [20, 90],
   stand: [4, 12],
   sit: [25, 70],
+  // Seconds to spare past its own walk home that each makes for it with, ahead of the chapter's turn, when all are placed indoors.
   homing: 60,
   // Two talking take turns (dialogue/chatter.js), the opener's `turnS[0]` long and the other's `turnS[1]`. `mouth` is where a talker's voice comes from, of its height.
   talk: { m: 2.2, s: [17.5, 22], cool: 45, turnS: [4.4, 3], everyTicks: 10, mouth: 0.9 },
@@ -142,7 +143,7 @@ export const TOWNSFOLK = {
   forge: 0.55,
   tools: { hammer: [0.36, 0.016, 0.15, 0.06, 0.06], axe: [0.62, 0.018, 0.1, 0.13, 0.025] },
   // The striders at the rails: spare mounts past a tether each for the chapter's arrivals, and guests to ride or walk them in; the share of tethers filled at a chapter's start; seconds tied between fidgets, at the knot, and in the hop up or down; the rein a led one keeps; the wander legs of a lead, and no lead within `clear` s of a departure's fetch or `late` s of the chapter's end. A departer fetches its strider `slack` s ahead of its own worst walk and ride to the port at `walk` m/s afoot.
-  strider: { spare: 4, guests: 12, fill: [0.3, 0.6], fidget: [32, 120], untie: 2.5, hop: 1, rein: 3, legs: [1, 2], clear: 300, late: 150, slack: 30, walk: 0.85 },
+  strider: { spare: 4, guests: 12, fill: [0.3, 0.6], fidget: [32, 120], untie: 2.5, hop: 1, rein: 3, legs: [1, 2], clear: 300, slack: 30, walk: 0.85 },
   // Her within `m`: `ignore` of the time they carry on; otherwise they stop, face her and gesture (or just look, `idle`) for `s`, then catch up with themselves at `catchUp` times the pace. Either way `cool` seconds before the same one notices her again.
   greet: { m: 2, ignore: 0.5, s: [2.5, 4], cool: 20, catchUp: 1.5, clips: [['wave', 0.12], ['beckon', 0.08], ['idle', 0.8]] },
   // A living dragon within `m` m (3D), or a dreaper within `dreaper` m (her or a peer in that form, an entry carrying its own `m`), sends a townsperson afoot running straight away from it until none has been that near for `s` s, then walking back onto its sim (greet.catchUp); it screams as it bolts, not again within `cool` s.
@@ -401,7 +402,8 @@ export class TownLife {
     this.chatter = []
     this.voicing = false
     this.turnTick = 0
-    this.homing = false
+    // _waysFrom's answers, by node.
+    this.ways = new Map()
     this.grounded = true
     this.alpha = 0
     this.talks = 0
@@ -420,7 +422,6 @@ export class TownLife {
       if (t >= this.turnTick) { this._placeAll(t / TICK_HZ); continue }
       this.tick = t
       this._pull(t / TICK_HZ)
-      this.homing = t >= this.turnTick - TOWNSFOLK.homing * TICK_HZ
       // The ground is only for drawing, so a replay reads it on the last two ticks alone, the pair the frame lerps between.
       this.grounded = t >= tick - 1
       // A replay's doors are not heard, only the last second's.
@@ -477,7 +478,6 @@ export class TownLife {
     this.tick = tickOf(start)
     this._pull(start)
     this.turnTick = tickAfter(start + CHAPTER_S)
-    this.homing = false
     for (const s of this.seats) s.by = null
     for (const t of this.tethers) { t.mount = null; t.want = null }
     for (const m of this.mounts) this._gone(m)
@@ -491,6 +491,7 @@ export class TownLife {
       c.mount = null
       c.hop = c.phop = 0
       c.planned = false
+      c.homing = false
       c.rs = hash32(this.seed, c.id, index)
       // A guest keeps no trace of last chapter's visit, or a town woken late differs from one watched.
       if (c.guest) { Object.assign(c, { state: 'away', hidden: true, origin: null, x: 0, y: 0, z: 0, px: 0, py: 0, pz: 0, heading: 0, ph: 0, aim: 0 }); continue }
@@ -693,8 +694,30 @@ export class TownLife {
     if (c.route.length === 0) this._arrive(c)
   }
 
+  /** Metres by the ways from `node` to every node. */
+  _waysFrom(node) {
+    let dist = this.ways.get(node)
+    if (dist === undefined) this.ways.set(node, dist = dijkstra(this.graph, node).dist)
+    return dist
+  }
+
+  _walkSpeed(c) { return this.bodies[c.body].gait.walk * c.k * c.pace }
+
+  /** Whether `c` could walk to each of the nodes `via` in turn and then home with TOWNSFOLK.homing s left before the turn. */
+  _fits(c, via) {
+    const n = this.graph.nodes[c.at]
+    let m = Math.hypot(n.x - c.x, n.z - c.z), at = c.at
+    for (const node of [...via, c.home]) { m += this._waysFrom(node)[at]; at = node }
+    return (this.turnTick - this.tick) * TICK_S - TOWNSFOLK.homing > m / this._walkSpeed(c)
+  }
+
+  _home(c) {
+    c.homing = true
+    this._go(c, c.home, 'enter')
+  }
+
   _errand(c) {
-    if (this.homing) { this._go(c, c.home, 'enter'); return }
+    if (c.homing) { this._go(c, c.home, 'enter'); return }
     const { fire, home } = this.pull
     const pairs = TOWNSFOLK.errands[c.role].map(([k, w]) => [k, k === 'home' ? w + home * NIGHT.weight.home : w])
     if (fire > 0) pairs.push(['fire', fire * NIGHT.weight.fire])
@@ -736,6 +759,7 @@ export class TownLife {
   }
 
   _seat(c, seat) {
+    if (!this._fits(c, [seat.node])) { this._home(c); return }
     const { feet, round } = this._approach(c, seat)
     this._go(c, seat.node, 'sit', [round, feet])
     c.seat = seat
@@ -1018,6 +1042,7 @@ export class TownLife {
       inn = w.via
       out = [...w.via].reverse()
     } else throw new Error(`TownLife: no round for a ${w.kind}`)
+    if (!this._fits(c, [node])) { this._home(c); return }
     c.job = { kind: w.kind, j: null, k: 0, step: 0, mount: null, tether: null, dest: null, legs: 0, node, in: inn.map(([x, z]) => ({ x, z })), out, marks }
     this._tradeStep(c)
   }
@@ -1026,14 +1051,16 @@ export class TownLife {
   _tradeStep(c) {
     const job = c.job, step = job.step++, i = step >> 1
     if (step % 2 === 1) { const m = job.marks[i]; this._work(c, m.hold, m.h, m.clip); return }
-    if (i < job.marks.length && !this.homing) { this._go(c, job.node, 'job', step === 0 ? [...job.in, job.marks[0]] : [job.marks[i]]); return }
+    if (i < job.marks.length && !c.homing) { this._go(c, job.node, 'job', step === 0 ? [...job.in, job.marks[0]] : [job.marks[i]]); return }
     c.job = null
     this._go(c, job.node, 'errand', [], step === 0 ? [] : job.out)
   }
 
-  /** An arrival's last step: a door of its own, walked to and gone in. */
+  /** An arrival's last step: a door of its own, one it can reach before the turn, or the nearest, walked to and gone in. */
   _settle(c, from) {
-    const { doors } = this.graph
+    const far = (d) => this._waysFrom(d)[c.at], reach = ((this.turnTick - this.tick) * TICK_S - TOWNSFOLK.homing) * this._walkSpeed(c)
+    let doors = this.graph.doors.filter((d) => far(d) <= reach)
+    if (doors.length === 0) doors = [this.graph.doors.reduce((a, b) => (far(b) < far(a) ? b : a))]
     c.home = doors[(c.rand() * doors.length) | 0]
     c.mount = null
     c.job = null
@@ -1043,10 +1070,12 @@ export class TownLife {
   /** An errand's lead, when a strider stands free and no departure is due soon. */
   _lead(c) {
     const S = TOWNSFOLK.strider
-    if (!this.journeys || c.planned || this.led > 0 || this.homing || this.tick > this.turnTick - S.late * TICK_HZ) return false
+    if (!this.journeys || c.planned || this.led > 0 || c.homing) return false
     const soon = this.tick + S.clear * TICK_HZ
     for (let i = this.next; i < this.plan.length && this.plan[i].tick <= soon; i++) if (this.plan[i].kind === 'depart') return false
     if (this.all.some((o) => o.job !== null && o.job.kind === 'depart' && o.job.step <= 1)) return false
+    const { posts } = this.graph
+    if (!posts.every((p) => posts.every((q) => this._fits(c, [p, q])))) return false
     const m = this._pickMount(c)
     if (!m) return false
     this.led++
@@ -1057,11 +1086,12 @@ export class TownLife {
 
   _leadLeg(c, from) {
     const job = c.job
-    if (job.legs > 0 && !this.homing) {
+    const { targets } = this.graph
+    const to = targets[(c.rand() * targets.length) | 0]
+    if (job.legs > 0 && this._fits(c, [to, job.dest.node])) {
       job.legs--
       job.step = 2
-      const { targets } = this.graph
-      this._go(c, targets[(c.rand() * targets.length) | 0], 'job', [], from)
+      this._go(c, to, 'job', [], from)
       return
     }
     job.step = 3
@@ -1130,8 +1160,8 @@ export class TownLife {
   }
 
   _meet(c) {
-    const busy = (o) => o.talked > 0 || o.seat !== null || o.partner !== null || o.job !== null
-    if (this.homing || busy(c)) return null
+    const busy = (o) => o.homing || o.talked > 0 || o.seat !== null || o.partner !== null || o.job !== null
+    if (busy(c)) return null
     for (const o of this.all) {
       if (o === c || o.hidden || busy(o) || (o.state !== 'walk' && o.state !== 'stand')) continue
       if (Math.hypot(o.x - c.x, o.z - c.z) <= TOWNSFOLK.talk.m) return o
@@ -1173,14 +1203,15 @@ export class TownLife {
     const dt = TICK_S
     c.talked = Math.max(0, c.talked - dt)
     c.phop = c.hop
-    if (this.homing && c.state !== 'inside' && c.state !== 'away' && c.job === null) {
+    c.homing ||= c.state !== 'away' && !this._fits(c, [])
+    if (c.homing && c.state !== 'inside' && c.state !== 'away' && c.job === null) {
       c.hold = Math.min(c.hold, 0)
       if (c.state === 'walk' && !(c.then === 'enter' && c.dest === c.home) && c.then !== 'sit' && c.then !== 'errand') this._go(c, c.home, 'enter')
     }
     switch (c.state) {
       case 'inside':
         c.hold -= dt
-        if (c.hold > 0 || this.homing) break
+        if (c.hold > 0 || c.homing) break
         if (c.at === c.home && this.pull.home > 0 && c.rand() < this.pull.home * NIGHT.stay) c.hold = this._indoors(c)
         else { this._out(c); this._errand(c) }
         break

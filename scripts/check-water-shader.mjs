@@ -574,8 +574,11 @@ check(waterSrc.includes('wlBlocked('), 'the reflection is occluded by the terrai
   const lakeDflt = water.material.defaultAttributeValues.aLake
   const lapUniform = water.material.uniforms.uLap.value
   const raiseUniform = water.material.uniforms.uLakeRaise.value
-  check(/attribute float aLake;/.test(vs) && /aLake \* \( uLap\.x \* \( 0\.5 - 0\.5 \* cos\( uLap\.y \* uTime \) \)\s*\+ uLakeRaise\.x \* smoothstep\( uLakeRaise\.y, uLakeRaise\.z, cameraPosition\.y - worldPos\.y \) \)/.test(vs),
-    'the vertex stage lifts a sheet by aLake times a raised cosine of uLap on uTime plus uLakeRaise ramped on the eye\'s height over the plane')
+  const lapFade = /float over = cameraPosition\.y - worldPos\.y;\s*lift \+= aLake \* \( uLap\.x \* \( 0\.5 - 0\.5 \* cos\( uLap\.y \* uTime \) \) \* \( 1\.0 - smoothstep\( ([\d.]+), ([\d.]+), over \) \)\s*\+ uLakeRaise\.x \* smoothstep\( uLakeRaise\.y, uLakeRaise\.z, over \) \)/.exec(vs)
+  check(/attribute float aLake;/.test(vs) && lapFade !== null,
+    'the vertex stage lifts a sheet by aLake times a raised cosine of uLap on uTime, faded on the eye\'s height over the plane, plus uLakeRaise ramped on the same height')
+  check(lapFade !== null && Number(lapFade[1]) === WATER.lapFadeFrom && Number(lapFade[2]) === WATER.lapFadeTo && WATER.lapFadeFrom >= 10 && WATER.lapFadeTo > WATER.lapFadeFrom && WATER.lapFadeTo <= WATER.lakeRaiseFrom,
+    `the lap is whole for an eye within ${WATER.lapFadeFrom} m of the plane, where the eye test adds it, and gone by ${WATER.lapFadeTo} m`, lapFade === null ? 'no fade' : `${lapFade[1]}..${lapFade[2]}`)
   check(Array.isArray(lakeDflt) && lakeDflt.length === 1 && lakeDflt[0] === 0, 'a sheet without an aLake buffer defaults to 0, still', JSON.stringify(lakeDflt))
   check(lapUniform.x === WATER.lapHeight && Math.abs(lapUniform.y - (2 * Math.PI) / WATER.lapPeriod) < 1e-9 && WATER.lapHeight > 0 && WATER.lapPeriod > 0,
     `uLap carries lapHeight ${WATER.lapHeight} m and the rate for a ${WATER.lapPeriod} s period`, `${lapUniform.x}, ${lapUniform.y}`)

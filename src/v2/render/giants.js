@@ -36,7 +36,7 @@ export const NOTICE_HALF = Math.PI / 4
 export const FORGET_M = 20
 export const ABOVE_M = 4
 const EYE_AT = 0.9
-// The tall one swings within REACH_M; the blow lands BLOW_AT through the swing, the threaten clip at SWING_RATE, if she is still within REACH_M + SLACK_M.
+// The tall one swings within REACH_M; the blow lands BLOW_AT through the swing, the threaten clip at SWING_RATE, if she is still within REACH_M + SLACK_M; neither with a wall between them (_reaches).
 export const REACH_M = 2.2
 const SLACK_M = 0.5
 export const BLOW = 25
@@ -692,6 +692,14 @@ export class Giants {
     return true
   }
 
+  /** Whether the player `p`, `d` off, is within `reach` with no wall between their bodies: flat, where _clear looks over the tops. */
+  _reaches(c, p, d, reach) {
+    if (d > reach) return false
+    const n = Math.ceil(d / 0.2)
+    for (let i = 1; i < n; i++) if (this.labyrinths.wallAt(c.sx + ((p.x - c.sx) * i) / n, c.sz + ((p.z - c.sz) * i) / n)) return false
+    return true
+  }
+
   /** Whether it sees her at tick `k`. */
   _sees(c, k) {
     if (!this._recent(c, k)) return false
@@ -761,14 +769,14 @@ export class Giants {
       Math.hypot(o.sx - c.sx, o.sz - c.sz) < (o.size + c.size) * 0.3 && Math.hypot(p.x - o.sx, p.z - o.sz) < d)
   }
 
-  /** One tick of the chase of the player `p`, `d` off: a swing runs out, its blow landing BLOW_AT through if she is still in reach; else it swings at her within REACH_M or goes after her. */
+  /** One tick of the chase of the player `p`, `d` off: a swing runs out, its blow landing BLOW_AT through if she is still in reach; else it swings at her once in reach or goes round to her. */
   _hunt(c, k, p, d) {
     if (c.state === 'swing') {
       c.aim = Math.atan2(-(p.z - c.sz), p.x - c.sx)
       this._turn(c)
-      if (k === c.blowTick && c.live.by === null && d <= REACH_M + SLACK_M) this.owed.push({ hp: BLOW, x: c.sx, z: c.sz })
+      if (k === c.blowTick && c.live.by === null && this._reaches(c, p, d, REACH_M + SLACK_M)) this.owed.push({ hp: BLOW, x: c.sx, z: c.sz })
       if (k >= c.end) this._chase(c, k)
-    } else if (d <= REACH_M) {
+    } else if (this._reaches(c, p, d, REACH_M)) {
       const n = ticksOf(this.durations.threaten / SWING_RATE)
       c.state = 'swing'
       c.end = k + n

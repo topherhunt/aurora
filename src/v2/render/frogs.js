@@ -28,8 +28,8 @@
 // beat, and hops on; a post may be in the water too, within WADE_M of the
 // bank, and the frog floats out its sits there. From water to water it
 // SWIMS, kick by kick along the surface, unless a bank or a step in the level
-// lies between, when it hops. A bout no jitter can lay past a stone sits the
-// segment out. In CROAK_P of its segments it CROAKS once, in the longest sit: a phrase
+// lies between, when it hops. A bout no jitter can lay past a stone is one
+// long hop to the post. In CROAK_P of its segments it CROAKS once, in the longest sit: a phrase
 // as long as the call, so its throat and the sound go together on every
 // client. A hop is a parabola between its two landings, so a frog's pose at any
 // second is arithmetic on the plan: nothing is integrated, nothing depends on
@@ -129,7 +129,7 @@ export const MORPHS = [
   { name: 'brown', w: 3, hue: [-1.1, -0.75], r: [0.75, 0.95], g: [0.6, 0.78], b: [0.4, 0.55] },
 ]
 const MORPH_W = MORPHS.reduce((sum, m) => sum + m.w, 0)
-// A segment: sit SIT_S at its first post, then the bout to its next, then sit out the rest. A bout is `hops` hops of `m` body lengths, each `dur` seconds long with a `pause` sit between, WALK_P of the time a walk when the posts are within HOPS_MAX walking hops of each other, else a leap; each landing but the last is swung off the line between the posts by the sine of up to `turn` radians of the hop's reach, so a walk holds its line and a leap scribbles. Every hop rises HOP_RISE of its distance. A bout longer than a segment is hurried to fit; one no jitter can lay is not made, and the frog sits the segment out (LAY_TRIES jitters, HOPS_MAX hops).
+// A segment: sit SIT_S at its first post, then the bout to its next, then sit out the rest. A bout is `hops` hops of `m` body lengths, each `dur` seconds long with a `pause` sit between, WALK_P of the time a walk when the posts are within HOPS_MAX walking hops of each other, else a leap; each landing but the last is swung off the line between the posts by the sine of up to `turn` radians of the hop's reach, so a walk holds its line and a leap scribbles. Every hop rises HOP_RISE of its distance. A bout longer than a segment is hurried to fit; one that LAY_TRIES jitters of at most HOPS_MAX hops cannot lay is a single hop to the post.
 export const SIT_S = [1, 5]
 const WALK_P = 0.7
 export const WALK = { hops: [3, 8], m: [0.6, 1.2], dur: [0.18, 0.28], pause: [0.3, 1], turn: 0.3 }
@@ -867,9 +867,10 @@ export class Frogs {
   /**
    * The hops (and swims) of a bout from spot `a` to spot `b` for frog `f`, with the beat
    * after each but the last, as `[hop, sit, hop, sit, ..., hop]` phrases; the
-   * bout hurried to fit `budget` seconds. Null when no jitter lays every
-   * landing on a seat, or nothing when the spots are one. `rand` is the
-   * plan's or the frog's own.
+   * bout hurried to fit `budget` seconds. When no jitter lays every landing
+   * on a seat it is one hop to `b`, as much slower than a leap as it is
+   * longer; nothing when the spots are one. `rand` is the plan's or the
+   * frog's own.
    */
   _lay(f, rand, a, b, budget) {
     const D = Math.hypot(b.x - a.x, b.z - a.z)
@@ -917,7 +918,9 @@ export class Frogs {
       for (const ph of out) ph.dur *= ph.kind === 'sit' ? cut * hurry : hurry
       return out
     }
-    return null
+    const move = this._move(f, a, b, LEAP.dur[1] * Math.sqrt(Math.max(1, D / (LEAP.m[1] * f.size))), LEAP)
+    move.dur = Math.min(budget, move.dur)
+    return [move]
   }
 
   /** The phrases' start offsets, and the list returned. */
@@ -931,8 +934,7 @@ export class Frogs {
    * Segment `g` of frog `f`: from its post at the turn to its post at the
    * next, `{ g, start, a, b, phrases }`, the phrases a sit of SIT_S at `a`,
    * the bout laid between (_lay) and the sit that fills the segment at `b`,
-   * a croak in one of the sits (_croaks), each stamped with its start offset; a bout that cannot be laid is a sit
-   * of the whole segment at `a`, and the turn puts the frog at `b`. Null once
+   * a croak in one of the sits (_croaks), each stamped with its start offset. Null once
    * home is stone. Rolled from the key and `g` alone, so the same on every
    * client.
    */
@@ -942,14 +944,9 @@ export class Frogs {
     if (a === null || b === null) return null
     const rand = phraseRand(f.key, g, 1)
     const hops = this._lay(f, rand, a, b, GRID_S - SIT_S[0])
-    let phrases
-    if (hops === null) {
-      phrases = [{ kind: 'sit', dur: GRID_S, at: a }]
-    } else {
-      const bout = hops.reduce((sum, ph) => sum + ph.dur, 0)
-      const sit = Math.min(between(rand, SIT_S), GRID_S - bout)
-      phrases = [{ kind: 'sit', dur: sit, at: a }, ...hops, { kind: 'sit', dur: GRID_S - sit - bout, at: b }]
-    }
+    const bout = hops.reduce((sum, ph) => sum + ph.dur, 0)
+    const sit = Math.min(between(rand, SIT_S), GRID_S - bout)
+    const phrases = [{ kind: 'sit', dur: sit, at: a }, ...hops, { kind: 'sit', dur: GRID_S - sit - bout, at: b }]
     this.stats.segments++
     return { g, start: g * GRID_S + f.offset, a, b, phrases: Frogs._starts(Frogs._croaks(phrases, phraseRand(f.key, g, 2))) }
   }
@@ -1107,7 +1104,7 @@ export class Frogs {
    * The lure lost: the phrase playing finishes (a sit ends now, a croak once called), and from
    * where it ends a bout is laid to the post of the first segment turn at
    * least REJOIN_MIN_S past that, the frog sitting there until the turn puts
-   * it on its plan. No bout to be laid, it sits where it is until the turn.
+   * it on its plan.
    * A loose frog has no plan, and wanders on from where it ends.
    */
   _startRejoin(f, now) {
@@ -1123,8 +1120,9 @@ export class Frogs {
     const g = Math.floor((end + REJOIN_MIN_S - f.offset) / GRID_S) + 1
     const turn = g * GRID_S + f.offset
     const post = Frogs._facing(this._post(f, g - 1), this._post(f, g))
-    const hops = post === null ? null : this._lay(f, f.rand, from, post, turn - end)
-    if (hops === null) return { queue: [{ kind: 'sit', dur: turn - end, at: from }], until: turn }
+    // Home turned to stone: the plan drops the frog at the turn.
+    if (post === null) return { queue: [{ kind: 'sit', dur: turn - end, at: from }], until: turn }
+    const hops = this._lay(f, f.rand, from, post, turn - end)
     const bout = hops.reduce((sum, ph) => sum + ph.dur, 0)
     return { queue: [...hops, { kind: 'sit', dur: turn - end - bout, at: post }], until: turn }
   }
@@ -1320,18 +1318,18 @@ export class Frogs {
     this._in = f.under ? this.cave.walk : null
     const s = this.seat(from.x, from.z, false)
     const to = s === null ? this._groundSpot(f, from.x, from.z, from.yaw) : this._spot(f, from.x, from.z, s, from.yaw)
-    let hops = null
+    let hops = []
     let end = to
     if (away) {
       const r = between(f.rand, AWAY_M)
       const ax = from.x + Math.cos(from.yaw) * r, az = from.z - Math.sin(from.yaw) * r
       const as = this.seat(ax, az, false)
       if (as !== null) hops = this._lay(f, f.rand, to, this._spot(f, ax, az, as, from.yaw), Infinity)
-      if (hops !== null && hops.length > 0) end = hops[hops.length - 1].to
+      if (hops.length > 0) end = hops[hops.length - 1].to
     }
     const fall = Math.max(FREEZE_HOP_S, Math.sqrt((2 * Math.max(0, from.y - to.y)) / 9.8))
     const start = { x: from.x, y: from.y, z: from.z, h: from.y, wet: false, level: null, nx: 0, ny: 1, nz: 0, yaw: from.yaw }
-    f.live = { ph: { kind: 'hop', dur: fall, from: start, to, rise: 0, bout: LEAP }, at: now, queue: [{ kind: 'sit', dur: NOTICE_S, at: to }, ...(hops ?? []), { kind: 'sit', dur: between(f.rand, SIT_S), at: end }], until: Infinity }
+    f.live = { ph: { kind: 'hop', dur: fall, from: start, to, rise: 0, bout: LEAP }, at: now, queue: [{ kind: 'sit', dur: NOTICE_S, at: to }, ...hops, { kind: 'sit', dur: between(f.rand, SIT_S), at: end }], until: Infinity }
     this._pose(f, f.live.ph, 0)
     this._in = null
     this.loose.push(f)

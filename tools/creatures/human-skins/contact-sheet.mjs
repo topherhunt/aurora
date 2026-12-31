@@ -1,11 +1,11 @@
-// Each skin drawn on its body from the front, back and side, one row a skin, labelled.
+// Each skin drawn on its body from the front, back and both sides, one row a skin, labelled.
 //   node tools/creatures/human-skins/contact-sheet.mjs <out.png> <body>:<skin.webp>[:label] ...
 import { execFileSync } from 'node:child_process'
 import { composeGrid, lambert, makeView, rasterise, readBody, readRgba, sample, uvAt, writePng } from './lib.mjs'
 
 const [out, ...specs] = process.argv.slice(2)
 if (!out || !specs.length) throw new Error('usage: contact-sheet.mjs <out.png> <body>:<skin.webp>[:label] ...')
-const CELL = 300, ANGLES = [0, Math.PI, Math.PI / 2]
+const CELL = 300, ANGLES = [0, Math.PI, Math.PI / 2, -Math.PI / 2]
 const cells = []
 const bodies = new Map()
 for (const spec of specs) {

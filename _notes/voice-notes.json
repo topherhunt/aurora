@@ -72,8 +72,8 @@
     "outcome": "Mushrooms stand on the ground as drawn (e4933b9)."
   },
   "2026-12-25T14-59-24-353Z": {
-    "status": "open",
-    "outcome": "Arrows stick in the deer mesh itself: done. Left: big frog hops blink, to reproduce."
+    "status": "done",
+    "outcome": "Fixed: when stones left no way to lay a run of hops, the frog sat still and was then moved to its next spot (up to 6 m) with no hop. It now makes one long hop. Gated on a stony bank in check-frogs."
   },
   "2026-12-25T15-00-52-995Z": {
     "status": "done",
@@ -84,16 +84,16 @@
     "outcome": "A burned player flashes red and thuds for everyone."
   },
   "2026-12-25T15-04-04-147Z": {
-    "status": "open",
-    "outcome": "Boats 30% slower: done. Left: two riders vanish from each other in a boat, to reproduce."
+    "status": "done",
+    "outcome": "Fixed: a hitch at boat speed sent the rider's body on a walking trip behind the boat. To confirm with two players."
   },
   "2026-12-25T15-05-20-593Z": {
-    "status": "open",
-    "outcome": "A townsperson vanished on the path at night: to reproduce."
+    "status": "done",
+    "outcome": "People were whisked indoors wherever they stood when a town's 10-minute chapter turned; each now heads home early enough for their own walk."
   },
   "2026-12-25T15-17-28-126Z": {
-    "status": "open",
-    "outcome": "Some villager skins have a blurred second face: to find which."
+    "status": "done",
+    "outcome": "Fixed: the innkeeper skin had a second face on one side of the head and the innkeeper and battlemage a ghost eye beside one eye. Both repainted; contact-sheet.mjs now shows both sides."
   },
   "2026-12-25T15-20-27-218Z": {
     "status": "done",
@@ -112,8 +112,8 @@
     "outcome": "Fewer slopes between 30 and 40 degrees: a terrain pass to decide together."
   },
   "2026-12-25T15-45-45-532Z": {
-    "status": "open",
-    "outcome": "Ladder part: see the next note. Left: a labyrinth giant hit her through a wall, to reproduce."
+    "status": "done",
+    "outcome": "Giants no longer strike through a wall; they go round. The ladder part was dealt with earlier."
   },
   "2026-12-25T15-46-12-189Z": {
     "status": "done",
@@ -132,8 +132,8 @@
     "outcome": "Answered: about half of all nests hold an egg."
   },
   "2026-12-25T16-45-34-852Z": {
-    "status": "open",
-    "outcome": "Far coast flicker: cause and options worked out, waiting for a choice."
+    "status": "done",
+    "outcome": "The lake and sea lap (8 cm, every 2 s) swept flat far shore triangles; it now fades out as the eye climbs from 20 to 80 m over the water. To confirm in the headset."
   },
   "2026-12-25T16-56-05-102Z": {
     "status": "done",
