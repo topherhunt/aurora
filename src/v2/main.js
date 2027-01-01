@@ -6478,8 +6478,7 @@ function caveTest() {
   if (cave === null) {
     const m = caveMouths.entered(feet.x, feet.y, feet.z)
     if (m === null) return false
-    const sys = caveSites.systems[m.system]
-    enterCave(sys, sys.mouths.indexOf(m.id), caveMouths.apron(m)).catch(reportRuntimeError)
+    enterMouth(m).catch(reportRuntimeError)
     return true
   }
   const doors = caveBuild.plan.doors
@@ -6493,6 +6492,12 @@ function caveTest() {
     break
   }
   return true
+}
+
+/** In by mouth `m` (caveMouths'), from wherever she stands. */
+function enterMouth(m) {
+  const sys = caveSites.systems[m.system]
+  return enterCave(sys, sys.mouths.indexOf(m.id), caveMouths.apron(m))
 }
 
 /** Into system `sys` by its door `door` (caveEntries' order) under the fade (openCave), her feet at that door inside, facing in. */
@@ -7916,7 +7921,7 @@ async function buildRoom(room, at) {
   walk.addStone(entrances)
   console.log(`[v2] entrances ${entrances.stats.placed} mouths in ${entrances.placeMs.toFixed(1)} ms, refused ${JSON.stringify(entrances.stats.rejected)}`)
   if (caveSites !== null) {
-    caveMouths = new CaveMouths(caveSites.mouths, scene, { tunnel: await banks.tunnel, stone: caveStone, cards: litterCards })
+    caveMouths = new CaveMouths(caveSites.mouths, scene, { tunnel: await banks.tunnel, stone: caveStone, cards: litterCards, field: height, layers })
     caveMouths.bakeCard(renderer)
     for (const m of caveMouths.materials) lighting.patch(m, { mode: 'vertex', cacheKey: 'v2-cave-mouth' })
   }
@@ -9528,7 +9533,10 @@ function fireTeleport() {
     return
   }
   const dist = Math.hypot(teleportTarget.x - player.rig.position.x, teleportTarget.z - player.rig.position.z)
-  if (teleportTarget.swim) player.swimTo(teleportTarget.x, teleportTarget.y, teleportTarget.z)
+  // A lob into a cave mouth fades from where she stands: set down in the mouth her eye can be past its lid, which then hides none of the hill.
+  const mouth = cave !== null || caveMouths === null || doorBusy ? null : caveMouths.entered(teleportTarget.x, teleportTarget.y, teleportTarget.z)
+  if (mouth !== null) enterMouth(mouth).catch(reportRuntimeError)
+  else if (teleportTarget.swim) player.swimTo(teleportTarget.x, teleportTarget.y, teleportTarget.z)
   else {
     player.teleportTo(teleportTarget.x, teleportTarget.z, teleportTarget.y)
     harm(fallDamage(teleportTarget.fell), `a teleport drop of ${teleportTarget.fell.toFixed(1)} m`)

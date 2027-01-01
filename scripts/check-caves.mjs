@@ -22,7 +22,7 @@ import * as THREE from 'three'
 import { LOCOMOTION, Player } from '../src/player.js'
 import { SEED } from '../src/v2/config.js'
 import { ROAD } from '../src/v2/layers/roads.js'
-import { CaveMouths, lidGeometry } from '../src/v2/render/cave-mouths.js'
+import { CaveMouths, cliffAt, lidGeometry } from '../src/v2/render/cave-mouths.js'
 import { LitterCards } from '../src/v2/render/litter-cards.js'
 import { readAccessor } from '../tools/creatures/apply-rig-edit.mjs'
 import { readGlbChunks } from '../tools/tripo-pack.mjs'
@@ -765,7 +765,7 @@ for (const sys of SYSTEMS) {
   const open = lid.flatMap((p) => [0.2, 0.4, 0.6, 0.8, 0.9].map((f) => mid.map((c, k) => c + (p[k] - c) * f))).filter((p) => p[1] > 0.1)
   const natural = layers.clefts, none = new natural.constructor([])
   const scene = new THREE.Scene(), cards = new LitterCards(64)
-  const tunnels = new CaveMouths(mouths, scene, { tunnel: { geometry: new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(P, 3)), map: null, lid: lidGeometry(lid) }, stone: new THREE.Texture(), cards })
+  const tunnels = new CaveMouths(mouths, scene, { tunnel: { geometry: new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(P, 3)), map: null, lid: lidGeometry(lid) }, stone: new THREE.Texture(), cards, field, layers })
   let buried = Infinity, clear = Infinity, rough = 0, raised = 0, moved = 0, grown = 0, fenced = 0, missed = 0
   for (const m of mouths) {
     const where = (s, t) => [m.x - m.nx * s + m.nz * t, m.z - m.nz * s - m.nx * t]
@@ -800,6 +800,22 @@ for (const sys of SYSTEMS) {
   const drawn = (x, y, z) => { tunnels.update(x, y, z); return [tunnels.rocks.visible && tunnels.rocks.count, tunnels.lids.visible && tunnels.lids.count, tunnels.cards.vis[0]] }
   const m0 = mouths[0], near = drawn(m0.x, m0.y, m0.z), far = drawn(m0.x, m0.y + 100, m0.z), gone = drawn(m0.x, m0.y + 1000, m0.z)
   check(near[0] >= 1 && near[1] === near[0] && near[2] === 0 && far[0] === false && far[1] === false && far[2] === 1 && gone.every((v) => !v), 'a mouth is the tunnel and its lid up close, a pooled card further off and nothing past that', JSON.stringify({ near, far, gone }))
+  // Each mouth wears its own cliff's colour, on both rungs, and its card is lit as that slope.
+  const cliffs = mouths.map((m) => cliffAt(m, field, layers)), C = new THREE.Color(), M = new THREE.Matrix4()
+  const off = (a, b) => Math.max(...a.map((v, k) => Math.abs(v - b[k])))
+  let unlike = 0, sideways = 1
+  mouths.forEach((m, k) => {
+    const { tint, normal } = cliffs[k]
+    tunnels.update(m.x, m.y, m.z)
+    const i = tunnels.seats.filter((q) => q.rung === 'near').indexOf(tunnels.seats[k])
+    tunnels.rocks.getColorAt(i, C)
+    if (off(C.toArray(), tint.toArray()) > 1e-5 || off(tunnels.cards.getColorAt(tunnels.seats[k].id, C).toArray(), tint.toArray()) > 1e-5) unlike++
+    tunnels.cards.getMatrixAt(tunnels.seats[k].id, M)
+    if (off(M.elements.slice(8, 11), normal.toArray()) > 1e-5) unlike++
+    sideways = Math.min(sideways, normal.x * m.nx + normal.z * m.nz)
+  })
+  const light = cliffs.map((c) => c.tint.g).sort((a, b) => a - b)
+  check(unlike === 0 && sideways > 0.2 && light[0] > 0.5 && light.at(-1) / light[0] > 1.5, "every mouth's rock and card wear the colour of the cliff round them, and the card its slope", `${light[0].toFixed(2)} to ${light.at(-1).toFixed(2)} times bare rock, ${unlike} unlike, facing out by at least ${sideways.toFixed(2)}`)
   // Trails: one per mouth, from its floor to a road or another trail, half a road wide, and no signpost by where it joins.
   const distTo = (pts, x, z) => {
     let best = Infinity

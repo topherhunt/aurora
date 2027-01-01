@@ -11,6 +11,7 @@ import { clamp01, lerp, smoothstep } from '../../src/sim/mathx.js'
 import { CLIFF_METRES } from '../../src/terrain/terrain-material.js'
 import { ROCK_TILE_MEAN } from '../../src/textures.js'
 import { Noise3 } from '../../src/v2/caves/noise3.js'
+import { C_ROCK } from '../../src/v2/terrain/chunk-mesh-v2.js'
 import { glb } from '../../scripts/lib/bridge-glb.mjs'
 
 const OUT = new URL('../../public/gen-props/tunnel-mouth.glb', import.meta.url)
@@ -25,8 +26,8 @@ const SKIRT_Z = -3.2
 const AROUND = 128
 // The decimator's importance for the lip and the first of the tunnel over the dark behind.
 const LIP_HOLD = 0.3
-// Linear albedo, the terrain's C_ROCK_WARM and C_ROCK_COOL (chunk-mesh-v2.js), so the lip belongs to the cliff it stands in.
-const WARM = [0.098, 0.086, 0.068], COOL = [0.07, 0.074, 0.082], DUST = [0.09, 0.074, 0.054]
+// Linear albedo, laid round the terrain's C_ROCK: the game tints each mouth by its cliff's colour over that (cave-mouths.js cliffAt).
+const WARM = C_ROCK.map((v, c) => lerp(v, [0.098, 0.086, 0.068][c], 0.4)), COOL = C_ROCK.map((v, c) => lerp(v, [0.07, 0.074, 0.082][c], 0.4)), DUST = [0.09, 0.074, 0.054]
 
 // The sheet's profile: [z, metres outside the tunnel's wall], from the skirt over the crest to the tunnel's throat.
 const LIP = [[-3.5, 0.95], [-1.4, 1.05], [-0.4, 1.2], [0.2, 1.05], [0.6, 0.7], [0.6, 0.32], [0.25, 0.08], [-0.4, 0]]
@@ -113,8 +114,8 @@ function sculpt() {
     p.z -= LEAN * Math.max(p.y, 0) * (s < CREST ? 1 : smoothstep(-6, -0.4, p.z))
     pos.push(p.x, p.y, p.z)
 
-    // Set-back slabs sit in shade, and each slab has a tone of its own.
-    const tone = (1 + 0.16 * big.shade + 0.12 * small.shade) * lerp(0.62, 1.12, smoothstep(-0.28, 0.22, push))
+    // Set-back slabs sit in shade, and each slab has a tone of its own, 1 on the whole.
+    const tone = (1 + 0.16 * big.shade + 0.12 * small.shade) * lerp(0.76, 1.24, smoothstep(-0.28, 0.28, push))
     const warm = clamp01(0.5 + 0.9 * noise.at3(p.x * 0.5, p.y * 0.5, p.z * 0.5))
     for (let c = 0; c < 3; c++) col.push(lerp(lerp(COOL[c], WARM[c], warm) * tone, DUST[c], floor * 0.7))
     if (j === along) continue

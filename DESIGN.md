@@ -61,6 +61,7 @@ Source comments across the tree cite `DESIGN.md §N`. **Filenames carry the sect
 | 55 | `design/55-ragged-trees.md` | Ragged trees (on trial): how the ragged pine and the Scots pine are grown from full, torn-edged opaque boughs, the rules for looks and cost, the recipe for another species such as a gold aspen, and the `tree trace` battery that prices them |
 | 56 | `design/56-marionettes.md` | Marionettes (on trial): far creatures that keep walking, every species in one draw, and the `marionette trace` battery that prices them against the far cards |
 | 57 | `design/57-archery.md` | Archery (built, not yet tried in a headset): the bow, quiver and draw, what an arrow does to each thing it hits, people who fight back and yield, how it syncs and what it may cost to draw, with a build checklist |
+| 58 | `design/58-the-keeping.md` | The Keeping (proposed, not built): a fifty-hour story for the island, with its bible, main story, eight Houses, six quest lines, towns and small quests, the quest kit, the systems it needs and the build order, one file each |
 
 Plus two files with no section number:
 

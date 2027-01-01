@@ -1055,4 +1055,4 @@ export function buildChunkV2(field, layers, { ox, oz, size, res, cam, tin = null
 // that is a shade off classifies as something else and the card comes out with
 // the wrong grain.
 // PEAKS_TAPS_MAX: DEAD CODE (peaks).
-export { CLASS_EPS, CREST_CELL_LO, CREST_CELL_HI, PEAKS_TAPS_MAX, cullMargin, shade, snowBandAt, C_GRASS }
+export { CLASS_EPS, CREST_CELL_LO, CREST_CELL_HI, PEAKS_TAPS_MAX, cullMargin, shade, snowBandAt, C_GRASS, C_ROCK }

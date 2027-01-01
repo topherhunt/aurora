@@ -5,6 +5,8 @@ import { LID_ORDER } from '../boats.js'
 import { gltfLoader } from './critters.js'
 import { cardPicture } from './litter-cards.js'
 import { PropArena } from './prop-arena.js'
+import { CLASS_EPS, C_ROCK, shade } from '../terrain/chunk-mesh-v2.js'
+import { smoothstep } from '../../sim/mathx.js'
 
 const NEAR_M = 50
 const FAR_M = 220
@@ -37,6 +39,27 @@ export function lidGeometry(ring) {
   return g
 }
 
+// Where the cliff beside and over a mouth is asked its colour and slope: [metres in past the foot, metres across], clear of the cleft.
+const CLIFF_SPOTS = [2, 3, 4, 5, 6].flatMap((s) => [-4.5, -3.5, 3.5, 4.5].map((t) => [s, t])).concat([5.5, 6.5, 7.5].flatMap((s) => [-1.5, 0, 1.5].map((t) => [s, t])))
+
+/** The rock round mouth m as the terrain draws it, the steepest counting most: `tint` its colour over C_ROCK, which the tunnel's own is laid round, and `normal` the way it faces. */
+export function cliffAt(m, field, layers) {
+  const { altLo, altSpan } = field.bands, e = CLASS_EPS, rgb = [0, 0, 0]
+  const tint = new THREE.Color(0, 0, 0), normal = new THREE.Vector3()
+  let sum = 0
+  for (const [s, t] of CLIFF_SPOTS) {
+    const x = m.x - m.nx * s + m.nz * t, z = m.z - m.nz * s - m.nx * t, h = field.heightAt(x, z, e)
+    const gx = (field.heightAt(x + e, z, e) - field.heightAt(x - e, z, e)) / (2 * e), gz = (field.heightAt(x, z + e, e) - field.heightAt(x, z - e, e)) / (2 * e)
+    const ny = 1 / Math.hypot(gx, 1, gz), w = 0.02 + smoothstep(0.86, 0.62, ny)
+    shade(h, ny, field.snowLineAt(x, z), layers.snow.band, layers.dirtAt(x, z), layers.shoreAt(x, z, h), altLo, altSpan, x, z, rgb, 0)
+    tint.r += w * rgb[0]; tint.g += w * rgb[1]; tint.b += w * rgb[2]
+    normal.x -= w * gx * ny; normal.y += w * ny; normal.z -= w * gz * ny
+    sum += w
+  }
+  tint.setRGB(tint.r / sum / C_ROCK[0], tint.g / sum / C_ROCK[1], tint.b / sum / C_ROCK[2])
+  return { tint, normal: normal.normalize() }
+}
+
 /** Mouth m's mesh frame in the world, `out` metres further out of the hill, leaning back `lean` a metre. */
 function seatMatrix(m, out = 0, lean = 0) {
   const s = MOUTH.seat - out
@@ -48,8 +71,8 @@ function seatMatrix(m, out = 0, lean = 0) {
 }
 
 export class CaveMouths {
-  /** `mouths` are the world plan's, `tunnel` loadTunnelMouth's answer, `stone` the cliffs' tile, `cards` the LitterCards that draws the far rung. */
-  constructor(mouths, scene, { tunnel, stone, cards }) {
+  /** `mouths` are the world plan's, `tunnel` loadTunnelMouth's answer, `stone` the cliffs' tile, `cards` the LitterCards that draws the far rung, `field` and `layers` the ground, whose colour each mouth takes. */
+  constructor(mouths, scene, { tunnel, stone, cards, field, layers }) {
     this.mouths = mouths
     this.tunnel = tunnel
     this.material = new THREE.MeshLambertMaterial({ map: stone, vertexColors: true })
@@ -59,20 +82,25 @@ export class CaveMouths {
     this.rocks.name = 'v2-cavemouths-rock'
     this.lids.name = 'v2-cavemouths-lid'
     this.lids.renderOrder = LID_ORDER
+    this.rocks.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(mouths.length * 3).fill(1), 3)
     for (const mesh of [this.rocks, this.lids]) { mesh.count = 0; mesh.visible = false; scene.add(mesh) }
 
     tunnel.geometry.computeBoundingBox()
     const { min, max } = tunnel.geometry.boundingBox
     this.cardBounds = { halfX: Math.max(-min.x, max.x), halfZ: Math.max(-min.z, max.z), height: max.y }
     this.cardSlots = cards
-    this.picture = cards.addPicture(cardPicture('fixed', this.cardBounds))
+    this.picture = cards.addPicture({ ...cardPicture('fixed', this.cardBounds), slope: true })
     this.cards = PropArena.over(cards.meshes, mouths.length, 'v2-cavemouths-card', { budget: cards.claim('cave mouths', mouths.length) })
     this.seats = mouths.map((m) => {
       const id = this.cards.addInstance(0)
-      this.cards.setMatrixAt(id, seatMatrix(m, CARD_OUT, LEAN))
+      const { tint, normal } = cliffAt(m, field, layers)
+      const card = seatMatrix(m, CARD_OUT, LEAN)
+      normal.toArray(card.elements, 8)
+      this.cards.setMatrixAt(id, card)
+      this.cards.setColorAt(id, tint)
       this.cards.setLayerShiftAt(id, this.picture)
       this.cards.setVisibleAt(id, false)
-      return { id, matrix: seatMatrix(m), rung: 'none' }
+      return { id, matrix: seatMatrix(m), tint, rung: 'none' }
     })
   }
 
@@ -133,6 +161,8 @@ export class CaveMouths {
       mesh.instanceMatrix.needsUpdate = true
       mesh.computeBoundingSphere()
     }
+    near.forEach((seat, i) => this.rocks.setColorAt(i, seat.tint))
+    this.rocks.instanceColor.needsUpdate = true
   }
 
   dispose() {

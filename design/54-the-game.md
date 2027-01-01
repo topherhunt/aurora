@@ -1,6 +1,6 @@
 # 54. The game: The Empty Chair
 
-Status: **parked. Proposed to Topher, who is thinking it over and does not want it built yet.** No game code, no generated assets, and none of the $20 spent. Don't start on any part of it, the early fixes included, until they say so.
+Status: **parked. Proposed to Topher, who is thinking it over and does not want it built yet.** No game code, no generated assets, and none of the $20 spent. Don't start on any part of it, the early fixes included, until they say so. `design/58-the-keeping.md` is a second, larger proposal that reuses this one's research and some of its ideas.
 
 Turning the island into a game with a beginning, a progression and an ending. Read in this order:
 

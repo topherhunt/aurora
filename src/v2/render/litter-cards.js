@@ -42,6 +42,7 @@ const VERTEX_COMMON = /* glsl */ `
   varying vec2 vCardUv;
   flat varying float vCardLayer;
   flat varying float vCardCanopy;
+  flat varying float vCardSlope;
   ${HEAD_EYE_DECL}`
 
 // uCardBox is (cx, cy, halfWidth, halfHeight) in the instance's frame; uCardMode is (kind, tilt or roll share, turn share, drift reach in seconds), one vec4 row so the table costs one uniform register per picture. Spun and fixed: the picture stands in the XY plane centred at (cx, cy). Axial: the picture runs along -Z through (cx, cy, 0), turned about Y and rolled about its own length toward the eye by the two shares. A turn share under 1 flips sides as she crosses the keel's line end-on: both oblique views are equally right there. Views: the slot is the side's, the quarter, end and top following it, and the tilt column is the sine of TOP_VIEW_DEG. An upright picture is mirrored for an eye on the -X side, which keeps the bow where it lies; the end's stands in for both ends.
@@ -54,6 +55,8 @@ const VERTEX_BODY = /* glsl */ `
     float ck = cm.x;
     vCardLayer = cardId;
     vCardCanopy = abs( ck - 3.0 ) < 0.5 || abs( ck - 5.0 ) < 0.5 ? 1.0 : 0.0;
+    vCardSlope = abs( ck - 2.0 ) < 0.5 ? cm.y : 0.0;
+    if ( vCardSlope > 0.5 ) vNormal = normalize( mat3( viewMatrix ) * mat3( modelMatrix ) * instanceMatrix[ 2 ].xyz );
     vCardUv = vec2( position.x + 0.5, 0.5 - position.y );
     if ( abs( ck - 2.0 ) < 0.5 ) {
       transformed = vec3( cb.x + 2.0 * position.x * cb.z, cb.y + 2.0 * position.y * cb.w, 0.0 );
@@ -102,6 +105,7 @@ const FRAGMENT_COMMON = /* glsl */ `
   varying vec2 vCardUv;
   flat varying float vCardLayer;
   flat varying float vCardCanopy;
+  flat varying float vCardSlope;
   uniform float uCardFacing;
   uniform highp uvec2 uCreaturePics;
   uniform highp sampler2DArray uCardPics;
@@ -213,8 +217,8 @@ export class LitterCards {
     return this.budgets.filter((b) => b.drawn > 0).map((b) => [b.owner, b.drawn])
   }
 
-  /** A new picture slot from `cardPicture`'s answer; returns its index, the value a layer writes with `setLayerShiftAt`. `tilt` pitches a spun card toward an eye above it by that fraction of her elevation (critters.js billboardVertex); `roll` and `turn` are the shares of the roll about its length and the turn about Y toward her an axial card takes (header). `canopy` lights a spun or axial card as a tree card (header). `drift` is its cards' reach in seconds (CARD_DRIFT_S). `creature` marks a creature's picture, which alone the critter LOD tint colours. */
-  addPicture({ kind, cx, cy, hw, hh, tilt = 0, roll = 1, turn = 0, canopy = false, drift = CARD_DRIFT_S, creature = false }) {
+  /** A new picture slot from `cardPicture`'s answer; returns its index, the value a layer writes with `setLayerShiftAt`. `tilt` pitches a spun card toward an eye above it by that fraction of her elevation (critters.js billboardVertex); `roll` and `turn` are the shares of the roll about its length and the turn about Y toward her an axial card takes (header). `canopy` lights a spun or axial card as a tree card (header). `drift` is its cards' reach in seconds (CARD_DRIFT_S). `creature` marks a creature's picture, which alone the critter LOD tint colours. `slope` lights a fixed card as the ground it stands in: by its matrix's third column, the ground's normal, which the flat quad has no other use for. */
+  addPicture({ kind, cx, cy, hw, hh, tilt = 0, roll = 1, turn = 0, canopy = false, slope = false, drift = CARD_DRIFT_S, creature = false }) {
     if (!['spun', 'axial', 'fixed', 'heading'].includes(kind)) throw new Error(`LitterCards: a picture is 'spun', 'axial', 'fixed' or 'heading', not ${kind}`)
     if (this.pictures >= MAX_PICTURES) throw new Error(`LitterCards: ${MAX_PICTURES} pictures is the table's size`)
     if (!(hw > 0) || !(hh > 0)) throw new Error(`LitterCards: need a positive half width and height, got ${hw} x ${hh}`)
@@ -225,11 +229,12 @@ export class LitterCards {
     if (!(turn >= 0 && turn <= 1)) throw new Error(`LitterCards: turn must be in [0, 1], got ${turn}`)
     if (turn && kind !== 'axial') throw new Error(`LitterCards: only an axial picture turns, not ${kind}`)
     if (canopy && kind !== 'spun' && kind !== 'axial') throw new Error(`LitterCards: only a spun or an axial picture is a canopy, not ${kind}`)
+    if (slope && kind !== 'fixed') throw new Error(`LitterCards: only a fixed picture is lit as a slope, not ${kind}`)
     if (!(drift > 0)) throw new Error(`LitterCards: a picture's drift reach must be positive, got ${drift}`)
     const i = this.pictures++
     this.box[i].set(cx, cy, hw, hh)
     if (creature) this.creatures[i >> 5] |= 1 << (i & 31)
-    this.mode[i].set(kind === 'axial' ? (canopy ? AXIAL_CANOPY : AXIAL) : kind === 'fixed' ? FIXED : kind === 'heading' ? HEADING : canopy ? CANOPY : SPUN, kind === 'axial' ? roll : tilt, turn, drift)
+    this.mode[i].set(kind === 'axial' ? (canopy ? AXIAL_CANOPY : AXIAL) : kind === 'fixed' ? FIXED : kind === 'heading' ? HEADING : canopy ? CANOPY : SPUN, kind === 'axial' ? roll : slope ? 1 : tilt, turn, drift)
     return i
   }
 
@@ -298,7 +303,7 @@ export class LitterCards {
       shader.fragmentShader = shader.fragmentShader
         .replace('#include <common>', `#include <common>\n${FRAGMENT_COMMON}`)
         .replace('#include <map_fragment>', `#include <map_fragment>\ndiffuseColor *= texture( uCardPics, vec3( vCardUv, vCardLayer ) );\n${FADE_FRAGMENT}`)
-        .replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>\n${facingNormal('( vCardCanopy > 0.5 ? uCardFacing : 1.0 )')}`)
+        .replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>\nif ( vCardSlope > 0.5 ) normal = normalize( vNormal ); else ${facingNormal('( vCardCanopy > 0.5 ? uCardFacing : 1.0 )')}`)
       tierTintSplice(shader, CARD_TIER, '( uCreaturePics[ int( vCardLayer ) >> 5 ] >> uint( int( vCardLayer ) & 31 ) & 1u ) == 1u')
     }
     material.customProgramCacheKey = () => 'litter-card'
