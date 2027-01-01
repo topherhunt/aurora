@@ -5,6 +5,7 @@
 // What can go wrong without throwing: a saddled town strider her torch never harms; a peer's tamed strider that shies from her; a led one that stands off at the wild follow's distances, or never lets go; a rein left in her hand after she mounts it; a singed one that never tells the room its hurt, or runs on out of sight.
 
 import * as THREE from 'three'
+import { Striders } from '../src/v2/render/striders.js'
 import { PET_CLIPS, WILD, WildStriders } from '../src/v2/render/wild-striders.js'
 import { Townsfolk } from '../src/v2/render/townsfolk.js'
 import { SINGE, redAt } from '../src/v2/singe.js'
@@ -17,6 +18,9 @@ const check = (ok, label, detail = '') => {
 }
 
 /** A layer with only what leading reads, and one strider keyed `key` at the origin heading +x (forward (cos, -sin) of the heading), size 1.5 (the mean); `trusted` hers, else tamed by a peer. */
+// A body 2 m long and 1.8 m tall at size 1.5.
+const BODY = { asset: { sizeM: 2 / 1.5, height: 1.2 }, k: 1, bodyAt: Striders.prototype.bodyAt, pricked: Striders.prototype.pricked }
+
 function layer(trusted) {
   const S = Object.create(WildStriders.prototype)
   S.walk = { heightAt: () => 0, waterAt: () => null, obstacleAt: () => false }
@@ -39,7 +43,7 @@ function layer(trusted) {
   S._say = S._chirp = S._rehome = S._graze = S._lookAt = () => {}
   S._open = (m, x, z) => { S.openY = S.walk.heightAt(x, z, m.pose.y); return true }
   // Its jowl a metre ahead of it and 1.5 m up, its body 2 m long.
-  S.inner = { asset: { sizeM: 2 / 1.5 }, bites: () => false, jowl: (m, out) => out.set(m.pose.x + Math.cos(m.pose.heading), 1.5, m.pose.z - Math.sin(m.pose.heading)) }
+  S.inner = { ...BODY, bites: () => false, jowl: (m, out) => out.set(m.pose.x + Math.cos(m.pose.heading), 1.5, m.pose.z - Math.sin(m.pose.heading)) }
   const m = { key: 'k', by: null, state: 'calm', t: 0, cue: 0, since: 0, aim: 0, singe: 0, dash: { wob: 0, left: 0 }, dist: 1, sendAt: 0, moving: false, want: { yaw: 0, pitch: 0, roll: 0 }, pose: { x: 0, y: 0, z: 0, heading: 0, size: 1.5, speed: 0, clip: 'idle', cue: 0, swim: false } }
   S.live.set('k', m)
   return { S, m }
@@ -69,6 +73,19 @@ console.log('a torch held to it')
   for (let t = 0; t < 10 && m.state === 'shy'; t += 1 / 72) step(S, m, 0, 1.5)
   const d = Math.hypot(m.pose.x, m.pose.z)
   check(m.state === 'calm' && d >= WILD.shy.run[0] - 0.5 && d <= WILD.shy.run[1] + 0.5, 'stopping a few metres off', `${m.state} at ${d.toFixed(2)} m`)
+}
+for (const [where, torch] of [['0.7 m to its side', { x: 0, y: 1, z: 0.7 }], ['over its back', { x: 0, y: 1.9, z: 0 }]]) {
+  const burnt = [true, false].map((tame) => {
+    const { S, m } = layer(false)
+    if (!tame) S.tamed.clear()
+    m.pose.heading = 0
+    for (let t = 0; t < 1.1 && !S.scars.has('k'); t += 1 / 72) {
+      S.torches = [{ x: m.pose.x + torch.x, y: torch.y, z: m.pose.z + torch.z }]
+      step(S, m, tame ? 0 : 6, tame ? 1.5 : 0)
+    }
+    return S.scars.has('k')
+  })
+  check(!burnt[0] && burnt[1], `a torch ${where} leaves a tame one alone and burns a wild one`, burnt.join(' '))
 }
 {
   const { S, m } = layer(false)
@@ -191,7 +208,7 @@ console.log('a torch held to a saddled strider at its rail')
 {
   const T = Object.create(Townsfolk.prototype)
   T.torches = [{ x: 0.2, y: 1, z: 0.3 }]
-  T.striders = { asset: { sizeM: 2 / 1.5 }, say: () => {} }
+  T.striders = { ...BODY, say: () => {} }
   T.outbox = []
   T.now = 0
   T.treats = 0

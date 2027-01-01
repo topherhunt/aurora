@@ -7,12 +7,15 @@ import { edible, mealOf } from '../eating.js'
 import { snap } from '../creature-net.js'
 import { hash32 } from '../../sim/score.js'
 import { ARM_CLIPS } from './arm-clips.js'
+import { dropNeedsHold } from './drop-dial.js'
 
 // The thing held within `hand` m of a fist or `chest` m of the chest (`chestDown` of the body's height under the shoulders), by the taker's grown size; once offered it stays so out to `keeps` times that, since turning to it moves their hand away. They stop and turn to it after noticeS and take it at holdS, `eats` the odds a food is eaten at once. Seconds into the taking: it leaves her hand at `from`, is in their fist by `to`, and they thank her at thankS; a food shrinks at each of `bites`, the last of it going at the clip's end.
 export const HANDOVER = { holdS: 2, noticeS: 0.4, hand: 0.22, chest: 0.4, chestDown: 0.1, keeps: 1.5, eats: 0.5, from: 0.3, to: 0.6, thankS: 0.8, bites: [1.3, 1.8, 2.6, 3.1] }
 const WIRE = 'gv:'
 // Living things that are company rather than goods stay with her.
 export const KEPT = new Set(['hob', 'chimeskink'])
+/** Whether nobody takes this lure out of her hand: company, or what she must hold the grip to drop, which is given in a talk or not at all. */
+export const unhanded = (l) => KEPT.has(l.kind) || dropNeedsHold(l)
 
 const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _fist = new THREE.Vector3(), _along = new THREE.Vector3()
 const _q = new THREE.Quaternion()
@@ -89,7 +92,7 @@ export class Handovers {
 
   _offer(l, folk, dt, feet) {
     let o = this.offers.get(l), him = null, best = 1
-    if (!KEPT.has(l.kind)) {
+    if (!unhanded(l)) {
       for (const f of folk) {
         // What is at the mouth is being fed to them (Townsfolk._offer).
         if (this.live.has(f.key) || (f.keep === null && this.folk.atMouth(f.c, l))) continue

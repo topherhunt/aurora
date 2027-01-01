@@ -157,7 +157,7 @@ try {
   const kept = await nextClock(second, (m) => m.skipHours !== 6)
   if (kept.skipHours !== 7) throw new Error(`a clock from a client with company should be dropped, got ${kept.skipHours}`)
   // A room that all sleeps may set it: one sleeper is not enough, both are, and a sleeper's pose says so to the other.
-  first.send(JSON.stringify({ version: 1, type: 'pose', pose, hands: [false, false], asleep: true }))
+  first.send(JSON.stringify({ version: 1, type: 'pose', pose, hands: [false, false], asleep: true, lying: 1.25, foot: 0.6 }))
   await wait(30)
   first.send(JSON.stringify({ version: 1, type: 'clock', skipHours: 9.5 }))
   first.send(JSON.stringify({ version: 1, type: 'skip', hours: 1 }))
@@ -165,6 +165,7 @@ try {
   if (oneAsleep.skipHours !== 8) throw new Error(`a clock with a peer awake should be dropped, got ${oneAsleep.skipHours}`)
   const sleeper = await nextSnapshot(second, (p) => p.asleep === true)
   if (sleeper.hands[0] !== false) throw new Error('a sleeper\'s pose should relay with its flag')
+  if (sleeper.lying !== 1.25 || sleeper.foot !== 0.6) throw new Error('a sleeper\'s bed and mattress should relay with its pose')
   second.send(JSON.stringify({ version: 1, type: 'pose', pose, hands: [false, false], asleep: true }))
   await wait(30)
   first.send(JSON.stringify({ version: 1, type: 'clock', skipHours: 19.25 }))

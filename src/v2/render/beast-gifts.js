@@ -5,7 +5,7 @@ import { edible } from '../eating.js'
 import { snap } from '../creature-net.js'
 import { hash32 } from '../../sim/score.js'
 import { ARM_CLIPS, FEED } from './arm-clips.js'
-import { HANDOVER, KEPT } from './handovers.js'
+import { HANDOVER, unhanded } from './handovers.js'
 
 // `food` and `goods`: the odds a thing is eaten at once or dropped after dropS, carried for carryS otherwise. A thing robbed of leaves its beast sulking sulkS, taking nothing; one the room never names within missS is given up on, and one whose keeper is lateS late in letting go falls here anyway. The reaches are HANDOVER's, for a body tallM tall.
 export const BEAST_GIFTS = { food: { eat: 0.6, drop: 0.15 }, goods: { eat: 0, drop: 0.35 }, dropS: 1.5, carryS: 180, sulkS: 10, missS: 5, lateS: 2, tallM: 1.75 }
@@ -52,7 +52,7 @@ export class BeastGifts {
     const near = this._near
     near.length = 0
     for (const l of lures) {
-      if (l.by !== null || KEPT.has(l.kind) || l.kind === 'sword') continue
+      if (l.by !== null || unhanded(l)) continue
       if (near.length === 0) for (const layer of this.layers) layer.holders(near)
       this._offer(l, near, dt)
     }

@@ -4,7 +4,7 @@
 //   node scripts/check-archery.mjs
 
 import * as THREE from 'three'
-import { ARROW_M, Archery, Bows, CAP, DAMAGE_FROM, Flights, FULL_DRAW_M, FULL_MPS, IN_HAND, KIND, LANDINGS, LOST_S, NOCKED, NONE, RECOIL_S, Surfaces, arrowMatrix, damageOf, drawOf, flightAt, landedMatrix, landingFromWire, landingOf, landingToWire, quiverMatrix, shotFromWire, shotToWire, speedOf, strikeBody } from '../src/v2/archery.js'
+import { ARROW_M, Archery, BODY_S, Bows, CAP, DAMAGE_FROM, Flights, FULL_DRAW_M, FULL_MPS, IN_HAND, KIND, LANDINGS, LOST_S, NOCKED, NONE, RECOIL_S, Surfaces, arrowMatrix, damageOf, drawOf, flightAt, landedMatrix, landingFromWire, landingOf, landingToWire, quiverMatrix, shotFromWire, shotToWire, speedOf, strikeBody } from '../src/v2/archery.js'
 import { readAccessor, readGlb } from '../tools/creatures/apply-rig-edit.mjs'
 import { mulberry32 } from '../src/sim/mathx.js'
 import { creatureFrame, enters, sink, strikeCreature, woundCreature } from '../src/v2/arrow-targets.js'
@@ -203,6 +203,14 @@ console.log('flights')
   f.update(LOST_S + 1, () => null, () => {})
   f.update(0.01, () => null, () => {})
   check(!f.has('lost') && f.has('old'), 'an arrow never landed is forgotten')
+  f.add(shot({ id: 'inbody' }), 0)
+  f.land(landing({ id: 'inbody', how: 'body', t: 0.5, target: 'deer:1' }), 0)
+  f.update(BODY_S, () => null, () => {})
+  f.update(0.01, () => null, () => {})
+  const stood = f.has('inbody')
+  f.update(0.5, () => null, () => {})
+  f.update(0.01, () => null, () => {})
+  check(stood && !f.has('inbody') && f.has('old'), `one in a body is gone ${BODY_S} s after it struck, one in the ground stays`)
   const other = f.list.find((a) => a.shot.id === 'old')
   f.setRoom('cave:1')
   check(f.matrixOf(other, () => true, () => null, new THREE.Matrix4()) === null, 'another room\'s arrows are not drawn')

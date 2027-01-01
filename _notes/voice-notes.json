@@ -200,31 +200,31 @@
     "outcome": "A vortex or a dragon over a castle shows its state from afar: part of the siege design."
   },
   "2026-12-31T13-49-42-803Z": {
-    "status": "open",
-    "outcome": "Analysed: fistful.js takes one item per 0.2 s at a fixed rate; make it speed up the longer she holds"
+    "status": "done",
+    "outcome": "Coin pickup fixed in ui/fistful.js; check-fistful covers it"
   },
   "2026-12-31T13-50-06-807Z": {
-    "status": "open",
-    "outcome": "Analysed: skeleton friend needs a saved stay state (hit him: runs off, mopes there, a bone wins him back)"
+    "status": "done",
+    "outcome": "A struck skeleton friend runs 7 m and mopes until won back, is saved that way and is seen by every player"
   },
   "2026-12-31T13-59-32-447Z": {
-    "status": "open",
-    "outcome": "Analysed: arrows never expire, only the 60-arrow cap clears them; drop those in a body after 120 s"
+    "status": "done",
+    "outcome": "Arrows in a body go after 120 s (archery.js BODY_S)"
   },
   "2026-12-31T14-15-38-213Z": {
-    "status": "open",
-    "outcome": "Analysed: handovers.js should refuse whatever dropNeedsHold guards; giving those through dialogue is the second half"
+    "status": "done",
+    "outcome": "Nobody takes from her hand what she must hold the grip to drop; those are given in a talk, the castle key not at all"
   },
   "2026-12-31T14-53-24-289Z": {
-    "status": "open",
-    "outcome": "Analysed: torch reach is half a strider's length all round its middle; use a tighter one for tamed striders"
+    "status": "done",
+    "outcome": "A torch burns a tame strider only on its real body, not half a length all round"
   },
   "2026-12-31T14-58-18-852Z": {
-    "status": "open",
-    "outcome": "Analysed: peers are never told she is lying down; needs a lying flag with the pose and a lying body"
+    "status": "done",
+    "outcome": "Peers are sent a lying flag and drawn lying in bed; needs the relay deployed"
   },
   "2026-12-31T15-00-48-064Z": {
-    "status": "open",
-    "outcome": "Analysed: the cellar stair is the house's ground, so slipAt slides her; switch sliding off indoors"
+    "status": "done",
+    "outcome": "No sliding on a town house's cellar stairs (walk.js slipAt)"
   }
 }

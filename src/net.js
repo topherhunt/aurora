@@ -63,6 +63,8 @@ export class Netplay {
     this.scale = 1
     // Whether she sleeps (v2/vitals.js); the relay moves the room's clock only when every client does.
     this.asleep = false
+    // The yaw the pillow of the bed she lies in is toward (v2/main.js lieDown), or null; `foot` is then the mattress.
+    this.lying = null
     // Her music's wire() (v2/audio/music.js), sent with every pose; and the relay's room owner, whose music a client in its pool follows. Null until known.
     this.music = null
     this.owner = null
@@ -192,6 +194,7 @@ export class Netplay {
     if (avatar) message.avatar = avatar
     if (scale !== 1) message.scale = scale
     if (this.asleep) message.asleep = true
+    if (this.lying !== null) message.lying = this.lying
     if (this.music) message.music = this.music
     if (Number.isFinite(foot)) message.foot = Math.round(foot * 1000) / 1000
     if (boats && boats.aboard) message.aboard = boats.aboard

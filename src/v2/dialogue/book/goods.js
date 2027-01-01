@@ -18,6 +18,13 @@ export const ITEMS = {
   rimesilver: { name: 'a lump of rimesilver', worth: 'rare', price: 200, buyers: ['smith', 'inn', 'skald', 'trapper', 'miner', 'thane', 'thief'] },
   egg: { name: "a dragon's egg", worth: 'rare', price: 150, buyers: ['thief'] },
   knife: { name: 'a small knife', worth: 'rare' },
+  sword: { name: 'a sword', worth: 'rare' },
+  shield: { name: 'a shield', worth: 'rare' },
+  bow: { name: 'a bow', worth: 'rare' },
+  pickaxe: { name: 'a pickaxe', worth: 'rare' },
+  flaregun: { name: 'a flare gun', worth: 'rare' },
+  flares: { name: 'a flare charge', worth: 'rare' },
+  flint: { name: 'a flint and steel', worth: 'common' },
 }
 
 export const WARES = {

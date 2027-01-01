@@ -10,8 +10,9 @@ Where he sits (`hideout-spot.js`): in a cave, the dry chamber the most walkable 
 
 ## The skeleton
 
-`render/skeletons.js`. One shy skeleton sits by each hideout with a few bones laid out and ghost caps growing round it. Its steps are tested against the walk it is given (`intoCastle`'s inner walk): it slides along stone, never into it, and a body pressed on stone for `stuckS` is put beside her (a follower) or sent home (a shy one). Bones and caps are laid only on open floor. Fed a bone from her hand it is tamed and follows her (at most `friendsMax`); tamed place keys are saved (`boneFriends`). Its nature:
+`render/skeletons.js`. One shy skeleton sits by each hideout with a few bones laid out and ghost caps growing round it. Its steps are tested against the walk it is given (`intoCastle`'s inner walk): it slides along stone, never into it, and a body pressed on stone for `stuckS` is put beside her (a follower) or sent home (a shy one). Bones and caps are laid only on open floor. Fed a bone from her hand it is tamed and follows her (at most `friendsMax`); tamed place keys are saved (`boneFriends`), and where any of them mope (`boneMopes`). Its nature:
 - Shy: rushed inside `startleM` (tame: `tameM`), or a blade near it, it collapses into a pile and reassembles after `pileS`. It never dies; a collapse is its only harm.
+- Hurt feelings: her blade or arrow in a friend (not her bumping into it) ends the friendship. Up again, it runs `fleeM` off and mopes there, cowering, through doors, distance and saves, still one of her `friendsMax`, until she feeds it a bone. A pumpkin does not win it back.
 - Glowing eye sockets.
 - Fetches a thing she threw and still lying, digs (`gather`), jigs and nods when idle.
 - The spiders flee a standing skeleton (`Skeletons` bodies to the spiders).
@@ -19,7 +20,7 @@ Where he sits (`hideout-spot.js`): in a cave, the dry chamber the most walkable 
 
 The body is an AI-made mesh of seventeen separate bone islands, rigged by hand (`tools/creatures/rig-skeleton.mjs`) and driven by humanoid clips (`CLIPS`). Sounds are ElevenLabs SFX (`public/sounds/skeleton-*.mp3`: rattle, clack, collapse, reassemble, crunch, giggle, whimper).
 
-Local to this client: nothing is relayed.
+Every player sees every other's skeletons (`_notes/creature-sync.md` point 14), the nearest `PEER_PUPPETS` of them. Each player has the shy one of a hideout to tame for themselves; while a peer has it up out of hiding, hers is not drawn beside it. Still per client: the lost boy, the bones and caps on the ground, and the pumpkin or stick in a skeleton's hands, since nothing a `Hands.carry` holds is relayed.
 
 ## Ghost caps
 

@@ -63,6 +63,14 @@ console.log('Fistful')
   check(w.held === null && w.count('coin') === 50, 'a fistful goes back by way of an empty cell too')
 }
 {
+  const w = build(bag(200, 1))
+  w.press(COIN)
+  w.run(FIST.holdS + FIST.evenS + 4.5, true, COIN)
+  check(w.held.n >= 100 && w.held.n + w.count('coin') === 200, 'held on past two seconds it quickens, so a hundred take under seven', `${w.held.n} in ${(FIST.holdS + FIST.evenS + 4.5).toFixed(2)} s`)
+  w.run(4, true, COIN)
+  check(w.held.n === 200 && w.cells[COIN] === null, 'and stops at the last of them however fast it goes', `${w.held.n}`)
+}
+{
   const w = build(bag(3, 2))
   w.press(COIN)
   w.run(3, true, COIN)

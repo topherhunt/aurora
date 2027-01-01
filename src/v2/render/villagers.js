@@ -89,7 +89,7 @@ import { loadBipedGlb } from './snowmen.js'
 import { LEAD_TICKS, ease, easeFields, keepWas, popM, warnPop } from './net-ease.js'
 import { keyOf as frogKey } from './frogs.js'
 import { idOf, idParts } from './beast-gifts.js'
-import { HANDOVER } from './handovers.js'
+import { HANDOVER, unhanded } from './handovers.js'
 import { leafkinClips } from './arm-clips.js'
 import { ACTS, LEAFKIN_GIFTS, LOOK_AT, LeafkinHands, SPIT_AT, actFor, leafkinSees, tempts, wins } from './leafkin-gifts.js'
 
@@ -1678,7 +1678,7 @@ export class Villagers {
     for (let i = this.goods.length - 1; i >= 0; i--) {
       const { lure, cls } = this.goods[i], was = this.offered.get(lure)
       if (t % MEET_TICKS === 0 && cls === 'scary') this._spookNear(t, tick)
-      const c = this.all.find((o) => o.gift === null && this._takes(o) && !this.talking.has(o.id) && (this.trusts(o.id) || (tempts(cls) && o.state === 'court')) && this._under(o, lure))
+      const c = unhanded(lure) ? undefined : this.all.find((o) => o.gift === null && this._takes(o) && !this.talking.has(o.id) && (this.trusts(o.id) || (tempts(cls) && o.state === 'court')) && this._under(o, lure))
       if (c === undefined) { this.offered.delete(lure); continue }
       const o = was?.id === c.id ? was : { id: c.id, t: 0 }
       this.offered.set(lure, o)

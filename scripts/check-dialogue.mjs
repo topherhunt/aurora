@@ -7,7 +7,7 @@ import { fits } from '../src/v2/talk/caption.js'
 import { TEMPERS, REGARD } from '../src/v2/dialogue/temper.js'
 import { Cast } from '../src/v2/dialogue/cast.js'
 import { Talk, Pocket, newMemory, person, setRegard, nextDay, placesFor, leadsFor, insultsFor, everything, usable } from '../src/v2/dialogue/talk.js'
-import { PackBag, Telling, seedOf } from '../src/v2/dialogue/game.js'
+import { PackBag, Telling, itemOf, seedOf } from '../src/v2/dialogue/game.js'
 import { hear, overhear, subjectsFor } from '../src/v2/dialogue/chatter.js'
 import { SCENARIOS, CLEAR, setUp, setIn, fitsCast } from '../src/v2/dialogue/scenarios.js'
 import { LEADS, CAUGHT, GRUDGE } from '../src/v2/dialogue/book/leads.js'
@@ -414,6 +414,16 @@ for (const role of Object.keys(WARES)) for (let k = 0; k < 12; k++) {
 }
 for (const cast of casts) if (cast.kind === 'town' && cast.byRole.farmer && !cast.byRole.smith) for (const temper of tempers) for (let k = 0; k < 12; k++) play({ ...CLEAR, cast, who: cast.byRole.farmer, temper, start: 'them', place: 'street', lead: 'pumpkin', seed: seed++ }, newMemory(), rand)
 
+// What is only told to a friend, asked for by someone who isn't one.
+for (const role of ['herb', 'potion', 'healer']) for (const temper of tempers) for (let k = 0; k < 6; k++) {
+  const [cast, who] = someone(role), mem = newMemory()
+  setRegard(mem, cast, who, temper, 0, seed)
+  mem.knows.push('mushrooms')
+  const s = { ...CLEAR, cast, who, temper, start: 'you', place: 'work', seed: seed++ }, t = new Talk(s, mem, cast)
+  for (const c of ['about', 'about-mushrooms']) t.choose(c)
+  audit(t, s)
+}
+
 // You walk up to two people you were listening to.
 for (const role of roles) for (const temper of tempers) for (const overheard of ['you', 'other']) for (let k = 0; k < 4; k++) {
   const [cast, who] = someone(role)
@@ -443,6 +453,24 @@ check('a shopkeeper in their shop sells to anyone, however they are hated', unso
   for (const c of ['shop', 'buy-flint', 'take']) t.choose(c)
   if (pack.count('flint') !== 1 || pack.count('coin') !== 5) flint.push(`20 coins became ${JSON.stringify(pack.n)}: ${t.log.at(-1).text}`)
   check('a blacksmith sells a flint and steel for 15 coins', flint)
+}
+
+{
+  // What nobody takes from her hand (drop-dial.js dropNeedsHold) can be given in a talk; the castle key has no one to go to.
+  const bad = [], [cast, who] = someone('farmer')
+  for (const kind of ['sword', 'shield', 'pickaxe', 'knife', 'flint', 'flare-charges', 'bow', 'flaregun']) {
+    // The bow and the gun are outside the pack's counted kinds (main.js PACKABLE), and go by drop.
+    const loose = ['bow', 'flaregun'].includes(kind) ? [kind] : [], pack = stubPack(loose.length > 0 ? {} : { [kind]: 1 }), id = itemOf(kind)
+    const left = () => loose.length + (pack.n[kind] ?? 0)
+    pack.carried = () => (left() > 0 ? [{ kind, n: left() }] : [])
+    pack.drop = (k) => { loose.splice(loose.indexOf(k), 1) }
+    const mem = newMemory(), t = new Talk({ ...CLEAR, who, start: 'you', place: 'work', seed: 1 }, mem, cast, new PackBag(pack))
+    if (!t.choices().some((c) => c.id === 'give')) { bad.push(`${kind}: no way to offer it`); continue }
+    t.choose('give')
+    t.choose(`give-${id}`)
+    if (left() !== 0 || !(mem.people[who].regard > 0)) bad.push(`${kind}: she has ${left()}, regard ${mem.people[who].regard}`)
+  }
+  check('a sword, a bow, the gun and the rest she must mean to part with are given in a talk', bad)
 }
 
 // Compliments and gifts add up, with no limit but the top of the scale.

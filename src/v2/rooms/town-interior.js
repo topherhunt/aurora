@@ -1246,6 +1246,9 @@ export function townFloorAt(room, x, z) {
   return -CELLAR.rise / 2 - (CELLAR.rise / CELLAR.run) * Math.max(0, (x - c.x) * c.nx + (z - c.z) * c.nz)
 }
 
+/** The house's floor as the walker's field (walk.js), its room-local origin at (ox, oy, oz). */
+export const townGround = (room, ox, oy, oz) => ({ built: true, heightAt: (x, z) => oy + townFloorAt(room, x - ox, z - oz) })
+
 export class TownInteriorStone {
   constructor(room, ox, oy, oz) {
     this.room = room

@@ -17,7 +17,7 @@ export const readS = (text) => 2.5 + text.split(' ').length / 3
 // The book's item ids where they differ from the pack's kinds (items.js), and the loose things only a hand carries, as `drop` takes them.
 const KIND = { bogiron: 'bog-iron', flares: 'flare-charges' }
 const ID = Object.fromEntries(Object.entries(KIND).map(([id, kind]) => [kind, id]))
-const LOOSE = { fish: ['fish'], carrot: ['carrot'], spider: ['spider'], porcini: ['mushroom', 'porcini'], chanterelle: ['mushroom', 'chanterelle'] }
+const LOOSE = { bow: ['bow'], flaregun: ['flaregun'], fish: ['fish'], carrot: ['carrot'], spider: ['spider'], porcini: ['mushroom', 'porcini'], chanterelle: ['mushroom', 'chanterelle'] }
 
 /** The book's id for a held thing of `kind` (and `name`, a mushroom's), or null when the book has no name for it. */
 export function itemOf(kind, name) {

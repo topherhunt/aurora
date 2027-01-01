@@ -290,11 +290,11 @@ export class WalkSurface {
 
   /**
    * The bare ground's slope under feet at `y`, as a tangent, its downhill unit into out.x/out.z; 0 where she stands on stone (a
-   * stair, a deck, a boulder). Read off the field across SLIP_EPS: over a stride it would drag her off the lip of a cliff she stands back from.
+   * stair, a deck, a boulder) or on a `built` field, a house's floor and cellar stair. Read off the field across SLIP_EPS: over a stride it would drag her off the lip of a cliff she stands back from.
    */
   slipAt(x, z, y, out) {
     const f = this.field
-    if (y - f.heightAt(x, z) > 0.01) return 0
+    if (f.built || y - f.heightAt(x, z) > 0.01) return 0
     const eps = SLIP_EPS * this.scale
     const dx = (f.heightAt(x + eps, z) - f.heightAt(x - eps, z)) / (2 * eps)
     const dz = (f.heightAt(x, z + eps) - f.heightAt(x, z - eps)) / (2 * eps)

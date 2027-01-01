@@ -33,6 +33,7 @@ import {
 } from '../src/v2/render/avatar-rig.js'
 import { WALK } from '../src/v2/walk.js'
 import { HAND_GLB, HAND_GRIP, HAND_PITCH_DEG, HAND_QUAT, HAND_SCALE_M, PEER_DRAW_M, PeerAvatars, WEARABLE, handGeometry, ownHand, peerShown } from '../src/v2/render/avatar.js'
+import { personRig } from './lib/people-rigs.mjs'
 import { PeerBurns } from '../src/v2/peer-burns.js'
 import { SINGE } from '../src/v2/singe.js'
 import { LOD_HYSTERESIS, cullRange } from '../src/v2/render/critters.js'
@@ -149,8 +150,8 @@ function makeAsset(s) {
 const DT = 1 / 60
 const UP = new THREE.Vector3(0, 1, 0)
 // The ground: flat at 0 unless a stub is given, and dry unless the stub has a waterAt.
-function makeBody(s, stature, walk = { heightAt: () => 0 }) {
-  const asset = makeAsset(s)
+function makeBody(s, stature, walk = { heightAt: () => 0 }, clips = null) {
+  const asset = { ...makeAsset(s), ...(clips && { clips }) }
   const plain = makeSettledMaterial(`check-${s.id}`)
   const puppet = new Puppet(asset, makePuppetMaterials(`check-${s.id}`, plain))
   const k = stature / asset.height
@@ -731,6 +732,27 @@ console.log('\nown hand')
   let threw = false
   try { ownHand(bank, 'both') } catch { threw = true }
   check(threw, 'a side that is not left or right throws')
+}
+
+// --- in a bed: laid along the mattress, its head on the pillow, whichever way the bed stands; on its feet again after -------
+for (const id of HUMANS.slice(0, 2)) {
+  const b = makeBody(shipped.find((s) => s.id === id), stature, undefined, (await personRig(id)).clips)
+  const rest = restOf(b, 0, 0, 0), TOP = 0.6, head = b.s.biped.head.at(-1), hips = b.s.root.name, off = []
+  for (const yaw of [0, 1, 2.5, -2]) {
+    run(b, poseOf(rest.head, rest.headQuat, rest.grips), [true, true], 1)
+    const at = new THREE.Vector3(3, TOP + 0.2, -2), pose = poseOf(at, rest.headQuat, rest.grips)
+    for (let t = 0; t < 2; t += DT) b.body.drive(pose, [true, true], DT, TOP, false, yaw)
+    const h = b.at(sane(head)), p = b.at(hips), feet = b.puppet.feet.map((f, i) => b.puppet.ik.legs[i].C.getWorldPosition(new THREE.Vector3()).applyMatrix4(b.puppet.group.matrix))
+    const up = (v) => (v.x - at.x) * Math.sin(yaw) + (v.z - at.z) * Math.cos(yaw), side = (v) => Math.abs((v.x - at.x) * Math.cos(yaw) - (v.z - at.z) * Math.sin(yaw))
+    const ys = b.puppet.bones.map((bone) => b.at(bone.name).y)
+    if (Math.hypot(h.x - at.x, h.z - at.z) > 0.08) off.push(`${yaw}: head ${f3(h)}`)
+    if (!(up(p) < -0.4 && feet.every((f) => up(f) < -1 && side(f) < 0.45))) off.push(`${yaw}: hips ${up(p).toFixed(2)}, feet ${feet.map((f) => up(f).toFixed(2))} up the bed`)
+    if (Math.min(...ys) < TOP - 0.02 || Math.max(...ys) > TOP + 0.65) off.push(`${yaw}: from ${Math.min(...ys).toFixed(2)} to ${Math.max(...ys).toFixed(2)} high`)
+  }
+  check(off.length === 0, `${id}: a peer in bed lies along it on the mattress, its head on the pillow and its feet to the foot`, off.join('; '))
+  run(b, poseOf(rest.head, rest.headQuat, rest.grips), [true, true], 1)
+  const neck = b.at(sane(b.s.biped.head[0]))
+  check(neck.distanceTo(rest.neck) < 0.03 && b.body.clip === 'idle', 'and stands where she stands once she is up', f3(neck))
 }
 
 console.log(failures ? `\n${failures} failing` : '\nall passing')

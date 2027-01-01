@@ -136,16 +136,16 @@ check(tally.houses >= 10 && all('freed'), 'released, it goes about its house aga
   run(2, () => { red = Math.max(red, r.red) })
   check(red > 0.5 && r.flee === null, 'poisoned at home, it flushes red', red.toFixed(2))
   for (let w = 0; w < 240 && !(r.level === 0 && res.free(r)); w++) run(1)
-  // Handed a sword at home: held at its chest as handovers.js finds it.
+  // Handed a ruby at home: held at its chest as handovers.js finds it.
   T.shown = []
-  const items = [], taken = [], thanks = [], gone = { rec: { kind: 'sword' } }
+  const items = [], taken = [], thanks = [], gone = { rec: { kind: 'ruby' } }
   const hands = { carriers: 0, byKind: new Map(), dressed: (slot) => ({ ...slot, size: 0.2, scale: [1, 1, 1] }), carry: () => ({ add: (rec) => { items.push({ rec, q: new THREE.Quaternion() }); return items.at(-1) }, release: () => { items.length = 0 } }) }
   const give = new Handovers({ folk: T, hands, bite: () => {}, rand: () => 0.99, take: (l) => { taken.push(l); return { ...gone, slot: gone.rec, hand: 'left', x: l.x, y: l.y, z: l.z, q: new THREE.Quaternion() } } })
   const him = () => ({ key: '0:1', c: r, res, keep: null })
-  const sword = { by: null, kind: 'sword', rec: gone.rec, x: 0, y: 0, z: 0 }, was = { x: r.x, z: r.z }, seen = new Set()
-  const hold = () => { const a = give._bone(him(), 2, new THREE.Vector3()), b = give._bone(him(), 5, new THREE.Vector3()); Object.assign(sword, { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 - HANDOVER.chestDown * r.size * r.grow, z: (a.z + b.z) / 2 }) }
+  const ruby = { by: null, kind: 'ruby', rec: gone.rec, x: 0, y: 0, z: 0 }, was = { x: r.x, z: r.z }, seen = new Set()
+  const hold = () => { const a = give._bone(him(), 2, new THREE.Vector3()), b = give._bone(him(), 5, new THREE.Vector3()); Object.assign(ruby, { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 - HANDOVER.chestDown * r.size * r.grow, z: (a.z + b.z) / 2 }) }
   const step = (sec, lures) => run(sec, () => { if (taken.length === 0) hold(); give.update(taken.length ? [] : lures, T.now, dt, feet); give.drain(thanks); seen.add(`${r.state} ${r.clip}`) })
-  step(HANDOVER.holdS + 0.1, [sword])
+  step(HANDOVER.holdS + 0.1, [ruby])
   check(taken.length === 1 && r.state === 'hand' && r.clip === 'take' && Math.hypot(r.x - was.x, r.z - was.z) < 0.01, 'at home it stops for a thing held out and takes it at 2 s', [...seen].join(', '))
   step(ARM_CLIPS.take.s + 0.2, [])
   check(thanks.length === 1 && items.length === 0 && r.state !== 'hand', 'then thanks her and goes about its house again', `${thanks.length} thanks, ${r.state}`)

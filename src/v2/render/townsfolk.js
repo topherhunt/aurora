@@ -13,7 +13,7 @@ import { ANCHOR_S, ANCHOR_STALE_S, CORRECT_S, loadBipedGlb } from './snowmen.js'
 import { atFace, dashAim, fromSide, Striders, loadStriderGlb, mountFields, STRIDER, striderSize, walled } from './striders.js'
 import { touchesSaddle, WILD } from './wild-striders.js'
 import { EAT, mealOf } from '../eating.js'
-import { SINGE, redAt, reddened, touches } from '../singe.js'
+import { SINGE, redAt, reddened } from '../singe.js'
 import { lazyLoad } from '../lazy-load.js'
 import { TRADES, smithyLayout, toWorld, wearOf } from '../layers/trades.js'
 import { RISER, TREAD } from '../layers/towns.js'
@@ -1894,9 +1894,8 @@ export class Townsfolk {
 
   /** Her torch held to a tied strider, at its rail or shied off it, SINGE.s: it pulses red and bolts again from where it is, tamed or not, leaving off a meal or a fury. */
   _singe(m, dt, head, seconds) {
-    const p = m.pose
     if (m.state !== 'tied' || m.gone || !m.puppet) { m.singe = 0; return }
-    m.singe = touches(this.torches, p.x, p.y, p.z, this.striders.asset.sizeM * p.size) ? m.singe + dt : 0
+    m.singe = this.striders.pricked(m, this.torches) ? m.singe + dt : 0
     if (m.singe < SINGE.s) return
     m.singe = 0
     m.hurtAt = seconds

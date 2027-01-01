@@ -3,7 +3,7 @@
 //   node scripts/check-skeletons.mjs
 //
 // Where the lost boy hides in a castle and a cave, and the skeleton's life on a stand-in body: shy at its hideout, coaxed
-// and tamed with a bone, collapsing when rushed and getting up again, following her, begging for a pumpkin and taking it
+// and tamed with a bone, collapsing when rushed and getting up again, moping where she hit it, seen by a peer, following her, begging for a pumpkin and taking it
 // only from her hand, the boy found. What this can NOT check: how the clips look, or that the eyes sit in the sockets.
 
 import * as THREE from 'three'
@@ -18,6 +18,7 @@ import { TRADES } from '../src/v2/layers/trades.js'
 import { Skeletons, SKELETON, CLIPS, placeKey } from '../src/v2/render/skeletons.js'
 import { TOWNSFOLK } from '../src/v2/render/townsfolk.js'
 import { LOD_RUNGS } from '../src/v2/render/critters.js'
+import { keyHash } from '../src/sim/score.js'
 import { EAT, Effects, edible } from '../src/v2/eating.js'
 import { Wisps, WISP } from '../src/v2/render/wisps.js'
 import { Sheets } from '../src/v2/render/sheets.js'
@@ -120,7 +121,7 @@ function stubWalk() {
   const walk = { wallX: Infinity, heightAt: (x, z, y) => (y === undefined ? 0 : y), fits: (x, z, y, out, r) => Math.abs(x - walk.wallX) >= 0.2 + r, normalAt: (x, z, e, out) => out, obstacleAt: () => null }
   return walk
 }
-function makeWorld(walk = stubWalk()) {
+function makeWorld(walk = stubWalk(), me = null, friends = new Map(), room = 'r') {
   const lures = []
   const eaten = []
   const carriers = []
@@ -153,8 +154,7 @@ function makeWorld(walk = stubWalk()) {
   }
   const boyAsset = makeAsset(0.9)
   const townsfolk = { bodies: TOWNSFOLK.bodies.map(() => ({ asset: boyAsset, map: null, heightM: 1.2, height: 0.9 })), lazy: { want() {} } }
-  const friends = new Set()
-  const layer = new Skeletons(new THREE.Scene(), { walk, hands, pumpkins: {}, townsfolk, conv: () => conv, friends, bones: ['skull'], fetches: ['stick'], asset: makeAsset() })
+  const layer = new Skeletons(new THREE.Scene(), { walk, hands, pumpkins: {}, townsfolk, conv: () => conv, friends, room, me: () => me, bones: ['skull'], fetches: ['stick'], asset: makeAsset() })
   return { layer, walk, lures, eaten, carriers, hands, conv, friends }
 }
 
@@ -181,7 +181,7 @@ const site = { id: '3,4', seed: 3, x: 100, z: 50, yaw: 0.4 }
   w.layer.intoCastle(site, castleSpot(castleLayout(3)), 320, w.walk)
   const far = () => ({ x: site.x + 30, y: 320, z: site.z })
   run(w, 0.5, far, clock)
-  const b = w.layer.list[0]
+  let b = w.layer.list[0]
   const place = w.layer.place
   // She comes at it from its far side from the boy, never within foundM of him before 'Finding the boy'.
   const away = Math.atan2(place.z - w.layer.boy.z, place.x - w.layer.boy.x)
@@ -270,13 +270,57 @@ const site = { id: '3,4', seed: 3, x: 100, z: 50, yaw: 0.4 }
   run(w, SKELETON.rompS, () => me, clock)
   check(b.state !== 'romp' && carrier.count() === 1 && carrier.gripped > 0, 'and keeps it after, gripped in its hands')
 
+  // She running into a friend only knocks it down.
+  let dash = 4
+  run(w, 1.2, () => { dash -= 4 * DT; return { x: b.x + dash, y: 0, z: b.z } }, clock)
+  check(b.state === 'pile' || b.state === 'rise', 'she running into her friend knocks it into a pile', b.state)
+  run(w, SKELETON.pileS[1] + 2, () => me, clock)
+  check(b.tame && (b.state === 'follow' || b.state === 'fidget'), 'and it gets up her friend still', b.state)
+  b.carrier.add({ kind: 'pumpkin' })
+
   // A blade through a friend collapses it instead of killing it, and it drops what it holds.
   w.layer.blades = [{ x: b.x, y: b.y + 0.5, z: b.z }]
   run(w, DT, () => me, clock)
   w.layer.blades = []
   check(b.state === 'pile' && carrier.count() === 0 && w.layer.list.includes(b), 'a sword through it: it collapses and drops the pumpkin, and is still there')
+  run(w, SKELETON.pileS[1] + 2 + SKELETON.fleeS, () => me, clock)
+  const moped = { x: b.x, z: b.z }, off = Math.hypot(b.x - me.x, b.z - me.z)
+  check(!b.tame && b.state === 'hide' && b.clip === 'cower' && off > SKELETON.fleeM - 0.5, 'up again, it runs off from her and mopes', `${b.state} ${off.toFixed(1)} m off`)
+  const at = w.friends.get('castle:3,4')
+  check(at !== null && at.room === 'r' && Math.hypot(at.x - b.x, at.z - b.z) < 1e-6, 'the spot saved with it')
+  w.lures.push({ kind: 'pumpkin', x: b.x + 1, y: 1.1, z: b.z, by: null })
+  run(w, 3, () => me, clock)
+  check(b.state === 'hide', 'a pumpkin does not win it back', b.state)
+  w.lures.length = 0
+  run(w, 2, () => ({ x: me.x + 200, y: 0, z: me.z }), clock)
+  check(w.layer.list.length === 0, 'she gone far off, it does not come after her')
+  w.layer.intoCave({ id: 99 }, null, -2000, w.walk)
+  run(w, 1, () => ({ x: moped.x, y: -2000, z: moped.z }), clock)
+  check(w.layer.list.length === 0, 'nor through a door')
+  w.layer.outside(w.walk)
+  // Loaded from a save, in a new session.
+  const again = makeWorld(stubWalk(), null, new Map(JSON.parse(JSON.stringify([...w.friends]))))
+  run(again, 2, () => me, { now: 50 })
+  check(again.layer.list.length === 1 && again.layer.list[0].state === 'hide' && Math.hypot(again.layer.list[0].x - moped.x, again.layer.list[0].z - moped.z) < 0.01, 'a saved game has it moping at the same spot')
+  const elsewhere = makeWorld(stubWalk(), null, w.friends, 'village')
+  run(elsewhere, 1, () => me, { now: 50 })
+  check(elsewhere.layer.list.length === 0, 'and not in another room')
+  run(w, 1, () => me, clock)
+  const sad = w.layer.list[0]
+  check(w.layer.list.length === 1 && Math.hypot(sad.x - moped.x, sad.z - moped.z) < 0.01, 'she back, it is where she left it')
+  const near = { x: moped.x + 3, y: 0, z: moped.z }
+  w.lures.push({ kind: 'bone', x: near.x - 0.4, y: 0.95, z: near.z, by: null })
+  run(w, 10 + SKELETON.joyS, () => near, clock)
+  check(sad.tame && w.friends.get('castle:3,4') === null, 'fed a bone it is her friend again')
+  me.x = near.x; me.z = near.z
+  run(w, 2, () => me, clock)
+  check(sad.state === 'follow' || sad.state === 'fidget', 'and follows her', sad.state)
+  b = sad
+  // Her arrow does the same.
+  w.layer.shot('castle:3,4', clock.now)
+  check(!b.tame && b.state === 'pile' && w.friends.get('castle:3,4') !== null, 'an arrow in it costs her its friendship as a blade does')
+  b.tame = true; b.at = null; b.fleeing = false; w.friends.set('castle:3,4', null)
   run(w, SKELETON.pileS[1] + 2, () => me, clock)
-  check(b.state === 'follow' || b.state === 'fidget', 'and gets back up to follow her', b.state)
 
   // The spiders and the ear.
   const scare = w.layer.scarers([])
@@ -299,13 +343,86 @@ const site = { id: '3,4', seed: 3, x: 100, z: 50, yaw: 0.4 }
 {
   // Friends saved: on load, they are beside her without any hideout.
   const w = makeWorld()
-  w.friends.add('cave:7'); w.friends.add('castle:3,4')
+  w.friends.set('cave:7', null); w.friends.set('castle:3,4', null)
   run(w, 0.2, () => ({ x: 10, y: 0, z: 10 }))
   check(w.layer.list.length === 2 && w.layer.list.every((b) => b.tame && Math.hypot(b.x - 10, b.z - 10) < SKELETON.followM + 0.5), 'saved friends are beside her the moment the game loads')
   w.layer.intoCave({ id: 7 }, { nodes: [{ i: 0, kind: 'mouth', x: 0, z: 0, y: 0, dish: 0 }, { i: 1, kind: 'chamber', x: 9, z: 0, y: -3, dish: 0 }], edges: [{ a: 0, b: 1, kind: 'walk' }] }, -2000, w.walk)
   run(w, 0.2, () => ({ x: 0, y: -2000, z: 0 }))
   check(w.layer.list.length === 2 && w.layer.list.every((b) => b.tame), 'its own hideout entered again, a tamed skeleton is not there twice')
   check(w.layer.lying.length === SKELETON.stash, 'though its bones are')
+}
+
+// --- over the relay: a peer sees her skeletons, and a shy one is only ever there once ---
+{
+  const clock = { now: 1000 }
+  const mine = makeWorld(stubWalk(), 'anna'), theirs = makeWorld(stubWalk(), 'bert'), village = makeWorld(stubWalk(), 'cleo', new Map(), 'village')
+  const wire = []
+  let bytes = 0
+  /** `s` seconds of both, every anchor by JSON to the others, stamped as the relay does. */
+  const both = (s, at, seat) => {
+    for (let i = 0; i < Math.round(s / DT); i++) {
+      const t0 = clock.now
+      run(mine, DT, at, clock)
+      clock.now = t0
+      run(theirs, DT, seat, clock)
+      clock.now = t0
+      run(village, DT, seat, clock)
+      for (const [from, id] of [[mine, 'anna'], [theirs, 'bert']]) {
+        wire.length = 0
+        from.layer.pending(wire)
+        for (const a of wire) {
+          bytes = Math.max(bytes, JSON.stringify(a).length)
+          if (a.length > 24 || !/^[a-z0-9:,-]{1,32}$/.test(a[0]) || !/^[a-z]{1,12}$/.test(a[7]) || !Number.isInteger(a[6]) || a.some((v, k) => k > 0 && k !== 7 && k !== 8 && !Number.isFinite(v))) throw new Error(`the relay drops ${JSON.stringify(a)}`)
+          const sent = JSON.parse(JSON.stringify(a)); sent[8] = id
+          for (const to of [mine, theirs, village]) if (to !== from) to.layer.apply(sent, clock.now)
+        }
+      }
+    }
+  }
+  const seat = { x: 6, y: 0, z: 0 }
+  mine.friends.set('cave:7', null)
+  let x = 0
+  both(6, () => { x += 1.2 * DT; return { x, y: 0, z: 3 } }, () => seat)
+  const b = mine.layer.list[0], seen = [...theirs.layer.peers.values()]
+  check(seen.length === 1 && seen[0].puppet !== null && seen[0].clip === b.clip && Math.hypot(seen[0].x - b.x, seen[0].z - b.z) < 0.5, 'her friend walking is walking there for a peer', seen.length ? `${seen[0].clip} ${Math.hypot(seen[0].x - b.x, seen[0].z - b.z).toFixed(2)} m out` : 'unseen')
+  check(village.layer.peers.size === 0, 'and not for a peer in another room')
+  check(theirs.layer.list.length === 0 && theirs.layer.eyes.count === 2, 'drawn eyes and all, no friend of the peer\'s')
+  check(bytes <= 256, 'its anchors fit the relay', `${bytes} bytes`)
+  const her = { x, y: 0, z: 3 }
+  mine.layer.shot('cave:7', clock.now)
+  both(0.5, () => her, () => seat)
+  check(seen[0].state === 'pile' && seen[0].squash > 0.5 && theirs.layer.voices([]).some((v) => v.sound === 'skeletonCollapse'), 'hit, it clatters down for the peer too')
+  both(SKELETON.pileS[1] + 2 + SKELETON.fleeS, () => her, () => seat)
+  check(seen[0].clip === 'cower' && Math.hypot(seen[0].x - b.x, seen[0].z - b.z) < 0.05, 'and mopes at the same spot')
+  both(8, () => ({ x: x + 500, y: 0, z: 3 }), () => seat)
+  check(mine.layer.list.length === 0 && theirs.layer.peers.size === 1, 'still there for the peer once she has left it behind')
+
+  // The same hideout, both in it: one skeleton each while it hides, the peer's gone to hers once she has it up.
+  mine.friends.clear()
+  const spot = castleSpot(castleLayout(3))
+  for (const w of [mine, theirs]) w.layer.intoCastle(site, spot, 320, w.walk)
+  const p = mine.layer.place, from = (m) => ({ x: p.x + m, y: p.y, z: p.z })
+  both(8, () => from(3), () => from(-9))
+  check(theirs.layer.peers.size === 0 && theirs.layer.list.length === 1 && mine.layer.list.length === 1, 'hiding, the shy one is each player\'s own and nothing is sent')
+  mine.lures.push({ kind: 'bone', x: p.x + 2.6, y: p.y + 0.95, z: p.z, by: null })
+  both(1.5, () => from(3), () => from(-9))
+  check(theirs.layer.list.length === 0 && theirs.layer.peers.size === 1, 'drawn out with a bone, the peer sees that one come out and no second', `${theirs.layer.list.length} own, ${theirs.layer.peers.size} peer's`)
+  mine.lures.length = 0
+  both(10, () => from(3), () => from(-9))
+  check(theirs.layer.list.length === 1 && theirs.layer.peers.size === 0, 'gone back to hide, it is the peer\'s own again')
+
+  // Her leaving the room.
+  mine.friends.set('cave:7', null)
+  both(2, () => from(3), () => from(-9))
+  const there = theirs.layer.peers.size
+  run(theirs, 7, () => from(-9), clock)
+  check(there === 1 && theirs.layer.peers.size === 0, 'her gone from the room, her friend goes too')
+
+  // More peers' friends than there are bodies for.
+  for (let i = 0; i < 12; i++) theirs.layer.apply(['bn:z' + i + ':cave:7', clock.now, p.x - 9 + i, p.y, p.z, 0, 0, 'follow', 'z' + i, 1, 0, 1, 0, keyHash('r')], clock.now)
+  for (let i = 0; i < SKELETON.friendsMax; i++) theirs.friends.set('cave:' + (20 + i), null)
+  run(theirs, 0.5, () => from(-9), clock)
+  check(theirs.layer.list.length === SKELETON.friendsMax + 1 && theirs.layer.eyes.count === 2 * (SKELETON.friendsMax + 1 + 3), 'a crowd of peers\' friends never takes a body from hers', `${theirs.layer.list.length} own, ${theirs.layer.eyes.count / 2} drawn`)
 }
 
 // --- walls: the hideout's bones and caps, and every step, stay on open floor -----------
@@ -346,7 +463,7 @@ for (const seed of [1, 3, 8, 215679, 311021]) {
   // Walking at a wall: a stand-in slab across its way.
   const w = makeWorld()
   w.layer.intoCastle({ ...site, id: '9,9' }, castleSpot(castleLayout(3)), 0, w.walk)
-  w.friends.add('castle:3,4')
+  w.friends.set('castle:3,4', null)
   const clock = { now: 0 }
   run(w, 0.2, () => ({ x: 0, y: 0, z: 0 }), clock)
   const b = w.layer.list[0]
@@ -366,7 +483,7 @@ for (const seed of [1, 3, 8, 215679, 311021]) {
   const at = castleSpot(lay)
   const far = d.rooms.filter((r, i) => i !== at.room && r.rect[2] - r.rect[0] >= 3 && Math.hypot(r.node.i + d.x0 - at.lx, r.node.j + d.z0 - at.lz) < 25).map((r) => ({ r, x: d.x0 + r.node.i + 0.5, z: d.z0 + r.node.j + 0.5 })).filter(({ x, z }) => { for (let t = 0.1; t < 0.9; t += 0.05) if (!floorOpen(it, at.lx + (x - at.lx) * t, at.lz + (z - at.lz) * t, at.ly, 0.5)) return true; return false })
   check(far.length > 0, 'a dungeon room beyond rock from the hideout to walk her to')
-  w.friends.add('castle:3,4')
+  w.friends.set('castle:3,4', null)
   w.layer.intoCastle({ id: '3,4', seed, x: 0, z: 0, yaw: 0 }, at, 0, w.walk)
   const clock = run(w, 0.3, () => ({ x: at.lx, y: at.ly, z: at.lz }))
   const b = w.layer.list[0], goal = far[0]

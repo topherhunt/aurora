@@ -92,14 +92,14 @@ Gate: `check-villagers.mjs` builds one real village with its hearth and stools a
 
 ### Handing them things: `leafkin-gifts.js`
 
-Anything she can give a townsperson (design/51-dialogue.md) she can hold out to a leafkin of a village, out in the glade or at home, at its body or its fist for `HANDOVER.holdS` 2 s. What it makes of the thing is by class (`leafkinSees`), and the giver's client rolls one act from the class's odds (`LEAFKIN_GIFTS.odds`):
+Anything a townsperson takes from her hand (design/51-dialogue.md; so no blade, shield, pickaxe, bow or gun) she can hold out to a leafkin of a village, out in the glade or at home, at its body or its fist for `HANDOVER.holdS` 2 s. What it makes of the thing is by class (`leafkinSees`), and the giver's client rolls one act from the class's odds (`LEAFKIN_GIFTS.odds`):
 
 | class | things | acts |
 |---|---|---|
 | **food** | carrot, fish, candy, egg, ghost and cave caps | eats it 0.8, swaps 0.2 |
 | **shiny** | coins, gems, baubles | boasts 0.75: a squeal, the thing held up high, a run to the nearest other leafkin within `crowdM` 6, which come round and chatter; swaps 0.25 |
 | **wear** | wreath, pumpkin, jack-o'-lantern | wears it on its head 0.8, swaps 0.2 |
-| **scary** | bones, skulls, blades, shield, pickaxe, ores, flare gun, live spiders, frogs and crabs, beehive | takes it, looks, screams, flings it and runs; a bold one (`peek` 0.35) creeps back for another look |
+| **scary** | bones, skulls, ores, live spiders, frogs and crabs, beehive | takes it, looks, screams, flings it and runs; a bold one (`peek` 0.35) creeps back for another look |
 | **junk** | everything else | bites it and spits it out 0.6, swaps 0.4 |
 
 A swap is thought over, then a stick (0.3), a mushroom (0.25), a pebble (0.25) or a Christmas bauble (0.2) held out for `offerS` 8 s (`leafkinTrade` in `main.js`); not taken, it is let fall. Food and shinies win its trust (`wins`), the rest do not. **One that does not trust her** comes to any thing but a scary one as it does to a mushroom (`court`) and takes it cautiously. A scary one in her hand within `spookM` 5 it looks at, comes `stepM` 1.2 nearer, and runs home from whimpering, and it never takes it. Her thing snatched back out of its fist, or off its head, sends it off whimpering; its own offer taken is no theft. A mushroom keeps its own way (the `court` and `feast` above), and the gatherers in the wood (`leafkin.js`) run from her whatever she holds.

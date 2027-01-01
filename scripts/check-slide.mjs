@@ -7,6 +7,8 @@
 import * as THREE from 'three'
 import { WalkSurface } from '../src/v2/walk.js'
 import { Player, LOCOMOTION } from '../src/player.js'
+import { KINDS, planBuilding } from '../src/buildings/plan.js'
+import { CELLAR, TownInteriorStone, rollTownInterior, townFloorAt, townGround } from '../src/v2/rooms/town-interior.js'
 import { planShipped } from './lib/island.mjs'
 
 let failures = 0
@@ -148,6 +150,18 @@ console.log('what holds her')
   check(run(stand(hill(50), 2, { rocks: stone([[1, 3, TOP - 9, TOP + 0.5]]) }), 2).slid === 0, 'nor a boulder lying on it')
   const lip = { heightAt: (x) => (x < 0 ? TOP : TOP - 30) }
   check(run(stand(lip, -0.5), 2).slid === 0, 'nor the level ground at the lip of a cliff')
+  const roll = (index, probe) => rollTownInterior({ seed: 4242, index, plan: planBuilding({ seed: index * 7919, kind: Object.keys(KINDS).find((k) => k !== 'hut') }), wealth: 0.5, cellar: true, probe })
+  let index = 1
+  while (roll(index, true).cellar === null) index++
+  const house = roll(index, false)
+  const { door, nx, nz } = house.cellar, rig = new THREE.Group(), camera = new THREE.PerspectiveCamera()
+  rig.add(camera)
+  const onStair = new Player(rig, camera, new WalkSurface(townGround(house, 0, TOP, 0), new TownInteriorStone(house, 0, TOP, 0), bare, { scale: 1 }), { scale: 1 })
+  const foot = [door.x - nx * CELLAR.foot, door.z - nz * CELLAR.foot]
+  onStair.teleportTo(...foot, TOP + townFloorAt(house, ...foot))
+  rig.updateMatrixWorld(true)
+  const low = onStair.standY
+  check(low < TOP - 0.1 && run(onStair, 2).slid === 0, "nor a house's cellar stair", `${(TOP - low).toFixed(2)} m down it`)
   const trunk = { trunkAt: (x, z, pad, out) => { if (Math.hypot(x - 6, z) > 0.3 + pad) return null; out.x = 6; out.z = 0; out.r = 0.3 + pad; return out } }
   const p = stand(hill(50), 4, { trees: trunk })
   run(p, 6)

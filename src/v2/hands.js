@@ -373,7 +373,7 @@ export class Hands {
   addHand(key, node, { reach = REACH_M, grip = false } = {}) {
     if (this.hands.has(key)) throw new Error(`Hands.addHand: ${key} twice`)
     if (!node || !node.isObject3D) throw new Error(`Hands.addHand: ${key} needs an Object3D`)
-    this.hands.set(key, { key, node, reach, grip, held: null, inZone: false, draw: 1, kick: Infinity, stuck: null, lure: { kind: null, x: 0, y: 0, z: 0, by: null }, self: { key, rec: null, frame: new THREE.Matrix4(), drawn: false } })
+    this.hands.set(key, { key, node, reach, grip, held: null, inZone: false, draw: 1, kick: Infinity, stuck: null, lure: { kind: null, lit: false, x: 0, y: 0, z: 0, by: null }, self: { key, rec: null, frame: new THREE.Matrix4(), drawn: false } })
   }
 
   /** The record the hand holds, or null. */
@@ -475,7 +475,7 @@ export class Hands {
 
   /**
    * Every held thing as a LURE, for the creatures that take an interest in one
-   * (render/wildlife.js, frogs.js, fish.js, dragons.js): its `kind`, where
+   * (render/wildlife.js, frogs.js, fish.js, dragons.js): its `kind`, whether it is a `lit` torch, where
    * its centre is this frame and `by`, the client holding it -- null for her
    * own hands, so a creature after one of hers is this client's to tell the
    * room about; a peer's id for a placed copy of theirs. Hers are read fresh
@@ -489,6 +489,7 @@ export class Hands {
       _p.copy(HOLD_OFFSET).applyMatrix4(hand.node.matrixWorld)
       const lure = hand.lure
       lure.kind = hand.held.rec.kind
+      lure.lit = hand.held.rec.lit === true
       lure.x = _p.x; lure.y = _p.y; lure.z = _p.z
       lure.by = null
       into.push(lure)
@@ -496,8 +497,9 @@ export class Hands {
     for (const [peerId, held] of this.peerHeld) {
       for (const entry of held) {
         if (!entry?.item || entry.item.y === UNPLACED_Y) continue
-        const lure = entry.lure ?? (entry.lure = { kind: null, x: 0, y: 0, z: 0, by: peerId })
+        const lure = entry.lure ?? (entry.lure = { kind: null, lit: false, x: 0, y: 0, z: 0, by: peerId })
         lure.kind = entry.item.rec.kind
+        lure.lit = entry.item.rec.lit === true
         lure.x = entry.item.x; lure.y = entry.item.y; lure.z = entry.item.z
         into.push(lure)
       }

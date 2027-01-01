@@ -162,7 +162,7 @@ import { TownResidents } from './render/town-residents.js'
 import { Handovers } from './render/handovers.js'
 import { BRAWL, Brawls } from './render/brawls.js'
 import { BeastGifts } from './render/beast-gifts.js'
-import { CELLAR, STORAGE_CHEST, TownInteriorStone, rollTownInterior, townFloorAt, within } from './rooms/town-interior.js'
+import { CELLAR, STORAGE_CHEST, TownInteriorStone, rollTownInterior, townGround, within } from './rooms/town-interior.js'
 import { LAMP, Lamps, loadLampBank } from './render/lamps.js'
 import { Hearth } from './render/hearth.js'
 import { Stools } from './render/stools.js'
@@ -961,7 +961,7 @@ const talkWrongs ={ wronged: () => villagers !== null && trust.wronged(villageSe
 const talkLog = new QuestLog()
 // The labyrinths whose middle she has stood in, by `rx,rz`, saved: their drums are still for good.
 const drumsStilled = new Set()
-const boneFriends = new Set()
+const boneFriends = new Map()
 // The town doors that have answered her knock, by night (treats.js), for the session; her knock waiting on one, or null.
 const doorsAnswered = new Set()
 let knocking = null
@@ -1057,7 +1057,9 @@ function saveGame(bed = null) {
     size: effects.size,
     talk: saveTalk(talkKnown, talkMem, talkLog),
     drumsStilled: [...drumsStilled],
-    boneFriends: [...boneFriends],
+    boneFriends: [...boneFriends.keys()],
+    // Where the ones she hit mope, by place key.
+    boneMopes: Object.fromEntries([...boneFriends].filter(([, at]) => at !== null)),
     pets: { ...Object.fromEntries(petsIn), ...(wildlife ? { [petRoom]: wildlife.pets() } : {}) },
     lanterns: { ...Object.fromEntries(lanternsIn), ...(hands ? { [petRoom]: roomLanterns() } : {}) },
   }
@@ -1113,7 +1115,7 @@ function applySave(doc) {
   drumsStilled.clear()
   if (doc.drumsStilled !== undefined) for (const k of doc.drumsStilled) drumsStilled.add(k)
   boneFriends.clear()
-  if (doc.boneFriends !== undefined) for (const k of doc.boneFriends) boneFriends.add(k)
+  if (doc.boneFriends !== undefined) for (const k of doc.boneFriends) boneFriends.set(k, doc.boneMopes?.[k] ?? null)
   // A save from before pets were kept has none.
   restorePets(doc.pets ?? {})
   restoreLanterns(doc.lanterns)
@@ -1358,7 +1360,7 @@ const layAxis = [new THREE.Vector3(), new THREE.Vector3(0, 1, 0), new THREE.Vect
  * bed rather than back where she was.
  */
 function lieDown(bed, beside) {
-  laid = { bed: bed.i, beside, upAt: null, pos: rig.position.clone(), quat: rig.quaternion.clone(), camY: camera.position.y, camRot: camera.rotation.clone() }
+  laid = { bed: bed.i, yaw: bed.yaw, top: bed.top, beside, upAt: null, pos: rig.position.clone(), quat: rig.quaternion.clone(), camY: camera.position.y, camRot: camera.rotation.clone() }
   const k = bed.len / 2 - 0.25
   const px = bed.x + k * Math.sin(bed.yaw), pz = bed.z + k * Math.cos(bed.yaw)
   if (!renderer.xr.isPresenting) {
@@ -4945,7 +4947,7 @@ let wildlife = null
 let snowmen = null
 // The Christmas quest's things in the overworld (christmas.js); null in a village.
 let christmas = null
-// The bone friends (render/skeletons.js): its hideouts' shy ones and the ones she tamed, `boneFriends` the tamed ones' saved place keys.
+// The bone friends (render/skeletons.js): its hideouts' shy ones and the ones she tamed, `boneFriends` the tamed ones by place key, saved.
 let skeletons = null
 // The dreapers (render/dreapers.js) of the cave she is in.
 let dreapers = null
@@ -6025,7 +6027,7 @@ async function openTownHouse(t, i) {
   const view = new TownInteriorView(room, await loadInteriorTextures(), ox, oy, oz, lighting.uniforms.uTorch)
   const chestMesh = await innChest(room, view.group)
   scene.add(view.group)
-  const inner = new WalkSurface({ heightAt: (x, z) => oy + townFloorAt(room, x - ox, z - oz) }, new TownInteriorStone(room, ox, oy, oz), { trunkAt: () => null }, { scale: herScale() })
+  const inner = new WalkSurface(townGround(room, ox, oy, oz), new TownInteriorStone(room, ox, oy, oz), { trunkAt: () => null }, { scale: herScale() })
   inner.flyThrough = true
   const who = [...townInside(t, i).values()].map((c) => ({ id: c.id, body: c.body, size: c.size, pace: c.pace }))
   const residents = new TownResidents(scene, room, { bodies: townsfolk.bodies, pools: townsfolk.pools, patch: (m) => lighting.patch(m, { mode: 'vertex', cacheKey: 'v2-townsfolk' }), who, town: t, fed: (key, into) => townsfolk.fedNow(key, into), seed: SEED, ox, oy, oz, hour: () => clock.hour })
@@ -7826,7 +7828,8 @@ async function buildRoom(room, at) {
   caveCaps.pool = mushrooms.pool
   hands.addSource(caveCaps, CAVECAP)
   hands.addSource(items, Object.keys(ITEMS))
-  skeletons = new Skeletons(scene, { walk, hands, pumpkins, townsfolk, conv: () => conversations, friends: boneFriends, bones: bones.kinds, fetches: [STICK] })
+  skeletons = new Skeletons(scene, { walk, hands, pumpkins, townsfolk, conv: () => conversations, friends: boneFriends, room: petRoom, me: () => netplay.id, bones: bones.kinds, fetches: [STICK] })
+  creatureNet.add(skeletons, ['bn'])
   for (const m of skeletons.materials) lighting.patch(m, { mode: 'vertex', cacheKey: 'v2-skeletons' })
   lighting.patch(skeletons.boneMat, { mode: 'vertex', cacheKey: 'v2-skeleton-bones' })
   dreapers = new Dreapers({ cave: caveHost })
@@ -10364,7 +10367,8 @@ function tick() {
   stepMarionetteTrial(dt)
   const [pose, poseHands] = currentPose()
   const boatNet = boats ? boats.netState() : null
-  const foot = player.originPosition().y
+  const foot = laid !== null ? laid.top : player.originPosition().y
+  netplay.lying = laid === null ? null : laid.yaw
   netplay.sendPose(pose, poseHands, now, boatNet, foot)
   // The mirror frame turns and slides in the plane only, so her feet are told to the double at their own height, as to a peer.
   if (questToggles.mirror) peerAvatars.mirror({ id: 'double', pose: mirroredPose(pose), hands: poseHands, avatar: netplay.avatar, scale: herScale(), foot, aboard: boatNet?.aboard })

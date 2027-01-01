@@ -68,6 +68,8 @@ export const damageOf = (power) => (power < DAMAGE_FROM ? 0 : (power - DAMAGE_FR
 export const CAP = 60
 // Seconds after which an arrow whose shooter never said where it landed is forgotten.
 export const LOST_S = 10
+// Seconds an arrow stays in a body it struck.
+export const BODY_S = 120
 const ID_RE = /^[0-9a-z]{1,16}$/
 const ROOM_RE = /^[a-z0-9:.-]{1,40}$/
 export const newId = () => Math.random().toString(36).slice(2, 12)
@@ -207,7 +209,7 @@ export class Flights {
 
   /** One frame. `onLand(arrow)` as each of the room's arrows strikes; `test` as above. */
   update(dt, test, onLand) {
-    this.list = this.list.filter((a) => a.landing !== null || a.t < LOST_S)
+    this.list = this.list.filter((a) => (a.landing === null ? a.t < LOST_S : a.landing.how !== 'body' || a.t - a.landing.t < BODY_S))
     for (const a of this.list) {
       const was = a.t
       a.t += dt

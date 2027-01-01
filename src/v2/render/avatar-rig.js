@@ -77,6 +77,8 @@
 // ---------------------------------------------------------------------------
 
 import THREE from '../../three-instance.js'
+import { LIMB, THICK } from './arm-clips.js'
+import { cloneBones } from './puppet.js'
 
 // How far the neck stretches up or down for the headset before the crouch
 // takes over. EYE_LINE is the eye height as a fraction of stature: a standing
@@ -181,6 +183,26 @@ const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a))
 // The yaw a body facing +X turns through to face (x, z): rotY(yaw) takes +X to (cos yaw, 0, -sin yaw).
 const yawTo = (x, z) => Math.atan2(-z, x)
 
+const lays = new WeakMap()
+/** How `asset` lies in its sleep clip, in its own units: its head's (x, z), the yaw its hips to its head point, and `under`, its lowest point. */
+function layOf(asset) {
+  let lay = lays.get(asset)
+  if (lay) return lay
+  const clip = asset.clips.find((c) => c.name === 'sleep')
+  if (!clip) throw new Error('VrBody: the asset has no sleep clip')
+  const copies = new Map(), root = cloneBones(asset.root, copies), bones = [...copies.values()], mixer = new THREE.AnimationMixer(root), p = new THREE.Vector3()
+  mixer.clipAction(clip).play()
+  mixer.setTime(0)
+  root.updateMatrixWorld(true)
+  let under = Infinity
+  for (const b of bones) under = Math.min(under, p.setFromMatrixPosition(b.matrixWorld).y - (THICK[b.name] ?? LIMB) * asset.height)
+  const head = bones.find((b) => b.name === THREE.PropertyBinding.sanitizeNodeName(asset.head.at(-1)))
+  const x = p.setFromMatrixPosition(head.matrixWorld).x, z = p.z
+  p.setFromMatrixPosition(root.matrixWorld)
+  lays.set(asset, (lay = { x, z, yaw: yawTo(x - p.x, z - p.z), under }))
+  return lay
+}
+
 /** Turn `bone` by `q` in body space, given its parent's body-space quaternion (null at the root). */
 function turnInBody(bone, parentQuat, q) {
   if (parentQuat) _qt.copy(parentQuat).invert().multiply(q).multiply(parentQuat)
@@ -205,6 +227,7 @@ export class VrBody {
     if (typeof walk?.heightAt !== 'function' || typeof walk.waterAt !== 'function') throw new Error('VrBody needs the walk surface, for the ground and the water under its feet')
     if (asset.arms?.length !== 2 || !asset.arms.some((a) => a.side === 1) || !asset.arms.some((a) => a.side === -1)) throw new Error('VrBody: the asset does not name a left and a right arm -- re-ship it')
     this.puppet = puppet
+    this.asset = asset
     // `k` is the villager's own scale times `fit`, the wearer's; `wearerEye` is NaN until FIT_SAMPLES are in.
     this.kOwn = k
     this.k = k
@@ -346,8 +369,10 @@ export class VrBody {
    * the step, and WALK.reach can leave it there. Only the mirror double and a
    * peer too old to send its feet take that path now. `aboard` says the told
    * feet are on a boat's deck, never afloat however deep the lake under it.
+   * `lying`, in a bed, is the yaw its pillow is toward, and `foot` the mattress.
    */
-  drive(pose, hands, dt, foot = null, aboard = false) {
+  drive(pose, hands, dt, foot = null, aboard = false, lying = null) {
+    if (lying !== null) { this._lie(pose, dt, foot, lying); return }
     const hx = pose[0], hy = pose[1], hz = pose[2]
     _quat.set(pose[3], pose[4], pose[5], pose[6])
     _a.set(0, 0, -1).applyQuaternion(_quat)
@@ -486,6 +511,27 @@ export class VrBody {
     }
 
     if (!this.gliding) this.puppet.play('idle')
+    this.puppet.step(dt)
+    this.puppet.group.matrix.copy(this.body)
+    this.puppet.group.matrixWorldNeedsUpdate = true
+  }
+
+  /** Flat on the mattress at `top`, its head under the headset and toward the bed's pillow; it stands afresh when she is up. */
+  _lie(pose, dt, top, bedYaw) {
+    const lay = layOf(this.asset)
+    this.puppet.unplant()
+    this.reset()
+    this.placed = this.gliding = this.aloft = false
+    this.clip = 'sleep'
+    this.yaw = wrap(yawTo(Math.sin(bedYaw), Math.cos(bedYaw)) - lay.yaw)
+    const cs = Math.cos(this.yaw), sn = Math.sin(this.yaw)
+    this.x = pose[0] - (lay.x * cs + lay.z * sn) * this.k
+    this.z = pose[2] - (lay.z * cs - lay.x * sn) * this.k
+    this.y = top - lay.under * this.k
+    this.behind.set(0, 0, 0)
+    this.body.compose(_pos.set(this.x, this.y, this.z), _q.setFromAxisAngle(UP, this.yaw), _scl.setScalar(this.k))
+    this.bodyInv.copy(this.body).invert()
+    this.puppet.play('sleep')
     this.puppet.step(dt)
     this.puppet.group.matrix.copy(this.body)
     this.puppet.group.matrixWorldNeedsUpdate = true

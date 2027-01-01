@@ -18,7 +18,7 @@ const SEGMENTS = 96
 
 const KEEPSAKES = new Set([FLAREGUN, FLINT, BOW, 'key', ...Object.keys(SHOP)])
 
-/** Whether the drop must be held to let go of this record: the gun, the flint, a bow, a key, whatever a shop sells and a lit torch. Everything else drops at once. */
+/** Whether the drop must be held to let go of this record (or a lure of it, hands.js): the gun, the flint, a bow, a key, whatever a shop sells and a lit torch. Everything else drops at once. Nor does anyone take one from her hand (handovers.js unhanded). */
 export const dropNeedsHold = (rec) => KEEPSAKES.has(rec.kind) || (rec.kind === STICK && rec.lit)
 
 const _to = new THREE.Vector3()

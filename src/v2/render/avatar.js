@@ -296,7 +296,7 @@ export class PeerAvatars {
       peer.body.placed = false
       return
     }
-    peer.body.drive(pose, hands, dt, state.foot, !!state.aboard)
+    peer.body.drive(pose, hands, dt, state.foot, !!state.aboard, state.lying ?? null)
     this._redden(peer, now / 1000)
   }
 

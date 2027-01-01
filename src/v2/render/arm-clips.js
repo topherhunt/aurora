@@ -82,8 +82,8 @@ const BEATEN = {
   rise: { s: RISE_S, at: (u) => down(1 - u) },
 }
 // How far a bone's middle lies off the ground under it, in parts of the height: those clips are a bed's and a stool's, so the hips are let down until the lowest part of the body touches.
-const THICK = { Pelvis: 0.085, Spine1: 0.09, Spine2: 0.09, Chest: 0.1, Neck: 0.1, Head: 0.13 }
-const LIMB = 0.02
+export const THICK = { Pelvis: 0.085, Spine1: 0.09, Spine2: 0.09, Chest: 0.1, Neck: 0.1, Head: 0.13 }
+export const LIMB = 0.02
 
 /** Clip `name` of BEATEN for `asset`; the fall leaves `asset.tumble`, the hips `[x, y, z, tip back]` through it in parts of the height, for the arrows in the body (brawls.js). */
 function beatenClip(asset, name) {

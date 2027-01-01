@@ -210,7 +210,7 @@ function validRoom(name) {
 // is held to the creature id alphabet rather than relayed as free text.
 // `scale` is the client's size against the world, absent at 1. `foot` is the
 // world height of the client's feet, which a peer stands its body on instead
-// of guessing; absent from a client too old to send it. `asleep` is present only while it sleeps.
+// of guessing; absent from a client too old to send it. `asleep` is present only while it sleeps, `lying` only while it is in a bed: the yaw its pillow is toward, `foot` then the mattress.
 // `music` is [pool, song index or -1, start in world seconds] (src/v2/audio/music.js wire).
 function validPose(message) {
   return message && message.type === 'pose' && Array.isArray(message.pose) && message.pose.length === 21 &&
@@ -219,6 +219,7 @@ function validPose(message) {
     (message.avatar === undefined || (typeof message.avatar === 'string' && /^[a-z0-9-]{1,32}$/.test(message.avatar))) &&
     (message.foot === undefined || Number.isFinite(message.foot)) &&
     (message.asleep === undefined || message.asleep === true) &&
+    (message.lying === undefined || (Number.isFinite(message.lying) && Number.isFinite(message.foot))) &&
     (message.scale === undefined || (Number.isFinite(message.scale) && message.scale >= 0.05 && message.scale <= 20)) &&
     (message.music === undefined || (Array.isArray(message.music) && message.music.length === 3 && typeof message.music[0] === 'string' &&
       /^[a-z-]{1,32}$/.test(message.music[0]) && Number.isInteger(message.music[1]) && message.music[1] >= -1 && message.music[1] < 256 && Number.isFinite(message.music[2])))
@@ -802,7 +803,7 @@ wss.on('connection', (ws, request) => {
   }
 
   const client = {
-    id: randomUUID(), ws, room, roomName, lastSeen: Date.now(), lastPoseAt: 0, pose: null, hands: [false, false], avatar: null, scale: 1, foot: null, asleep: false, aboard: null, music: null,
+    id: randomUUID(), ws, room, roomName, lastSeen: Date.now(), lastPoseAt: 0, pose: null, hands: [false, false], avatar: null, scale: 1, foot: null, asleep: false, lying: null, aboard: null, music: null,
     // What its hands hold, the rev that last changed, and how far through the room's things it has been told.
     held: new Array(HANDS).fill(null), heldRev: 0, seenRev: 0, takenSent: 0,
     // How far through the room's creatures it has been told.
@@ -962,6 +963,7 @@ wss.on('connection', (ws, request) => {
     client.scale = message.scale ?? 1
     client.foot = message.foot ?? null
     client.asleep = message.asleep === true
+    client.lying = message.lying ?? null
     client.aboard = message.aboard ?? null
     client.music = message.music ?? null
     if (message.boat) {
@@ -1001,6 +1003,7 @@ setInterval(() => {
         if (peer.foot !== null) p.foot = peer.foot
         if (peer.aboard) p.aboard = peer.aboard
         if (peer.asleep) p.asleep = true
+        if (peer.lying !== null) p.lying = peer.lying
         if (peer.music) p.music = peer.music
         peers.push(p)
       }

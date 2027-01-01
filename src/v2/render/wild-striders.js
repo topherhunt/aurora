@@ -526,10 +526,10 @@ export class WildStriders {
     this._say(m, 'striderWhine', 1.4, 0.9)
   }
 
-  /** Whether her torch has been held to it SINGE.s: a frame touching adds `dt`, one not starts it over. */
-  _singed(m, dt) {
+  /** Whether her torch has been held to it SINGE.s: a frame touching (a `tamed` one, in its very body) adds `dt`, one not starts it over. */
+  _singed(m, tamed, dt) {
     const p = m.pose
-    m.singe = touches(this.torches, p.x, p.y, p.z, this.inner.asset.sizeM * p.size) ? m.singe + dt : 0
+    m.singe = (tamed ? this.inner.pricked(m, this.torches) : touches(this.torches, p.x, p.y, p.z, this.inner.asset.sizeM * p.size)) ? m.singe + dt : 0
     return m.singe >= SINGE.s
   }
 
@@ -667,7 +667,7 @@ export class WildStriders {
     const face = Math.atan2(-(head.z - p.z), head.x - p.x)
     const trusted = mine && this.isTamed(m.key)
     if (mine && m.state !== 'swim') {
-      if (this._singed(m, dt)) { this._burn(m, trusted, SINGE.hp); return }
+      if (this._singed(m, trusted, dt)) { this._burn(m, trusted, SINGE.hp); return }
       if (this._slashed(m)) { this._burn(m, trusted, SWORD.hp); return }
     }
     if (mine && SCARES.has(m.state) && this._scared(m, lures) !== null) {

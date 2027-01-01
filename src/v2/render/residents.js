@@ -30,7 +30,7 @@ import { HouseHost, houseKey, parseHouseKey } from '../house-host.js'
 import { CARRY_SPAN } from './leafkin.js'
 import { makePuppetMaterials } from './puppet.js'
 import { makePuppet } from './baked-puppet.js'
-import { HANDOVER } from './handovers.js'
+import { HANDOVER, unhanded } from './handovers.js'
 import { idOf, idParts } from './beast-gifts.js'
 import { ACTS, LEAFKIN_GIFTS, LOOK_AT, LeafkinHands, SPIT_AT, actFor, leafkinSees, tempts, wins } from './leafkin-gifts.js'
 import { BECKONS, CALM_S, COURT_STOP_M, FUSS_S, LURE_M, OFFER_M, OFFER_UP, PACE, REPLAN_M, SIT, SIT_CUT, SIZE_M, SIZE_VAR, TALKS, gripAt, pickIndoors } from './villagers.js'
@@ -720,7 +720,7 @@ export class Residents {
 
   /** What of `goods`, `{ lure, cls, who }`, is held to it: noticed, then its, once the client whose hand it is in has given it. True while one is. */
   _offered(r, goods, trusted, dt) {
-    const g = goods.find(({ lure, cls }) => (trusted || (tempts(cls) && r.state === 'court')) && this._handable(r) && this._under(r, lure))
+    const g = goods.find(({ lure, cls }) => !unhanded(lure) && (trusted || (tempts(cls) && r.state === 'court')) && this._handable(r) && this._under(r, lure))
     if (g === undefined) { r.offer = null; return false }
     const { host, me } = this.net
     if (r.offer?.lure !== g.lure) r.offer = { lure: g.lure, t: 0 }

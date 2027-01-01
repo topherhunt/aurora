@@ -8,7 +8,11 @@ import { personRigs, boneAt } from './lib/people-rigs.mjs'
 import { cloneBones } from '../src/v2/render/puppet.js'
 import { TOWNSFOLK, Townsfolk } from '../src/v2/render/townsfolk.js'
 import { ARM_CLIPS } from '../src/v2/render/arm-clips.js'
+import { KIND as BOW } from '../src/v2/archery.js'
+import { KIND as FLAREGUN } from '../src/v2/flaregun.js'
+import { KIND as FLINT } from '../src/v2/flint.js'
 import { Handovers, HANDOVER as H } from '../src/v2/render/handovers.js'
+import { SHOP } from '../src/v2/talk/trade.js'
 import { CastleFolk } from '../src/v2/render/castle-folk.js'
 import { TRADES } from '../src/v2/layers/trades.js'
 import { MUSHROOMS } from '../src/v2/eating.js'
@@ -64,7 +68,7 @@ function street(ids, { rand = () => 0.99 } = {}) {
   T.alive = new Map([[2, { life: { all: people } }]])
   const taken = [], bites = []
   const hands = {
-    carriers: 0, byKind: new Map([['carrot', {}], ['mushroom', {}], ['sword', {}], ['hob', {}]]), gave: null,
+    carriers: 0, byKind: new Map([['carrot', {}], ['mushroom', {}], ['ruby', {}], ['sword', {}], ['stick', {}], ['hob', {}]]), gave: null,
     dressed: (slot) => ({ ...slot, size: 0.2, scale: [1, 1, 1] }),
     carry() { hands.carriers++; const items = []; hands.items = items; return { add(rec) { const it = { rec, q: new THREE.Quaternion() }; items.push(it); return it }, release() { hands.carriers--; items.length = 0 } } },
     peerGave: () => hands.gave, items: [],
@@ -90,7 +94,7 @@ const lure = (rec, p, by = null) => ({ by, kind: rec.kind, rec, ...p })
 const CHEST = 0.62
 
 {
-  const s = street([7, 8]), [c, other] = s.people, attrs = { aSkin: [4] }, l = lure({ kind: 'sword', attrs }, at(c, CHEST))
+  const s = street([7, 8]), [c, other] = s.people, attrs = { aSkin: [4] }, l = lure({ kind: 'ruby', attrs }, at(c, CHEST))
   s.run(H.holdS - 0.1, [l])
   check(s.taken.length === 0 && c.hand !== null && c.hand.clip === null, 'held at the chest 1.9 s, they have stopped for it but not taken it')
   s.run(0.2, [l])
@@ -99,26 +103,35 @@ const CHEST = 0.62
   s.run(H.to + 0.1, [l], () => { const it = s.hands.items[0]; if (it) gap = Math.min(gap, s.layer._bone({ c, res: null, keep: null }, s.T.bodies[0].left.wrist, new THREE.Vector3()).distanceTo(it)) })
   check(gap < 0.25, 'the thing ends up in their fist', `${gap.toFixed(2)} m from the wrist`)
   s.run(ARM_CLIPS.take.s, [l])
-  check(s.thanks.length === 1 && s.thanks[0].key === '2:7' && s.thanks[0].kind === 'sword' && s.thanks[0].attrs === attrs && s.thanks[0].mine, 'they thank her once, for the very thing she gave', JSON.stringify(s.thanks))
+  check(s.thanks.length === 1 && s.thanks[0].key === '2:7' && s.thanks[0].kind === 'ruby' && s.thanks[0].attrs === attrs && s.thanks[0].mine, 'they thank her once, for the very thing she gave', JSON.stringify(s.thanks))
   check(c.hand === null && s.hands.carriers === 0 && s.bites.length === 0 && s.sent.length === 1, 'then it is put away, they go on, and the room was told once')
-  check(s.T.fed.size === 0, 'a sword is not eaten')
+  check(s.T.fed.size === 0, 'a ruby is not eaten')
 }
 {
   const s = street([7]), [c] = s.people
   const wrist = s.layer._bone({ c, res: null, keep: null }, s.T.bodies[0].left.wrist, new THREE.Vector3())
-  s.run(H.holdS + 0.1, [lure({ kind: 'sword' }, { x: wrist.x, y: wrist.y - 0.05, z: wrist.z })])
+  s.run(H.holdS + 0.1, [lure({ kind: 'ruby' }, { x: wrist.x, y: wrist.y - 0.05, z: wrist.z })])
   check(s.taken.length === 1, 'held at their hand it is taken as well')
 }
 {
-  const s = street([7]), [c] = s.people, l = lure({ kind: 'sword' }, at(c, CHEST))
+  const s = street([7]), [c] = s.people, l = lure({ kind: 'ruby' }, at(c, CHEST))
   s.run(1.5, [l]); s.run(0.1); s.run(1.5, [l])
   check(s.taken.length === 0, 'drawn back between, the 2 s begin again')
   s.run(0.1)
   check(c.hand === null, 'and drawn back for good, they go on')
-  s.run(4, [lure({ kind: 'sword' }, at(c, CHEST, 1))])
+  s.run(4, [lure({ kind: 'ruby' }, at(c, CHEST, 1))])
   check(s.taken.length === 0, 'a thing held a metre off is not handed over')
   s.run(4, [lure({ kind: 'hob' }, at(c, CHEST))])
   check(s.taken.length === 0, 'a hob is not given away')
+}
+{
+  const went = [...Object.keys(SHOP), BOW, FLINT, FLAREGUN, 'key', 'lit stick', 'stick'].filter((what) => {
+    const s = street([7]), [c] = s.people, rec = what === 'lit stick' ? { kind: 'stick', lit: true } : { kind: what, lit: false }
+    s.hands.byKind.set(rec.kind, {})
+    s.run(H.holdS + 1, [{ ...lure(rec, at(c, CHEST)), lit: rec.lit }])
+    return s.taken.length > 0
+  })
+  check(went.join() === 'stick', 'what she must hold the grip to drop is never taken from her hand: shop goods, the bow, the flint, the gun, a key, a lit torch', `taken: ${went.join(', ')}`)
 }
 {
   const s = street([7]), [c] = s.people
@@ -189,7 +202,7 @@ const CHEST = 0.62
   } }
   run(0.1)
   s.feet = { x: p.pose.x, y: p.pose.y, z: p.pose.z + 1.2 }
-  const l = lure({ kind: 'sword' }, { x: p.pose.x, y: p.pose.y + 1.7 * CHEST, z: p.pose.z + 0.15 })
+  const l = lure({ kind: 'ruby' }, { x: p.pose.x, y: p.pose.y + 1.7 * CHEST, z: p.pose.z + 0.15 })
   run(1.2, [l])
   check(p.hand !== null && Math.cos(p.pose.heading) < 0.1 && Math.sin(p.pose.heading) < -0.95 && s.taken.length === 0, 'a castle servant stops and turns to a thing held out', `heading ${p.pose.heading.toFixed(2)}`)
   run(1.2, [l])
