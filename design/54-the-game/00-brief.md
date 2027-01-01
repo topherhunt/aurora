@@ -37,7 +37,7 @@ Heavily inspired by Skyrim, Zelda and games like them, and using none of their I
 - **The island's shape is a crown** (Topher's reading): not one mountain but a range of peaks round an inner bowl, with the rest sloping up to it from flatter, forested lowlands along the coasts.
 - **Lakes, no rivers.** The code supports rivers, but every attempt has left straight, artificial-looking grooves in the terrain, so this island has only lakes and the plan must not need a river.
 - **Draw calls are the scarce resource.** Instanced pools of a shared mesh, varied by tint and skin, wherever possible. Not a great many creature types, and no per-NPC meshes.
-- **Draw distance is limited**, with far cards as the answer. Topher is thinking about a way to animate far-card creatures approximately at little cost; the plan may benefit from it and must not depend on it.
+- **Draw distance is limited**, with far cards as the answer. Far creatures that walk or fly already move, cheaply, as marionettes (`design/56-marionettes.md`).
 - **The inventory stays simple.** Its Minecraft-like feel is an advantage over Skyrim's scrolling lists. Flesh it out without making it complex.
 - **Two people play together** (Topher and their sister), so every quest must work, and hold together as one reality, for a pair as well as alone.
 - **The game will not be sold**, so commercial licence terms on generated assets don't limit the plan.
@@ -57,7 +57,7 @@ Heavily inspired by Skyrim, Zelda and games like them, and using none of their I
 ## How the work runs
 
 - Document this brief, then fan out with sub-agents and start working.
-- **The plan is proposed to Topher before it is built.** **(assumed)** Research, design and red-teaming go ahead now; game code and paid asset generation wait for Topher's answer to the proposal.
+- **The plan is proposed to Topher before it is built.** It has been, and Topher has parked it: no game code and no paid asset generation until they say to start.
 - **Asset budget: about $20 in total** across audio clips, meshes, artwork and concept art. Topher may need to vet concept art before it becomes a mesh.
 - **Animation and rigging are done in-house**, not by cloud services.
 - **Meshes and imagery are not drawn in code by default**, apart from abstract patterns such as egg markings and swirls, and **sounds are not synthesized in code by default**. Past results were disappointing. Neither is ruled out, especially for an asset TRELLIS struggles with.

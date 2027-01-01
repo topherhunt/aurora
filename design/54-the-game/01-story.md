@@ -1,6 +1,6 @@
 # The Empty Chair: lore and main story
 
-Status: proposed, not built. Judged against `00-brief.md`. Coordinates are `x, z` on the shipped island (`tmp/game-plan/atlas.md`). Sight lines and walks were computed over bare terrain, ignoring trees and weather (`crown-sight.mjs`, `table.mjs`, `act1.mjs` beside it). Names are working names.
+Status: parked, not built (`../54-the-game.md`). Judged against `00-brief.md`. Coordinates are `x, z` on the shipped island (`research/atlas.md`, map `research/island-map.jpg`). Sight lines and walks were computed over bare terrain, ignoring trees and weather (`crown-sight.mjs`, `table.mjs`, `act1.mjs` and `climb.mjs` in `research/`). Names are working names.
 
 ## The story in one paragraph
 
@@ -57,7 +57,7 @@ It has to be wrong before it is right.
 
 **Clues in plain sight**, all physical: the chair and cup in every inn, each with a confident explanation (for the king, for the cat, for luck, for tax reasons). A counting rhyme with seven guests that children always stumble at the end of. Eight peaks and seven folk in the stories. A carving at K6 whose eighth figure has been chiselled off, too tall for the frame. Lost travellers found alive on the lee side of a great hollow in the snow, as if somebody large had sat down to keep the wind off them.
 
-**The name** is needed at the end, and is found three ways on the main path: on K0's old guest list, scratched out but readable with the dead's lamp or by rubbing it with chalk; in a child's hand on the wall of the islet house; and from Ysolde, who will say it once she has forgiven it. The yetis' drums end on the same two beats, for those who notice. **At the table nobody tells you.** A player without it goes back to ask Ysolde.
+**The name** is needed at the end, and is found three ways on the main path, none of which depends on an optional gift: on K0's old guest list, scratched out but readable when a torch is held low beside it, so the pen's grooves cast shadows (the dead's lamp or the chalk shows it at once); in a child's hand on the wall of the islet house; and from Ysolde, who will say it once she has forgiven it. The yetis' drums end on the same two beats, for those who notice. **At the table nobody tells you.** A player without it goes back to ask Ysolde.
 
 ## Act 1: The Late Guest (45-60 minutes)
 

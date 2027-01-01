@@ -1,0 +1,3315 @@
+{
+ "stats": {
+  "landKm2": 4.812031999999999,
+  "snowFrac": 0.32854976858009255,
+  "forestFrac": 0.4207553066978773,
+  "rockFrac": 0.1336549715380114,
+  "top": {
+   "x": 52,
+   "z": -4,
+   "h": 364.0231882718973
+  },
+  "bands": {
+   "beach": 0.42,
+   "low": 2.06,
+   "mid": 0.98,
+   "high": 0.95,
+   "summit": 0.4
+  }
+ },
+ "landmasses": [
+  {
+   "km2": 4.717616,
+   "x": 130,
+   "z": 50,
+   "hi": 364,
+   "box": [
+    -1420,
+    1624,
+    -1268,
+    1440
+   ]
+  },
+  {
+   "km2": 0.077808,
+   "x": 424,
+   "z": -1390,
+   "hi": 31,
+   "box": [
+    196,
+    668,
+    -1544,
+    -1208
+   ]
+  },
+  {
+   "km2": 0.049423999999999996,
+   "x": 856,
+   "z": 1228,
+   "hi": 50,
+   "box": [
+    744,
+    992,
+    1096,
+    1372
+   ]
+  },
+  {
+   "km2": 0.036879999999999996,
+   "x": -1555,
+   "z": 55,
+   "hi": 32,
+   "box": [
+    -1692,
+    -1412,
+    -48,
+    144
+   ]
+  },
+  {
+   "km2": 0.035808,
+   "x": -382,
+   "z": 1533,
+   "hi": 21,
+   "box": [
+    -568,
+    -220,
+    1408,
+    1604
+   ]
+  },
+  {
+   "km2": 0.034575999999999996,
+   "x": -1493,
+   "z": 359,
+   "hi": 68,
+   "box": [
+    -1600,
+    -1360,
+    248,
+    460
+   ]
+  },
+  {
+   "km2": 0.03008,
+   "x": -1045,
+   "z": 864,
+   "hi": 28,
+   "box": [
+    -1192,
+    -896,
+    776,
+    964
+   ]
+  },
+  {
+   "km2": 0.016208,
+   "x": -575,
+   "z": -1273,
+   "hi": 15,
+   "box": [
+    -684,
+    -468,
+    -1336,
+    -1208
+   ]
+  },
+  {
+   "km2": 0.015488,
+   "x": -901,
+   "z": -1029,
+   "hi": 13,
+   "box": [
+    -992,
+    -788,
+    -1104,
+    -956
+   ]
+  },
+  {
+   "km2": 0.010384,
+   "x": 1227,
+   "z": -771,
+   "hi": 26,
+   "box": [
+    1172,
+    1276,
+    -852,
+    -708
+   ]
+  },
+  {
+   "km2": 0.0065119999999999996,
+   "x": -1187,
+   "z": 331,
+   "hi": 10,
+   "box": [
+    -1236,
+    -1136,
+    284,
+    372
+   ]
+  },
+  {
+   "km2": 0.0055839999999999996,
+   "x": -1306,
+   "z": 594,
+   "hi": 6,
+   "box": [
+    -1352,
+    -1264,
+    544,
+    640
+   ]
+  },
+  {
+   "km2": 0.0048319999999999995,
+   "x": -704,
+   "z": 1582,
+   "hi": 5,
+   "box": [
+    -736,
+    -668,
+    1536,
+    1628
+   ]
+  },
+  {
+   "km2": 0.004528,
+   "x": 714,
+   "z": -940,
+   "hi": 6,
+   "box": [
+    672,
+    768,
+    -984,
+    -904
+   ]
+  },
+  {
+   "km2": 0.001952,
+   "x": 1180,
+   "z": -992,
+   "hi": 2,
+   "box": [
+    1148,
+    1208,
+    -1032,
+    -956
+   ]
+  },
+  {
+   "km2": 0.001728,
+   "x": 474,
+   "z": -1042,
+   "hi": 9,
+   "box": [
+    452,
+    496,
+    -1064,
+    -1020
+   ]
+  },
+  {
+   "km2": 0.001408,
+   "x": -1456,
+   "z": -145,
+   "hi": 3,
+   "box": [
+    -1484,
+    -1428,
+    -168,
+    -124
+   ]
+  },
+  {
+   "km2": 0.0012799999999999999,
+   "x": 1699,
+   "z": -377,
+   "hi": 2,
+   "box": [
+    1680,
+    1720,
+    -396,
+    -352
+   ]
+  },
+  {
+   "km2": 0.001248,
+   "x": 93,
+   "z": -1552,
+   "hi": 4,
+   "box": [
+    72,
+    116,
+    -1568,
+    -1536
+   ]
+  },
+  {
+   "km2": 0.0006079999999999999,
+   "x": -720,
+   "z": 1136,
+   "hi": 2,
+   "box": [
+    -732,
+    -708,
+    1120,
+    1152
+   ]
+  },
+  {
+   "km2": 0.000208,
+   "x": 1266,
+   "z": -883,
+   "hi": 1,
+   "box": [
+    1260,
+    1272,
+    -892,
+    -876
+   ]
+  },
+  {
+   "km2": 0.000144,
+   "x": 702,
+   "z": -866,
+   "hi": 1,
+   "box": [
+    696,
+    712,
+    -872,
+    -860
+   ]
+  },
+  {
+   "km2": 0.000144,
+   "x": -1492,
+   "z": -114,
+   "hi": 1,
+   "box": [
+    -1496,
+    -1488,
+    -120,
+    -108
+   ]
+  },
+  {
+   "km2": 0.000096,
+   "x": 165,
+   "z": -1464,
+   "hi": 1,
+   "box": [
+    160,
+    168,
+    -1468,
+    -1460
+   ]
+  },
+  {
+   "km2": 0.000064,
+   "x": 274,
+   "z": -1266,
+   "hi": 1,
+   "box": [
+    272,
+    276,
+    -1268,
+    -1264
+   ]
+  },
+  {
+   "km2": 0.000032,
+   "x": 1132,
+   "z": -674,
+   "hi": 0,
+   "box": [
+    1132,
+    1132,
+    -676,
+    -672
+   ]
+  },
+  {
+   "km2": 0.000032,
+   "x": 904,
+   "z": 934,
+   "hi": 1,
+   "box": [
+    904,
+    904,
+    932,
+    936
+   ]
+  },
+  {
+   "km2": 0.000016,
+   "x": 280,
+   "z": -1260,
+   "hi": 0,
+   "box": [
+    280,
+    280,
+    -1260,
+    -1260
+   ]
+  },
+  {
+   "km2": 0.000016,
+   "x": 260,
+   "z": -1256,
+   "hi": 0,
+   "box": [
+    260,
+    260,
+    -1256,
+    -1256
+   ]
+  },
+  {
+   "km2": 0.000016,
+   "x": 344,
+   "z": -1076,
+   "hi": 0,
+   "box": [
+    344,
+    344,
+    -1076,
+    -1076
+   ]
+  },
+  {
+   "km2": 0.000016,
+   "x": 1224,
+   "z": -1024,
+   "hi": 0,
+   "box": [
+    1224,
+    1224,
+    -1024,
+    -1024
+   ]
+  },
+  {
+   "km2": 0.000016,
+   "x": 1212,
+   "z": -960,
+   "hi": 0,
+   "box": [
+    1212,
+    1212,
+    -960,
+    -960
+   ]
+  },
+  {
+   "km2": 0.000016,
+   "x": 1276,
+   "z": -884,
+   "hi": 0,
+   "box": [
+    1276,
+    1276,
+    -884,
+    -884
+   ]
+  },
+  {
+   "km2": 0.000016,
+   "x": 716,
+   "z": -860,
+   "hi": 1,
+   "box": [
+    716,
+    716,
+    -860,
+    -860
+   ]
+  },
+  {
+   "km2": 0.000016,
+   "x": 1172,
+   "z": -788,
+   "hi": 0,
+   "box": [
+    1172,
+    1172,
+    -788,
+    -788
+   ]
+  },
+  {
+   "km2": 0.000016,
+   "x": 1256,
+   "z": -700,
+   "hi": 0,
+   "box": [
+    1256,
+    1256,
+    -700,
+    -700
+   ]
+  },
+  {
+   "km2": 0.000016,
+   "x": 1128,
+   "z": -680,
+   "hi": 1,
+   "box": [
+    1128,
+    1128,
+    -680,
+    -680
+   ]
+  },
+  {
+   "km2": 0.000016,
+   "x": -908,
+   "z": 740,
+   "hi": 0,
+   "box": [
+    -908,
+    -908,
+    740,
+    740
+   ]
+  },
+  {
+   "km2": 0.000016,
+   "x": 908,
+   "z": 940,
+   "hi": 0,
+   "box": [
+    908,
+    908,
+    940,
+    940
+   ]
+  },
+  {
+   "km2": 0.000016,
+   "x": -1184,
+   "z": 1296,
+   "hi": 0,
+   "box": [
+    -1184,
+    -1184,
+    1296,
+    1296
+   ]
+  },
+  {
+   "km2": 0.000016,
+   "x": -1188,
+   "z": 1300,
+   "hi": 0,
+   "box": [
+    -1188,
+    -1188,
+    1300,
+    1300
+   ]
+  },
+  {
+   "km2": 0.000016,
+   "x": -1184,
+   "z": 1304,
+   "hi": 0,
+   "box": [
+    -1184,
+    -1184,
+    1304,
+    1304
+   ]
+  }
+ ],
+ "peaks": [
+  {
+   "x": 48,
+   "z": -8,
+   "h": 364
+  },
+  {
+   "x": -368,
+   "z": -40,
+   "h": 357
+  },
+  {
+   "x": -200,
+   "z": -240,
+   "h": 330
+  },
+  {
+   "x": -64,
+   "z": 328,
+   "h": 295
+  },
+  {
+   "x": 120,
+   "z": -384,
+   "h": 281
+  },
+  {
+   "x": -312,
+   "z": 208,
+   "h": 256
+  },
+  {
+   "x": -344,
+   "z": -448,
+   "h": 202
+  },
+  {
+   "x": -304,
+   "z": 464,
+   "h": 201
+  },
+  {
+   "x": 496,
+   "z": 280,
+   "h": 195
+  },
+  {
+   "x": -568,
+   "z": 112,
+   "h": 194
+  },
+  {
+   "x": -592,
+   "z": -152,
+   "h": 192
+  },
+  {
+   "x": 264,
+   "z": -136,
+   "h": 187
+  },
+  {
+   "x": 176,
+   "z": 208,
+   "h": 184
+  },
+  {
+   "x": 744,
+   "z": 320,
+   "h": 173
+  },
+  {
+   "x": -568,
+   "z": 472,
+   "h": 170
+  },
+  {
+   "x": 448,
+   "z": -424,
+   "h": 170
+  },
+  {
+   "x": 192,
+   "z": -624,
+   "h": 160
+  },
+  {
+   "x": -40,
+   "z": 592,
+   "h": 160
+  },
+  {
+   "x": -512,
+   "z": -792,
+   "h": 150
+  },
+  {
+   "x": -96,
+   "z": -512,
+   "h": 145
+  }
+ ],
+ "lakes": [
+  {
+   "id": "l28",
+   "x": 1171,
+   "z": -260,
+   "y": 17,
+   "rx": 114,
+   "rz": 143,
+   "depth": 12.9,
+   "area": 51214
+  },
+  {
+   "id": "l10",
+   "x": -224,
+   "z": -117,
+   "y": 272,
+   "rx": 97,
+   "rz": 76,
+   "depth": 14.9,
+   "area": 23160
+  },
+  {
+   "id": "l15",
+   "x": -63,
+   "z": 133,
+   "y": 235,
+   "rx": 78,
+   "rz": 92,
+   "depth": 12.5,
+   "area": 22544
+  },
+  {
+   "id": "l44",
+   "x": 61,
+   "z": -279,
+   "y": 242,
+   "rx": 76,
+   "rz": 80,
+   "depth": 30.5,
+   "area": 19101
+  },
+  {
+   "id": "l11",
+   "x": 781,
+   "z": -413,
+   "y": 30,
+   "rx": 82,
+   "rz": 72,
+   "depth": 9.2,
+   "area": 18548
+  },
+  {
+   "id": "l38",
+   "x": -181,
+   "z": -781,
+   "y": 29,
+   "rx": 66,
+   "rz": 78,
+   "depth": 10.8,
+   "area": 16173
+  },
+  {
+   "id": "l39",
+   "x": -71,
+   "z": -735,
+   "y": 44,
+   "rx": 60,
+   "rz": 80,
+   "depth": 5.6,
+   "area": 15080
+  },
+  {
+   "id": "l4",
+   "x": 439,
+   "z": -289,
+   "y": 144,
+   "rx": 68,
+   "rz": 68,
+   "depth": 9.3,
+   "area": 14527
+  },
+  {
+   "id": "l8",
+   "x": 51,
+   "z": -875,
+   "y": 77,
+   "rx": 64,
+   "rz": 72,
+   "depth": 8.8,
+   "area": 14476
+  },
+  {
+   "id": "l34",
+   "x": 1211,
+   "z": -449,
+   "y": 26,
+   "rx": 62,
+   "rz": 70,
+   "depth": 7.9,
+   "area": 13635
+  },
+  {
+   "id": "l25",
+   "x": 340,
+   "z": -263,
+   "y": 146,
+   "rx": 73,
+   "rz": 58,
+   "depth": 10.9,
+   "area": 13302
+  },
+  {
+   "id": "l41",
+   "x": -813,
+   "z": 158,
+   "y": 27,
+   "rx": 48,
+   "rz": 75,
+   "depth": 7.1,
+   "area": 11310
+  },
+  {
+   "id": "l47",
+   "x": -348,
+   "z": -865,
+   "y": 37,
+   "rx": 49,
+   "rz": 70,
+   "depth": 6.5,
+   "area": 10776
+  },
+  {
+   "id": "l12",
+   "x": 987,
+   "z": 129,
+   "y": 22,
+   "rx": 50,
+   "rz": 62,
+   "depth": 6.6,
+   "area": 9739
+  },
+  {
+   "id": "l31",
+   "x": -936,
+   "z": 215,
+   "y": 17,
+   "rx": 51,
+   "rz": 60,
+   "depth": 6.7,
+   "area": 9613
+  },
+  {
+   "id": "l48",
+   "x": 628,
+   "z": -381,
+   "y": 69,
+   "rx": 43,
+   "rz": 70,
+   "depth": 10.6,
+   "area": 9456
+  },
+  {
+   "id": "l46",
+   "x": 561,
+   "z": 46,
+   "y": 121,
+   "rx": 40,
+   "rz": 71,
+   "depth": 7.8,
+   "area": 8922
+  },
+  {
+   "id": "l45",
+   "x": 869,
+   "z": 258,
+   "y": 89,
+   "rx": 46,
+   "rz": 61,
+   "depth": 6.9,
+   "area": 8815
+  },
+  {
+   "id": "l40",
+   "x": 192,
+   "z": 525,
+   "y": 81,
+   "rx": 45,
+   "rz": 60,
+   "depth": 7.1,
+   "area": 8482
+  },
+  {
+   "id": "l2",
+   "x": -77,
+   "z": -122,
+   "y": 269,
+   "rx": 48,
+   "rz": 55.5,
+   "depth": 8.7,
+   "area": 8369
+  },
+  {
+   "id": "l5",
+   "x": 1035,
+   "z": -560,
+   "y": 9,
+   "rx": 56,
+   "rz": 47,
+   "depth": 11.9,
+   "area": 8269
+  },
+  {
+   "id": "l21",
+   "x": -571,
+   "z": 1015,
+   "y": 19,
+   "rx": 50,
+   "rz": 50,
+   "depth": 8.1,
+   "area": 7854
+  },
+  {
+   "id": "l26",
+   "x": 403,
+   "z": 2,
+   "y": 127,
+   "rx": 40,
+   "rz": 59.5,
+   "depth": 7.7,
+   "area": 7477
+  },
+  {
+   "id": "l37",
+   "x": -500,
+   "z": 562,
+   "y": 137,
+   "rx": 47,
+   "rz": 49,
+   "depth": 7.2,
+   "area": 7235
+  },
+  {
+   "id": "l23",
+   "x": -429,
+   "z": 1158,
+   "y": 35,
+   "rx": 42,
+   "rz": 53,
+   "depth": 6.9,
+   "area": 6993
+  },
+  {
+   "id": "l42",
+   "x": -81,
+   "z": 719,
+   "y": 101,
+   "rx": 50,
+   "rz": 42,
+   "depth": 6.5,
+   "area": 6597
+  },
+  {
+   "id": "l7",
+   "x": 1014,
+   "z": 715,
+   "y": 13,
+   "rx": 43,
+   "rz": 44,
+   "depth": 7.6,
+   "area": 5944
+  },
+  {
+   "id": "l22",
+   "x": -668,
+   "z": -495,
+   "y": 16,
+   "rx": 35,
+   "rz": 52,
+   "depth": 6.6,
+   "area": 5718
+  },
+  {
+   "id": "l3",
+   "x": 1069,
+   "z": -470,
+   "y": 18,
+   "rx": 44,
+   "rz": 39,
+   "depth": 7.2,
+   "area": 5391
+  },
+  {
+   "id": "l17",
+   "x": 820,
+   "z": -252,
+   "y": 25,
+   "rx": 27,
+   "rz": 63,
+   "depth": 5.5,
+   "area": 5344
+  },
+  {
+   "id": "l35",
+   "x": 1222,
+   "z": 864,
+   "y": 2,
+   "rx": 39,
+   "rz": 41,
+   "depth": 7.1,
+   "area": 5023
+  },
+  {
+   "id": "l30",
+   "x": 89,
+   "z": 158,
+   "y": 240,
+   "rx": 34,
+   "rz": 47,
+   "depth": 9.7,
+   "area": 5020
+  },
+  {
+   "id": "l16",
+   "x": -782,
+   "z": -326,
+   "y": 11,
+   "rx": 43,
+   "rz": 37,
+   "depth": 11.7,
+   "area": 4998
+  },
+  {
+   "id": "l27",
+   "x": 1209,
+   "z": -114,
+   "y": 1,
+   "rx": 34,
+   "rz": 45.5,
+   "depth": 8.5,
+   "area": 4860
+  },
+  {
+   "id": "l14",
+   "x": 1349,
+   "z": 345,
+   "y": 2,
+   "rx": 48,
+   "rz": 32,
+   "depth": 5.2,
+   "area": 4825
+  },
+  {
+   "id": "l36",
+   "x": -505,
+   "z": 1066,
+   "y": 25,
+   "rx": 40,
+   "rz": 31.5,
+   "depth": 7.2,
+   "area": 3958
+  },
+  {
+   "id": "l32",
+   "x": -408,
+   "z": -209,
+   "y": 194,
+   "rx": 39,
+   "rz": 32,
+   "depth": 11.5,
+   "area": 3921
+  },
+  {
+   "id": "l43",
+   "x": -376,
+   "z": 124,
+   "y": 228,
+   "rx": 43,
+   "rz": 29,
+   "depth": 6.8,
+   "area": 3918
+  },
+  {
+   "id": "l20",
+   "x": 1161,
+   "z": 176,
+   "y": 19,
+   "rx": 32,
+   "rz": 31,
+   "depth": 9.1,
+   "area": 3116
+  },
+  {
+   "id": "l6",
+   "x": 319,
+   "z": 704,
+   "y": 23,
+   "rx": 32,
+   "rz": 27,
+   "depth": 6.2,
+   "area": 2714
+  },
+  {
+   "id": "l9",
+   "x": 477,
+   "z": 133,
+   "y": 136,
+   "rx": 28,
+   "rz": 30,
+   "depth": 7.3,
+   "area": 2639
+  },
+  {
+   "id": "l29",
+   "x": -371,
+   "z": -263,
+   "y": 186,
+   "rx": 30,
+   "rz": 26,
+   "depth": 11.4,
+   "area": 2450
+  },
+  {
+   "id": "l18",
+   "x": 349,
+   "z": 743,
+   "y": 24,
+   "rx": 24,
+   "rz": 24,
+   "depth": 8.5,
+   "area": 1810
+  }
+ ],
+ "towns": [
+  {
+   "id": "town0",
+   "name": "Fagertind",
+   "x": 372,
+   "z": 144,
+   "y": 143,
+   "snow": true,
+   "features": "snow/plain",
+   "radius": 77,
+   "buildings": {
+    "inn": 1,
+    "longhouse": 2,
+    "cottage": 7,
+    "hut": 5
+   },
+   "works": {
+    "field": 1,
+    "shed": 1,
+    "woodpile": 1
+   },
+   "folk": "potions,inn,farm,thief,jarlsthane,child-villager-2,healer,shepherd,shieldmaiden,herbalist,miner,woodcutter",
+   "roadsIn": 4,
+   "hideout": "castle castle0",
+   "cellars": 0
+  },
+  {
+   "id": "town1",
+   "name": "Isnut",
+   "x": -350,
+   "z": 806,
+   "y": 99,
+   "snow": true,
+   "features": "snow/cliff/plain",
+   "radius": 66,
+   "buildings": {
+    "cottage": 5,
+    "inn": 1,
+    "longhouse": 2,
+    "hut": 8
+   },
+   "works": {
+    "smithy": 1,
+    "field": 2,
+    "shed": 2,
+    "woodpile": 1
+   },
+   "folk": "smith,potions,inn,farm,farm,healer,jarlsthane,child-villager-2,fisherman,woodcutter,thief,miner",
+   "roadsIn": 3,
+   "hideout": "castle castle5",
+   "cellars": 2
+  },
+  {
+   "id": "town2",
+   "name": "Gråkam",
+   "x": -206,
+   "z": 145,
+   "y": 239,
+   "snow": true,
+   "features": "snow/cliff/plain",
+   "radius": 90,
+   "buildings": {
+    "cottage": 8,
+    "inn": 1,
+    "longhouse": 2,
+    "hut": 8
+   },
+   "works": {
+    "smithy": 1,
+    "field": 1,
+    "shed": 1,
+    "woodpile": 1
+   },
+   "folk": "smith,potions,inn,farm,thief,battlemage,child-villager-2,hunter,trapper,fisherman,woodcutter",
+   "roadsIn": 2,
+   "hideout": "castle castle0",
+   "cellars": 1
+  },
+  {
+   "id": "town3",
+   "name": "Rødbre",
+   "x": 358,
+   "z": -396,
+   "y": 153,
+   "snow": true,
+   "features": "snow/cliff/plain",
+   "radius": 95,
+   "buildings": {
+    "inn": 1,
+    "longhouse": 1,
+    "cottage": 4,
+    "hut": 3
+   },
+   "works": {
+    "smithy": 1,
+    "field": 2,
+    "shed": 2
+   },
+   "folk": "smith,potions,inn,farm,farm,trapper,jarlsthane,child-villager-2,guard,healer,thief",
+   "roadsIn": 1,
+   "hideout": "castle castle2",
+   "cellars": 1
+  },
+  {
+   "id": "town4",
+   "name": "Kvitkam",
+   "x": 468,
+   "z": -110,
+   "y": 131,
+   "snow": true,
+   "features": "snow/plain",
+   "radius": 74,
+   "buildings": {
+    "inn": 1,
+    "longhouse": 2,
+    "cottage": 8,
+    "hut": 6
+   },
+   "works": {
+    "smithy": 1,
+    "field": 2,
+    "shed": 2,
+    "woodpile": 1
+   },
+   "folk": "smith,potions,inn,farm,farm,healer,guard,child-villager-2,woodcutter,skald,thief,hunter",
+   "roadsIn": 3,
+   "hideout": "castle castle2",
+   "cellars": 2
+  },
+  {
+   "id": "town5",
+   "name": "Hvalfjord",
+   "x": -1099,
+   "z": 1366,
+   "y": 6,
+   "snow": false,
+   "features": "sea/plain",
+   "radius": 75,
+   "buildings": {
+    "cottage": 6,
+    "inn": 1,
+    "longhouse": 2,
+    "hut": 5
+   },
+   "works": {
+    "smithy": 1,
+    "field": 1,
+    "shed": 1
+   },
+   "folk": "smith,potions,inn,farm,healer,guard,child-villager-2,hunter,shieldmaiden,shepherd",
+   "roadsIn": 2,
+   "hideout": "castle castle3",
+   "cellars": 0
+  },
+  {
+   "id": "town6",
+   "name": "Norrsund",
+   "x": 1299,
+   "z": 243,
+   "y": 6,
+   "snow": false,
+   "features": "sea/plain",
+   "radius": 76,
+   "buildings": {
+    "cottage": 7,
+    "inn": 1,
+    "longhouse": 2,
+    "hut": 5
+   },
+   "works": {
+    "smithy": 1,
+    "field": 2,
+    "shed": 2
+   },
+   "folk": "smith,potions,inn,farm,farm,trapper,shieldmaiden,child-villager-2,guard,hunter,battlemage",
+   "roadsIn": 1,
+   "hideout": "castle castle1",
+   "cellars": 1
+  },
+  {
+   "id": "town7",
+   "name": "Måsestrand",
+   "x": -1102,
+   "z": 97,
+   "y": 4,
+   "snow": false,
+   "features": "sea/plain",
+   "radius": 75,
+   "buildings": {
+    "inn": 1,
+    "longhouse": 2,
+    "cottage": 7,
+    "hut": 6
+   },
+   "works": {
+    "smithy": 1,
+    "field": 1,
+    "shed": 1
+   },
+   "folk": "smith,potions,inn,farm,thief,shieldmaiden,child-villager-2,trapper,miner,herbalist,guard,skald",
+   "roadsIn": 2,
+   "hideout": "castle castle6",
+   "cellars": 1
+  },
+  {
+   "id": "town8",
+   "name": "Hjortøy",
+   "x": -284,
+   "z": -1102,
+   "y": 8,
+   "snow": false,
+   "features": "sea/cliff/plain",
+   "radius": 82,
+   "buildings": {
+    "cottage": 7,
+    "longhouse": 1,
+    "hut": 6
+   },
+   "works": {
+    "smithy": 1,
+    "field": 2,
+    "shed": 2
+   },
+   "folk": "smith,potions,inn,farm,farm,trapper,battlemage,child-villager-2,miner,guard,skald",
+   "roadsIn": 1,
+   "hideout": "castle castle7",
+   "cellars": 1
+  },
+  {
+   "id": "town9",
+   "name": "Tangnes",
+   "x": 1510,
+   "z": -633,
+   "y": 39,
+   "snow": false,
+   "features": "sea/plain",
+   "radius": 81,
+   "buildings": {
+    "cottage": 5,
+    "inn": 1,
+    "longhouse": 2,
+    "hut": 7
+   },
+   "works": {
+    "smithy": 1,
+    "field": 1,
+    "shed": 1
+   },
+   "folk": "smith,potions,inn,farm,healer,shieldmaiden,child-villager-2,hunter,trapper,battlemage,skald",
+   "roadsIn": 1,
+   "hideout": "cave system 6",
+   "cellars": 1
+  },
+  {
+   "id": "town10",
+   "name": "Storstrand",
+   "x": 1089,
+   "z": 897,
+   "y": 30,
+   "snow": false,
+   "features": "sea/plain",
+   "radius": 81,
+   "buildings": {
+    "cottage": 7,
+    "inn": 1,
+    "longhouse": 2,
+    "hut": 6
+   },
+   "works": {
+    "smithy": 1,
+    "field": 1,
+    "shed": 1
+   },
+   "folk": "smith,potions,inn,farm,healer,jarlsthane,child-villager-2,skald,trapper,battlemage",
+   "roadsIn": 1,
+   "hideout": "castle castle4",
+   "cellars": 0
+  },
+  {
+   "id": "town11",
+   "name": "Steinøy",
+   "x": -701,
+   "z": -621,
+   "y": 21,
+   "snow": false,
+   "features": "sea/cliff/plain",
+   "radius": 74,
+   "buildings": {
+    "cottage": 5,
+    "inn": 1,
+    "longhouse": 1,
+    "hut": 5
+   },
+   "works": {
+    "smithy": 1,
+    "field": 2,
+    "shed": 2,
+    "woodpile": 1
+   },
+   "folk": "smith,potions,inn,farm,farm,trapper,jarlsthane,child-villager-2,thief,woodcutter,healer,herbalist,shieldmaiden",
+   "roadsIn": 2,
+   "hideout": "castle castle7",
+   "cellars": 1
+  },
+  {
+   "id": "town12",
+   "name": "Grimtorp",
+   "x": 993,
+   "z": -368,
+   "y": 22,
+   "snow": false,
+   "features": "plain",
+   "radius": 90,
+   "buildings": {
+    "cottage": 7,
+    "inn": 1,
+    "hut": 5
+   },
+   "works": {
+    "smithy": 1,
+    "field": 2,
+    "shed": 2
+   },
+   "folk": "smith,potions,inn,farm,farm,skald,jarlsthane,child-villager-2,guard,herbalist,miner",
+   "roadsIn": 3,
+   "hideout": "castle castle1",
+   "cellars": 1
+  },
+  {
+   "id": "town13",
+   "name": "Bjørnfjord",
+   "x": 455,
+   "z": 693,
+   "y": 12,
+   "snow": false,
+   "features": "sea/cliff/valley/plain",
+   "radius": 80,
+   "buildings": {
+    "cottage": 4,
+    "longhouse": 1,
+    "hut": 4
+   },
+   "works": {
+    "smithy": 1,
+    "field": 1,
+    "shed": 1
+   },
+   "folk": "smith,potions,inn,farm,healer,battlemage,child-villager-2,guard,miner,hunter",
+   "roadsIn": 3,
+   "hideout": "castle castle0",
+   "cellars": 0
+  },
+  {
+   "id": "town14",
+   "name": "Ulvvik",
+   "x": -891,
+   "z": 627,
+   "y": 16,
+   "snow": false,
+   "features": "sea/plain",
+   "radius": 59,
+   "buildings": {
+    "cottage": 5,
+    "inn": 1,
+    "longhouse": 1,
+    "hut": 7
+   },
+   "works": {
+    "smithy": 1,
+    "field": 2,
+    "shed": 2
+   },
+   "folk": "smith,potions,inn,farm,farm,thief,battlemage,child-villager-2,trapper,miner,hunter,jarlsthane",
+   "roadsIn": 3,
+   "hideout": "castle castle6",
+   "cellars": 1
+  }
+ ],
+ "castles": [
+  {
+   "id": "castle0",
+   "x": -126,
+   "z": 309,
+   "y": 258,
+   "w": 28,
+   "d": 36
+  },
+  {
+   "id": "castle1",
+   "x": 1143,
+   "z": 54,
+   "y": 41,
+   "w": 32,
+   "d": 44
+  },
+  {
+   "id": "castle2",
+   "x": 181,
+   "z": -681,
+   "y": 157,
+   "w": 20,
+   "d": 36
+  },
+  {
+   "id": "castle3",
+   "x": -1129,
+   "z": 1202,
+   "y": 19,
+   "w": 24,
+   "d": 32
+  },
+  {
+   "id": "castle4",
+   "x": 1314,
+   "z": 898,
+   "y": 20,
+   "w": 20,
+   "d": 36
+  },
+  {
+   "id": "castle5",
+   "x": -175,
+   "z": 1128,
+   "y": 23,
+   "w": 32,
+   "d": 44
+  },
+  {
+   "id": "castle6",
+   "x": -971,
+   "z": 34,
+   "y": 32,
+   "w": 32,
+   "d": 36
+  },
+  {
+   "id": "castle7",
+   "x": -607,
+   "z": -1032,
+   "y": 37,
+   "w": 32,
+   "d": 36
+  }
+ ],
+ "roosts": [
+  {
+   "id": "roost0",
+   "x": 0,
+   "z": -992,
+   "y": 110.9
+  },
+  {
+   "id": "roost1",
+   "x": -736,
+   "z": -176,
+   "y": 140.4
+  },
+  {
+   "id": "roost2",
+   "x": 144,
+   "z": 16,
+   "y": 296.8
+  },
+  {
+   "id": "roost3",
+   "x": 1312,
+   "z": 592,
+   "y": 59.9
+  },
+  {
+   "id": "roost4",
+   "x": -384,
+   "z": 944,
+   "y": 102.6
+  },
+  {
+   "id": "roost5",
+   "x": 896,
+   "z": -544,
+   "y": 80.9
+  },
+  {
+   "id": "roost6",
+   "x": 704,
+   "z": 352,
+   "y": 173.5
+  },
+  {
+   "id": "roost7",
+   "x": -544,
+   "z": -768,
+   "y": 108.5
+  }
+ ],
+ "labyrinths": [
+  {
+   "id": "labyrinth0",
+   "x": -347,
+   "z": 1158,
+   "y": 46,
+   "tower": true,
+   "rOuter": 16
+  },
+  {
+   "id": "labyrinth1",
+   "x": 1332,
+   "z": -301,
+   "y": 32,
+   "tower": false,
+   "rOuter": 21
+  },
+  {
+   "id": "labyrinth2",
+   "x": 869,
+   "z": 871,
+   "y": 10,
+   "tower": false,
+   "rOuter": 21
+  },
+  {
+   "id": "labyrinth3",
+   "x": -893,
+   "z": 309,
+   "y": 37,
+   "tower": true,
+   "rOuter": 21
+  },
+  {
+   "id": "labyrinth4",
+   "x": -222,
+   "z": -906,
+   "y": 35,
+   "tower": false,
+   "rOuter": 26
+  },
+  {
+   "id": "labyrinth5",
+   "x": -57,
+   "z": 547,
+   "y": 154,
+   "tower": false,
+   "rOuter": 23
+  },
+  {
+   "id": "labyrinth6",
+   "x": 915,
+   "z": -847,
+   "y": 7,
+   "tower": true,
+   "rOuter": 25
+  },
+  {
+   "id": "labyrinth7",
+   "x": 1364,
+   "z": 436,
+   "y": 20,
+   "tower": false,
+   "rOuter": 23
+  },
+  {
+   "id": "labyrinth8",
+   "x": -959,
+   "z": 1280,
+   "y": 7,
+   "tower": true,
+   "rOuter": 21
+  },
+  {
+   "id": "labyrinth9",
+   "x": -779,
+   "z": -413,
+   "y": 10,
+   "tower": true,
+   "rOuter": 23
+  },
+  {
+   "id": "labyrinth10",
+   "x": 757,
+   "z": -287,
+   "y": 38,
+   "tower": false,
+   "rOuter": 16
+  },
+  {
+   "id": "labyrinth11",
+   "x": -1292,
+   "z": -13,
+   "y": 7,
+   "tower": true,
+   "rOuter": 25
+  },
+  {
+   "id": "labyrinth12",
+   "x": 1283,
+   "z": 1008,
+   "y": 9,
+   "tower": true,
+   "rOuter": 25
+  },
+  {
+   "id": "labyrinth13",
+   "x": 1094,
+   "z": 152,
+   "y": 25,
+   "tower": false,
+   "rOuter": 19
+  },
+  {
+   "id": "labyrinth14",
+   "x": -826,
+   "z": 741,
+   "y": 12,
+   "tower": true,
+   "rOuter": 25
+  },
+  {
+   "id": "labyrinth15",
+   "x": 310,
+   "z": 485,
+   "y": 82,
+   "tower": false,
+   "rOuter": 16
+  },
+  {
+   "id": "labyrinth16",
+   "x": -700,
+   "z": 1042,
+   "y": 7,
+   "tower": false,
+   "rOuter": 21
+  },
+  {
+   "id": "labyrinth17",
+   "x": 114,
+   "z": 901,
+   "y": 20,
+   "tower": false,
+   "rOuter": 19
+  },
+  {
+   "id": "labyrinth18",
+   "x": -446,
+   "z": -717,
+   "y": 82,
+   "tower": false,
+   "rOuter": 19
+  },
+  {
+   "id": "labyrinth19",
+   "x": 1044,
+   "z": -203,
+   "y": 23,
+   "tower": false,
+   "rOuter": 26
+  }
+ ],
+ "leafkin": [
+  {
+   "id": "leafkin0",
+   "x": -200,
+   "z": -1209,
+   "y": 17.2
+  },
+  {
+   "id": "leafkin1",
+   "x": 1000,
+   "z": -778,
+   "y": 11.5
+  },
+  {
+   "id": "leafkin2",
+   "x": -862,
+   "z": -349,
+   "y": 15.3
+  },
+  {
+   "id": "leafkin3",
+   "x": 721,
+   "z": 83,
+   "y": 73
+  },
+  {
+   "id": "leafkin4",
+   "x": -153,
+   "z": 536,
+   "y": 152.4
+  },
+  {
+   "id": "leafkin5",
+   "x": -905,
+   "z": 1047,
+   "y": 9.5
+  },
+  {
+   "id": "leafkin6",
+   "x": 1187,
+   "z": 1043,
+   "y": 13.1
+  },
+  {
+   "id": "leafkin7",
+   "x": 1415,
+   "z": -204,
+   "y": 24.4
+  },
+  {
+   "id": "leafkin8",
+   "x": -988,
+   "z": 360,
+   "y": 24.6
+  },
+  {
+   "id": "leafkin9",
+   "x": -312,
+   "z": 1269,
+   "y": 11.4
+  },
+  {
+   "id": "leafkin10",
+   "x": 1239,
+   "z": 360,
+   "y": 12.3
+  },
+  {
+   "id": "leafkin11",
+   "x": -283,
+   "z": -687,
+   "y": 52.1
+  },
+  {
+   "id": "leafkin12",
+   "x": 321,
+   "z": 386,
+   "y": 93.3
+  },
+  {
+   "id": "leafkin13",
+   "x": 581,
+   "z": -553,
+   "y": 56.8
+  },
+  {
+   "id": "leafkin14",
+   "x": 209,
+   "z": 836,
+   "y": 13.8
+  },
+  {
+   "id": "leafkin15",
+   "x": -511,
+   "z": 884,
+   "y": 52.1
+  },
+  {
+   "id": "leafkin16",
+   "x": 902,
+   "z": -282,
+   "y": 24.9
+  },
+  {
+   "id": "leafkin17",
+   "x": 1384,
+   "z": -608,
+   "y": 18.4
+  },
+  {
+   "id": "leafkin18",
+   "x": 944,
+   "z": 756,
+   "y": 20.8
+  },
+  {
+   "id": "leafkin19",
+   "x": -859,
+   "z": 40,
+   "y": 34.8
+  }
+ ],
+ "cellars": [
+  {
+   "id": 0,
+   "town": "Isnut",
+   "building": 3
+  },
+  {
+   "id": 1,
+   "town": "Isnut",
+   "building": 5
+  },
+  {
+   "id": 2,
+   "town": "Gråkam",
+   "building": 0
+  },
+  {
+   "id": 3,
+   "town": "Rødbre",
+   "building": 3
+  },
+  {
+   "id": 4,
+   "town": "Kvitkam",
+   "building": 5
+  },
+  {
+   "id": 5,
+   "town": "Kvitkam",
+   "building": 7
+  },
+  {
+   "id": 6,
+   "town": "Norrsund",
+   "building": 1
+  },
+  {
+   "id": 7,
+   "town": "Måsestrand",
+   "building": 0
+  },
+  {
+   "id": 8,
+   "town": "Hjortøy",
+   "building": 3
+  },
+  {
+   "id": 9,
+   "town": "Tangnes",
+   "building": 3
+  },
+  {
+   "id": 10,
+   "town": "Steinøy",
+   "building": 4
+  },
+  {
+   "id": 11,
+   "town": "Grimtorp",
+   "building": 6
+  },
+  {
+   "id": 12,
+   "town": "Ulvvik",
+   "building": 3
+  }
+ ],
+ "systems": [
+  {
+   "id": 0,
+   "mouths": [
+    "cave0"
+   ],
+   "cellars": [],
+   "x": -829,
+   "z": -192,
+   "seed": 3782678708,
+   "nodes": 121,
+   "kinds": {
+    "mouth": 1,
+    "junction": 59,
+    "chamber": 57,
+    "cavern": 4
+   },
+   "edges": {
+    "walk": 146,
+    "sump": 3,
+    "drop": 9
+   },
+   "depth": 40,
+   "lowest": -40,
+   "highest": 0,
+   "across": 658,
+   "caverns": [
+    "175x152x63",
+    "128x132x78",
+    "190x87x44",
+    "146x108x62"
+   ],
+   "pools": 23
+  },
+  {
+   "id": 1,
+   "mouths": [
+    "cave1"
+   ],
+   "cellars": [],
+   "x": -585,
+   "z": 709,
+   "seed": 1438042467,
+   "nodes": 124,
+   "kinds": {
+    "mouth": 1,
+    "junction": 65,
+    "chamber": 53,
+    "cavern": 5
+   },
+   "edges": {
+    "walk": 149,
+    "sump": 3,
+    "drop": 8
+   },
+   "depth": 73,
+   "lowest": -73,
+   "highest": 0,
+   "across": 660,
+   "caverns": [
+    "149x131x71",
+    "141x107x80",
+    "125x99x80",
+    "118x73x62",
+    "98x72x61"
+   ],
+   "pools": 21
+  },
+  {
+   "id": 2,
+   "mouths": [
+    "cave2"
+   ],
+   "cellars": [],
+   "x": 323,
+   "z": -765,
+   "seed": 3066489983,
+   "nodes": 132,
+   "kinds": {
+    "mouth": 1,
+    "junction": 67,
+    "chamber": 59,
+    "cavern": 5
+   },
+   "edges": {
+    "walk": 153,
+    "sump": 3,
+    "drop": 11,
+    "drowned": 1
+   },
+   "depth": 48,
+   "lowest": -48,
+   "highest": 0,
+   "across": 656,
+   "caverns": [
+    "172x111x77",
+    "147x123x77",
+    "108x87x61",
+    "85x68x50",
+    "79x48x52"
+   ],
+   "pools": 22
+  },
+  {
+   "id": 3,
+   "mouths": [
+    "cave3"
+   ],
+   "cellars": [],
+   "x": 660,
+   "z": 513,
+   "seed": 713039898,
+   "nodes": 153,
+   "kinds": {
+    "mouth": 1,
+    "junction": 71,
+    "chamber": 76,
+    "cavern": 5
+   },
+   "edges": {
+    "walk": 181,
+    "sump": 3,
+    "drop": 15
+   },
+   "depth": 58,
+   "lowest": -58,
+   "highest": 0,
+   "across": 663,
+   "caverns": [
+    "189x80x47",
+    "79x79x65",
+    "82x68x65",
+    "71x60x56",
+    "69x58x68"
+   ],
+   "pools": 27
+  },
+  {
+   "id": 4,
+   "mouths": [
+    "cave4"
+   ],
+   "cellars": [
+    "Gråkam"
+   ],
+   "x": -14,
+   "z": 4,
+   "seed": 1748109985,
+   "nodes": 136,
+   "kinds": {
+    "mouth": 2,
+    "junction": 65,
+    "chamber": 64,
+    "cavern": 5
+   },
+   "edges": {
+    "walk": 157,
+    "sump": 3,
+    "drop": 16
+   },
+   "depth": 55,
+   "lowest": -55,
+   "highest": 0,
+   "across": 659,
+   "caverns": [
+    "131x115x60",
+    "112x105x80",
+    "125x82x66",
+    "121x64x47",
+    "99x57x66"
+   ],
+   "pools": 26
+  },
+  {
+   "id": 5,
+   "mouths": [
+    "cave5"
+   ],
+   "cellars": [],
+   "x": -488,
+   "z": -1066,
+   "seed": 2863720243,
+   "nodes": 137,
+   "kinds": {
+    "mouth": 1,
+    "junction": 67,
+    "chamber": 64,
+    "cavern": 5
+   },
+   "edges": {
+    "walk": 161,
+    "sump": 3,
+    "drop": 14,
+    "drowned": 1
+   },
+   "depth": 71,
+   "lowest": -71,
+   "highest": 0,
+   "across": 666,
+   "caverns": [
+    "154x90x68",
+    "152x86x53",
+    "99x65x54",
+    "94x68x68",
+    "86x68x48"
+   ],
+   "pools": 26
+  },
+  {
+   "id": 6,
+   "mouths": [
+    "cave6"
+   ],
+   "cellars": [
+    "Tangnes"
+   ],
+   "x": 1587,
+   "z": -537,
+   "seed": 764851549,
+   "nodes": 146,
+   "kinds": {
+    "mouth": 2,
+    "junction": 61,
+    "chamber": 77,
+    "cavern": 6
+   },
+   "edges": {
+    "walk": 166,
+    "sump": 3,
+    "drop": 18
+   },
+   "depth": 38,
+   "lowest": -36,
+   "highest": 2,
+   "across": 662,
+   "caverns": [
+    "134x91x80",
+    "98x82x55",
+    "97x77x58",
+    "84x84x48",
+    "79x69x49",
+    "79x48x42"
+   ],
+   "pools": 22
+  },
+  {
+   "id": 7,
+   "mouths": [
+    "cave7"
+   ],
+   "cellars": [],
+   "x": 1383,
+   "z": 679,
+   "seed": 2763198446,
+   "nodes": 125,
+   "kinds": {
+    "mouth": 1,
+    "junction": 58,
+    "chamber": 60,
+    "cavern": 6
+   },
+   "edges": {
+    "walk": 148,
+    "sump": 3,
+    "drop": 11,
+    "drowned": 1
+   },
+   "depth": 49,
+   "lowest": -49,
+   "highest": 0,
+   "across": 656,
+   "caverns": [
+    "190x130x75",
+    "159x128x66",
+    "130x111x58",
+    "77x72x56",
+    "70x77x65",
+    "86x56x52"
+   ],
+   "pools": 24
+  },
+  {
+   "id": 8,
+   "mouths": [
+    "cave8"
+   ],
+   "cellars": [],
+   "x": -335,
+   "z": -490,
+   "seed": 388365715,
+   "nodes": 136,
+   "kinds": {
+    "mouth": 1,
+    "junction": 74,
+    "chamber": 56,
+    "cavern": 5
+   },
+   "edges": {
+    "walk": 162,
+    "sump": 3,
+    "drop": 9,
+    "drowned": 1
+   },
+   "depth": 46,
+   "lowest": -45,
+   "highest": 0,
+   "across": 663,
+   "caverns": [
+    "135x144x80",
+    "132x88x56",
+    "101x106x51",
+    "87x81x47",
+    "90x51x53"
+   ],
+   "pools": 22
+  },
+  {
+   "id": 9,
+   "mouths": [
+    "cave9"
+   ],
+   "cellars": [],
+   "x": 71,
+   "z": 824,
+   "seed": 1000704069,
+   "nodes": 126,
+   "kinds": {
+    "mouth": 1,
+    "junction": 64,
+    "chamber": 55,
+    "cavern": 6
+   },
+   "edges": {
+    "walk": 148,
+    "sump": 3,
+    "drop": 10
+   },
+   "depth": 43,
+   "lowest": -43,
+   "highest": 0,
+   "across": 665,
+   "caverns": [
+    "148x96x80",
+    "128x100x65",
+    "124x96x59",
+    "118x98x77",
+    "100x86x70",
+    "87x62x43"
+   ],
+   "pools": 23
+  },
+  {
+   "id": 10,
+   "mouths": [
+    "cave10"
+   ],
+   "cellars": [
+    "Kvitkam",
+    "Kvitkam"
+   ],
+   "x": 597,
+   "z": -251,
+   "seed": 2535569634,
+   "nodes": 133,
+   "kinds": {
+    "mouth": 3,
+    "junction": 73,
+    "chamber": 53,
+    "cavern": 4
+   },
+   "edges": {
+    "walk": 158,
+    "sump": 3,
+    "drop": 10,
+    "drowned": 1
+   },
+   "depth": 43,
+   "lowest": -42,
+   "highest": 1,
+   "across": 652,
+   "caverns": [
+    "146x131x80",
+    "143x109x80",
+    "106x120x65",
+    "115x84x61"
+   ],
+   "pools": 17
+  },
+  {
+   "id": 11,
+   "mouths": [
+    "cave11"
+   ],
+   "cellars": [],
+   "x": 774,
+   "z": -703,
+   "seed": 2189498228,
+   "nodes": 112,
+   "kinds": {
+    "mouth": 1,
+    "junction": 55,
+    "chamber": 51,
+    "cavern": 5
+   },
+   "edges": {
+    "walk": 128,
+    "sump": 3,
+    "drop": 12,
+    "drowned": 2
+   },
+   "depth": 46,
+   "lowest": -46,
+   "highest": 0,
+   "across": 668,
+   "caverns": [
+    "172x128x80",
+    "142x150x80",
+    "154x131x71",
+    "136x115x59",
+    "86x48x51"
+   ],
+   "pools": 18
+  },
+  {
+   "id": 12,
+   "mouths": [
+    "cave12"
+   ],
+   "cellars": [],
+   "x": -552,
+   "z": 196,
+   "seed": 3437825704,
+   "nodes": 132,
+   "kinds": {
+    "mouth": 1,
+    "junction": 67,
+    "chamber": 58,
+    "cavern": 6
+   },
+   "edges": {
+    "walk": 159,
+    "sump": 3,
+    "drop": 9
+   },
+   "depth": 54,
+   "lowest": -54,
+   "highest": 0,
+   "across": 656,
+   "caverns": [
+    "121x134x69",
+    "145x106x74",
+    "114x86x67",
+    "90x76x52",
+    "91x72x68",
+    "62x48x51"
+   ],
+   "pools": 22
+  },
+  {
+   "id": 13,
+   "mouths": [
+    "cave13"
+   ],
+   "cellars": [],
+   "x": -62,
+   "z": 402,
+   "seed": 4249113541,
+   "nodes": 130,
+   "kinds": {
+    "mouth": 1,
+    "junction": 71,
+    "chamber": 53,
+    "cavern": 5
+   },
+   "edges": {
+    "walk": 159,
+    "sump": 3,
+    "drop": 7
+   },
+   "depth": 52,
+   "lowest": -51,
+   "highest": 1,
+   "across": 660,
+   "caverns": [
+    "182x133x58",
+    "158x118x80",
+    "100x75x61",
+    "92x81x59",
+    "88x75x63"
+   ],
+   "pools": 18
+  },
+  {
+   "id": 14,
+   "mouths": [
+    "cave14"
+   ],
+   "cellars": [
+    "Rødbre"
+   ],
+   "x": 151,
+   "z": -445,
+   "seed": 699247060,
+   "nodes": 115,
+   "kinds": {
+    "mouth": 2,
+    "junction": 54,
+    "chamber": 54,
+    "cavern": 5
+   },
+   "edges": {
+    "walk": 131,
+    "sump": 3,
+    "drop": 16
+   },
+   "depth": 54,
+   "lowest": -54,
+   "highest": 1,
+   "across": 664,
+   "caverns": [
+    "188x114x51",
+    "165x115x76",
+    "133x115x80",
+    "118x108x64",
+    "99x61x51"
+   ],
+   "pools": 18
+  },
+  {
+   "id": 15,
+   "mouths": [
+    "cave15"
+   ],
+   "cellars": [],
+   "x": -41,
+   "z": -1102,
+   "seed": 193297885,
+   "nodes": 112,
+   "kinds": {
+    "mouth": 1,
+    "junction": 59,
+    "chamber": 47,
+    "cavern": 5
+   },
+   "edges": {
+    "walk": 134,
+    "sump": 3,
+    "drop": 7,
+    "drowned": 1
+   },
+   "depth": 39,
+   "lowest": -39,
+   "highest": 0,
+   "across": 663,
+   "caverns": [
+    "158x132x77",
+    "148x125x68",
+    "140x113x71",
+    "138x113x63",
+    "139x97x48"
+   ],
+   "pools": 19
+  },
+  {
+   "id": 16,
+   "mouths": [
+    "cave16"
+   ],
+   "cellars": [],
+   "x": 1233,
+   "z": 100,
+   "seed": 607015858,
+   "nodes": 133,
+   "kinds": {
+    "mouth": 1,
+    "junction": 56,
+    "chamber": 71,
+    "cavern": 5
+   },
+   "edges": {
+    "walk": 151,
+    "sump": 3,
+    "drop": 14,
+    "drowned": 1
+   },
+   "depth": 56,
+   "lowest": -53,
+   "highest": 2,
+   "across": 663,
+   "caverns": [
+    "130x123x60",
+    "137x86x61",
+    "120x97x58",
+    "98x69x53",
+    "85x58x53"
+   ],
+   "pools": 25
+  },
+  {
+   "id": 17,
+   "mouths": [
+    "cave17"
+   ],
+   "cellars": [],
+   "x": 1041,
+   "z": 1031,
+   "seed": 3432775760,
+   "nodes": 141,
+   "kinds": {
+    "mouth": 1,
+    "junction": 74,
+    "chamber": 61,
+    "cavern": 5
+   },
+   "edges": {
+    "walk": 168,
+    "sump": 3,
+    "drop": 8
+   },
+   "depth": 86,
+   "lowest": -86,
+   "highest": 0,
+   "across": 671,
+   "caverns": [
+    "153x119x80",
+    "113x86x59",
+    "121x78x56",
+    "98x64x58",
+    "82x62x50"
+   ],
+   "pools": 21
+  },
+  {
+   "id": 18,
+   "mouths": [
+    "cave18"
+   ],
+   "cellars": [],
+   "x": -554,
+   "z": 1255,
+   "seed": 3400765861,
+   "nodes": 125,
+   "kinds": {
+    "mouth": 1,
+    "junction": 64,
+    "chamber": 55,
+    "cavern": 5
+   },
+   "edges": {
+    "walk": 148,
+    "sump": 3,
+    "drop": 10,
+    "drowned": 3
+   },
+   "depth": 60,
+   "lowest": -60,
+   "highest": 0,
+   "across": 659,
+   "caverns": [
+    "140x130x80",
+    "137x124x80",
+    "145x101x67",
+    "133x91x57",
+    "71x48x46"
+   ],
+   "pools": 25
+  },
+  {
+   "id": 19,
+   "mouths": [
+    "cave19"
+   ],
+   "cellars": [],
+   "x": -524,
+   "z": -249,
+   "seed": 388036792,
+   "nodes": 133,
+   "kinds": {
+    "mouth": 1,
+    "junction": 70,
+    "chamber": 57,
+    "cavern": 5
+   },
+   "edges": {
+    "walk": 161,
+    "sump": 3,
+    "drop": 8
+   },
+   "depth": 42,
+   "lowest": -42,
+   "highest": 0,
+   "across": 663,
+   "caverns": [
+    "127x132x64",
+    "138x113x65",
+    "130x104x73",
+    "108x77x78",
+    "62x48x45"
+   ],
+   "pools": 21
+  },
+  {
+   "id": 20,
+   "mouths": [],
+   "cellars": [
+    "Isnut",
+    "Isnut"
+   ],
+   "x": -318,
+   "z": 785,
+   "seed": 2634784135,
+   "nodes": 133,
+   "kinds": {
+    "mouth": 2,
+    "junction": 64,
+    "chamber": 62,
+    "cavern": 5
+   },
+   "edges": {
+    "walk": 148,
+    "sump": 3,
+    "drop": 17
+   },
+   "depth": 50,
+   "lowest": -42,
+   "highest": 8,
+   "across": 661,
+   "caverns": [
+    "151x119x64",
+    "129x99x70",
+    "108x103x75",
+    "90x75x70",
+    "74x53x51"
+   ],
+   "pools": 21
+  },
+  {
+   "id": 21,
+   "mouths": [],
+   "cellars": [
+    "Norrsund"
+   ],
+   "x": 1307,
+   "z": 220,
+   "seed": 3952012509,
+   "nodes": 145,
+   "kinds": {
+    "mouth": 1,
+    "junction": 74,
+    "chamber": 65,
+    "cavern": 5
+   },
+   "edges": {
+    "walk": 175,
+    "sump": 3,
+    "drop": 9,
+    "drowned": 1
+   },
+   "depth": 41,
+   "lowest": -41,
+   "highest": 0,
+   "across": 668,
+   "caverns": [
+    "124x117x72",
+    "111x105x79",
+    "71x81x48",
+    "73x75x56",
+    "72x48x43"
+   ],
+   "pools": 22
+  },
+  {
+   "id": 22,
+   "mouths": [],
+   "cellars": [
+    "Måsestrand"
+   ],
+   "x": -1068,
+   "z": 94,
+   "seed": 115312822,
+   "nodes": 135,
+   "kinds": {
+    "mouth": 1,
+    "junction": 68,
+    "chamber": 61,
+    "cavern": 5
+   },
+   "edges": {
+    "walk": 158,
+    "sump": 3,
+    "drop": 10
+   },
+   "depth": 72,
+   "lowest": -69,
+   "highest": 3,
+   "across": 659,
+   "caverns": [
+    "150x134x69",
+    "138x105x61",
+    "107x84x62",
+    "78x75x60",
+    "94x48x64"
+   ],
+   "pools": 20
+  },
+  {
+   "id": 23,
+   "mouths": [],
+   "cellars": [
+    "Hjortøy"
+   ],
+   "x": -311,
+   "z": -1086,
+   "seed": 430875395,
+   "nodes": 130,
+   "kinds": {
+    "mouth": 1,
+    "junction": 59,
+    "chamber": 65,
+    "cavern": 5
+   },
+   "edges": {
+    "walk": 152,
+    "sump": 3,
+    "drop": 12
+   },
+   "depth": 70,
+   "lowest": -66,
+   "highest": 4,
+   "across": 662,
+   "caverns": [
+    "194x118x80",
+    "115x95x75",
+    "104x83x72",
+    "93x64x57",
+    "102x58x49"
+   ],
+   "pools": 18
+  },
+  {
+   "id": 24,
+   "mouths": [],
+   "cellars": [
+    "Steinøy"
+   ],
+   "x": -710,
+   "z": -612,
+   "seed": 3001548932,
+   "nodes": 123,
+   "kinds": {
+    "mouth": 1,
+    "junction": 67,
+    "chamber": 50,
+    "cavern": 5
+   },
+   "edges": {
+    "walk": 144,
+    "sump": 3,
+    "drop": 12
+   },
+   "depth": 74,
+   "lowest": -74,
+   "highest": 0,
+   "across": 666,
+   "caverns": [
+    "161x122x75",
+    "157x113x76",
+    "98x109x71",
+    "126x69x49",
+    "78x82x67"
+   ],
+   "pools": 18
+  },
+  {
+   "id": 25,
+   "mouths": [],
+   "cellars": [
+    "Grimtorp"
+   ],
+   "x": 1027,
+   "z": -312,
+   "seed": 1166956824,
+   "nodes": 113,
+   "kinds": {
+    "mouth": 1,
+    "junction": 52,
+    "chamber": 55,
+    "cavern": 5
+   },
+   "edges": {
+    "walk": 128,
+    "sump": 3,
+    "drop": 11,
+    "drowned": 1
+   },
+   "depth": 64,
+   "lowest": -64,
+   "highest": 0,
+   "across": 666,
+   "caverns": [
+    "190x129x80",
+    "175x132x71",
+    "166x99x80",
+    "133x89x65",
+    "69x48x50"
+   ],
+   "pools": 17
+  },
+  {
+   "id": 26,
+   "mouths": [],
+   "cellars": [
+    "Ulvvik"
+   ],
+   "x": -861,
+   "z": 636,
+   "seed": 795889254,
+   "nodes": 132,
+   "kinds": {
+    "mouth": 1,
+    "junction": 68,
+    "chamber": 57,
+    "cavern": 6
+   },
+   "edges": {
+    "walk": 160,
+    "sump": 3,
+    "drop": 6,
+    "drowned": 1
+   },
+   "depth": 54,
+   "lowest": -54,
+   "highest": 0,
+   "across": 666,
+   "caverns": [
+    "120x93x75",
+    "128x77x57",
+    "96x80x60",
+    "90x76x68",
+    "87x68x52",
+    "82x60x51"
+   ],
+   "pools": 22
+  }
+ ],
+ "mouths": [
+  {
+   "id": "cave0",
+   "x": -829,
+   "z": -192,
+   "y": 41,
+   "system": 0
+  },
+  {
+   "id": "cave1",
+   "x": -585,
+   "z": 709,
+   "y": 52,
+   "system": 1
+  },
+  {
+   "id": "cave2",
+   "x": 323,
+   "z": -765,
+   "y": 74,
+   "system": 2
+  },
+  {
+   "id": "cave3",
+   "x": 660,
+   "z": 513,
+   "y": 116,
+   "system": 3
+  },
+  {
+   "id": "cave4",
+   "x": -14,
+   "z": 4,
+   "y": 285,
+   "system": 4
+  },
+  {
+   "id": "cave5",
+   "x": -488,
+   "z": -1066,
+   "y": 12,
+   "system": 5
+  },
+  {
+   "id": "cave6",
+   "x": 1587,
+   "z": -537,
+   "y": 18,
+   "system": 6
+  },
+  {
+   "id": "cave7",
+   "x": 1383,
+   "z": 679,
+   "y": 19,
+   "system": 7
+  },
+  {
+   "id": "cave8",
+   "x": -335,
+   "z": -490,
+   "y": 159,
+   "system": 8
+  },
+  {
+   "id": "cave9",
+   "x": 71,
+   "z": 824,
+   "y": 42,
+   "system": 9
+  },
+  {
+   "id": "cave10",
+   "x": 597,
+   "z": -251,
+   "y": 95,
+   "system": 10
+  },
+  {
+   "id": "cave11",
+   "x": 774,
+   "z": -703,
+   "y": 14,
+   "system": 11
+  },
+  {
+   "id": "cave12",
+   "x": -552,
+   "z": 196,
+   "y": 148,
+   "system": 12
+  },
+  {
+   "id": "cave13",
+   "x": -62,
+   "z": 402,
+   "y": 192,
+   "system": 13
+  },
+  {
+   "id": "cave14",
+   "x": 151,
+   "z": -445,
+   "y": 191,
+   "system": 14
+  },
+  {
+   "id": "cave15",
+   "x": -41,
+   "z": -1102,
+   "y": 26,
+   "system": 15
+  },
+  {
+   "id": "cave16",
+   "x": 1233,
+   "z": 100,
+   "y": 17,
+   "system": 16
+  },
+  {
+   "id": "cave17",
+   "x": 1041,
+   "z": 1031,
+   "y": 17,
+   "system": 17
+  },
+  {
+   "id": "cave18",
+   "x": -554,
+   "z": 1255,
+   "y": 17,
+   "system": 18
+  },
+  {
+   "id": "cave19",
+   "x": -524,
+   "z": -249,
+   "y": 138,
+   "system": 19
+  }
+ ],
+ "roads": {
+  "roadKm": 14.563703814561567,
+  "pathKm": 13.113697479881518,
+  "nearestTown": [
+   {
+    "town": "Fagertind",
+    "to": "Kvitkam",
+    "m": 329
+   },
+   {
+    "town": "Isnut",
+    "to": "Gråkam",
+    "m": 1606
+   },
+   {
+    "town": "Gråkam",
+    "to": "Isnut",
+    "m": 1606
+   },
+   {
+    "town": "Rødbre",
+    "to": "Kvitkam",
+    "m": 492
+   },
+   {
+    "town": "Kvitkam",
+    "to": "Fagertind",
+    "m": 329
+   },
+   {
+    "town": "Hvalfjord",
+    "to": "Isnut",
+    "m": 1921
+   },
+   {
+    "town": "Norrsund",
+    "to": "Storstrand",
+    "m": 905
+   },
+   {
+    "town": "Måsestrand",
+    "to": "Ulvvik",
+    "m": 905
+   },
+   {
+    "town": "Hjortøy",
+    "to": "Steinøy",
+    "m": 1302
+   },
+   {
+    "town": "Tangnes",
+    "to": "Grimtorp",
+    "m": 802
+   },
+   {
+    "town": "Storstrand",
+    "to": "Norrsund",
+    "m": 905
+   },
+   {
+    "town": "Steinøy",
+    "to": "Måsestrand",
+    "m": 1216
+   },
+   {
+    "town": "Grimtorp",
+    "to": "Tangnes",
+    "m": 802
+   },
+   {
+    "town": "Bjørnfjord",
+    "to": "Fagertind",
+    "m": 1167
+   },
+   {
+    "town": "Ulvvik",
+    "to": "Måsestrand",
+    "m": 905
+   }
+  ],
+  "longest": {
+   "from": "Rødbre",
+   "to": "Hjortøy",
+   "m": 6424,
+   "straight": 954
+  },
+  "fromSpawn": [
+   {
+    "town": "Måsestrand",
+    "road": 233,
+    "straight": 380
+   },
+   {
+    "town": "Steinøy",
+    "road": 1394,
+    "straight": 863
+   },
+   {
+    "town": "Ulvvik",
+    "road": 1083,
+    "straight": 915
+   },
+   {
+    "town": "Gråkam",
+    "road": 2684,
+    "straight": 1233
+   },
+   {
+    "town": "Isnut",
+    "road": 2230,
+    "straight": 1412
+   }
+  ]
+ },
+ "empty": [
+  {
+   "x": 560,
+   "z": -1440,
+   "h": 1,
+   "d": 690,
+   "snow": false
+  },
+  {
+   "x": -1552,
+   "z": 432,
+   "h": 3,
+   "d": 515,
+   "snow": false
+  },
+  {
+   "x": 96,
+   "z": -1568,
+   "h": 0,
+   "d": 465,
+   "snow": false
+  },
+  {
+   "x": 800,
+   "z": 1360,
+   "h": 2,
+   "d": 408,
+   "snow": false
+  },
+  {
+   "x": -720,
+   "z": 1616,
+   "h": 1,
+   "d": 397,
+   "snow": false
+  },
+  {
+   "x": -1680,
+   "z": 48,
+   "h": 7,
+   "d": 393,
+   "snow": false
+  },
+  {
+   "x": -992,
+   "z": -1040,
+   "h": 0,
+   "d": 385,
+   "snow": false
+  },
+  {
+   "x": -1184,
+   "z": 816,
+   "h": 0,
+   "d": 349,
+   "snow": false
+  },
+  {
+   "x": 320,
+   "z": -1104,
+   "h": 2,
+   "d": 339,
+   "snow": false
+  },
+  {
+   "x": -224,
+   "z": 1584,
+   "h": 0,
+   "d": 327,
+   "snow": false
+  },
+  {
+   "x": 1184,
+   "z": -1024,
+   "h": 1,
+   "d": 307,
+   "snow": false
+  },
+  {
+   "x": -112,
+   "z": -288,
+   "h": 265,
+   "d": 301,
+   "snow": true
+  }
+ ],
+ "emptyShare": {
+  "over200": 0.12830188679245283,
+  "over300": 0.038267339888386924
+ },
+ "summitSees": [
+  "Fagertind",
+  "Gråkam",
+  "Rødbre",
+  "Hvalfjord",
+  "Norrsund",
+  "Hjortøy",
+  "Tangnes",
+  "Storstrand",
+  "Grimtorp",
+  "Bjørnfjord",
+  "castle0",
+  "castle1",
+  "castle3",
+  "castle4",
+  "castle5",
+  "roost3",
+  "roost4",
+  "roost5",
+  "roost6",
+  "cave17",
+  "labyrinth1",
+  "labyrinth2",
+  "labyrinth5",
+  "labyrinth6",
+  "labyrinth7",
+  "labyrinth12",
+  "labyrinth13",
+  "labyrinth15",
+  "labyrinth17",
+  "labyrinth19",
+  "leafkin1",
+  "leafkin3",
+  "leafkin6",
+  "leafkin7",
+  "leafkin9",
+  "leafkin10",
+  "leafkin12",
+  "leafkin14",
+  "leafkin16",
+  "leafkin17",
+  "leafkin18"
+ ],
+ "summitSeenFrom": [
+  "Fagertind",
+  "Gråkam",
+  "Rødbre",
+  "Hvalfjord",
+  "Norrsund",
+  "Hjortøy",
+  "Tangnes",
+  "Storstrand",
+  "Bjørnfjord"
+ ],
+ "sites": 91,
+ "spawn": {
+  "x": -1408.9,
+  "z": -127.8,
+  "yaw": -1.709,
+  "y": 0.4,
+  "boat": {
+   "x": -1420.8,
+   "z": -129.5,
+   "yaw": -1.709
+  }
+ },
+ "regions": {
+  "eased": 40
+ },
+ "ranges": [
+  {
+   "kind": "alps",
+   "x": -82,
+   "z": -112,
+   "r": 520
+  },
+  {
+   "kind": "mesas",
+   "x": -568,
+   "z": 904,
+   "r": 266
+  },
+  {
+   "kind": "mesas",
+   "x": 536,
+   "z": 701,
+   "r": 289
+  },
+  {
+   "kind": "mesas",
+   "x": 1283,
+   "z": -173,
+   "r": 228
+  },
+  {
+   "kind": "alps",
+   "x": 36,
+   "z": -1084,
+   "r": 248
+  },
+  {
+   "kind": "mesas",
+   "x": 1231,
+   "z": 635,
+   "r": 225
+  },
+  {
+   "kind": "alps",
+   "x": -582,
+   "z": -923,
+   "r": 289
+  },
+  {
+   "kind": "alps",
+   "x": 836,
+   "z": -525,
+   "r": 254
+  }
+ ]
+}

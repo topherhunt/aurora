@@ -1,6 +1,6 @@
 # Systems: how the game works
 
-Status: proposed, not built. Story in `01-story.md`. File references and measurements come from the survey reports in `tmp/game-plan/`. Every tuning number here is a starting point to be judged in the headset.
+Status: parked, not built (`../54-the-game.md`). Story in `01-story.md`. File references and measurements come from the survey reports in `research/`, whose `README.md` says what has changed since. Every tuning number here is a starting point to be judged in the headset.
 
 ## 1. The loop
 
@@ -15,7 +15,7 @@ Notice something in a town or on the skyline, ask about it, go there, find that 
 - **Each player keeps their own things:** backpack, gifts, health and guest book. Someone who missed a step hears what happened from the people involved and can still collect their own gift.
 - **One small server change:** the relay forgets the longest-untouched entries when a room is full, and set-once facts are exactly those, so story keys are exempted.
 - **Saved at once, separately.** Facts go to a record of their own the moment they are set. Reusing the ordinary save would overwrite the bed save in the middle of a fight.
-- **The missing child, fixed first.** It is still wrong in five ways: being found is private to one player, he vanishes again at the next half-hour roll, an accepted quest silently leaves the log, roll numbers repeat in a new room, and all fifteen towns have the same boy. The rolled quest goes. Tobben is one authored child, and missing or home is a shared fact.
+- **The missing child, fixed first.** It is still wrong in five ways: being found is private to one player (the relay doesn't share the lost boy), he vanishes again at the next half-hour roll, an accepted quest silently leaves the log, roll numbers repeat in a new room, and all fifteen towns have the same boy. The rolled quest goes. Tobben is one authored child, and missing or home is a shared fact.
 - **A gate for it.** `check-story` walks every conversation and step: everything reachable, nothing needed before it is set, no dead ends, and the same with two players' facts merged. Any line that claims something about the world is written with that claim attached as data (`tobben: missing`), and the gate checks it against the simulation. It can't judge a claim nobody tagged, so untagged story lines are listed for a human to read.
 
 ## 3. Attention: the mechanic that is ours
@@ -41,13 +41,13 @@ Twelve to sixteen people are authored, with a fixed name, temper, tint and one p
 | torch | light, and fear in cold beasts | packs | already in the game |
 | maul | two hands, heavy, staggers | groups, rubble | giants |
 | axe | slower, hooks a shield aside | shield carriers | after the first four feel good |
-| bow | two-handed draw | dragons, sentries | with the dragons, if it earns its place |
+| bow | two-handed draw | dragons, sentries | already built (`design/57-archery.md`), but got only from the debug panel. Topher wants earning it to be a quest of its own; the dragon invitation is the proposed place |
 
 - **Reading an attack:** a wind-up of 0.7-1.0 s (heavy 1.2, never under 0.5) with its own sound. A timed block opens a 1.0-1.5 s gap, as a bonus and never the only way.
 - **A swing counts** by speed and travel, so wrist-flicking is weak and nobody has to swing hard. The weapon pauses for a moment on contact, with a haptic knock and a sound for cloth, mail, wood or stone.
 - **No stamina bar.** A weapon needs a moment to recover instead.
-- **People never die.** Human opponents yield. Doorwards fold into an empty coat.
-- **Desktop:** the left button already does six things, so it only swings with a weapon in hand and nothing under the pointer. It plays a set swing with its own hit window. Holding a key blocks.
+- **People never die.** Human opponents yield, which is already built: a guard who is hurt draws a sword, charges and strikes, and after three hits falls and begs for mercy (`src/v2/render/brawls.js`). Doorwards fold into an empty coat.
+- **Desktop:** the left button already does six things, so it only swings with a blade in hand and nothing under the pointer (with a bow it already draws and releases). It plays a set swing with its own hit window. Holding a key blocks.
 
 **Under it.** Today about nine creature files each test the blade themselves, against this frame's position only, so a fast thrust can pass straight through. The new fighters get one shared layer: hits swept from last frame's blade to this one, and each player's hits sent as a running total, so two people striking at once both count. Being beaten is a story fact. If the player running a fight leaves, another takes over from the last shared state. **Only new enemies use it at first.** Dragons, giants and the rest move over one at a time, when a quest needs it.
 
@@ -58,11 +58,11 @@ Twelve to sixteen people are authored, with a fixed name, temper, tint and one p
 | doorward: shield, spear, bell | polite, empty mail coats. The bell one calls others, so stop it or name it first | one new mesh on the human rig |
 | three captains | one trick and one story each | the same, larger, with a crest |
 | frost foxes | a pack that circles and rushes from behind. Fire breaks them, and warmth frees them | existing fox, tinted |
-| toll-men | four hopeless brothers who hold up travellers and always yield | existing human body |
+| toll-men | four hopeless brothers who hold up travellers and always yield | existing human body, and the fight guards already have |
 | the raiding dragon | fought at its roost and from a castle roof, then an ally | existing |
 | giants | a slam, a stagger, and a way to be calmed | existing |
 | cave folk | as now | existing |
-| Sigrun | a duel between equals | existing human body |
+| Sigrun | a duel between equals, so more than a guard's one strike | existing human body |
 
 Vetle is not on the list. They are a storm to get through, on one new mesh and the human rig. The two new figures each cost at least one draw per eye while near.
 
@@ -86,7 +86,7 @@ The 5x4 backpack stays, with four small changes: the guest book has its own pock
 Every castle uses **at most three** wards, and the rhythm changes between them:
 
 1. **Arrival.** A doorward at the gate, and a way in for those who know a name.
-2. **Wards**, as now.
+2. **Wards**, as now, with one runebook for each and castle folk who can say where a code is.
 3. **The turn.** One room that asks for something else. Three are built and shared out: a kitchen to run during a feast, a climb up the outside and over the roofs, and a dinner where you must work out which guest is dead.
 4. **The captain or the lord** in the great hall: fight, relieve, persuade or shame.
 5. **The thaw.** The castle changes in front of you: frost leaves the windows, braziers light, music starts, and the folk who live there sit down to eat together. Your way out goes through that supper.
@@ -105,7 +105,7 @@ K1, K2 and K0 carry the main story, and K6 gets the first small version with the
 | yeti camp, toll-men's camp | palisade, scaffold, cart and rock pools |
 | shut door, drum, lamp, guest book | one small mesh each |
 
-A hand-written, three-free list in `src/v2/layers/` places them, with a clearing kept free of trees and rocks around each. The island is not rebaked. **The peak fires, Vetle, the doorward and the chair need draw calls of their own, and Topher is asked before each.** The lakes only mirror the baked skyline, sun and moon today. Glints of the peak fires in them are a small shader addition, and optional.
+A hand-written, three-free list in `src/v2/layers/` places them, with a clearing kept free of trees and rocks around each. The island is not rebaked. **The peak fires, Vetle, the doorward and the chair need draw calls of their own, and Topher is asked before each.** The lakes mirror a baked skyline (terrain, rocks, villages) and the sun and moon, nothing live. Glints of the peak fires in them are a small shader addition, and optional.
 
 ## 10. Sky, sound and music
 
@@ -117,10 +117,11 @@ A hand-written, three-free list in `src/v2/layers/` places them, with a clearing
 
 ## 11. Animation (in house)
 
-- **Human rig, one set for doorwards, toll-men, Sigrun and Vetle:** cut, overhead, thrust, throw, block, flinch, stagger, fold to the ground, kneel, bow, ring a bell.
+- **Human rig, one set for doorwards, toll-men, Sigrun and Vetle:** overhead, thrust, block, flinch, stagger, fold to the ground, kneel, bow, ring a bell. People already have threaten, charge, strike, fall, lie fallen and rise (`arm-clips.js`, `brawls.js`).
 - **Vetle:** rise, walk into the wind, grieve, stop, bow, sit down very carefully.
 - **Beasts:** lunge and flinch. **Giant:** slam, stagger, hide, sit on something too small.
 - A baked figure's hand can already be followed, as skeletons do, so weapons can ride the hand pools. Baked figures can't blend between clips, so every combat clip starts and ends near one guard pose.
+- Far creatures already move, as marionettes in one shared draw (`design/56-marionettes.md`). A new figure is a row in its roster and a bake, and a new clip on an existing one means a re-bake.
 
 ## 12. Budget (about $20)
 
@@ -140,7 +141,7 @@ Money is not the tight part. Rigging, writing, headset testing and draw calls ar
 
 Each stage ends with something to play, and with its gates green.
 
-0. **Make it trustworthy.** Playthrough ids, shared facts, separate saving, the missing child, known mismatches between talk and world, and syncing for skeletons.
+0. **Make it trustworthy.** Playthrough ids, shared facts, separate saving, the missing child, and known mismatches between talk and world.
 1. **Prove the two risks.** (a) One doorward fight with sword, spear and shield, then six at once on the Quest 2. (b) A rough finale on the knoll: storm, fires, chair, two players, with real skinned stand-ins for the guests and Gråkam loaded, so the frame rate means something. If either fails, the plan changes here, cheaply.
 2. **The story engine.** Steps, authored people, guest book, marking entries, map, watchwords and `check-story`, all proved on the Tobben quest alone, with rough art.
 3. **Act 1**, complete and polished. **Topher and their sister play it before anything more is built.**
@@ -149,4 +150,4 @@ Each stage ends with something to play, and with its gates green.
 
 Stages 2 and 3 are the most work. Story writing and headset tuning set the pace, not asset money.
 
-**Stop rules.** Standing at spawn already measures 13.2-13.6 ms against a 12.5 ms budget, so new things have to pay for themselves with savings elsewhere. If six fighters don't hold frame rate, fights shrink to three and lean on captains. If a scene can't be made the same for two players, it is redesigned rather than shipped.
+**Stop rules.** Standing still already runs over the 12.5 ms budget in the towns and at the landing (current figures: `_notes/perf-ledger.md`), so new things have to pay for themselves with savings elsewhere. If six fighters don't hold frame rate, fights shrink to three and lean on captains. If a scene can't be made the same for two players, it is redesigned rather than shipped.
