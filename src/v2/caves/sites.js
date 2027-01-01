@@ -3,18 +3,18 @@
 // A mouth stands at a cliff foot: level ground she can stand on, a face rising hard behind it. `refine` finds the foot on the exact field the walker reads, so the hole's floor is the ground her feet are on.
 
 import { mulberry32 } from '../../sim/mathx.js'
-// The mouth's own shape: the arch (render/cave-mouths.js), the notch it stands in (layers/clefts.js) and the portal all read these.
+// How the tunnel mouth (tools/props/tunnel-mouth.mjs, drawn by render/cave-mouths.js) sits at a foot, in metres in past it. check-caves holds the hill and the portal to these.
 export const MOUTH = {
-  // The leafkin arch (render/entrances.js) at this times its 1.5 m: 3.3 m tall, 4 m across, 2.7 m out of the wall, its hole 2.7 m across. check-caves holds the notch round it.
-  scale: 2.2,
-  // Metres in past the foot the notch's back wall stands, the arch against it.
-  wall: 1.0,
-  // The notch's level floor: its half-width, and how far out of the wall it runs.
-  floorW: 3.0,
-  floorOut: 4.5,
-  // The portal: her feet within `reach` of the hole's plane and `holeW` of its axis take her under.
-  holeW: 1.2,
-  reach: 0.8,
+  // Where the mesh's face stands at the floor, and how far its floor is lifted over the foot's ground, so its sill crops out of it.
+  seat: 2.0,
+  lift: 0.05,
+  // The portal: her feet past `portal`, the middle of the lip, and within `half` of the axis take her under.
+  portal: 1.5,
+  half: 1.5,
+  // The teleport lob's door (main.js teleportDoors): its plane, the metres either side of it that catch a lob, and its height.
+  door: 2.2,
+  doorDepth: 0.9,
+  doorH: 2.8,
 }
 import { hash32 } from '../../sim/score.js'
 import { rollTownInterior } from '../rooms/town-interior.js'

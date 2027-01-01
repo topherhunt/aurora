@@ -2,7 +2,8 @@
 // Fireflies: after dark, under the trees below the snow line, dark specks that
 // each flash lime-green now and then. A tile rolls candidates from its seed and
 // a candidate becomes a firefly only once a trunk stands within TREE_M of it,
-// so the trees may land late (leftovers are rescanned every RESCAN_FRAMES).
+// so the trees may land late: one that does marks the tiles it is near, whose
+// leftovers are looked at again (Trees.onMoved, critters.js StaleTiles).
 // One InstancedMesh of billboard cards, each a dark body disc and an additive
 // halo in one premultiplied draw, so it lights nothing. The layer exists only
 // under NIGHT_DAY and drops its tiles by day. design/27 Stage 4 has the real
@@ -14,7 +15,7 @@
 
 import THREE from '../../three-instance.js'
 import { mulberry32 } from '../../sim/mathx.js'
-import { tileKey, tileSeed, TileQueue, walkTiles } from './critters.js'
+import { StaleTiles, tileSeed, TileQueue, walkTiles } from './critters.js'
 
 export const TILE = 16
 export const RADIUS = 30
@@ -61,8 +62,6 @@ export const FIELDS = 26
 const TAU = Math.PI * 2
 // The ground is the plane through three reads this far apart at spawn.
 const SLOPE_M = 4
-// Frames between one tile's leftover candidates being looked at again for trees.
-const RESCAN_FRAMES = 15
 // Trunks a tile's scan may hold: the tile box plus TREE_M each side, stride 4.
 const TREE_BUF = 96
 
@@ -188,7 +187,7 @@ export class Fireflies {
     if (!height || typeof height.heightAt !== 'function' || typeof height.snowLineAt !== 'function') throw new Error('Fireflies needs a height field with heightAt and snowLineAt')
     if (!water || typeof water.levelAt !== 'function') throw new Error('Fireflies needs WaterSurfaces, for levelAt')
     if (!walk || typeof walk.heightAt !== 'function') throw new Error('Fireflies needs the WalkSurface, for heightAt')
-    if (!trees || typeof trees.anchorsInto !== 'function') throw new Error('Fireflies needs Trees, for anchorsInto')
+    if (!trees || typeof trees.anchorsInto !== 'function' || typeof trees.onMoved !== 'function') throw new Error('Fireflies needs Trees, for anchorsInto and onMoved')
     this.height = height
     this.water = water
     this.walk = walk
@@ -234,8 +233,8 @@ export class Fireflies {
     this.free = this.slots.slice()
     this.tiles = new Map()
     this.later = null
-    this.rescan = []
-    this.frame = 0
+    this.stale = new StaleTiles(this.tiles, TILE, (t) => this._scan(t))
+    trees.onMoved((x, z) => this.stale.mark(x, z, TREE_M))
     // Wrapped at PERIOD_S; the shader's only moving input.
     this.clock = 0
     // Whether a firefly was admitted or dropped since the instance buffer was last packed.
@@ -350,7 +349,6 @@ export class Fireflies {
     for (const t of this.tiles.values()) this._leave(t)
     this.tiles.clear()
     if (this.later) this.later.clear()
-    this.rescan.length = 0
   }
 
   /** Hand the tile enters to a BuildScheduler (critters.js TileQueue), each held while her eyes are over RADIUS from it. */
@@ -390,22 +388,17 @@ export class Fireflies {
 
   /**
    * One frame: by day the tiles are dropped and nothing is drawn; by night
-   * the tiles follow her head and one tile's leftovers are looked at again for
-   * trees. The instance buffer is rewritten only when a firefly came or went.
+   * the tiles follow her head and a tile a tree has landed near looks at its
+   * leftovers again. The instance buffer is rewritten only when a firefly came or went.
    */
   update(hx, hy, hz, dt, dayness = 1) {
     dt = Math.min(dt, 0.1)
     this.dayness = dayness
-    this.frame++
     if (!this.night) {
       if (this.tiles.size) this._clear()
     } else {
-      if (walkTiles(this.tiles, hx, hz, TILE, RADIUS, (tx, tz) => this._enter(tx, tz), (t) => this._leave(t), this.later) > 0) this.rescan.length = 0
-      if (this.frame % RESCAN_FRAMES === 0) {
-        if (!this.rescan.length) this.rescan = Array.from(this.tiles.values())
-        const t = this.rescan.pop()
-        if (t && this.tiles.has(tileKey(t.tx, t.tz))) this._scan(t)
-      }
+      walkTiles(this.tiles, hx, hz, TILE, RADIUS, (tx, tz) => this._enter(tx, tz), (t) => this._leave(t), this.later)
+      this.stale.step()
       this.clock = (this.clock + dt) % PERIOD_S
       this.material.uniforms.uClock.value = this.clock
       this.material.uniforms.uGain.value = this.gain

@@ -540,6 +540,7 @@ export class Mushrooms {
 
     this.rim.beginFrame(camX, camY, camZ)
     const gver = this.ground ? this.ground.groundVersion : 0
+    if (this.rim.resting(gver)) return
     for (const tile of this.tiles.values()) {
       if (tile.gver !== gver) this._reground(tile, gver)
       const nx = Math.max(tile.tx * TILE, Math.min(camX, (tile.tx + 1) * TILE))
@@ -629,6 +630,7 @@ export class Mushrooms {
     const tx = Math.floor(cx / TILE)
     const tz = Math.floor(cz / TILE)
     if (tx === this.camTileX && tz === this.camTileZ && lift2 === this.lift2) return
+    this.rim.wake()
     this.lift2 = lift2
     this.camTileX = tx
     this.camTileZ = tz
@@ -1215,6 +1217,7 @@ export class Mushrooms {
     }
     if (mode === this.farTier) return
     this.farTier = mode
+    this.rim.wake()
     for (const tile of this.tiles.values()) {
       for (let k = 0; k < tile.n; k++) {
         const i = tile.ids[k]

@@ -373,6 +373,11 @@ export class Giants {
     return into
   }
 
+  /** Whether `c`, of an earlier bodies(), would be in one now (ambience.js _listed). */
+  heard(c) {
+    return this.batch.visible && c.laid && c.lod < LOD_RUNGS
+  }
+
   get stats() {
     const states = { round: 0, back: 0, chase: 0, swing: 0, greet: 0, munch: 0, cower: 0, flee: 0 }
     for (const c of this.slots) if (c.laid) states[c.state]++

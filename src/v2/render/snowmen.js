@@ -478,6 +478,11 @@ export class Snowmen {
     return into
   }
 
+  /** Whether `c`, of an earlier bodies(), would be in one now (ambience.js _listed). */
+  heard(c) {
+    return this.batch.visible && (c.tile !== null || c.loose) && c.lod < LOD_RUNGS
+  }
+
   // -------------------------------------------------------------------------
   // Placing: at home, or where the room's anchor has it.
   // -------------------------------------------------------------------------

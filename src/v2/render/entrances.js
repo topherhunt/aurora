@@ -103,6 +103,9 @@ const FLANK_LOD_SQ_OUT = Float32Array.from(ROCK_LOD_AT, (k) => (k * (1 + ROCK_LO
 
 // How far out a boulder is given a mouth, and its leafkin a home (leafkin.js).
 export const RADIUS_M = 400
+// How far she walks before the hollows within RADIUS_M are asked for again, and before the rungs are read again: each well inside what it gates.
+export const RESEAT_M = 4
+const RUNG_M = 0.25
 // The door (main.js portalTest): a mouth within `reach` takes her when the
 // step just taken ends her feet within `walk` of its hole heading into the
 // face (the cosine at least `into`), or a teleport lands them within `blink`.
@@ -209,8 +212,8 @@ export class Entrances {
     if (!bank || !Array.isArray(bank.tiers)) throw new Error('Entrances: needs the bank from loadMouthBank (or mouthBankFrom)')
     if (!field || typeof field.heightAt !== 'function') throw new Error('Entrances: needs a V2Height with heightAt')
     if (!water || typeof water.isSubmerged !== 'function') throw new Error('Entrances: needs WaterSurfaces with isSubmerged')
-    if (!rocks || ['hollowsInto', 'hollowRayAt', 'boulder', 'boulderSpanAt', 'hollowTintAt', 'fitHollows'].some((f) => typeof rocks[f] !== 'function')) {
-      throw new Error('Entrances: needs Rocks with hollowsInto, hollowRayAt, boulder, boulderSpanAt, hollowTintAt and fitHollows')
+    if (!rocks || ['hollowsInto', 'hollowRayAt', 'boulder', 'boulderSpanAt', 'hollowTintAt', 'fitHollows', 'onMoved'].some((f) => typeof rocks[f] !== 'function')) {
+      throw new Error('Entrances: needs Rocks with hollowsInto, hollowRayAt, boulder, boulderSpanAt, hollowTintAt, fitHollows and onMoved')
     }
     this.field = field
     this.water = water
@@ -302,7 +305,12 @@ export class Entrances {
 
     // The rocks ask whether a mouth fits each entrance boulder as it grows, and sink or grow one it does not (rocks.js HOLLOW_LADDER); key -> { cy, r, mouth }.
     this.found = new Map()
+    // Whether a hollow has come, gone or moved since the mouths were last matched to them, where she stood then, and where she stood when they were last re-rung (`seatedAt`, `rungAt`; NaN is never).
+    this.stale = true
+    this.seatedAt = { x: NaN, z: NaN }
+    this.rungAt = { x: NaN, y: NaN, z: NaN, shown: true }
     if (fixed === null) {
+      rocks.onMoved(() => { this.stale = true }, { hollow: true })
       rocks.fitHollows({
         seats: (cx, cy, cz, r) => {
           const key = hollowKey(cx, cz)
@@ -341,9 +349,13 @@ export class Entrances {
     return into
   }
 
-  /** Follow the rocks' residency and re-rung every arch and stone by its distance. */
+  /** Match the mouths to the hollows when one has changed or she has walked RESEAT_M, and re-rung every arch and stone by its distance when that did or she has moved RUNG_M. */
   update(camX, camY, camZ) {
-    this._reseat(camX, camZ)
+    const seated = this.seatedAt, rung = this.rungAt
+    const reseat = this.stale || !(Math.hypot(camX - seated.x, camZ - seated.z) < RESEAT_M)
+    if (reseat) this._reseat(camX, camZ)
+    if (!reseat && rung.shown === this.shown && Math.hypot(camX - rung.x, camY - rung.y, camZ - rung.z) < RUNG_M) return
+    rung.x = camX; rung.y = camY; rung.z = camZ; rung.shown = this.shown
     let tris = 0
     for (const site of this.resident.values()) {
       if (site.blind) continue
@@ -408,6 +420,9 @@ export class Entrances {
   }
 
   _reseat(cx, cz) {
+    this.stale = false
+    this.seatedAt.x = cx; this.seatedAt.z = cz
+    this.rungAt.x = NaN
     if (this.fixed !== null) {
       for (const f of this.fixed) if (!this.resident.has(f.key)) this._seatFixed(f)
       return

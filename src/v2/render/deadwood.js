@@ -717,6 +717,8 @@ export class Deadwood {
     this.placed = 0
     this.logs = 0
     this.tris = 0
+    // The tile loop's share of `tris`, kept for the frames the rim rests.
+    this.walkTris = 0
     this.regrows = 0
     this.nearTiles = 0
     // Counted once per planned tile, `open` being the cover roll's share.
@@ -1264,12 +1266,17 @@ export class Deadwood {
     const now = getPropClock()
     this._sweepFades(now)
 
+    this.rim.beginFrame(camX, camY, camZ)
+    const gver = this.ground ? this.ground.groundVersion : 0
+    if (this.rim.resting(gver)) {
+      this.tris = this.walkTris + this.fadeTris
+      return
+    }
+
     const cardTier = this.cardTier
     const farTris = this.farTier === 'mesh' ? this.farMeshTris : this.tierTris[cardTier]
     let tris = 0
     let nearCount = 0
-    this.rim.beginFrame(camX, camY, camZ)
-    const gver = this.ground ? this.ground.groundVersion : 0
     const scan = this.scanX === null || lift2 !== this.scanLift2 || (camX - this.scanX) ** 2 + (camZ - this.scanZ) ** 2 >= SCAN_STEP_SQ
     if (scan) {
       this.scanX = camX
@@ -1356,6 +1363,7 @@ export class Deadwood {
     }
     // The ghosts are drawn too, counted after the loop so this frame's own
     // swaps are in this frame's number.
+    this.walkTris = tris
     this.tris = tris + this.fadeTris
     this.nearTiles = nearCount
     this.settled = true
@@ -1366,6 +1374,7 @@ export class Deadwood {
     const tx = Math.floor(cx / TILE)
     const tz = Math.floor(cz / TILE)
     if (tx === this.camTileX && tz === this.camTileZ && lift2 === this.lift2) return
+    this.rim.wake()
     this.lift2 = lift2
     this.camTileX = tx
     this.camTileZ = tz
@@ -1693,6 +1702,7 @@ export class Deadwood {
     }
     if (mode === this.farTier) return
     this.farTier = mode
+    this.rim.wake()
     for (const tile of this.tiles.values()) {
       for (let k = 0; k < tile.n; k++) {
         const i = tile.ids[k]

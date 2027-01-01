@@ -2115,6 +2115,11 @@ export class Dragons {
     return into
   }
 
+  /** Whether `d`, of an earlier bodies(), would be in one now (ambience.js _listed). */
+  heard(d) {
+    return this.batch.visible && this.byKey.get(d.key) === d
+  }
+
   dispose() {
     this.place()
     this.batch.parent?.remove(this.batch)

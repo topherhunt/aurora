@@ -6,6 +6,7 @@ import { rockParams, TINTS, TINT_GAIN, ENV_TINTS } from '../../props/rock-bank.j
 import { createPropMaterial } from '../../material.js'
 import { InstancedArena } from './instanced-arena.js'
 import { RimFade } from './rim.js'
+import { checkDrawnGround } from './drawn-ground.js'
 import { mulberry32 } from '../../sim/mathx.js'
 import { shade } from '../terrain/chunk-mesh-v2.js'
 import { taken, TOLERANCE_M } from '../taken.js'
@@ -276,7 +277,6 @@ const TONE = [0.8, 1.2]
 // The build budget and the placement grid, both copied from the siblings.
 const BUILD_BUDGET_MS = 0.6
 const PLACEMENT_CELL = 4.0
-const GROUND_SWEEP = 16
 
 /**
  * A tile's seed. Same mix as the rock scatter's with a fixed slot of its own,
@@ -325,9 +325,7 @@ export class Litter {
     if (!layers || typeof layers.dirtAt !== 'function' || typeof layers.shoreAt !== 'function' || !layers.snow) {
       throw new Error('Litter: needs Layers with dirtAt, shoreAt and a snow field')
     }
-    if (ground && typeof ground.groundAt !== 'function') {
-      throw new Error('Litter: `ground` was given but has no groundAt -- pass the TerrainV2 or nothing')
-    }
+    checkDrawnGround(ground, 'Litter')
     // Optional on the same terms as `ground`. Without it a pebble that lands inside
     // a boulder is bedded inside it, invisibly -- or, on the boulder's flank, as a
     // stone floating on a curved face.
@@ -439,7 +437,6 @@ export class Litter {
     this._n = new THREE.Vector3()
     this._up = new THREE.Vector3(0, 1, 0)
     this._gc = new Float32Array(3)
-    this._sweep = 0
     // The rolls one candidate drew, filled by whichever pass is running and read
     // by _stamp. One object rather than nine positional floats.
     this._roll = { u: 0, tint: 0, yaw: 0, size: 0, stretch: 0, flat: 0, sink: 0, tone: 0, ground: 0 }
@@ -595,9 +592,8 @@ export class Litter {
    * The reground sweep matters less than it did for a flat picture -- a pebble
    * sunk a third of its height has that third of margin before the drawn ground
    * moving under it either buries or floats it -- but a 6 cm stone's third is
-   * two centimetres and a chunk re-split moves more than that. One sixteenth of
-   * the resident tiles are checked per frame, so a chunk change is corrected
-   * inside a quarter of a second.
+   * two centimetres and a chunk re-split moves more than that. A tile is
+   * checked on its rim phase once the drawn ground's version has moved on.
    */
   update(camX, camY, camZ) {
     this._reseat(camX, camZ, eyeLift(this.field, camX, camY, camZ, this.evictR) ** 2)
@@ -608,15 +604,16 @@ export class Litter {
     this.lastBuildMs = performance.now() - t0
 
     const tile = this.tile
-    const phase = this._sweep
-    this._sweep = (this._sweep + 1) % GROUND_SWEEP
     const ground = this.ground
-    let ti = 0
+    const gver = ground ? ground.groundVersion : 0
     let hidden = 0
     this.rim.beginFrame(camX, camY, camZ)
+    if (this.rim.resting(gver)) return
     for (const t of this.tiles.values()) {
-      if (ground && ti++ % GROUND_SWEEP === phase) {
-        const gkey = ground.groundKeyAt((t.tx + 0.5) * tile, (t.tz + 0.5) * tile)
+      if (t.gver !== gver && t.rimPhase === this.rim.phase) {
+        const cx = (t.tx + 0.5) * tile, cz = (t.tz + 0.5) * tile
+        const gkey = ground.groundChangedSince(cx, cz, t.gver) ? ground.groundKeyAt(cx, cz) : t.gkey
+        t.gver = gver
         if (gkey !== t.gkey) {
           t.gkey = gkey
           this._reground(t)
@@ -648,6 +645,7 @@ export class Litter {
     const tx = Math.floor(cx / tile)
     const tz = Math.floor(cz / tile)
     if (tx === this.camTileX && tz === this.camTileZ && lift2 === this.lift2) return
+    this.rim.wake()
     this.lift2 = lift2
     this.camTileX = tx
     this.camTileZ = tz
@@ -1060,6 +1058,7 @@ export class Litter {
         road: roadTile,
         queued: false,
         gkey: this.ground ? this.ground.groundKeyAt((tx + 0.5) * tile, (tz + 0.5) * tile) : null,
+        gver: this.ground ? this.ground.groundVersion : 0,
       })
     }
   }

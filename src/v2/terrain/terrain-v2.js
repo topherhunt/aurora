@@ -69,6 +69,10 @@ import { HEARTHS } from '../hearth-light.js'
 // selection (check-v2-quadtree.mjs) to reselect terrain that is already correct.
 const SELECT_EVERY_FRAMES = 6
 
+// How far her head turns (radians) or moves (metres) before the visible set is worked out again. The cull cone is 15 degrees wider than the eye, so neither can show.
+const SIGHT_TURN = Math.PI / 180
+const SIGHT_M = 0.25
+
 // The floor on how often `_dirty` may force a reselect, in frames.
 //
 // Every landed chunk sets _dirty and chunks land on most frames while the pipe is
@@ -345,6 +349,8 @@ export class TerrainV2 {
     // on a head turn. 70 degrees against a ~55-degree eye is 15 degrees of slack,
     // enough for a fast turn at 72 Hz.
     this.cullDeg = null
+    // The view the visible set was last worked out for, null once the selection or a chunk's slot has changed.
+    this._sight = null
 
     // `tris` is what is RESIDENT and flagged visible; `drawnTris` the subset inside
     // the eye cone, which is what the GPU rasterises. The gap is the streaming
@@ -581,6 +587,7 @@ export class TerrainV2 {
     // than for a state.
     for (const key of this._render) this._groundChanged(key)
     this._render.clear()
+    this._sight = null
     this._standIns.clear()
     this.queue.length = 0
     this._baseQueue.length = 0
@@ -884,6 +891,7 @@ export class TerrainV2 {
     }
 
     entry.slot = slot
+    this._sight = null
     entry.state = 'ready'
     entry.stipCam = entry.sentCam
     this._restipDirty = true
@@ -920,6 +928,7 @@ export class TerrainV2 {
       this._groundChanged(key)
     }
     this._render.delete(key)
+    this._sight = null
     this._standIns.delete(key)
     this.cache.delete(key)
   }
@@ -974,11 +983,9 @@ export class TerrainV2 {
   update(cam) {
     if (!cam) throw new Error('TerrainV2.update: no camera')
     this.frame++
-    // Every frame, not just on the selection ticks: _syncVisibility's cull cone
-    // reads this, and a cone that only moved at 12 Hz would let terrain wink in
-    // a sixth of a second after a head turn. SELECTION still runs on the timer
-    // below -- what depth a chunk is meshed at can lag a head turn, what is
-    // FLAGGED VISIBLE cannot.
+    // Every frame, not just on the selection ticks: what depth a chunk is meshed
+    // at can lag a head turn, what is FLAGGED VISIBLE cannot, or terrain winks in
+    // a sixth of a second after one.
     this._cam = cam
 
     const since = this.frame - this._lastSelect
@@ -989,7 +996,7 @@ export class TerrainV2 {
       this._restipple(cam)
     }
 
-    this._syncVisibility()
+    if (!this._sameSight(cam)) this._syncVisibility()
     this._pump()
     this._evict()
 
@@ -1097,8 +1104,8 @@ export class TerrainV2 {
     // Only the keys that entered or left count as a change: this pass runs at
     // 12 Hz with nothing moving, and a version that ticked on every pass would
     // have every scatter re-checking every tile for the same answer.
-    for (const key of render) if (!this._render.has(key)) this._groundChanged(key)
-    for (const key of this._render) if (!render.has(key)) this._groundChanged(key)
+    for (const key of render) if (!this._render.has(key)) { this._groundChanged(key); this._sight = null }
+    for (const key of this._render) if (!render.has(key)) { this._groundChanged(key); this._sight = null }
     this._render = render
     this._standIns = standIns
     this.stats.desired = desired.length
@@ -1242,9 +1249,18 @@ export class TerrainV2 {
     return inCone(cam, n.x, n.z, n.size, half)
   }
 
+  /** Whether the visible set still stands: nothing has reset _sight, and her view has not turned SIGHT_TURN or moved SIGHT_M since. */
+  _sameSight(cam) {
+    const s = this._sight
+    if (s === null || s.cullDeg !== this.cullDeg || (s.yaw === undefined) !== (cam.yaw === undefined)) return false
+    if (cam.yaw !== undefined && Math.abs(Math.atan2(Math.sin(cam.yaw - s.yaw), Math.cos(cam.yaw - s.yaw))) > SIGHT_TURN) return false
+    return Math.hypot(cam.x - s.x, cam.z - s.z, (cam.y ?? 0) - (s.y ?? 0)) < SIGHT_M
+  }
+
   _syncVisibility() {
     const render = this._render
     const cam = this._cam
+    this._sight = { x: cam.x, y: cam.y, z: cam.z, yaw: cam.yaw, cullDeg: this.cullDeg }
     let tris = 0
     let drawn = 0
     let deepest = 0

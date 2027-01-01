@@ -553,6 +553,7 @@ export class Villagers {
         ...easeFields(),
       }
       c.rand = () => roll(c)
+      c.pose.of = c
       this.all.push(c)
     }
     this.puppets = []
@@ -682,6 +683,11 @@ export class Villagers {
     if (!this.batch.visible) return into
     for (const c of this.all) if (!c.hidden && c.lod < LOD_RUNGS) into.push(c.pose)
     return into
+  }
+
+  /** Whether `pose`, of an earlier bodies(), would be in one now (ambience.js _listed). */
+  heard(pose) {
+    return this.batch.visible && !pose.of.hidden && pose.of.lod < LOD_RUNGS
   }
 
   /** The one-shots since the last call, each `{ sound, x, y, z }`, drained. */

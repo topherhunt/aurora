@@ -43,7 +43,7 @@
 import * as THREE from 'three'
 import fs from 'node:fs'
 import {
-  Spiders, SHIPPED_TIERS, MESH_TIER, LOD_TIERS, MESH_RUNGS, CARD_RUNGS, rungReach, SIZE_M, GROUND_SCALE, CLIMB_M, GROUP, GROUND_ROAM_M, GROUND_FLEE_M, ROCK_MIN_SIZE, TRUNK_MIN_R, FLAT_NY, MAX, SINK, RESEAT_EVERY, WALL_M, FLEE_M, FLEE_TO_M, FLEE_HASTE, STALL_S, STRIDE, AMP_EASE_S, REAR_RAD, TINT_DARK, TINT_BROWN, TILE, HUNT,
+  Spiders, SHIPPED_TIERS, MESH_TIER, LOD_TIERS, MESH_RUNGS, CARD_RUNGS, rungReach, SIZE_M, GROUND_SCALE, CLIMB_M, GROUP, GROUND_ROAM_M, GROUND_FLEE_M, ROCK_MIN_SIZE, TRUNK_MIN_R, FLAT_NY, MAX, SINK, WALL_M, FLEE_M, FLEE_TO_M, FLEE_HASTE, STALL_S, STRIDE, AMP_EASE_S, REAR_RAD, TINT_DARK, TINT_BROWN, TILE, HUNT,
 } from '../src/v2/render/spiders.js'
 import { TICK_S } from '../src/sim/score.js'
 import { WALK } from '../src/v2/walk.js'
@@ -151,7 +151,12 @@ let liveTrunks = []
 let liveRocks = []
 // Where the trunks' origins sit; moved to stand in for a chunk re-seating its trees.
 let trunkY = GROUND - 0.1
+// Who the trunks and the rocks tell when one lands, goes or moves (Trees.onMoved, Rocks.onMoved).
+const treeDependents = [], rockDependents = []
+const tellTrunks = (list = TRUNKS) => { for (const t of list) for (const moved of treeDependents) moved(t.x, t.z, t.r0) }
+const tellRocks = (list = ROCKS) => { for (const b of list) for (const moved of rockDependents) moved(b.x, b.z, hullOf(b)) }
 const trees = {
+  onMoved(moved) { treeDependents.push(moved) },
   trunkProfile: TRUNKS.map(makeProfile),
   trunksInto(x0, z0, x1, z1, out) {
     let w = 0
@@ -216,6 +221,7 @@ function rayRock(b, x, y, z, dx, dy, dz, reach, out) {
 }
 const rocks = {
   rays: 0,
+  onMoved(moved) { rockDependents.push(moved) },
   perchesInto(x0, z0, x1, z1, out) {
     let w = 0
     for (const b of liveRocks) {
@@ -495,7 +501,7 @@ spiders.place(0, 0)
     check(inRange && Math.max(...shades) - Math.min(...shades) > 0.3 && Math.max(...warmths) - Math.min(...warmths) > 0.3, 'every spider is tinted between the map and dark brown, and the scatter is spread across the range', `shade ${Math.min(...shades).toFixed(2)}..${Math.max(...shades).toFixed(2)}, warmth ${Math.min(...warmths).toFixed(2)}..${Math.max(...warmths).toFixed(2)}`)
     check(spiders.meshes.every((m) => m.instanceColor?.isInstancedBufferAttribute && m.instanceColor.count === MAX), 'the tint rides in instanceColor on every tier')
   }
-  // A tile whose hosts land late gets its spiders on the rescan.
+  // A tile whose hosts land late gets its spiders when the trees and rocks say so.
   liveTrunks = []
   liveRocks = []
   const late = new Spiders(scene, height, water, { seed: 34, trees, rocks, cards: new LitterCards(4096), assets: makeAsset() })
@@ -503,9 +509,11 @@ spiders.place(0, 0)
   check(alive(late).length > 0 && alive(late).every((c) => c.host.kind === 'ground'), 'no trunks and no rocks, only the ground\'s spiders', `${alive(late).length} on the ground`)
   liveTrunks = TRUNKS
   liveRocks = ROCKS
+  tellTrunks()
+  tellRocks()
   // dt 0: the frames only rescan, no spell runs on. The wood's own layer is framed the same way, since the first frame of a spell seats a spider at the second it opens, wherever it was placed.
   for (let f = 0; f < 200; f++) { tick(late, 0, GROUND + 1.6, 0, 0); tick(spiders, 0, GROUND + 1.6, 0, 0) }
-  check(key(late) === key(spiders), 'hosts that land after place() get their spiders on the rescan, the same ones')
+  check(key(late) === key(spiders), 'hosts that land after place() get their spiders when they say so, the same ones')
   late.dispose()
   // Above the snow line, the same hosts carry nobody.
   snowLine = GROUND - 1
@@ -514,14 +522,16 @@ spiders.place(0, 0)
   check(snowed.stats.hosts === spiders.stats.hosts && alive(snowed).length === 0, 'a host above the snow line carries no group', `${snowed.stats.hosts} hosts, ${alive(snowed).length} spiders`)
   snowed.dispose()
   snowLine = GROUND + 100
-  // A trunk re-seated with its chunk takes its spiders with it, on the next rescan.
+  // A trunk re-seated with its chunk takes its spiders with it, when the trees say so.
   const treeSpiders = alive().filter((c) => c.host.kind === 'tree')
   const ys = treeSpiders.map((c) => c.y)
   trunkY += 0.3
-  for (let f = 0; f < 4 * spiders.tiles.size + 8; f++) tick(spiders, 0, GROUND + 40, 0, 0)
+  tellTrunks()
+  for (let f = 0; f < spiders.tiles.size + 2; f++) tick(spiders, 0, GROUND + 40, 0, 0)
   check(treeSpiders.every((c, i) => Math.abs(c.y - ys[i] - 0.3) < 1e-5 && offTrunk(hostOf(c), c) < 1e-3), 'a trunk that re-seats 0.3 m up takes its spiders with it, still on the bark')
   trunkY -= 0.3
-  for (let f = 0; f < 4 * spiders.tiles.size + 8; f++) tick(spiders, 0, GROUND + 40, 0, 0)
+  tellTrunks()
+  for (let f = 0; f < spiders.tiles.size + 2; f++) tick(spiders, 0, GROUND + 40, 0, 0)
   check(treeSpiders.every((c, i) => Math.abs(c.y - ys[i]) < 1e-5), 'and back down')
 }
 
@@ -653,14 +663,16 @@ spiders.place(0, 0)
   s.x += s.nx; s.y += s.ny; s.z += s.nz
   tick(spiders, ...nearTo(s), 1 / 60)
   check(s.host !== null && offRock(sphere, s) < 1e-4, 'a spider lifted into the air is back on its stone the next frame, its seat being its score\'s and not its own', `off ${offRock(sphere, s).toExponential(2)} m`)
-  for (let f = 0; f < RESEAT_EVERY; f++) tick(spiders, ...nearTo(s), 0)
-  check(s.host !== null && hostOf(s) === sphere && offRock(sphere, s) < 1e-4 && s.y > GROUND, 'sitting, it re-reads its stone and is back on the sphere', `off ${offRock(sphere, s).toExponential(2)} m`)
+  tellRocks([sphere])
+  tick(spiders, ...nearTo(s), 0)
+  check(s.host !== null && hostOf(s) === sphere && offRock(sphere, s) < 1e-4 && s.y > GROUND, 'told its stone has stirred, it re-reads it and is back on the sphere', `off ${offRock(sphere, s).toExponential(2)} m`)
   // The sphere itself gone: every spider on it is taken away, and the slots come back.
   const onSphere = alive().filter((c) => hostOf(c).name === 'sphere')
   const freeBefore = spiders.free.length
   liveRocks = ROCKS.filter((b) => b.name !== 'sphere')
+  tellRocks([sphere])
   // Each in turn within her cull, since only a simulated spider re-reads its stone.
-  for (const c of onSphere) for (let f = 0; f < RESEAT_EVERY + 12; f++) tick(spiders, ...nearTo(c), 0)
+  for (const c of onSphere) for (let f = 0; f < 12; f++) tick(spiders, ...nearTo(c), 0)
   check(onSphere.length > 0 && onSphere.every((c) => c.host === null) && spiders.stats.dropped === onSphere.length && spiders.free.length === freeBefore + onSphere.length, 'the sphere gone from under them, its spiders are taken away and their slots freed', `${onSphere.length} dropped`)
   check(![...spiders.tiles.values()].some((t) => [...t.hosts.values()].some((h) => h.spiders.some((c) => c.host === null))), 'and no host still lists one')
   check(alive().every((c) => offSurface(c) < 0.02), 'everyone else is where they were')
@@ -924,17 +936,21 @@ spiders.place(0, 0)
   flee(target)
   check(spiders.startled([]).length === 0 && target.state === 'flee', 'a hidden layer lists no startled spider')
   spiders.batch.visible = true
-  // A spider's matrix is rebuilt only when it has moved or turned: a paused rock spider between re-seats writes nothing new.
+  // A spider's matrix is rebuilt only when it has moved or turned: a paused rock spider whose stone has not stirred writes nothing new.
   const still = alive().find((c) => c.host.kind === 'rock' && c !== p)
   windTo(spiders, () => nearTo(still), () => still.state === 'pause' && still.rear === 0 && still.phrase.dur - still.elapsed > 2)
-  // Up to and through its re-seat frame, so the frames counted are the ones between re-seats.
-  do tick(spiders, ...nearTo(still), 1 / 60); while ((spiders.frame + still.id) % RESEAT_EVERY !== 0)
+  tick(spiders, ...nearTo(still), 1 / 60)
   let writes = 0
   const kept = still.m.slice()
   // Every index write to its matrix counted; reads go to the array itself, whose getters want it and not the proxy as their receiver.
   still.m = new Proxy(still.m, { set(m, k, v) { writes++; m[k] = v; return true }, get(m, k) { const v = m[k]; return typeof v === 'function' ? v.bind(m) : v } })
-  for (let f = 0; f < RESEAT_EVERY - 1; f++) tick(spiders, ...nearTo(still), 1 / 60)
-  check(writes === 0 && !still.dirty && kept.every((v, i) => v === still.m[i]), 'a sitting spider keeps its matrix from frame to frame rather than composing it again', `${writes} writes over ${RESEAT_EVERY - 1} frames`)
+  const scan = spiders._scan
+  let scans = 0
+  spiders._scan = function (t) { scans++; return scan.call(this, t) }
+  for (let f = 0; f < 44; f++) tick(spiders, ...nearTo(still), 1 / 60)
+  delete spiders._scan
+  check(scans === 0, 'and no tile is scanned again while no tree or rock has stirred', `${scans} scans in 44 frames`)
+  check(writes === 0 && !still.dirty && kept.every((v, i) => v === still.m[i]), 'a sitting spider keeps its matrix from frame to frame rather than composing it again', `${writes} writes over 44 frames`)
 }
 
 // --- at an eighth of her size a spider near her runs at her and bites -------------

@@ -60,7 +60,9 @@ export class Bridges {
       const y = lod < 0 ? 0 : it.y + (it.river === null ? 0 : this.water.riverLiftAt(it.river, it.x, it.z, eye))
       if (lod === 0 || lod === 1) it.mesh.position.y = y
       const card = lod === 2 && this.cardReady
-      if (card) this.cards.setMatrixAt(it.card, _m.compose(_p.set(it.x, y, it.z), it.quat, it.scl).multiply(this.lay))
+      // Each write re-uploads the cards' matrices, so only for a river that has risen or dropped.
+      if (card && y !== it.cardY) this.cards.setMatrixAt(it.card, _m.compose(_p.set(it.x, y, it.z), it.quat, it.scl).multiply(this.lay))
+      if (card) it.cardY = y
       this.cards.setVisibleAt(it.card, card)
       if (lod === it.lod) continue
       it.lod = lod

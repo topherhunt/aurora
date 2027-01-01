@@ -185,9 +185,10 @@ export const RIM_HYST_FRAC = RIM_AT - FADE_BAND
  * The rim dissolve for one BatchedMesh: which instances are drawn, which are
  * hidden, and the quarter-second transitions between.
  *
- * Owned by a scatter, one per batch, and wired in four places -- `place` when an
+ * Owned by a scatter, one per batch, and wired in five places -- `place` when an
  * instance is put down, `drop` when it is taken back, `beginFrame` once per
- * update, and `sweepTile` per tile in the loop the scatter already walks.
+ * update, `resting` to ask whether the tile loop has anything to do, and
+ * `sweepTile` per tile in that loop.
  */
 export class RimFade {
   /**
@@ -222,6 +223,11 @@ export class RimFade {
     this.camSpeed = 0
     this.slack = RIM_SLACK_MIN
     this.need = RIM_SLACK_MIN
+    // The tile loop's standing-still gate (`resting`): frames left to walk, and what they were asked for.
+    this.left = RIM_PHASES
+    this.wokeAt = null
+    this.wokeSlack = 0
+    this.wokeVersion = 0
     // How many resident instances are currently hidden by the rim. The scatter
     // reports it; it is also the number the triangle count has to leave out.
     this.hiddenCount = 0
@@ -247,11 +253,13 @@ export class RimFade {
     this.state[id] = fade ? FRESH_FADE : FRESH
     this.batch.setVisibleAt(id, false)
     setPropSolidAt(this.batch, id)
+    this.wake()
   }
 
   /** Sweep this tile on the next update whatever its phase says. */
   markDue(tile) {
     tile.rimDue = true
+    this.wake()
   }
 
   /**
@@ -264,6 +272,7 @@ export class RimFade {
     this.hiddenCount -= tile.rimHidden || 0
     tile.rimHidden = 0
     tile.rimDue = true
+    this.wake()
   }
 
   /**
@@ -284,6 +293,7 @@ export class RimFade {
   drop(id) {
     this._unflight(id)
     this.state[id] = FRESH
+    this.wake()
   }
 
   /** Is this instance currently hidden by the rim, and so drawing nothing? */
@@ -336,6 +346,32 @@ export class RimFade {
     this.slack = RIM_SLACK_MIN
       + Math.ceil((this.camSpeed * RIM_PHASES) / RIM_SLACK_STEP) * RIM_SLACK_STEP
     this._retire(getPropClock())
+  }
+
+  /** The scatter's tile loop has work again: walk it for a whole sweep, so every phase gets its turn. */
+  wake() {
+    this.left = RIM_PHASES
+  }
+
+  /**
+   * Whether the scatter may skip its tile loop this frame, asked once per update after `beginFrame`. What the loop
+   * decides follows from where the eye is, so it rests until the eye has drifted RIM_SLACK_MIN (the staleness the
+   * boundaries allow for), the slack or the caller's `version` (the ground it stands on) has changed, or something
+   * woke it: an instance placed, dropped or done fading, a tile marked due. A caller that put work off to a later
+   * frame must `wake` too, or nobody asks again.
+   */
+  resting(version = 0) {
+    const [x, y, z] = this.camLast
+    const at = this.wokeAt
+    if (at === null || Math.hypot(x - at[0], y - at[1], z - at[2]) >= RIM_SLACK_MIN || this.slack !== this.wokeSlack || version !== this.wokeVersion) {
+      this.wokeAt = [x, y, z]
+      this.wokeSlack = this.slack
+      this.wokeVersion = version
+      this.wake()
+    }
+    if (this.left === 0) return true
+    this.left--
+    return false
   }
 
   /**
@@ -482,6 +518,7 @@ export class RimFade {
       // misread the next time this id is handed out.
       setPropSolidAt(this.batch, id)
       this._removeFlight(k)
+      this.wake()
     }
   }
 

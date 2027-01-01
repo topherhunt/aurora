@@ -15,8 +15,8 @@
 //   face counts only where it is stone a spider could stand on: above the
 //   ground and the water under it, within the climb, not a ceiling. A step
 //   that finds none, or finds the top, is a turn back the way it came, and a
-//   spider turned back three times sits down; a sitting spider re-reads its
-//   stone now and then, because the rocks re-seat when a chunk re-splits, and
+//   spider turned back three times sits down; a spider re-reads its
+//   stone when the rocks say one there has come, gone or moved (Rocks.onMoved), and
 //   one whose stone has gone is taken away. A rock seats a group only where a
 //   seat has WALL_M of climbable wall above or below it -- an embedded stone at
 //   the waterline with nothing to cling to seats nobody.
@@ -114,7 +114,7 @@ import { lazyLoad } from '../lazy-load.js'
 import { mulberry32 } from '../../sim/mathx.js'
 import {
   CRITTER_GLB, critterCardExtents,
-  LOD_DEG, LOD_STEP, WIDE_REACH, cullRange, distAt, ladderTier, bakeCritterCard, tierTintSplice, tileKey, TileQueue, walkTiles,
+  LOD_DEG, LOD_STEP, WIDE_REACH, cullRange, distAt, ladderTier, bakeCritterCard, StaleTiles, tierTintSplice, tileKey, TileQueue, walkTiles,
 } from './critters.js'
 import { loadSkinnedAsset } from './puppet.js'
 import { PropArena } from './prop-arena.js'
@@ -179,8 +179,6 @@ export const WALL_M = 0.4
 const WET_M = 0.05
 // A ground crossing is read for water at this fraction of it at a time, back from where the spider has got to.
 const WET_STEP = 1 / 16
-// A rock spider re-reads the stone under it every so many frames.
-export const RESEAT_EVERY = 45
 export const MAX = 256
 // Far cards drawn at once (litter-cards.js claim); one past it is refused with a warning.
 const CARD_CLAIM = 16
@@ -233,7 +231,6 @@ const STEER_TICKS = 2
 const FLEE_CATCH_UP = 200
 // Feet into the surface, as a fraction of the body's height, so eight feet meet a round trunk.
 export const SINK = 0.15
-const RESCAN_FRAMES = 4
 // The bones whose vertices swing: the leg's number, its joint and its side. The GLB names them `Leg1Hip.L`; GLTFLoader runs every node name through PropertyBinding.sanitizeNodeName, which drops the dot, so this matches the loaded `Leg1HipL`.
 const LEG_BONE = /^Leg(\d)(Hip|Knee|Ankle|Foot)(L|R)$/
 const LEGS = 8
@@ -358,8 +355,8 @@ export class Spiders {
     if (!cards || typeof cards.claim !== 'function') throw new Error('Spiders needs the LitterCards its far card is drawn by')
     if (!height || typeof height.heightAt !== 'function' || typeof height.snowLineAt !== 'function') throw new Error('Spiders needs a height field with heightAt and snowLineAt')
     if (!water || typeof water.levelAt !== 'function' || typeof water.isSubmerged !== 'function') throw new Error('Spiders needs WaterSurfaces, for levelAt and isSubmerged')
-    if (!trees || typeof trees.trunksInto !== 'function' || !Array.isArray(trees.trunkProfile)) throw new Error('Spiders needs Trees, for trunksInto and trunkProfile')
-    if (!rocks || typeof rocks.perchesInto !== 'function' || typeof rocks.rayAt !== 'function') throw new Error('Spiders needs Rocks, for perchesInto and rayAt')
+    if (!trees || typeof trees.trunksInto !== 'function' || typeof trees.onMoved !== 'function' || !Array.isArray(trees.trunkProfile)) throw new Error('Spiders needs Trees, for trunksInto, onMoved and trunkProfile')
+    if (!rocks || typeof rocks.perchesInto !== 'function' || typeof rocks.onMoved !== 'function' || typeof rocks.rayAt !== 'function') throw new Error('Spiders needs Rocks, for perchesInto, onMoved and rayAt')
     if (harm !== null && typeof harm !== 'function') throw new Error('Spiders: harm must be a function of (n, why)')
     this.harm = harm
     // Her size, a multiple of her full height (sized).
@@ -486,7 +483,11 @@ export class Spiders {
     this.playerPool = []
     this.tiles = new Map()
     this.later = null
-    this.rescan = []
+    this.stale = new StaleTiles(this.tiles, TILE, (t) => this._scan(t))
+    // The widest rock host seen, for _stirred's search.
+    this.rockR = 0
+    trees.onMoved((x, z) => this.stale.mark(x, z, 0))
+    rocks.onMoved((x, z, reach) => this._stirred(x, z, reach))
     this.frame = 0
     // The world second the last frame was drawn at, which is all a flight's step needs of the clock, and how many spells have been planned.
     this.now = 0
@@ -618,6 +619,7 @@ export class Spiders {
     const groundY = this.height.heightAt(x, z)
     const host = { kind, x, z, groundY, ...shape, spiders: [], moved: false }
     t.hosts.set(key, host)
+    if (kind === 'rock') this.rockR = Math.max(this.rockR, shape.r)
     if (this.water.isSubmerged(x, z, groundY)) return
     if (groundY > this.height.snowLineAt(x, z)) return
     if (kind === 'tree' && !this._treeBand(host)) return
@@ -632,6 +634,7 @@ export class Spiders {
       const c = this.free.pop()
       if (!c) { this.overflow++; return }
       c.host = host
+      c.stirred = false
       const seated = kind === 'tree' ? this._seatTree(c, host, rand) : kind === 'rock' ? this._seatRock(c, host, rand) : this._seatGround(c, host, rand)
       if (!seated) { c.host = null; this.free.push(c); continue }
       c.size = size
@@ -1065,6 +1068,23 @@ export class Spiders {
     c.dirty = true
   }
 
+  /** A rock within `reach` of (x, z) has come, gone or moved (Rocks.onMoved): mark its tile to be scanned, and the spiders on every rock its disc touches to re-read their stone. */
+  _stirred(x, z, reach) {
+    this.stale.mark(x, z, 0)
+    const far = reach + this.rockR
+    const tx1 = Math.floor((x + far) / TILE), tz1 = Math.floor((z + far) / TILE)
+    for (let tx = Math.floor((x - far) / TILE); tx <= tx1; tx++) {
+      for (let tz = Math.floor((z - far) / TILE); tz <= tz1; tz++) {
+        const t = this.tiles.get(tileKey(tx, tz))
+        if (t === undefined) continue
+        for (const host of t.hosts.values()) {
+          if (host.kind !== 'rock' || host.spiders.length === 0 || Math.hypot(host.x - x, host.z - z) >= host.r + reach) continue
+          for (const c of host.spiders) c.stirred = true
+        }
+      }
+    }
+  }
+
   _leave(t) {
     for (const host of t.hosts.values()) {
       for (const c of host.spiders) {
@@ -1086,7 +1106,6 @@ export class Spiders {
     for (const t of this.tiles.values()) this._leave(t)
     this.tiles.clear()
     if (this.later) this.later.clear()
-    this.rescan = []
     this.overflow = 0
     this.saturated = 0
     walkTiles(this.tiles, cx, cz, TILE, RADIUS, (tx, tz) => this._enter(tx, tz), (t) => this._leave(t))
@@ -1692,15 +1711,8 @@ export class Spiders {
     // A flight is not on the score, so it steps on the frame's own length; a long stall (a tab asleep, a room swap) is clamped rather than teleporting anybody.
     const dt = Math.min(0.1, Math.max(0, now - this.now))
     this.now = now
-    if (walkTiles(this.tiles, hx, hz, TILE, RADIUS, (tx, tz) => this._enter(tx, tz), (t) => this._leave(t), this.later) > 0) {
-      this.rescan = []
-    }
-    // The trees and rocks land over frames; one tile per RESCAN_FRAMES picks up the hosts that were not there at the last look.
-    if (this.frame % RESCAN_FRAMES === 0) {
-      if (!this.rescan.length) this.rescan = Array.from(this.tiles.values())
-      const t = this.rescan.pop()
-      if (t && this.tiles.has(tileKey(t.tx, t.tz))) this._scan(t)
-    }
+    walkTiles(this.tiles, hx, hz, TILE, RADIUS, (tx, tz) => this._enter(tx, tz), (t) => this._leave(t), this.later)
+    this.stale.step()
     this.frame++
     this.startles.length = 0
 
@@ -1751,16 +1763,18 @@ export class Spiders {
             // The draw leads the last tick along the heading by however much of a tick the frame is past it, so the flight reads as smoothly as the frame rate allows.
             c.dirty = true
           } else {
-            // A trunk that re-seated with its chunk is followed by re-planning off its new origin, and a rock that re-split is read for the stone still being there.
+            // A trunk that re-seated with its chunk is followed by re-planning off its new origin, and a rock spider whose stone stirred looks for it again and re-plans on it where it is now.
             if (c.rung === MESH_RUNGS && c.cardOn && !(host.kind === 'tree' && host.moved) && (this.frame + c.id) % CARD_EVERY !== 0) {
               c.cardStamp = this.frame
               continue
             }
             if (host.kind === 'tree' && host.moved) c.spell = null
-            else if (host.kind === 'rock' && (this.frame + c.id) % RESEAT_EVERY === 0) {
+            else if (host.kind === 'rock' && c.stirred) {
+              c.stirred = false
               _seatC.u = Math.atan2(c.z - host.z, c.x - host.x)
               _seatC.v = c.y - host.groundY
               if (!this._resolve(c, _seatC) && !this._reseat(c, now)) { dropped++; continue }
+              c.spell = null
             }
             if (!this._play(c, now)) { dropped++; continue }
             // Reared up while she is close, back to what it was doing when she leaves.

@@ -332,6 +332,8 @@ export class Bones {
     this.placed = 0
     this.skeletons = 0
     this.tris = 0
+    // The tile loop's share of `tris`, kept for the frames the rim rests.
+    this.walkTris = 0
     this.rejected = { slope: 0, path: 0 }
     this.buildMs = performance.now() - t0
     this.placeMs = 0
@@ -440,18 +442,22 @@ export class Bones {
 
   /**
    * Follow the camera, sweep the rim and re-tier every find by its own size on
-   * the props' rungs. Every resident instance every frame: a few hundred,
-   * so there is no near/far tile split to keep. Past the last rung the rim has
+   * the props' rungs. Every resident instance on every frame the rim is not
+   * resting: a few hundred, so there is no near/far tile split to keep. Past the last rung the rim has
    * hidden a find, or is about to; it stays a card meanwhile.
    */
   update(camX, camY, camZ) {
     this._reseat(camX, camZ, eyeLift(this.field, camX, camY, camZ, this.evictR) ** 2)
     const now = getPropClock()
     this._sweepFades(now)
-    const cardTier = this.cardTier
-    let tris = 0
     this.rim.beginFrame(camX, camY, camZ)
     const gver = this.ground ? this.ground.groundVersion : 0
+    if (this.rim.resting(gver)) {
+      this.tris = this.walkTris + this.fadeTris
+      return
+    }
+    const cardTier = this.cardTier
+    let tris = 0
     for (const tile of this.seated) {
       if (tile.gver !== gver) this._reground(tile, gver)
       this.rim.sweepTile(tile, this.instX, this.instY, this.instZ, camX, camY, camZ)
@@ -474,6 +480,7 @@ export class Bones {
         tris += this.tierTris[tier][variant]
       }
     }
+    this.walkTris = tris
     this.tris = tris + this.fadeTris
   }
 
@@ -483,6 +490,7 @@ export class Bones {
     const tx = Math.floor(cx / TILE)
     const tz = Math.floor(cz / TILE)
     if (tx === this.camTileX && tz === this.camTileZ && lift2 === this.lift2) return
+    this.rim.wake()
     this.lift2 = lift2
     this.camTileX = tx
     this.camTileZ = tz

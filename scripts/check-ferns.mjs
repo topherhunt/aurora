@@ -66,7 +66,7 @@ const field = {
   bands: { altLo: 0, altSpan: 900 },
 }
 const water = { isSubmerged: () => false, levelAt: () => null, shoreDistAt: () => 0 }
-const layers = { dirtAt: () => 0, snow: { base: 780, band: 90 }, paths: { nearest: () => null }, fields: { occupiesAt: () => false } }
+const layers = { dirtAt: () => 0, snow: { base: 780, band: 90 }, paths: { nearest: () => null }, fields: { occupiesAt: () => false }, clefts: { bareAt: () => false, occupiesAt: () => false } }
 const textures = buildTextureArray()
 
 const build = (w = water, opts = {}) => new Ferns(new THREE.Scene(), field, w, layers, textures, { seed: 7, cards: new LitterCards(8192), ...opts })

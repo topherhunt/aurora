@@ -232,7 +232,7 @@ import { planCave, EXIT_R } from './caves/build.js'
 import { CaveWalk } from './caves/walk.js'
 import { GEMS, routeFrom, veinsOf } from './caves/veins.js'
 import { PICK, Pick } from './pickaxe.js'
-import { CaveMouths } from './render/cave-mouths.js'
+import { CaveMouths, loadTunnelMouth } from './render/cave-mouths.js'
 import { CaveRoom, CAVE_AIR, CAVE_MURK, DOOR as CAVE_DOOR } from './render/cave-room.js'
 import { ChalkStones, KIND as CHALK } from './render/chalk.js'
 import { CaveCaps, KIND as CAVECAP } from './render/cave-caps.js'
@@ -5154,7 +5154,8 @@ const atHome = {
 }
 /** `bones` (the skeletons) on her side of any walls (`near`), or behind a house's (`air`): they go into a cave or castle with her, but wait outside a house. Each drains them on the frames the other does not. */
 const bonesWithHer = (bones, withHer) => ({
-  bodies: (into) => ((indoors === null) === withHer ? bones.bodies(into) : into),
+  bodies: (into) => bones.bodies(into),
+  heard: (b) => (indoors === null) === withHer && bones.heard(b),
   voices: (into) => ((indoors === null) === withHer ? bones.voices(into) : into),
 })
 // Through a house's door: her feet within `side` of the door's middle line (the door's half-width, less a little) and `walk` of its face, heading `into` it, or a teleport landing within `blink`, and outside, her feet within `rise` of the landing (not on the awning over it); the same at the door inside. Outside, her capsule stops up to 0.4 m short of the face across the door's width (the panel is not flat), and inside the wall's stone keeps her 0.3 m off it, so `walk` is the furthest she stops plus a little.
@@ -6243,7 +6244,7 @@ window.v2house = (k, i) => (k === null ? leaveHouse() : enterHouse(i === undefin
 // Every cave is built CAVE_OY under the overworld at its plan's own x, z, so a peer in the same cave stands where she does with nothing new on the wire.
 const CAVE_OY = -2000
 const caveWorld = (sys) => `cave ${sys.id}`
-// The overworld's mouths and systems (caves/sites.js), and their arches; null in a village.
+// The overworld's mouths and systems (caves/sites.js), and their tunnels (render/cave-mouths.js); null in a village.
 let caveSites = null
 let caveMouths = null
 // The system she is in or going into, planned and meshed only under the entry fade (planCave holds the main thread): { sys, plan, room, veins, near (resolves once the chunks round her arrival are in) and nearIn (resolves it) }.
@@ -6966,6 +6967,7 @@ async function buildRoom(room, at) {
     carrots: loadCarrotsBank(),
     rowboats: loadRowboatsBank(),
     mouth: loadMouthBank(),
+    tunnel: room.village ? null : loadTunnelMouth(),
     lamp: room.village ? loadLampBank() : null,
   }
   let heightmap
@@ -7914,9 +7916,9 @@ async function buildRoom(room, at) {
   walk.addStone(entrances)
   console.log(`[v2] entrances ${entrances.stats.placed} mouths in ${entrances.placeMs.toFixed(1)} ms, refused ${JSON.stringify(entrances.stats.rejected)}`)
   if (caveSites !== null) {
-    caveMouths = new CaveMouths(caveSites.mouths, scene, height, waterSurfaces, rocks, await banks.mouth, litterCards)
-    caveMouths.arches.bakeCards(renderer)
-    for (const m of caveMouths.materials) lighting.patch(m, { mode: 'vertex', cacheKey: 'v2-gen-prop' })
+    caveMouths = new CaveMouths(caveSites.mouths, scene, { tunnel: await banks.tunnel, stone: caveStone, cards: litterCards })
+    caveMouths.bakeCard(renderer)
+    for (const m of caveMouths.materials) lighting.patch(m, { mode: 'vertex', cacheKey: 'v2-cave-mouth' })
   }
   window.v2entrances = entrances
 
@@ -9416,8 +9418,8 @@ const TELEPORT_STEP_S = 0.04
 const TELEPORT_SAMPLES = 40
 // The lob's step against stairs (aimTeleport).
 const TELEPORT_STAIR_M = 0.02
-// A door is a landing, not a wall: a lob that meets its opening -- `depth` m either side of its face, from `below` m under its sill to its top -- lands `land` m out from the face on her side, inside every portal's trigger, so it takes her through. Any new entrance or exit belongs in teleportDoors too, or aiming at it turns the arc red. A cave mouth's notch wall rises `mouthDepth` m behind its hole. A cave's exit has no face, only a dead end round its node: `exitH` m tall and `exitDepth` m either side.
-const TELEPORT_DOOR = { depth: 0.6, below: 0.3, land: 0.3, mouthDepth: 1.2, exitH: 3, exitDepth: EXIT_R + 1 }
+// A door is a landing, not a wall: a lob that meets its opening -- `depth` m either side of its face, from `below` m under its sill to its top -- lands `land` m out from the face on her side, inside every portal's trigger, so it takes her through. Any new entrance or exit belongs in teleportDoors too, or aiming at it turns the arc red. A cave mouth's door is its own (MOUTH, caves/sites.js). A cave's exit has no face, only a dead end round its node: `exitH` m tall and `exitDepth` m either side.
+const TELEPORT_DOOR = { depth: 0.6, below: 0.3, land: 0.3, exitH: 3, exitDepth: EXIT_R + 1 }
 // A landing is refused where she could not have walked to: a slope past the
 // limiter's, or inside a trunk. The arc turns TELEPORT_NO to say so, and it is
 // the ONLY thing that turns it red. A landing far enough below her to cost
@@ -9575,10 +9577,10 @@ function teleportDoors(feet, dir) {
     doors.push({ x: d.x, y: d.y, z: d.z, nx: d.nx, nz: d.nz, half: w / 2, h, depth, land: { x, y: walk.heightAt(x, z, d.y), z } })
   }
   // An arch's black hole, out of its record (entrances.js sites).
-  const arch = (s, depth) => {
+  const arch = (s) => {
     if (!atMost(effects.size, s.fits)) return
     const [u0, u1, v0, v1] = holeBox()
-    add({ x: s.holeX, y: s.ay + v0 * s.scale, z: s.holeZ, nx: s.nx, nz: s.nz }, 2 * Math.max(-u0, u1) * s.scale, (v1 - v0) * s.scale, 1, depth)
+    add({ x: s.holeX, y: s.ay + v0 * s.scale, z: s.holeZ, nx: s.nx, nz: s.nz }, 2 * Math.max(-u0, u1) * s.scale, (v1 - v0) * s.scale, 1)
   }
   if (cave !== null) {
     // Each way out faces in, so she lobs at it from its +normal side; its box stands on the floor, up to 0.7 m under the node.
@@ -9606,9 +9608,8 @@ function teleportDoors(feet, dir) {
   if (castles) for (const d of castles.doorsFor(feet.x, feet.z)) add(d, d.w, d.h, d.side)
   if (inCastle !== null) return doors
   teleportSites.length = 0
-  if (entrances) for (const s of entrances.sites(teleportSites)) arch(s, TELEPORT_DOOR.depth)
-  teleportSites.length = 0
-  if (caveMouths) for (const s of caveMouths.arches.sites(teleportSites)) arch(s, TELEPORT_DOOR.mouthDepth)
+  if (entrances) for (const s of entrances.sites(teleportSites)) arch(s)
+  if (caveMouths) for (const m of caveMouths.mouths) { const d = caveMouths.door(m); add(d, d.w, d.h, 1, d.depth) }
   return doors
 }
 

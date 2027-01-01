@@ -16,9 +16,9 @@
 // of water is DEEP_MUL times the one on the beach, but never more than
 // ROCK_FRACTION of its rock's size (or SIZE_M[0], whichever is more); the rock is never under a metre.
 //
-// The rocks arrive over frames after a move, so a tile scanned before its
-// boulders exist would stay empty; every tile is rescanned in turn, one per
-// RESCAN_FRAMES, and a rescan adds the perches it has not seen without
+// The rocks arrive over frames after a move, so a tile may be scanned before its
+// boulders exist: a rock that lands marks its tile (critters.js StaleTiles), and
+// the next scan adds the perches it has not seen without
 // disturbing the crabs it has. THE STONE MOVES TOO: a rock is seated on the
 // drawn terrain and re-seated when the chunk under it re-splits
 // (Rocks._reground), by tens of centimetres where a far 2 m chunk becomes a
@@ -84,7 +84,7 @@ import { PhraseTable, ROW_W, TIME_HI, motionSplice } from './gpu-motion.js'
 import { getPropClock } from '../../material.js'
 import {
   CARD_M, CRAB_VIEWS, CRITTER_GLB, bakeCritterCard, critterCardExtents, glint, loadCritterGlb,
-  setCritterAsset, tierTintSplice, tileKey, TileQueue, walkTiles,
+  setCritterAsset, StaleTiles, tierTintSplice, tileKey, TileQueue, walkTiles,
 } from './critters.js'
 import { PERCH_STRIDE } from './rocks.js'
 import { taken, TOLERANCE_M } from '../taken.js'
@@ -149,11 +149,10 @@ const POST_TRIES = 8
 // Drawn STRETCH_Y taller than the mesh (which is squashed flat), and sunk SINK of its height into the stone along the normal, so the legs grip the surface instead of tiptoeing on it.
 export const STRETCH_Y = 1.25
 export const SINK = 0.2
-// Frames between a CPU-driven crab's re-reads of its stone's height; how many crabs on marked perches are re-read a frame (see the header) and the seconds a full house of them takes at 72 fps; frames per tile rescan.
+// Frames between a CPU-driven crab's re-reads of its stone's height; how many crabs on marked perches are re-read a frame (see the header) and the seconds a full house of them takes at 72 fps.
 export const RESEAT_EVERY = 8
 export const RESEAT_CRABS = 10
 export const RESEAT_S = MAX / RESEAT_CRABS / 72
-const RESCAN_FRAMES = 4
 // The sweep re-sorts the crabs into mesh and card when her head has moved SWEEP_M, at every phrase turn, and every SWEEP_S while a far card is walking (a card's drift lasts 0.25 s).
 export const SWEEP_M = 0.25
 export const SWEEP_S = 0.2
@@ -406,7 +405,7 @@ export class Crabs {
     this.tiles = new Map()
     // A TileQueue once main.js hands the tile enters to the build budget; null enters them at once.
     this.later = null
-    this.rescan = []
+    this.stale = new StaleTiles(this.tiles, TILE, (t) => this._scan(t))
     this.frame = 0
     // The world second the last update posed the crabs at, so place() and release() can seat one without being told it twice.
     this.now = 0
@@ -635,8 +634,6 @@ export class Crabs {
     this.loose.length = 0
     for (const c of this.pets) { c.pet = null; this.free.push(c) }
     this.pets.length = 0
-    // The rescan queue holds tile objects; the ones just left must not be scanned, or their crabs would be seated in a tile nothing draws and never freed.
-    this.rescan = []
     this.listDirty = true
     this.overflow = 0
     this.saturated = 0
@@ -1357,8 +1354,9 @@ export class Crabs {
     _mat.compose(_pos, _quat, _scl).toArray(out)
   }
 
-  /** A rock within `reach` of (x, z) has come, gone or moved (Rocks.onMoved): mark the perches its disc touches that have crabs. */
+  /** A rock within `reach` of (x, z) has come, gone or moved (Rocks.onMoved): mark its tile to be scanned, and the perches its disc touches that have crabs. */
   _stirred(x, z, reach) {
+    this.stale.mark(x, z, 0)
     const far = reach + this.perchR
     const tx1 = Math.floor((x + far) / TILE), tz1 = Math.floor((z + far) / TILE)
     for (let tx = Math.floor((x - far) / TILE); tx <= tx1; tx++) {
@@ -1511,15 +1509,8 @@ export class Crabs {
     this.head.x = hx
     this.head.z = hz
     this.under = under
-    if (walkTiles(this.tiles, hx, hz, TILE, RADIUS, (tx, tz) => this._enter(tx, tz), (t) => this._leave(t), this.later) > 0) {
-      this.rescan = []
-    }
-    // The rocks land over frames; one tile per RESCAN_FRAMES picks up the perches that were not there at the last look.
-    if (this.frame % RESCAN_FRAMES === 0) {
-      if (!this.rescan.length) this.rescan = Array.from(this.tiles.values())
-      const t = this.rescan.pop()
-      if (t && this.tiles.has(tileKey(t.tx, t.tz))) this._scan(t)
-    }
+    walkTiles(this.tiles, hx, hz, TILE, RADIUS, (tx, tz) => this._enter(tx, tz), (t) => this._leave(t), this.later)
+    this.stale.step()
     this.frame++
     this.table.setTime(now)
     this.bait.length = 0

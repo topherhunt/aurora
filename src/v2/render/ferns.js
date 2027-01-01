@@ -695,6 +695,8 @@ export class Ferns {
 
     this.placed = 0
     this.tris = 0
+    // The tile loop's share of `tris`, kept for the frames the rim rests.
+    this.walkTris = 0
     this.regrows = 0
     this.nearTiles = 0
     this.rejected = { elev: 0, slope: 0, water: 0, path: 0, field: 0, snow: 0, sparse: 0 }
@@ -868,13 +870,19 @@ export class Ferns {
     const now = getPropClock()
     this._sweepFades(now)
 
+    this.rim.beginFrame(camX, camY, camZ)
+    const gver = this.ground ? this.ground.groundVersion : 0
+    const rver = this._rocksMoved()
+    // Both only ever count up, so their sum changes whenever either does.
+    if (this.rim.resting(gver + rver)) {
+      this.tris = this.walkTris + this.fadeTris
+      return
+    }
+
     const cardTier = this.cardTier
     const cardTris = this.cardTris
     let tris = 0
     let nearCount = 0
-    this.rim.beginFrame(camX, camY, camZ)
-    const gver = this.ground ? this.ground.groundVersion : 0
-    const rver = this._rocksMoved()
     let moved = 0
     for (const tile of this.tiles.values()) {
       // The tiles about her at once, the rest as the frame's share of ferns allows: a tile left for later still holds the version it last stood on.
@@ -954,6 +962,9 @@ export class Ferns {
     // The cross-dissolve ghosts are drawn too, and they are counted after the
     // loop rather than inside it so the ones this frame's swaps just created are
     // in the number the panel shows for this frame.
+    // Out of this frame's share, so some tiles may still be owed.
+    if (moved >= REGROUND_PER_FRAME) this.rim.wake()
+    this.walkTris = tris
     this.tris = tris + this.fadeTris
     this.nearTiles = nearCount
     this.settled = true
@@ -969,6 +980,7 @@ export class Ferns {
     const tx = Math.floor(cx / TILE)
     const tz = Math.floor(cz / TILE)
     if (tx === this.camTileX && tz === this.camTileZ && lift2 === this.lift2) return
+    this.rim.wake()
     this.lift2 = lift2
     this.camTileX = tx
     this.camTileZ = tz
@@ -1156,7 +1168,7 @@ export class Ferns {
       // the river test because three quarters of the carpet leave here.
       const road = this.paths.nearest(x, z, 'road')
       if (!plant && road && road.dist < road.halfWidth + PLACEMENT.pathClearance) { rej.path++; continue }
-      if (!plant && this.layers.fields.occupiesAt(x, z, 0)) { rej.field++; continue }
+      if (!plant && (this.layers.fields.occupiesAt(x, z, 0) || this.layers.clefts.bareAt(x, z))) { rej.field++; continue }
       if (k >= this.plainCount) {
         let lush = top > -Infinity || (road !== null && road.dist - road.halfWidth < LUSH.roadReach) || this.water.shoreDistAt(x, z, LUSH.shoreReach, h, tan) < LUSH.shoreReach
         for (let a = 0; !lush && a < nAnchors; a++) {
@@ -1390,7 +1402,10 @@ export class Ferns {
     // A dry ring refuses the swap and the fern stays where it is; `update` asks
     // again next frame.
     const slot = tier === this.cardTier ? -1 : this._takeSlot(tier)
-    if (tier !== this.cardTier && slot < 0) return cur
+    if (tier !== this.cardTier && slot < 0) {
+      this.rim.wake()
+      return cur
+    }
 
     const oldSlot = cur >= 0 && cur < this.ringCount ? this.slotAt[i] : -1
     const fade = this._canFade(i, cur)

@@ -18,6 +18,7 @@ import { taken } from '../src/v2/taken.js'
 import { Labyrinths, layLabyrinth } from '../src/v2/layers/labyrinths.js'
 import { GEN_PROPS_DIR, readShippedAsset } from './lib/gen-prop-node.mjs'
 import { LIFT_A, LIFT_B, idsOf, matrixGap, movingGround, raised } from './lib/moving-ground.mjs'
+import { restTwin } from './lib/rest-twin.mjs'
 
 const T = CARROT_TUNING
 let failures = 0
@@ -248,6 +249,13 @@ console.log('carrots: the drawn ground')
   ground.redraw(LIFT_B)
   bed.update(0, 101.6, 0)
   check(gap(onB) < 1e-4, 'and follows when the ground under it is redrawn', `off by ${gap(onB).toFixed(4)} m`)
+}
+
+console.log('carrots: at rest')
+{
+  const r = restTwin(() => place(), [[7, 3], [-0.6, 0.2], [60, -40]], 101.6)
+  check(r.n > 0 && r.differ === 0, 'after each of three walks every one is drawn as if the layer never rested', `${r.differ} of ${r.n} differ`)
+  check(r.walked === 0, 'and standing still it sweeps no tile', `${r.walked} in the last second of each stand`)
 }
 
 if (failures) {

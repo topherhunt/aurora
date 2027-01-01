@@ -15,6 +15,7 @@ import {
   setPropFadeTimerAt, setPropSolidAt, getPropClock, PROP_FADE_SECONDS, dissolvesOn,
 } from '../../material.js'
 import { RimFade, RIM_PHASES } from './rim.js'
+import { checkDrawnGround } from './drawn-ground.js'
 import { InstancedArena } from './instanced-arena.js'
 import { snowBandAt } from '../terrain/chunk-mesh-v2.js'
 import { smoothstep } from '../../sim/mathx.js'
@@ -292,12 +293,6 @@ const _char = new THREE.Color().setRGB(...SCORCH.color, THREE.LinearSRGBColorSpa
 
 // Milliseconds per frame allowed for growing and regrowing tiles.
 const BUILD_BUDGET_MS = 2.0
-
-// One tile in this many is re-checked each frame against the terrain chunk
-// drawing its ground, and re-seated if that chunk has changed -- litter's
-// number, and the same quarter-second correction it buys. ~80 groundKeyAt
-// calls a frame over the bed's ~1,300 resident tiles.
-const GROUND_SWEEP = 16
 
 // Only tiles this close to the last mesh band are re-tiered every frame.
 // Everything beyond it cannot change tier. The margin is more than a tile's
@@ -850,9 +845,7 @@ export class Grass {
     if (rocks && typeof rocks.blockTopAt !== 'function') {
       throw new Error('Grass: `rocks` was given but has no blockTopAt -- pass the Rocks or nothing')
     }
-    if (ground && typeof ground.groundAt !== 'function') {
-      throw new Error('Grass: `ground` was given but has no groundAt -- pass the TerrainV2 or nothing')
-    }
+    checkDrawnGround(ground, 'Grass')
     // Asked once here rather than trusted per candidate: a field that answers
     // without the gradient makes every blade matrix NaN, and a NaN matrix is an
     // empty meadow with nothing in the console.
@@ -1198,13 +1191,12 @@ export class Grass {
     this._e = new THREE.Euler(0, 0, 0, 'YZX')
 
     this.tris = 0
+    // The tile loop's share of `tris`, kept for the frames the rim rests.
+    this.walkTris = 0
     this.placed = 0
     this.samples = 0
     this.regrows = 0
     this.regrounds = 0
-    // Which sixteenth of the tiles this frame re-checks against the terrain's
-    // chunk set -- see update.
-    this._sweep = 0
     this.nearTiles = 0
     this.rejected = { elev: 0, slope: 0, water: 0, snow: 0, sand: 0, field: 0, path: 0, rock: 0, sparse: 0 }
     this.buildMs = performance.now() - t0
@@ -1339,21 +1331,26 @@ export class Grass {
     const now = getPropClock()
     this._sweepFades(now)
 
-    const cardTier = this.cardTier
-    let tris = 0
-    let nearCount = 0
     // Advance the rim's sweep phase and re-measure the camera's speed once for
     // the whole bed, then let each tile take its turn inside the loop below.
     this.rim.beginFrame(camX, camY, camZ)
     const ground = this.ground
-    const phase = this._sweep
-    this._sweep = (this._sweep + 1) % GROUND_SWEEP
-    let ti = 0
+    const gver = ground ? ground.groundVersion : 0
+    if (this.rim.resting(gver)) {
+      this.tris = this.walkTris + this.fadeTris
+      return
+    }
+
+    const cardTier = this.cardTier
+    let tris = 0
+    let nearCount = 0
     for (const tile of this.tiles.values()) {
-      // Follow the terrain when it re-splits under a tile -- one tile in
-      // GROUND_SWEEP a frame, before anything else can move the tuft.
-      if (ground && ti++ % GROUND_SWEEP === phase) {
-        const gkey = ground.groundKeyAt((tile.tx + 0.5) * TILE, (tile.tz + 0.5) * TILE)
+      // Follow the terrain when it re-splits under a tile, on the tile's own
+      // rim phase, before anything else can move the tuft.
+      if (tile.gver !== gver && tile.rimPhase === this.rim.phase) {
+        const cx = (tile.tx + 0.5) * TILE, cz = (tile.tz + 0.5) * TILE
+        const gkey = ground.groundChangedSince(cx, cz, tile.gver) ? ground.groundKeyAt(cx, cz) : tile.gkey
+        tile.gver = gver
         if (gkey !== tile.gkey) {
           tile.gkey = gkey
           this._reground(tile)
@@ -1443,6 +1440,7 @@ export class Grass {
     // The cross-dissolve duplicates are drawn too, and they are counted after
     // the loop rather than inside it so the ones this frame's swaps just created
     // are in the number the panel shows for this frame.
+    this.walkTris = tris
     this.tris = tris + this.fadeTris
     this.nearTiles = nearCount
     this.settled = true
@@ -1549,6 +1547,7 @@ export class Grass {
     const tx = Math.floor(cx / TILE)
     const tz = Math.floor(cz / TILE)
     if (tx === this.camTileX && tz === this.camTileZ && lift2 === this.lift2) return
+    this.rim.wake()
     this.lift2 = lift2
     // More than one tile of travel between two crossings is not walking: it is a
     // teleport, a `place` after the ground moved, or a hitch long enough to be
@@ -1854,7 +1853,7 @@ export class Grass {
       // covers the point and a river index lookup that misses; the sand noise is
       // only asked once a band is found.
       if (this.layers.shoreAt(x, z, h) >= PLACEMENT.sandMax) { rej.sand++; continue }
-      if (this.layers.fields.occupiesAt(x, z, 0)) { rej.field++; continue }
+      if (this.layers.fields.occupiesAt(x, z, 0) || this.layers.clefts.bareAt(x, z)) { rej.field++; continue }
       // THE SHORE CUT, before the path pair: a shore-only candidate in a lush
       // cell stands only within SHORE.reach of water, and on plain ground that
       // is every one of them. Strict `<`, because `reach` is shoreDistAt's
@@ -2054,6 +2053,7 @@ export class Grass {
         // tile when that answer changes; the centre is enough because a chunk is
         // never smaller than a 4 m tile.
         gkey: this.ground ? this.ground.groundKeyAt((tx + 0.5) * TILE, (tz + 0.5) * TILE) : null,
+        gver: this.ground ? this.ground.groundVersion : 0,
       })
     }
   }

@@ -381,8 +381,9 @@ export class Pumpkins {
     const tile = this.tile
     if (this.terrain && this.terrain.groundVersion !== this.gver) this._reground()
     this.rim.beginFrame(x, y, z)
-    this.rim.sweepTile(tile, this.instX, this.instY, this.instZ, x, y, z)
-    for (let k = 0; k < tile.n; k++) {
+    const n = this.rim.resting(this.gver) ? 0 : tile.n
+    if (n > 0) this.rim.sweepTile(tile, this.instX, this.instY, this.instZ, x, y, z)
+    for (let k = 0; k < n; k++) {
       const i = tile.ids[k]
       const s = this.spots[i]
       const hidden = this.rim.isHidden(i)

@@ -1,13 +1,12 @@
 // The trails from the cave mouths (design/39-caves.md §2), the labyrinths' gates (DESIGN.md §41), the castles' ramps and the leafkin's hollows to the road web: the given paths (world-v4/plan.json `paths`), each set out square from its door and joined to the road or trail it ends at. Half a road wide. Three-free and a pure function of its inputs, like the roads.
 import { smoothstep } from '../../sim/mathx.js'
-import { MOUTH } from '../caves/sites.js'
 import { TOWN, clearingY } from './towns.js'
 import { ROAD, nearestOnLine } from './roads.js'
 
 export const TRAIL = {
   width: ROAD.width / 2,
   feather: 3,
-  // Metres out from the foot it runs straight, square to the arch, before it turns: past the notch's floor and the approach clefts.js keeps clear.
+  // Metres out from the foot it runs straight, square to its door, before it turns: past the approach clefts.js keeps clear.
   straight: 10,
   // Its own points start this far past the straight, and a trail shorter than both together runs straight from its foot to its end.
   turn: 4,
@@ -18,8 +17,8 @@ export const TRAIL = {
   ySigma: 6,
 }
 
-// A cave mouth's trail is pinned from half a metre short of the wall, so the dirt runs up to the arch, and straight out across the floor to the approach, level all the way.
-export const mouthFoot = (m, out) => ({ pins: [out(0.5 - MOUTH.wall), out(MOUTH.floorOut - MOUTH.wall)], level: MOUTH.floorOut - 0.5 })
+// A cave mouth's trail is pinned from half a metre in past the foot, so the dirt runs under the tunnel's sill, and straight out, level for its first 4 m.
+export const mouthFoot = (m, out) => ({ pins: [out(-0.5), out(3.5)], level: 4 })
 /** The foot of a trail that starts at its door. */
 export const doorFoot = (m, out) => ({ pins: [out(0)], level: 0 })
 

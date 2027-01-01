@@ -559,6 +559,8 @@ export class Rowboats {
 
     this.placed = 0
     this.tris = 0
+    // The tile loop's share of `tris`, kept for the frames the rim rests.
+    this.walkTris = 0
     this.rejected = { dry: 0, shore: 0, shallow: 0 }
     this.buildMs = performance.now() - t0
     this.placeMs = 0
@@ -583,8 +585,12 @@ export class Rowboats {
     this._reseat(camX, camZ)
     const now = getPropClock()
     this._sweepFades(now)
-    let tris = 0
     this.rim.beginFrame(camX, camY, camZ)
+    if (this.rim.resting()) {
+      this.tris = this.walkTris + this.fadeTris
+      return
+    }
+    let tris = 0
     for (const tile of this.tiles.values()) {
       this.rim.sweepTile(tile, this.instX, this.instY, this.instZ, camX, camY, camZ)
       for (let k = 0; k < tile.n; k++) {
@@ -603,6 +609,7 @@ export class Rowboats {
         tris += this.tierTris[tier]
       }
     }
+    this.walkTris = tris
     this.tris = tris + this.fadeTris
   }
 
@@ -612,6 +619,7 @@ export class Rowboats {
     const tx = Math.floor(cx / TILE)
     const tz = Math.floor(cz / TILE)
     if (tx === this.camTileX && tz === this.camTileZ) return
+    this.rim.wake()
     this.camTileX = tx
     this.camTileZ = tz
 

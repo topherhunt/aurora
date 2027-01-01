@@ -385,12 +385,13 @@ export class Carrots {
     return this.placed
   }
 
-  /** Follow the camera and sweep the rim. Every resident carrot every frame: a few hundred at most. */
+  /** Follow the camera and sweep the rim. Every resident carrot on every frame the rim is not resting: a few hundred at most. */
   update(camX, camY, camZ) {
     this._reseat(camX, camZ, eyeLift(this.field, camX, camY, camZ, this.evictR) ** 2)
     let tris = 0
     this.rim.beginFrame(camX, camY, camZ)
     const gver = this.ground ? this.ground.groundVersion : 0
+    if (this.rim.resting(gver)) return
     for (const tile of this.tiles.values()) {
       if (tile.gver !== gver) this._reground(tile, gver)
       this.rim.sweepTile(tile, this.instX, this.instY, this.instZ, camX, camY, camZ)
@@ -447,6 +448,7 @@ export class Carrots {
     const tx = Math.floor(cx / TILE)
     const tz = Math.floor(cz / TILE)
     if (tx === this.camTileX && tz === this.camTileZ && lift2 === this.lift2) return
+    this.rim.wake()
     this.lift2 = lift2
     this.camTileX = tx
     this.camTileZ = tz

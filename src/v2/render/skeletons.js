@@ -903,6 +903,11 @@ export class Skeletons {
     return into
   }
 
+  /** Whether `b`, of an earlier bodies(), would be in one now (ambience.js _listed). */
+  heard(b) {
+    return this.batch.visible && b.lod < LOD_RUNGS && b.state !== 'pile' && (this.list.includes(b) || (b.puppet !== null && this.peers.get(b.id) === b))
+  }
+
   /** Its rattles, giggles and whimpers since the last call, moved into `into`. */
   voices(into) {
     for (const v of this.said) into.push(v)

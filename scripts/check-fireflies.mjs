@@ -44,6 +44,8 @@ const grove = []
 for (let x = -40; x < 0; x += 5) for (let z = -40; z < 40; z += 5) grove.push({ x: x + 1.3, z: z + 2.1 })
 const trees = {
   grown: true,
+  dependents: [],
+  onMoved(moved) { this.dependents.push(moved) },
   anchorsInto(x0, z0, x1, z1, out) {
     if (!this.grown) return 0
     let n = 0
@@ -125,14 +127,18 @@ check(swarm.material.fragmentShader.includes('gl_FragColor = vec4( uGlow * ( lit
   grove.length = grove.findIndex((p) => p.x >= cx - 30)
 }
 {
-  // The trees land late: the tiles roll first, the trunks arrive, and the rescan admits the swarm.
+  // The trees land late: the tiles roll first, the trunks arrive and say so, and the swarm is admitted.
   trees.grown = false
   const late = make()
   late.update(-10, 11, 0, dt, MIDNIGHT)
   const pending = late.stats.pending
   check(alive(late).length === 0 && pending > 0, 'a wood whose trees have not landed holds its candidates', `${pending} pending`)
   trees.grown = true
-  for (let f = 0; f < 15 * late.tiles.size + 15; f++) late.update(-10, 11, 0, dt, MIDNIGHT)
+  const frames = () => { for (let f = 0; f < late.tiles.size + 1; f++) late.update(-10, 11, 0, dt, MIDNIGHT) }
+  frames()
+  check(late.stats.pending === pending, 'no tile is looked at again while no tree has said it landed', `${late.stats.pending} of ${pending} pending`)
+  for (const p of grove) for (const moved of trees.dependents) moved(p.x, p.z, 0.3)
+  for (let f = 0; f < late.tiles.size + 1; f++) late.update(-10, 11, 0, dt, MIDNIGHT)
   check(alive(late).length === alive(swarm).length, 'and admits them once the trunks are there', `${alive(late).length} of ${alive(swarm).length}`)
   late.dispose()
 }

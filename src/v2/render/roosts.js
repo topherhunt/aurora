@@ -595,9 +595,12 @@ export class Roosts {
   /** Follow the camera, sweep the eggs' rim and re-tier every roost: its stones and logs at a fortress tier inside FAR_AT, on the rocks' ladder, and its card past it. */
   update(camX, camY, camZ) {
     this._reseat(camX, camZ)
-    let tris = 0
     const gver = this.ground ? this.ground.groundVersion : 0
-    if (this.rim) this.rim.beginFrame(camX, camY, camZ)
+    if (this.rim) {
+      this.rim.beginFrame(camX, camY, camZ)
+      if (this.rim.resting(gver)) return
+    }
+    let tris = 0
     for (const tile of this.tiles.values()) {
       if (this.ground && tile.gver !== gver) this._reground(tile, gver)
       if (this.rim) this.rim.sweepTile(tile, this.instX, this.instY, this.instZ, camX, camY, camZ)

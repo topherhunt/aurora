@@ -1,26 +1,21 @@
-// The notch cut into a cliff foot at each cave mouth (design/39-caves.md §2). Three-free.
+// The ground let down inside each cave mouth's tunnel (design/39-caves.md §2). Three-free.
 //
-// In the mouth's frame (s metres in past the foot, t across): a level floor at the mouth's y from FLOOR_FROM to the wall, cut or filled, and behind it a straight wall raised to WALL_H, so the arch (render/cave-mouths.js) has a flat face to stand against. The floor runs half a cell (the terrain's finest, 0.5 m) past the wall line before the wall rises, so the drawn slope never climbs in front of the hole.
+// In the mouth's frame (s metres in past the foot, t across): where the hill would stand in the tunnel's opening, a floor just under the mesh's, past its lid (render/cave-mouths.js). It only ever lowers the ground, and its sides and back rise inside the lip's rock and behind the lid, so no cut shows.
 //
 // Generated at boot like the towns' roads and carried in every document the workers see; a save never writes them (doc.js serialize).
 
-import { MOUTH } from '../caves/sites.js'
-
-const FLOOR_FROM = MOUTH.wall - MOUTH.floorOut
-const FLOOR_FEATHER = 1.5
-const WALL_FROM = MOUTH.wall + 0.5
-const WALL_RISE = 0.5
-const WALL_W = MOUTH.floorW + 1.5
-const WALL_H = 5
-// The raised wall fades into the cliff behind it, which siting has standing 4.5 m up 5 m in.
-const WALL_TO = MOUTH.wall + 5
-const REACH = Math.hypot(Math.max(WALL_TO, FLOOR_FEATHER - FLOOR_FROM), WALL_W + FLOOR_FEATHER)
-// The floor sits this far under the mouth's y, so the arch's footing beds into it.
-const SINK = 0.05
-// Trees and rocks keep off the floor and this far out in front of it, so the arch shows from a way off.
-const APPROACH = 6
-// The grid lists a cleft wherever its carve or its keep-off reaches.
-const GRID_REACH = Math.max(REACH, Math.hypot(APPROACH - FLOOR_FROM, WALL_W + FLOOR_FEATHER))
+// How far under the mouth's y the floor lies, and where along s it begins, is level, ends, and has met the hill again.
+const SINK = 0.1
+const FROM = 0.3, LEVEL = 0.9, TO = 3, END = 3.8
+// Its half-width, and the metres its sides take to rise.
+const HALF = 1.6, FEATHER = 1.1
+const REACH = Math.hypot(END, HALF + FEATHER)
+// Trees and rocks keep out of this box round the tunnel and the ground before it, so the mouth shows from a way off.
+const KEEP = { from: -9.5, to: 4.5, half: 4.5 }
+// Nothing grows in this box, which the tunnel's opening looks into.
+const BARE = { from: 0, to: 4.5, half: 2.4 }
+// The grid lists a cleft wherever its cut or its keep-off reaches.
+const GRID_REACH = Math.max(REACH, Math.hypot(KEEP.from, KEEP.half))
 const GRID_M = 64
 const cellKey = (i, j) => (i + 4096) * 8192 + j + 4096
 
@@ -58,21 +53,24 @@ export class CleftSet {
       const dx = x - c.x, dz = z - c.z
       if (dx > REACH || dx < -REACH || dz > REACH || dz < -REACH) continue
       const s = -(dx * c.nx + dz * c.nz)
-      const t = Math.abs(dx * c.nz - dz * c.nx)
-      if (s < WALL_FROM) {
-        const w = ramp(FLOOR_FROM - FLOOR_FEATHER, FLOOR_FROM, s) * (1 - ramp(MOUTH.floorW, MOUTH.floorW + FLOOR_FEATHER, t))
-        h += (c.y - SINK - h) * w
-      } else {
-        const w = ramp(WALL_FROM, WALL_FROM + WALL_RISE, s) * (1 - ramp(WALL_TO - 2, WALL_TO, s)) * (1 - ramp(WALL_W, WALL_W + FLOOR_FEATHER, t))
-        const top = c.y + WALL_H * w
-        if (top > h) h = top
-      }
+      const w = ramp(FROM, LEVEL, s) * (1 - ramp(TO, END, s)) * (1 - ramp(HALF, HALF + FEATHER, Math.abs(dx * c.nz - dz * c.nx)))
+      const over = h - (c.y - SINK)
+      if (over > 0) h -= over * w
     }
     return h
   }
 
-  /** Whether something of radius `pad` at (x, z) would stand on a notch's floor or its approach. */
+  /** Whether something of radius `pad` at (x, z) would stand in a tunnel or before its mouth. */
   occupiesAt(x, z, pad) {
+    return this._within(KEEP, x, z, pad)
+  }
+
+  /** Whether (x, z) is ground a tunnel's opening looks into, where nothing grows. */
+  bareAt(x, z) {
+    return this._within(BARE, x, z, 0)
+  }
+
+  _within(box, x, z, pad) {
     for (let j = Math.floor((z - pad) / GRID_M); j <= Math.floor((z + pad) / GRID_M); j++) {
       for (let i = Math.floor((x - pad) / GRID_M); i <= Math.floor((x + pad) / GRID_M); i++) {
         const near = this.grid.get(cellKey(i, j))
@@ -80,7 +78,7 @@ export class CleftSet {
         for (const c of near) {
           const dx = x - c.x, dz = z - c.z
           const s = -(dx * c.nx + dz * c.nz)
-          if (s > FLOOR_FROM - APPROACH - pad && s < WALL_FROM + pad && Math.abs(dx * c.nz - dz * c.nx) < MOUTH.floorW + FLOOR_FEATHER + pad) return true
+          if (s > box.from - pad && s < box.to + pad && Math.abs(dx * c.nz - dz * c.nx) < box.half + pad) return true
         }
       }
     }

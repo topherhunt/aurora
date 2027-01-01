@@ -4479,7 +4479,7 @@ class RockBed {
 
 // The beds looseCountIn counts, and its saturation; the scratch is written and never read.
 const LOOSE_BEDS = new Set(['boulders', 'scree', 'giants'])
-// The placed stones a world holds at most: two Entrances' SCREEN_POOL (the world's mouths and CaveMouths'), a village's decor boulders and the near roost's fortress (roosts.js STONE_POOL). Rocks.stones throws past it.
+// The placed stones a world holds at most: the Entrances' SCREEN_POOL, a village's decor boulders and the near roost's fortress (roosts.js STONE_POOL). Rocks.stones throws past it.
 export const FIXED_STONES = 512
 const LOOSE_COUNT_CAP = 256
 const looseScratch = new Float32Array(LOOSE_COUNT_CAP * 4)
@@ -4636,11 +4636,11 @@ export class Rocks {
   /**
    * `moved(x, z, reach)` is called for every rock blockTopAt answers for, whenever it comes, goes or changes height with the
    * drawn ground: its origin and the disc its stone stays inside. It runs inside this layer's own update, so a dependent
-   * marks what stands there and asks blockTopAt on its own turn.
+   * marks what stands there and asks blockTopAt on its own turn. `hollow`: only the boulders hollowsInto answers for.
    */
-  onMoved(moved) {
+  onMoved(moved, { hollow = false } = {}) {
     if (typeof moved !== 'function') throw new Error('Rocks.onMoved needs a function of (x, z, reach)')
-    for (const bed of this.beds) if (bed.blocks) bed.dependents.push(moved)
+    for (const bed of this.beds) if (bed.blocks && (!hollow || bed.cfg.hollow)) bed.dependents.push(moved)
   }
 
   /** Goes up whenever rocks have moved with the drawn ground, which each tile of them does on its own bucket's turn: what stands on a rock asks blockTopAt again when it has. */

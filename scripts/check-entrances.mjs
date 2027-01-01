@@ -15,7 +15,7 @@ import * as THREE from 'three'
 import { Rocks } from '../src/v2/render/rocks.js'
 import { OPEN, STONE, LeafkinGround } from '../src/v2/render/leafkin-ground.js'
 import {
-  CARD_OUT_M, ENTRANCE_REACH_M, Entrances, HOLE, SCREEN, SCREEN_POOL, MOUTH, MOUTH_HEIGHT_M, MOUTH_SINK_M, MOUTH_STEP_M, PORTAL, PROBE, RADIUS_M, RUNGS, holeBox, mouthBankFrom, wallReach,
+  CARD_OUT_M, ENTRANCE_REACH_M, Entrances, HOLE, SCREEN, SCREEN_POOL, MOUTH, MOUTH_HEIGHT_M, MOUTH_SINK_M, MOUTH_STEP_M, PORTAL, PROBE, RADIUS_M, RESEAT_M, RUNGS, holeBox, mouthBankFrom, wallReach,
 } from '../src/v2/render/entrances.js'
 import { Trees } from '../src/v2/render/trees.js'
 import { Ferns } from '../src/v2/render/ferns.js'
@@ -42,7 +42,7 @@ const field = {
   layers: { lakes: { levelAt: () => null }, paths: { riverLevelAt: () => null, nearest: () => null }, labyrinthSites: [], castles: { occupiesAt: () => false } },
 }
 const water = { levelAt: () => null, isSubmerged: () => false, shoreDistAt: (x, z, reach) => reach }
-const layers = { flattenAt: () => 0, dirtAt: () => 0, shoreAt: () => 0, snow: { base: 780, band: 90 }, fields: { occupiesAt: () => false } }
+const layers = { flattenAt: () => 0, dirtAt: () => 0, shoreAt: () => 0, snow: { base: 780, band: 90 }, fields: { occupiesAt: () => false }, clefts: { bareAt: () => false, occupiesAt: () => false } }
 const texArray = buildTextureArray()
 const HOLLOWS = Array.from({ length: 100 }, (_, i) => ({ x: ((i % 10) - 5) * 300 + 150, z: (Math.floor(i / 10) - 5) * 300 + 150 }))
 
@@ -458,6 +458,22 @@ console.log('\nthe ladder')
   }
   check(stoneTiers.join(' ') === '0 1 2', `a ${stone.size.toFixed(1)} m stone steps down the rocks' two meshes to the card at ROCK_LOD_AT, standing past the arch's cull`, `tiers ${stoneTiers.join(' ')} at ${ROCK_LOD_AT.join('/')} m per metre`)
   check(RADIUS_M >= 200, 'a site is resident past the leafkin\'s roam', `${RADIUS_M} m`)
+}
+
+// --- at rest -----------------------------------------------------------------
+{
+  // The rocks are asked for their hollows only when one has come, gone or moved, or she has walked RESEAT_M.
+  const { rocks, e } = boot(-900, -900, { radius: 450 })
+  let asked = 0
+  const ask = rocks.hollowsInto
+  rocks.hollowsInto = function (...a) { asked++; return ask.apply(this, a) }
+  const frames = (x, n) => { asked = 0; for (let i = 0; i < n; i++) e.update(x + 0.05 * Math.sin(i), GROUND + 1.6, -900); return asked }
+  frames(-900, 1)
+  check(frames(-900, 90) === 0, 'standing still, no hollow is looked up', `${asked} in 90 frames`)
+  const there = -900 + RESEAT_M + 0.1
+  check(frames(there, 90) === 1, `a walk of ${RESEAT_M} m looks once`, `${asked}`)
+  for (const bed of rocks.beds) for (const moved of bed.dependents) moved(there, -900, 1)
+  check(frames(there, 90) === 1, 'and so does a hollow that came, went or moved', `${asked}`)
 }
 
 console.log(failures ? `\n${failures} FAILED` : '\nall entrances checks passed')

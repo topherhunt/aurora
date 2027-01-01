@@ -3,7 +3,7 @@
 //   node scripts/check-build-budget.mjs
 
 import { BuildScheduler } from '../src/v2/build-budget.js'
-import { TileQueue, walkTiles } from '../src/v2/render/critters.js'
+import { TileQueue, WALK_M, walkTiles } from '../src/v2/render/critters.js'
 
 let failures = 0
 const check = (ok, label, detail = '') => {
@@ -48,6 +48,18 @@ const layer = () => {
   check(host.tiles.size === 0 && queued > 0, 'with a queue, the walk enters nothing and queues every tile in range', `${queued} queued`)
   walk(0)
   check(host.later.queue.length === queued, 'a second walk queues nothing twice', `${host.later.queue.length}`)
+  let reads = 0
+  const has = host.tiles.has
+  host.tiles.has = function (k) { reads++; return has.call(this, k) }
+  for (let i = 0; i < 90; i++) walk(0.1 * Math.sin(i))
+  check(reads === 0, 'standing still, her head swaying, no tile is looked up', `${reads} in 90 frames`)
+  walk(WALK_M + 0.01)
+  check(reads > 0, 'and a step walks them again')
+  reads = 0
+  host.later.clear()
+  walk(WALK_M + 0.01)
+  check(reads > 0 && host.later.queue.length === queued, 'as does a clear, which queues them all again')
+  delete host.tiles.has
   s.run(0, 0, () => 60)
   check(host.entered.length === 0, '60 m over the ground, no tile within 40 m of her eyes is entered', `${host.entered.length} entered`)
   s.run(0, 0)

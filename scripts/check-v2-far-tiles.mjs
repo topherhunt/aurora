@@ -9,6 +9,7 @@ import { RELIEF_KNOBS } from '../src/v2/height/relief.js'
 import { buildChunkV2, restippleTin } from '../src/v2/terrain/chunk-mesh-v2.js'
 import { FAR_DEPTH, FAR_MIN_SIZE, FAR_N, FAR_WIDE, FINE_HALF, bakeTile, farNodes, farTilesKey, latticeOf, packFarTiles, packPoints, replayTile, unpackFarTiles, unpackPoints } from '../src/v2/terrain/tin.js'
 import { TerrainV2 } from '../src/v2/terrain/terrain-v2.js'
+import { EYE_HALF_ANGLE, inCone } from '../src/v2/terrain/quadtree-v2.js'
 import { HALF } from '../src/v4/grid.js'
 import { ISLAND_RELIEF } from '../src/v4/world.js'
 import { openShipped } from './lib/island.mjs'
@@ -177,6 +178,28 @@ export async function run() {
     check(t.farStatus === 'stale', 'and farStatus says so', t.farStatus)
     t._farMoved(null)
     check(stale().length === nodes.length, 'a whole-world change turns every tile to grid')
+  }
+
+  console.log('\nthe visible set')
+  {
+    // A camera walked and turned about a field of chunks, through update()'s own gate: whatever her eye's cone touches must be flagged visible on every frame, and a still head must cost nothing.
+    const t = Object.create(TerrainV2.prototype)
+    const shown = new Map(), cache = new Map()
+    for (let i = -20; i < 20; i++) for (let j = -20; j < 20; j++) {
+      const n = { x: i * 64, z: j * 64, size: 64, depth: 9 }, key = `${i},${j}`
+      cache.set(key, { node: n, slot: { instanceId: key }, visible: false, tris: 1 })
+    }
+    Object.assign(t, { cache, _render: new Set(cache.keys()), info: new Map(), cullDeg: (70 * Math.PI) / 180, _sight: null, stats: {}, batch: { setVisibleAt: (id, v) => shown.set(id, v) } })
+    let passes = 0, holes = 0
+    const frame = (cam) => { t._cam = cam; if (!t._sameSight(cam)) { passes++; t._syncVisibility() } for (const [key, e] of cache) if (!e.visible && inCone(cam, e.node.x, e.node.z, 64, EYE_HALF_ANGLE)) holes++ }
+    for (let i = 0; i < 720; i++) frame({ x: i * 0.04, y: 20, z: i * 0.01, yaw: 3 * Math.sin(i / 120) })
+    check(holes === 0 && passes < 720, 'walking and turning, no chunk her eyes could see is ever hidden', `${holes} over 720 frames, ${passes} passes`)
+    passes = 0
+    for (let i = 0; i < 90; i++) frame({ x: 0.05 * Math.sin(i), y: 20, z: 0, yaw: 3.14 + 0.005 * Math.sin(i) })
+    check(passes === 1, 'a still head, swaying, is worked out once', `${passes} in 90 frames`)
+    t._sight = null
+    frame({ x: 0, y: 20, z: 0, yaw: 3.14 })
+    check(passes === 2, 'and again when a chunk or the selection changes')
   }
 
   console.log('\na load that fails')

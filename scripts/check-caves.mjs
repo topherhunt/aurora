@@ -17,12 +17,15 @@ import { Surface } from '../src/v2/caves/surface.js'
 import { Chalk, ChalkPen, encode, decode, valid, onRock, rayRock, ribbons, QUANT_M, STEP_M, STROKE_MAX, BATCH } from '../src/v2/caves/chalk.js'
 import { groupSystems, caveEntries, CELLAR_LINK_M, MOUTH } from '../src/v2/caves/sites.js'
 import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 import * as THREE from 'three'
 import { LOCOMOTION, Player } from '../src/player.js'
 import { SEED } from '../src/v2/config.js'
 import { ROAD } from '../src/v2/layers/roads.js'
-import { mouthBankFrom } from '../src/v2/render/entrances.js'
-import { readShippedLadder } from './lib/gen-prop-node.mjs'
+import { CaveMouths, lidGeometry } from '../src/v2/render/cave-mouths.js'
+import { LitterCards } from '../src/v2/render/litter-cards.js'
+import { readAccessor } from '../tools/creatures/apply-rig-edit.mjs'
+import { readGlbChunks } from '../tools/tripo-pack.mjs'
 import { planShipped } from './lib/island.mjs'
 import { Fish } from '../src/v2/render/fish.js'
 import { shapes } from './lib/mushroom-shapes.mjs'
@@ -744,27 +747,59 @@ for (const sys of SYSTEMS) {
 }
 
 {
-  // design/39-caves.md §2 on the shipped world, as the game lays it: every mouth's notch levels the floor under its arch and stands a wall behind it, a trail runs from it to the roads, and no system outgrows chalk.
-  const { layers, field, plan: places, world: { roadPlan, mouths, trailPlan, townPlan } } = await planShipped()
-  const bank = mouthBankFrom(readShippedLadder('cave-mouth'))
-  const half = (bank.width * MOUTH.scale) / 2, depth = bank.depth * MOUTH.scale
-  check(half + 0.5 <= MOUTH.floorW && depth + 1 <= MOUTH.floorOut, 'the arch stands inside its notch with room to walk round it', `arch ${(half * 2).toFixed(1)} m across and ${depth.toFixed(1)} m out, floor ${MOUTH.floorW * 2} by ${MOUTH.floorOut} m`)
-  let rough = 0, low = 0, worstFloor = 0, worstWall = Infinity, grown = 0, fenced = 0
-  for (const m of mouths) {
-    const at = (s, t) => field.heightAt(m.x - m.nx * s + m.nz * t, m.z - m.nz * s - m.nx * t) - m.y
-    const keeps = (s, t, pad) => layers.clefts.occupiesAt(m.x - m.nx * s + m.nz * t, m.z - m.nz * s - m.nx * t, pad)
-    for (let s = MOUTH.wall - 10.5; s <= MOUTH.wall; s += 0.5) for (const t of [-half, 0, half]) if (!keeps(s, t, 0.3)) grown++
-    if (keeps(-30, 0, 0.3) && !mouths.some((o) => o !== m && Math.hypot(o.x - m.x - m.nx * 30, o.z - m.z - m.nz * 30) < 30)) fenced++
-    let off = 0, top = Infinity
-    for (let s = MOUTH.wall - depth - 0.5; s <= MOUTH.wall + 0.4; s += 0.25) for (let t = -half - 0.3; t <= half + 0.3; t += 0.25) off = Math.max(off, Math.abs(at(s, t) + 0.05))
-    for (let s = MOUTH.wall + 1.2; s <= MOUTH.wall + 3; s += 0.25) for (let t = -half - 0.5; t <= half + 0.5; t += 0.25) top = Math.min(top, at(s, t))
-    if (off > 0.02) rough++
-    if (top < 4) low++
-    worstFloor = Math.max(worstFloor, off)
-    worstWall = Math.min(worstWall, top)
+  // design/39-caves.md §2 on the shipped world, as the game lays it: at every mouth the tunnel (render/cave-mouths.js) is let into the hill with its back edge buried and its opening clear, on a floor she can walk in on, and no more of the hill is moved than that; a trail runs from it to the roads, and no system outgrows chalk.
+  const { layers, field, plan: places, world: { roadPlan, mouths, trailPlan, townPlan, labyrinthPlan, castlePlan, leafkinPlan } } = await planShipped()
+  const { json, bin } = readGlbChunks(fileURLToPath(new URL('../public/gen-props/tunnel-mouth.glb', import.meta.url)))
+  const prim = json.meshes[0].primitives[0], P = readAccessor(json, bin, prim.attributes.POSITION), I = readAccessor(json, bin, prim.indices)
+  const lid = json.scenes[0].extras.lid
+  // The mesh's open edge, which is the skirt's: a side only one face has.
+  const corner = (i) => `${P[i * 3].toFixed(4)},${P[i * 3 + 1].toFixed(4)},${P[i * 3 + 2].toFixed(4)}`
+  const sides = new Map()
+  for (let f = 0; f < I.length; f += 3) for (let k = 0; k < 3; k++) {
+    const a = I[f + k], q = [corner(a), corner(I[f + ((k + 1) % 3)])].sort().join('|')
+    sides.set(q, { n: (sides.get(q)?.n ?? 0) + 1, a })
   }
-  check(mouths.length === places.caves.length && rough === 0 && low === 0, "every mouth's notch is level under its arch with a wall behind it", `${mouths.length} mouths, floor within ${worstFloor.toFixed(3)} m, wall at least ${worstWall.toFixed(1)} m`)
-  check(grown === 0 && fenced === 0, 'trees and rocks keep off every notch and the approach to its arch, and no further', `${grown} spots refused nothing, ${fenced} mouths kept clear 30 m out`)
+  const skirt = [...sides.values()].filter((e) => e.n === 1).map((e) => e.a).filter((i) => P[i * 3 + 1] > 0 && P[i * 3 + 2] > -9)
+  // Points across the lid, short of the rock it is let into.
+  const mid = [0, 1, 2].map((k) => lid.reduce((a, p) => a + p[k], 0) / lid.length)
+  const open = lid.flatMap((p) => [0.2, 0.4, 0.6, 0.8, 0.9].map((f) => mid.map((c, k) => c + (p[k] - c) * f))).filter((p) => p[1] > 0.1)
+  const natural = layers.clefts, none = new natural.constructor([])
+  const scene = new THREE.Scene(), cards = new LitterCards(64)
+  const tunnels = new CaveMouths(mouths, scene, { tunnel: { geometry: new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(P, 3)), map: null, lid: lidGeometry(lid) }, stone: new THREE.Texture(), cards })
+  let buried = Infinity, clear = Infinity, rough = 0, raised = 0, moved = 0, grown = 0, fenced = 0, missed = 0
+  for (const m of mouths) {
+    const where = (s, t) => [m.x - m.nx * s + m.nz * t, m.z - m.nz * s - m.nx * t]
+    const at = (s, t) => field.heightAt(...where(s, t)) - m.y
+    for (const i of skirt) buried = Math.min(buried, at(MOUTH.seat - P[i * 3 + 2], P[i * 3]) - P[i * 3 + 1] - MOUTH.lift)
+    for (const [x, y, z] of open) clear = Math.min(clear, y + MOUTH.lift - at(MOUTH.seat - z, x))
+    for (let s = -1; s <= MOUTH.portal + 1.4; s += 0.25) for (let t = -1; t <= 1; t += 0.5) rough = Math.max(rough, Math.abs(at(s, t)))
+    for (let s = -8; s <= 8; s += 0.25) for (let t = -6; t <= 6; t += 0.5) {
+      const cut = at(s, t)
+      layers.clefts = none
+      const was = at(s, t)
+      layers.clefts = natural
+      raised = Math.max(raised, cut - was)
+      // Ground moved where neither the lip's rock nor the lid hides it.
+      if (s < 0.3 || s > 3.8 || Math.abs(t) > 2.7) moved = Math.max(moved, Math.abs(cut - was))
+    }
+    for (let s = -9.5; s <= 4.5; s += 0.5) for (const t of [-2.5, 0, 2.5]) if (!layers.clefts.occupiesAt(...where(s, t), 0.3)) grown++
+    const [fx, fz] = where(-30, 0)
+    if (layers.clefts.occupiesAt(fx, fz, 0.3) && !mouths.some((o) => o !== m && Math.hypot(o.x - fx, o.z - fz) < 30)) fenced++
+    // Walking in, she goes under at the middle of the lip and not before; a lob in at the opening lands her past it (main.js teleportDoors, its `land` 0.3).
+    const feet = (s, t) => { const [x, z] = where(s, t); return tunnels.entered(x, field.heightAt(x, z), z) }
+    const door = tunnels.door(m), lands = tunnels.entered(door.x + m.nx * 0.3, m.y, door.z + m.nz * 0.3)
+    const out = tunnels.apron(m)
+    if (feet(MOUTH.portal - 0.1, 0) !== null || [-1.2, 0, 1.2].some((t) => feet(MOUTH.portal + 0.1, t) !== m) || lands !== m || !(door.w >= 2 && door.h >= 2 && door.depth > 0.5) || tunnels.entered(out.x, out.y, out.z) !== null || Math.abs(field.heightAt(out.x, out.z) - out.y) > 0.1) missed++
+  }
+  check(mouths.length === places.caves.length && skirt.length > 5 && buried > 0.3, "every tunnel's back edge is buried in its hill", `${mouths.length} mouths, at least ${buried.toFixed(2)} m under`)
+  check(open.length > 50 && clear > 0, 'no ground stands in front of any lid in its opening', `clear by ${clear.toFixed(2)} m at the least`)
+  check(rough < 0.25, 'she can walk in over level ground to past the portal', `within ${rough.toFixed(2)} m of the foot`)
+  check(raised < 1e-9 && moved < 1e-9, 'the hill is only ever cut, and only inside the lip and behind the lid')
+  check(missed === 0, 'she goes under at the middle of the mouth, on foot and by a lob at the opening, and comes out on the ground before it', `${missed} mouths wrong`)
+  check(grown === 0 && fenced === 0, 'trees and rocks keep out of every tunnel and off the approach to it, and no further', `${grown} spots refused nothing, ${fenced} mouths kept clear 30 m out`)
+  const drawn = (x, y, z) => { tunnels.update(x, y, z); return [tunnels.rocks.visible && tunnels.rocks.count, tunnels.lids.visible && tunnels.lids.count, tunnels.cards.vis[0]] }
+  const m0 = mouths[0], near = drawn(m0.x, m0.y, m0.z), far = drawn(m0.x, m0.y + 100, m0.z), gone = drawn(m0.x, m0.y + 1000, m0.z)
+  check(near[0] >= 1 && near[1] === near[0] && near[2] === 0 && far[0] === false && far[1] === false && far[2] === 1 && gone.every((v) => !v), 'a mouth is the tunnel and its lid up close, a pooled card further off and nothing past that', JSON.stringify({ near, far, gone }))
   // Trails: one per mouth, from its floor to a road or another trail, half a road wide, and no signpost by where it joins.
   const distTo = (pts, x, z) => {
     let best = Infinity
@@ -776,12 +811,12 @@ for (const sys of SYSTEMS) {
     }
     return best
   }
-  const byId = new Map(trailPlan.records.map((r) => [r.id, r]))
+  const byId = new Map([trailPlan, labyrinthPlan, castlePlan, leafkinPlan].flatMap((p) => p.records).map((r) => [r.id, r]))
   let loose = 0, signed = 0, wrong = 0, steep = 0
   for (const t of trailPlan.trails) {
     const m = mouths[t.mouth], pts = byId.get(t.record).pts
     const [x0, y0, z0] = pts[0]
-    if (Math.hypot(x0 - m.x + m.nx * (MOUTH.wall - 0.5), z0 - m.z + m.nz * (MOUTH.wall - 0.5)) > 1e-6 || y0 !== m.y || pts.some((p) => p[3] !== ROAD.width / 2)) wrong++
+    if (Math.hypot(x0 - m.x + m.nx * 0.5, z0 - m.z + m.nz * 0.5) > 1e-6 || y0 !== m.y || pts.some((p) => p[3] !== ROAD.width / 2)) wrong++
     const [x1, , z1] = pts.at(-1)
     const lines = t.onto === 'road' ? roadPlan.ways.map((w) => w.pts) : t.onto === 'town' ? townPlan.towns.flatMap((q) => q.roads) : [byId.get(t.onto).pts]
     if (Math.min(...lines.map((l) => distTo(l, x1, z1))) > 0.01) loose++

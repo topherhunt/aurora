@@ -329,6 +329,7 @@ export class Leafkin {
         ...easeFields(),
       }
       c.rand = () => roll(c)
+      c.pose.of = c
       this.slots.push(c)
     }
     this.free = this.slots.slice()
@@ -431,6 +432,11 @@ export class Leafkin {
     if (!this.batch.visible) return into
     for (const c of this.byKey.values()) if (c.lod < LOD_RUNGS && c.state !== 'inside') into.push(c.pose)
     return into
+  }
+
+  /** Whether `pose`, of an earlier bodies(), would be in one now (ambience.js _listed). */
+  heard(pose) {
+    return this.batch.visible && this.byKey.get(pose.of.key) === pose.of && pose.of.lod < LOD_RUNGS && pose.of.state !== 'inside'
   }
 
   /** The one-shots since the last call, each `{ sound, x, y, z }`, drained. */

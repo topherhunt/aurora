@@ -1349,6 +1349,19 @@ for (const rule of ['voice', 'villagerVoice']) {
   check(roars.every((p) => p.distance === p.at.x && p.echo === R.echo), 'every roar carries its distance for the far treatment and its echo send')
   check(engine.plays.filter((p) => p.name === 'growl' && p.at.z === G.reach + 5).length === 0 && !amb.wings.has(farNest) && !amb.wings.has(goneFly), `a nest past ${G.reach} m and a flight past ${R.reach} m are neither heard nor kept`)
   check(engine.plays.filter((p) => p.name === 'growl').every((p) => p.at.z === 5 && p.distance === Math.hypot(5, 0) && within(p.rate, G.rate[0], G.rate[1]) && within(p.gain, G.level * (G.near / 5) * G.gain[0], G.level * (G.near / 5) * G.gain[1])), 'a dragon on its nest 5 m off growls at its level, at its distance, at a rate rolled in the growl band')
+  {
+    // The same flock from a layer with heard(), listed once a second; one of them leaves at the end.
+    const flock = { lists: 0, gone: null, bodies(into) { this.lists++; return dragons.bodies(into) }, heard(c) { return c !== this.gone } }
+    const e = fakeEngine()
+    const a = new Ambience({ engine: e, sense, rand: mulberry32(27), dragons: flock })
+    run(a, 600, {})
+    check(JSON.stringify(e.plays) === JSON.stringify(engine.plays), 'a flock listed once a second sounds exactly as one listed every frame', `${e.plays.length} sounds`)
+    check(within(flock.lists, 600 / LIST_S - 20, 600 / LIST_S + 1), `and is listed every ${LIST_S} s`, `${flock.lists} in 600 s`)
+    flock.gone = nearFly
+    const since = e.plays.length
+    run(a, 0.5, {})
+    check(!a.wings.has(nearFly) && e.plays.slice(since).every((p) => p.at.x !== 10), 'and one that is gone is silent at once')
+  }
   walker.speed = 0
   const stood = engine.plays.length
   run(amb, 10, {})

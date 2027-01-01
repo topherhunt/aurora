@@ -3,7 +3,7 @@
 //   node tools/props/tunnel-mouth.mjs
 //
 // Metres. +Z comes out of the hillside, Y is up, the floor is y = 0 and the hill's face z = 0. One open sheet runs from the lip's buried skirt over its crest and down the tunnel to a closed end, seen from the front and from inside only.
-// It is sculpted dense, broken into tilted slabs, then decimated, so the triangles land on the slabs' edges.
+// It is sculpted dense, broken into tilted slabs, then decimated, and shaded smooth. The GLB's extras carry `lid`, the outline of the hole's depth-only lid (render/cave-mouths.js). check-caves holds it against the ground at every mouth.
 import { writeFileSync } from 'node:fs'
 import * as THREE from 'three'
 import { decimateLadder } from '../../src/mesh/decimate.js'
@@ -20,24 +20,22 @@ const TRIANGLES = 1000
 const DEPTH = 10
 // The lip leans back this much per metre up, 20 degrees, to lie on a slope: its floor stands further out than its crown.
 const LEAN = Math.tan((20 * Math.PI) / 180)
-// The lowest ground behind any mouth's notch (src/v2/layers/clefts.js), its wall's foot at z = 0: the 5 m wall, a dip behind it, then the cliff.
-const groundAt = (z) => (z > -2.2 ? 5 : Math.max(4.2, 4.2 + 1.2 * (-3.5 - z)))
 // Every open edge above the floor lies at least this far behind the leaning face.
 const SKIRT_Z = -3.2
 const AROUND = 128
 // The decimator's importance for the lip and the first of the tunnel over the dark behind.
 const LIP_HOLD = 0.3
-// Faces meeting at more than this keep a hard edge; the sill's only past the second, so it shades round.
-const CREASE = Math.cos((34 * Math.PI) / 180), SILL_CREASE = Math.cos((65 * Math.PI) / 180)
 // Linear albedo, the terrain's C_ROCK_WARM and C_ROCK_COOL (chunk-mesh-v2.js), so the lip belongs to the cliff it stands in.
 const WARM = [0.098, 0.086, 0.068], COOL = [0.07, 0.074, 0.082], DUST = [0.09, 0.074, 0.054]
 
 // The sheet's profile: [z, metres outside the tunnel's wall], from the skirt over the crest to the tunnel's throat.
-const LIP = [[-3.5, 0.7], [-1.4, 0.75], [-0.4, 1.2], [0.2, 1.05], [0.6, 0.7], [0.6, 0.32], [0.25, 0.08], [-0.4, 0]]
+const LIP = [[-3.5, 0.95], [-1.4, 1.05], [-0.4, 1.2], [0.2, 1.05], [0.6, 0.7], [0.6, 0.32], [0.25, 0.08], [-0.4, 0]]
 // The same underfoot: a tongue of rock standing out past the walls, its nose rounding over and down into the ground.
 const SILL = [[-3.5, 1.3], [0.4, 1.55], [1.8, 1.5], [2.45, 1.15], [2.4, 0.7], [1.95, 0.34], [1.2, 0.1], [-0.4, 0]]
 // The share of the sheet's length the profile takes, and where along it the crest is.
 const LIP_SHARE = 0.48, CREST = 0.26
+// The lid's outline: where along the sheet it runs (just inside the lip's front), its points, and how far into the rock it is let, so no gap shows round it.
+const LID_S = LIP_SHARE * 0.75, LID_POINTS = 24, LID_IN = 0.12
 
 const noise = new Noise3(7121)
 
@@ -132,28 +130,24 @@ function daylight(y, z) {
   return (1 - clamp01(-z / DEPTH)) ** 1.6 * lerp(1, lerp(0.5, 1, smoothstep(2.8, 0, y)), inside)
 }
 
-/** `tier` with a vertex per smooth group and box-projection plane: faces meeting at more than the crease keep their edge. The colour is over the tile's mean, so the two multiply to the sculpt's albedo. */
-function facet(tier, col, rows) {
+/** `tier` shaded smooth, with a vertex per box-projection plane a corner's faces use, all sharing its one normal. The colour is over the tile's mean, so the two multiply to the sculpt's albedo. */
+function dress(tier, col, rows) {
   const P = tier.positions, I = tier.indices, faces = I.length / 3
   const v = (i) => new THREE.Vector3(P[i * 3], P[i * 3 + 1], P[i * 3 + 2])
   const key = (i) => `${P[i * 3].toFixed(5)},${P[i * 3 + 1].toFixed(5)},${P[i * 3 + 2].toFixed(5)}`
-  const area = [], at = new Map()
+  const area = [], normals = new Map()
   for (let f = 0; f < faces; f++) {
     const a = v(I[f * 3])
     area.push(v(I[f * 3 + 1]).sub(a).cross(v(I[f * 3 + 2]).sub(a)))
-    for (let k = 0; k < 3; k++) { const q = key(I[f * 3 + k]); if (!at.has(q)) at.set(q, []); at.get(q).push(f) }
+    for (let k = 0; k < 3; k++) { const q = key(I[f * 3 + k]); if (!normals.has(q)) normals.set(q, new THREE.Vector3()); normals.get(q).add(area[f]) }
   }
-  const unit = area.map((n) => n.clone().normalize())
+  for (const n of normals.values()) n.normalize()
   const pos = [], nrm = [], color = [], uv = [], idx = [], made = new Map()
   // The picture's axes on a face turned mostly to X, to Y, to Z, as the cliffs lay it.
   const PLANES = [[2, 1], [0, 2], [0, 1]]
   for (let f = 0; f < faces; f++) for (let k = 0; k < 3; k++) {
-    const [ex, ey, ez] = unit[f].toArray().map(Math.abs), plane = ex >= ey && ex >= ez ? 0 : ey >= ez ? 1 : 2
-    const i = I[f * 3 + k], q = key(i), n = new THREE.Vector3()
-    const crease = P[i * 3 + 1] < 0.15 && P[i * 3 + 2] > 0 ? SILL_CREASE : CREASE
-    for (const g of at.get(q)) if (unit[g].dot(unit[f]) >= crease) n.add(area[g])
-    n.normalize()
-    const id = `${q}|${n.x.toFixed(3)},${n.y.toFixed(3)},${n.z.toFixed(3)}|${plane}`
+    const [ex, ey, ez] = area[f].toArray().map(Math.abs), plane = ex >= ey && ex >= ez ? 0 : ey >= ez ? 1 : 2
+    const i = I[f * 3 + k], q = key(i), n = normals.get(q), id = `${q}|${plane}`
     if (!made.has(id)) {
       made.set(id, pos.length / 3)
       pos.push(P[i * 3], P[i * 3 + 1], P[i * 3 + 2])
@@ -187,7 +181,7 @@ function verifySkirt(g) {
   for (const i of open) if (p.getY(i) > 0 && p.getZ(i) > SKIRT_Z - LEAN * p.getY(i) && p.getZ(i) > -DEPTH) throw new Error(`the skirt ends at ${key(i)}, short of ${-SKIRT_Z} m behind the face`)
 }
 
-/** Throws unless every ray from in front of the hole ends on a front face, nothing past DEPTH is lit, a walker fits, and the lip stays under the hill. */
+/** Throws unless every ray from in front of the hole, and from eyes standing in it, ends on a front face, nothing past DEPTH is lit, and a walker fits. */
 function verify(g) {
   const mesh = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }))
   const eye = new THREE.Vector3(0, 1.6, 4), ray = new THREE.Raycaster()
@@ -199,6 +193,12 @@ function verify(g) {
     if (hit.face.normal.dot(ray.ray.direction) > 0 && hit.point.z > -DEPTH) throw new Error(`a back face seen through (${x.toFixed(1)}, ${y.toFixed(1)}) at ${hit.point.toArray().map((v) => v.toFixed(2))}`)
     if (Math.abs(x) < 0.7 && y < 2.2 && hit.point.z > -1 && hit.point.y > 0.3) throw new Error(`rock in the doorway at (${x.toFixed(1)}, ${y.toFixed(1)}), z ${hit.point.z.toFixed(2)}`)
   }
+  for (const z of [5, 3, 1.7, 0.8]) for (const x of [-1, 0, 1]) for (let yaw = -80; yaw <= 80; yaw += 2) for (let pitch = -60; pitch <= 60; pitch += 2) {
+    const a = THREE.MathUtils.degToRad(yaw), b = THREE.MathUtils.degToRad(pitch)
+    ray.set(new THREE.Vector3(x, 1.6, z), new THREE.Vector3(Math.sin(a) * Math.cos(b), Math.sin(b), -Math.cos(a) * Math.cos(b)))
+    const hit = ray.intersectObject(mesh)[0]
+    if (hit && hit.face.normal.dot(ray.ray.direction) > 0 && hit.point.z > -DEPTH) throw new Error(`a back face seen from (${x}, ${z}) at ${hit.point.toArray().map((v) => v.toFixed(2))}`)
+  }
   // Square on, as the far card is photographed, the lip hides all of the tunnel's outside above the ground.
   for (let x = -3.5; x < 3.8; x += 0.073) for (let y = 0.01; y < 5; y += 0.073) {
     ray.set(new THREE.Vector3(x, y, 4), new THREE.Vector3(0, 0, -1))
@@ -206,19 +206,22 @@ function verify(g) {
     if (hit && hit.face.normal.z < 0 && hit.point.z < -2 && hit.point.z > -DEPTH) throw new Error(`the tunnel shows past its lip at (${x.toFixed(2)}, ${y.toFixed(2)})`)
   }
   const p = g.getAttribute('position'), c = g.getAttribute('color')
-  for (let i = 0; i < p.count; i++) {
-    const y = p.getY(i), z = p.getZ(i), ground = groundAt(z)
-    if (y > ground - 0.2) throw new Error(`rock ${y.toFixed(2)} m up at z ${z.toFixed(2)}, out of the top of the hill`)
-  }
   for (let i = 0; i < p.count; i++) if (p.getZ(i) <= -DEPTH && c.getX(i) + c.getY(i) + c.getZ(i) > 0) throw new Error(`lit rock at z ${p.getZ(i)}`)
+}
+
+/** The lid's outline, `[[x, y, z]]` round the hole. */
+function lid() {
+  const ring = Array.from({ length: LID_POINTS }, (_, i) => { const p = base(i / LID_POINTS, LID_S); p.z -= LEAN * Math.max(p.y, 0); return p })
+  const mid = ring.reduce((m, p) => m.add(p), new THREE.Vector3()).divideScalar(LID_POINTS)
+  return ring.map((p) => p.add(p.clone().sub(mid).setLength(LID_IN)).toArray().map((v) => +v.toFixed(3)))
 }
 
 const { col, rows, ...dense } = sculpt()
 const [tier] = decimateLadder(dense, [TRIANGLES], { uvMode: 'drop', hold: (x, y, z) => (z > -1.5 - LEAN * Math.max(y, 0) ? LIP_HOLD : 0) })
-const mouth = facet(tier, col, rows)
+const mouth = dress(tier, col, rows)
 verify(mouth)
 verifySkirt(mouth)
-const bytes = glb([mouth], undefined, { NORMAL: 'normal', COLOR_0: 'color', TEXCOORD_0: 'uv' }, 'aurora tools/props/tunnel-mouth.mjs', STONE)
+const bytes = glb([mouth], { lid: lid() }, { NORMAL: 'normal', COLOR_0: 'color', TEXCOORD_0: 'uv' }, 'aurora tools/props/tunnel-mouth.mjs', STONE)
 writeFileSync(OUT, bytes)
 const { min, max } = mouth.boundingBox
 console.log(`tunnel-mouth.glb: ${(bytes.byteLength / 1024).toFixed(1)} KB, ${mouth.index.count / 3} triangles, ${mouth.getAttribute('position').count} vertices, ${min.toArray().map((v) => v.toFixed(2))} to ${max.toArray().map((v) => v.toFixed(2))}`)

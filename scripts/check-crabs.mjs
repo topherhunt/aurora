@@ -505,8 +505,17 @@ live = []
 crabs.place(15, 0)
 check(alive().length === 0, 'no rocks, no crabs')
 live = BOULDERS
+{
+  const scan = crabs._scan
+  let scans = 0
+  crabs._scan = function (t) { scans++; return scan.call(this, t) }
+  for (let i = 0; i < 400; i++) crabs.update(15, LEVEL + 1.6, 0, (T += DT))
+  check(scans === 0, 'no tile is scanned again while no rock has landed', `${scans} scans in 400 frames`)
+  delete crabs._scan
+}
+for (const b of live) for (const moved of dependents) moved(b.x, b.z, b.r)
 for (let i = 0; i < 400; i++) crabs.update(15, LEVEL + 1.6, 0, (T += DT))
-check(alive().length === snapA.length, 'a tile whose rocks landed after the scan gets its crabs on the rescan', `${alive().length} of ${snapA.length}`)
+check(alive().length === snapA.length, 'a tile whose rocks land after the scan gets its crabs when the rocks say so', `${alive().length} of ${snapA.length}`)
 
 // --- from above the surface, a sunk crab is neither drawn nor stepped ----------
 {

@@ -626,14 +626,19 @@ export function tileSeed(tx, tz, seed) {
   return (h ^ (h >>> 15)) >>> 0
 }
 
+// How far she moves, metres, before the tiles in range are worked out again: nothing beside a layer's radius.
+export const WALK_M = 0.25
+
 /**
  * Bring `tiles` (Map keyed by tileKey) to the set of `tile`-metre tiles whose
  * centre lies within `radius` of (cx, cz): `enter(tx, tz)` makes the state for a
  * new tile and `leave(state)` releases one that has gone. Given a TileQueue,
- * a new tile is queued for it rather than entered. Returns how many changed,
+ * a new tile is queued for it rather than entered, and nothing is walked until
+ * the centre has moved WALK_M (TileQueue.still). Returns how many changed,
  * so a caller can tell an idle frame from a move.
  */
 export function walkTiles(tiles, cx, cz, tile, radius, enter, leave, later = null) {
+  if (later !== null && later.still(cx, cz)) return 0
   let changed = 0
   const r2 = radius * radius
   for (const [key, t] of tiles) {
@@ -665,6 +670,42 @@ export function walkTiles(tiles, cx, cz, tile, radius, enter, leave, later = nul
 }
 
 /**
+ * The tiles of a walkTiles layer whose hosts have come, gone or moved since they were scanned: `mark` from the hosts'
+ * signal (Rocks.onMoved, Trees.onMoved), `step` once a frame. Nothing marked, nothing read. A tile that has left since
+ * is passed over, so a layer's `_leave` need not say.
+ */
+export class StaleTiles {
+  constructor(tiles, tile, scan) {
+    this.tiles = tiles
+    this.tile = tile
+    this.scan = scan
+    this.marked = new Set()
+  }
+
+  /** Mark every tile a disc of `reach` about (x, z) may touch; reach 0 is the one tile the point is in. */
+  mark(x, z, reach) {
+    const size = this.tile
+    const tx1 = Math.floor((x + reach) / size), tz1 = Math.floor((z + reach) / size)
+    for (let tx = Math.floor((x - reach) / size); tx <= tx1; tx++) {
+      for (let tz = Math.floor((z - reach) / size); tz <= tz1; tz++) {
+        const t = this.tiles.get(tileKey(tx, tz))
+        if (t !== undefined) this.marked.add(t)
+      }
+    }
+  }
+
+  /** Scan one marked tile, if any. */
+  step() {
+    for (const t of this.marked) {
+      this.marked.delete(t)
+      if (this.tiles.get(tileKey(t.tx, t.tz)) !== t) continue
+      this.scan(t)
+      return
+    }
+  }
+}
+
+/**
  * A walkTiles layer's new tiles, entered by the shared build budget (build-budget.js) rather than all on the frame
  * she crosses into them: nearest and biggest first, a few a frame, and none while her eyes are higher over the
  * ground than the layer's reach. Residency is local: what a tile holds is a function of its key and the time, not
@@ -677,6 +718,15 @@ export class TileQueue {
     this.enter = enter
     this.queue = []
     this.keys = new Set()
+    // Where the tiles were last walked from, null before the first and after a clear().
+    this.from = null
+  }
+
+  /** Whether (cx, cz) is within WALK_M of the last walk, so its tiles are still the ones in range; else this is now the last. */
+  still(cx, cz) {
+    if (this.from !== null && Math.hypot(cx - this.from.x, cz - this.from.z) < WALK_M) return true
+    this.from = { x: cx, z: cz }
+    return false
   }
 
   want(tx, tz, key) {
@@ -706,6 +756,7 @@ export class TileQueue {
   clear() {
     this.queue.length = 0
     this.keys.clear()
+    this.from = null
   }
 
   /** Hands `layer`'s tile enters to `scheduler` (BuildScheduler.add's opts), held while her eyes are over `reach` above the tiles; sets `layer.later`. */

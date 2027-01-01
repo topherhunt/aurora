@@ -207,6 +207,8 @@ const LAKE_MOVED_M = 0.5
 export const LIST_S = 1
 export const LIST_MOVED_M = 5
 export const LIST_PAD_M = 10
+// And for the dragons, which dive at 44 m/s (dragons.js DIVE_MPS).
+export const DRAGON_PAD_M = 50
 const RAPTORS = ['crow', 'eagle', 'hawk']
 const SONGBIRDS = ['songbird1', 'songbird2', 'songbird3', 'songbird4', 'songbird5', 'songbird6']
 const ROCKSLIDES = ['rockslide1', 'rockslide2']
@@ -401,7 +403,7 @@ export class Ambience {
    * @param sense   a WorldSense (or the gate's scripted one): sample(hx, hy, hz, out).
    * @param voiced    the layers whose one-shots are heard, each { layer, rule, bus, cave }: layer.voices(into) drains them (a one-shot's optional `rate` and `gain` scale its roll), `rule` names their RULES entry (voice, villagerVoice), or a one-shot's own `rule` does (door); `bus` 'near' keeps them out of the house's walls (a leafkin at home), else `air`; one with `cave` is heard underground alone, and the rest above ground alone.
    * @param herds     the layers of animals whose feet are heard, each { layer, clips, calls, steps, bus, cave, sound, rule }: layer.bodies(into) lists its living bodies (x, y, z, size, clip, cycle, speed), `clips` names their library in FOOTFALLS, `calls`, if any, maps a species key (body.sp.key) to the rule of its call, `bus` and `cave` are as a voiced layer's, and `sound` and `rule` their step (footfall and RULES.footfall unless named), or `steps`, keyed by species, a species' own { sound, rule }.
-   *        A layer of animals (a herd, a crawler, the grasshoppers) that also has heard(c) -- whether a body it listed earlier is still one to hear, its record this frame's after -- is listed once a second, the rest every frame (_listed).
+   *        A layer of animals (a herd, a crawler, the grasshoppers, the dragons) that also has heard(c) -- whether a body it listed earlier is still one to hear, its record this frame's after -- is listed once a second, the rest every frame (_listed).
    * @param crawlers  the layers whose moving bodies together hold the crawl loop: each has bodies(into) listing x, y, z and speed, and may have startled(into), listing the bodies that took fright this frame.
    * @param startlers the layers heard only when one takes fright (the spiders, silent on their feet): each has startled(into).
    * @param dragons   the dragon layer, if any: bodies(into) lists x, y, z, state ('roost' on the nest), clip (one of WINGBEATS in the air) and cycle (the clip's length) on each.
@@ -929,10 +931,8 @@ export class Ambience {
   _dragons(dt, head, now) {
     if (!this.dragons) return
     const W = RULES.wingbeat, R = RULES.roar, G = RULES.growl, T = RULES.tread, S = RULES.stamp, F = RULES.flame
-    const listed = this.listed
-    listed.length = 0
-    this.dragons.bodies(listed)
-    for (const c of listed) {
+    for (const c of this._listed(this.dragons, head, R.reach, DRAGON_PAD_M)) {
+      if (this.dragons.heard && !this.dragons.heard(c)) continue
       const d = Math.hypot(c.x - head.x, c.y - head.y, c.z - head.z)
       const flying = WINGBEATS[c.clip] !== undefined
       const beating = flying && d <= W.reach
@@ -1078,8 +1078,8 @@ export class Ambience {
     this._loop('crawl', at !== null, C.level * Math.min(1, sum), at)
   }
 
-  /** The bodies of `layer` to follow this frame: all of them, or of one with heard() those within `reach` and LIST_PAD_M of her when last listed, each the caller's to ask heard() of. */
-  _listed(layer, head, reach) {
+  /** The bodies of `layer` to follow this frame: all of them, or of one with heard() those within `reach` and `pad` of her when last listed, each the caller's to ask heard() of. */
+  _listed(layer, head, reach, pad = LIST_PAD_M) {
     if (!layer.heard) {
       this.listed.length = 0
       layer.bodies(this.listed)
@@ -1093,7 +1093,7 @@ export class Ambience {
     l.near.length = 0
     layer.bodies(l.near)
     let n = 0
-    for (const c of l.near) if (Math.hypot(c.x - head.x, c.y - head.y, c.z - head.z) <= reach + LIST_PAD_M) l.near[n++] = c
+    for (const c of l.near) if (Math.hypot(c.x - head.x, c.y - head.y, c.z - head.z) <= reach + pad) l.near[n++] = c
     l.near.length = n
     return l.near
   }

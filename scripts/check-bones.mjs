@@ -26,6 +26,7 @@ import { LOD_DEG, LOD_HYSTERESIS, distAt, ladderTier } from '../src/v2/render/cr
 import { readShippedLadder } from './lib/gen-prop-node.mjs'
 import { taken } from '../src/v2/taken.js'
 import { LIFT_A, LIFT_B, idsOf, matrixGap, movingGround, raised } from './lib/moving-ground.mjs'
+import { restTwin } from './lib/rest-twin.mjs'
 import { shapes } from './lib/mushroom-shapes.mjs'
 
 let failures = 0
@@ -474,6 +475,13 @@ console.log('\na cave skeleton\'s look')
   const gapB = matrixGap(THREE, bed.batch, onB.batch, ids)
   check(gapB < 1e-4, 'and again once the ground is redrawn', `off by ${gapB.toFixed(4)}`)
   bed.dispose(); onA.dispose(); onB.dispose()
+}
+
+console.log('bones: at rest')
+{
+  const r = restTwin(() => place(flatField(100), DRY), [[7, 3], [-0.6, 0.2], [60, -40]], 101.6)
+  check(r.n > 0 && r.differ === 0, 'after each of three walks every one is drawn as if the layer never rested', `${r.differ} of ${r.n} differ`)
+  check(r.walked === 0, 'and standing still it sweeps no tile', `${r.walked} in the last second of each stand`)
 }
 
 console.log(failures ? `\n${failures} bones check(s) FAILED` : '\nall bones checks passed')

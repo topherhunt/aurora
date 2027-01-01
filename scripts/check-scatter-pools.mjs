@@ -53,6 +53,7 @@ import { eyeLift } from '../src/v2/render/tile-pool.js'
 import { buildTextureArray, LAYER_COUNT } from '../src/textures.js'
 import { setPropClock } from '../src/material.js'
 import { readShippedLadder } from './lib/gen-prop-node.mjs'
+import { restTwin } from './lib/rest-twin.mjs'
 
 let failures = 0
 const check = (ok, label, detail = '') => {
@@ -71,7 +72,7 @@ const field = {
   layers: { labyrinthSites: [], castles: { occupiesAt: () => false } },
 }
 const water = { isSubmerged: () => false, levelAt: () => null, shoreDistAt: (x, z, reach) => reach }
-const layers = { flattenAt: () => 0, dirtAt: () => 0, shoreAt: () => 0, snow: { base: 780, band: 90 }, paths: { nearest: () => null, overlaps: () => false, nearBox: () => false }, fields: { occupiesAt: () => false } }
+const layers = { flattenAt: () => 0, dirtAt: () => 0, shoreAt: () => 0, snow: { base: 780, band: 90 }, paths: { nearest: () => null, overlaps: () => false, nearBox: () => false }, fields: { occupiesAt: () => false }, clefts: { bareAt: () => false, occupiesAt: () => false } }
 const textures = buildTextureArray()
 const noAnchors = { anchorsInto: () => 0 }
 const deadwoodBank = deadwoodBankFrom({
@@ -367,6 +368,16 @@ console.log('\n5. eyeLift answers from its memo what it answers from scratch\n')
 }
 
 // ---------------------------------------------------------------------------
+
+// ---------------------------------------------------------------------------
+console.log('\n3. a bed at rest does nothing, and draws what one never resting does\n')
+
+for (const name of ['grass', 'ferns', 'litter', 'deadwood']) {
+  const r = restTwin(MAKE[name], [[7, 3], [-0.6, 0.2], [30, -18]], EYE)
+  check(r.n > 0, `${name}: there is something to compare`, `${r.n}`)
+  check(r.differ === 0, `${name}: after each of three walks every one is drawn as if the bed never rested`, `${r.differ} of ${r.n} differ`)
+  check(r.walked === 0, `${name}: and standing still it sweeps no tile`, `${r.walked} in the last second of each stand`)
+}
 
 console.log(`\n${failures === 0 ? 'all scatter pool checks passed' : `${failures} FAILED`}\n`)
 process.exit(failures === 0 ? 0 : 1)

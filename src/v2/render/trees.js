@@ -1054,6 +1054,8 @@ export class Trees {
     this._scatter = { h: 0, tan: 0 }
     this._site = { h: 0, tan: 0, scale: 0 }
     this.regrounds = 0
+    // Who stands on or by these trees (onMoved).
+    this.dependents = []
     this._p = new THREE.Vector3()
     this._q = new THREE.Quaternion()
     this._s = new THREE.Vector3()
@@ -2338,7 +2340,8 @@ export class Trees {
       this.rim.place(id, this._goneFor(u))
     }
 
-    this.placed += n - (tile ? tile.n : 0)
+    const n0 = tile ? tile.n : 0
+    this.placed += n - n0
     if (tile) {
       tile.n = n
       tile.q = q
@@ -2389,6 +2392,22 @@ export class Trees {
       bucket.push(fresh)
       this._markDue(fresh)
     }
+    if (this.dependents.length > 0) for (let k = n0; k < n; k++) this._tell(ids[k])
+  }
+
+  /**
+   * `moved(x, z, reach)` is called for every tree that comes, goes or changes height with the drawn ground: its origin
+   * and its trunk's radius. It runs inside this layer's own work and before a tree that is going has gone, so a
+   * dependent marks what stands there and asks trunksInto or anchorsInto on its own turn.
+   */
+  onMoved(moved) {
+    if (typeof moved !== 'function') throw new Error('Trees.onMoved needs a function of (x, z, reach)')
+    this.dependents.push(moved)
+  }
+
+  _tell(id) {
+    const r = this.unitTrunkRadius[this.variantAt[id]] * this.instScale[id]
+    for (const moved of this.dependents) moved(this.instX[id], this.instZ[id], r)
   }
 
   /**
@@ -2664,6 +2683,7 @@ export class Trees {
       this.batch.getMatrixAt(id, this._m)
       this._m.elements[13] = y
       this.batch.setMatrixAt(id, this._m)
+      if (this.dependents.length > 0) this._tell(id)
     }
   }
 
@@ -2891,6 +2911,7 @@ export class Trees {
         w++
         continue
       }
+      if (this.dependents.length > 0) this._tell(id)
       // A tree thinned out mid-fade would strand its ghost visible forever.
       if (this.fadeAt[id] >= 0) this._endFade(this.fadeAt[id])
       this._unveil(id)
@@ -2927,6 +2948,7 @@ export class Trees {
   _release(tile) {
     for (let k = 0; k < tile.n; k++) {
       const id = tile.ids[k]
+      if (this.dependents.length > 0) this._tell(id)
       // Same as _thin: an evicted tree has to take its ghost with it.
       if (this.fadeAt[id] >= 0) this._endFade(this.fadeAt[id])
       this._unveil(id)
