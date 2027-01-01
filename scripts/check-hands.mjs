@@ -18,7 +18,7 @@
 // that keeps growing; a bed that regrows what she took.
 
 import * as THREE from 'three'
-import { Hands, sameThing, REACH_M, GRAB_MAX_M, STOW_MAX_M, LOOSE_MAX, ROLL_S, ROLL_MAX_S, ROLL_KICK, RAY_STEP, FLAP_S, FLAP_FADE_S, ZONE, ZONE_PULSE, EASE_S, POOL_CAP, OVER_CAP, CARRY_MAX, CARRIERS, UNPLACED_Y, KICK_S, KICK_BACK, KICK_FLIP, KICK_GROW, HOLD_OFFSET, CURRENT_MPS } from '../src/v2/hands.js'
+import { Hands, sameThing, REACH_M, GRAB_MAX_M, STOW_MAX_M, LOOSE_MAX, ROLL_S, ROLL_MAX_S, ROLL_KICK, RAY_STEP, FLAP_S, FLAP_FADE_S, ZONE, ZONE_PULSE, EASE_S, POOL_CAP, OVER_CAP, CARRY_MAX, CARRIERS, SEEN_SIZES, UNPLACED_Y, KICK_S, KICK_BACK, KICK_FLIP, KICK_GROW, HOLD_OFFSET, CURRENT_MPS } from '../src/v2/hands.js'
 import { Taken } from '../src/v2/taken.js'
 import { CaveWalk } from '../src/v2/caves/walk.js'
 
@@ -297,6 +297,31 @@ const build = (wet = water, flies = false) => {
   const xs = item.x
   w.run(2)
   check(item.x === xs && w.hands.loose.length === 1 && w.hands.pools.get(geo).mesh.count === 1, 'and stays where it stopped, still drawn')
+  // At rest it costs no upload, and off screen or out of sight no draw.
+  {
+    const { mesh, instanced } = w.hands.pools.get(geo)
+    const buffers = [mesh.instanceMatrix, mesh.instanceColor, ...instanced.map((i) => i.attr)]
+    const before = buffers.map((b) => b.version)
+    w.run(0.5)
+    check(buffers.length === 4 && buffers.every((b, i) => b.version === before[i]), 'a thing lying still uploads nothing')
+    const ball = mesh.boundingSphere
+    check(mesh.frustumCulled && ball.center.distanceTo(item) + item.rec.size / 2 <= ball.radius + 1e-6, 'its mesh is culled by a sphere that holds it', `radius ${ball?.radius.toFixed(2)} m`)
+    const near = { ...w.head }
+    const far = w.hands.pools.get(geo).items
+    far.push({ ...item, x: item.x + item.rec.size * SEEN_SIZES * 2 })
+    w.run(0.05)
+    check(mesh.count === 1 && mesh.boundingSphere.radius < 1, 'and one too far to draw does not widen it')
+    far.pop()
+    w.head.x = item.x + item.rec.size * (SEEN_SIZES - 1)
+    w.run(0.05)
+    const shown = mesh.count === 1 && mesh.visible
+    w.head.x = item.x + item.rec.size * (SEEN_SIZES + 1)
+    w.run(0.05)
+    check(shown && mesh.count === 0 && !mesh.visible && w.hands.loose[0] === item, 'past SEEN_SIZES of its own size it is not drawn, and still lies there', `${(item.rec.size * SEEN_SIZES).toFixed(0)} m`)
+    Object.assign(w.head, near)
+    w.run(0.05)
+    check(mesh.count === 1 && buffers[0].version >= before[0], 'and is drawn again as she comes back')
+  }
   // Lying there it is hers again: the hand at it takes it back without asking the bed.
   w.at(item.x, item.y, item.z)
   const asked = w.src.taken.length

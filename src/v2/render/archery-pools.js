@@ -176,7 +176,11 @@ export class ArcheryPools {
         if (mesh === null) continue
         mesh.count = n
         mesh.visible = n > 0
-        if (n > 0) mesh.instanceMatrix.needsUpdate = true
+        if (n === 0) continue
+        // Only the drawn slots go up. Cleared first: a mesh not drawn uploads nothing, and its ranges would pile up.
+        mesh.instanceMatrix.clearUpdateRanges()
+        mesh.instanceMatrix.addUpdateRange(0, n * 16)
+        mesh.instanceMatrix.needsUpdate = true
       }
       set.n = set.o = 0
     }

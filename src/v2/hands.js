@@ -141,6 +141,8 @@ const CARRY_TILT = [-0.4, 0.8]
 // Instances a pool holds: every loose thing, three for each of a full room's seven peers and every carrier's armful, all of one kind at worst; its over mesh holds her three hands'.
 export const POOL_CAP = LOOSE_MAX + 7 * 3 + CARRY_MAX * CARRIERS
 export const OVER_CAP = 3
+/** How many of its own sizes away a loose thing stops being drawn: 1.5 px across on a Quest 2, at 16.2 px a degree. */
+export const SEEN_SIZES = 620
 // A peer's copy waits here until its peer's hand is placed, out of sight.
 export const UNPLACED_Y = -1e4
 // What a source's instanced attribute holds when the record does not say: the arena's fade slot is "never fade", the rest rest.
@@ -153,6 +155,19 @@ const STUDIO_SUN = new THREE.Vector3(0.6, 1, 0.9)
 const STUDIO_LIGHT = [0.6, 0.9]
 const STUDIO_MARGIN = 1.04
 
+const WHITE = [1, 1, 1]
+/** Puts `values` at an instanced attribute's slot `n`, flagging it for upload only if one of them changed. */
+function write(attr, n, values) {
+  const { array, itemSize } = attr
+  let changed = false
+  for (let i = 0, at = n * itemSize; i < itemSize; i++, at++) {
+    const v = Math.fround(values[i])
+    if (array[at] === v) continue
+    array[at] = v
+    changed = true
+  }
+  if (changed) attr.needsUpdate = true
+}
 const _p = new THREE.Vector3()
 const _c = new THREE.Vector3()
 const _v = new THREE.Vector3()
@@ -959,7 +974,9 @@ export class Hands {
       const mesh = new THREE.InstancedMesh(geo, rec.material, cap)
       mesh.name = `v2-hands-${rec.kind}`
       mesh.count = 0
-      mesh.frustumCulled = false
+      // Set by _bound round what lies loose; hers, at the hand, is always in view.
+      mesh.boundingSphere = new THREE.Sphere()
+      mesh.frustumCulled = cap === POOL_CAP
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
       if (rec.color) {
         mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(cap * 3).fill(1), 3)
@@ -1218,7 +1235,7 @@ export class Hands {
       for (const e of list) if (e.drawn) this.far.add(this.hands.get(e.key).held)
     }
     for (const shared of this.shared) shared.begin()
-    for (const pool of this.pools.values()) this._write(pool)
+    for (const pool of this.pools.values()) this._write(pool, head)
     for (const shared of this.shared) shared.end()
   }
 
@@ -1575,7 +1592,7 @@ export class Hands {
   }
 
   /** Her hands' held things go to the pool's over mesh at their hand's draw scale, everything else to its mesh; a shared pool is told which are hers. */
-  _write(pool) {
+  _write(pool, head) {
     const mine = this._mine
     mine.clear()
     for (const hand of this.hands.values()) if (hand.held && !this.far.has(hand.held)) mine.set(hand.held, this._drawn(hand))
@@ -1584,7 +1601,27 @@ export class Hands {
       return
     }
     this._fill(pool, pool.over, (item) => (item.pool === pool ? mine.get(item) : undefined))
-    this._fill(pool, pool, (item) => (mine.has(item) || this.far.has(item) || pool !== (item.ground ?? item.pool) ? undefined : 1))
+    this._fill(pool, pool, (item) => (mine.has(item) || this.far.has(item) || pool !== (item.ground ?? item.pool) || !this._seen(item, head) ? undefined : 1))
+    this._bound(pool)
+  }
+
+  _seen(item, head) {
+    const dx = item.x - head.x, dy = item.y - head.y, dz = item.z - head.z, reach = item.rec.size * SEEN_SIZES
+    return dx * dx + dy * dy + dz * dz < reach * reach
+  }
+
+  /** The pool's culling sphere round the instances just written; a kind's things are all about one size. */
+  _bound({ mesh, items }) {
+    if (mesh.count === 0) return
+    const { center } = mesh.boundingSphere, at = mesh.instanceMatrix.array
+    center.set(0, 0, 0)
+    for (let i = 0; i < mesh.count; i++) center.add(_c.fromArray(at, i * 16 + 12))
+    center.divideScalar(mesh.count)
+    let r = 0, size = 0
+    for (let i = 0; i < mesh.count; i++) r = Math.max(r, center.distanceTo(_c.fromArray(at, i * 16 + 12)))
+    for (const item of items) size = Math.max(size, item.rec.size)
+    // An instance's origin can sit a whole length off its far end.
+    mesh.boundingSphere.radius = r + size
   }
 
   /** The item's instance matrix at draw scale `k`, in _m: the origin is the centre less the (rotated, scaled) offset to it. */
@@ -1595,30 +1632,19 @@ export class Hands {
     return _m.compose(_p, item.q, _s)
   }
 
-  /** Writes the pool's items for which `scaleOf(item)` is a number into a layer's mesh, at that draw scale. */
+  /** Writes the pool's items for which `scaleOf(item)` is a number into a layer's mesh, at that draw scale. A buffer is uploaded only when a value in it changed. */
   _fill(pool, { mesh, instanced, cap }, scaleOf) {
-    const mat = mesh.instanceMatrix.array
-    const col = mesh.instanceColor?.array
     let n = 0
     for (const item of pool.items) {
       const k = scaleOf(item)
       if (k === undefined) continue
       if (n === cap) throw new Error(`Hands: the ${item.rec.kind} ${mesh === pool.mesh ? 'pool' : 'over mesh'} is full at ${cap}`)
-      this._pose(item, k).toArray(mat, n * 16)
-      for (const { name, attr, size } of instanced) {
-        const values = item.src.drawn ? item.src.drawn(name, item.rec) : item.attrs[name]
-        for (let i = 0; i < size; i++) attr.array[n * size + i] = values[i]
+      write(mesh.instanceMatrix, n, this._pose(item, k).elements)
+      for (const { name, attr } of instanced) {
+        write(attr, n, item.src.drawn ? item.src.drawn(name, item.rec) : item.attrs[name])
       }
-      if (col) {
-        const c = item.rec.color ?? [1, 1, 1]
-        col[n * 3] = c[0]; col[n * 3 + 1] = c[1]; col[n * 3 + 2] = c[2]
-      }
+      if (mesh.instanceColor) write(mesh.instanceColor, n, item.rec.color ?? WHITE)
       n++
-    }
-    if (n > 0 || mesh.count > 0) {
-      mesh.instanceMatrix.needsUpdate = true
-      for (const { attr } of instanced) attr.needsUpdate = true
-      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true
     }
     mesh.count = n
     // three still binds an empty InstancedMesh's program and uniforms, once per eye.

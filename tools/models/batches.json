@@ -4,6 +4,7 @@
     {"n":2,"date":"2026-12-20","note":"Christmas: beehive, candle, sleigh","ids":["beehive","candle","sleigh","wreath"]},
     {"n":3,"date":"2026-12-20","note":"The two people meshes every townsperson, traveller, castle folk, ghost and player wears, a trade a skin","ids":["human-female-a","human-male-a"]},
     {"n":4,"date":"2026-12-21","note":"Azure Dragon, rigged and animated, in place of the Fen Dragon","ids":["azure-dragon"]},
-    {"n":5,"date":"2026-12-23","note":"archery","ids":["bow","quiver"]}
+    {"n":5,"date":"2026-12-23","note":"archery","ids":["bow","quiver"]},
+    {"n":6,"date":"2026-12-31","note":"cave tunnel mouth: rock lip and a 10 m tunnel fading to black","ids":["tunnel-mouth"]}
   ]
 }

@@ -4,6 +4,9 @@ import { BRIDGE_DEFAULTS, CAMBER, LODS, buildBridge, planBridge } from '../../sr
 // Deck profile samples over the bridge's length, for walking it.
 const DECK_SAMPLES = 64
 
+// The prop material's layout: glTF's own names where it has them, uvProj and texLayer as custom attributes.
+const PROP_ATTRIBUTES = { NORMAL: 'normal', COLOR_0: 'color', _UVPROJ: 'uvProj', _TEXLAYER: 'texLayer' }
+
 export function bakeStoneBridge() {
   const plan = planBridge(BRIDGE_DEFAULTS)
   const builds = Array.from({ length: LODS }, (_, lod) => buildBridge(plan, { lod }))
@@ -19,11 +22,11 @@ export function bakeStoneBridge() {
     lights: builds[0].lights,
     triangles: builds.map((b) => b.stats.triangles),
   }
-  return glb(builds.map((b) => b.geometry), meta)
+  return glb(builds.map((b) => b.geometry), meta, PROP_ATTRIBUTES, 'aurora scripts/bake-bridge.mjs')
 }
 
-/** Geometries in the prop material's layout as a GLB: position, normal and color as glTF's own, uvProj and texLayer as custom attributes. */
-function glb(geometries, extras) {
+/** Indexed geometries as a GLB, a node `lodN` each: position, and `attributes` as { glTF name: geometry attribute }. */
+export function glb(geometries, extras, attributes, generator) {
   const chunks = []
   let offset = 0
   const views = [], accessors = []
@@ -39,7 +42,7 @@ function glb(geometries, extras) {
   }
   const FLOAT = 5126, USHORT = 5123, UINT = 5125
   const meshes = geometries.map((g) => {
-    const attr = (name, type) => addAccessor(g.getAttribute(name).array, type, FLOAT, g.getAttribute(name).count)
+    const attr = ({ array, count, itemSize }) => addAccessor(array, ['SCALAR', 'VEC2', 'VEC3'][itemSize - 1], FLOAT, count)
     const pos = g.getAttribute('position')
     g.computeBoundingBox()
     const { min, max } = g.boundingBox
@@ -48,10 +51,7 @@ function glb(geometries, extras) {
       primitives: [{
         attributes: {
           POSITION: addAccessor(pos.array, 'VEC3', FLOAT, pos.count, { min: min.toArray(), max: max.toArray() }),
-          NORMAL: attr('normal', 'VEC3'),
-          COLOR_0: attr('color', 'VEC3'),
-          _UVPROJ: attr('uvProj', 'VEC2'),
-          _TEXLAYER: attr('texLayer', 'SCALAR'),
+          ...Object.fromEntries(Object.entries(attributes).map(([as, name]) => [as, attr(g.getAttribute(name))])),
         },
         indices: addAccessor(idx, 'SCALAR', idx instanceof Uint16Array ? USHORT : UINT, idx.length),
         mode: 4,
@@ -59,7 +59,7 @@ function glb(geometries, extras) {
     }
   })
   const json = {
-    asset: { version: '2.0', generator: 'aurora scripts/bake-bridge.mjs' },
+    asset: { version: '2.0', generator },
     scene: 0,
     scenes: [{ nodes: meshes.map((_, i) => i), extras }],
     nodes: meshes.map((_, i) => ({ name: `lod${i}`, mesh: i })),

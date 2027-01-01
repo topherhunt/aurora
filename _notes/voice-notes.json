@@ -198,5 +198,33 @@
   "2026-12-25T17-25-18-719Z": {
     "status": "open",
     "outcome": "A vortex or a dragon over a castle shows its state from afar: part of the siege design."
+  },
+  "2026-12-31T13-49-42-803Z": {
+    "status": "open",
+    "outcome": "Analysed: fistful.js takes one item per 0.2 s at a fixed rate; make it speed up the longer she holds"
+  },
+  "2026-12-31T13-50-06-807Z": {
+    "status": "open",
+    "outcome": "Analysed: skeleton friend needs a saved stay state (hit him: runs off, mopes there, a bone wins him back)"
+  },
+  "2026-12-31T13-59-32-447Z": {
+    "status": "open",
+    "outcome": "Analysed: arrows never expire, only the 60-arrow cap clears them; drop those in a body after 120 s"
+  },
+  "2026-12-31T14-15-38-213Z": {
+    "status": "open",
+    "outcome": "Analysed: handovers.js should refuse whatever dropNeedsHold guards; giving those through dialogue is the second half"
+  },
+  "2026-12-31T14-53-24-289Z": {
+    "status": "open",
+    "outcome": "Analysed: torch reach is half a strider's length all round its middle; use a tighter one for tamed striders"
+  },
+  "2026-12-31T14-58-18-852Z": {
+    "status": "open",
+    "outcome": "Analysed: peers are never told she is lying down; needs a lying flag with the pose and a lying body"
+  },
+  "2026-12-31T15-00-48-064Z": {
+    "status": "open",
+    "outcome": "Analysed: the cellar stair is the house's ground, so slipAt slides her; switch sliding off indoors"
   }
 }

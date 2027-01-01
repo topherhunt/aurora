@@ -671,6 +671,7 @@ export class Spiders {
       for (const host of t.hosts.values()) {
         for (const c of host.spiders) {
           if (c.rung < 0 || c.rung >= CARD_RUNGS) continue
+          if (Math.abs(c.x - x) - c.size * 0.5 >= bestD) continue
           const d = Math.hypot(c.x - x, c.y - y, c.z - z) - c.size * 0.5
           if (d < bestD) {
             bestD = d
@@ -1825,10 +1826,13 @@ export class Spiders {
     }
     for (let k = 0; k < LOD_TIERS; k++) {
       const mesh = this.meshes[k]
-      if (counts[k] > 0 || mesh.count > 0) {
-        mesh.instanceMatrix.needsUpdate = true
-        mesh.instanceColor.needsUpdate = true
-        this.gaits[k].needsUpdate = true
+      if (counts[k] > 0) {
+        for (const attr of [mesh.instanceMatrix, mesh.instanceColor, this.gaits[k]]) {
+          // Only the drawn slots go up. Cleared first: a culled mesh uploads nothing, and its ranges would pile up.
+          attr.clearUpdateRanges()
+          attr.addUpdateRange(0, counts[k] * attr.itemSize)
+          attr.needsUpdate = true
+        }
       }
       mesh.count = counts[k]
       mesh.visible = counts[k] > 0

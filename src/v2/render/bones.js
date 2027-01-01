@@ -309,6 +309,8 @@ export class Bones {
 
     // key -> { tx, tz, ids, n }; `n` is 0 or 1.
     this.tiles = new Map()
+    // The tiles with a find in them, about a fifth: what the frame and the hands walk.
+    this.seated = new Set()
     this.camTileX = null
     this.camTileZ = null
 
@@ -450,7 +452,7 @@ export class Bones {
     let tris = 0
     this.rim.beginFrame(camX, camY, camZ)
     const gver = this.ground ? this.ground.groundVersion : 0
-    for (const tile of this.tiles.values()) {
+    for (const tile of this.seated) {
       if (tile.gver !== gver) this._reground(tile, gver)
       this.rim.sweepTile(tile, this.instX, this.instY, this.instZ, camX, camY, camZ)
       for (let k = 0; k < tile.n; k++) {
@@ -556,6 +558,7 @@ export class Bones {
     const id = this.free[--this.freeCount]
     tile.ids[0] = id
     tile.n = 1
+    this.seated.add(tile)
     this.placed++
     if (this.isSkeleton[variant]) this.skeletons++
     this.variantAt[id] = variant
@@ -615,8 +618,7 @@ export class Bones {
   pickAt(x, y, z, reach, maxSize) {
     let best = null
     let bestD = reach
-    for (const tile of this.tiles.values()) {
-      if (!tile.n) continue
+    for (const tile of this.seated) {
       const id = tile.ids[0]
       if (this.rim.isHidden(id)) continue
       const span = this.instSize[id]
@@ -670,8 +672,7 @@ export class Bones {
    */
   evict(key, x, z) {
     if (key !== 'skull' && key !== 'skeleton') return false
-    for (const tile of this.tiles.values()) {
-      if (!tile.n) continue
+    for (const tile of this.seated) {
       const id = tile.ids[0]
       if (this.bank.variants[this.variantAt[id]].kind !== key) continue
       if (Math.abs(this.instX[id] - x) >= TOLERANCE_M || Math.abs(this.instZ[id] - z) >= TOLERANCE_M) continue
@@ -690,6 +691,7 @@ export class Bones {
 
   /** Hide a tile's find and return its id to the pool. */
   _release(tile) {
+    this.seated.delete(tile)
     for (let k = 0; k < tile.n; k++) {
       const id = tile.ids[k]
       if (this.fadeAt[id] >= 0) this._endFade(this.fadeAt[id])
