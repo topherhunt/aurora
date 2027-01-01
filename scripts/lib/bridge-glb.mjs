@@ -25,8 +25,8 @@ export function bakeStoneBridge() {
   return glb(builds.map((b) => b.geometry), meta, PROP_ATTRIBUTES, 'aurora scripts/bake-bridge.mjs')
 }
 
-/** Indexed geometries as a GLB, a node `lodN` each: position, and `attributes` as { glTF name: geometry attribute }. */
-export function glb(geometries, extras, attributes, generator) {
+/** Indexed geometries as a GLB, a node `lodN` each: position, and `attributes` as { glTF name: geometry attribute }. `map` is the colour map's path from the GLB, if it wears one. */
+export function glb(geometries, extras, attributes, generator, map = null) {
   const chunks = []
   let offset = 0
   const views = [], accessors = []
@@ -55,6 +55,7 @@ export function glb(geometries, extras, attributes, generator) {
         },
         indices: addAccessor(idx, 'SCALAR', idx instanceof Uint16Array ? USHORT : UINT, idx.length),
         mode: 4,
+        ...(map && { material: 0 }),
       }],
     }
   })
@@ -64,6 +65,7 @@ export function glb(geometries, extras, attributes, generator) {
     scenes: [{ nodes: meshes.map((_, i) => i), extras }],
     nodes: meshes.map((_, i) => ({ name: `lod${i}`, mesh: i })),
     meshes,
+    ...(map && { materials: [{ pbrMetallicRoughness: { baseColorTexture: { index: 0 }, metallicFactor: 0 } }], textures: [{ source: 0 }], images: [{ uri: map }] }),
     accessors,
     bufferViews: views,
     buffers: [{ byteLength: offset }],

@@ -387,10 +387,13 @@ export class Striders {
     return out
   }
 
-  /** Whether any of `tips` ({ x, y, z }) is in `m`'s body itself, as a tame one is singed: a torch beside it is not held to it. */
+  /** Whether any of `tips` ({ x, y, z }) is in `m`'s body itself, as a strider is singed: a torch beside it is not held to it. */
   pricked(m, tips) {
     const p = m.pose
-    return tips.some((t) => t.y >= p.y && t.y <= p.y + this.asset.height * this.k * p.size && this.bodyAt(m, t.x, t.z, 0, _wall) !== null)
+    for (const t of tips) {
+      if (t.y >= p.y && t.y <= p.y + this.asset.height * this.k * p.size && this.bodyAt(m, t.x, t.z, 0, _wall) !== null) return true
+    }
+    return false
   }
 
   /** The right of its jowl in the world, where a rein is tied, into `out`; or false with no puppet to read it off. */

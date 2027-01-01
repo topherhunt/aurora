@@ -85,7 +85,7 @@ for (const [where, torch] of [['0.7 m to its side', { x: 0, y: 1, z: 0.7 }], ['o
     }
     return S.scars.has('k')
   })
-  check(!burnt[0] && burnt[1], `a torch ${where} leaves a tame one alone and burns a wild one`, burnt.join(' '))
+  check(!burnt[0] && !burnt[1], `a torch ${where} burns neither a tame one nor a wild one`, burnt.join(' '))
 }
 {
   const { S, m } = layer(false)

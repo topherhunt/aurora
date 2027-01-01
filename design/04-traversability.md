@@ -22,6 +22,7 @@ Bare ground steeper than `LOCOMOTION.slideDeg` (30°) slides her down it at `sli
 - **Uphill is halved while she slides**, walking and teleporting alike (`Player.uphillShare`; across the slope costs nothing, a diagonal in between). In the headset half her walk (0.72 m/s) is slower than the slide, so on foot she cannot climb bare ground past 30° and must teleport up it or go round; the desktop's faster walk still gains up to about 38°. The 50° limit below is therefore the teleport's, not the walker's, on bare ground.
 - **Only the ground slides her** (`WalkSurface.slipAt` reads the field): not stairs, decks, boulders or dead wood, and not the floor of a cave or a house, whose cellar stair is its field's (`built`). It reads 0.4 m either side of her, not a stride, or it would drag her off the lip of a cliff she stands back from.
 - **A slide is never a fall**: it moves her before the frame's fall accounting, which prices only her own steps. Trunks, stone, a drop past `PUSH_DROP` and water over her head stop her.
+- **A strider she rides slides too, from 35°** (`WILD.ride.slip`, `WildStriders._skid`): the same speeds from there, times its size over the mean, its own way uphill and its hops halved. Its walk then loses ground to the slide and its run still climbs. Riderless, no strider goes up past 35° (`WILD.rise`).
 - **30° is a lot of the island**: 38% of its land, though 0.2% of the roads and 3% of the trails. `scripts/check-slide.mjs` holds her still at the spawn, the towns and the cave mouths.
 
 ### The walk limit is the shader's rock line, not a taste

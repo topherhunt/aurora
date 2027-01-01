@@ -5,6 +5,7 @@ import { snap } from '../creature-net.js'
 import { ANCHOR_S, ANCHOR_STALE_S, CORRECT_S } from './snowmen.js'
 import { FAR } from './critters.js'
 import { bareStrider, clearAhead, dashAim, fromSide, Striders, loadStriderGlb, mountFields, poseMatrix, saddleOf, STRIDER, striderSize } from './striders.js'
+import { slideFrom, uphillShare } from '../../player.js'
 import { FALL, fallDamage } from '../vitals.js'
 import { MAX_TRAVEL_S } from './avatar-rig.js'
 import { solverStub, tintFor } from './baked-puppet.js'
@@ -54,8 +55,8 @@ export const WILD = {
     runAt: 3.2, stride: 0.6,
     // It veers round what shuts the way (clearAhead) `look` s ahead, at least `near` m, turning at most `dodge` rad/s; a step that is not open slides off by the first of `slide` rad each way that is.
     look: 0.5, near: 1.5, dodge: 1.5, slide: [0.35, 0.7, 1.05],
-    // Its footing: it steps up onto anything under `step` m (times its size: terrain grain, a pebble, a road's edge), up a slope to `climb` degrees, and down at most `drop` m plus its stride.
-    step: 0.3, climb: 50, drop: 1.0,
+    // Its footing: it steps up onto anything under `step` m (times its size: terrain grain, a pebble, a road's edge), up a slope to `climb` degrees, and down at most `drop` m plus its stride. Bare ground past `slip` degrees slides it down as steep ground does her on foot (LOCOMOTION.slideSpeed), times its size over the mean, its way uphill cut as hers is.
+    step: 0.3, climb: 50, drop: 1.0, slip: 35,
     // The neck swings `neck` rad at full steer over `neckTau` s and leans `lean` of that; the body follows at speed/`radius` but at least `pivot` rad/s standing, at most `spin` rad/s.
     neck: 1.2, neckTau: 0.25, lean: 0.125, radius: 3, pivot: 0.7, spin: 0.9,
     // A snap turn turns her at once and the body after her, its neck leading: at most `swing` rad/s, critically damped over `heave` s. In the headset it swings the same way to face where she has physically turned, once her head has been more than `face` rad off its way for `dwell` s, so a glance does not turn it.
@@ -526,10 +527,9 @@ export class WildStriders {
     this._say(m, 'striderWhine', 1.4, 0.9)
   }
 
-  /** Whether her torch has been held to it SINGE.s: a frame touching (a `tamed` one, in its very body) adds `dt`, one not starts it over. */
-  _singed(m, tamed, dt) {
-    const p = m.pose
-    m.singe = (tamed ? this.inner.pricked(m, this.torches) : touches(this.torches, p.x, p.y, p.z, this.inner.asset.sizeM * p.size)) ? m.singe + dt : 0
+  /** Whether her torch has been held in its body SINGE.s: a frame touching adds `dt`, one not starts it over. */
+  _singed(m, dt) {
+    m.singe = this.inner.pricked(m, this.torches) ? m.singe + dt : 0
     return m.singe >= SINGE.s
   }
 
@@ -667,7 +667,7 @@ export class WildStriders {
     const face = Math.atan2(-(head.z - p.z), head.x - p.x)
     const trusted = mine && this.isTamed(m.key)
     if (mine && m.state !== 'swim') {
-      if (this._singed(m, trusted, dt)) { this._burn(m, trusted, SINGE.hp); return }
+      if (this._singed(m, dt)) { this._burn(m, trusted, SINGE.hp); return }
       if (this._slashed(m)) { this._burn(m, trusted, SWORD.hp); return }
     }
     if (mine && SCARES.has(m.state) && this._scared(m, lures) !== null) {
@@ -1345,6 +1345,8 @@ export class WildStriders {
       gain: 1, last: null, still: 0, tread: 0, fidget: between(WILD.hop.fidget), fid: 0, base: { x: m.pose.x, z: m.pose.z, h: m.pose.heading }, off: { x: 0, z: 0, h: 0 },
       // Its fall after a leap ({ vy, top }).
       fall: null,
+      // m/s it is sliding at, at the mean size, and the way down (_skid).
+      slid: 0, down: { x: 0, z: 0 },
       // Water (R.swim): afloat, been afloat since it was last dry, willing to go in, seconds coaxed of the `need`, and to the next squawk and end of a balk.
       swim: m.pose.swim, wet: m.pose.swim, willing: m.pose.swim, coax: 0, need: between(R.swim.coax), squawk: 0, balk: 0,
       // Its weave swimming forward: the phase (a side every pi), this side's seconds and reach, and the offset now on its heading.
@@ -1398,6 +1400,7 @@ export class WildStriders {
     if (r.bolt !== null) input = { push: 1, steer: -clamp(2 * wrap(r.bolt.aim - p.heading), -1, 1), face: false }
     if (input.face) this._face(m, dt, player)
     this._seat(m, _sat)
+    this._skid(m, dt)
     const push = input.push, steer = Math.abs(input.steer) > R.push ? input.steer : 0
     const want = push > R.push ? (push > R.gallop ? 'run' : 'walk') : push < -R.push ? 'back' : 'stop'
     if (want !== r.want) {
@@ -1431,6 +1434,7 @@ export class WildStriders {
       if ((r.balk -= dt) <= 0 && Math.random() < S.shake) this._shake(m)
     }
     if (r.fid > 0) { target = 0; r.fid -= dt }
+    target *= this.uphillShare(Math.cos(p.heading) * target, -Math.sin(p.heading) * target)
     // Speed follows an acceleration that is itself eased, so it pulls away gently rather than lurching.
     const speeding = Math.abs(target) > Math.abs(r.v)
     const tau = speeding ? (r.goal === 'back' || r.balk > 0 ? R.backUp : R.up) : R.down
@@ -1486,6 +1490,34 @@ export class WildStriders {
     r.lastY = r.y + r.bob
     player.carry(_v.x - _sat.x, dy, _v.z - _sat.z, wrap(p.heading - h0 - owed), _v.x, _v.z)
     Object.assign(r.base, { x: p.x, z: p.z, h: p.heading })
+  }
+
+  /** Ridden `m` slid down bare ground steeper than WILD.ride.slip, unless afloat; a trunk, a drop or deep water in the way stops it. */
+  _skid(m, dt) {
+    const r = m.ride, p = m.pose, slid = r.slid
+    r.slid = 0
+    if (p.swim) return
+    const tan = this.walk.slipAt(p.x, p.z, p.y, r.down)
+    const over = (Math.atan(tan) * 180) / Math.PI - WILD.ride.slip
+    if (over <= 0) return
+    const speed = slideFrom(slid, over, dt)
+    const d = (speed * (p.size / STRIDER.size.mean) * dt) / Math.hypot(1, tan), dx = r.down.x * d, dz = r.down.z * d
+    if (this._deep(m, p.x + dx, p.z + dz) || !this._footing(m, p.x + dx, p.z + dz, d)) return
+    r.slid = speed
+    p.x += dx
+    p.z += dz
+    p.y = this.walk.heightAt(p.x, p.z, p.y)
+    r.base.x += dx
+    r.base.z += dz
+  }
+
+  /** m/s her ride is sliding at, at the mean size; 0 when not riding. */
+  get sliding() { return this.ridden === null ? 0 : this.ridden.ride.slid }
+
+  /** How much of her ride's way toward (dx, dz) it makes: 1, but less uphill while it slides. */
+  uphillShare(dx, dz) {
+    const r = this.ridden.ride
+    return r.slid === 0 ? 1 : uphillShare(dx, dz, r.down)
   }
 
   /** Afloat `m` carried dt's way down a river (WILD.ride.swim.current), within deep water and clear of trunks. */
@@ -1601,6 +1633,7 @@ export class WildStriders {
     if (fall) {
       // The fall is priced from its feet before the leap: `y` is already WILD.hop.cap below them.
       r.fall = { vy: 0, top: p.y }
+      r.slid = 0
       p.y = y
       r.v = r.a = 0
     } else {
@@ -1699,6 +1732,7 @@ export class WildStriders {
     if (r.fall) return this._fall(m, dt, player)
     this._face(m, dt, player)
     this._seat(m, _sat)
+    this._skid(m, dt)
     if ((r.still += dt) > H.rest) r.gain = Math.max(1, r.gain - ((H.most - 1) * dt) / H.fade)
     r.base.h = wrap(r.base.h + this._swing(m, dt))
     if (r.w !== 0) { r.tread = Math.max(r.tread, 0.3); r.fid = 0; r.off.x = r.off.z = r.off.h = 0 }

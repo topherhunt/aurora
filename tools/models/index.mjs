@@ -19,12 +19,12 @@ const NPCS = new Set(JSON.parse(fs.readFileSync(new URL('../characters/character
 
 // The far card each model's layer bakes: crabs.js and spiders.js a
 // top-down 'top'; carrots.js and the skull of bones.js 'spun'; deadwood.js's log and bones.js's skeleton
-// 'axial'; rowboats.js 'views'; entrances.js 'fixed'. A model a layer starts baking a card for joins this table.
+// 'axial'; rowboats.js 'views'; entrances.js 'fixed', as the tunnel mouth's will be. A model a layer starts baking a card for joins this table.
 const CARDS = {
   'shore-crab': 'top', 'birch-spider': 'top',
   carrot: 'spun', 'stump-rotting': 'spun', 'skull-elk': 'spun',
   'log-fallen': 'axial', 'skeleton-deer': 'axial', 'rowboat-viking': 'views',
-  'cave-mouth': 'fixed',
+  'cave-mouth': 'fixed', 'tunnel-mouth': 'fixed',
 }
 // Models whose GLB clips the game never plays, and what moves them instead.
 const CLIPS_UNPLAYED = { 'birch-spider': 'spiders.js swings its legs in the vertex shader (bakeLegs) and never plays these clips.' }

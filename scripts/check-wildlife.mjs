@@ -1249,13 +1249,20 @@ const differ = (p, q) => {
   const ca = beside(a, 'stag')
   const cb = beside(b, 'stag')
   const relay = () => { for (const anchor of a.pending()) b.apply([...anchor.slice(0, 8), 7, ...anchor.slice(9)], timeOf(b)) }
-  const hold = (s, inIt = true) => {
+  // `off`, metres from the middle of its body: across it, and up from 0.4 of its length.
+  const hold = (s, inIt = true, off = { across: 0, up: 0 }) => {
     for (let f = 0; f < s * 60; f++) {
-      const tip = { x: ca.sx + (inIt ? 0 : 5), y: ca.y + ca.size * 0.4, z: ca.sz }
+      const tip = { x: ca.sx + (inIt ? 0 : 5) + off.across * Math.sin(ca.sh), y: ca.y + ca.size * 0.4 + off.up, z: ca.sz + off.across * Math.cos(ca.sh) }
       step(a, ca.sx, ca.y + FLEE_M + 1, ca.sz, dt, [], [tip])
       step(b, cb.home.x - 40, cb.y + 1.6, cb.home.z, dt)
       relay()
     }
+  }
+  // The shipped stag's trunk is 0.16 of its length to either side and its back 0.68 over its feet.
+  const flank = ca.size * 0.16, top = ca.size * (0.68 - 0.4)
+  for (const [where, off] of [['beside its right flank', { across: flank + 0.15, up: 0 }], ['beside its left flank', { across: -flank - 0.15, up: 0 }], ['over its back', { across: 0, up: top + 0.15 }]]) {
+    hold(SINGE.s * 1.5, true, off)
+    check(ca.live === null && !a.scars.has(ca.key), `a torch held 15 cm ${where} for ${SINGE.s * 1.5} s does a stag no harm`, `${a.scars.get(ca.key)?.hp} HP`)
   }
   a.voices([])
   hold(SINGE.s * 0.6)
@@ -1278,6 +1285,26 @@ const differ = (p, q) => {
   check(!a.byKey.has(ca.key) && !b.byKey.has(cb.key) && a.kill(ca.key, timeOf(a)) === null, 'and is never woken again, nor there for a dragon to take')
   a.dispose()
   b.dispose()
+}
+
+// --- a torch beside a fox, then in it ---------------------------------------------------
+{
+  const a = make(7, { walk: plain, water: noWater })
+  a.place(0, 0)
+  const c = beside(a, 'fox')
+  const { span, width } = c.sp.asset
+  const hold = (across) => {
+    for (let f = 0; f < SINGE.s * 1.5 * 60 && !a.scars.has(c.key); f++) {
+      const tip = { x: c.sx + across * Math.sin(c.sh), y: c.y + c.size * 0.3, z: c.sz + across * Math.cos(c.sh) }
+      step(a, c.sx, c.y + FLEE_M + 1, c.sz, 1 / 60, [], [tip])
+    }
+    return a.scars.get(c.key)?.hp ?? SINGE.max
+  }
+  const beside15 = hold((c.size * width) / span / 2 + 0.15)
+  check(beside15 === SINGE.max, 'a torch held 15 cm beside a fox does it no harm', `${beside15} HP`)
+  const within = hold(0)
+  check(within === SINGE.max - SINGE.hp, `and held in it, costs it ${SINGE.hp} HP`, `${within} HP`)
+  a.dispose()
 }
 
 // --- her sword through it, and her shield ---------------------------------------------

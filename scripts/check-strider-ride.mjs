@@ -5,8 +5,10 @@
 // What can go wrong without throwing: her view turned by a hop she aimed to the side (the sickness the ride exists to avoid); a strider that follows every glance, or never follows her body round; a side hop as long as a forward one; a peer riding nothing, their strider let go here while she was away and never brought back.
 
 import * as THREE from 'three'
+import { LOCOMOTION } from '../src/player.js'
 import { SINGE } from '../src/v2/singe.js'
 import { WILD, WildStriders } from '../src/v2/render/wild-striders.js'
+import { STRIDER } from '../src/v2/render/striders.js'
 
 let failures = 0
 const check = (ok, label, detail = '') => {
@@ -21,7 +23,7 @@ const yawOf = (h) => Math.atan2(Math.cos(h), -Math.sin(h))
 /** A layer with only what the ride reads, riding a strider at the origin heading +x; `carries` gets each carry's turn. */
 function riding() {
   const S = Object.create(WildStriders.prototype)
-  S.walk = { heightAt: () => 0, waterAt: () => null }
+  S.walk = { heightAt: () => 0, waterAt: () => null, slipAt: () => 0 }
   S.dur = { fidget: 1 }
   S.walkV = 1
   S._seat = (m, out) => out.set(m.pose.x, m.pose.y + 1, m.pose.z)
@@ -32,7 +34,7 @@ function riding() {
   S._shake = () => {}
   S._deep = () => false
   const pose = { x: 0, y: 0, z: 0, heading: 0, size: 1, swim: false }
-  S.ridden = { pose, want: { yaw: 0, pitch: 0, roll: 0 }, ride: { y: 1, lastY: 1, bob: 0, turn: 0, w: 0, lead: 0, askew: 0, gain: 1, last: null, still: 0, tread: 0, fidget: 99, fid: 0, fall: null, base: { x: 0, z: 0, h: 0 }, off: { x: 0, z: 0, h: 0 } } }
+  S.ridden = { pose, want: { yaw: 0, pitch: 0, roll: 0 }, ride: { y: 1, lastY: 1, bob: 0, turn: 0, w: 0, lead: 0, askew: 0, gain: 1, last: null, still: 0, tread: 0, fidget: 99, fid: 0, fall: null, slid: 0, down: { x: 0, z: 0 }, base: { x: 0, z: 0, h: 0 }, off: { x: 0, z: 0, h: 0 } } }
   const player = { yaw: yawOf(0), carries: [], headYaw() { return this.yaw }, carry(dx, dy, dz, turn) { this.carries.push(turn) } }
   return { S, m: S.ridden, player }
 }
@@ -50,6 +52,67 @@ console.log('the hop')
   check(m.pose.heading === 0 && m.pose.z === 3 && m.ride.base.h === 0, 'a hop to the side moves it there still facing its way')
   check(player.carries.length === 1 && player.carries[0] === 0, 'and carries her there without turning her', `turned ${player.carries[0]}`)
   check(m.ride.turn === 0.4, 'the turn it owed her still owed')
+}
+
+console.log('sliding down a slope')
+{
+  const rad = (deg) => (deg * Math.PI) / 180, big = 1 / STRIDER.size.mean
+  const pace = (deg) => (LOCOMOTION.slideSpeed * (1 + (deg - WILD.ride.slip) / LOCOMOTION.slideStepDeg)) * big
+  /** Riding on a hill falling `deg` toward +x, facing `heading`, a trunk across the way at `trunk`, water past `lake`. */
+  const hill = (deg, heading = 0, { trunk = Infinity, lake = Infinity } = {}) => {
+    const R = riding(), T = Math.tan(rad(deg)), { S, m } = R
+    S.walk = {
+      heightAt: (x) => -T * x, waterAt: () => null, slopeAt: () => rad(deg),
+      slipAt: (x, z, y, out) => { out.x = 1; out.z = 0; return T },
+      obstacleAt: (x) => x > trunk,
+    }
+    S._deep = (q, x) => x > lake
+    Object.assign(S, { runV: 4, crowd: null, lures: [], _float: (q) => { q.pose.y = S.walk.heightAt(q.pose.x) } })
+    Object.assign(m.ride, { want: 'stop', goal: 'stop', wait: 0, pace: 1, v: 0, a: 0, neck: 0, phase: 0, swim: false, wet: false, willing: false, coax: 0, need: 5, squawk: 0, balk: 0, weave: 0, half: 3, reach: 0.2, sway: 0, bolt: null })
+    m.pose.heading = m.ride.base.h = heading
+    R.player.yaw = yawOf(heading)
+    return R
+  }
+  const STILL = { push: 0, steer: 0, face: false }, DT = 1 / 72
+  const ways = { 'on the stick': (S, player, input = STILL) => S.ride(DT, input, player), 'between hops': (S, player) => S.sit(DT, player) }
+  check(WILD.ride.slip === 35, 'from 35 degrees')
+  for (const [how, frame] of Object.entries(ways)) {
+    const at = (deg, opt) => {
+      const { S, m, player } = hill(deg, 0, opt)
+      for (let i = 0; i < 144; i++) frame(S, player)
+      const x = m.pose.x
+      for (let i = 0; i < 72; i++) frame(S, player)
+      return { S, m, x: m.pose.x, v: (m.pose.x - x) / Math.cos(rad(deg)) }
+    }
+    const flat = at(34)
+    check(flat.x === 0 && flat.S.sliding === 0, `${how}, it stands on 34 degrees`)
+    for (const deg of [36, 45]) {
+      const s = at(deg)
+      check(near(s.v, pace(deg), 0.02) && s.S.sliding > 0, `${how}, it slides down ${deg}`, `${s.v.toFixed(2)} m/s`)
+    }
+    const stopped = at(45, { trunk: 1 }), shore = at(45, { lake: 1 })
+    check(stopped.x <= 1 && stopped.x > 0.9 && stopped.S.sliding === 0, `${how}, a trunk stops it`, `x = ${stopped.x.toFixed(2)}`)
+    check(shore.x <= 1 && shore.x > 0.9 && shore.S.sliding === 0, `${how}, and deep water`, `x = ${shore.x.toFixed(2)}`)
+  }
+  const climb = (deg, push) => {
+    const { S, m, player } = hill(deg, Math.PI)
+    S._deep = () => false
+    for (let i = 0; i < 72 * 12; i++) S.ride(DT, { push, steer: 0, face: false }, player)
+    return m.ride.v
+  }
+  const random = Math.random
+  Math.random = () => 0.5
+  for (const [gait, push] of [['walk', WILD.ride.gallop], ['run', 1]]) {
+    const full = climb(34, push), half = climb(40, push)
+    check(full > 0.5 && near(half / full, LOCOMOTION.slideUphill, 0.02), `uphill at a ${gait} it makes half its speed`, `${full.toFixed(2)} m/s up 34 degrees, ${half.toFixed(2)} up 40`)
+  }
+  Math.random = random
+  const { S, m, player } = hill(45)
+  check(S.uphillShare(-1, 0) === 1, 'before it slides no hop is cut')
+  S.sit(DT, player)
+  check(near(S.uphillShare(-1, 0), LOCOMOTION.slideUphill) && S.uphillShare(1, 0) === 1 && S.uphillShare(0, 1) === 1, 'sliding, a hop uphill is halved, and one across or down is not')
+  S.hop(5, -8, 0, 10, player, true)
+  check(S.sliding === 0 && m.ride.fall !== null, 'a leap ends the slide')
 }
 
 console.log('turning after her')

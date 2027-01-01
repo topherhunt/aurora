@@ -8766,7 +8766,7 @@ function updateAmbience(dt, state) {
     afoot: !player.flying && !player.travel && !player.swimming,
     swimming: player.swimming,
     // Player.update is skipped while she rides or lies down, and leaves its last slide standing.
-    sliding: vitalsHold() || (wildStriders && wildStriders.riding) ? 0 : Math.min(1, player.sliding / LOCOMOTION.slideSpeed),
+    sliding: vitalsHold() ? 0 : Math.min(1, (wildStriders && wildStriders.riding ? wildStriders.sliding : player.sliding) / LOCOMOTION.slideSpeed),
     sailing: boats !== null && boats.ride !== null ? Math.abs(boats.ride.v) / BOAT_V_MAX : 0,
     cover: state.cover,
     precip: state.precip,
@@ -9646,8 +9646,8 @@ function aimTeleport(origin, dir) {
   const mount = wildStriders && wildStriders.riding ? wildStriders.ridden : null
   const feet = mount ? mount.pose : player.originPosition()
   const k = herScale()
-  // Sliding down a slope, a throw uphill is scaled down the same way.
-  const scale = mount ? wildStriders.hopReach : player.uphillShare(dir.x, dir.z)
+  // Sliding down a slope, on foot or riding, a throw uphill is scaled down the same way.
+  const scale = mount ? wildStriders.hopReach * wildStriders.uphillShare(dir.x, dir.z) : player.uphillShare(dir.x, dir.z)
   const full = TELEPORT_RANGE * k * scale
   const reach = full * (mount ? teleportAllowance(Math.max(teleportFiredAt, teleportArmedAt), RIDE_GROW_S) * wildStriders.hopAim(dir.x, dir.z) : teleportAllowance(teleportFiredAt))
   const lob = Math.sqrt(scale)

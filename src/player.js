@@ -141,6 +141,20 @@ export const LOCOMOTION = {
   fallStep: 0.5,
 }
 
+/** m/s along a slope `over` degrees past where it starts to slide, `dt` s on from `slid`. */
+export function slideFrom(slid, over, dt) {
+  const L = LOCOMOTION
+  return slid + (L.slideSpeed * (1 + over / L.slideStepDeg) - slid) * (1 - Math.exp(-dt / L.slideTau))
+}
+
+/** How much of a step toward (dx, dz) one sliding down the unit `down` makes: its uphill part counts for slideUphill of itself. */
+export function uphillShare(dx, dz, down) {
+  const len = Math.hypot(dx, dz)
+  if (len < 1e-6) return 1
+  const up = -(dx * down.x + dz * down.z) / len
+  return up <= 0 ? 1 : Math.sqrt(1 - up * up * (1 - LOCOMOTION.slideUphill ** 2))
+}
+
 const UP = new THREE.Vector3(0, 1, 0)
 // Metres between the samples pathClear takes along a line. Under the smallest
 // padded trunk's diameter (a 3 cm sapling plus WalkSurface's 15 cm pad).
@@ -458,7 +472,7 @@ export class Player {
     const tan = this.slippery.slipAt(origin.x, origin.z, this.standY, this._down)
     const over = (Math.atan(tan) * 180) / Math.PI - L.slideDeg
     if (over <= 0) return
-    const speed = slid + (L.slideSpeed * (1 + over / L.slideStepDeg) - slid) * (1 - Math.exp(-dt / L.slideTau))
+    const speed = slideFrom(slid, over, dt)
     const dist = (speed * this.scale * dt) / Math.hypot(1, tan)
     const { x, z } = this._down
     if (!this._trunkAt(origin.x, origin.z) && this._trunkAt(origin.x + x * dist, origin.z + z * dist)) return
@@ -468,12 +482,7 @@ export class Player {
   }
 
   /** How much of a step or a teleport toward (dx, dz) she makes: 1, but while she slides its uphill part counts for slideUphill of itself. */
-  uphillShare(dx, dz) {
-    const len = Math.hypot(dx, dz)
-    if (this.sliding === 0 || len < 1e-6) return 1
-    const up = -(dx * this._down.x + dz * this._down.z) / len
-    return up <= 0 ? 1 : Math.sqrt(1 - up * up * (1 - LOCOMOTION.slideUphill ** 2))
-  }
+  uphillShare(dx, dz) { return this.sliding === 0 ? 1 : uphillShare(dx, dz, this._down) }
 
   // Carried by her mount: moved by (dx, dy, dz), then turned `turn` about the vertical through (px, pz), her own pose in the play space untouched.
   carry(dx, dy, dz, turn, px, pz) {

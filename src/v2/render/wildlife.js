@@ -150,8 +150,8 @@ import { shapeAt } from '../walk.js'
 import { PET, Strokes, petClip, petCounts } from '../petting.js'
 
 export const TILE = 32
-// A standing stag's trunk, rump to chest, in the shipped mesh's units (walk.js shapeAt).
-const STAG_BODY = { f: -0.06, s: 0, half: 0.24, r: 0.14, cross: false }
+// A standing stag's trunk, rump to chest, in the shipped mesh's units (walk.js shapeAt), and its back's height over its feet.
+const STAG_BODY = { f: -0.06, s: 0, half: 0.24, r: 0.14, cross: false, back: 0.61 }
 // The tallest body the placement is sized to hold, in metres. Nothing here is
 // near it -- a stag's largest extent is under three -- but a spawn that is not
 // placed is an animal that pops in when the tile arrives rather than when the
@@ -445,6 +445,7 @@ const _lay = new THREE.Matrix4().makeRotationX(Math.PI / 2)
 const _cargo = new THREE.Matrix4()
 const _walked = new THREE.Matrix4()
 const _rel = { x: 0, y: 0, z: 0 }
+const _trunk = { x: 0, z: 0, r: 0 }
 const _norm = { x: 0, y: 1, z: 0 }
 const _stone = { x: 0, z: 0, r: 0 }
 const _tickPose = { x: 0, z: 0, heading: 0 }
@@ -2504,9 +2505,15 @@ export class Wildlife {
     this.size = size
   }
 
-  /** Whether this tick her torch has been held in it SINGE.s without a break. */
+  /** Whether torch tip `t` is in its body: a stag's trunk, since the box round its antlers holds the air over its back, or another's box. */
+  _torched(c, t) {
+    if (c.sp.key !== 'stag') return this._within(c, t.x, t.y, t.z, SINGE.slack, _rel)
+    return t.y >= c.y - SINGE.slack && t.y <= c.y + STAG_BODY.back * c.k + SINGE.slack && shapeAt(t.x, t.z, c.sx, c.sz, c.sh, c.k, STAG_BODY, SINGE.slack, _trunk) !== null
+  }
+
+  /** Whether this tick her torch has been held in its body SINGE.s without a break. */
   _singed(c) {
-    if (!touches(this.torches, c.sx, c.y, c.sz, c.size)) { c.singe = 0; return false }
+    if (!this.torches.some((t) => this._torched(c, t))) { c.singe = 0; return false }
     return (c.singe += TICK_S) >= SINGE.s
   }
 
@@ -2543,13 +2550,18 @@ export class Wildlife {
   _pettedBy(x, y, z, slack, rel, only = null) {
     for (const c of this.byKey.values()) {
       if (c.live === null || c.live.mode !== 'tame' || c.live.by !== null || c.act === 'dead' || (only !== null && !only(c))) continue
-      const a = c.sp.asset, dx = x - c.sx, dz = z - c.sz, cos = Math.cos(c.sh), sin = Math.sin(c.sh)
-      const along = dx * cos - dz * sin, across = dx * sin + dz * cos, up = y - c.y
-      if (Math.abs(along) > c.size / 2 + slack || Math.abs(across) > (c.size * a.width) / a.span / 2 + slack || up < -slack || up > (c.size * a.height) / a.span + slack) continue
-      rel.x = along; rel.y = up; rel.z = across
-      return c
+      if (this._within(c, x, y, z, slack, rel)) return c
     }
     return null
+  }
+
+  /** Whether (x, y, z) is in the box of `c`'s body as it faces, padded `slack` m; `rel` gets the point in its frame (along, up, across). */
+  _within(c, x, y, z, slack, rel) {
+    const a = c.sp.asset, dx = x - c.sx, dz = z - c.sz, cos = Math.cos(c.sh), sin = Math.sin(c.sh)
+    rel.x = dx * cos - dz * sin
+    rel.y = y - c.y
+    rel.z = dx * sin + dz * cos
+    return Math.abs(rel.x) <= c.size / 2 + slack && Math.abs(rel.z) <= (c.size * a.width) / a.span / 2 + slack && rel.y >= -slack && rel.y <= (c.size * a.height) / a.span + slack
   }
 
   /** This frame's strokes: each of `petters` ({ id, x, y, z }) in a pet of hers strokes it, a stroke long enough petting it. */
