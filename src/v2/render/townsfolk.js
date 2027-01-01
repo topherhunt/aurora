@@ -155,8 +155,8 @@ export const TOWNSFOLK = {
   shy: { m: 3, run: [3, 10], pace: 0.7, cool: 5, wait: [3, 6], crumb: 0.5 },
   // Metres a peer's startled copy is put straight to its owner's anchor rather than eased there.
   shySnap: 2,
-  // A townsperson is `girth` m round to a running strider (folkAt), and eases off a strider's body it stands in over `shove` s.
-  girth: 0.3, shove: 0.2,
+  // A townsperson is `girth` m round to a running strider (folkAt), and eases off a strider's body or trunk it stands in over `shove` s, asking what it stands in every `shoveAsk.every` s within `shoveAsk.near` m of her and every `shoveAsk.far` s past that.
+  girth: 0.3, shove: 0.2, shoveAsk: { near: 20, every: 0.2, far: 1 },
   // Off its sim (fleeing, coming to her, walking back) a townsperson steps only where no stone stands from `knee` m over its feet to its height and no trunk or strider (walk.obstacleAt), turning off its way by the least of `steer` radians that is open; boxed in, it waits, and past `stuck` s gives up the way (_stepOpen).
   knee: 0.5, steer: [0.6, 1.2, 1.6, 2.2], stuck: 3,
   // At a tree it helps lift (heaveAt) its hands come to the trunk from the clip's second `from` at `rate` clip seconds a second, it sidesteps with the trunk at `step` m/s and walks after one over `lose` m gone, and it dips and heaves once in `every` s.
@@ -1483,7 +1483,9 @@ export class Townsfolk {
 
   /** `graph` is its town's (townGraph), null for a traveller off the road. */
   _entity(c, graph = null) {
-    return Object.assign(c, { graph, pose: { x: 0, y: 0, z: 0, heading: 0, k: c.k, speed: 0, clip: 'idle', hop: 0, held: -1 }, lod: LOD_RUNGS, puppet: null, greet: null, hand: null, storm: null, wire: null, told: null, tellAt: 0, lag: false, flee: null, scream: 0, saddle: null, cool: 0, gcue: 0, shove: { x: 0, z: 0 }, side: 1, stuck: 0, coast: -1, coasting: false, gliding: false, sim: null, fedKey: null, grow: 1, red: false })
+    // The push off a body it stands in (_shove): how far out it is put, the circle it last found (`r` 0 for none) and the seconds till it asks again, spread by id.
+    const shove = { x: 0, z: 0, bx: 0, bz: 0, r: 0, ask: ((c.id % 10) / 10) * TOWNSFOLK.shoveAsk.far }
+    return Object.assign(c, { graph, pose: { x: 0, y: 0, z: 0, heading: 0, k: c.k, speed: 0, clip: 'idle', hop: 0, held: -1 }, lod: LOD_RUNGS, puppet: null, greet: null, hand: null, storm: null, wire: null, told: null, tellAt: 0, lag: false, flee: null, scream: 0, saddle: null, cool: 0, gcue: 0, shove, side: 1, stuck: 0, coast: -1, coasting: false, gliding: false, sim: null, fedKey: null, grow: 1, red: false })
   }
 
   /** Town `i` woken a stage at a time, a yield between each, and alive after the last. */
@@ -1783,15 +1785,24 @@ export class Townsfolk {
     if (c.greet.clip === 'heave') c.greet.clip = 'idle'
   }
 
-  /** The people drawn this frame walking or running afoot, for their footfalls (ambience.js herds, by main.js): one record each, rewritten per call. */
-  walkers(into) {
+  /** The people drawn this frame, for their footfalls (ambience.js herds, by main.js): one record each, `ear`, brought up to date by afoot(). */
+  ears(into) {
     for (const c of this.shown) {
-      const p = c.pose
-      if (p.speed <= 0 || (p.clip !== 'walk' && p.clip !== 'run')) continue
-      c.ear ??= { x: 0, y: 0, z: 0, size: 0, clip: '', cycle: 0, speed: 0 }
-      into.push(Object.assign(c.ear, { x: p.x, y: p.y, z: p.z, size: c.size, clip: p.clip, cycle: this.bodies[c.body].durations[p.clip] / (c.pace * p.scale), speed: p.speed }))
+      c.ear ??= { c, x: 0, y: 0, z: 0, size: 0, clip: '', cycle: 0, speed: 0 }
+      this.afoot(c.ear)
+      into.push(c.ear)
     }
     return into
+  }
+
+  /** Whether the person of `ear`, of an earlier ears(), is drawn and walking or running afoot, the record this frame's after (ambience.js _listed). */
+  afoot(ear) {
+    const c = ear.c, p = c.pose
+    ear.x = p.x; ear.y = p.y; ear.z = p.z
+    if (!c.puppet || p.speed <= 0 || (p.clip !== 'walk' && p.clip !== 'run')) return false
+    ear.size = c.size; ear.clip = p.clip; ear.speed = p.speed
+    ear.cycle = this.bodies[c.body].durations[p.clip] / (c.pace * p.scale)
+    return true
   }
 
   _poseMount(m, a) {
@@ -2073,14 +2084,22 @@ export class Townsfolk {
     return null
   }
 
-  /** Its pose (the sim's), if it is drawn, eased off a strider's body or trunk it stands in (walk.obstacleAt), but not the strider it rides or tends on a job, nor while it sits or is in the saddle. It is put out across its heading, so one walking into a body goes round it rather than being held at the near edge and popping to the far one. */
+  /** Its pose (the sim's), if it is drawn, eased off a strider's body or trunk it stands in (walk.obstacleAt), but not the strider it rides or tends on a job, nor while it sits or is in the saddle. It is put out across its heading, so one walking into a body goes round it rather than being held at the near edge and popping to the far one. The body is looked for every TOWNSFOLK.shoveAsk s; the push off the one it found follows its pose every frame. */
   _shove(c, dt) {
     if (!c.puppet) return
     const pose = c.pose, s = c.shove, own = c.mount || (c.job ? c.job.mount : null)
     let tx = 0, tz = 0
-    if (pose.hop === 0 && c.state !== 'sit' && this.walk.obstacleAt(pose.x, pose.z, _shoveOut, own)) {
-      const fx = Math.cos(pose.heading), fz = -Math.sin(pose.heading), r = _shoveOut.r
-      const dx = pose.x - _shoveOut.x, dz = pose.z - _shoveOut.z, along = dx * fx + dz * fz
+    const clear = pose.hop === 0 && c.state !== 'sit'
+    if ((s.ask -= dt) <= 0) {
+      s.ask = c.dist <= TOWNSFOLK.shoveAsk.near ? TOWNSFOLK.shoveAsk.every : TOWNSFOLK.shoveAsk.far
+      const hit = clear ? this.walk.obstacleAt(pose.x, pose.z, _shoveOut, own) : null
+      s.r = hit ? _shoveOut.r : 0
+      s.bx = _shoveOut.x
+      s.bz = _shoveOut.z
+    }
+    const dx = pose.x - s.bx, dz = pose.z - s.bz, r = s.r
+    if (clear && dx * dx + dz * dz < r * r) {
+      const fx = Math.cos(pose.heading), fz = -Math.sin(pose.heading), along = dx * fx + dz * fz
       // Across: its own side of the centre, or dead on, the side it is already put out to.
       let lat = dz * fx - dx * fz
       if (Math.abs(lat) < 1e-3) lat = s.z * fx - s.x * fz < 0 ? -1e-3 : 1e-3

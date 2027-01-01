@@ -1156,9 +1156,14 @@ export class Wildlife {
   bodies(into) {
     if (!this.batch.visible) return into
     for (const sp of this.species) {
-      for (const c of sp.slots) if (c.spawn !== null && c.lod < LOD_RUNGS) into.push(c)
+      for (const c of sp.slots) if (this.heard(c)) into.push(c)
     }
     return into
+  }
+
+  /** Whether `c`, of an earlier bodies(), would be in one now (ambience.js _listed). */
+  heard(c) {
+    return this.batch.visible && c.spawn !== null && c.lod < LOD_RUNGS
   }
 
   /** The living stag level with her on `walk` whose body (x, z) is within `pad` of, as WalkSurface.obstacleAt answers (body-push.js). */

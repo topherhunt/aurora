@@ -89,14 +89,20 @@ const BOULDERS = [
 for (const b of BOULDERS) b.y = groundAt(b.x, b.z)
 const WANT = new Set(['floor', 'stone', 'shelf', 'beach'])
 let live = []
-// Every stone shifted by `lift`: a rock re-seated on the drawn terrain.
+// Every stone shifted by `lift`: a rock re-seated on the drawn terrain, which the rocks then say of each (Rocks.onMoved).
 let lift = 0
+const dependents = []
+const reseatAll = (shift) => {
+  lift += shift
+  for (const b of live) for (const moved of dependents) moved(b.x, b.z, b.r)
+}
 const surfaceOf = (b, x, z) => {
   const d2 = (x - b.x) ** 2 + (z - b.z) ** 2
   return d2 < b.r * b.r ? b.y + lift + Math.sqrt(b.r * b.r - d2) : -Infinity
 }
 const rocks = {
   calls: 0,
+  onMoved(moved) { dependents.push(moved) },
   perchesInto(x0, z0, x1, z1, out) {
     let w = 0
     for (const b of live) {
@@ -318,13 +324,33 @@ check(crabs.mesh.count === alive().length && crabs.cardCount === 0, 'the instanc
   const both = () => alive().some((c) => c.state === 'go') && alive().some((c) => c.state === 'pause')
   check(windTo(crabs, both), 'some frame has a crab crossing its rock and another sitting on theirs')
   for (const shift of [-0.45, 0.45]) {
-    lift += shift
+    reseatAll(shift)
     check(seated() < n * 0.5, `the stone ${shift < 0 ? 'drops' : 'rises'} ${Math.abs(shift)} m and the crabs are left ${shift < 0 ? 'in the air' : 'in the stone'}`, `${seated()} of ${n} seated`)
     const going = alive().filter((c) => c.state === 'go').length
     for (let i = 0; i < Math.ceil(RESEAT_S / DT) + 2; i++) crabs.update(15, LEVEL + 1.6, 0, (T += DT))
     check(seated() === n, `every crab is back on the stone within ${RESEAT_S} s, the ${going} scuttling and the ${n - going} sitting alike`, `${seated()} of ${n}`)
   }
   check(lift === 0 && seated() === n, 'and on it again once the stone is back')
+
+  // Still: a quarter second of frames on one spot between two phrase turns, so nothing but a re-read would ask.
+  const quiet = (stir) => {
+    for (let tries = 0; tries < 200; tries++) {
+      crabs.update(15, LEVEL + 1.6, 0, (T += DT))
+      if (crabs.nextWake - T < 0.3) continue
+      const before = rocks.calls
+      stir()
+      for (let i = 0; i < 18; i++) crabs.update(15, LEVEL + 1.6, 0, (T += DT))
+      return rocks.calls - before
+    }
+    throw new Error('no quarter second without a phrase turning')
+  }
+  const still = quiet(() => {})
+  check(still === 0, 'while no rock moves no crab asks after its stone', `${still} surface queries in 18 frames`)
+  const away = quiet(() => { for (const moved of dependents) moved(15 + 4 * RADIUS, 0, 3) })
+  check(away === 0, 'nor when one moves where no crab stands', `${away} queries`)
+  const perch = alive()[0].perch
+  const one = quiet(() => { for (const moved of dependents) moved(perch.x, perch.z, 0.01) })
+  check(one >= perch.crabs.length && one < n, 'a rock that moves has only the crabs about it ask', `${one} queries for the ${perch.crabs.length} on it, of ${n} crabs`)
 }
 
 // --- the ear hears the crabs -----------------------------------------------------
@@ -653,6 +679,8 @@ check(alive().length === snapA.length, 'a tile whose rocks landed after the scan
   check(c.hunt !== null && !c.hunt.back && off() <= c.size + 0.01 && hits.length >= 3 && hits.every((n) => n === HUNT.harm), `at an eighth of her size it scuttles to her and bites, ${HUNT.harm} a bite`, `${off().toFixed(2)} m off, bites ${hits.join(' ')}`)
   k.sized(1)
   run(10)
+  // A crab mid-crossing on its spell is posed by the GPU: its x and z are only as fresh as the last ask.
+  k.bodies([])
   const home = { x: c.x, z: c.z }
   k._play(c, T)
   check(c.hunt === null && Math.hypot(c.x - home.x, c.z - home.z) < 1e-6, 'grown, it walks back onto its spell', `${c.hunt && 'still out'}`)

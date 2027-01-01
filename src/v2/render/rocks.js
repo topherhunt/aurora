@@ -2065,6 +2065,8 @@ class RockBed {
     this.samples = 0
     this.regrows = 0
     this.regrounds = 0
+    // Who stands on this bed's rocks (Rocks.onMoved); only a blocking bed has any.
+    this.dependents = []
     this.sited = { foot: 0, brow: 0 }
     this.rejected = { slope: 0, flat: 0, water: 0, env: 0, clump: 0, foot: 0, shore: 0, gap: 0, road: 0, fit: 0, pool: 0 }
     this.poolDry = false
@@ -3790,6 +3792,7 @@ class RockBed {
     }
     // Once the tile is resident, so the mouth test's rays meet the boulder.
     if (this.fitter !== null) for (let k = n0; k < n; k++) this._fitHollow(ids[k])
+    if (this.dependents.length > 0) for (let k = n0; k < n; k++) this._tell(ids[k])
   }
 
   /**
@@ -3828,7 +3831,14 @@ class RockBed {
       this.instY[id] = y
       this.instM[id * 16 + 13] = y
       this._placeTier(id)
+      if (this.dependents.length > 0) this._tell(id)
     }
+  }
+
+  /** Rock `id` has come, gone or changed height: every dependent is told its disc. */
+  _tell(id) {
+    const r = this.hull.radius * this.instScale[id]
+    for (const moved of this.dependents) moved(this.instX[id], this.instZ[id], r)
   }
 
   /**
@@ -3941,6 +3951,7 @@ class RockBed {
         w++
         continue
       }
+      if (this.dependents.length > 0) this._tell(id)
       // A rock thinned out mid-fade would strand its ghost visible forever.
       if (this.fadeAt[id] >= 0) this._endFade(this.fadeAt[id])
       this.batch.setVisibleAt(id, false)
@@ -3966,6 +3977,7 @@ class RockBed {
   _release(tile) {
     for (let k = 0; k < tile.n; k++) {
       const id = tile.ids[k]
+      if (this.dependents.length > 0) this._tell(id)
       // Same as _thin: an evicted rock has to take its ghost with it.
       if (this.fadeAt[id] >= 0) this._endFade(this.fadeAt[id])
       this.batch.setVisibleAt(id, false)
@@ -4619,6 +4631,16 @@ export class Rocks {
     // The whole of this call, smoothed over ~20 frames: the layer's main-thread
     // bill, which the headset cannot otherwise separate from its draw cost.
     this.updateMs += (performance.now() - tStart - this.updateMs) * 0.05
+  }
+
+  /**
+   * `moved(x, z, reach)` is called for every rock blockTopAt answers for, whenever it comes, goes or changes height with the
+   * drawn ground: its origin and the disc its stone stays inside. It runs inside this layer's own update, so a dependent
+   * marks what stands there and asks blockTopAt on its own turn.
+   */
+  onMoved(moved) {
+    if (typeof moved !== 'function') throw new Error('Rocks.onMoved needs a function of (x, z, reach)')
+    for (const bed of this.beds) if (bed.blocks) bed.dependents.push(moved)
   }
 
   /** Goes up whenever rocks have moved with the drawn ground, which each tile of them does on its own bucket's turn: what stands on a rock asks blockTopAt again when it has. */

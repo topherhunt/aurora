@@ -1017,7 +1017,7 @@ for (const wind of [true, false]) for (const instancedFade of [false, true]) {
   const boxAsset = { pos: box.getAttribute('position').array, nrm: box.getAttribute('normal').array, uv: box.getAttribute('uv').array, idx: Array.from(box.index.array), map: null }
   const flat = { heightAt: () => 0, heightAndSlopeAt: () => ({ h: 0, tan: 0, gx: 0, gz: 0 }), snowLineAt: () => 100 }
   const water = { levelAt: () => null, shoreDistAt: () => 100, lakeLevelAt: () => null, lakeShoreDistAt: () => 100 }
-  const rocks = { blockTopAt: () => -Infinity, perchesInto: () => 0 }
+  const rocks = { blockTopAt: () => -Infinity, perchesInto: () => 0, onMoved() {} }
   const anim = { ...parseCrabAnim(readFileSync(new URL(`../public/${CRAB_ANIM_URL}`, import.meta.url)).buffer.slice(0)), tiers: [new Array(box.getAttribute('position').count).fill(0)] }
   const crabs = new Crabs(new THREE.Scene(), flat, water, { seed: 1, rocks, cards: new LitterCards(64), assets: boxAsset, anim })
   const n = box.getAttribute('position').count

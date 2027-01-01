@@ -60,6 +60,11 @@ export const RAY_STEP = 0.15
 export const REACH_M = 0.25
 // Metres a thing may be along its longest side and still be lifted, and still be stowed: one cap, so whatever a hand lifts fits the backpack.
 export const GRAB_MAX_M = 2
+// What near() lists: the sources with a thing within NEAR_M of her head (an arm, the headset's ray and a step past it),
+// asked again every NEAR_S seconds and once she has moved NEAR_MOVED_M.
+export const NEAR_M = 3
+export const NEAR_S = 1
+export const NEAR_MOVED_M = 0.5
 export const STOW_MAX_M = GRAB_MAX_M
 // Loose things kept in the world; past this the oldest is forgotten. The relay keeps the same (server/src/main.js ROOM_LOOSE_CAP), so a room's list and this one forget the same thing.
 export const LOOSE_MAX = 24
@@ -252,6 +257,7 @@ export class Hands {
     // The pools sources bring of their own (addSource `pool`).
     this.shared = new Set()
     this.sources = []
+    this._near = { sources: [], at: -Infinity, world: null, x: 0, y: 0, z: 0 }
     // kind -> the source that hands it out and dresses it.
     this.byKind = new Map()
     // The kinds that lie flat on the ground when let go (see LIE_BALL), that sit where they land, and that fly off from the hand that drops them.
@@ -698,9 +704,10 @@ export class Hands {
   /**
    * aimed() a few points at a time, so no one frame pays for a whole ray: returns `step(n)`, which asks the next `n`
    * points (the hand's own, then the ray's a RAY_STEP apart) and answers undefined until one is found or the ray is
-   * spent, then aimed()'s answer. The ray is the one given here, however the hand moves meanwhile.
+   * spent, then aimed()'s answer. The ray is the one given here, however the hand moves meanwhile. Asks only `sources`
+   * (a near() list) and the loose things.
    */
-  aimedOver(key, origin, dir, maxDist) {
+  aimedOver(key, origin, dir, maxDist, sources = this.sources) {
     if (!(maxDist > 0)) throw new Error(`Hands: a ray's maxDist must be positive, got ${maxDist}`)
     const hand = this._hand(key)
     const ox = origin.x, oy = origin.y, oz = origin.z, dx = dir.x, dy = dir.y, dz = dir.z
@@ -711,16 +718,30 @@ export class Hands {
         let best
         if (t < 0) {
           const p = this._point(hand)
-          best = this._nearestAt(p.x, p.y, p.z, hand.reach * this.scale)
+          best = this._nearestAt(p.x, p.y, p.z, hand.reach * this.scale, sources)
           t = 0
         } else {
-          best = this._nearestAt(ox + dx * t, oy + dy * t, oz + dz * t, RAY_STEP)
+          best = this._nearestAt(ox + dx * t, oy + dy * t, oz + dz * t, RAY_STEP, sources)
           t += RAY_STEP
         }
         if (best) return best
       }
       return t > maxDist ? null : undefined
     }
+  }
+
+  /**
+   * The sources with a thing within NEAR_M of `head`, for a ray probed every frame: nearly all have none there. `now` is
+   * in seconds. A press asks every source, so a thing newly come near is taken before it is listed.
+   */
+  near(head, now) {
+    const near = this._near, far = NEAR_M * Math.max(1, this.scale)
+    if (now - near.at < NEAR_S && near.world === this.world && Math.hypot(head.x - near.x, head.y - near.y, head.z - near.z) < NEAR_MOVED_M) return near.sources
+    near.at = now
+    near.world = this.world
+    near.x = head.x; near.y = head.y; near.z = head.z
+    near.sources = this.sources.filter((src) => src.pickAt(head.x, head.y, head.z, far, GRAB_MAX_M * this.scale) !== null)
+    return near.sources
   }
 
   _alongRay(origin, dir, maxDist) {
@@ -930,10 +951,10 @@ export class Hands {
   }
 
   /** The nearest thing within `reach` of a point: a source's hit, or a loose thing lying where it was dropped, `{ loose }`. */
-  _nearestAt(x, y, z, reach) {
+  _nearestAt(x, y, z, reach, sources = this.sources) {
     let best = null
     const cap = GRAB_MAX_M * this.scale
-    for (const src of this.sources) {
+    for (const src of sources) {
       const hit = src.pickAt(x, y, z, reach, cap)
       if (!hit) continue
       if (!Number.isFinite(hit.size)) throw new Error(`Hands: a ${src.constructor.name} hit has no size to hold to the lift cap`)

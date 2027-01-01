@@ -5,7 +5,7 @@
 // Read with `node scripts/trace-report.mjs`.
 
 import { TraceHud, lookAngles, postTrace, quantile, r2 } from './perf-trace.js'
-import { SPIKES } from './spikes.js'
+import { keepsLap, SPIKES } from './spikes.js'
 
 export const WINDOW_MS = 2000
 // Keeps the upload far under the server's 1 MB cap (about 300 windows of ~1 KB).
@@ -99,7 +99,7 @@ export class TraceWindows {
       const span = now - this.windowAt
       const p = this.host.position()
       const stages = {}
-      for (const [k, v] of Object.entries(this.stages)) if (v / n >= SPIKES.floor) stages[k] = r2(v / n)
+      for (const [k, v] of Object.entries(this.stages)) if (keepsLap(k, v / n, SPIKES.floor)) stages[k] = r2(v / n)
       const gpu = this.host.gpuTake()
       const parts = {}
       for (const [group, acc] of Object.entries(this.parts)) {

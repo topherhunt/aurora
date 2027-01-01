@@ -18,19 +18,26 @@ const OUT = new URL('../../public/gen-props/tunnel-mouth.glb', import.meta.url)
 const STONE = '../rocks/stone.png'
 const TRIANGLES = 1000
 const DEPTH = 10
-// The notch it stands in (src/v2/layers/clefts.js), its wall's middle at z = 0: 5 m tall at first, then no mouth's ground is under 4.2 m from BACK_Z in.
-const WALL_H = 5, BACK_Z = -2.2, BACK_H = 4.2
-// Every open edge above the floor lies at least this far into the hill.
+// The lip leans back this much per metre up, 20 degrees, to lie on a slope: its floor stands further out than its crown.
+const LEAN = Math.tan((20 * Math.PI) / 180)
+// The lowest ground behind any mouth's notch (src/v2/layers/clefts.js), its wall's foot at z = 0: the 5 m wall, a dip behind it, then the cliff.
+const groundAt = (z) => (z > -2.2 ? 5 : Math.max(4.2, 4.2 + 1.2 * (-3.5 - z)))
+// Every open edge above the floor lies at least this far behind the leaning face.
 const SKIRT_Z = -3.2
 const AROUND = 128
 // The decimator's importance for the lip and the first of the tunnel over the dark behind.
 const LIP_HOLD = 0.3
-const CREASE = Math.cos((34 * Math.PI) / 180)
+// Faces meeting at more than this keep a hard edge; the sill's only past the second, so it shades round.
+const CREASE = Math.cos((34 * Math.PI) / 180), SILL_CREASE = Math.cos((65 * Math.PI) / 180)
 // Linear albedo, the terrain's C_ROCK_WARM and C_ROCK_COOL (chunk-mesh-v2.js), so the lip belongs to the cliff it stands in.
 const WARM = [0.098, 0.086, 0.068], COOL = [0.07, 0.074, 0.082], DUST = [0.09, 0.074, 0.054]
 
-// The sheet's profile: [z, metres outside the tunnel's wall], from the skirt to the tunnel's throat.
-const LIP = [[-3.5, 0.95], [-1.6, 1.15], [-0.5, 1.3], [0.2, 1.05], [0.6, 0.7], [0.6, 0.32], [0.25, 0.08], [-0.4, 0]]
+// The sheet's profile: [z, metres outside the tunnel's wall], from the skirt over the crest to the tunnel's throat.
+const LIP = [[-3.5, 0.7], [-1.4, 0.75], [-0.4, 1.2], [0.2, 1.05], [0.6, 0.7], [0.6, 0.32], [0.25, 0.08], [-0.4, 0]]
+// The same underfoot: a tongue of rock standing out past the walls, its nose rounding over and down into the ground.
+const SILL = [[-3.5, 1.3], [0.4, 1.55], [1.8, 1.5], [2.45, 1.15], [2.4, 0.7], [1.95, 0.34], [1.2, 0.1], [-0.4, 0]]
+// The share of the sheet's length the profile takes, and where along it the crest is.
+const LIP_SHARE = 0.48, CREST = 0.26
 
 const noise = new Noise3(7121)
 
@@ -56,29 +63,30 @@ function slab(x, y, z, size, seed) {
 
 /** The undisplaced sheet at `t` round (0 the floor's middle) and `s` along (0 the skirt, 1 the end). */
 function base(t, s) {
-  const LIP_SHARE = 0.48
+  const a = t * Math.PI * 2 - Math.PI / 2, cx = Math.cos(a), cy = Math.sin(a)
+  // 1 under the middle of the floor, gone at the walls' waist, so the tongue is round in plan too.
+  const sill = 1 - smoothstep(-1, 0.1, cy)
   let z, out
   if (s < LIP_SHARE) {
     const u = (s / LIP_SHARE) * (LIP.length - 1), i = Math.min(Math.floor(u), LIP.length - 2), f = u - i
-    z = lerp(LIP[i][0], LIP[i + 1][0], f)
-    out = lerp(LIP[i][1], LIP[i + 1][1], f)
+    const at = (k) => lerp(lerp(LIP[i][k], LIP[i + 1][k], f), lerp(SILL[i][k], SILL[i + 1][k], f), sill)
+    z = at(0)
+    out = at(1)
   } else {
     z = lerp(LIP.at(-1)[0], -DEPTH - 0.6, (s - LIP_SHARE) / (1 - LIP_SHARE))
     out = 0
   }
   const d = clamp01(-z / DEPTH)
-  const a = t * Math.PI * 2 - Math.PI / 2, cx = Math.cos(a), cy = Math.sin(a)
   // An egg leaning to one side, its foot cut by the floor.
   const w = lerp(1.75, 1.2, d), h = lerp(1.75, 1.35, d), mid = 1.3
   let r = 1 / Math.hypot(cx / w, cy / h)
   if (cy < 0) r = Math.min(r, mid / -cy)
   // The end closes to a point past the fade, where all is black.
   r *= 1 - smoothstep(DEPTH, DEPTH + 0.6, -z)
-  // The lip is thickest at the jambs, lower over the crown to stay under the notch's 5 m wall, and only a sill underfoot.
-  const up = lerp(0.22, 1, smoothstep(-0.75, -0.1, cy)) * lerp(1, 0.7, smoothstep(0.5, 0.9, cy)) * (1 + 0.3 * noise.at2(cx * 1.3 + 9, cy * 1.3))
-  r += out * up
-  const sill = 1 - smoothstep(-0.75, -0.1, cy)
-  if (z > 0) z *= 1 + 0.35 * noise.at2(cx * 1.7, cy * 1.7 + 4) + 0.5 * sill
+  // The lip is lower over the crown, to stay under the ground behind it.
+  const ragged = 1 + 0.3 * (1 - sill) * noise.at2(cx * 1.3 + 9, cy * 1.3)
+  r += out * lerp(1, 0.7, smoothstep(0.5, 0.9, cy)) * ragged
+  if (z > 0) z *= (1 - 0.35 * sill * Math.min(cx * cx * 2, 1)) * (1 + lerp(0.35, 0.12, sill) * noise.at2(cx * 1.7, cy * 1.7 + 4))
   return new THREE.Vector3(cx * r + 0.18 * cy * r * (1 - d) - 1.1 * d * d, mid + cy * r - 0.15 * d * d, z)
 }
 
@@ -95,14 +103,16 @@ function sculpt() {
     const depth = clamp01(-p.z / DEPTH)
     const floor = Math.max(smoothstep(0.55, 0.9, n.y), smoothstep(1.6, 1.1, Math.abs(p.x))) * smoothstep(0.7, 0.2, p.y)
     const big = slab(p.x, p.y, p.z, 1.15, 11), small = slab(p.x, p.y, p.z, 0.48, 83)
-    // The buried skirt stays flat, so it costs few triangles.
-    const bare = s < 0.3 ? smoothstep(-1.8, -0.8, p.z) : 1
-    const slabs = bare * (0.5 * big.off + 0.16 * small.off) * lerp(1, 0.45, smoothstep(0.1, 0.6, depth)) * (1 - smoothstep(0.97, 1, depth))
+    // The buried skirt stays flat, so it costs few triangles, and the sill is smoother than the walls.
+    const bare = s < CREST ? smoothstep(-1.8, -0.8, p.z) : 1
+    const low = s < LIP_SHARE ? lerp(0.35, 1, smoothstep(-0.2, 1, p.y)) : 1
+    const slabs = bare * low * (0.5 * big.off + 0.16 * small.off) * lerp(1, 0.45, smoothstep(0.1, 0.6, depth)) * (1 - smoothstep(0.97, 1, depth))
     const push = lerp(slabs, 0.07 * noise.at2(p.x * 1.4, p.z * 1.4), floor)
     // Toward the axis in the tunnel, where the surface normal would fold the corner of floor and wall.
     const axis = base(t + 0.5, s).add(p).multiplyScalar(0.5).sub(p).normalize()
     if (depth < 1) n.lerp(axis, smoothstep(0.45, -0.1, p.z) * (1 - floor)).normalize()
     p.addScaledVector(n, push)
+    p.z -= LEAN * Math.max(p.y, 0) * (s < CREST ? 1 : smoothstep(-6, -0.4, p.z))
     pos.push(p.x, p.y, p.z)
 
     // Set-back slabs sit in shade, and each slab has a tone of its own.
@@ -113,17 +123,17 @@ function sculpt() {
     const a = j * AROUND + i, b = j * AROUND + ((i + 1) % AROUND), c = a + AROUND, d = b + AROUND
     indices.push(a, b, c, b, d, c)
   }
-  return { positions: pos, indices, col }
+  return { positions: pos, indices, col, rows: along }
 }
 
-/** The daylight left at a point: gone DEPTH in, and gone from the roof before the floor. */
+/** The daylight left at a point of the tunnel: gone DEPTH in, and gone from the roof before the floor. */
 function daylight(y, z) {
-  const inside = clamp01(-z / 1.2)
+  const inside = clamp01(-(z + LEAN * Math.max(y, 0)) / 1.2)
   return (1 - clamp01(-z / DEPTH)) ** 1.6 * lerp(1, lerp(0.5, 1, smoothstep(2.8, 0, y)), inside)
 }
 
-/** `tier` with a vertex per smooth group and box-projection plane: faces meeting at more than CREASE keep their edge. The colour is over the tile's mean, so the two multiply to the sculpt's albedo. */
-function facet(tier, col) {
+/** `tier` with a vertex per smooth group and box-projection plane: faces meeting at more than the crease keep their edge. The colour is over the tile's mean, so the two multiply to the sculpt's albedo. */
+function facet(tier, col, rows) {
   const P = tier.positions, I = tier.indices, faces = I.length / 3
   const v = (i) => new THREE.Vector3(P[i * 3], P[i * 3 + 1], P[i * 3 + 2])
   const key = (i) => `${P[i * 3].toFixed(5)},${P[i * 3 + 1].toFixed(5)},${P[i * 3 + 2].toFixed(5)}`
@@ -140,14 +150,16 @@ function facet(tier, col) {
   for (let f = 0; f < faces; f++) for (let k = 0; k < 3; k++) {
     const [ex, ey, ez] = unit[f].toArray().map(Math.abs), plane = ex >= ey && ex >= ez ? 0 : ey >= ez ? 1 : 2
     const i = I[f * 3 + k], q = key(i), n = new THREE.Vector3()
-    for (const g of at.get(q)) if (unit[g].dot(unit[f]) >= CREASE) n.add(area[g])
+    const crease = P[i * 3 + 1] < 0.15 && P[i * 3 + 2] > 0 ? SILL_CREASE : CREASE
+    for (const g of at.get(q)) if (unit[g].dot(unit[f]) >= crease) n.add(area[g])
     n.normalize()
     const id = `${q}|${n.x.toFixed(3)},${n.y.toFixed(3)},${n.z.toFixed(3)}|${plane}`
     if (!made.has(id)) {
       made.set(id, pos.length / 3)
       pos.push(P[i * 3], P[i * 3 + 1], P[i * 3 + 2])
       nrm.push(n.x, n.y, n.z)
-      const s = tier.sourceVertex[i] * 3, day = daylight(P[i * 3 + 1], P[i * 3 + 2])
+      const s = tier.sourceVertex[i] * 3, outside = Math.floor(tier.sourceVertex[i] / AROUND) / rows < CREST
+      const day = outside ? 1 : daylight(P[i * 3 + 1], P[i * 3 + 2])
       for (let c = 0; c < 3; c++) color.push((col[s + c] * day) / ROCK_TILE_MEAN[c])
       uv.push(...PLANES[plane].map((a) => P[i * 3 + a] / CLIFF_METRES))
     }
@@ -172,7 +184,7 @@ function verifySkirt(g) {
   }
   const open = [...edges.values()].filter((e) => e.n === 1).flatMap((e) => e.ends)
   if (!open.some((i) => p.getY(i) > 3)) throw new Error('the skirt has no open edge over the crown')
-  for (const i of open) if (p.getY(i) > 0 && p.getZ(i) > SKIRT_Z && p.getZ(i) > -DEPTH) throw new Error(`the skirt ends at ${key(i)}, short of z ${SKIRT_Z}`)
+  for (const i of open) if (p.getY(i) > 0 && p.getZ(i) > SKIRT_Z - LEAN * p.getY(i) && p.getZ(i) > -DEPTH) throw new Error(`the skirt ends at ${key(i)}, short of ${-SKIRT_Z} m behind the face`)
 }
 
 /** Throws unless every ray from in front of the hole ends on a front face, nothing past DEPTH is lit, a walker fits, and the lip stays under the hill. */
@@ -181,28 +193,29 @@ function verify(g) {
   const eye = new THREE.Vector3(0, 1.6, 4), ray = new THREE.Raycaster()
   for (let x = -0.9; x <= 0.91; x += 0.3) for (let y = 0.3; y <= 2.41; y += 0.3) {
     ray.set(eye, new THREE.Vector3(x, y, 0).sub(eye).normalize())
-    const hit = ray.intersectObject(mesh)[0]
-    if (!hit) throw new Error(`a hole in the rock seen through (${x.toFixed(1)}, ${y.toFixed(1)})`)
-    if (hit.face.normal.dot(ray.ray.direction) > 0) throw new Error(`a back face seen through (${x.toFixed(1)}, ${y.toFixed(1)}) at ${hit.point.toArray().map((v) => v.toFixed(2))}`)
+    const hits = ray.intersectObject(mesh), hit = hits[0]
+    // The black end may crumple, as long as rock faces her behind it.
+    if (!hits.some((q) => q.face.normal.dot(ray.ray.direction) < 0)) throw new Error(`a hole in the rock seen through (${x.toFixed(1)}, ${y.toFixed(1)})`)
+    if (hit.face.normal.dot(ray.ray.direction) > 0 && hit.point.z > -DEPTH) throw new Error(`a back face seen through (${x.toFixed(1)}, ${y.toFixed(1)}) at ${hit.point.toArray().map((v) => v.toFixed(2))}`)
     if (Math.abs(x) < 0.7 && y < 2.2 && hit.point.z > -1 && hit.point.y > 0.3) throw new Error(`rock in the doorway at (${x.toFixed(1)}, ${y.toFixed(1)}), z ${hit.point.z.toFixed(2)}`)
   }
   // Square on, as the far card is photographed, the lip hides all of the tunnel's outside above the ground.
-  for (let x = -3.5; x < 3.8; x += 0.073) for (let y = 0.01; y < WALL_H; y += 0.073) {
+  for (let x = -3.5; x < 3.8; x += 0.073) for (let y = 0.01; y < 5; y += 0.073) {
     ray.set(new THREE.Vector3(x, y, 4), new THREE.Vector3(0, 0, -1))
     const hit = ray.intersectObject(mesh)[0]
-    if (hit && hit.face.normal.z < 0 && hit.point.z > -DEPTH) throw new Error(`the tunnel shows past its lip at (${x.toFixed(2)}, ${y.toFixed(2)})`)
+    if (hit && hit.face.normal.z < 0 && hit.point.z < -2 && hit.point.z > -DEPTH) throw new Error(`the tunnel shows past its lip at (${x.toFixed(2)}, ${y.toFixed(2)})`)
   }
   const p = g.getAttribute('position'), c = g.getAttribute('color')
   for (let i = 0; i < p.count; i++) {
-    const y = p.getY(i), z = p.getZ(i), ground = z < BACK_Z ? BACK_H : WALL_H
+    const y = p.getY(i), z = p.getZ(i), ground = groundAt(z)
     if (y > ground - 0.2) throw new Error(`rock ${y.toFixed(2)} m up at z ${z.toFixed(2)}, out of the top of the hill`)
   }
   for (let i = 0; i < p.count; i++) if (p.getZ(i) <= -DEPTH && c.getX(i) + c.getY(i) + c.getZ(i) > 0) throw new Error(`lit rock at z ${p.getZ(i)}`)
 }
 
-const { col, ...dense } = sculpt()
-const [tier] = decimateLadder(dense, [TRIANGLES], { uvMode: 'drop', hold: (x, y, z) => (z > -1.5 ? LIP_HOLD : 0) })
-const mouth = facet(tier, col)
+const { col, rows, ...dense } = sculpt()
+const [tier] = decimateLadder(dense, [TRIANGLES], { uvMode: 'drop', hold: (x, y, z) => (z > -1.5 - LEAN * Math.max(y, 0) ? LIP_HOLD : 0) })
+const mouth = facet(tier, col, rows)
 verify(mouth)
 verifySkirt(mouth)
 const bytes = glb([mouth], undefined, { NORMAL: 'normal', COLOR_0: 'color', TEXCOORD_0: 'uv' }, 'aurora tools/props/tunnel-mouth.mjs', STONE)

@@ -505,6 +505,12 @@ export class Grasshoppers {
     return into
   }
 
+  /** Whether `g`, of an earlier bodies(), is still about, posed for this frame (ambience.js _listed). */
+  heard(g) {
+    this._refresh()
+    return this.loaded && g.tile !== null
+  }
+
   // --- the plan ---------------------------------------------------------------
 
   /** Whether the sun is down at world time `t`: the room's clock where there is one, so every client plans the same night, else the frame's own dayness. */

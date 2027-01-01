@@ -18,7 +18,7 @@
 // that keeps growing; a bed that regrows what she took.
 
 import * as THREE from 'three'
-import { Hands, sameThing, REACH_M, GRAB_MAX_M, STOW_MAX_M, LOOSE_MAX, ROLL_S, ROLL_MAX_S, ROLL_KICK, RAY_STEP, FLAP_S, FLAP_FADE_S, ZONE, ZONE_PULSE, EASE_S, POOL_CAP, OVER_CAP, CARRY_MAX, CARRIERS, SEEN_SIZES, UNPLACED_Y, KICK_S, KICK_BACK, KICK_FLIP, KICK_GROW, HOLD_OFFSET, CURRENT_MPS } from '../src/v2/hands.js'
+import { Hands, sameThing, REACH_M, GRAB_MAX_M, STOW_MAX_M, LOOSE_MAX, ROLL_S, ROLL_MAX_S, ROLL_KICK, RAY_STEP, NEAR_M, NEAR_S, NEAR_MOVED_M, FLAP_S, FLAP_FADE_S, ZONE, ZONE_PULSE, EASE_S, POOL_CAP, OVER_CAP, CARRY_MAX, CARRIERS, SEEN_SIZES, UNPLACED_Y, KICK_S, KICK_BACK, KICK_FLIP, KICK_GROW, HOLD_OFFSET, CURRENT_MPS } from '../src/v2/hands.js'
 import { Taken } from '../src/v2/taken.js'
 import { CaveWalk } from '../src/v2/caves/walk.js'
 
@@ -423,6 +423,18 @@ const build = (wet = water, flies = false) => {
   let asked = 1
   while ((found = miss(2)) === undefined) asked++
   check(found === null && asked === 8, 'a ray with nothing down it is spent in eight asks of two points, and answers null', `${asked} asks`)
+  const far = new Source([thing('shell', 50, 1, 0, 0.2)])
+  w.hands.addSource(far, 'shell')
+  const eye = { x: 0, y: 1.6, z: 0 }
+  const listed = (now) => w.hands.near(eye, now)
+  check(listed(10).includes(w.src) && !listed(10).includes(far), `only a source with a thing within ${NEAR_M} m of her is near`)
+  check(w.hands.aimedOver('right', origin, dir, 2, [far])(Infinity) === null && sameThing(a, w.hands.aimedOver('right', origin, dir, 2, listed(10))(Infinity)), 'a ray given the near sources asks them alone, and finds what the whole ray does')
+  far.things[0].x = 2
+  check(!listed(10 + NEAR_S - 0.01).includes(far) && listed(10 + NEAR_S).includes(far), `a thing that comes near is listed within ${NEAR_S} s`)
+  far.things[0].x = 50 + NEAR_MOVED_M
+  eye.x = 50
+  check(listed(10 + NEAR_S + 0.01).includes(far) && !listed(10 + NEAR_S + 0.01).includes(w.src), 'and at once when it is she who moves')
+  far.things.length = 0
   w.at(0, 1.1, 0)
   const b = w.hands.aimed('right', origin, dir, 2)
   check(b !== null && b.hit.t === near && !sameThing(a, b), 'a thing in the hand\'s reach is aimed at before one down the ray, and is another thing', `${b?.hit.t?.x}`)

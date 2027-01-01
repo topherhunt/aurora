@@ -34,7 +34,7 @@ import {
 } from '../src/v2/audio/sound-engine.js'
 import { Voices } from '../src/v2/audio/voices.js'
 import { WorldSense, SENSE_HZ, SHORE_REACH } from '../src/v2/audio/sense.js'
-import { Ambience, SOUNDS, RULES, RATE, FOOTFALLS, HEARD_FEET, WINGBEATS } from '../src/v2/audio/ambience.js'
+import { Ambience, LIST_MOVED_M, LIST_PAD_M, LIST_S, SOUNDS, RULES, RATE, FOOTFALLS, HEARD_FEET, WINGBEATS } from '../src/v2/audio/ambience.js'
 import { SLEET_BAND_M } from '../src/v2/render/precip.js'
 import { mulberry32 } from '../src/sim/mathx.js'
 
@@ -1001,6 +1001,38 @@ const SONGBIRDS = ['songbird1', 'songbird2', 'songbird3', 'songbird4', 'songbird
   stag.clip = 'idle'
   try { run(amb, 1 / 60, { head }) } catch { threw++ }
   check(threw === 3, 'a herd without bodies(), an unknown clip library, or a body walking a clip with no footfalls throws')
+}
+{
+  // A layer with heard() is listed once a second, or once she has moved LIST_MOVED_M, and what is on the list is followed every frame.
+  const F = RULES.footfall
+  const hare = { x: 1, y: GROUND, z: 0, size: 0.5, clip: 'walk', cycle: 1.1, speed: 1, gone: false }
+  const edge = { ...hare, x: F.reach + LIST_PAD_M - 1 }
+  const far = { ...hare, x: F.reach + LIST_PAD_M + 20 }
+  const layer = { lists: 0, asked: new Set(), bodies(into) { this.lists++; into.push(hare, edge, far); return into }, heard(c) { this.asked.add(c); return !c.gone } }
+  const live = { bodies(into) { into.push(hare); return into } }
+  const engine = fakeEngine(), plain = fakeEngine(), sense = scripted()
+  sense.s.aboveSnow = -200
+  const amb = new Ambience({ engine, sense, rand: mulberry32(15), herds: [{ layer, clips: 'quadruped' }] })
+  const each = new Ambience({ engine: plain, sense, rand: mulberry32(15), herds: [{ layer: live, clips: 'quadruped' }] })
+  const head = { x: 0, y: GROUND, z: 0 }
+  run(amb, 30, { head })
+  run(each, 30, { head })
+  const feet = (e) => e.plays.filter((p) => p.name === 'footfall')
+  check(within(layer.lists, 30 / LIST_S - 1, 30 / LIST_S + 1), `standing still, the layer is listed every ${LIST_S} s`, `${layer.lists} in 30 s`)
+  check(!layer.asked.has(far) && layer.asked.has(edge), `a body more than ${LIST_PAD_M} m past the reach is not followed`)
+  check(feet(engine).length > 100 && JSON.stringify(feet(engine)) === JSON.stringify(feet(plain)), 'its steps are the ones it lands when listed every frame', `${feet(engine).length} steps`)
+  // Between two listings: a body that walks into reach is heard, and one that is gone is not.
+  layer.lists = 0
+  while (layer.lists === 0) step(amb, 1 / 60, { head })
+  const n = feet(engine).length
+  edge.x = 10
+  hare.gone = true
+  run(amb, 0.8, { head })
+  const since = feet(engine).slice(n)
+  check(layer.lists === 1 && since.length > 0 && since.every((p) => p.at.x === 10), 'between listings one that comes near is heard, and one that is gone is silent', `${since.length} steps`)
+  layer.lists = 0
+  run(amb, 1 / 60, { head: { ...head, z: LIST_MOVED_M + 0.1 } })
+  check(layer.lists === 1, `and her moving ${LIST_MOVED_M} m lists it again at once`)
 }
 {
   // The fox's yip: every so often from each fox within reach, standing or walking, at its distance.

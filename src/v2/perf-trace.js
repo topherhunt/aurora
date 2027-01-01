@@ -13,7 +13,7 @@
 
 import * as THREE from 'three'
 import { reportWarning } from './log-ship.js'
-import { SPIKES } from './spikes.js'
+import { keepsLap, SPIKES } from './spikes.js'
 import { MEASURE_MS, BASELINE_EVERY, DRILL_MIN_MS, MAX_DRILL, ALWAYS_DRAWN, BALLAST_MS, SUITE } from './perf-suite.js'
 
 const ENDPOINT = import.meta.env.DEV ? '/__trace' : '/trace'
@@ -23,7 +23,7 @@ const DONE_SHOWN_MS = 12000
 const MAX_FRAMES = 1024
 // A sample runs past MEASURE_MS until it has this many frames, so a slow desktop still yields a p95.
 const MIN_FRAMES = 30
-// A stage's mean lap under this many ms is left out of its sample.
+// A stage's mean lap under this many ms is left out of its sample (keepsLap).
 const STAGE_FLOOR = 0.1
 // The ballast is sized before the first step: its loop count doubles from CAL_FIRST until the frame is BALLAST_MS over the
 // bare one, then is bisected CAL_BISECTS times. Each count is measured for CAL_MS after CAL_SETTLE_MS.
@@ -405,7 +405,7 @@ export class PerfTrace {
     const sorted = Array.from(this.frameMs.subarray(0, n)).sort((a, b) => a - b)
     const mean = sorted.reduce((s, v) => s + v, 0) / n
     const stages = {}
-    for (const [k, v] of Object.entries(this.stages)) if (v / n >= STAGE_FLOOR) stages[k] = r2(v / n)
+    for (const [k, v] of Object.entries(this.stages)) if (keepsLap(k, v / n, STAGE_FLOOR)) stages[k] = r2(v / n)
     // Where this step stood and faced and its sky, which a replay on the desktop has to match.
     const { at, look, clock, weather } = this.host.context()
     this.trace.samples.push({

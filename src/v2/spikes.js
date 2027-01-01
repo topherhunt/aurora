@@ -1,6 +1,9 @@
 // Temporary long-frame logger (window.v2spikes). tick() calls begin() first and lap(name) after each stage; frameBody laps 'render' after the main render and calls end() last. A frame interval over SPIKES.ms warns the previous frame's stages, slowest first, and log-ship posts the warning to tmp/client-log.txt. `between` is frameBody's end to the next tick: worker replies, timers, GC, and the browser waiting on the GPU. `longtask` is how much of `between` Chrome saw as main-thread tasks over 50 ms; a long `between` with none is shorter tasks, or the browser or GPU waiting. `at` is seconds since page load, to tell boot from flight. Long-task entries arrive late, so a spike is reported SPIKES.wait ms after it.
 export const SPIKES = { ms: 25, floor: 0.3, keep: 100, wait: 500 }
 
+/** Whether a stage's mean of `ms` goes in a trace: at `floor` or over, or a part of a stage, named `stage: part`, whatever it costs. */
+export const keepsLap = (name, ms, floor) => ms >= floor || name.includes(': ')
+
 export class Spikes {
   constructor() {
     this.names = []

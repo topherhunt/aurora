@@ -48,12 +48,32 @@ function town() {
     feet: [], planted: false, plantHeading: 0, show(t) { this.to = t }, play() {}, plant() {}, unplant() {}, step() {},
     glide(...v) { glides.push(v) },
   }
-  const c = ({ id: 0, body: 0, k: 1, size: 1.7, pace: 1, x: 0.07, y: 0, z: 0, px: 0, py: 0, pz: 0, heading: 0.2, ph: 0, hop: 0, phop: 0, mount: null, job: null, state: 'walk', hidden: false, missing: false, clip: 'walk', cue: 1, from: -1, speed: 1.4, lod: FAR, puppet, greet: null, storm: null, lag: false, flee: null, fedKey: null, grow: 1, red: false, scream: 0, saddle: null, cool: Infinity, gcue: 0, shove: { x: 0, z: 0 }, side: 1, stuck: 0, coast: -1, coasting: false, gliding: false, sim: null, pose: { x: 0, y: 0, z: 0, heading: 0, k: 1, speed: 0, clip: 'idle', hop: 0 } })
+  const c = ({ id: 0, body: 0, k: 1, size: 1.7, pace: 1, x: 0.07, y: 0, z: 0, px: 0, py: 0, pz: 0, heading: 0.2, ph: 0, hop: 0, phop: 0, mount: null, job: null, state: 'walk', hidden: false, missing: false, clip: 'walk', cue: 1, from: -1, speed: 1.4, lod: FAR, puppet, greet: null, storm: null, lag: false, flee: null, fedKey: null, grow: 1, red: false, scream: 0, saddle: null, cool: Infinity, gcue: 0, shove: { x: 0, z: 0, bx: 0, bz: 0, r: 0, ask: 0 }, side: 1, stuck: 0, coast: -1, coasting: false, gliding: false, sim: null, pose: { x: 0, y: 0, z: 0, heading: 0, k: 1, speed: 0, clip: 'idle', hop: 0 } })
   const life = { caught: true, all: [c], mounts: [], tick: 10, alpha: 0.2 }
   T.alive = new Map([[0, { life, hearth: { group: {}, flames: { group: {} } }, forge: null }]])
   const head = { x: farM, y: 0, z: 0 }
   const frame = (tick, alpha) => { life.tick = tick; life.alpha = alpha; T.update(head, head, tick / TICK_HZ, 1 / 72, 0) }
   return { T, c, life, head, puppet, glides, frame, posed: () => posed }
+}
+
+{
+  // The push off a strider's body: looked for on a clock by distance, applied off the pose every frame.
+  const { T, c } = town()
+  const dt = 1 / 80, seconds = 4
+  for (const [dist, perS] of [[TOWNSFOLK.shoveAsk.near, 1 / TOWNSFOLK.shoveAsk.every], [TOWNSFOLK.shoveAsk.near + 1, 1 / TOWNSFOLK.shoveAsk.far]]) {
+    let asked = 0
+    T.walk = { heightAt: () => 0, obstacleAt: (x, z, out) => { asked++; return x * x + z * z < 1 ? Object.assign(out, { x: 0, z: 0, r: 1 }) : null } }
+    Object.assign(c.shove, { x: 0, z: 0, bx: 0, bz: 0, r: 0, ask: 0 })
+    c.dist = dist
+    for (let i = 0; i < seconds / dt; i++) { Object.assign(c.pose, { x: 0.3, y: 0, z: 0.1, heading: 0, hop: 0 }); T._shove(c, dt) }
+    check(Math.abs(asked - seconds * perS) <= 1, `at ${dist} m it looks for a body to step out of ${perS} times a second`, `${asked} in ${seconds} s`)
+    check(Math.hypot(c.pose.x, c.pose.z) > 0.99, 'and stands clear of the one it is in', Math.hypot(c.pose.x, c.pose.z).toFixed(3))
+    const held = c.shove.x ** 2 + c.shove.z ** 2, before = asked
+    Object.assign(c.pose, { x: 3, z: 0 })
+    c.shove.ask = Infinity
+    T._shove(c, dt)
+    check(asked === before && c.shove.x ** 2 + c.shove.z ** 2 < held, 'and is let back the frame it has walked out of it, before it looks again')
+  }
 }
 
 {

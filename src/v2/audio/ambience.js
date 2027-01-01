@@ -20,7 +20,8 @@
 //
 // THE ANIMALS ARE READ EVERY FRAME, not through the sense: a footfall is timed
 // to the gait clip a body is playing, and a quarter-second sample would put it
-// a beat off. Each layer lists its living bodies through bodies(), and the
+// a beat off. Each layer lists its living bodies through bodies(); which of a
+// large layer's are near enough to follow is asked once a second (_listed). The
 // ambience keeps a record per body: for a herd (wildlife, snowmen) a phase
 // clock against the FOOTFALLS of its clip library, so a gallop lands as a
 // gallop and a trot as a trot, and for a species with a call (the fox) the
@@ -202,6 +203,10 @@ const LAKE_MOVING_S = 0.5
 const LAKE_STILL_S = 5
 // Metres from the last shore search that count as moving.
 const LAKE_MOVED_M = 0.5
+// A layer with heard() is listed this often, seconds, or once her head is LIST_MOVED_M from where it last was; the list holds the bodies within LIST_PAD_M past the reach of what they sound, for those that come nearer meanwhile.
+export const LIST_S = 1
+export const LIST_MOVED_M = 5
+export const LIST_PAD_M = 10
 const RAPTORS = ['crow', 'eagle', 'hawk']
 const SONGBIRDS = ['songbird1', 'songbird2', 'songbird3', 'songbird4', 'songbird5', 'songbird6']
 const ROCKSLIDES = ['rockslide1', 'rockslide2']
@@ -396,6 +401,7 @@ export class Ambience {
    * @param sense   a WorldSense (or the gate's scripted one): sample(hx, hy, hz, out).
    * @param voiced    the layers whose one-shots are heard, each { layer, rule, bus, cave }: layer.voices(into) drains them (a one-shot's optional `rate` and `gain` scale its roll), `rule` names their RULES entry (voice, villagerVoice), or a one-shot's own `rule` does (door); `bus` 'near' keeps them out of the house's walls (a leafkin at home), else `air`; one with `cave` is heard underground alone, and the rest above ground alone.
    * @param herds     the layers of animals whose feet are heard, each { layer, clips, calls, steps, bus, cave, sound, rule }: layer.bodies(into) lists its living bodies (x, y, z, size, clip, cycle, speed), `clips` names their library in FOOTFALLS, `calls`, if any, maps a species key (body.sp.key) to the rule of its call, `bus` and `cave` are as a voiced layer's, and `sound` and `rule` their step (footfall and RULES.footfall unless named), or `steps`, keyed by species, a species' own { sound, rule }.
+   *        A layer of animals (a herd, a crawler, the grasshoppers) that also has heard(c) -- whether a body it listed earlier is still one to hear, its record this frame's after -- is listed once a second, the rest every frame (_listed).
    * @param crawlers  the layers whose moving bodies together hold the crawl loop: each has bodies(into) listing x, y, z and speed, and may have startled(into), listing the bodies that took fright this frame.
    * @param startlers the layers heard only when one takes fright (the spiders, silent on their feet): each has startled(into).
    * @param dragons   the dragon layer, if any: bodies(into) lists x, y, z, state ('roost' on the nest), clip (one of WINGBEATS in the air) and cycle (the clip's length) on each.
@@ -438,7 +444,8 @@ export class Ambience {
     this.engine = engine
     this.sense = sense
     this.rand = rand
-    this.herds = herds
+    // `reach`: the furthest any sound of the herd's carries.
+    this.herds = herds.map((h) => ({ ...h, reach: Math.max(...[h.rule ?? 'footfall', ...Object.values(h.steps ?? {}).map((s) => s.rule), ...Object.values(h.calls ?? {})].map((r) => RULES[r].reach)) }))
     this.crawlers = crawlers
     this.startlers = startlers
     this.dragons = dragons
@@ -463,6 +470,9 @@ export class Ambience {
       return phrases
     }, { cap: 32 })
     this.listed = []
+    // Each layer with heard(): its bodies near her, and when and where they were listed. See _listed.
+    this.lists = new Map()
+    this.time = 0
     this.frame = 0
     this.s = WorldSense.blank()
     this.sensed = false
@@ -638,6 +648,7 @@ export class Ambience {
     if (!(dt >= 0)) throw new Error(`Ambience.update: dt must be non-negative, got ${dt}`)
     if (!Number.isFinite(now)) throw new Error(`Ambience.update: needs the room's world seconds, got ${now}`)
     this.frame++
+    this.time += dt
     if (submerged !== this.wet) {
       this.wet = submerged
       this.engine.setSubmerged(submerged)
@@ -843,10 +854,8 @@ export class Ambience {
       if ((h.cave === true) !== underground) continue
       const { sound: herdSound = 'footfall', rule: herdRule = 'footfall' } = h
       const table = FOOTFALLS[h.clips]
-      const listed = this.listed
-      listed.length = 0
-      h.layer.bodies(listed)
-      for (const c of listed) {
+      for (const c of this._listed(h.layer, head, h.reach)) {
+        if (h.layer.heard && !h.layer.heard(c)) continue
         const own = h.steps ? h.steps[c.sp.key] : undefined
         const sound = own ? own.sound : herdSound
         const F = RULES[own ? own.rule : herdRule]
@@ -1052,12 +1061,9 @@ export class Ambience {
     let sum = 0
     let nearest = Infinity
     let at = null
-    const listed = this.listed
     for (const layer of this.crawlers) {
-      listed.length = 0
-      layer.bodies(listed)
-      for (const c of listed) {
-        if (!(c.speed > 0)) continue
+      for (const c of this._listed(layer, head, C.reach)) {
+        if ((layer.heard && !layer.heard(c)) || !(c.speed > 0)) continue
         const d = Math.hypot(c.x - head.x, c.y - head.y, c.z - head.z)
         if (d > C.reach) continue
         sum += C.near / Math.max(C.near, d)
@@ -1070,6 +1076,26 @@ export class Ambience {
     }
     for (const layer of this.startlers) this._startle(layer, C)
     this._loop('crawl', at !== null, C.level * Math.min(1, sum), at)
+  }
+
+  /** The bodies of `layer` to follow this frame: all of them, or of one with heard() those within `reach` and LIST_PAD_M of her when last listed, each the caller's to ask heard() of. */
+  _listed(layer, head, reach) {
+    if (!layer.heard) {
+      this.listed.length = 0
+      layer.bodies(this.listed)
+      return this.listed
+    }
+    let l = this.lists.get(layer)
+    if (!l) this.lists.set(layer, (l = { at: -Infinity, x: 0, y: 0, z: 0, near: [] }))
+    if (this.time - l.at < LIST_S && Math.hypot(head.x - l.x, head.y - l.y, head.z - l.z) < LIST_MOVED_M) return l.near
+    l.at = this.time
+    l.x = head.x; l.y = head.y; l.z = head.z
+    l.near.length = 0
+    layer.bodies(l.near)
+    let n = 0
+    for (const c of l.near) if (Math.hypot(c.x - head.x, c.y - head.y, c.z - head.z) <= reach + LIST_PAD_M) l.near[n++] = c
+    l.near.length = n
+    return l.near
   }
 
   /** The voiced layers: every one-shot since the last frame from where it was said, within reach; `muted`, drained unheard. */
@@ -1121,11 +1147,9 @@ export class Ambience {
     if (!this.grasshoppers) return
     const C = RULES.chirp
     const p = dt / C.every
-    const listed = this.listed
-    listed.length = 0
-    this.grasshoppers.bodies(listed)
-    for (const c of listed) {
-      if (this.rand() >= p) continue
+    const layer = this.grasshoppers
+    for (const c of this._listed(layer, head, C.reach)) {
+      if (this.rand() >= p || (layer.heard && !layer.heard(c))) continue
       const d = Math.hypot(c.x - head.x, c.y - head.y, c.z - head.z)
       if (d > C.reach) continue
       this.fire('cricket', { rate: this.rate(), gain: C.level * (C.near / Math.max(C.near, d)) * this.between(...C.gain), at: { x: c.x, y: c.y, z: c.z } })

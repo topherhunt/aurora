@@ -22,10 +22,10 @@
 // disturbing the crabs it has. THE STONE MOVES TOO: a rock is seated on the
 // drawn terrain and re-seated when the chunk under it re-splits
 // (Rocks._reground), by tens of centimetres where a far 2 m chunk becomes a
-// near 0.5 m one, and a laid spell would never follow the rock. So every
-// RESEAT_FRAMES frames the spot of every crab's spell that it sits on or walks
-// to is re-read against its stone, a slice of the crabs a frame, and
-// a spell whose stone moved is laid again.
+// near 0.5 m one, and a laid spell would never follow the rock. So the rocks
+// say when one has come, gone or moved (Rocks.onMoved), the perches its disc
+// touches are marked (_stirred), and their crabs' spells are re-read against
+// the stone, RESEAT_CRABS a frame; while no rock moves nothing is asked.
 //
 // THE GPU POSES A CRAB ON ITS ROCK. A spell is laid into one row of a PhraseTable
 // (gpu-motion.js): its sits as pause phrases cut at the idle bouts, its scuttle as
@@ -149,10 +149,10 @@ const POST_TRIES = 8
 // Drawn STRETCH_Y taller than the mesh (which is squashed flat), and sunk SINK of its height into the stone along the normal, so the legs grip the surface instead of tiptoeing on it.
 export const STRETCH_Y = 1.25
 export const SINK = 0.2
-// Frames between a CPU-driven crab's re-reads of its stone's height, frames between the re-reads of a laid spell's stone (see the header) and the seconds that is at 72 fps, and frames per tile rescan.
+// Frames between a CPU-driven crab's re-reads of its stone's height; how many crabs on marked perches are re-read a frame (see the header) and the seconds a full house of them takes at 72 fps; frames per tile rescan.
 export const RESEAT_EVERY = 8
-export const RESEAT_FRAMES = 16
-export const RESEAT_S = RESEAT_FRAMES / 72
+export const RESEAT_CRABS = 10
+export const RESEAT_S = MAX / RESEAT_CRABS / 72
 const RESCAN_FRAMES = 4
 // The sweep re-sorts the crabs into mesh and card when her head has moved SWEEP_M, at every phrase turn, and every SWEEP_S while a far card is walking (a card's drift lasts 0.25 s).
 export const SWEEP_M = 0.25
@@ -279,8 +279,8 @@ export class Crabs {
     if (!water || typeof water.lakeLevelAt !== 'function' || typeof water.lakeShoreDistAt !== 'function') {
       throw new Error('Crabs needs WaterSurfaces, for lakeLevelAt and lakeShoreDistAt')
     }
-    if (!rocks || typeof rocks.perchesInto !== 'function' || typeof rocks.blockTopAt !== 'function') {
-      throw new Error('Crabs needs Rocks, for perchesInto and blockTopAt')
+    if (!rocks || typeof rocks.perchesInto !== 'function' || typeof rocks.blockTopAt !== 'function' || typeof rocks.onMoved !== 'function') {
+      throw new Error('Crabs needs Rocks, for perchesInto, blockTopAt and onMoved')
     }
     if (harm !== null && typeof harm !== 'function') throw new Error('Crabs: harm must be a function of (n, why)')
     this.harm = harm
@@ -291,6 +291,10 @@ export class Crabs {
     this.water = water
     this.rocks = rocks
     this.seed = seed
+    // The perches with crabs whose stone has moved since those were last read against it, and the widest perch seen.
+    this.stirred = new Set()
+    this.perchR = 0
+    rocks.onMoved((x, z, reach) => this._stirred(x, z, reach))
 
     // A wet shell glints: critters.js's glint.
     this.material = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: WET_ROUGHNESS, metalness: 0 })
@@ -532,6 +536,7 @@ export class Crabs {
       if (t.perches.has(key)) continue
       const perch = { x: px, z: pz, r, level: -Infinity, crabs: [] }
       t.perches.set(key, perch)
+      if (r > this.perchR) this.perchR = r
       // The rock as a whole must be a perch, not just the stone under one step.
       if (rockSize < PERCH_MIN) continue
       const site = this.qualify(px, pz)
@@ -601,6 +606,7 @@ export class Crabs {
 
   _leave(t) {
     for (const p of t.perches.values()) {
+      this.stirred.delete(p)
       for (const c of p.crabs) {
         c.perch = null
         this.hunters.delete(c)
@@ -662,6 +668,15 @@ export class Crabs {
     for (const c of this.loose) into.push(c)
     for (const c of this.pets) into.push(c)
     return into
+  }
+
+  /** Whether `c`, of an earlier bodies(), would be in one now; its place and speed are this frame's after (ambience.js _listed). */
+  heard(c) {
+    if (!this.batch.visible) return false
+    if (c.perch === null) return c.loose || c.pet !== null
+    if (!this.under && c.y < c.perch.level) return false
+    if (c.state === 'go' && c.hunt === null && c.laid !== null) this._at(c, this.now)
+    return true
   }
 
   /**
@@ -1342,30 +1357,41 @@ export class Crabs {
     _mat.compose(_pos, _quat, _scl).toArray(out)
   }
 
-  /** Re-read the stone under the next pause of a laid spell (the one it sits at, or is walking to), for the slice of crabs due this frame; a spell whose stone moved is planned again and laid at the next sweep. */
-  _reseat(now) {
-    for (const t of this.tiles.values()) {
-      if (t.live === 0) continue
-      for (const p of t.perches.values()) {
-        for (const c of p.crabs) {
-          if ((this.frame + c.id) % RESEAT_FRAMES !== 0) continue
-          if (c.hunt !== null || c.rowSpell === null || c.rowSpell !== c.spell) continue
-          const phrases = c.spell.phrases
-          const e = now - c.spell.start
-          let i = phrases.indexOf(Crabs._phraseAt(phrases, e))
-          let seen = 0
-          for (; i < phrases.length && seen < 1; i++) {
-            const ph = phrases[i]
-            if (ph.kind !== 'pause') continue
-            seen++
-            const top = this.stoneAt(ph.at.x, ph.at.z)
-            if (top === -Infinity || top === ph.at.y) continue
-            c.spell = null
-            c.rowStale = true
-            this.nextWake = -Infinity
-            break
-          }
+  /** A rock within `reach` of (x, z) has come, gone or moved (Rocks.onMoved): mark the perches its disc touches that have crabs. */
+  _stirred(x, z, reach) {
+    const far = reach + this.perchR
+    const tx1 = Math.floor((x + far) / TILE), tz1 = Math.floor((z + far) / TILE)
+    for (let tx = Math.floor((x - far) / TILE); tx <= tx1; tx++) {
+      for (let tz = Math.floor((z - far) / TILE); tz <= tz1; tz++) {
+        const t = this.tiles.get(tileKey(tx, tz))
+        if (t === undefined || t.live === 0) continue
+        for (const p of t.perches.values()) {
+          if (p.crabs.length > 0 && Math.hypot(p.x - x, p.z - z) < p.r + reach) this.stirred.add(p)
         }
+      }
+    }
+  }
+
+  /** Re-read the stone under the next pause of each spell (the one it sits at, or is walking to) on the marked perches, RESEAT_CRABS or so a frame; a spell whose stone moved is planned again and laid at the next sweep. */
+  _reseat(now) {
+    let left = RESEAT_CRABS
+    for (const p of this.stirred) {
+      if (left <= 0) return
+      left -= p.crabs.length
+      this.stirred.delete(p)
+      for (const c of p.crabs) {
+        // One with no spell, or past its end, is about to plan one off the stone as it is.
+        if (c.spell === null || now < c.spell.start || now >= c.spell.start + SPELL_S) continue
+        const phrases = c.spell.phrases
+        let i = phrases.indexOf(Crabs._phraseAt(phrases, now - c.spell.start))
+        while (i < phrases.length && phrases[i].kind !== 'pause') i++
+        if (i === phrases.length) continue
+        const { at } = phrases[i]
+        const top = this.stoneAt(at.x, at.z)
+        if (top === -Infinity || top === at.y) continue
+        c.spell = null
+        c.rowStale = true
+        this.nextWake = -Infinity
       }
     }
   }
@@ -1463,7 +1489,7 @@ export class Crabs {
   /**
    * One frame. A crab on its spell is drawn by the GPU off its table row and costs the CPU nothing between
    * the turns of its plan: the sweep (_sweep) runs when she has moved SWEEP_M, a phrase has turned, a far card
-   * is walking (SWEEP_S), or the list of who is drawn changed; the stones are re-read a slice of crabs a frame (_reseat). Only a
+   * is walking (SWEEP_S), or the list of who is drawn changed; a stone is re-read when its rock says it moved (_reseat). Only a
    * loose crab, a pet and a hunter (and every crab while she is small enough to be hunted) are posed here
    * and written to the mesh after the GPU's crabs, on row 0.
    *
@@ -1505,7 +1531,7 @@ export class Crabs {
       this.cpuAll = small
       this.listDirty = true
     }
-    if (!this.cpuAll) this._reseat(now)
+    if (!this.cpuAll && this.stirred.size > 0) this._reseat(now)
     const sh = this.sweptHead
     if (
       this.listDirty || now < this.sweptAt ||
@@ -1698,7 +1724,8 @@ export class Crabs {
     const dx = tx - c.x, dz = tz - c.z
     const d = Math.hypot(dx, dz)
     const yaw = d > 1e-9 ? Math.atan2(dx, dz) : c.yaw
-    if (d <= stop) {
+    // The slack: a step that ends at `stop` can round to a hair outside it, and the next is too short to move it.
+    if (d <= stop + 1e-6) {
       this._halt(c, dt)
       if (c.yaw !== yaw) this._seat(c, c.x, c.y, c.z, yaw, this.stoneAt(c.x, c.z) > -Infinity)
       return false

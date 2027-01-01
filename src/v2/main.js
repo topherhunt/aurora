@@ -4223,8 +4223,8 @@ function rayReach(key, origin, dir) {
 }
 
 // What each empty headset hand's trigger would take glows (render/hover-glow.js), and the hand ticks as that changes from one thing to another. A ray's
-// probe asks every source at each of a dozen points, so the hands take turns and a frame asks only HOVER_STEPS points of the one whose turn it is
-// (Hands.aimedOver): a hand's answer is up to sixteen frames old.
+// probe asks the sources near her (Hands.near) at each of a dozen points, so the hands take turns and a frame asks only HOVER_STEPS points of the one
+// whose turn it is (Hands.aimedOver): a hand's answer is up to sixteen frames old.
 const HOVER_STEPS = 2
 // The tick: intensity and milliseconds, as short as the actuator will still feel.
 const HOVER_PULSE = [0.5, 5]
@@ -4237,20 +4237,23 @@ let hoverProbe = null
 let hoverTurn = 0
 const _hoverEye = new THREE.Vector3()
 
-/** Each frame: the hover glow and its tick, headset hands only, and none while a menu, a talk or the runes take the pointer. */
+/** Each frame: the hover glow and its tick, headset hands only, and none while a menu, a talk or the runes take the pointer. Its laps are parts of one stage, `hover` (spikes.js). */
 function stepHover() {
   const open = !renderer.xr.isPresenting || hands === null || health.dead || vitalsHold() || (questPanelGroup !== null && questPanelGroup.visible) || (conversations !== null && conversations.open) || (runePanel !== null && runePanel.open) || (chestPanel !== null && chestPanel.open)
   camera.getWorldPosition(_hoverEye)
   hoverGlow.update(performance.now() / 1000)
   const idle = (xrHand) => open || !xrHand.connected || hands.holding(xrHand.key) !== null
   if (hoverProbe !== null && idle(hoverProbe.xrHand)) hoverProbe = null
+  const near = xrHands.every(idle) ? null : hands.near(handsHead(), performance.now() / 1000)
+  spikes.lap('hover: near')
   for (let i = 0; i < xrHands.length && hoverProbe === null; i++) {
     const xrHand = xrHands[hoverTurn]
     hoverTurn = (hoverTurn + 1) % xrHands.length
     if (idle(xrHand)) continue
     const { ray } = xrHand.aim()
-    hoverProbe = { xrHand, step: hands.aimedOver(xrHand.key, ray.origin, ray.direction, rayReach(xrHand.key, ray.origin, ray.direction).reach) }
+    hoverProbe = { xrHand, step: hands.aimedOver(xrHand.key, ray.origin, ray.direction, rayReach(xrHand.key, ray.origin, ray.direction).reach, near) }
   }
+  spikes.lap('hover: talk')
   if (hoverProbe !== null) {
     const at = hoverProbe.step(HOVER_STEPS)
     if (at !== undefined) {
@@ -4260,6 +4263,7 @@ function stepHover() {
       hoverProbe = null
     }
   }
+  spikes.lap('hover: ray')
   for (const xrHand of xrHands) {
     const h = hovers.get(xrHand.key)
     const atHelm = !idle(xrHand) && boats !== null && boats.helmAt(gripAt(xrHand.key), herScale())
@@ -4269,6 +4273,7 @@ function stepHover() {
     if (h.at === null) hoverGlow.hide(xrHand.key)
     else hoverGlow.show(xrHand.key, h.at.hit.x, h.at.hit.y, h.at.hit.z, h.at.hit.size, _hoverEye)
   }
+  spikes.lap('hover: glow')
 }
 
 // The "Drop?" dials (render/drop-dial.js), one a hand, standing in the world but drawn over it and the menu and under the pointer; her hands and what they hold draw over one (placeHeld).
@@ -7963,7 +7968,7 @@ async function buildRoom(room, at) {
       engine: sound,
       sense: new WorldSense({ field: height, water: waterSurfaces, rocks, biome: trees.biome }),
       // Whose feet are heard: each herd's walking bodies against the footfalls of its clip library, the fox's yip and the stag's grunt on top; the crabs together hold one loop and a startled spider fires it once; the dragons beat, roar and growl; the fish swoosh as they set off.
-      herds: [{ layer: wildlife, clips: 'quadruped', calls: { fox: 'foxYip', stag: 'deerGrunt' }, steps: { stag: { sound: 'tread', rule: 'hoof' } } }, { layer: snowmen, clips: 'human', sound: 'tread', rule: 'thud' }, { layer: bonesWithHer(skeletons, true), clips: 'human', bus: 'near', sound: 'footstep', rule: 'villagerStep' }, { layer: bonesWithHer(skeletons, false), clips: 'human', sound: 'footstep', rule: 'villagerStep' }, giants && { layer: giants, clips: 'human', sound: 'tread', rule: 'giantThud' }, boneDrakes && { layer: boneDrakes, clips: 'bone-drake', sound: 'lithianStep', rule: 'lithianStep' }, boneDrakes && { layer: boneDrakes, clips: 'bone-drake', bus: 'near', cave: true, sound: 'lithianStep', rule: 'lithianStep' }, { layer: dreapers, clips: 'human', bus: 'near', cave: true, sound: 'tread', rule: 'dreaperThud' }, { layer: lithians, clips: 'lithian', bus: 'near', cave: true, sound: 'lithianStep', rule: 'lithianStep' }, { layer: rumpuses, clips: 'rumpus', bus: 'near', cave: true, sound: 'footfall', rule: 'rumpusPatter' }, leafkin && { layer: leafkin, clips: 'human' }, villagers && { layer: villagers, clips: 'human', sound: 'footstep', rule: 'villagerStep' }, folk && { layer: { bodies: (into) => folk.walkers(into) }, clips: 'human', sound: 'footstep', rule: 'villagerStep' }, { layer: atHome, clips: 'human', bus: 'near', sound: 'footstep', rule: 'villagerStep' }, townsfolk && townsfolk.striders && { layer: townsfolk.striders, clips: 'bird', sound: 'tread', rule: 'stride' }, wildStriders && { layer: wildStriders, clips: 'bird', sound: 'tread', rule: 'stride' }].filter(Boolean),
+      herds: [{ layer: wildlife, clips: 'quadruped', calls: { fox: 'foxYip', stag: 'deerGrunt' }, steps: { stag: { sound: 'tread', rule: 'hoof' } } }, { layer: snowmen, clips: 'human', sound: 'tread', rule: 'thud' }, { layer: bonesWithHer(skeletons, true), clips: 'human', bus: 'near', sound: 'footstep', rule: 'villagerStep' }, { layer: bonesWithHer(skeletons, false), clips: 'human', sound: 'footstep', rule: 'villagerStep' }, giants && { layer: giants, clips: 'human', sound: 'tread', rule: 'giantThud' }, boneDrakes && { layer: boneDrakes, clips: 'bone-drake', sound: 'lithianStep', rule: 'lithianStep' }, boneDrakes && { layer: boneDrakes, clips: 'bone-drake', bus: 'near', cave: true, sound: 'lithianStep', rule: 'lithianStep' }, { layer: dreapers, clips: 'human', bus: 'near', cave: true, sound: 'tread', rule: 'dreaperThud' }, { layer: lithians, clips: 'lithian', bus: 'near', cave: true, sound: 'lithianStep', rule: 'lithianStep' }, { layer: rumpuses, clips: 'rumpus', bus: 'near', cave: true, sound: 'footfall', rule: 'rumpusPatter' }, leafkin && { layer: leafkin, clips: 'human' }, villagers && { layer: villagers, clips: 'human', sound: 'footstep', rule: 'villagerStep' }, folk && { layer: { bodies: (into) => folk.ears(into), heard: (ear) => folk.afoot(ear) }, clips: 'human', sound: 'footstep', rule: 'villagerStep' }, { layer: atHome, clips: 'human', bus: 'near', sound: 'footstep', rule: 'villagerStep' }, townsfolk && townsfolk.striders && { layer: townsfolk.striders, clips: 'bird', sound: 'tread', rule: 'stride' }, wildStriders && { layer: wildStriders, clips: 'bird', sound: 'tread', rule: 'stride' }].filter(Boolean),
       voiced: [leafkin && { layer: leafkin, rule: 'voice' }, villagers && { layer: villagers, rule: 'villagerVoice' }, hobs && { layer: hobs, rule: 'hobCry' }, giants && { layer: giants, rule: 'giantScream' }, boneDrakes && { layer: boneDrakes, rule: 'lithianGrowl' }, boneDrakes && { layer: boneDrakes, rule: 'lithianGrowl', bus: 'near', cave: true }, { layer: dreapers, rule: 'dreaperChatter', bus: 'near', cave: true }, { layer: ambush, rule: 'dreaperChatter' }, { layer: lithians, rule: 'lithianGrowl', bus: 'near', cave: true }, { layer: chimeskinks, rule: 'chimeskinkChime', bus: 'near', cave: true }, { layer: rumpuses, rule: 'rumpusVoice', bus: 'near', cave: true }, { layer: { voices: (into) => (caveBuild === null ? into : caveBuild.room.spiders.voices(into)) }, rule: 'caveSpider', bus: 'near', cave: true }, snowmen && { layer: snowmen, rule: 'giantScream' }, { layer: bonesWithHer(skeletons, true), rule: 'villagerVoice', bus: 'near' }, { layer: bonesWithHer(skeletons, false), rule: 'villagerVoice' }, { layer: castleGhost, rule: 'villagerVoice', bus: 'near' }, townsfolk && { layer: { voices: (into) => townsfolk.screams(into) }, rule: 'humanScream' }, brawls && { layer: { voices: (into) => (indoors === null && inCastle === null ? brawls.voices(into) : into) }, rule: 'plea' }, brawls && { layer: { voices: (into) => (indoors === null && inCastle === null ? into : brawls.voices(into)) }, rule: 'plea', bus: 'near' }, { layer: atHome, rule: 'villagerVoice', bus: 'near' }, townDoors && { layer: townDoors, rule: 'door' }, { layer: frogs, rule: 'frogHop' }, { layer: fishLeap, rule: 'splash' }, townsfolk && townsfolk.striders && { layer: townsfolk.striders, rule: 'striderCall' }, wildStriders && { layer: wildStriders, rule: 'striderCall' }, { layer: wildlife, rule: 'contented' }].filter(Boolean),
       crawlers: [crabs],
       startlers: [spiders],
@@ -9920,7 +9925,6 @@ function desktopTeleportAim() {
 
 function readInput(dt) {
   stepHover()
-  spikes.lap('hover')
   const st = input.update()
   christmasSt = st
   stepDropDials(dt, st)
@@ -10278,6 +10282,7 @@ function tick() {
   worstMs5 = winWorst
 
   if (!ready) return
+  spikes.lap('fps')
 
   readInput(dt)
   spikes.lap('input')
