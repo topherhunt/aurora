@@ -11,7 +11,7 @@ import { WALK, WalkSurface } from '../src/v2/walk.js'
 import { InteriorStone, flatField, rollInterior } from '../src/v2/rooms/interior.js'
 import { celestial, CLOCK } from '../src/clock.js'
 import { WILD, WildStriders } from '../src/v2/render/wild-striders.js'
-import { BED_REACH_M, FALL, Health, MAX_HP, SLEEP, Sleep, besideBed, fallDamage, feetOnBed, hoursToBoundary, inBed, leadsSleep, liesOn, rayHitsBed } from '../src/v2/vitals.js'
+import { BED_REACH_M, FALL, FlameTouch, Health, MAX_HP, SLEEP, Sleep, besideBed, fallDamage, feetOnBed, hoursToBoundary, inBed, leadsSleep, liesOn, rayHitsBed } from '../src/v2/vitals.js'
 import { Bites, EAT, Effects, capPool, edible, fedRec, feedWire } from '../src/v2/eating.js'
 import { GLOWS } from '../src/v2/caves/regions.js'
 
@@ -57,6 +57,13 @@ const cliff = (drop) => ({ heightAt: (x) => (x < 10 ? GROUND : GROUND - drop) })
 
 console.log('\n=== vitals checks ===\n')
 
+console.log('flames')
+{
+  const burns = (...steps) => { const f = new FlameTouch(); return steps.map((s) => f.check(s === 1)).join() }
+  check(burns(0, 1, 0, 0) === 'false,false,false,false', 'one check that finds her in a flame does not burn her')
+  check(burns(1, 1, 1, 0) === 'false,true,true,false', 'the second running does, and each after it until she is out')
+  check(burns(1, 1, 0, 1, 1) === 'false,true,false,false,true', 'and stepping out gives her the grace again')
+}
 console.log('falling')
 check(fallDamage(FALL.safeM) === 0 && fallDamage(9) === 25 && fallDamage(20) === 80 && fallDamage(24) === MAX_HP, 'a fall costs nothing to 4 m and 5 HP a metre past it, so she survives 20 m', `9 m: ${fallDamage(9)}, 20 m: ${fallDamage(20)}, 24 m: ${fallDamage(24)}`)
 check(FALL.riddenM === 2 * FALL.safeM && fallDamage(8, FALL.riddenM) === 0 && fallDamage(12, FALL.riddenM) === 20, 'on a strider a fall is free to twice that, 8 m', `12 m: ${fallDamage(12, FALL.riddenM)}`)

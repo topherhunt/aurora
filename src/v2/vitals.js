@@ -8,6 +8,20 @@ export const MAX_HP = 100
 export const FALL = { safeM: 4, riddenM: 8, hpPerM: 5 }
 export const fallDamage = (m, safe = FALL.safeM) => Math.round(Math.max(0, m - safe) * FALL.hpPerM)
 
+/** A flame burns her only from the second check in a row that finds her in one, so brushing past one is free. */
+export class FlameTouch {
+  constructor() {
+    this.was = false
+  }
+
+  /** Whether this check, `inFlame` or not, burns her. */
+  check(inFlame) {
+    const burns = inFlame && this.was
+    this.was = inFlame
+    return burns
+  }
+}
+
 export class Health {
   constructor() {
     this.hp = MAX_HP

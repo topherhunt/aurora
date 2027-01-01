@@ -223,7 +223,7 @@ import { WorldSense } from './audio/sense.js'
 import { Ambience, RATE, RULES as SOUND_RULES, SOUNDS } from './audio/ambience.js'
 import { Music, MUSIC_VOLUMES, musicFromWire, poolFor } from './audio/music.js'
 import { BufferSong, decoded } from './audio/buffer-song.js'
-import { BED_REACH_M, Health, MAX_HP, SLEEP, Sleep, besideBed, fallDamage, feetOnBed, hoursToBoundary, inBed, leadsSleep, liesOn, rayHitsBed } from './vitals.js'
+import { BED_REACH_M, FlameTouch, Health, MAX_HP, SLEEP, Sleep, besideBed, fallDamage, feetOnBed, hoursToBoundary, inBed, leadsSleep, liesOn, rayHitsBed } from './vitals.js'
 import { VitalsHud, heartbeatBuffer } from './render/vitals-hud.js'
 import { WarnMark } from './render/warn-mark.js'
 import { Bites, EAT, Effects, atMost, buzzBuffer, edible, fedRec, feedWire, reversedBuffer } from './eating.js'
@@ -3322,7 +3322,7 @@ const fernBuf = new Float32Array(FERN_PERCH_STRIDE * 16)
 const fireNow = () => performance.now() / 1000
 // Metres from a spark, or a flame's edge, to a held stick's tip that lights it as a torch.
 const TORCH_LIGHT_M = 0.15
-// A flame she stands in takes `hp` each TOUCH_STEP_S; it reaches her when its edge comes within `pad` of the upright line through her head.
+// A flame she stays in takes `hp` each TOUCH_STEP_S (FlameTouch); it reaches her when its edge comes within `pad` of the upright line through her head.
 const BURN = { hp: 5, pad: 0.15 }
 const sparkAt = new THREE.Vector3()
 
@@ -3401,7 +3401,8 @@ const flamesHere = []
 // Every noise-card flame in the world, one draw.
 const flamePool = new FlamePool(scene)
 let fireTouchS = 0
-/** Once a TOUCH_STEP_S: a held stick or jack-o'-lantern in any drawn flame (a campfire, a wall torch, a burning tree, a peer's torch) catches, and a flame round her, but for her own torches', burns her. */
+const flameTouch = new FlameTouch()
+/** Once a TOUCH_STEP_S: a held stick or jack-o'-lantern in any drawn flame (a campfire, a wall torch, a burning tree, a peer's torch) catches, and a flame round her at two checks running, but for her own torches', burns her. */
 function touchFire(dt) {
   fireTouchS += dt
   if (fireTouchS < TOUCH_STEP_S) return
@@ -3410,7 +3411,7 @@ function touchFire(dt) {
   player.headPosition(headTmp)
   flamesNear(headTmp.x, headTmp.z, player.originPosition().y, headTmp.y, BURN.pad, flamesHere)
   const own = (f) => f.draw === wildfire.torches && herTorches.some((t) => Math.hypot(t.x - f.x, t.y - f.y, t.z - f.z) < 0.01)
-  if (health.dead || !flamesHere.some((f) => !own(f))) return
+  if (!flameTouch.check(!health.dead && flamesHere.some((f) => !own(f)))) return
   harm(BURN.hp, 'a flame')
   if (hands.tag !== null) peerBurns.burned(hands.tag, clock.seconds, headTmp)
 }
